@@ -1,7 +1,7 @@
 import type {
   SubblogInfo, CreateSubblog,
   CategoryInfo, CreateCategory,
-  PostInfo, PostFull, CreatePost, UpdatePost,
+  PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
   PreviewRequest, PreviewResult,
   ApiError,
 } from './types'
@@ -73,6 +73,10 @@ export function createCategory(
 }
 
 // --- Posts ---
+
+export function listAllPosts(): Promise<PostEntry[]> {
+  return request('/posts')
+}
 
 export function listPosts(
   subblog: string,

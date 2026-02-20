@@ -39,6 +39,11 @@ export interface PostInfo {
   draft: boolean
 }
 
+export interface PostEntry extends PostInfo {
+  subblog: string
+  category: string
+}
+
 export interface PostFull extends PostInfo {
   body: string
 }
