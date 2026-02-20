@@ -47,6 +47,7 @@ async fn auth_middleware(
 pub fn router(state: ApiState) -> Router {
     // Read-only routes don't require auth
     let public = Router::new()
+        .route("/posts", get(posts::list_all))
         .route("/subblogs", get(subblogs::list))
         .route("/subblogs/{subblog}", get(subblogs::get_one))
         .route(

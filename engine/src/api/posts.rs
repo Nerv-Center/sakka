@@ -26,6 +26,14 @@ pub struct PostFull {
     body: String,
 }
 
+#[derive(Serialize)]
+pub struct PostEntry {
+    #[serde(flatten)]
+    pub info: PostInfo,
+    pub subblog: String,
+    pub category: String,
+}
+
 #[derive(Deserialize)]
 pub struct CreatePost {
     title: String,
@@ -42,6 +50,81 @@ pub struct UpdatePost {
     summary: Option<String>,
     draft: Option<bool>,
     body: Option<String>,
+}
+
+pub async fn list_all(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<PostEntry>>, ApiError> {
+    let content_dir = state.project_dir.join("content");
+    let mut entries = Vec::new();
+
+    if !content_dir.exists() {
+        return Ok(Json(entries));
+    }
+
+    for sb_entry in std::fs::read_dir(&content_dir)? {
+        let sb_entry = sb_entry?;
+        let sb_path = sb_entry.path();
+        if !sb_path.is_dir() {
+            continue;
+        }
+        let subblog = sb_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        if subblog.starts_with('.') {
+            continue;
+        }
+
+        for cat_entry in std::fs::read_dir(&sb_path)? {
+            let cat_entry = cat_entry?;
+            let cat_path = cat_entry.path();
+            if !cat_path.is_dir() {
+                continue;
+            }
+            let category = cat_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+            if category.starts_with('.') || category.starts_with('_') {
+                continue;
+            }
+
+            for file_entry in std::fs::read_dir(&cat_path)? {
+                let file_entry = file_entry?;
+                let path = file_entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                    continue;
+                }
+
+                let raw = std::fs::read_to_string(&path)?;
+                if let Ok((fm, _)) = parse_frontmatter(&raw) {
+                    let slug = path
+                        .file_stem()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_string();
+                    entries.push(PostEntry {
+                        info: PostInfo {
+                            slug,
+                            title: fm.title,
+                            date: fm.date,
+                            tags: fm.tags,
+                            summary: fm.summary,
+                            draft: fm.draft,
+                        },
+                        subblog: subblog.clone(),
+                        category: category.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    entries.sort_by(|a, b| b.info.date.cmp(&a.info.date));
+    Ok(Json(entries))
 }
 
 pub async fn list(
