@@ -4,7 +4,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use axum::Router;
 use tower_http::cors::CorsLayer;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 use crate::api;
 use crate::builder;
@@ -48,17 +48,22 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
 
         // Serve static files, falling back to 404.html for missing paths
         let fallback = ServeDir::new(&output_dir)
-            .not_found_service(tower_http::services::ServeFile::new(
-                output_dir.join("404.html"),
-            ));
+            .not_found_service(ServeFile::new(output_dir.join("404.html")));
+
+        // CMS SPA: serve web/dist/ at /_admin/, with SPA fallback to index.html
+        let admin_dir = project_dir.join("web").join("dist");
+        let admin_spa = ServeDir::new(&admin_dir)
+            .not_found_service(ServeFile::new(admin_dir.join("index.html")));
 
         let app = Router::new()
             .nest("/api", api_routes)
+            .nest_service("/_admin", admin_spa)
             .fallback_service(fallback)
             .layer(CorsLayer::permissive());
 
         let addr = format!("0.0.0.0:{}", port);
         println!("\nServing at http://localhost:{}/", port);
+        println!("CMS at http://localhost:{}/_admin/", port);
         println!("API at http://localhost:{}/api/", port);
         if watch {
             println!("Watching for changes...");
