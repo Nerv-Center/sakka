@@ -1,0 +1,20 @@
+# Editor / tools
+.claude/
+
+# Rust
+/target
+**/target
+Cargo.lock
+
+# Build output
+/public
+.sakka-cache
+
+# Frontend (when added)
+web/node_modules
+web/dist
+
+# Local only
+plans/
+mockup/
+spikes/

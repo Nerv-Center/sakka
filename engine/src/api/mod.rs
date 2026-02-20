@@ -1,0 +1,105 @@
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::{Request, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use axum::Router;
+
+use crate::serve::AppState;
+
+pub mod build_handler;
+pub mod categories;
+pub mod posts;
+pub mod subblogs;
+
+type ApiState = Arc<AppState>;
+
+async fn auth_middleware(
+    State(state): State<ApiState>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> impl IntoResponse {
+    let Some(ref expected) = state.api_token else {
+        // No token configured — allow all requests
+        return next.run(req).await;
+    };
+
+    let authorized = req
+        .headers()
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|token| token == expected);
+
+    if authorized {
+        next.run(req).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            serde_json::json!({ "error": "invalid or missing api token" }).to_string(),
+        )
+            .into_response()
+    }
+}
+
+pub fn router(state: ApiState) -> Router {
+    // Read-only routes don't require auth
+    let public = Router::new()
+        .route("/subblogs", get(subblogs::list))
+        .route("/subblogs/{subblog}", get(subblogs::get_one))
+        .route(
+            "/subblogs/{subblog}/categories",
+            get(categories::list),
+        )
+        .route(
+            "/subblogs/{subblog}/{category}/posts",
+            get(posts::list),
+        )
+        .route(
+            "/subblogs/{subblog}/{category}/posts/{slug}",
+            get(posts::get_one),
+        );
+
+    // Write routes require auth
+    let protected = Router::new()
+        .route("/subblogs", post(subblogs::create))
+        .route(
+            "/subblogs/{subblog}/categories",
+            post(categories::create),
+        )
+        .route(
+            "/subblogs/{subblog}/{category}/posts",
+            post(posts::create),
+        )
+        .route(
+            "/subblogs/{subblog}/{category}/posts/{slug}",
+            axum::routing::put(posts::update).delete(posts::delete),
+        )
+        .route("/build", post(build_handler::trigger_build))
+        .route("/preview", post(build_handler::preview))
+        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+
+    public
+        .merge(protected)
+        .with_state(state)
+}
+
+pub struct ApiError(anyhow::Error);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> axum::response::Response {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({ "error": self.0.to_string() }).to_string(),
+        )
+            .into_response()
+    }
+}
+
+impl<E: Into<anyhow::Error>> From<E> for ApiError {
+    fn from(err: E) -> Self {
+        ApiError(err.into())
+    }
+}

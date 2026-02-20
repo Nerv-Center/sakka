@@ -1,0 +1,134 @@
+use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
+
+fn default_content_type() -> String {
+    "post".to_string()
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct Frontmatter {
+    pub title: String,
+    pub date: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default = "default_content_type", rename = "type")]
+    pub content_type: String,
+    #[serde(default)]
+    pub refs: Vec<String>,
+    pub series: Option<String>,
+    pub episode: Option<u32>,
+}
+
+pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
+    let trimmed = raw.trim_start();
+    if !trimmed.starts_with("---") {
+        return Err(anyhow!("No frontmatter found (expected --- delimiter)"));
+    }
+
+    let after_first = &trimmed[3..];
+    let after_first = after_first.strip_prefix('\n').unwrap_or(after_first);
+
+    let end = after_first
+        .find("\n---")
+        .ok_or_else(|| anyhow!("No closing --- delimiter found"))?;
+
+    let frontmatter_str = &after_first[..end];
+    let body = &after_first[end + 4..];
+    let body = body.strip_prefix('\n').unwrap_or(body);
+
+    let frontmatter: Frontmatter = toml::from_str(frontmatter_str)?;
+    Ok((frontmatter, body.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_frontmatter() {
+        let raw = r#"---
+title = "Test Post"
+date = "2026-02-15"
+tags = ["rust", "blog"]
+summary = "A test post"
+---
+
+= Test Post
+
+Hello world!"#;
+
+        let (fm, body) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.title, "Test Post");
+        assert_eq!(fm.date, "2026-02-15");
+        assert_eq!(fm.tags, vec!["rust", "blog"]);
+        assert_eq!(fm.summary.as_deref(), Some("A test post"));
+        assert!(!fm.draft);
+        assert!(body.trim_start().starts_with("= Test Post"));
+    }
+
+    #[test]
+    fn test_no_frontmatter() {
+        let raw = "= Just Content\n\nNo frontmatter here.";
+        assert!(parse_frontmatter(raw).is_err());
+    }
+
+    #[test]
+    fn test_draft_default() {
+        let raw = "---\ntitle = \"Draft\"\ndate = \"2026-01-01\"\n---\nContent";
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert!(!fm.draft);
+        assert!(fm.tags.is_empty());
+    }
+
+    #[test]
+    fn test_new_fields_default() {
+        let raw = "---\ntitle = \"Basic\"\ndate = \"2026-01-01\"\n---\nContent";
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.content_type, "post");
+        assert!(fm.refs.is_empty());
+        assert!(fm.series.is_none());
+        assert!(fm.episode.is_none());
+    }
+
+    #[test]
+    fn test_page_type_with_refs() {
+        let raw = r#"---
+title = "Goku"
+date = "2026-02-20"
+type = "page"
+refs = ["episodes/ep-001", "episodes/ep-002"]
+---
+
+= Goku
+
+Character page."#;
+
+        let (fm, body) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.content_type, "page");
+        assert_eq!(fm.refs, vec!["episodes/ep-001", "episodes/ep-002"]);
+        assert!(body.trim_start().starts_with("= Goku"));
+    }
+
+    #[test]
+    fn test_series_and_episode() {
+        let raw = r#"---
+title = "Episode 1: Raditz"
+date = "2026-02-20"
+tags = ["dbz", "saiyan"]
+series = "dbz-saga"
+episode = 1
+refs = ["characters/goku"]
+---
+
+Content."#;
+
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.series.as_deref(), Some("dbz-saga"));
+        assert_eq!(fm.episode, Some(1));
+        assert_eq!(fm.refs, vec!["characters/goku"]);
+        assert_eq!(fm.content_type, "post");
+    }
+}

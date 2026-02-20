@@ -1,0 +1,34 @@
+mod cache;
+mod cli;
+mod commands;
+mod compiler;
+mod config;
+mod content;
+mod builder;
+mod render;
+
+#[cfg(feature = "serve")]
+mod api;
+#[cfg(feature = "serve")]
+mod serve;
+
+use anyhow::Result;
+use clap::Parser;
+
+use cli::{Cli, Command};
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let project_dir = std::env::current_dir()?;
+
+    match cli.command {
+        Command::Init { name } => commands::init(&project_dir, name),
+        Command::New { kind } => commands::new(&project_dir, kind),
+        Command::Build { drafts, output } => builder::build(&project_dir, &output, drafts),
+        #[cfg(feature = "serve")]
+        Command::Serve { port, watch } => {
+            let output = project_dir.join("public");
+            serve::run(project_dir, output, port, watch)
+        }
+    }
+}

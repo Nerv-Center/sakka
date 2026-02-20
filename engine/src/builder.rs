@@ -1,0 +1,238 @@
+use std::path::Path;
+
+use anyhow::{Context, Result};
+
+use crate::cache::{BuildCache, content_hash};
+use crate::compiler::typst_compiler::compile_typst;
+use crate::config::SiteConfig;
+use crate::content::graph::ContentGraph;
+use crate::render::feed;
+use crate::render::pages;
+use crate::render::templates::TemplateEngine;
+
+pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Result<()> {
+    let config = SiteConfig::load(project_dir)?;
+    let content_dir = project_dir.join("content");
+    let themes_dir = project_dir.join("themes");
+    let per_page = config.per_page();
+
+    println!("Loading content...");
+    let mut graph = ContentGraph::load(&content_dir, config, include_drafts)?;
+
+    // Load build cache for incremental compilation
+    let mut cache = BuildCache::load(project_dir);
+
+    // Collect work list first (immutable), then compile (mutable)
+    let work: Vec<_> = graph
+        .all_content()
+        .into_iter()
+        .map(|(cid, _, _)| {
+            let cache_key = graph.cache_key(cid);
+            let hash = content_hash(&graph.content(cid).typst_body);
+            (cid, cache_key, hash)
+        })
+        .collect();
+
+    let mut compiled = 0;
+    let mut cached_hits = 0;
+    let mut errors = 0;
+
+    for (cid, cache_key, hash) in &work {
+        if let Some(html) = cache.get(cache_key, *hash) {
+            graph.set_compiled_html(*cid, html.to_string());
+            cached_hits += 1;
+            continue;
+        }
+
+        let body = graph.content(*cid).typst_body.clone();
+        print!("  Compiling {}...", cache_key);
+        match compile_typst(&body) {
+            Ok(html) => {
+                cache.insert(cache_key.clone(), *hash, html.clone());
+                graph.set_compiled_html(*cid, html);
+                compiled += 1;
+                println!(" ok");
+            }
+            Err(e) => {
+                errors += 1;
+                println!(" ERROR: {}", e);
+            }
+        }
+    }
+
+    // Save updated cache
+    if let Err(e) = cache.save(project_dir) {
+        eprintln!("Warning: failed to save build cache: {}", e);
+    }
+
+    println!("Loading templates...");
+    let theme_names = graph.unique_themes();
+    let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
+
+    // Clean and create output directory
+    if output_dir.exists() {
+        std::fs::remove_dir_all(output_dir)
+            .with_context(|| format!("Failed to clean output dir: {}", output_dir.display()))?;
+    }
+    std::fs::create_dir_all(output_dir)?;
+
+    println!("Rendering pages...");
+
+    // Home page
+    let home_html = pages::render_home(&templates, &graph)?;
+    std::fs::write(output_dir.join("index.html"), home_html)?;
+
+    // 404 page
+    let not_found_html = pages::render_404(&templates, &graph)?;
+    std::fs::write(output_dir.join("404.html"), not_found_html)?;
+
+    // Global RSS feed
+    let global_feed = feed::render_global_feed(&graph);
+    std::fs::write(output_dir.join("feed.xml"), global_feed)?;
+
+    // Subblog pages
+    for (sub_id, sub_data) in graph.subblogs() {
+        let subblog_dir = output_dir.join(&sub_data.slug);
+        std::fs::create_dir_all(&subblog_dir)?;
+
+        let index_html = pages::render_subblog_index(&templates, &graph, sub_id)?;
+        std::fs::write(subblog_dir.join("index.html"), index_html)?;
+
+        // Subblog RSS feed
+        let subblog_feed = feed::render_subblog_feed(&graph, sub_id);
+        std::fs::write(subblog_dir.join("feed.xml"), subblog_feed)?;
+
+        // Category pages (paginated)
+        for (cat_id, cat_data) in graph.categories_of(sub_id) {
+            let cat_dir = subblog_dir.join(&cat_data.slug);
+            std::fs::create_dir_all(&cat_dir)?;
+
+            let total_posts = graph.post_count_for_category(cat_id);
+            let total_pages = ((total_posts as f64) / (per_page as f64)).ceil() as usize;
+            let total_pages = total_pages.max(1);
+
+            // Page 1 is the main index
+            let page1 =
+                pages::render_category_index(&templates, &graph, sub_id, cat_id, 1, per_page)?;
+            std::fs::write(cat_dir.join("index.html"), page1)?;
+
+            // Additional pages
+            for page_num in 2..=total_pages {
+                let page_dir = cat_dir.join("page").join(page_num.to_string());
+                std::fs::create_dir_all(&page_dir)?;
+
+                let page_html = pages::render_category_index(
+                    &templates, &graph, sub_id, cat_id, page_num, per_page,
+                )?;
+                std::fs::write(page_dir.join("index.html"), page_html)?;
+            }
+
+            // Post pages
+            for (content_id, content_data) in graph.contents_of(cat_id) {
+                let post_dir = cat_dir.join(&content_data.slug);
+                std::fs::create_dir_all(&post_dir)?;
+
+                let post_html = pages::render_post_page(&templates, &graph, content_id)?;
+                std::fs::write(post_dir.join("index.html"), post_html)?;
+            }
+        }
+
+        // Tag pages (paginated)
+        let tags = graph.tags_for_subblog(sub_id);
+        if !tags.is_empty() {
+            let tags_dir = subblog_dir.join("tags");
+            std::fs::create_dir_all(&tags_dir)?;
+
+            for (tag, posts) in &tags {
+                let tag_dir = tags_dir.join(tag);
+                std::fs::create_dir_all(&tag_dir)?;
+
+                let total_tag_posts = posts.len();
+                let total_tag_pages =
+                    ((total_tag_posts as f64) / (per_page as f64)).ceil() as usize;
+                let total_tag_pages = total_tag_pages.max(1);
+
+                // Page 1 is the main index
+                let page1 = pages::render_tag_index(
+                    &templates, &graph, sub_id, tag, posts, 1, per_page,
+                )?;
+                std::fs::write(tag_dir.join("index.html"), page1)?;
+
+                // Additional pages
+                for page_num in 2..=total_tag_pages {
+                    let page_dir = tag_dir.join("page").join(page_num.to_string());
+                    std::fs::create_dir_all(&page_dir)?;
+
+                    let page_html = pages::render_tag_index(
+                        &templates, &graph, sub_id, tag, posts, page_num, per_page,
+                    )?;
+                    std::fs::write(page_dir.join("index.html"), page_html)?;
+                }
+            }
+        }
+    }
+
+    // Copy theme static assets
+    for theme_name in &theme_names {
+        let static_dir = themes_dir.join(theme_name).join("static");
+        if static_dir.exists() {
+            let out_static = output_dir.join("static");
+            copy_dir_recursive(&static_dir, &out_static)?;
+        }
+    }
+
+    // Copy content assets (non-.typ files)
+    copy_content_assets(&content_dir, output_dir)?;
+
+    println!(
+        "\nBuild complete: {} compiled, {} cached, {} errors",
+        compiled, cached_hits, errors
+    );
+    println!("Output: {}", output_dir.display());
+
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            std::fs::copy(&src_path, &dst_path)?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_content_assets(content_dir: &Path, output_dir: &Path) -> Result<()> {
+    if !content_dir.exists() {
+        return Ok(());
+    }
+    for entry in walkdir::WalkDir::new(content_dir) {
+        let entry = entry?;
+        let path = entry.path();
+
+        if !path.is_file() {
+            continue;
+        }
+
+        // Skip .typ files, TOML configs
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if ext == "typ" || name.starts_with('_') {
+            continue;
+        }
+
+        let relative = path.strip_prefix(content_dir)?;
+        let dest = output_dir.join(relative);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(path, dest)?;
+    }
+    Ok(())
+}

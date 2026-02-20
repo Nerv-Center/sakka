@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Not Found — {{ site.title }}{% endblock %}
+
+{% block content %}
+<div class="error-page">
+    <h1>404</h1>
+    <p>The page you're looking for doesn't exist.</p>
+    <a href="{{ site.base_url }}/">Back to home</a>
+</div>
+{% endblock %}

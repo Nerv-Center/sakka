@@ -1,0 +1,136 @@
+// sakka.typ — Sakka helper library for web-enriched Typst content.
+//
+// Usage: #import "sakka.typ": youtube, web-img, accordion, sort-table
+//
+// These helpers emit HTML via html.elem() for elements that have no
+// native Typst equivalent. Theme CSS/JS handles styling and interactivity.
+
+/// Embed a YouTube video via iframe.
+///
+/// ```typst
+/// #youtube("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+/// #youtube("dQw4w9WgXcQ")                         // just the ID
+/// #youtube("dQw4w9WgXcQ", width: "100%", height: "400")
+/// ```
+#let youtube(url-or-id, width: "560", height: "315") = {
+  let id = if url-or-id.contains("youtu") {
+    // Extract ID from full URL variants
+    let parts = if url-or-id.contains("v=") {
+      url-or-id.split("v=").last()
+    } else {
+      url-or-id.split("/").last()
+    }
+    // Strip any query params after the ID
+    if parts.contains("&") { parts.split("&").first() }
+    else if parts.contains("?") { parts.split("?").first() }
+    else { parts }
+  } else {
+    url-or-id
+  }
+  let src = "https://www.youtube.com/embed/" + id
+  html.elem("div", attrs: (class: "video-embed"),
+    html.elem("iframe", attrs: (
+      src: src,
+      width: width,
+      height: height,
+      style: "border:none; border-radius:8px; max-width:100%",
+      allowfullscreen: "",
+      loading: "lazy",
+    ))
+  )
+}
+
+/// Display an image from a URL, with optional caption.
+///
+/// For local images, use Typst's native `#image()` instead.
+///
+/// ```typst
+/// #web-img("https://example.com/photo.jpg", alt: "A photo")
+/// #web-img("https://example.com/photo.jpg",
+///     alt: "A photo",
+///     caption: [Photo by Someone],
+///     width: "60%",
+/// )
+/// ```
+#let web-img(url, alt: "", caption: none, width: "80%") = {
+  let img = html.elem("img", attrs: (
+    src: url,
+    alt: alt,
+    style: "width:" + width + "; border-radius:8px",
+    loading: "lazy",
+  ))
+  if caption != none {
+    html.elem("figure",
+      img + html.elem("figcaption", caption)
+    )
+  } else {
+    img
+  }
+}
+
+/// Create a collapsible accordion section using native <details>/<summary>.
+///
+/// ```typst
+/// #accordion("What is Sakka?")[
+///   Sakka is a Typst-based static blog engine.
+/// ]
+/// #accordion("More info", open: true)[Content shown by default.]
+/// ```
+#let accordion(title, open: false, body) = {
+  let attrs = if open { (open: "") } else { (:) }
+  html.elem("details", attrs: attrs,
+    html.elem("summary", [#title]) + body
+  )
+}
+
+/// Create a table with proper <thead>, <tbody>, and optional <tfoot>.
+///
+/// Theme JS hooks into `table.sortable` to add click-to-sort.
+///
+/// ```typst
+/// #sort-table(
+///   headers: ([Language], [Year], [Typing]),
+///   (
+///     ([Rust],   [2015], [Static]),
+///     ([Python], [1991], [Dynamic]),
+///     ([Go],     [2012], [Static]),
+///   ),
+/// )
+///
+/// // With a footer row:
+/// #sort-table(
+///   headers: ([Item], [Price]),
+///   footer: ([Total], [€42]),
+///   (
+///     ([Widget], [€12]),
+///     ([Gadget], [€30]),
+///   ),
+/// )
+/// ```
+#let sort-table(headers: (), footer: none, rows) = {
+  // Build header row
+  let th-cells = headers.map(h => html.elem("th", h)).join()
+  let thead = html.elem("thead",
+    html.elem("tr", th-cells)
+  )
+
+  // Build body rows
+  let body-rows = rows.map(row => {
+    let td-cells = row.map(cell => html.elem("td", cell)).join()
+    html.elem("tr", td-cells)
+  }).join()
+  let tbody = html.elem("tbody", body-rows)
+
+  // Build optional footer
+  let tfoot = if footer != none {
+    let tf-cells = footer.map(f => html.elem("td", f)).join()
+    html.elem("tfoot", html.elem("tr", tf-cells))
+  }
+
+  let table-content = thead + tbody
+  if tfoot != none {
+    table-content = table-content + tfoot
+  }
+
+  html.elem("table", attrs: (class: "sortable"), table-content)
+}

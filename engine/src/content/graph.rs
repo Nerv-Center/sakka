@@ -1,0 +1,799 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use anyhow::{anyhow, Context, Result};
+use petgraph::graph::{DiGraph, NodeIndex};
+use petgraph::visit::EdgeRef;
+use petgraph::Direction;
+
+use crate::config::SiteConfig;
+
+use super::category::CategoryConfig;
+use super::frontmatter::{parse_frontmatter, Frontmatter};
+use super::subblog::SubblogConfig;
+
+// --- Typed handles ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SubblogId(NodeIndex);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CategoryId(NodeIndex);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ContentId(NodeIndex);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SeriesId(NodeIndex);
+
+// --- Node data ---
+
+#[derive(Debug, Clone)]
+pub struct SiteData {
+    pub config: SiteConfig,
+}
+
+#[derive(Debug, Clone)]
+pub struct SubblogData {
+    pub slug: String,
+    pub config: SubblogConfig,
+}
+
+#[derive(Debug, Clone)]
+pub struct CategoryData {
+    pub slug: String,
+    pub config: CategoryConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContentType {
+    Post,
+    Page,
+}
+
+#[derive(Debug, Clone)]
+pub struct ContentData {
+    pub slug: String,
+    #[allow(dead_code)]
+    pub content_type: ContentType,
+    pub frontmatter: Frontmatter,
+    pub typst_body: String,
+    pub compiled_html: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TagData {
+    #[allow(dead_code)]
+    pub name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SeriesData {
+    pub slug: String,
+}
+
+// --- Unified node/edge enums ---
+
+#[derive(Debug, Clone)]
+pub enum NodeKind {
+    Site(SiteData),
+    Subblog(SubblogData),
+    Category(CategoryData),
+    Content(ContentData),
+    #[allow(dead_code)]
+    Tag(TagData),
+    Series(SeriesData),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum EdgeKind {
+    Contains,
+    TaggedWith,
+    References,
+    InSeries { episode: u32 },
+}
+
+// --- The graph ---
+
+#[derive(Debug)]
+pub struct ContentGraph {
+    graph: DiGraph<NodeKind, EdgeKind>,
+    site: NodeIndex,
+}
+
+impl ContentGraph {
+    pub fn load(content_dir: &Path, config: SiteConfig, include_drafts: bool) -> Result<Self> {
+        let mut graph = DiGraph::new();
+        let site = graph.add_node(NodeKind::Site(SiteData {
+            config: config.clone(),
+        }));
+
+        // Path → NodeIndex for ref resolution
+        let mut by_path: HashMap<String, NodeIndex> = HashMap::new();
+        // Tag name → NodeIndex for deduplication
+        let mut tag_nodes: HashMap<String, NodeIndex> = HashMap::new();
+        // Series slug → NodeIndex for deduplication
+        let mut series_nodes: HashMap<String, NodeIndex> = HashMap::new();
+
+        if !content_dir.exists() {
+            return Ok(ContentGraph { graph, site });
+        }
+
+        // Walk subblogs
+        let mut subblog_entries: Vec<_> = std::fs::read_dir(content_dir)
+            .with_context(|| {
+                format!("Failed to read content directory: {}", content_dir.display())
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        subblog_entries.sort_by_key(|e| e.file_name());
+
+        for entry in subblog_entries {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+
+            let slug = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| anyhow!("Invalid subblog directory name"))?
+                .to_string();
+
+            if slug.starts_with('.') {
+                continue;
+            }
+
+            let subblog_config_path = path.join("_subblog.toml");
+            let subblog_config: SubblogConfig = if subblog_config_path.exists() {
+                let content = std::fs::read_to_string(&subblog_config_path)?;
+                toml::from_str(&content)?
+            } else {
+                SubblogConfig {
+                    name: slug.clone(),
+                    description: None,
+                    theme: None,
+                }
+            };
+
+            let subblog_idx = graph.add_node(NodeKind::Subblog(SubblogData {
+                slug: slug.clone(),
+                config: subblog_config,
+            }));
+            graph.add_edge(site, subblog_idx, EdgeKind::Contains);
+
+            // Walk categories within subblog
+            let mut cat_entries: Vec<_> = std::fs::read_dir(&path)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            cat_entries.sort_by_key(|e| e.file_name());
+
+            for cat_entry in cat_entries {
+                let cat_path = cat_entry.path();
+                if !cat_path.is_dir() {
+                    continue;
+                }
+
+                let cat_slug = cat_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or_else(|| anyhow!("Invalid category directory name"))?
+                    .to_string();
+
+                if cat_slug.starts_with('.') || cat_slug.starts_with('_') {
+                    continue;
+                }
+
+                let cat_config_path = cat_path.join("_category.toml");
+                let cat_config: CategoryConfig = if cat_config_path.exists() {
+                    let content = std::fs::read_to_string(&cat_config_path)?;
+                    toml::from_str(&content)?
+                } else {
+                    CategoryConfig {
+                        name: cat_slug.clone(),
+                        description: None,
+                    }
+                };
+
+                let cat_idx = graph.add_node(NodeKind::Category(CategoryData {
+                    slug: cat_slug.clone(),
+                    config: cat_config,
+                }));
+                graph.add_edge(subblog_idx, cat_idx, EdgeKind::Contains);
+
+                // Walk posts within category
+                let mut post_entries: Vec<_> = std::fs::read_dir(&cat_path)?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                post_entries.sort_by_key(|e| e.file_name());
+
+                let mut content_indices = Vec::new();
+
+                for post_entry in post_entries {
+                    let post_path = post_entry.path();
+
+                    if post_path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                        continue;
+                    }
+
+                    let post_slug = post_path
+                        .file_stem()
+                        .and_then(|n| n.to_str())
+                        .ok_or_else(|| anyhow!("Invalid post filename"))?
+                        .to_string();
+
+                    let raw = std::fs::read_to_string(&post_path).with_context(|| {
+                        format!("Failed to read post: {}", post_path.display())
+                    })?;
+
+                    let (frontmatter, typst_body) = parse_frontmatter(&raw).with_context(|| {
+                        format!("Failed to parse frontmatter: {}", post_path.display())
+                    })?;
+
+                    if frontmatter.draft && !include_drafts {
+                        continue;
+                    }
+
+                    let content_type = match frontmatter.content_type.as_str() {
+                        "page" => ContentType::Page,
+                        _ => ContentType::Post,
+                    };
+
+                    let content_idx = graph.add_node(NodeKind::Content(ContentData {
+                        slug: post_slug.clone(),
+                        content_type,
+                        frontmatter: frontmatter.clone(),
+                        typst_body,
+                        compiled_html: None,
+                    }));
+                    graph.add_edge(cat_idx, content_idx, EdgeKind::Contains);
+
+                    // Register path for ref resolution
+                    let content_path = format!("{}/{}/{}", slug, cat_slug, post_slug);
+                    by_path.insert(content_path, content_idx);
+
+                    // Tags → Tag nodes
+                    for tag in &frontmatter.tags {
+                        let tag_idx = *tag_nodes.entry(tag.clone()).or_insert_with(|| {
+                            graph.add_node(NodeKind::Tag(TagData { name: tag.clone() }))
+                        });
+                        graph.add_edge(content_idx, tag_idx, EdgeKind::TaggedWith);
+                    }
+
+                    // Series → Series node
+                    if let Some(ref series_slug) = frontmatter.series {
+                        let series_idx =
+                            *series_nodes.entry(series_slug.clone()).or_insert_with(|| {
+                                graph.add_node(NodeKind::Series(SeriesData {
+                                    slug: series_slug.clone(),
+                                }))
+                            });
+                        let episode = frontmatter.episode.unwrap_or(0);
+                        graph.add_edge(
+                            content_idx,
+                            series_idx,
+                            EdgeKind::InSeries { episode },
+                        );
+                    }
+
+                    content_indices.push(content_idx);
+                }
+            }
+        }
+
+        // Pass 2: Wire cross-references
+        let content_nodes: Vec<(NodeIndex, Vec<String>)> = graph
+            .node_indices()
+            .filter_map(|idx| match &graph[idx] {
+                NodeKind::Content(data) if !data.frontmatter.refs.is_empty() => {
+                    Some((idx, data.frontmatter.refs.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+
+        for (from_idx, refs) in content_nodes {
+            for ref_path in refs {
+                if let Some(&target_idx) = by_path.get(&ref_path) {
+                    graph.add_edge(from_idx, target_idx, EdgeKind::References);
+                } else {
+                    eprintln!("  warning: ref target not found: {}", ref_path);
+                }
+            }
+        }
+
+        Ok(ContentGraph { graph, site })
+    }
+
+    // --- Site ---
+
+    pub fn config(&self) -> &SiteConfig {
+        match &self.graph[self.site] {
+            NodeKind::Site(data) => &data.config,
+            _ => unreachable!(),
+        }
+    }
+
+    // --- Subblogs ---
+
+    pub fn subblogs(&self) -> Vec<(SubblogId, &SubblogData)> {
+        self.graph
+            .edges_directed(self.site, Direction::Outgoing)
+            .filter(|e| *e.weight() == EdgeKind::Contains)
+            .filter_map(|e| match &self.graph[e.target()] {
+                NodeKind::Subblog(data) => Some((SubblogId(e.target()), data)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn subblog(&self, id: SubblogId) -> &SubblogData {
+        match &self.graph[id.0] {
+            NodeKind::Subblog(data) => data,
+            _ => panic!("SubblogId does not point to a Subblog node"),
+        }
+    }
+
+    // --- Categories ---
+
+    pub fn categories_of(&self, subblog: SubblogId) -> Vec<(CategoryId, &CategoryData)> {
+        self.graph
+            .edges_directed(subblog.0, Direction::Outgoing)
+            .filter(|e| *e.weight() == EdgeKind::Contains)
+            .filter_map(|e| match &self.graph[e.target()] {
+                NodeKind::Category(data) => Some((CategoryId(e.target()), data)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn category(&self, id: CategoryId) -> &CategoryData {
+        match &self.graph[id.0] {
+            NodeKind::Category(data) => data,
+            _ => panic!("CategoryId does not point to a Category node"),
+        }
+    }
+
+    // --- Content ---
+
+    pub fn contents_of(&self, category: CategoryId) -> Vec<(ContentId, &ContentData)> {
+        let mut contents: Vec<(ContentId, &ContentData)> = self
+            .graph
+            .edges_directed(category.0, Direction::Outgoing)
+            .filter(|e| *e.weight() == EdgeKind::Contains)
+            .filter_map(|e| match &self.graph[e.target()] {
+                NodeKind::Content(data) => Some((ContentId(e.target()), data)),
+                _ => None,
+            })
+            .collect();
+        // Sort by date descending (matches previous SiteTree behavior)
+        contents.sort_by(|a, b| b.1.frontmatter.date.cmp(&a.1.frontmatter.date));
+        contents
+    }
+
+    pub fn content(&self, id: ContentId) -> &ContentData {
+        match &self.graph[id.0] {
+            NodeKind::Content(data) => data,
+            _ => panic!("ContentId does not point to a Content node"),
+        }
+    }
+
+    pub fn all_content(&self) -> Vec<(ContentId, SubblogId, CategoryId)> {
+        let mut result = Vec::new();
+        for (sub_id, _) in self.subblogs() {
+            for (cat_id, _) in self.categories_of(sub_id) {
+                for (content_id, _) in self.contents_of(cat_id) {
+                    result.push((content_id, sub_id, cat_id));
+                }
+            }
+        }
+        result
+    }
+
+    // --- Ancestry ---
+
+    pub fn parent_category(&self, content: ContentId) -> (CategoryId, &CategoryData) {
+        for e in self.graph.edges_directed(content.0, Direction::Incoming) {
+            if *e.weight() == EdgeKind::Contains {
+                if let NodeKind::Category(data) = &self.graph[e.source()] {
+                    return (CategoryId(e.source()), data);
+                }
+            }
+        }
+        panic!("Content node has no parent category");
+    }
+
+    pub fn parent_subblog_of_category(&self, category: CategoryId) -> (SubblogId, &SubblogData) {
+        for e in self.graph.edges_directed(category.0, Direction::Incoming) {
+            if *e.weight() == EdgeKind::Contains {
+                if let NodeKind::Subblog(data) = &self.graph[e.source()] {
+                    return (SubblogId(e.source()), data);
+                }
+            }
+        }
+        panic!("Category node has no parent subblog");
+    }
+
+    pub fn parent_subblog_of_content(&self, content: ContentId) -> (SubblogId, &SubblogData) {
+        let (cat_id, _) = self.parent_category(content);
+        self.parent_subblog_of_category(cat_id)
+    }
+
+    // --- Cache key / URL ---
+
+    pub fn cache_key(&self, content: ContentId) -> String {
+        let (cat_id, cat) = self.parent_category(content);
+        let (_, sub) = self.parent_subblog_of_category(cat_id);
+        let c = self.content(content);
+        format!("{}/{}/{}", sub.slug, cat.slug, c.slug)
+    }
+
+    pub fn url_path(&self, content: ContentId, base_url: &str) -> String {
+        let (cat_id, cat) = self.parent_category(content);
+        let (_, sub) = self.parent_subblog_of_category(cat_id);
+        let c = self.content(content);
+        format!("{}/{}/{}/{}/", base_url, sub.slug, cat.slug, c.slug)
+    }
+
+    // --- Tags ---
+
+    pub fn tags_for_subblog(
+        &self,
+        subblog: SubblogId,
+    ) -> BTreeMap<String, Vec<(ContentId, &ContentData)>> {
+        let mut tags: BTreeMap<String, Vec<(ContentId, &ContentData)>> = BTreeMap::new();
+
+        for (cat_id, _) in self.categories_of(subblog) {
+            for (content_id, content) in self.contents_of(cat_id) {
+                for tag in &content.frontmatter.tags {
+                    tags.entry(tag.clone()).or_default().push((content_id, content));
+                }
+            }
+        }
+
+        tags
+    }
+
+    // --- Mutation ---
+
+    pub fn set_compiled_html(&mut self, id: ContentId, html: String) {
+        match &mut self.graph[id.0] {
+            NodeKind::Content(data) => data.compiled_html = Some(html),
+            _ => panic!("ContentId does not point to a Content node"),
+        }
+    }
+
+    // --- Themes ---
+
+    pub fn unique_themes(&self) -> Vec<&str> {
+        let mut set = HashSet::new();
+        set.insert(self.config().theme());
+        for (_, sub) in self.subblogs() {
+            if let Some(ref theme) = sub.config.theme {
+                set.insert(theme.as_str());
+            }
+        }
+        set.into_iter().collect()
+    }
+
+    // --- Post counts ---
+
+    pub fn post_count_for_subblog(&self, subblog: SubblogId) -> usize {
+        self.categories_of(subblog)
+            .iter()
+            .map(|(cat_id, _)| self.post_count_for_category(*cat_id))
+            .sum()
+    }
+
+    pub fn post_count_for_category(&self, category: CategoryId) -> usize {
+        self.contents_of(category).len()
+    }
+
+    // --- Graph-powered queries ---
+
+    pub fn backlinks_to(&self, content: ContentId) -> Vec<(ContentId, &ContentData)> {
+        self.graph
+            .edges_directed(content.0, Direction::Incoming)
+            .filter(|e| *e.weight() == EdgeKind::References)
+            .filter_map(|e| match &self.graph[e.source()] {
+                NodeKind::Content(data) => Some((ContentId(e.source()), data)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[allow(dead_code)]
+    pub fn references_from(&self, content: ContentId) -> Vec<(ContentId, &ContentData)> {
+        self.graph
+            .edges_directed(content.0, Direction::Outgoing)
+            .filter(|e| *e.weight() == EdgeKind::References)
+            .filter_map(|e| match &self.graph[e.target()] {
+                NodeKind::Content(data) => Some((ContentId(e.target()), data)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn series_of(&self, content: ContentId) -> Option<(SeriesId, &SeriesData, u32)> {
+        for e in self.graph.edges_directed(content.0, Direction::Outgoing) {
+            if let EdgeKind::InSeries { episode } = e.weight() {
+                if let NodeKind::Series(data) = &self.graph[e.target()] {
+                    return Some((SeriesId(e.target()), data, *episode));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn series_episodes(&self, series: SeriesId) -> Vec<(ContentId, &ContentData, u32)> {
+        let mut episodes: Vec<(ContentId, &ContentData, u32)> = self
+            .graph
+            .edges_directed(series.0, Direction::Incoming)
+            .filter_map(|e| {
+                if let EdgeKind::InSeries { episode } = e.weight() {
+                    if let NodeKind::Content(data) = &self.graph[e.source()] {
+                        return Some((ContentId(e.source()), data, *episode));
+                    }
+                }
+                None
+            })
+            .collect();
+        episodes.sort_by_key(|(_, _, ep)| *ep);
+        episodes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_frontmatter(title: &str, date: &str) -> Frontmatter {
+        Frontmatter {
+            title: title.to_string(),
+            date: date.to_string(),
+            tags: vec![],
+            summary: None,
+            draft: false,
+            content_type: "post".to_string(),
+            refs: vec![],
+            series: None,
+            episode: None,
+        }
+    }
+
+    fn build_test_graph() -> ContentGraph {
+        let mut graph = DiGraph::new();
+        let config = SiteConfig {
+            title: "Test".to_string(),
+            base_url: "https://example.com".to_string(),
+            description: None,
+            default_theme: None,
+            api_token: None,
+            posts_per_page: None,
+        };
+        let site = graph.add_node(NodeKind::Site(SiteData {
+            config: config.clone(),
+        }));
+
+        // Subblog: anime
+        let anime = graph.add_node(NodeKind::Subblog(SubblogData {
+            slug: "anime".to_string(),
+            config: SubblogConfig {
+                name: "Anime".to_string(),
+                description: None,
+                theme: None,
+            },
+        }));
+        graph.add_edge(site, anime, EdgeKind::Contains);
+
+        // Category: dragonball
+        let dbz = graph.add_node(NodeKind::Category(CategoryData {
+            slug: "dragonball".to_string(),
+            config: CategoryConfig {
+                name: "Dragon Ball".to_string(),
+                description: None,
+            },
+        }));
+        graph.add_edge(anime, dbz, EdgeKind::Contains);
+
+        // Post: ep-001
+        let mut fm1 = make_frontmatter("Episode 1", "2026-02-01");
+        fm1.tags = vec!["dbz".to_string(), "saiyan".to_string()];
+        fm1.series = Some("dbz-saga".to_string());
+        fm1.episode = Some(1);
+        fm1.refs = vec!["anime/dragonball/goku".to_string()];
+
+        let ep1 = graph.add_node(NodeKind::Content(ContentData {
+            slug: "ep-001".to_string(),
+            content_type: ContentType::Post,
+            frontmatter: fm1,
+            typst_body: "= Episode 1".to_string(),
+            compiled_html: None,
+        }));
+        graph.add_edge(dbz, ep1, EdgeKind::Contains);
+
+        // Post: ep-002
+        let mut fm2 = make_frontmatter("Episode 2", "2026-02-02");
+        fm2.tags = vec!["dbz".to_string()];
+        fm2.series = Some("dbz-saga".to_string());
+        fm2.episode = Some(2);
+
+        let ep2 = graph.add_node(NodeKind::Content(ContentData {
+            slug: "ep-002".to_string(),
+            content_type: ContentType::Post,
+            frontmatter: fm2,
+            typst_body: "= Episode 2".to_string(),
+            compiled_html: None,
+        }));
+        graph.add_edge(dbz, ep2, EdgeKind::Contains);
+
+        // Page: goku (wiki-style)
+        let fm_goku = Frontmatter {
+            title: "Goku".to_string(),
+            date: "2026-01-01".to_string(),
+            tags: vec!["saiyan".to_string()],
+            summary: Some("Character page".to_string()),
+            draft: false,
+            content_type: "page".to_string(),
+            refs: vec![],
+            series: None,
+            episode: None,
+        };
+
+        let goku = graph.add_node(NodeKind::Content(ContentData {
+            slug: "goku".to_string(),
+            content_type: ContentType::Page,
+            frontmatter: fm_goku,
+            typst_body: "= Goku".to_string(),
+            compiled_html: None,
+        }));
+        graph.add_edge(dbz, goku, EdgeKind::Contains);
+
+        // Tags
+        let tag_dbz = graph.add_node(NodeKind::Tag(TagData {
+            name: "dbz".to_string(),
+        }));
+        let tag_saiyan = graph.add_node(NodeKind::Tag(TagData {
+            name: "saiyan".to_string(),
+        }));
+        graph.add_edge(ep1, tag_dbz, EdgeKind::TaggedWith);
+        graph.add_edge(ep1, tag_saiyan, EdgeKind::TaggedWith);
+        graph.add_edge(ep2, tag_dbz, EdgeKind::TaggedWith);
+        graph.add_edge(goku, tag_saiyan, EdgeKind::TaggedWith);
+
+        // Series
+        let series = graph.add_node(NodeKind::Series(SeriesData {
+            slug: "dbz-saga".to_string(),
+        }));
+        graph.add_edge(ep1, series, EdgeKind::InSeries { episode: 1 });
+        graph.add_edge(ep2, series, EdgeKind::InSeries { episode: 2 });
+
+        // Cross-reference: ep-001 → goku
+        graph.add_edge(ep1, goku, EdgeKind::References);
+
+        ContentGraph { graph, site }
+    }
+
+    #[test]
+    fn test_subblogs() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        assert_eq!(subs.len(), 1);
+        assert_eq!(subs[0].1.slug, "anime");
+    }
+
+    #[test]
+    fn test_categories() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        let cats = g.categories_of(subs[0].0);
+        assert_eq!(cats.len(), 1);
+        assert_eq!(cats[0].1.slug, "dragonball");
+    }
+
+    #[test]
+    fn test_contents_sorted_by_date() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        let cats = g.categories_of(subs[0].0);
+        let contents = g.contents_of(cats[0].0);
+        // 3 items: ep-002 (2026-02-02), ep-001 (2026-02-01), goku (2026-01-01) — date desc
+        assert_eq!(contents.len(), 3);
+        assert_eq!(contents[0].1.slug, "ep-002");
+        assert_eq!(contents[1].1.slug, "ep-001");
+        assert_eq!(contents[2].1.slug, "goku");
+    }
+
+    #[test]
+    fn test_ancestry() {
+        let g = build_test_graph();
+        let all = g.all_content();
+        let (content_id, sub_id, cat_id) = all[0];
+
+        let (parent_cat, _) = g.parent_category(content_id);
+        assert_eq!(parent_cat, cat_id);
+
+        let (parent_sub, _) = g.parent_subblog_of_content(content_id);
+        assert_eq!(parent_sub, sub_id);
+    }
+
+    #[test]
+    fn test_cache_key() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        let cats = g.categories_of(subs[0].0);
+        let contents = g.contents_of(cats[0].0);
+        // ep-002 is first (date desc)
+        let key = g.cache_key(contents[0].0);
+        assert_eq!(key, "anime/dragonball/ep-002");
+    }
+
+    #[test]
+    fn test_tags_for_subblog() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        let tags = g.tags_for_subblog(subs[0].0);
+        assert_eq!(tags.len(), 2); // "dbz" and "saiyan"
+        assert_eq!(tags["dbz"].len(), 2); // ep-001, ep-002
+        assert_eq!(tags["saiyan"].len(), 2); // ep-001, goku
+    }
+
+    #[test]
+    fn test_backlinks() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        let cats = g.categories_of(subs[0].0);
+        let contents = g.contents_of(cats[0].0);
+        // goku is contents[2]
+        let goku_id = contents[2].0;
+        let backlinks = g.backlinks_to(goku_id);
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].1.slug, "ep-001");
+    }
+
+    #[test]
+    fn test_series() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        let cats = g.categories_of(subs[0].0);
+        let contents = g.contents_of(cats[0].0);
+        // ep-001 is contents[1]
+        let ep1_id = contents[1].0;
+
+        let (series_id, series_data, episode) = g.series_of(ep1_id).unwrap();
+        assert_eq!(series_data.slug, "dbz-saga");
+        assert_eq!(episode, 1);
+
+        let episodes = g.series_episodes(series_id);
+        assert_eq!(episodes.len(), 2);
+        assert_eq!(episodes[0].2, 1); // episode 1
+        assert_eq!(episodes[1].2, 2); // episode 2
+    }
+
+    #[test]
+    fn test_set_compiled_html() {
+        let mut g = build_test_graph();
+        let all = g.all_content();
+        let (cid, _, _) = all[0];
+        assert!(g.content(cid).compiled_html.is_none());
+        g.set_compiled_html(cid, "<p>Hello</p>".to_string());
+        assert_eq!(
+            g.content(cid).compiled_html.as_deref(),
+            Some("<p>Hello</p>")
+        );
+    }
+
+    #[test]
+    fn test_unique_themes() {
+        let g = build_test_graph();
+        let themes = g.unique_themes();
+        assert_eq!(themes.len(), 1);
+        assert!(themes.contains(&"default"));
+    }
+
+    #[test]
+    fn test_post_counts() {
+        let g = build_test_graph();
+        let subs = g.subblogs();
+        assert_eq!(g.post_count_for_subblog(subs[0].0), 3);
+        let cats = g.categories_of(subs[0].0);
+        assert_eq!(g.post_count_for_category(cats[0].0), 3);
+    }
+}

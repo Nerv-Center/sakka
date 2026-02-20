@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ site.title }}{% endblock %}</title>
+    <link rel="stylesheet" href="{{ site.base_url }}/static/style.css">
+    <link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.base_url }}/feed.xml">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github.min.css">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <nav class="site-nav">
+        <a href="{{ site.base_url }}/" class="site-title">{{ site.title }}</a>
+        <ul>
+        {% for sb in subblogs_nav %}
+            <li><a href="{{ site.base_url }}/{{ sb.slug }}/">{{ sb.name }}</a></li>
+        {% endfor %}
+        </ul>
+    </nav>
+    <main>
+        {% block content %}{% endblock %}
+    </main>
+    <footer>
+        <p>Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
+    </footer>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+    <script>hljs.highlightAll();</script>
+    <script src="{{ site.base_url }}/static/components.js"></script>
+</body>
+</html>
