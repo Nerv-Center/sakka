@@ -34,7 +34,8 @@ const series = ref('')
 const episode = ref<number | null>(null)
 const refs = ref<string[]>([])
 const refInput = ref('')
-const body = ref('')
+const defaultBody = '#import "sakka.typ": youtube, web-img, accordion, sort-table\n\n'
+const body = ref(isNew ? defaultBody : '')
 
 // --- UI state ---
 const loading = ref(!isNew)
@@ -184,7 +185,11 @@ async function compilePreview() {
     previewHtml.value = result.html
     previewStatus.value = 'ok'
   } catch (e: any) {
-    previewHtml.value = `<p style="color:#e53e3e">${e.message || 'Preview failed'}</p>`
+    const msg = (e.message || 'Preview failed')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+    previewHtml.value = `<p style="color:#e53e3e">${msg}</p>`
     previewStatus.value = 'error'
   }
 }
@@ -410,8 +415,10 @@ async function handleDelete() {
         <div class="ml-auto">
           <input
             v-model="date"
-            type="date"
-            class="px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
+            type="text"
+            placeholder="YYYY-MM-DD"
+            pattern="\d{4}-\d{2}-\d{2}"
+            class="px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 font-mono w-28"
           >
         </div>
       </div>
