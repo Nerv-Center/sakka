@@ -24,7 +24,9 @@ axum = { version = "0.8", features = ["multipart"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"], optional = true }
 notify = { version = "7", optional = true }
 tower-http = { version = "0.6", features = ["fs", "cors"], optional = true }
+rust-embed = { version = "8", optional = true }
+mime_guess = { version = "2", optional = true }
 
 [features]
 default = ["serve"]
-serve = ["dep:axum", "dep:tokio", "dep:notify", "dep:tower-http"]
+serve = ["dep:axum", "dep:tokio", "dep:notify", "dep:tower-http", "dep:rust-embed", "dep:mime_guess"]

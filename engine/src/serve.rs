@@ -3,15 +3,21 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use axum::extract::Request;
-use axum::http::{HeaderName, HeaderValue};
+use axum::http::{header, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
+use axum::response::IntoResponse;
 use axum::Router;
+use rust_embed::Embed;
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::api;
 use crate::builder;
 use crate::config::{HeadersConfig, SiteConfig};
+
+#[derive(Embed)]
+#[folder = "../web/dist/"]
+struct AdminAssets;
 
 pub struct AppState {
     pub project_dir: PathBuf,
@@ -53,16 +59,15 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
         let fallback = ServeDir::new(&output_dir)
             .not_found_service(ServeFile::new(output_dir.join("404.html")));
 
-        // CMS SPA: serve web/dist/ at /_admin/, with SPA fallback to index.html
-        let admin_dir = project_dir.join("web").join("dist");
-        let admin_spa = ServeDir::new(&admin_dir)
-            .not_found_service(ServeFile::new(admin_dir.join("index.html")));
+        // CMS SPA: serve embedded web assets at /_admin/
 
         let security_headers = Arc::new(resolve_security_headers(&config.headers));
 
         let app = Router::new()
             .nest("/api", api_routes)
-            .nest_service("/_admin", admin_spa)
+            .route("/_admin", axum::routing::get(serve_admin))
+            .route("/_admin/", axum::routing::get(serve_admin))
+            .route("/_admin/{*path}", axum::routing::get(serve_admin))
             .fallback_service(fallback)
             .layer(CorsLayer::permissive())
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
@@ -140,6 +145,36 @@ fn resolve_security_headers(config: &HeadersConfig) -> Vec<(HeaderName, HeaderVa
     }
 
     headers
+}
+
+async fn serve_admin(uri: Uri) -> impl IntoResponse {
+    let raw = uri.path().strip_prefix("/_admin").unwrap_or(uri.path());
+    let path = raw.trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+
+    match AdminAssets::get(path) {
+        Some(content) => {
+            let mime = mime_guess::from_path(path).first_or_octet_stream();
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, mime.as_ref())],
+                content.data,
+            )
+                .into_response()
+        }
+        None => {
+            // SPA fallback: serve index.html for client-side routing
+            match AdminAssets::get("index.html") {
+                Some(content) => (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "text/html")],
+                    content.data,
+                )
+                    .into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }
 }
 
 fn watch_and_rebuild(project_dir: &std::path::Path, output_dir: &std::path::Path) -> Result<()> {
