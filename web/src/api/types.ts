@@ -1,16 +1,22 @@
 // Mirrors the Rust API structs in engine/src/api/
 
-// --- Subblogs ---
+// --- Spaces ---
 
-export interface SubblogInfo {
+export interface SpaceInfo {
   slug: string
   name: string
   description: string | null
   theme: string | null
 }
 
-export interface CreateSubblog {
+export interface CreateSpace {
   name: string
+  description?: string
+  theme?: string
+}
+
+export interface UpdateSpace {
+  name?: string
   description?: string
   theme?: string
 }
@@ -40,7 +46,7 @@ export interface PostInfo {
 }
 
 export interface PostEntry extends PostInfo {
-  subblog: string
+  space: string
   category: string
 }
 
@@ -68,7 +74,7 @@ export interface UpdatePost {
 
 export interface MediaEntry {
   name: string
-  subblog: string
+  space: string
   category: string
   size: number
   path: string

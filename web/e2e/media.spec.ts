@@ -12,8 +12,8 @@ test.describe('Media', () => {
     await page.goto('/_admin/media')
     await page.getByRole('button', { name: 'Upload' }).click()
     await expect(page.getByText('Upload files')).toBeVisible()
-    // Should have subblog and category selects with labels
-    await expect(page.locator('label:has-text("Subblog")')).toBeVisible()
+    // Should have space and category selects with labels
+    await expect(page.locator('label:has-text("Space")')).toBeVisible()
     await expect(page.locator('label:has-text("Category")')).toBeVisible()
   })
 
@@ -24,10 +24,10 @@ test.describe('Media', () => {
     await page.getByRole('button', { name: 'Upload' }).click()
     await expect(page.getByText('Upload files')).toBeVisible()
 
-    // Select subblog and category via the upload panel's selects
+    // Select space and category via the upload panel's selects
     const uploadPanel = page.locator('.mb-5.p-4')
-    const subblogSelect = uploadPanel.locator('select').first()
-    await subblogSelect.selectOption('example')
+    const spaceSelect = uploadPanel.locator('select').first()
+    await spaceSelect.selectOption('example')
     // Wait for categories to load
     const categorySelect = uploadPanel.locator('select').nth(1)
     await expect(categorySelect).toBeEnabled({ timeout: 5000 })

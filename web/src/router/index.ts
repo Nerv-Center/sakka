@@ -18,7 +18,7 @@ const router = createRouter({
       component: () => import('../pages/ContentPage.vue'),
     },
     {
-      path: '/editor/:subblog?/:category?/:slug?',
+      path: '/editor/:space?/:category?/:slug?',
       name: 'editor',
       component: () => import('../pages/EditorPage.vue'),
     },

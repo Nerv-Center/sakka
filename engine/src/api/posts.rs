@@ -30,7 +30,7 @@ pub struct PostFull {
 pub struct PostEntry {
     #[serde(flatten)]
     pub info: PostInfo,
-    pub subblog: String,
+    pub space: String,
     pub category: String,
 }
 
@@ -62,22 +62,22 @@ pub async fn list_all(
         return Ok(Json(entries));
     }
 
-    for sb_entry in std::fs::read_dir(&content_dir)? {
-        let sb_entry = sb_entry?;
-        let sb_path = sb_entry.path();
-        if !sb_path.is_dir() {
+    for sp_entry in std::fs::read_dir(&content_dir)? {
+        let sp_entry = sp_entry?;
+        let sp_path = sp_entry.path();
+        if !sp_path.is_dir() {
             continue;
         }
-        let subblog = sb_path
+        let space = sp_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("")
             .to_string();
-        if subblog.starts_with('.') {
+        if space.starts_with('.') {
             continue;
         }
 
-        for cat_entry in std::fs::read_dir(&sb_path)? {
+        for cat_entry in std::fs::read_dir(&sp_path)? {
             let cat_entry = cat_entry?;
             let cat_path = cat_entry.path();
             if !cat_path.is_dir() {
@@ -115,7 +115,7 @@ pub async fn list_all(
                             summary: fm.summary,
                             draft: fm.draft,
                         },
-                        subblog: subblog.clone(),
+                        space: space.clone(),
                         category: category.clone(),
                     });
                 }
@@ -129,15 +129,15 @@ pub async fn list_all(
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
-    Path((subblog, category)): Path<(String, String)>,
+    Path((space, category)): Path<(String, String)>,
 ) -> Result<Json<Vec<PostInfo>>, ApiError> {
     let cat_dir = state
         .project_dir
         .join("content")
-        .join(&subblog)
+        .join(&space)
         .join(&category);
     if !cat_dir.exists() {
-        return Err(anyhow::anyhow!("Category '{}/{}' not found", subblog, category).into());
+        return Err(anyhow::anyhow!("Category '{}/{}' not found", space, category).into());
     }
 
     let mut posts = Vec::new();
@@ -172,17 +172,17 @@ pub async fn list(
 
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
-    Path((subblog, category, slug)): Path<(String, String, String)>,
+    Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<PostFull>, ApiError> {
     let path = state
         .project_dir
         .join("content")
-        .join(&subblog)
+        .join(&space)
         .join(&category)
         .join(format!("{}.typ", slug));
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", subblog, category, slug).into());
+        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", space, category, slug).into());
     }
 
     let raw = std::fs::read_to_string(&path)?;
@@ -203,18 +203,18 @@ pub async fn get_one(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
-    Path((subblog, category)): Path<(String, String)>,
+    Path((space, category)): Path<(String, String)>,
     Json(payload): Json<CreatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     let slug = slug::slugify(&payload.title);
     let cat_dir = state
         .project_dir
         .join("content")
-        .join(&subblog)
+        .join(&space)
         .join(&category);
 
     if !cat_dir.exists() {
-        return Err(anyhow::anyhow!("Category '{}/{}' not found", subblog, category).into());
+        return Err(anyhow::anyhow!("Category '{}/{}' not found", space, category).into());
     }
 
     let path = cat_dir.join(format!("{}.typ", slug));
@@ -260,18 +260,18 @@ pub async fn create(
 
 pub async fn update(
     State(state): State<Arc<AppState>>,
-    Path((subblog, category, slug)): Path<(String, String, String)>,
+    Path((space, category, slug)): Path<(String, String, String)>,
     Json(payload): Json<UpdatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     let path = state
         .project_dir
         .join("content")
-        .join(&subblog)
+        .join(&space)
         .join(&category)
         .join(format!("{}.typ", slug));
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", subblog, category, slug).into());
+        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", space, category, slug).into());
     }
 
     let raw = std::fs::read_to_string(&path)?;
@@ -328,17 +328,17 @@ pub async fn update(
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
-    Path((subblog, category, slug)): Path<(String, String, String)>,
+    Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let path = state
         .project_dir
         .join("content")
-        .join(&subblog)
+        .join(&space)
         .join(&category)
         .join(format!("{}.typ", slug));
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", subblog, category, slug).into());
+        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", space, category, slug).into());
     }
 
     std::fs::remove_file(&path)?;

@@ -2,9 +2,9 @@
 import { ref, onMounted } from 'vue'
 import {
   getSettings, updateSettings,
-  listSubblogs, listCategories, createSubblog,
+  listSpaces, listCategories, createSpace, updateSpace,
 } from '../api/client'
-import type { SubblogInfo, CategoryInfo } from '../api/types'
+import type { SpaceInfo, CategoryInfo } from '../api/types'
 
 // Site settings
 const title = ref('')
@@ -14,39 +14,39 @@ const defaultTheme = ref('')
 const postsPerPage = ref(10)
 const themes = ref<string[]>([])
 
-// Subblogs
-const subblogs = ref<SubblogInfo[]>([])
-const subblogCategories = ref<Record<string, CategoryInfo[]>>({})
+// Spaces
+const spaces = ref<SpaceInfo[]>([])
+const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
 
-// New subblog form
-const showNewSubblog = ref(false)
-const newSubblogName = ref('')
-const newSubblogTheme = ref('')
+// New space form
+const showNewSpace = ref(false)
+const newSpaceName = ref('')
+const newSpaceTheme = ref('')
 
 // State
 const loading = ref(true)
 const saving = ref(false)
 const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
 const error = ref('')
-const creatingSubblog = ref(false)
+const creatingSpace = ref(false)
 
 onMounted(async () => {
   try {
-    const [settings, sbs] = await Promise.all([getSettings(), listSubblogs()])
+    const [settings, sbs] = await Promise.all([getSettings(), listSpaces()])
     title.value = settings.config.title
     baseUrl.value = settings.config.base_url
     description.value = settings.config.description ?? ''
     defaultTheme.value = settings.config.default_theme ?? ''
     postsPerPage.value = settings.config.posts_per_page ?? 10
     themes.value = settings.themes
-    subblogs.value = sbs
+    spaces.value = sbs
 
-    // Load categories for each subblog
+    // Load categories for each space
     const catResults = await Promise.all(
       sbs.map(sb => listCategories(sb.slug).then(cats => [sb.slug, cats] as const))
     )
     for (const [slug, cats] of catResults) {
-      subblogCategories.value[slug] = cats
+      spaceCategories.value[slug] = cats
     }
   } catch (e: any) {
     error.value = e.message || 'Failed to load settings'
@@ -77,24 +77,34 @@ async function saveSettings() {
   }
 }
 
-async function handleCreateSubblog() {
-  if (!newSubblogName.value.trim()) return
-  creatingSubblog.value = true
+async function handleSpaceThemeChange(slug: string, theme: string) {
+  try {
+    const updated = await updateSpace(slug, { theme })
+    const idx = spaces.value.findIndex(s => s.slug === slug)
+    if (idx !== -1) spaces.value[idx] = updated
+  } catch (e: any) {
+    error.value = e.message || 'Failed to update space theme'
+  }
+}
+
+async function handleCreateSpace() {
+  if (!newSpaceName.value.trim()) return
+  creatingSpace.value = true
   error.value = ''
   try {
-    const sb = await createSubblog({
-      name: newSubblogName.value.trim(),
-      theme: newSubblogTheme.value || undefined,
+    const sb = await createSpace({
+      name: newSpaceName.value.trim(),
+      theme: newSpaceTheme.value || undefined,
     })
-    subblogs.value.push(sb)
-    subblogCategories.value[sb.slug] = []
-    newSubblogName.value = ''
-    newSubblogTheme.value = ''
-    showNewSubblog.value = false
+    spaces.value.push(sb)
+    spaceCategories.value[sb.slug] = []
+    newSpaceName.value = ''
+    newSpaceTheme.value = ''
+    showNewSpace.value = false
   } catch (e: any) {
-    error.value = e.message || 'Failed to create subblog'
+    error.value = e.message || 'Failed to create space'
   } finally {
-    creatingSubblog.value = false
+    creatingSpace.value = false
   }
 }
 </script>
@@ -183,36 +193,36 @@ async function handleCreateSubblog() {
           </div>
         </div>
 
-        <!-- Subblogs Card -->
+        <!-- Spaces Card -->
         <div class="bg-white rounded-lg border border-gray-200 p-5">
           <div class="flex items-center mb-4">
-            <h2 class="text-sm font-semibold text-gray-900">Subblogs</h2>
+            <h2 class="text-sm font-semibold text-gray-900">Spaces</h2>
             <div class="flex-1"></div>
             <button
               class="text-sm text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer"
-              @click="showNewSubblog = !showNewSubblog"
+              @click="showNewSpace = !showNewSpace"
             >
-              {{ showNewSubblog ? 'Cancel' : 'Add' }}
+              {{ showNewSpace ? 'Cancel' : 'Add' }}
             </button>
           </div>
 
-          <!-- New subblog form -->
-          <div v-if="showNewSubblog" class="mb-4 p-3 bg-gray-50 rounded-md">
+          <!-- New space form -->
+          <div v-if="showNewSpace" class="mb-4 p-3 bg-gray-50 rounded-md">
             <div class="flex items-end gap-3">
               <div class="flex-1">
                 <label class="block text-xs text-gray-500 mb-0.5">Name</label>
                 <input
-                  v-model="newSubblogName"
+                  v-model="newSpaceName"
                   type="text"
                   placeholder="e.g. Anime"
                   class="w-full px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-                  @keydown.enter="handleCreateSubblog"
+                  @keydown.enter="handleCreateSpace"
                 >
               </div>
               <div class="w-36">
                 <label class="block text-xs text-gray-500 mb-0.5">Theme</label>
                 <select
-                  v-model="newSubblogTheme"
+                  v-model="newSpaceTheme"
                   class="w-full px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
                 >
                   <option value="">Site default</option>
@@ -221,21 +231,21 @@ async function handleCreateSubblog() {
               </div>
               <button
                 class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
-                :disabled="!newSubblogName.trim() || creatingSubblog"
-                @click="handleCreateSubblog"
+                :disabled="!newSpaceName.trim() || creatingSpace"
+                @click="handleCreateSpace"
               >
                 Create
               </button>
             </div>
           </div>
 
-          <!-- Subblog list -->
-          <div v-if="subblogs.length === 0" class="text-sm text-gray-400 py-4 text-center">
-            No subblogs yet.
+          <!-- Space list -->
+          <div v-if="spaces.length === 0" class="text-sm text-gray-400 py-4 text-center">
+            No spaces yet.
           </div>
           <div v-else class="divide-y divide-gray-100">
             <div
-              v-for="sb in subblogs"
+              v-for="sb in spaces"
               :key="sb.slug"
               class="py-2.5 flex items-center gap-3"
             >
@@ -243,11 +253,16 @@ async function handleCreateSubblog() {
                 <div class="text-sm font-medium text-gray-900">{{ sb.name }}</div>
                 <div class="text-xs text-gray-400 font-mono">{{ sb.slug }}</div>
               </div>
+              <select
+                :value="sb.theme ?? ''"
+                @change="handleSpaceThemeChange(sb.slug, ($event.target as HTMLSelectElement).value)"
+                class="px-2 py-0.5 text-xs rounded border border-gray-200 bg-white outline-none focus:border-indigo-400"
+              >
+                <option value="">Site default</option>
+                <option v-for="t in themes" :key="t" :value="t">{{ t }}</option>
+              </select>
               <div class="text-xs text-gray-400">
-                {{ sb.theme ?? 'default' }}
-              </div>
-              <div class="text-xs text-gray-400">
-                {{ subblogCategories[sb.slug]?.length ?? 0 }} categories
+                {{ spaceCategories[sb.slug]?.length ?? 0 }} categories
               </div>
             </div>
           </div>

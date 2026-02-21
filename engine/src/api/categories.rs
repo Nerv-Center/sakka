@@ -23,15 +23,15 @@ pub struct CreateCategory {
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
-    Path(subblog): Path<String>,
+    Path(space): Path<String>,
 ) -> Result<Json<Vec<CategoryInfo>>, ApiError> {
-    let subblog_dir = state.project_dir.join("content").join(&subblog);
-    if !subblog_dir.exists() {
-        return Err(anyhow::anyhow!("Subblog '{}' not found", subblog).into());
+    let space_dir = state.project_dir.join("content").join(&space);
+    if !space_dir.exists() {
+        return Err(anyhow::anyhow!("Space '{}' not found", space).into());
     }
 
     let mut categories = Vec::new();
-    for entry in std::fs::read_dir(&subblog_dir)? {
+    for entry in std::fs::read_dir(&space_dir)? {
         let entry = entry?;
         let path = entry.path();
         if !path.is_dir() {
@@ -68,16 +68,16 @@ pub async fn list(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
-    Path(subblog): Path<String>,
+    Path(space): Path<String>,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
     let slug = slug::slugify(&payload.name);
-    let subblog_dir = state.project_dir.join("content").join(&subblog);
-    if !subblog_dir.exists() {
-        return Err(anyhow::anyhow!("Subblog '{}' not found", subblog).into());
+    let space_dir = state.project_dir.join("content").join(&space);
+    if !space_dir.exists() {
+        return Err(anyhow::anyhow!("Space '{}' not found", space).into());
     }
 
-    let cat_dir = subblog_dir.join(&slug);
+    let cat_dir = space_dir.join(&slug);
     if cat_dir.exists() {
         return Err(anyhow::anyhow!("Category '{}' already exists", slug).into());
     }

@@ -90,21 +90,21 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
     let global_feed = feed::render_global_feed(&graph);
     std::fs::write(output_dir.join("feed.xml"), global_feed)?;
 
-    // Subblog pages
-    for (sub_id, sub_data) in graph.subblogs() {
-        let subblog_dir = output_dir.join(&sub_data.slug);
-        std::fs::create_dir_all(&subblog_dir)?;
+    // Space pages
+    for (sub_id, space_data) in graph.spaces() {
+        let space_dir = output_dir.join(&space_data.slug);
+        std::fs::create_dir_all(&space_dir)?;
 
-        let index_html = pages::render_subblog_index(&templates, &graph, sub_id)?;
-        std::fs::write(subblog_dir.join("index.html"), index_html)?;
+        let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
+        std::fs::write(space_dir.join("index.html"), index_html)?;
 
-        // Subblog RSS feed
-        let subblog_feed = feed::render_subblog_feed(&graph, sub_id);
-        std::fs::write(subblog_dir.join("feed.xml"), subblog_feed)?;
+        // Space RSS feed
+        let space_feed = feed::render_space_feed(&graph, sub_id);
+        std::fs::write(space_dir.join("feed.xml"), space_feed)?;
 
         // Category pages (paginated)
         for (cat_id, cat_data) in graph.categories_of(sub_id) {
-            let cat_dir = subblog_dir.join(&cat_data.slug);
+            let cat_dir = space_dir.join(&cat_data.slug);
             std::fs::create_dir_all(&cat_dir)?;
 
             let total_posts = graph.post_count_for_category(cat_id);
@@ -138,9 +138,9 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
         }
 
         // Tag pages (paginated)
-        let tags = graph.tags_for_subblog(sub_id);
+        let tags = graph.tags_for_space(sub_id);
         if !tags.is_empty() {
-            let tags_dir = subblog_dir.join("tags");
+            let tags_dir = space_dir.join("tags");
             std::fs::create_dir_all(&tags_dir)?;
 
             for (tag, posts) in &tags {

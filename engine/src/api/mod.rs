@@ -14,7 +14,7 @@ pub mod categories;
 pub mod media;
 pub mod posts;
 pub mod settings;
-pub mod subblogs;
+pub mod spaces;
 
 type ApiState = Arc<AppState>;
 
@@ -50,18 +50,18 @@ pub fn router(state: ApiState) -> Router {
     // Read-only routes don't require auth
     let public = Router::new()
         .route("/posts", get(posts::list_all))
-        .route("/subblogs", get(subblogs::list))
-        .route("/subblogs/{subblog}", get(subblogs::get_one))
+        .route("/spaces", get(spaces::list))
+        .route("/spaces/{space}", get(spaces::get_one))
         .route(
-            "/subblogs/{subblog}/categories",
+            "/spaces/{space}/categories",
             get(categories::list),
         )
         .route(
-            "/subblogs/{subblog}/{category}/posts",
+            "/spaces/{space}/{category}/posts",
             get(posts::list),
         )
         .route(
-            "/subblogs/{subblog}/{category}/posts/{slug}",
+            "/spaces/{space}/{category}/posts/{slug}",
             get(posts::get_one),
         )
         .route("/media", get(media::list))
@@ -69,25 +69,26 @@ pub fn router(state: ApiState) -> Router {
 
     // Write routes require auth
     let protected = Router::new()
-        .route("/subblogs", post(subblogs::create))
+        .route("/spaces", post(spaces::create))
+        .route("/spaces/{space}", axum::routing::put(spaces::update))
         .route(
-            "/subblogs/{subblog}/categories",
+            "/spaces/{space}/categories",
             post(categories::create),
         )
         .route(
-            "/subblogs/{subblog}/{category}/posts",
+            "/spaces/{space}/{category}/posts",
             post(posts::create),
         )
         .route(
-            "/subblogs/{subblog}/{category}/posts/{slug}",
+            "/spaces/{space}/{category}/posts/{slug}",
             axum::routing::put(posts::update).delete(posts::delete),
         )
         .route(
-            "/media/{subblog}/{category}",
+            "/media/{space}/{category}",
             post(media::upload),
         )
         .route(
-            "/media/{subblog}/{category}/{filename}",
+            "/media/{space}/{category}/{filename}",
             axum::routing::delete(media::delete),
         )
         .route("/settings", axum::routing::put(settings::update_settings))

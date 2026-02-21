@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { listMedia, uploadMedia, deleteMedia, listSubblogs, listCategories } from '../api/client'
-import type { MediaEntry, SubblogInfo, CategoryInfo } from '../api/types'
+import { listMedia, uploadMedia, deleteMedia, listSpaces, listCategories } from '../api/client'
+import type { MediaEntry, SpaceInfo, CategoryInfo } from '../api/types'
 
 const files = ref<MediaEntry[]>([])
 const loading = ref(true)
@@ -9,11 +9,11 @@ const error = ref('')
 
 // Filters
 const search = ref('')
-const filterSubblog = ref('')
+const filterSpace = ref('')
 
 // Upload state
 const showUpload = ref(false)
-const uploadSubblog = ref('')
+const uploadSpace = ref('')
 const uploadCategory = ref('')
 const uploading = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -23,14 +23,14 @@ const selected = ref<MediaEntry | null>(null)
 const copied = ref(false)
 
 // Dropdown data
-const allSubblogs = ref<SubblogInfo[]>([])
+const allSpaces = ref<SpaceInfo[]>([])
 const uploadCategories = ref<CategoryInfo[]>([])
 
 onMounted(async () => {
   try {
-    const [m, s] = await Promise.all([listMedia(), listSubblogs()])
+    const [m, s] = await Promise.all([listMedia(), listSpaces()])
     files.value = m
-    allSubblogs.value = s
+    allSpaces.value = s
   } catch (e: any) {
     error.value = e.message || 'Failed to load'
   } finally {
@@ -44,13 +44,13 @@ const filteredFiles = computed(() => {
       const q = search.value.toLowerCase()
       if (!f.name.toLowerCase().includes(q)) return false
     }
-    if (filterSubblog.value && f.subblog !== filterSubblog.value) return false
+    if (filterSpace.value && f.space !== filterSpace.value) return false
     return true
   })
 })
 
-const uniqueSubblogs = computed(() => {
-  const set = new Set(files.value.map(f => f.subblog))
+const uniqueSpaces = computed(() => {
+  const set = new Set(files.value.map(f => f.space))
   return [...set].sort()
 })
 
@@ -78,8 +78,8 @@ function copySnippet() {
 }
 
 // Upload flow
-async function onUploadSubblogChange(sb: string) {
-  uploadSubblog.value = sb
+async function onUploadSpaceChange(sb: string) {
+  uploadSpace.value = sb
   uploadCategory.value = ''
   if (sb) {
     try {
@@ -98,16 +98,16 @@ function triggerFileInput() {
 
 async function handleFileSelect(e: Event) {
   const input = e.target as HTMLInputElement
-  if (!input.files?.length || !uploadSubblog.value || !uploadCategory.value) return
+  if (!input.files?.length || !uploadSpace.value || !uploadCategory.value) return
 
   uploading.value = true
   error.value = ''
   try {
-    const uploaded = await uploadMedia(uploadSubblog.value, uploadCategory.value, input.files)
+    const uploaded = await uploadMedia(uploadSpace.value, uploadCategory.value, input.files)
     files.value.push(...uploaded)
     files.value.sort((a, b) => a.name.localeCompare(b.name))
     showUpload.value = false
-    uploadSubblog.value = ''
+    uploadSpace.value = ''
     uploadCategory.value = ''
   } catch (e: any) {
     error.value = e.message || 'Upload failed'
@@ -122,7 +122,7 @@ async function handleDelete() {
   if (!confirm(`Delete "${selected.value.name}"?`)) return
 
   try {
-    await deleteMedia(selected.value.subblog, selected.value.category, selected.value.name)
+    await deleteMedia(selected.value.space, selected.value.category, selected.value.name)
     files.value = files.value.filter(f => f.path !== selected.value!.path)
     selected.value = null
   } catch (e: any) {
@@ -157,21 +157,21 @@ async function handleDelete() {
       <div class="text-sm font-medium text-gray-700 mb-3">Upload files</div>
       <div class="flex items-end gap-3">
         <div>
-          <label class="block text-xs text-gray-500 mb-0.5">Subblog</label>
+          <label class="block text-xs text-gray-500 mb-0.5">Space</label>
           <select
-            :value="uploadSubblog"
-            @change="onUploadSubblogChange(($event.target as HTMLSelectElement).value)"
+            :value="uploadSpace"
+            @change="onUploadSpaceChange(($event.target as HTMLSelectElement).value)"
             class="px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
           >
             <option value="">Select...</option>
-            <option v-for="sb in allSubblogs" :key="sb.slug" :value="sb.slug">{{ sb.name }}</option>
+            <option v-for="sb in allSpaces" :key="sb.slug" :value="sb.slug">{{ sb.name }}</option>
           </select>
         </div>
         <div>
           <label class="block text-xs text-gray-500 mb-0.5">Category</label>
           <select
             v-model="uploadCategory"
-            :disabled="!uploadSubblog"
+            :disabled="!uploadSpace"
             class="px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 disabled:opacity-50"
           >
             <option value="">Select...</option>
@@ -180,7 +180,7 @@ async function handleDelete() {
         </div>
         <button
           class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          :disabled="!uploadSubblog || !uploadCategory || uploading"
+          :disabled="!uploadSpace || !uploadCategory || uploading"
           @click="triggerFileInput"
         >
           {{ uploading ? 'Uploading...' : 'Choose Files' }}
@@ -210,11 +210,11 @@ async function handleDelete() {
         class="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white w-56 outline-none focus:border-indigo-400"
       >
       <select
-        v-model="filterSubblog"
+        v-model="filterSpace"
         class="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
       >
-        <option value="">All subblogs</option>
-        <option v-for="sb in uniqueSubblogs" :key="sb" :value="sb">{{ sb }}</option>
+        <option value="">All spaces</option>
+        <option v-for="sb in uniqueSpaces" :key="sb" :value="sb">{{ sb }}</option>
       </select>
     </div>
 
@@ -253,7 +253,7 @@ async function handleDelete() {
             <!-- Info -->
             <div class="p-2.5">
               <div class="text-xs font-medium text-gray-900 truncate">{{ file.name }}</div>
-              <div class="text-[10px] text-gray-400 mt-0.5">{{ file.subblog }}/{{ file.category }}</div>
+              <div class="text-[10px] text-gray-400 mt-0.5">{{ file.space }}/{{ file.category }}</div>
               <div class="text-[10px] text-gray-400">{{ formatSize(file.size) }}</div>
             </div>
           </div>
@@ -270,7 +270,7 @@ async function handleDelete() {
         </div>
 
         <div class="text-sm font-medium text-gray-900 break-all">{{ selected.name }}</div>
-        <div class="text-xs text-gray-400 mt-1">{{ selected.subblog }}/{{ selected.category }}</div>
+        <div class="text-xs text-gray-400 mt-1">{{ selected.space }}/{{ selected.category }}</div>
         <div class="text-xs text-gray-400">{{ formatSize(selected.size) }}</div>
 
         <!-- Copy snippet -->

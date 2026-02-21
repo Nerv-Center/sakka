@@ -10,7 +10,7 @@ test.describe('Dashboard', () => {
     // "Published" appears both as stat card and post badge — target the stat card
     await expect(page.locator('.grid >> text=Published')).toBeVisible()
     await expect(page.getByText('Drafts')).toBeVisible()
-    await expect(page.locator('.grid >> text=Subblogs')).toBeVisible()
+    await expect(page.locator('.grid >> text=Spaces')).toBeVisible()
   })
 
   test('shows recent posts', async ({ page }) => {

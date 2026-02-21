@@ -20,9 +20,9 @@ test.describe('Editor', () => {
     const titleInput = page.locator('input[placeholder="Post title"]')
     await titleInput.fill('E2E Test Post')
 
-    // Select subblog and category (selects inside <main>, not sidebar)
-    const subblogSelect = page.locator('main select').first()
-    await subblogSelect.selectOption('example')
+    // Select space and category (selects inside <main>, not sidebar)
+    const spaceSelect = page.locator('main select').first()
+    await spaceSelect.selectOption('example')
     // Wait for categories to load
     const categorySelect = page.locator('main select').nth(1)
     await expect(categorySelect).toBeEnabled({ timeout: 5000 })

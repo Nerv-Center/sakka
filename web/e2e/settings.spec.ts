@@ -11,10 +11,10 @@ test.describe('Settings', () => {
     await expect(titleInput).toHaveValue('Test Blog')
   })
 
-  test('shows subblogs list', async ({ page }) => {
+  test('shows spaces list', async ({ page }) => {
     await page.goto('/_admin/settings')
-    await expect(page.getByText('Subblogs')).toBeVisible()
-    // Scaffold has "example" subblog — use exact to avoid matching the slug "example" too
+    await expect(page.getByText('Spaces')).toBeVisible()
+    // Scaffold has "example" space — use exact to avoid matching the slug "example" too
     await expect(page.getByText('Example', { exact: true })).toBeVisible()
   })
 
@@ -40,7 +40,7 @@ test.describe('Settings', () => {
     await page.getByRole('button', { name: 'Save' }).click()
   })
 
-  test('create new subblog', async ({ page }) => {
+  test('create new space', async ({ page }) => {
     await page.goto('/_admin/settings')
 
     // Click Add

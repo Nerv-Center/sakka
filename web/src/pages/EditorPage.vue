@@ -8,22 +8,22 @@ import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
 import {
   getPost, createPost, updatePost, deletePost,
-  listSubblogs, listCategories, preview as apiPreview,
+  listSpaces, listCategories, preview as apiPreview,
 } from '../api/client'
-import type { SubblogInfo, CategoryInfo } from '../api/types'
+import type { SpaceInfo, CategoryInfo } from '../api/types'
 
 const route = useRoute()
 const router = useRouter()
 
 // --- Route params ---
-const paramSubblog = route.params.subblog as string | undefined
+const paramSpace = route.params.space as string | undefined
 const paramCategory = route.params.category as string | undefined
 const paramSlug = route.params.slug as string | undefined
 const isNew = !paramSlug
 
 // --- Form state ---
 const title = ref('')
-const selectedSubblog = ref(paramSubblog ?? '')
+const selectedSpace = ref(paramSpace ?? '')
 const selectedCategory = ref(paramCategory ?? '')
 const date = ref(new Date().toISOString().slice(0, 10))
 const tags = ref<string[]>([])
@@ -47,7 +47,7 @@ const previewHtml = ref('')
 const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
 
 // --- Dropdown data ---
-const allSubblogs = ref<SubblogInfo[]>([])
+const allSpaces = ref<SpaceInfo[]>([])
 const categories = ref<CategoryInfo[]>([])
 
 // --- CodeMirror ---
@@ -61,24 +61,24 @@ const slug = ref(paramSlug ?? '')
 const isEditing = computed(() => !!slug.value)
 const canSave = computed(() =>
   title.value.trim() !== '' &&
-  selectedSubblog.value !== '' &&
+  selectedSpace.value !== '' &&
   selectedCategory.value !== '' &&
   !saving.value
 )
 
-// --- Load subblogs + categories ---
+// --- Load spaces + categories ---
 onMounted(async () => {
   try {
-    allSubblogs.value = await listSubblogs()
+    allSpaces.value = await listSpaces()
 
-    // If subblog is set (from route or selection), load its categories
-    if (selectedSubblog.value) {
-      categories.value = await listCategories(selectedSubblog.value)
+    // If space is set (from route or selection), load its categories
+    if (selectedSpace.value) {
+      categories.value = await listCategories(selectedSpace.value)
     }
 
     // Load existing post if editing
-    if (paramSubblog && paramCategory && paramSlug) {
-      const post = await getPost(paramSubblog, paramCategory, paramSlug)
+    if (paramSpace && paramCategory && paramSlug) {
+      const post = await getPost(paramSpace, paramCategory, paramSlug)
       title.value = post.title
       date.value = post.date
       tags.value = [...post.tags]
@@ -96,8 +96,8 @@ onMounted(async () => {
   }
 })
 
-// When subblog changes, reload categories
-watch(selectedSubblog, async (sb) => {
+// When space changes, reload categories
+watch(selectedSpace, async (sb) => {
   if (!sb) {
     categories.value = []
     selectedCategory.value = ''
@@ -159,7 +159,7 @@ function markDirty() {
 }
 
 // Mark dirty on frontmatter changes
-watch([title, selectedSubblog, selectedCategory, date, tags, draft, summary, series, episode, refs], () => {
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, series, episode, refs], () => {
   if (!loading.value) markDirty()
 }, { deep: true })
 
@@ -245,7 +245,7 @@ async function save() {
 
   try {
     if (isEditing.value) {
-      await updatePost(selectedSubblog.value, selectedCategory.value, slug.value, {
+      await updatePost(selectedSpace.value, selectedCategory.value, slug.value, {
         title: title.value,
         tags: tags.value,
         summary: summary.value || undefined,
@@ -253,7 +253,7 @@ async function save() {
         body: body.value,
       })
     } else {
-      const result = await createPost(selectedSubblog.value, selectedCategory.value, {
+      const result = await createPost(selectedSpace.value, selectedCategory.value, {
         title: title.value,
         tags: tags.value,
         summary: summary.value || undefined,
@@ -262,7 +262,7 @@ async function save() {
       })
       // Post created — switch to edit mode
       slug.value = result.slug
-      router.replace(`/editor/${selectedSubblog.value}/${selectedCategory.value}/${result.slug}`)
+      router.replace(`/editor/${selectedSpace.value}/${selectedCategory.value}/${result.slug}`)
     }
     saveStatus.value = 'saved'
   } catch (e: any) {
@@ -279,7 +279,7 @@ async function handleDelete() {
 
   saving.value = true
   try {
-    await deletePost(selectedSubblog.value, selectedCategory.value, slug.value)
+    await deletePost(selectedSpace.value, selectedCategory.value, slug.value)
     router.push('/content')
   } catch (e: any) {
     error.value = e.message || 'Delete failed'
@@ -312,8 +312,8 @@ async function handleDelete() {
       </button>
 
       <!-- Location breadcrumb -->
-      <div v-if="selectedSubblog" class="text-xs text-gray-400 flex items-center gap-1">
-        <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-medium">{{ selectedSubblog }}</span>
+      <div v-if="selectedSpace" class="text-xs text-gray-400 flex items-center gap-1">
+        <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-medium">{{ selectedSpace }}</span>
         <span v-if="selectedCategory">/</span>
         <span v-if="selectedCategory" class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-medium">{{ selectedCategory }}</span>
       </div>
@@ -390,17 +390,17 @@ async function handleDelete() {
       <!-- Location + Date row -->
       <div class="flex items-center gap-2 mt-3 flex-wrap">
         <select
-          v-model="selectedSubblog"
+          v-model="selectedSpace"
           :disabled="isEditing"
           class="px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <option value="">Subblog...</option>
-          <option v-for="sb in allSubblogs" :key="sb.slug" :value="sb.slug">{{ sb.name }}</option>
+          <option value="">Space...</option>
+          <option v-for="sb in allSpaces" :key="sb.slug" :value="sb.slug">{{ sb.name }}</option>
         </select>
         <span class="text-gray-400 text-sm">/</span>
         <select
           v-model="selectedCategory"
-          :disabled="isEditing || !selectedSubblog"
+          :disabled="isEditing || !selectedSpace"
           class="px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <option value="">Category...</option>

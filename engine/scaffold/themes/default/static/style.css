@@ -58,14 +58,14 @@ footer {
 }
 
 /* Home */
-.subblog-grid {
+.space-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
     gap: 1rem;
     margin-top: 2rem;
 }
 
-.subblog-card {
+.space-card {
     display: block;
     padding: 1.5rem;
     background: var(--card-bg);
@@ -74,13 +74,13 @@ footer {
     color: var(--fg);
 }
 
-.subblog-card:hover {
+.space-card:hover {
     border-color: var(--accent);
     text-decoration: none;
 }
 
-.subblog-card h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
-.subblog-card .post-count { color: var(--muted); font-size: 0.875rem; }
+.space-card h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
+.space-card .post-count { color: var(--muted); font-size: 0.875rem; }
 
 /* Post */
 .post-header { margin-bottom: 2rem; }

@@ -1,4 +1,4 @@
-use crate::content::graph::{ContentGraph, ContentId, SubblogId};
+use crate::content::graph::{ContentGraph, ContentId, SpaceId};
 
 fn rss_date(iso_date: &str) -> String {
     chrono::NaiveDate::parse_from_str(iso_date, "%Y-%m-%d")
@@ -43,7 +43,7 @@ fn render_items(items: &[FeedItem]) -> String {
 
 fn collect_feed_items<'a>(
     graph: &'a ContentGraph,
-    content_ids: &[(ContentId, SubblogId, crate::content::graph::CategoryId)],
+    content_ids: &[(ContentId, SpaceId, crate::content::graph::CategoryId)],
 ) -> Vec<FeedItem<'a>> {
     let base_url = &graph.config().base_url;
     let mut items: Vec<FeedItem> = content_ids
@@ -91,18 +91,18 @@ pub fn render_global_feed(graph: &ContentGraph) -> String {
     )
 }
 
-pub fn render_subblog_feed(graph: &ContentGraph, subblog: SubblogId) -> String {
-    let sub_data = graph.subblog(subblog);
+pub fn render_space_feed(graph: &ContentGraph, space: SpaceId) -> String {
+    let space_data = graph.space(space);
     let config = graph.config();
 
     let content_ids: Vec<_> = graph
-        .categories_of(subblog)
+        .categories_of(space)
         .iter()
         .flat_map(|(cat_id, _)| {
             graph
                 .contents_of(*cat_id)
                 .into_iter()
-                .map(|(cid, _)| (cid, subblog, *cat_id))
+                .map(|(cid, _)| (cid, space, *cat_id))
         })
         .collect();
 
@@ -119,11 +119,11 @@ pub fn render_subblog_feed(graph: &ContentGraph, subblog: SubblogId) -> String {
          {}\
          \x20 </channel>\n\
          </rss>\n",
-        xml_escape(&sub_data.config.name),
+        xml_escape(&space_data.config.name),
         xml_escape(&config.title),
         xml_escape(&config.base_url),
-        xml_escape(&sub_data.slug),
-        xml_escape(sub_data.config.description.as_deref().unwrap_or("")),
+        xml_escape(&space_data.slug),
+        xml_escape(space_data.config.description.as_deref().unwrap_or("")),
         rendered,
     )
 }

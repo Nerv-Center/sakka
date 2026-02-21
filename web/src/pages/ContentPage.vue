@@ -1,26 +1,26 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSubblogs } from '../api/client'
-import type { PostEntry, SubblogInfo } from '../api/types'
+import { listAllPosts, listSpaces } from '../api/client'
+import type { PostEntry, SpaceInfo } from '../api/types'
 
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
-const subblogs = ref<SubblogInfo[]>([])
+const spaces = ref<SpaceInfo[]>([])
 const loading = ref(true)
 const error = ref('')
 
 // Filters
 const search = ref('')
-const filterSubblog = ref('')
+const filterSpace = ref('')
 const filterStatus = ref('')
 
 onMounted(async () => {
   try {
-    const [p, s] = await Promise.all([listAllPosts(), listSubblogs()])
+    const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
     posts.value = p
-    subblogs.value = s
+    spaces.value = s
   } catch (e: any) {
     error.value = e.message || 'Failed to load posts'
   } finally {
@@ -34,20 +34,20 @@ const filteredPosts = computed(() => {
       const q = search.value.toLowerCase()
       if (!post.title.toLowerCase().includes(q)) return false
     }
-    if (filterSubblog.value && post.subblog !== filterSubblog.value) return false
+    if (filterSpace.value && post.space !== filterSpace.value) return false
     if (filterStatus.value === 'published' && post.draft) return false
     if (filterStatus.value === 'draft' && !post.draft) return false
     return true
   })
 })
 
-const uniqueSubblogs = computed(() => {
-  const set = new Set(posts.value.map(p => p.subblog))
+const uniqueSpaces = computed(() => {
+  const set = new Set(posts.value.map(p => p.space))
   return [...set].sort()
 })
 
 function openPost(post: PostEntry) {
-  router.push(`/editor/${post.subblog}/${post.category}/${post.slug}`)
+  router.push(`/editor/${post.space}/${post.category}/${post.slug}`)
 }
 
 function newPost() {
@@ -84,11 +84,11 @@ function newPost() {
         class="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white w-56 outline-none focus:border-indigo-400"
       >
       <select
-        v-model="filterSubblog"
+        v-model="filterSpace"
         class="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
       >
-        <option value="">All subblogs</option>
-        <option v-for="sb in uniqueSubblogs" :key="sb" :value="sb">{{ sb }}</option>
+        <option value="">All spaces</option>
+        <option v-for="sb in uniqueSpaces" :key="sb" :value="sb">{{ sb }}</option>
       </select>
       <select
         v-model="filterStatus"
@@ -131,7 +131,7 @@ function newPost() {
         <tbody>
           <tr
             v-for="post in filteredPosts"
-            :key="`${post.subblog}/${post.category}/${post.slug}`"
+            :key="`${post.space}/${post.category}/${post.slug}`"
             class="border-b border-gray-100 hover:bg-gray-50 transition-colors"
           >
             <td class="py-2.5 px-4">
@@ -146,7 +146,7 @@ function newPost() {
               </div>
             </td>
             <td class="py-2.5 px-4 font-mono text-xs text-gray-500">
-              {{ post.subblog }}/{{ post.category }}
+              {{ post.space }}/{{ post.category }}
             </td>
             <td class="py-2.5 px-4 text-gray-500">{{ post.date }}</td>
             <td class="py-2.5 px-4">

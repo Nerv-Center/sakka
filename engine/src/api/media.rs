@@ -11,7 +11,7 @@ use super::ApiError;
 #[derive(Serialize)]
 pub struct MediaEntry {
     pub name: String,
-    pub subblog: String,
+    pub space: String,
     pub category: String,
     pub size: u64,
     pub path: String,
@@ -27,22 +27,22 @@ pub async fn list(
         return Ok(Json(entries));
     }
 
-    for sb_entry in std::fs::read_dir(&content_dir)? {
-        let sb_entry = sb_entry?;
-        let sb_path = sb_entry.path();
-        if !sb_path.is_dir() {
+    for sp_entry in std::fs::read_dir(&content_dir)? {
+        let sp_entry = sp_entry?;
+        let sp_path = sp_entry.path();
+        if !sp_path.is_dir() {
             continue;
         }
-        let subblog = sb_path
+        let space = sp_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("")
             .to_string();
-        if subblog.starts_with('.') {
+        if space.starts_with('.') {
             continue;
         }
 
-        for cat_entry in std::fs::read_dir(&sb_path)? {
+        for cat_entry in std::fs::read_dir(&sp_path)? {
             let cat_entry = cat_entry?;
             let cat_path = cat_entry.path();
             if !cat_path.is_dir() {
@@ -79,9 +79,9 @@ pub async fn list(
                 let size = path.metadata().map(|m| m.len()).unwrap_or(0);
 
                 entries.push(MediaEntry {
-                    path: format!("{}/{}/{}", subblog, category, name),
+                    path: format!("{}/{}/{}", space, category, name),
                     name,
-                    subblog: subblog.clone(),
+                    space: space.clone(),
                     category: category.clone(),
                     size,
                 });
@@ -95,17 +95,17 @@ pub async fn list(
 
 pub async fn upload(
     State(state): State<Arc<AppState>>,
-    Path((subblog, category)): Path<(String, String)>,
+    Path((space, category)): Path<(String, String)>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
     let cat_dir = state
         .project_dir
         .join("content")
-        .join(&subblog)
+        .join(&space)
         .join(&category);
 
     if !cat_dir.exists() {
-        return Err(anyhow::anyhow!("Category '{}/{}' not found", subblog, category).into());
+        return Err(anyhow::anyhow!("Category '{}/{}' not found", space, category).into());
     }
 
     let mut uploaded = Vec::new();
@@ -127,9 +127,9 @@ pub async fn upload(
         std::fs::write(&dest, &data)?;
 
         uploaded.push(MediaEntry {
-            path: format!("{}/{}/{}", subblog, category, safe_name),
+            path: format!("{}/{}/{}", space, category, safe_name),
             name: safe_name,
-            subblog: subblog.clone(),
+            space: space.clone(),
             category: category.clone(),
             size: data.len() as u64,
         });
@@ -144,17 +144,17 @@ pub async fn upload(
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
-    Path((subblog, category, filename)): Path<(String, String, String)>,
+    Path((space, category, filename)): Path<(String, String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let path = state
         .project_dir
         .join("content")
-        .join(&subblog)
+        .join(&space)
         .join(&category)
         .join(&filename);
 
     if !path.exists() || !path.is_file() {
-        return Err(anyhow::anyhow!("File not found: {}/{}/{}", subblog, category, filename).into());
+        return Err(anyhow::anyhow!("File not found: {}/{}/{}", space, category, filename).into());
     }
 
     // Don't allow deleting .typ files or config files through this endpoint

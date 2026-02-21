@@ -3,7 +3,7 @@ use serde::Serialize;
 use tera::Context;
 
 use crate::content::graph::{
-    CategoryId, ContentData, ContentGraph, ContentId, SubblogId,
+    CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
 
 use super::templates::TemplateEngine;
@@ -16,13 +16,13 @@ struct SiteView {
 }
 
 #[derive(Serialize)]
-struct SubblogNav {
+struct SpaceNav {
     name: String,
     slug: String,
 }
 
 #[derive(Serialize)]
-struct SubblogView {
+struct SpaceView {
     name: String,
     slug: String,
     description: String,
@@ -89,11 +89,11 @@ impl SiteView {
     }
 }
 
-fn subblog_nav(graph: &ContentGraph) -> Vec<SubblogNav> {
+fn space_nav(graph: &ContentGraph) -> Vec<SpaceNav> {
     graph
-        .subblogs()
+        .spaces()
         .iter()
-        .map(|(_, data)| SubblogNav {
+        .map(|(_, data)| SpaceNav {
             name: data.config.name.clone(),
             slug: data.slug.clone(),
         })
@@ -114,8 +114,8 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
     }
 }
 
-fn theme_for_subblog(graph: &ContentGraph, subblog: SubblogId) -> &str {
-    let sub = graph.subblog(subblog);
+fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
+    let sub = graph.space(space);
     sub.config
         .theme
         .as_deref()
@@ -126,47 +126,47 @@ pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Stri
     let theme = graph.config().theme();
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("subblogs_nav", &subblog_nav(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
     ctx.insert(
-        "subblogs",
+        "spaces",
         &graph
-            .subblogs()
+            .spaces()
             .iter()
-            .map(|(sub_id, data)| SubblogView {
+            .map(|(sub_id, data)| SpaceView {
                 name: data.config.name.clone(),
                 slug: data.slug.clone(),
                 description: data.config.description.clone().unwrap_or_default(),
-                post_count: graph.post_count_for_subblog(*sub_id),
+                post_count: graph.post_count_for_space(*sub_id),
             })
             .collect::<Vec<_>>(),
     );
     engine.render(theme, "home.html", &ctx)
 }
 
-pub fn render_subblog_index(
+pub fn render_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
-    subblog: SubblogId,
+    space: SpaceId,
 ) -> Result<String> {
-    let theme = theme_for_subblog(graph, subblog);
-    let sub_data = graph.subblog(subblog);
+    let theme = theme_for_space(graph, space);
+    let space_data = graph.space(space);
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("subblogs_nav", &subblog_nav(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
     ctx.insert(
-        "subblog",
-        &SubblogView {
-            name: sub_data.config.name.clone(),
-            slug: sub_data.slug.clone(),
-            description: sub_data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_subblog(subblog),
+        "space",
+        &SpaceView {
+            name: space_data.config.name.clone(),
+            slug: space_data.slug.clone(),
+            description: space_data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(space),
         },
     );
     ctx.insert(
         "categories",
         &graph
-            .categories_of(subblog)
+            .categories_of(space)
             .iter()
             .map(|(cat_id, data)| CategoryView {
                 name: data.config.name.clone(),
@@ -179,7 +179,7 @@ pub fn render_subblog_index(
 
     // Recent posts across all categories
     let mut recent: Vec<PostView> = graph
-        .categories_of(subblog)
+        .categories_of(space)
         .iter()
         .flat_map(|(cat_id, _)| {
             graph
@@ -192,19 +192,19 @@ pub fn render_subblog_index(
     recent.truncate(10);
     ctx.insert("recent_posts", &recent);
 
-    engine.render(theme, "subblog_index.html", &ctx)
+    engine.render(theme, "space_index.html", &ctx)
 }
 
 pub fn render_category_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
-    subblog: SubblogId,
+    space: SpaceId,
     category: CategoryId,
     page: usize,
     per_page: usize,
 ) -> Result<String> {
-    let theme = theme_for_subblog(graph, subblog);
-    let sub_data = graph.subblog(subblog);
+    let theme = theme_for_space(graph, space);
+    let sub_data = graph.space(space);
     let cat_data = graph.category(category);
 
     let all_posts: Vec<PostView> = graph
@@ -227,10 +227,10 @@ pub fn render_category_index(
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("subblogs_nav", &subblog_nav(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
     ctx.insert(
-        "subblog",
-        &SubblogNav {
+        "space",
+        &SpaceNav {
             name: sub_data.config.name.clone(),
             slug: sub_data.slug.clone(),
         },
@@ -267,14 +267,14 @@ pub fn render_category_index(
 pub fn render_tag_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
-    subblog: SubblogId,
+    space: SpaceId,
     tag: &str,
     content_ids: &[(ContentId, &ContentData)],
     page: usize,
     per_page: usize,
 ) -> Result<String> {
-    let theme = theme_for_subblog(graph, subblog);
-    let sub_data = graph.subblog(subblog);
+    let theme = theme_for_space(graph, space);
+    let sub_data = graph.space(space);
 
     let all_posts: Vec<PostView> = content_ids
         .iter()
@@ -295,10 +295,10 @@ pub fn render_tag_index(
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("subblogs_nav", &subblog_nav(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
     ctx.insert(
-        "subblog",
-        &SubblogNav {
+        "space",
+        &SpaceNav {
             name: sub_data.config.name.clone(),
             slug: sub_data.slug.clone(),
         },
@@ -329,17 +329,17 @@ pub fn render_post_page(
     graph: &ContentGraph,
     content: ContentId,
 ) -> Result<String> {
-    let (sub_id, _) = graph.parent_subblog_of_content(content);
-    let theme = theme_for_subblog(graph, sub_id);
-    let sub_data = graph.subblog(sub_id);
+    let (sub_id, _) = graph.parent_space_of_content(content);
+    let theme = theme_for_space(graph, sub_id);
+    let sub_data = graph.space(sub_id);
     let (cat_id, cat_data) = graph.parent_category(content);
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("subblogs_nav", &subblog_nav(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
     ctx.insert(
-        "subblog",
-        &SubblogNav {
+        "space",
+        &SpaceNav {
             name: sub_data.config.name.clone(),
             slug: sub_data.slug.clone(),
         },
@@ -394,6 +394,6 @@ pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Strin
     let theme = graph.config().theme();
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("subblogs_nav", &subblog_nav(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
     engine.render(theme, "404.html", &ctx)
 }

@@ -10,12 +10,12 @@ use crate::config::SiteConfig;
 
 use super::category::CategoryConfig;
 use super::frontmatter::{parse_frontmatter, Frontmatter};
-use super::subblog::SubblogConfig;
+use super::space::SpaceConfig;
 
 // --- Typed handles ---
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SubblogId(NodeIndex);
+pub struct SpaceId(NodeIndex);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CategoryId(NodeIndex);
@@ -34,9 +34,9 @@ pub struct SiteData {
 }
 
 #[derive(Debug, Clone)]
-pub struct SubblogData {
+pub struct SpaceData {
     pub slug: String,
-    pub config: SubblogConfig,
+    pub config: SpaceConfig,
 }
 
 #[derive(Debug, Clone)]
@@ -77,7 +77,7 @@ pub struct SeriesData {
 #[derive(Debug, Clone)]
 pub enum NodeKind {
     Site(SiteData),
-    Subblog(SubblogData),
+    Space(SpaceData),
     Category(CategoryData),
     Content(ContentData),
     #[allow(dead_code)]
@@ -119,15 +119,15 @@ impl ContentGraph {
             return Ok(ContentGraph { graph, site });
         }
 
-        // Walk subblogs
-        let mut subblog_entries: Vec<_> = std::fs::read_dir(content_dir)
+        // Walk spaces
+        let mut space_entries: Vec<_> = std::fs::read_dir(content_dir)
             .with_context(|| {
                 format!("Failed to read content directory: {}", content_dir.display())
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        subblog_entries.sort_by_key(|e| e.file_name());
+        space_entries.sort_by_key(|e| e.file_name());
 
-        for entry in subblog_entries {
+        for entry in space_entries {
             let path = entry.path();
             if !path.is_dir() {
                 continue;
@@ -136,32 +136,32 @@ impl ContentGraph {
             let slug = path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .ok_or_else(|| anyhow!("Invalid subblog directory name"))?
+                .ok_or_else(|| anyhow!("Invalid space directory name"))?
                 .to_string();
 
             if slug.starts_with('.') {
                 continue;
             }
 
-            let subblog_config_path = path.join("_subblog.toml");
-            let subblog_config: SubblogConfig = if subblog_config_path.exists() {
-                let content = std::fs::read_to_string(&subblog_config_path)?;
+            let space_config_path = path.join("_space.toml");
+            let space_config: SpaceConfig = if space_config_path.exists() {
+                let content = std::fs::read_to_string(&space_config_path)?;
                 toml::from_str(&content)?
             } else {
-                SubblogConfig {
+                SpaceConfig {
                     name: slug.clone(),
                     description: None,
                     theme: None,
                 }
             };
 
-            let subblog_idx = graph.add_node(NodeKind::Subblog(SubblogData {
+            let space_idx = graph.add_node(NodeKind::Space(SpaceData {
                 slug: slug.clone(),
-                config: subblog_config,
+                config: space_config,
             }));
-            graph.add_edge(site, subblog_idx, EdgeKind::Contains);
+            graph.add_edge(site, space_idx, EdgeKind::Contains);
 
-            // Walk categories within subblog
+            // Walk categories within space
             let mut cat_entries: Vec<_> = std::fs::read_dir(&path)?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             cat_entries.sort_by_key(|e| e.file_name());
@@ -197,7 +197,7 @@ impl ContentGraph {
                     slug: cat_slug.clone(),
                     config: cat_config,
                 }));
-                graph.add_edge(subblog_idx, cat_idx, EdgeKind::Contains);
+                graph.add_edge(space_idx, cat_idx, EdgeKind::Contains);
 
                 // Walk posts within category
                 let mut post_entries: Vec<_> = std::fs::read_dir(&cat_path)?
@@ -311,31 +311,31 @@ impl ContentGraph {
         }
     }
 
-    // --- Subblogs ---
+    // --- Spaces ---
 
-    pub fn subblogs(&self) -> Vec<(SubblogId, &SubblogData)> {
+    pub fn spaces(&self) -> Vec<(SpaceId, &SpaceData)> {
         self.graph
             .edges_directed(self.site, Direction::Outgoing)
             .filter(|e| *e.weight() == EdgeKind::Contains)
             .filter_map(|e| match &self.graph[e.target()] {
-                NodeKind::Subblog(data) => Some((SubblogId(e.target()), data)),
+                NodeKind::Space(data) => Some((SpaceId(e.target()), data)),
                 _ => None,
             })
             .collect()
     }
 
-    pub fn subblog(&self, id: SubblogId) -> &SubblogData {
+    pub fn space(&self, id: SpaceId) -> &SpaceData {
         match &self.graph[id.0] {
-            NodeKind::Subblog(data) => data,
-            _ => panic!("SubblogId does not point to a Subblog node"),
+            NodeKind::Space(data) => data,
+            _ => panic!("SpaceId does not point to a Space node"),
         }
     }
 
     // --- Categories ---
 
-    pub fn categories_of(&self, subblog: SubblogId) -> Vec<(CategoryId, &CategoryData)> {
+    pub fn categories_of(&self, space: SpaceId) -> Vec<(CategoryId, &CategoryData)> {
         self.graph
-            .edges_directed(subblog.0, Direction::Outgoing)
+            .edges_directed(space.0, Direction::Outgoing)
             .filter(|e| *e.weight() == EdgeKind::Contains)
             .filter_map(|e| match &self.graph[e.target()] {
                 NodeKind::Category(data) => Some((CategoryId(e.target()), data)),
@@ -375,9 +375,9 @@ impl ContentGraph {
         }
     }
 
-    pub fn all_content(&self) -> Vec<(ContentId, SubblogId, CategoryId)> {
+    pub fn all_content(&self) -> Vec<(ContentId, SpaceId, CategoryId)> {
         let mut result = Vec::new();
-        for (sub_id, _) in self.subblogs() {
+        for (sub_id, _) in self.spaces() {
             for (cat_id, _) in self.categories_of(sub_id) {
                 for (content_id, _) in self.contents_of(cat_id) {
                     result.push((content_id, sub_id, cat_id));
@@ -400,47 +400,47 @@ impl ContentGraph {
         panic!("Content node has no parent category");
     }
 
-    pub fn parent_subblog_of_category(&self, category: CategoryId) -> (SubblogId, &SubblogData) {
+    pub fn parent_space_of_category(&self, category: CategoryId) -> (SpaceId, &SpaceData) {
         for e in self.graph.edges_directed(category.0, Direction::Incoming) {
             if *e.weight() == EdgeKind::Contains {
-                if let NodeKind::Subblog(data) = &self.graph[e.source()] {
-                    return (SubblogId(e.source()), data);
+                if let NodeKind::Space(data) = &self.graph[e.source()] {
+                    return (SpaceId(e.source()), data);
                 }
             }
         }
-        panic!("Category node has no parent subblog");
+        panic!("Category node has no parent space");
     }
 
-    pub fn parent_subblog_of_content(&self, content: ContentId) -> (SubblogId, &SubblogData) {
+    pub fn parent_space_of_content(&self, content: ContentId) -> (SpaceId, &SpaceData) {
         let (cat_id, _) = self.parent_category(content);
-        self.parent_subblog_of_category(cat_id)
+        self.parent_space_of_category(cat_id)
     }
 
     // --- Cache key / URL ---
 
     pub fn cache_key(&self, content: ContentId) -> String {
         let (cat_id, cat) = self.parent_category(content);
-        let (_, sub) = self.parent_subblog_of_category(cat_id);
+        let (_, sub) = self.parent_space_of_category(cat_id);
         let c = self.content(content);
         format!("{}/{}/{}", sub.slug, cat.slug, c.slug)
     }
 
     pub fn url_path(&self, content: ContentId, base_url: &str) -> String {
         let (cat_id, cat) = self.parent_category(content);
-        let (_, sub) = self.parent_subblog_of_category(cat_id);
+        let (_, sub) = self.parent_space_of_category(cat_id);
         let c = self.content(content);
         format!("{}/{}/{}/{}/", base_url, sub.slug, cat.slug, c.slug)
     }
 
     // --- Tags ---
 
-    pub fn tags_for_subblog(
+    pub fn tags_for_space(
         &self,
-        subblog: SubblogId,
+        space: SpaceId,
     ) -> BTreeMap<String, Vec<(ContentId, &ContentData)>> {
         let mut tags: BTreeMap<String, Vec<(ContentId, &ContentData)>> = BTreeMap::new();
 
-        for (cat_id, _) in self.categories_of(subblog) {
+        for (cat_id, _) in self.categories_of(space) {
             for (content_id, content) in self.contents_of(cat_id) {
                 for tag in &content.frontmatter.tags {
                     tags.entry(tag.clone()).or_default().push((content_id, content));
@@ -465,7 +465,7 @@ impl ContentGraph {
     pub fn unique_themes(&self) -> Vec<&str> {
         let mut set = HashSet::new();
         set.insert(self.config().theme());
-        for (_, sub) in self.subblogs() {
+        for (_, sub) in self.spaces() {
             if let Some(ref theme) = sub.config.theme {
                 set.insert(theme.as_str());
             }
@@ -475,8 +475,8 @@ impl ContentGraph {
 
     // --- Post counts ---
 
-    pub fn post_count_for_subblog(&self, subblog: SubblogId) -> usize {
-        self.categories_of(subblog)
+    pub fn post_count_for_space(&self, space: SpaceId) -> usize {
+        self.categories_of(space)
             .iter()
             .map(|(cat_id, _)| self.post_count_for_category(*cat_id))
             .sum()
@@ -572,10 +572,10 @@ mod tests {
             config: config.clone(),
         }));
 
-        // Subblog: anime
-        let anime = graph.add_node(NodeKind::Subblog(SubblogData {
+        // Space: anime
+        let anime = graph.add_node(NodeKind::Space(SpaceData {
             slug: "anime".to_string(),
-            config: SubblogConfig {
+            config: SpaceConfig {
                 name: "Anime".to_string(),
                 description: None,
                 theme: None,
@@ -672,9 +672,9 @@ mod tests {
     }
 
     #[test]
-    fn test_subblogs() {
+    fn test_spaces() {
         let g = build_test_graph();
-        let subs = g.subblogs();
+        let subs = g.spaces();
         assert_eq!(subs.len(), 1);
         assert_eq!(subs[0].1.slug, "anime");
     }
@@ -682,7 +682,7 @@ mod tests {
     #[test]
     fn test_categories() {
         let g = build_test_graph();
-        let subs = g.subblogs();
+        let subs = g.spaces();
         let cats = g.categories_of(subs[0].0);
         assert_eq!(cats.len(), 1);
         assert_eq!(cats[0].1.slug, "dragonball");
@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn test_contents_sorted_by_date() {
         let g = build_test_graph();
-        let subs = g.subblogs();
+        let subs = g.spaces();
         let cats = g.categories_of(subs[0].0);
         let contents = g.contents_of(cats[0].0);
         // 3 items: ep-002 (2026-02-02), ep-001 (2026-02-01), goku (2026-01-01) — date desc
@@ -710,14 +710,14 @@ mod tests {
         let (parent_cat, _) = g.parent_category(content_id);
         assert_eq!(parent_cat, cat_id);
 
-        let (parent_sub, _) = g.parent_subblog_of_content(content_id);
+        let (parent_sub, _) = g.parent_space_of_content(content_id);
         assert_eq!(parent_sub, sub_id);
     }
 
     #[test]
     fn test_cache_key() {
         let g = build_test_graph();
-        let subs = g.subblogs();
+        let subs = g.spaces();
         let cats = g.categories_of(subs[0].0);
         let contents = g.contents_of(cats[0].0);
         // ep-002 is first (date desc)
@@ -726,10 +726,10 @@ mod tests {
     }
 
     #[test]
-    fn test_tags_for_subblog() {
+    fn test_tags_for_space() {
         let g = build_test_graph();
-        let subs = g.subblogs();
-        let tags = g.tags_for_subblog(subs[0].0);
+        let subs = g.spaces();
+        let tags = g.tags_for_space(subs[0].0);
         assert_eq!(tags.len(), 2); // "dbz" and "saiyan"
         assert_eq!(tags["dbz"].len(), 2); // ep-001, ep-002
         assert_eq!(tags["saiyan"].len(), 2); // ep-001, goku
@@ -738,7 +738,7 @@ mod tests {
     #[test]
     fn test_backlinks() {
         let g = build_test_graph();
-        let subs = g.subblogs();
+        let subs = g.spaces();
         let cats = g.categories_of(subs[0].0);
         let contents = g.contents_of(cats[0].0);
         // goku is contents[2]
@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn test_series() {
         let g = build_test_graph();
-        let subs = g.subblogs();
+        let subs = g.spaces();
         let cats = g.categories_of(subs[0].0);
         let contents = g.contents_of(cats[0].0);
         // ep-001 is contents[1]
@@ -791,8 +791,8 @@ mod tests {
     #[test]
     fn test_post_counts() {
         let g = build_test_graph();
-        let subs = g.subblogs();
-        assert_eq!(g.post_count_for_subblog(subs[0].0), 3);
+        let subs = g.spaces();
+        assert_eq!(g.post_count_for_space(subs[0].0), 3);
         let cats = g.categories_of(subs[0].0);
         assert_eq!(g.post_count_for_category(cats[0].0), 3);
     }

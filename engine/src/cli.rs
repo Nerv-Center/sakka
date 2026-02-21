@@ -16,7 +16,7 @@ pub enum Command {
         #[arg(short, long)]
         name: Option<String>,
     },
-    /// Create a new post, category, or subblog
+    /// Create a new post, category, or space
     New {
         #[command(subcommand)]
         kind: NewKind,
@@ -44,19 +44,19 @@ pub enum Command {
 
 #[derive(Subcommand)]
 pub enum NewKind {
-    /// Create a new subblog: sakka new subblog cooking
-    Subblog {
-        /// Subblog name
+    /// Create a new space: sakka new space cooking
+    Space {
+        /// Space name
         name: String,
     },
     /// Create a new category: sakka new category cooking/japanese
     Category {
-        /// Path as subblog/category
+        /// Path as space/category
         path: String,
     },
     /// Create a new post: sakka new post cooking/japanese "Ramen Guide"
     Post {
-        /// Path as subblog/category
+        /// Path as space/category
         path: String,
         /// Post title
         title: String,

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}{{ subblog.name }} — {{ site.title }}{% endblock %}
+{% block title %}{{ space.name }} — {{ site.title }}{% endblock %}
 
 {% block content %}
-<div class="subblog-index">
-    <h1>{{ subblog.name }}</h1>
-    {% if subblog.description %}
-    <p class="subblog-description">{{ subblog.description }}</p>
+<div class="space-index">
+    <h1>{{ space.name }}</h1>
+    {% if space.description %}
+    <p class="space-description">{{ space.description }}</p>
     {% endif %}
 
     <section class="categories">
@@ -14,7 +14,7 @@
         <ul>
         {% for cat in categories %}
             <li>
-                <a href="{{ site.base_url }}/{{ subblog.slug }}/{{ cat.slug }}/">{{ cat.name }}</a>
+                <a href="{{ site.base_url }}/{{ space.slug }}/{{ cat.slug }}/">{{ cat.name }}</a>
                 <span class="count">({{ cat.post_count }})</span>
             </li>
         {% endfor %}

@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSubblogs } from '../api/client'
-import type { PostEntry, SubblogInfo } from '../api/types'
+import { listAllPosts, listSpaces } from '../api/client'
+import type { PostEntry, SpaceInfo } from '../api/types'
 
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
-const subblogs = ref<SubblogInfo[]>([])
+const spaces = ref<SpaceInfo[]>([])
 const loading = ref(true)
 
 onMounted(async () => {
   try {
-    const [p, s] = await Promise.all([listAllPosts(), listSubblogs()])
+    const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
     posts.value = p
-    subblogs.value = s
+    spaces.value = s
   } finally {
     loading.value = false
   }
@@ -23,12 +23,12 @@ onMounted(async () => {
 const totalPosts = computed(() => posts.value.length)
 const publishedCount = computed(() => posts.value.filter(p => !p.draft).length)
 const draftCount = computed(() => posts.value.filter(p => p.draft).length)
-const subblogCount = computed(() => subblogs.value.length)
+const spaceCount = computed(() => spaces.value.length)
 
 const recentPosts = computed(() => posts.value.slice(0, 5))
 
 function openPost(post: PostEntry) {
-  router.push(`/editor/${post.subblog}/${post.category}/${post.slug}`)
+  router.push(`/editor/${post.space}/${post.category}/${post.slug}`)
 }
 </script>
 
@@ -64,8 +64,8 @@ function openPost(post: PostEntry) {
           <div class="text-2xl font-semibold text-amber-600">{{ draftCount }}</div>
         </div>
         <div class="bg-white rounded-lg border border-gray-200 p-5">
-          <div class="text-sm text-gray-500 mb-1">Subblogs</div>
-          <div class="text-2xl font-semibold text-gray-900">{{ subblogCount }}</div>
+          <div class="text-sm text-gray-500 mb-1">Spaces</div>
+          <div class="text-2xl font-semibold text-gray-900">{{ spaceCount }}</div>
         </div>
       </div>
 
@@ -87,13 +87,13 @@ function openPost(post: PostEntry) {
         <div v-else>
           <div
             v-for="post in recentPosts"
-            :key="`${post.subblog}/${post.category}/${post.slug}`"
+            :key="`${post.space}/${post.category}/${post.slug}`"
             class="flex items-center gap-3 px-5 py-3 border-b border-gray-100 last:border-b-0 hover:bg-gray-50 cursor-pointer transition-colors"
             @click="openPost(post)"
           >
             <div class="flex-1 min-w-0">
               <div class="text-sm font-medium text-gray-900 truncate">{{ post.title }}</div>
-              <div class="text-xs text-gray-400">{{ post.subblog }}/{{ post.category }}</div>
+              <div class="text-xs text-gray-400">{{ post.space }}/{{ post.category }}</div>
             </div>
             <span
               class="inline-block px-2 py-0.5 rounded-full text-xs font-medium shrink-0"

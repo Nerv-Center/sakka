@@ -1,5 +1,5 @@
 import type {
-  SubblogInfo, CreateSubblog,
+  SpaceInfo, CreateSpace, UpdateSpace,
   CategoryInfo, CreateCategory,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
   MediaEntry,
@@ -41,34 +41,41 @@ async function request<T>(
   return res.json() as Promise<T>
 }
 
-// --- Subblogs ---
+// --- Spaces ---
 
-export function listSubblogs(): Promise<SubblogInfo[]> {
-  return request('/subblogs')
+export function listSpaces(): Promise<SpaceInfo[]> {
+  return request('/spaces')
 }
 
-export function getSubblog(slug: string): Promise<SubblogInfo> {
-  return request(`/subblogs/${slug}`)
+export function getSpace(slug: string): Promise<SpaceInfo> {
+  return request(`/spaces/${slug}`)
 }
 
-export function createSubblog(data: CreateSubblog): Promise<SubblogInfo> {
-  return request('/subblogs', {
+export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
+  return request('/spaces', {
     method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo> {
+  return request(`/spaces/${slug}`, {
+    method: 'PUT',
     body: JSON.stringify(data),
   })
 }
 
 // --- Categories ---
 
-export function listCategories(subblog: string): Promise<CategoryInfo[]> {
-  return request(`/subblogs/${subblog}/categories`)
+export function listCategories(space: string): Promise<CategoryInfo[]> {
+  return request(`/spaces/${space}/categories`)
 }
 
 export function createCategory(
-  subblog: string,
+  space: string,
   data: CreateCategory,
 ): Promise<CategoryInfo> {
-  return request(`/subblogs/${subblog}/categories`, {
+  return request(`/spaces/${space}/categories`, {
     method: 'POST',
     body: JSON.stringify(data),
   })
@@ -81,49 +88,49 @@ export function listAllPosts(): Promise<PostEntry[]> {
 }
 
 export function listPosts(
-  subblog: string,
+  space: string,
   category: string,
 ): Promise<PostInfo[]> {
-  return request(`/subblogs/${subblog}/${category}/posts`)
+  return request(`/spaces/${space}/${category}/posts`)
 }
 
 export function getPost(
-  subblog: string,
+  space: string,
   category: string,
   slug: string,
 ): Promise<PostFull> {
-  return request(`/subblogs/${subblog}/${category}/posts/${slug}`)
+  return request(`/spaces/${space}/${category}/posts/${slug}`)
 }
 
 export function createPost(
-  subblog: string,
+  space: string,
   category: string,
   data: CreatePost,
 ): Promise<PostInfo> {
-  return request(`/subblogs/${subblog}/${category}/posts`, {
+  return request(`/spaces/${space}/${category}/posts`, {
     method: 'POST',
     body: JSON.stringify(data),
   })
 }
 
 export function updatePost(
-  subblog: string,
+  space: string,
   category: string,
   slug: string,
   data: UpdatePost,
 ): Promise<PostInfo> {
-  return request(`/subblogs/${subblog}/${category}/posts/${slug}`, {
+  return request(`/spaces/${space}/${category}/posts/${slug}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   })
 }
 
 export function deletePost(
-  subblog: string,
+  space: string,
   category: string,
   slug: string,
 ): Promise<{ deleted: string }> {
-  return request(`/subblogs/${subblog}/${category}/posts/${slug}`, {
+  return request(`/spaces/${space}/${category}/posts/${slug}`, {
     method: 'DELETE',
   })
 }
@@ -135,7 +142,7 @@ export function listMedia(): Promise<MediaEntry[]> {
 }
 
 export async function uploadMedia(
-  subblog: string,
+  space: string,
   category: string,
   files: FileList,
 ): Promise<MediaEntry[]> {
@@ -144,7 +151,7 @@ export async function uploadMedia(
     formData.append('files', file)
   }
 
-  const res = await fetch(`${API_BASE}/media/${subblog}/${category}`, {
+  const res = await fetch(`${API_BASE}/media/${space}/${category}`, {
     method: 'POST',
     headers: getAuthHeaders(),
     body: formData,
@@ -161,11 +168,11 @@ export async function uploadMedia(
 }
 
 export function deleteMedia(
-  subblog: string,
+  space: string,
   category: string,
   filename: string,
 ): Promise<{ deleted: string }> {
-  return request(`/media/${subblog}/${category}/${filename}`, {
+  return request(`/media/${space}/${category}/${filename}`, {
     method: 'DELETE',
   })
 }
