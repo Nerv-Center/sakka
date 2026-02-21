@@ -3,6 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAllPosts, listSpaces } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
+import PageHeader from '../components/ui/PageHeader.vue'
+import SectionCard from '../components/ui/SectionCard.vue'
 
 const router = useRouter()
 
@@ -33,17 +35,17 @@ function openPost(post: PostEntry) {
 </script>
 
 <template>
-  <div class="px-8 py-5 bg-white border-b border-gray-200 flex items-center gap-4 shrink-0">
-    <h1 class="text-xl font-semibold text-gray-900">Dashboard</h1>
-    <div class="flex-1"></div>
-    <button
-      class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
-      @click="router.push('/editor')"
-    >
-      <div class="i-carbon-add text-base"></div>
-      New Post
-    </button>
-  </div>
+  <PageHeader title="Dashboard">
+    <template #actions>
+      <button
+        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
+        @click="router.push('/editor')"
+      >
+        <div class="i-carbon-add text-base"></div>
+        New Post
+      </button>
+    </template>
+  </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
     <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading...</div>
@@ -51,22 +53,22 @@ function openPost(post: PostEntry) {
     <template v-else>
       <!-- Stats -->
       <div class="grid grid-cols-4 gap-4 mb-8">
-        <div class="bg-white rounded-lg border border-gray-200 p-5">
+        <SectionCard>
           <div class="text-sm text-gray-500 mb-1">Total Posts</div>
           <div class="text-2xl font-semibold text-gray-900">{{ totalPosts }}</div>
-        </div>
-        <div class="bg-white rounded-lg border border-gray-200 p-5">
+        </SectionCard>
+        <SectionCard>
           <div class="text-sm text-gray-500 mb-1">Published</div>
           <div class="text-2xl font-semibold text-emerald-600">{{ publishedCount }}</div>
-        </div>
-        <div class="bg-white rounded-lg border border-gray-200 p-5">
+        </SectionCard>
+        <SectionCard>
           <div class="text-sm text-gray-500 mb-1">Drafts</div>
           <div class="text-2xl font-semibold text-amber-600">{{ draftCount }}</div>
-        </div>
-        <div class="bg-white rounded-lg border border-gray-200 p-5">
+        </SectionCard>
+        <SectionCard>
           <div class="text-sm text-gray-500 mb-1">Spaces</div>
           <div class="text-2xl font-semibold text-gray-900">{{ spaceCount }}</div>
-        </div>
+        </SectionCard>
       </div>
 
       <!-- Recent posts -->

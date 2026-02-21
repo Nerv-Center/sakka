@@ -5,6 +5,9 @@ import {
   createTheme, deleteTheme,
 } from '../api/client'
 import type { ThemeInfo, SpaceInfo } from '../api/types'
+import PageHeader from '../components/ui/PageHeader.vue'
+import ErrorBanner from '../components/ui/ErrorBanner.vue'
+import SectionCard from '../components/ui/SectionCard.vue'
 
 const themeList = ref<ThemeInfo[]>([])
 const defaultTheme = ref('')
@@ -76,28 +79,24 @@ async function handleDeleteTheme(slug: string) {
 </script>
 
 <template>
-  <div class="px-8 py-5 bg-white border-b border-gray-200 flex items-center gap-4 shrink-0">
-    <h1 class="text-xl font-semibold text-gray-900">Themes</h1>
-    <span v-if="!loading" class="text-sm text-gray-400">{{ themeList.length }} themes</span>
-    <div class="flex-1"></div>
-    <button
-      class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
-      @click="showNewTheme = !showNewTheme"
-    >
-      <div class="i-carbon-add text-base"></div>
-      {{ showNewTheme ? 'Cancel' : 'New Theme' }}
-    </button>
-  </div>
+  <PageHeader title="Themes" :count="`${themeList.length} themes`">
+    <template #actions>
+      <button
+        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
+        @click="showNewTheme = !showNewTheme"
+      >
+        <div class="i-carbon-add text-base"></div>
+        {{ showNewTheme ? 'Cancel' : 'New Theme' }}
+      </button>
+    </template>
+  </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
     <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading themes...</div>
 
     <template v-else>
       <div class="max-w-xl">
-        <div v-if="error" class="mb-4 px-4 py-3 rounded-lg bg-red-50 text-red-700 text-sm flex items-center gap-2">
-          {{ error }}
-          <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">dismiss</button>
-        </div>
+        <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
         <!-- New theme form -->
         <div v-if="showNewTheme" class="mb-4 p-3 bg-gray-50 rounded-md">
@@ -108,16 +107,13 @@ async function handleDeleteTheme(slug: string) {
                 v-model="newThemeName"
                 type="text"
                 placeholder="e.g. dark-mode"
-                class="w-full px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
+                class="input-base"
                 @keydown.enter="handleCreateTheme"
               >
             </div>
             <div class="w-36">
               <label class="block text-xs text-gray-500 mb-0.5">Based on</label>
-              <select
-                v-model="newThemeFrom"
-                class="w-full px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              >
+              <select v-model="newThemeFrom" class="input-base">
                 <option value="">default</option>
                 <option v-for="t in themeList" :key="t.slug" :value="t.slug">{{ t.slug }}</option>
               </select>
@@ -133,7 +129,7 @@ async function handleDeleteTheme(slug: string) {
         </div>
 
         <!-- Theme list -->
-        <div class="bg-white rounded-lg border border-gray-200 p-5">
+        <SectionCard>
           <div v-if="themeList.length === 0" class="text-sm text-gray-400 py-4 text-center">
             No themes found.
           </div>
@@ -157,7 +153,7 @@ async function handleDeleteTheme(slug: string) {
               </button>
             </div>
           </div>
-        </div>
+        </SectionCard>
       </div>
     </template>
   </div>

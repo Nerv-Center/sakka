@@ -5,6 +5,10 @@ import {
   createSpace, updateSpace,
 } from '../api/client'
 import type { SpaceInfo, CategoryInfo } from '../api/types'
+import PageHeader from '../components/ui/PageHeader.vue'
+import ErrorBanner from '../components/ui/ErrorBanner.vue'
+import FormField from '../components/ui/FormField.vue'
+import SectionCard from '../components/ui/SectionCard.vue'
 
 const spaces = ref<SpaceInfo[]>([])
 const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
@@ -70,51 +74,46 @@ async function handleCreateSpace() {
 </script>
 
 <template>
-  <div class="px-8 py-5 bg-white border-b border-gray-200 flex items-center gap-4 shrink-0">
-    <h1 class="text-xl font-semibold text-gray-900">Spaces</h1>
-    <span v-if="!loading" class="text-sm text-gray-400">{{ spaces.length }} spaces</span>
-    <div class="flex-1"></div>
-    <button
-      class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
-      @click="showNewSpace = !showNewSpace"
-    >
-      <div class="i-carbon-add text-base"></div>
-      {{ showNewSpace ? 'Cancel' : 'New Space' }}
-    </button>
-  </div>
+  <PageHeader title="Spaces" :count="`${spaces.length} spaces`">
+    <template #actions>
+      <button
+        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
+        @click="showNewSpace = !showNewSpace"
+      >
+        <div class="i-carbon-add text-base"></div>
+        {{ showNewSpace ? 'Cancel' : 'New Space' }}
+      </button>
+    </template>
+  </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
     <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading spaces...</div>
 
     <template v-else>
       <div class="max-w-xl">
-        <div v-if="error" class="mb-4 px-4 py-3 rounded-lg bg-red-50 text-red-700 text-sm flex items-center gap-2">
-          {{ error }}
-          <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">dismiss</button>
-        </div>
+        <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
         <!-- New space form -->
         <div v-if="showNewSpace" class="mb-4 p-3 bg-gray-50 rounded-md">
           <div class="flex items-end gap-3">
             <div class="flex-1">
-              <label class="block text-xs text-gray-500 mb-0.5">Name</label>
-              <input
-                v-model="newSpaceName"
-                type="text"
-                placeholder="e.g. Anime"
-                class="w-full px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-                @keydown.enter="handleCreateSpace"
-              >
+              <FormField label="Name">
+                <input
+                  v-model="newSpaceName"
+                  type="text"
+                  placeholder="e.g. Anime"
+                  class="input-base"
+                  @keydown.enter="handleCreateSpace"
+                >
+              </FormField>
             </div>
             <div class="w-36">
-              <label class="block text-xs text-gray-500 mb-0.5">Theme</label>
-              <select
-                v-model="newSpaceTheme"
-                class="w-full px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              >
-                <option value="">Site default</option>
-                <option v-for="t in themes" :key="t" :value="t">{{ t }}</option>
-              </select>
+              <FormField label="Theme">
+                <select v-model="newSpaceTheme" class="input-base">
+                  <option value="">Site default</option>
+                  <option v-for="t in themes" :key="t" :value="t">{{ t }}</option>
+                </select>
+              </FormField>
             </div>
             <button
               class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
@@ -127,7 +126,7 @@ async function handleCreateSpace() {
         </div>
 
         <!-- Space list -->
-        <div class="bg-white rounded-lg border border-gray-200 p-5">
+        <SectionCard>
           <div v-if="spaces.length === 0" class="text-sm text-gray-400 py-4 text-center">
             No spaces yet.
           </div>
@@ -154,7 +153,7 @@ async function handleCreateSpace() {
               </div>
             </div>
           </div>
-        </div>
+        </SectionCard>
       </div>
     </template>
   </div>

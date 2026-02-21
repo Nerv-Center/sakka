@@ -3,6 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAllPosts, listSpaces } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
+import PageHeader from '../components/ui/PageHeader.vue'
+import ErrorBanner from '../components/ui/ErrorBanner.vue'
 
 const router = useRouter()
 
@@ -56,24 +58,21 @@ function newPost() {
 </script>
 
 <template>
-  <div class="px-8 py-5 bg-white border-b border-gray-200 flex items-center gap-4 shrink-0">
-    <h1 class="text-xl font-semibold text-gray-900">Posts</h1>
-    <span v-if="!loading" class="text-sm text-gray-400">{{ posts.length }} posts</span>
-    <div class="flex-1"></div>
-    <button
-      class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
-      @click="newPost"
-    >
-      <div class="i-carbon-add text-base"></div>
-      New Post
-    </button>
-  </div>
+  <PageHeader title="Posts" :count="`${posts.length} posts`">
+    <template #actions>
+      <button
+        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
+        @click="newPost"
+      >
+        <div class="i-carbon-add text-base"></div>
+        New Post
+      </button>
+    </template>
+  </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
     <!-- Error -->
-    <div v-if="error" class="mb-4 px-4 py-3 rounded-lg bg-red-50 text-red-700 text-sm">
-      {{ error }}
-    </div>
+    <ErrorBanner v-if="error" :message="error" :dismissible="false" />
 
     <!-- Filters -->
     <div class="flex items-center gap-3 mb-5">
@@ -81,19 +80,13 @@ function newPost() {
         v-model="search"
         type="text"
         placeholder="Search posts..."
-        class="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white w-56 outline-none focus:border-indigo-400"
+        class="input-base w-56"
       >
-      <select
-        v-model="filterSpace"
-        class="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-      >
+      <select v-model="filterSpace" class="input-base w-auto">
         <option value="">All spaces</option>
         <option v-for="sb in uniqueSpaces" :key="sb" :value="sb">{{ sb }}</option>
       </select>
-      <select
-        v-model="filterStatus"
-        class="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-      >
+      <select v-model="filterStatus" class="input-base w-auto">
         <option value="">All status</option>
         <option value="published">Published</option>
         <option value="draft">Draft</option>

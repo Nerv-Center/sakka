@@ -9,4 +9,7 @@ export default defineConfig({
       cdn: 'https://esm.sh/',
     }),
   ],
+  shortcuts: {
+    'input-base': 'w-full px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400',
+  },
 })
