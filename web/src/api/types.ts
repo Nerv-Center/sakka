@@ -87,7 +87,6 @@ export interface SiteConfig {
   base_url: string
   description: string | null
   default_theme: string | null
-  api_token: string | null
   posts_per_page: number | null
 }
 

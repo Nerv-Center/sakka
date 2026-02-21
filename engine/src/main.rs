@@ -30,5 +30,6 @@ fn main() -> Result<()> {
             let output = project_dir.join("public");
             serve::run(project_dir, output, port, watch)
         }
+        Command::Token { action } => commands::token(&project_dir, action),
     }
 }

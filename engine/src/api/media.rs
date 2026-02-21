@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct MediaEntry {
@@ -98,6 +98,9 @@ pub async fn upload(
     Path((space, category)): Path<(String, String)>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+
     let cat_dir = state
         .project_dir
         .join("content")
@@ -105,7 +108,10 @@ pub async fn upload(
         .join(&category);
 
     if !cat_dir.exists() {
-        return Err(anyhow::anyhow!("Category '{}/{}' not found", space, category).into());
+        return Err(ApiError::not_found(format!(
+            "Category '{}/{}' not found",
+            space, category
+        )));
     }
 
     let mut uploaded = Vec::new();
@@ -146,6 +152,23 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path((space, category, filename)): Path<(String, String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+
+    // Sanitize filename the same way as upload
+    if filename.is_empty()
+        || filename.starts_with('.')
+        || filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains('\0')
+        || filename == ".."
+    {
+        return Err(ApiError::bad_request(format!(
+            "Invalid filename: '{}'",
+            filename
+        )));
+    }
+
     let path = state
         .project_dir
         .join("content")
@@ -154,13 +177,18 @@ pub async fn delete(
         .join(&filename);
 
     if !path.exists() || !path.is_file() {
-        return Err(anyhow::anyhow!("File not found: {}/{}/{}", space, category, filename).into());
+        return Err(ApiError::not_found(format!(
+            "File not found: {}/{}/{}",
+            space, category, filename
+        )));
     }
 
     // Don't allow deleting .typ files or config files through this endpoint
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if ext == "typ" || filename.starts_with('_') {
-        return Err(anyhow::anyhow!("Cannot delete this file type via media API").into());
+        return Err(ApiError::bad_request(
+            "Cannot delete this file type via media API",
+        ));
     }
 
     std::fs::remove_file(&path)?;

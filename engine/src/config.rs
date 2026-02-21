@@ -8,8 +8,47 @@ pub struct SiteConfig {
     pub base_url: String,
     pub description: Option<String>,
     pub default_theme: Option<String>,
-    pub api_token: Option<String>,
+    pub api_token_hash: Option<String>,
     pub posts_per_page: Option<usize>,
+    #[serde(default)]
+    pub headers: HeadersConfig,
+}
+
+/// Configurable HTTP security headers. All fields are optional:
+/// - absent → sensible default is applied
+/// - `""` (empty string) → header is disabled
+/// - any value → used as-is
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct HeadersConfig {
+    pub content_security_policy: Option<String>,
+    pub x_frame_options: Option<String>,
+    pub cross_origin_opener_policy: Option<String>,
+    pub x_content_type_options: Option<String>,
+    pub referrer_policy: Option<String>,
+    pub permissions_policy: Option<String>,
+}
+
+/// API-safe projection of SiteConfig. Has no token field at all —
+/// the compiler prevents accidental token leakage.
+#[derive(Debug, Serialize, Clone)]
+pub struct SiteConfigPublic {
+    pub title: String,
+    pub base_url: String,
+    pub description: Option<String>,
+    pub default_theme: Option<String>,
+    pub posts_per_page: Option<usize>,
+}
+
+impl From<&SiteConfig> for SiteConfigPublic {
+    fn from(c: &SiteConfig) -> Self {
+        SiteConfigPublic {
+            title: c.title.clone(),
+            base_url: c.base_url.clone(),
+            description: c.description.clone(),
+            default_theme: c.default_theme.clone(),
+            posts_per_page: c.posts_per_page,
+        }
+    }
 }
 
 impl SiteConfig {

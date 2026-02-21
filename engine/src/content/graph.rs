@@ -565,8 +565,9 @@ mod tests {
             base_url: "https://example.com".to_string(),
             description: None,
             default_theme: None,
-            api_token: None,
+            api_token_hash: None,
             posts_per_page: None,
+            headers: Default::default(),
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

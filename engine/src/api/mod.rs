@@ -23,7 +23,7 @@ async fn auth_middleware(
     req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
-    let Some(ref expected) = state.api_token else {
+    let Some(ref hash) = state.api_token_hash else {
         // No token configured — allow all requests
         return next.run(req).await;
     };
@@ -33,7 +33,7 @@ async fn auth_middleware(
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|token| token == expected);
+        .is_some_and(|token| bcrypt::verify(token, hash).unwrap_or(false));
 
     if authorized {
         next.run(req).await
@@ -101,13 +101,27 @@ pub fn router(state: ApiState) -> Router {
         .with_state(state)
 }
 
-pub struct ApiError(anyhow::Error);
+pub struct ApiError(StatusCode, String);
+
+impl ApiError {
+    pub fn not_found(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::NOT_FOUND, msg.to_string())
+    }
+
+    pub fn conflict(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::CONFLICT, msg.to_string())
+    }
+
+    pub fn bad_request(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::BAD_REQUEST, msg.to_string())
+    }
+}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> axum::response::Response {
         (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            serde_json::json!({ "error": self.0.to_string() }).to_string(),
+            self.0,
+            serde_json::json!({ "error": self.1 }).to_string(),
         )
             .into_response()
     }
@@ -115,6 +129,23 @@ impl IntoResponse for ApiError {
 
 impl<E: Into<anyhow::Error>> From<E> for ApiError {
     fn from(err: E) -> Self {
-        ApiError(err.into())
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, err.into().to_string())
     }
+}
+
+/// Reject path segments that could escape the content directory.
+pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
+    if s.is_empty()
+        || s == "."
+        || s == ".."
+        || s.contains('/')
+        || s.contains('\\')
+        || s.contains('\0')
+    {
+        return Err(ApiError::bad_request(format!(
+            "Invalid path segment: '{}'",
+            s
+        )));
+    }
+    Ok(())
 }

@@ -40,6 +40,21 @@ pub enum Command {
         #[arg(short, long)]
         watch: bool,
     },
+    /// Manage the API authentication token
+    Token {
+        #[command(subcommand)]
+        action: TokenAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TokenAction {
+    /// Set an API token (reads from stdin or prompts interactively)
+    Set,
+    /// Generate a random API token and store its hash
+    Generate,
+    /// Remove the API token (disables authentication)
+    Remove,
 }
 
 #[derive(Subcommand)]

@@ -10,6 +10,8 @@ import type {
 
 const API_BASE = '/api'
 
+const e = encodeURIComponent
+
 function getAuthHeaders(): Record<string, string> {
   const token = localStorage.getItem('sakka_token')
   if (token) {
@@ -32,6 +34,16 @@ async function request<T>(
   })
 
   if (!res.ok) {
+    if (res.status === 401) {
+      localStorage.removeItem('sakka_token')
+      const token = prompt('API token required:')
+      if (token) {
+        localStorage.setItem('sakka_token', token)
+        return request(path, options)
+      }
+      throw new Error('Authentication required')
+    }
+
     const body: ApiError = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
     }))
@@ -48,7 +60,7 @@ export function listSpaces(): Promise<SpaceInfo[]> {
 }
 
 export function getSpace(slug: string): Promise<SpaceInfo> {
-  return request(`/spaces/${slug}`)
+  return request(`/spaces/${e(slug)}`)
 }
 
 export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
@@ -59,7 +71,7 @@ export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
 }
 
 export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo> {
-  return request(`/spaces/${slug}`, {
+  return request(`/spaces/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   })
@@ -68,14 +80,14 @@ export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo>
 // --- Categories ---
 
 export function listCategories(space: string): Promise<CategoryInfo[]> {
-  return request(`/spaces/${space}/categories`)
+  return request(`/spaces/${e(space)}/categories`)
 }
 
 export function createCategory(
   space: string,
   data: CreateCategory,
 ): Promise<CategoryInfo> {
-  return request(`/spaces/${space}/categories`, {
+  return request(`/spaces/${e(space)}/categories`, {
     method: 'POST',
     body: JSON.stringify(data),
   })
@@ -91,7 +103,7 @@ export function listPosts(
   space: string,
   category: string,
 ): Promise<PostInfo[]> {
-  return request(`/spaces/${space}/${category}/posts`)
+  return request(`/spaces/${e(space)}/${e(category)}/posts`)
 }
 
 export function getPost(
@@ -99,7 +111,7 @@ export function getPost(
   category: string,
   slug: string,
 ): Promise<PostFull> {
-  return request(`/spaces/${space}/${category}/posts/${slug}`)
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`)
 }
 
 export function createPost(
@@ -107,7 +119,7 @@ export function createPost(
   category: string,
   data: CreatePost,
 ): Promise<PostInfo> {
-  return request(`/spaces/${space}/${category}/posts`, {
+  return request(`/spaces/${e(space)}/${e(category)}/posts`, {
     method: 'POST',
     body: JSON.stringify(data),
   })
@@ -119,7 +131,7 @@ export function updatePost(
   slug: string,
   data: UpdatePost,
 ): Promise<PostInfo> {
-  return request(`/spaces/${space}/${category}/posts/${slug}`, {
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   })
@@ -130,7 +142,7 @@ export function deletePost(
   category: string,
   slug: string,
 ): Promise<{ deleted: string }> {
-  return request(`/spaces/${space}/${category}/posts/${slug}`, {
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'DELETE',
   })
 }
@@ -151,13 +163,18 @@ export async function uploadMedia(
     formData.append('files', file)
   }
 
-  const res = await fetch(`${API_BASE}/media/${space}/${category}`, {
+  const res = await fetch(`${API_BASE}/media/${e(space)}/${e(category)}`, {
     method: 'POST',
     headers: getAuthHeaders(),
     body: formData,
   })
 
   if (!res.ok) {
+    if (res.status === 401) {
+      localStorage.removeItem('sakka_token')
+      throw new Error('Authentication required')
+    }
+
     const body: ApiError = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
     }))
@@ -172,7 +189,7 @@ export function deleteMedia(
   category: string,
   filename: string,
 ): Promise<{ deleted: string }> {
-  return request(`/media/${space}/${category}/${filename}`, {
+  return request(`/media/${e(space)}/${e(category)}/${e(filename)}`, {
     method: 'DELETE',
   })
 }

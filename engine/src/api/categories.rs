@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct CategoryInfo {
@@ -25,9 +25,11 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<CategoryInfo>>, ApiError> {
+    validate_slug(&space)?;
+
     let space_dir = state.project_dir.join("content").join(&space);
     if !space_dir.exists() {
-        return Err(anyhow::anyhow!("Space '{}' not found", space).into());
+        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
 
     let mut categories = Vec::new();
@@ -71,24 +73,31 @@ pub async fn create(
     Path(space): Path<String>,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
+    validate_slug(&space)?;
+
     let slug = slug::slugify(&payload.name);
     let space_dir = state.project_dir.join("content").join(&space);
     if !space_dir.exists() {
-        return Err(anyhow::anyhow!("Space '{}' not found", space).into());
+        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
 
     let cat_dir = space_dir.join(&slug);
     if cat_dir.exists() {
-        return Err(anyhow::anyhow!("Category '{}' already exists", slug).into());
+        return Err(ApiError::conflict(format!(
+            "Category '{}' already exists",
+            slug
+        )));
     }
 
     std::fs::create_dir_all(&cat_dir)?;
 
-    let mut config = format!("name = \"{}\"\n", payload.name);
-    if let Some(ref desc) = payload.description {
-        config.push_str(&format!("description = \"{}\"\n", desc));
-    }
-    std::fs::write(cat_dir.join("_category.toml"), config)?;
+    // Use proper TOML serialization (prevents injection)
+    let config = crate::content::category::CategoryConfig {
+        name: payload.name.clone(),
+        description: payload.description.clone(),
+    };
+    let toml_str = toml::to_string_pretty(&config)?;
+    std::fs::write(cat_dir.join("_category.toml"), toml_str)?;
 
     Ok(Json(CategoryInfo {
         slug,

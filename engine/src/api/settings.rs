@@ -4,14 +4,14 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::config::SiteConfig;
+use crate::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
 
 use super::ApiError;
 
 #[derive(Serialize)]
 pub struct SettingsResponse {
-    pub config: SiteConfig,
+    pub config: SiteConfigPublic,
     pub themes: Vec<String>,
 }
 
@@ -30,7 +30,10 @@ pub async fn get_settings(
     let config = SiteConfig::load(&state.project_dir)?;
     let themes = list_themes(&state.project_dir);
 
-    Ok(Json(SettingsResponse { config, themes }))
+    Ok(Json(SettingsResponse {
+        config: SiteConfigPublic::from(&config),
+        themes,
+    }))
 }
 
 pub async fn update_settings(
@@ -55,14 +58,16 @@ pub async fn update_settings(
         config.posts_per_page = Some(per_page);
     }
 
-    // Write back — preserve api_token and any unknown fields by
-    // serializing the full config
     let toml_str = toml::to_string_pretty(&config)?;
     let config_path = state.project_dir.join("sakka.toml");
     std::fs::write(&config_path, toml_str)?;
 
     let themes = list_themes(&state.project_dir);
-    Ok(Json(SettingsResponse { config, themes }))
+
+    Ok(Json(SettingsResponse {
+        config: SiteConfigPublic::from(&config),
+        themes,
+    }))
 }
 
 fn list_themes(project_dir: &std::path::Path) -> Vec<String> {

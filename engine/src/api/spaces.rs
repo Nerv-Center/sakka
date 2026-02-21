@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct SpaceInfo {
@@ -73,9 +73,11 @@ pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
+    validate_slug(&space)?;
+
     let dir = state.project_dir.join("content").join(&space);
     if !dir.exists() {
-        return Err(anyhow::anyhow!("Space '{}' not found", space).into());
+        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
 
     let config_path = dir.join("_space.toml");
@@ -107,9 +109,11 @@ pub async fn update(
     Path(space): Path<String>,
     Json(payload): Json<UpdateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
+    validate_slug(&space)?;
+
     let dir = state.project_dir.join("content").join(&space);
     if !dir.exists() {
-        return Err(anyhow::anyhow!("Space '{}' not found", space).into());
+        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
 
     // Load existing config
@@ -136,7 +140,7 @@ pub async fn update(
         config.theme = if theme.is_empty() { None } else { Some(theme) };
     }
 
-    // Write back
+    // Write back using proper TOML serialization (prevents injection)
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(&config_path, toml_str)?;
 
@@ -156,19 +160,22 @@ pub async fn create(
     let dir = state.project_dir.join("content").join(&slug);
 
     if dir.exists() {
-        return Err(anyhow::anyhow!("Space '{}' already exists", slug).into());
+        return Err(ApiError::conflict(format!(
+            "Space '{}' already exists",
+            slug
+        )));
     }
 
     std::fs::create_dir_all(&dir)?;
 
-    let mut config = format!("name = \"{}\"\n", payload.name);
-    if let Some(ref desc) = payload.description {
-        config.push_str(&format!("description = \"{}\"\n", desc));
-    }
-    if let Some(ref theme) = payload.theme {
-        config.push_str(&format!("theme = \"{}\"\n", theme));
-    }
-    std::fs::write(dir.join("_space.toml"), config)?;
+    // Use proper TOML serialization (prevents injection)
+    let config = crate::content::space::SpaceConfig {
+        name: payload.name.clone(),
+        description: payload.description.clone(),
+        theme: payload.theme.clone(),
+    };
+    let toml_str = toml::to_string_pretty(&config)?;
+    std::fs::write(dir.join("_space.toml"), toml_str)?;
 
     Ok(Json(SpaceInfo {
         slug,

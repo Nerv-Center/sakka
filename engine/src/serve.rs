@@ -2,18 +2,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
+use axum::extract::Request;
+use axum::http::{HeaderName, HeaderValue};
+use axum::middleware::Next;
 use axum::Router;
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::api;
 use crate::builder;
-use crate::config::SiteConfig;
+use crate::config::{HeadersConfig, SiteConfig};
 
 pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
-    pub api_token: Option<String>,
+    pub api_token_hash: Option<String>,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) -> Result<()> {
@@ -30,7 +33,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
-            api_token: config.api_token,
+            api_token_hash: config.api_token_hash,
         });
 
         // Set up file watcher
@@ -55,11 +58,23 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
         let admin_spa = ServeDir::new(&admin_dir)
             .not_found_service(ServeFile::new(admin_dir.join("index.html")));
 
+        let security_headers = Arc::new(resolve_security_headers(&config.headers));
+
         let app = Router::new()
             .nest("/api", api_routes)
             .nest_service("/_admin", admin_spa)
             .fallback_service(fallback)
-            .layer(CorsLayer::permissive());
+            .layer(CorsLayer::permissive())
+            .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
+                let hdrs = security_headers.clone();
+                async move {
+                    let mut res = next.run(req).await;
+                    for (name, value) in hdrs.iter() {
+                        res.headers_mut().insert(name.clone(), value.clone());
+                    }
+                    res
+                }
+            }));
 
         let addr = format!("0.0.0.0:{}", port);
         println!("\nServing at http://localhost:{}/", port);
@@ -74,6 +89,57 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
 
         Ok(())
     })
+}
+
+fn resolve_security_headers(config: &HeadersConfig) -> Vec<(HeaderName, HeaderValue)> {
+    let mut headers = Vec::new();
+
+    let pairs: &[(&Option<String>, &str, &str)] = &[
+        (
+            &config.content_security_policy,
+            "content-security-policy",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'",
+        ),
+        (&config.x_frame_options, "x-frame-options", "SAMEORIGIN"),
+        (
+            &config.cross_origin_opener_policy,
+            "cross-origin-opener-policy",
+            "same-origin",
+        ),
+        (
+            &config.x_content_type_options,
+            "x-content-type-options",
+            "nosniff",
+        ),
+        (
+            &config.referrer_policy,
+            "referrer-policy",
+            "strict-origin-when-cross-origin",
+        ),
+        (
+            &config.permissions_policy,
+            "permissions-policy",
+            "camera=(), microphone=(), geolocation=()",
+        ),
+    ];
+
+    for (configured, name, default) in pairs {
+        let value = match configured {
+            None => Some(*default),
+            Some(v) if v.is_empty() => None,
+            Some(v) => Some(v.as_str()),
+        };
+        if let Some(v) = value {
+            if let (Ok(n), Ok(val)) = (
+                HeaderName::from_bytes(name.as_bytes()),
+                HeaderValue::from_str(v),
+            ) {
+                headers.push((n, val));
+            }
+        }
+    }
+
+    headers
 }
 
 fn watch_and_rebuild(project_dir: &std::path::Path, output_dir: &std::path::Path) -> Result<()> {

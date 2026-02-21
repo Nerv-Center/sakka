@@ -4,10 +4,10 @@ use axum::extract::{Path, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::content::frontmatter::parse_frontmatter;
+use crate::content::frontmatter::{parse_frontmatter, Frontmatter};
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct PostInfo {
@@ -50,6 +50,13 @@ pub struct UpdatePost {
     summary: Option<String>,
     draft: Option<bool>,
     body: Option<String>,
+}
+
+/// Serialize a Frontmatter struct into a `---\n...\n---\n\n` delimited string
+/// followed by the body. Uses toml::to_string_pretty to prevent injection.
+fn serialize_post(fm: &Frontmatter, body: &str) -> Result<String, toml::ser::Error> {
+    let fm_toml = toml::to_string_pretty(fm)?;
+    Ok(format!("---\n{}---\n\n{}", fm_toml, body))
 }
 
 pub async fn list_all(
@@ -131,13 +138,19 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Path((space, category)): Path<(String, String)>,
 ) -> Result<Json<Vec<PostInfo>>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+
     let cat_dir = state
         .project_dir
         .join("content")
         .join(&space)
         .join(&category);
     if !cat_dir.exists() {
-        return Err(anyhow::anyhow!("Category '{}/{}' not found", space, category).into());
+        return Err(ApiError::not_found(format!(
+            "Category '{}/{}' not found",
+            space, category
+        )));
     }
 
     let mut posts = Vec::new();
@@ -174,6 +187,10 @@ pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<PostFull>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
     let path = state
         .project_dir
         .join("content")
@@ -182,7 +199,10 @@ pub async fn get_one(
         .join(format!("{}.typ", slug));
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", space, category, slug).into());
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
     }
 
     let raw = std::fs::read_to_string(&path)?;
@@ -206,6 +226,9 @@ pub async fn create(
     Path((space, category)): Path<(String, String)>,
     Json(payload): Json<CreatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+
     let slug = slug::slugify(&payload.title);
     let cat_dir = state
         .project_dir
@@ -214,35 +237,38 @@ pub async fn create(
         .join(&category);
 
     if !cat_dir.exists() {
-        return Err(anyhow::anyhow!("Category '{}/{}' not found", space, category).into());
+        return Err(ApiError::not_found(format!(
+            "Category '{}/{}' not found",
+            space, category
+        )));
     }
 
     let path = cat_dir.join(format!("{}.typ", slug));
     if path.exists() {
-        return Err(anyhow::anyhow!("Post '{}' already exists", slug).into());
+        return Err(ApiError::conflict(format!(
+            "Post '{}' already exists",
+            slug
+        )));
     }
 
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let tags = payload.tags.unwrap_or_default();
     let draft = payload.draft.unwrap_or(true);
 
-    let tags_str = tags
-        .iter()
-        .map(|t| format!("\"{}\"", t))
-        .collect::<Vec<_>>()
-        .join(", ");
-
-    let mut frontmatter = format!(
-        "---\ntitle = \"{}\"\ndate = \"{}\"\ntags = [{}]\ndraft = {}\n",
-        payload.title, today, tags_str, draft
-    );
-    if let Some(ref summary) = payload.summary {
-        frontmatter.push_str(&format!("summary = \"{}\"\n", summary));
-    }
-    frontmatter.push_str("---\n\n");
-    frontmatter.push_str(&payload.body);
-
-    std::fs::write(&path, frontmatter)?;
+    // Use proper TOML serialization (prevents injection)
+    let fm = Frontmatter {
+        title: payload.title.clone(),
+        date: today.clone(),
+        tags: tags.clone(),
+        summary: payload.summary.clone(),
+        draft,
+        content_type: "post".to_string(),
+        refs: vec![],
+        series: None,
+        episode: None,
+    };
+    let content = serialize_post(&fm, &payload.body)?;
+    std::fs::write(&path, content)?;
 
     // Rebuild so the post is immediately live
     crate::builder::build(&state.project_dir, &state.output_dir, false)
@@ -263,6 +289,10 @@ pub async fn update(
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(payload): Json<UpdatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
     let path = state
         .project_dir
         .join("content")
@@ -271,7 +301,10 @@ pub async fn update(
         .join(format!("{}.typ", slug));
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", space, category, slug).into());
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
     }
 
     let raw = std::fs::read_to_string(&path)?;
@@ -293,23 +326,8 @@ pub async fn update(
         body = new_body;
     }
 
-    let tags_str = fm
-        .tags
-        .iter()
-        .map(|t| format!("\"{}\"", t))
-        .collect::<Vec<_>>()
-        .join(", ");
-
-    let mut content = format!(
-        "---\ntitle = \"{}\"\ndate = \"{}\"\ntags = [{}]\ndraft = {}\n",
-        fm.title, fm.date, tags_str, fm.draft
-    );
-    if let Some(ref summary) = fm.summary {
-        content.push_str(&format!("summary = \"{}\"\n", summary));
-    }
-    content.push_str("---\n\n");
-    content.push_str(&body);
-
+    // Use proper TOML serialization (prevents injection)
+    let content = serialize_post(&fm, &body)?;
     std::fs::write(&path, content)?;
 
     // Rebuild so the changes are immediately live
@@ -330,6 +348,10 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
     let path = state
         .project_dir
         .join("content")
@@ -338,7 +360,10 @@ pub async fn delete(
         .join(format!("{}.typ", slug));
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Post not found: {}/{}/{}", space, category, slug).into());
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
     }
 
     std::fs::remove_file(&path)?;

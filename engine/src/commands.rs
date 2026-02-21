@@ -1,8 +1,10 @@
+use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use anyhow::{anyhow, Result};
 
-use crate::cli::NewKind;
+use crate::cli::{NewKind, TokenAction};
+use crate::config::SiteConfig;
 
 // Embedded scaffold files
 const SCAFFOLD_SAKKA_TOML: &str = include_str!("../scaffold/sakka.toml");
@@ -192,5 +194,76 @@ Write your content here.
         space_slug, category_slug, post_slug
     );
 
+    Ok(())
+}
+
+pub fn token(project_dir: &Path, action: TokenAction) -> Result<()> {
+    match action {
+        TokenAction::Set => token_set(project_dir),
+        TokenAction::Generate => token_generate(project_dir),
+        TokenAction::Remove => token_remove(project_dir),
+    }
+}
+
+fn token_set(project_dir: &Path) -> Result<()> {
+    let mut config = SiteConfig::load(project_dir)?;
+
+    eprint!("Enter API token: ");
+    io::stderr().flush()?;
+    let mut token = String::new();
+    io::stdin().lock().read_line(&mut token)?;
+    let token = token.trim();
+
+    if token.is_empty() {
+        return Err(anyhow!("Token cannot be empty"));
+    }
+
+    let hash = bcrypt::hash(token, bcrypt::DEFAULT_COST)?;
+    config.api_token_hash = Some(hash);
+
+    let toml_str = toml::to_string_pretty(&config)?;
+    std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
+
+    println!("API token hash saved to sakka.toml");
+    Ok(())
+}
+
+fn token_generate(project_dir: &Path) -> Result<()> {
+    use rand::Rng;
+
+    let mut config = SiteConfig::load(project_dir)?;
+
+    let token: String = rand::rng()
+        .sample_iter(rand::distr::Alphanumeric)
+        .take(48)
+        .map(char::from)
+        .collect();
+
+    let hash = bcrypt::hash(&token, bcrypt::DEFAULT_COST)?;
+    config.api_token_hash = Some(hash);
+
+    let toml_str = toml::to_string_pretty(&config)?;
+    std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
+
+    println!("Generated API token (save this — it cannot be recovered):\n");
+    println!("  {}", token);
+    println!("\nHash saved to sakka.toml");
+    Ok(())
+}
+
+fn token_remove(project_dir: &Path) -> Result<()> {
+    let mut config = SiteConfig::load(project_dir)?;
+
+    if config.api_token_hash.is_none() {
+        println!("No API token configured.");
+        return Ok(());
+    }
+
+    config.api_token_hash = None;
+
+    let toml_str = toml::to_string_pretty(&config)?;
+    std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
+
+    println!("API token removed. All write endpoints are now unprotected.");
     Ok(())
 }

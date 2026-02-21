@@ -5,20 +5,31 @@ fn default_content_type() -> String {
     "post".to_string()
 }
 
+fn is_default_type(s: &str) -> bool {
+    s == "post"
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Frontmatter {
     pub title: String,
     pub date: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     #[serde(default)]
     pub draft: bool,
-    #[serde(default = "default_content_type", rename = "type")]
+    #[serde(
+        default = "default_content_type",
+        rename = "type",
+        skip_serializing_if = "is_default_type"
+    )]
     pub content_type: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub series: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub episode: Option<u32>,
 }
 
