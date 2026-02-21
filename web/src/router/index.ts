@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { settingsSections } from '../pages/settings/sections'
 
 const router = createRouter({
   history: createWebHistory('/_admin/'),
@@ -43,8 +44,13 @@ const router = createRouter({
     },
     {
       path: '/settings',
-      name: 'settings',
       component: () => import('../pages/SettingsPage.vue'),
+      redirect: '/settings/general',
+      children: settingsSections.map(s => ({
+        path: s.id,
+        name: `settings-${s.id}`,
+        component: s.component,
+      })),
     },
   ],
 })

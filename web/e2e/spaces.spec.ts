@@ -1,0 +1,28 @@
+import { test, expect } from '@playwright/test'
+
+test.describe('Spaces', () => {
+  test('shows spaces list', async ({ page }) => {
+    await page.goto('/_admin/spaces')
+    await expect(page.getByRole('heading', { name: 'Spaces', exact: true })).toBeVisible()
+    // Scaffold has "example" space
+    await expect(page.getByText('Example', { exact: true })).toBeVisible()
+  })
+
+  test('create new space', async ({ page }) => {
+    await page.goto('/_admin/spaces')
+
+    // Click New Space
+    await page.getByRole('button', { name: 'New Space' }).click()
+
+    // Fill name
+    const nameInput = page.getByPlaceholder('e.g. Anime')
+    await nameInput.fill('E2E Test Blog')
+
+    // Create
+    await page.getByRole('button', { name: 'Create' }).click()
+
+    // Should appear in list
+    await expect(page.getByText('E2E Test Blog')).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText('e2e-test-blog')).toBeVisible()
+  })
+})
