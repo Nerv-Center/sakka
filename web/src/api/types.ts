@@ -103,6 +103,18 @@ export interface UpdateSettings {
   posts_per_page?: number
 }
 
+// --- Themes ---
+
+export interface ThemeInfo {
+  slug: string
+  templates: string[]
+}
+
+export interface CreateTheme {
+  name: string
+  from?: string
+}
+
 // --- Build / Preview ---
 
 export interface PreviewRequest {

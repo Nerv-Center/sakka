@@ -76,4 +76,12 @@ pub enum NewKind {
         /// Post title
         title: String,
     },
+    /// Create a new theme: sakka new theme dark-mode
+    Theme {
+        /// Theme name
+        name: String,
+        /// Base theme to copy from
+        #[arg(long, default_value = "default")]
+        from: String,
+    },
 }

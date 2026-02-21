@@ -84,6 +84,7 @@ pub fn new(project_dir: &Path, kind: NewKind) -> Result<()> {
         NewKind::Space { name } => new_space(project_dir, &name),
         NewKind::Category { path } => new_category(project_dir, &path),
         NewKind::Post { path, title } => new_post(project_dir, &path, &title),
+        NewKind::Theme { name, from } => new_theme(project_dir, &name, &from),
     }
 }
 
@@ -194,6 +195,44 @@ Write your content here.
         space_slug, category_slug, post_slug
     );
 
+    Ok(())
+}
+
+fn new_theme(project_dir: &Path, name: &str, from: &str) -> Result<()> {
+    let slug = slug::slugify(name);
+    let themes_dir = project_dir.join("themes");
+    let target = themes_dir.join(&slug);
+
+    if target.exists() {
+        return Err(anyhow!("Theme '{}' already exists", slug));
+    }
+
+    let source = themes_dir.join(from);
+    if !source.exists() {
+        return Err(anyhow!("Base theme '{}' not found", from));
+    }
+
+    copy_dir_recursive(&source, &target)?;
+
+    println!("Created theme: themes/{}/", slug);
+    if from != "default" {
+        println!("  (based on '{}')", from);
+    }
+    Ok(())
+}
+
+pub fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            std::fs::copy(&src_path, &dst_path)?;
+        }
+    }
     Ok(())
 }
 

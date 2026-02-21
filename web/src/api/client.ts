@@ -4,6 +4,7 @@ import type {
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
   MediaEntry,
   SettingsResponse, UpdateSettings,
+  ThemeInfo, CreateTheme,
   PreviewRequest, PreviewResult,
   ApiError,
 } from './types'
@@ -190,6 +191,25 @@ export function deleteMedia(
   filename: string,
 ): Promise<{ deleted: string }> {
   return request(`/media/${e(space)}/${e(category)}/${e(filename)}`, {
+    method: 'DELETE',
+  })
+}
+
+// --- Themes ---
+
+export function listThemes(): Promise<ThemeInfo[]> {
+  return request('/themes')
+}
+
+export function createTheme(data: CreateTheme): Promise<ThemeInfo> {
+  return request('/themes', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteTheme(name: string): Promise<{ deleted: string }> {
+  return request(`/themes/${e(name)}`, {
     method: 'DELETE',
   })
 }
