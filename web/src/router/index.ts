@@ -13,14 +13,28 @@ const router = createRouter({
       component: () => import('../pages/DashboardPage.vue'),
     },
     {
-      path: '/content',
-      name: 'content',
+      path: '/posts',
+      name: 'posts',
       component: () => import('../pages/ContentPage.vue'),
+    },
+    {
+      path: '/content',
+      redirect: '/posts',
     },
     {
       path: '/editor/:space?/:category?/:slug?',
       name: 'editor',
       component: () => import('../pages/EditorPage.vue'),
+    },
+    {
+      path: '/spaces',
+      name: 'spaces',
+      component: () => import('../pages/SpacesPage.vue'),
+    },
+    {
+      path: '/themes',
+      name: 'themes',
+      component: () => import('../pages/ThemesPage.vue'),
     },
     {
       path: '/media',

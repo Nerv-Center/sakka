@@ -24,4 +24,5 @@ spikes/
 # Test site artifacts (from running sakka init inside the repo)
 engine/content/
 engine/themes/
+engine/public/
 engine/sakka.toml

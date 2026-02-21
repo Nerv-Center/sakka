@@ -3,14 +3,21 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 
-const navItems = [
-  { to: '/dashboard', label: 'Dashboard', icon: 'i-carbon-dashboard' },
-  { to: '/content',   label: 'Content',   icon: 'i-carbon-document' },
-  { to: '/media',     label: 'Media',     icon: 'i-carbon-image' },
-]
-
-const configItems = [
-  { to: '/settings', label: 'Settings', icon: 'i-carbon-settings' },
+const navSections = [
+  { items: [
+    { to: '/dashboard', label: 'Dashboard', icon: 'i-carbon-dashboard' },
+  ]},
+  { label: 'Content', items: [
+    { to: '/posts',  label: 'Posts',  icon: 'i-carbon-document' },
+    { to: '/media',  label: 'Media',  icon: 'i-carbon-image' },
+    { to: '/spaces', label: 'Spaces', icon: 'i-carbon-categories' },
+  ]},
+  { label: 'Appearance', items: [
+    { to: '/themes', label: 'Themes', icon: 'i-carbon-paint-brush' },
+  ]},
+  { label: 'Configure', items: [
+    { to: '/settings', label: 'Settings', icon: 'i-carbon-settings' },
+  ]},
 ]
 
 function isActive(path: string): boolean {
@@ -28,29 +35,15 @@ function isActive(path: string): boolean {
       </div>
 
       <nav class="px-3 flex-1">
-        <div class="mb-1">
-          <RouterLink
-            v-for="item in navItems"
-            :key="item.to"
-            :to="item.to"
-            class="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm no-underline transition-colors"
-            :class="[
-              isActive(item.to)
-                ? 'bg-indigo-500/15 text-white'
-                : 'text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300'
-            ]"
+        <div v-for="(section, i) in navSections" :key="i" class="mb-1">
+          <div
+            v-if="section.label"
+            class="text-[0.65rem] uppercase tracking-widest text-white/30 px-2.5 pt-4 pb-1.5"
           >
-            <div :class="item.icon" class="text-lg op-70"></div>
-            {{ item.label }}
-          </RouterLink>
-        </div>
-
-        <div class="mb-1">
-          <div class="text-[0.65rem] uppercase tracking-widest text-white/30 px-2.5 pt-4 pb-1.5">
-            Configure
+            {{ section.label }}
           </div>
           <RouterLink
-            v-for="item in configItems"
+            v-for="item in section.items"
             :key="item.to"
             :to="item.to"
             class="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm no-underline transition-colors"

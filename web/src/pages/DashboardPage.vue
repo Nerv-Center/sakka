@@ -76,7 +76,7 @@ function openPost(post: PostEntry) {
           <div class="flex-1"></div>
           <button
             class="text-sm text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer"
-            @click="router.push('/content')"
+            @click="router.push('/posts')"
           >
             View all
           </button>

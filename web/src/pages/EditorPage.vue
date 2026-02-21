@@ -285,7 +285,7 @@ async function handleDelete() {
   saving.value = true
   try {
     await deletePost(selectedSpace.value, selectedCategory.value, slug.value)
-    router.push('/content')
+    router.push('/posts')
   } catch (e: any) {
     error.value = e.message || 'Delete failed'
     saving.value = false
@@ -310,10 +310,10 @@ async function handleDelete() {
     <div class="px-4 py-2 bg-white border-b border-gray-200 flex items-center gap-3 shrink-0">
       <button
         class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
-        @click="router.push('/content')"
+        @click="router.push('/posts')"
       >
         <div class="i-carbon-arrow-left text-base"></div>
-        Content
+        Posts
       </button>
 
       <!-- Location breadcrumb -->
