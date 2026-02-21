@@ -64,6 +64,40 @@ export interface UpdatePost {
   body?: string
 }
 
+// --- Media ---
+
+export interface MediaEntry {
+  name: string
+  subblog: string
+  category: string
+  size: number
+  path: string
+}
+
+// --- Settings ---
+
+export interface SiteConfig {
+  title: string
+  base_url: string
+  description: string | null
+  default_theme: string | null
+  api_token: string | null
+  posts_per_page: number | null
+}
+
+export interface SettingsResponse {
+  config: SiteConfig
+  themes: string[]
+}
+
+export interface UpdateSettings {
+  title?: string
+  base_url?: string
+  description?: string
+  default_theme?: string
+  posts_per_page?: number
+}
+
 // --- Build / Preview ---
 
 export interface PreviewRequest {

@@ -18,7 +18,7 @@ chrono = "0.4"
 slug = "0.1"
 anyhow = "1"
 
-axum = { version = "0.8", optional = true }
+axum = { version = "0.8", features = ["multipart"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"], optional = true }
 notify = { version = "7", optional = true }
 tower-http = { version = "0.6", features = ["fs", "cors"], optional = true }

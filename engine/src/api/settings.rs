@@ -1,0 +1,87 @@
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+
+use crate::config::SiteConfig;
+use crate::serve::AppState;
+
+use super::ApiError;
+
+#[derive(Serialize)]
+pub struct SettingsResponse {
+    pub config: SiteConfig,
+    pub themes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateSettings {
+    pub title: Option<String>,
+    pub base_url: Option<String>,
+    pub description: Option<String>,
+    pub default_theme: Option<String>,
+    pub posts_per_page: Option<usize>,
+}
+
+pub async fn get_settings(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<SettingsResponse>, ApiError> {
+    let config = SiteConfig::load(&state.project_dir)?;
+    let themes = list_themes(&state.project_dir);
+
+    Ok(Json(SettingsResponse { config, themes }))
+}
+
+pub async fn update_settings(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdateSettings>,
+) -> Result<Json<SettingsResponse>, ApiError> {
+    let mut config = SiteConfig::load(&state.project_dir)?;
+
+    if let Some(title) = payload.title {
+        config.title = title;
+    }
+    if let Some(base_url) = payload.base_url {
+        config.base_url = base_url;
+    }
+    if let Some(description) = payload.description {
+        config.description = Some(description);
+    }
+    if let Some(theme) = payload.default_theme {
+        config.default_theme = Some(theme);
+    }
+    if let Some(per_page) = payload.posts_per_page {
+        config.posts_per_page = Some(per_page);
+    }
+
+    // Write back — preserve api_token and any unknown fields by
+    // serializing the full config
+    let toml_str = toml::to_string_pretty(&config)?;
+    let config_path = state.project_dir.join("sakka.toml");
+    std::fs::write(&config_path, toml_str)?;
+
+    let themes = list_themes(&state.project_dir);
+    Ok(Json(SettingsResponse { config, themes }))
+}
+
+fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
+    let themes_dir = project_dir.join("themes");
+    let mut themes = Vec::new();
+
+    if let Ok(entries) = std::fs::read_dir(&themes_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    if !name.starts_with('.') {
+                        themes.push(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    themes.sort();
+    themes
+}

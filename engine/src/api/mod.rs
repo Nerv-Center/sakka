@@ -11,7 +11,9 @@ use crate::serve::AppState;
 
 pub mod build_handler;
 pub mod categories;
+pub mod media;
 pub mod posts;
+pub mod settings;
 pub mod subblogs;
 
 type ApiState = Arc<AppState>;
@@ -61,7 +63,9 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/subblogs/{subblog}/{category}/posts/{slug}",
             get(posts::get_one),
-        );
+        )
+        .route("/media", get(media::list))
+        .route("/settings", get(settings::get_settings));
 
     // Write routes require auth
     let protected = Router::new()
@@ -78,6 +82,15 @@ pub fn router(state: ApiState) -> Router {
             "/subblogs/{subblog}/{category}/posts/{slug}",
             axum::routing::put(posts::update).delete(posts::delete),
         )
+        .route(
+            "/media/{subblog}/{category}",
+            post(media::upload),
+        )
+        .route(
+            "/media/{subblog}/{category}/{filename}",
+            axum::routing::delete(media::delete),
+        )
+        .route("/settings", axum::routing::put(settings::update_settings))
         .route("/build", post(build_handler::trigger_build))
         .route("/preview", post(build_handler::preview))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));

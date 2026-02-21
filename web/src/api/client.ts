@@ -2,6 +2,8 @@ import type {
   SubblogInfo, CreateSubblog,
   CategoryInfo, CreateCategory,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
+  MediaEntry,
+  SettingsResponse, UpdateSettings,
   PreviewRequest, PreviewResult,
   ApiError,
 } from './types'
@@ -123,6 +125,61 @@ export function deletePost(
 ): Promise<{ deleted: string }> {
   return request(`/subblogs/${subblog}/${category}/posts/${slug}`, {
     method: 'DELETE',
+  })
+}
+
+// --- Media ---
+
+export function listMedia(): Promise<MediaEntry[]> {
+  return request('/media')
+}
+
+export async function uploadMedia(
+  subblog: string,
+  category: string,
+  files: FileList,
+): Promise<MediaEntry[]> {
+  const formData = new FormData()
+  for (const file of files) {
+    formData.append('files', file)
+  }
+
+  const res = await fetch(`${API_BASE}/media/${subblog}/${category}`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: formData,
+  })
+
+  if (!res.ok) {
+    const body: ApiError = await res.json().catch(() => ({
+      error: `HTTP ${res.status}`,
+    }))
+    throw new Error(body.error)
+  }
+
+  return res.json() as Promise<MediaEntry[]>
+}
+
+export function deleteMedia(
+  subblog: string,
+  category: string,
+  filename: string,
+): Promise<{ deleted: string }> {
+  return request(`/media/${subblog}/${category}/${filename}`, {
+    method: 'DELETE',
+  })
+}
+
+// --- Settings ---
+
+export function getSettings(): Promise<SettingsResponse> {
+  return request('/settings')
+}
+
+export function updateSettings(data: UpdateSettings): Promise<SettingsResponse> {
+  return request('/settings', {
+    method: 'PUT',
+    body: JSON.stringify(data),
   })
 }
 
