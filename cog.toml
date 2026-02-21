@@ -8,14 +8,14 @@ authors = []
 
 [packages.engine]
 path = "engine"
-changelog_path = "engine/CHANGELOG.md"
+changelog_path = "CHANGELOG.md"
 pre_bump_hooks = [
-    "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' engine/Cargo.toml",
+    "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
 ]
 post_bump_hooks = []
 
 [packages.web]
 path = "web"
-changelog_path = "web/CHANGELOG.md"
+changelog_path = "CHANGELOG.md"
 pre_bump_hooks = []
 post_bump_hooks = []
