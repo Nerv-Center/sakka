@@ -2,6 +2,37 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.2.0 - 2026-02-22
+#### Features
+- add git-based version history and remote sync - (0a3e98d) - 0xdev
+- add settings sub-navigation with tab sections - (1129879) - 0xdev
+- add theme management - (af48238) - 0xdev
+#### Refactoring
+- extract reusable UI components - (5fa5a8c) - 0xdev
+- restructure CMS sidebar into grouped sections - (e44842e) - 0xdev
+
+- - -
+
+## engine-0.2.0 - 2026-02-22
+#### Features
+- add git-based version history and remote sync - (0a3e98d) - 0xdev
+- embed CMS assets in binary via rust-embed - (82712c3) - 0xdev
+- add theme management - (af48238) - 0xdev
+
+- - -
+
+## 0.2.0 - 2026-02-22
+### Package updates
+- engine bumped to engine-0.2.0
+- web bumped to web-0.2.0
+### Global changes
+#### Refactoring
+- restructure CMS sidebar into grouped sections - (e44842e) - 0xdev
+#### Miscellaneous Chores
+- add dev reload script - (4a5ea14) - 0xdev
+
+- - -
+
 ## engine-0.1.0 - 2026-02-21
 #### Features
 - security hardening with bcrypt auth, input validation, and response headers - (365f675) - 0xdev
