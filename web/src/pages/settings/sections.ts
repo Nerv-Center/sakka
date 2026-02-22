@@ -16,8 +16,8 @@ export const settingsSections: SettingsSection[] = [
   },
   {
     id: 'git',
-    label: 'Git',
-    icon: 'i-carbon-logo-github',
+    label: 'Versions',
+    icon: 'i-carbon-recently-viewed',
     component: () => import('./GitSettings.vue'),
   },
 ]

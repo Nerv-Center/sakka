@@ -9,8 +9,9 @@ import { oneDark } from '@codemirror/theme-one-dark'
 import {
   getPost, createPost, updatePost, deletePost,
   listSpaces, listCategories, preview as apiPreview,
+  getPostHistory, getPostVersion, restoreVersion,
 } from '../api/client'
-import type { SpaceInfo, CategoryInfo } from '../api/types'
+import type { SpaceInfo, CategoryInfo, VersionEntry, VersionContent } from '../api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,6 +47,11 @@ const showPreview = ref(false)
 const showMetadata = ref(false)
 const previewHtml = ref('')
 const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
+const showHistory = ref(false)
+const historyEntries = ref<VersionEntry[]>([])
+const historyLoading = ref(false)
+const selectedVersion = ref<VersionContent | null>(null)
+const restoringVersion = ref(false)
 
 // --- Dropdown data ---
 const allSpaces = ref<SpaceInfo[]>([])
@@ -195,8 +201,98 @@ async function compilePreview() {
 }
 
 watch(showPreview, (on) => {
-  if (on) compilePreview()
+  if (on) {
+    showHistory.value = false
+    compilePreview()
+  }
 })
+
+// --- Version History ---
+watch(showHistory, (on) => {
+  if (on) {
+    showPreview.value = false
+    loadHistory()
+  } else {
+    selectedVersion.value = null
+  }
+})
+
+async function loadHistory() {
+  if (!selectedSpace.value || !selectedCategory.value || !slug.value) return
+  historyLoading.value = true
+  try {
+    historyEntries.value = await getPostHistory(selectedSpace.value, selectedCategory.value, slug.value)
+  } catch {
+    historyEntries.value = []
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function selectVersion(entry: VersionEntry) {
+  try {
+    selectedVersion.value = await getPostVersion(
+      entry.full_id,
+      selectedSpace.value,
+      selectedCategory.value,
+      slug.value,
+    )
+  } catch (e: any) {
+    error.value = e.message || 'Failed to load version'
+  }
+}
+
+async function handleRestore() {
+  if (!selectedVersion.value) return
+  if (!confirm('Restore this version? Your current content will be replaced.')) return
+
+  restoringVersion.value = true
+  try {
+    await restoreVersion({
+      space: selectedSpace.value,
+      category: selectedCategory.value,
+      slug: slug.value,
+      version_id: selectedVersion.value.id,
+    })
+
+    // Reload post to get restored content
+    const post = await getPost(selectedSpace.value, selectedCategory.value, slug.value)
+    title.value = post.title
+    date.value = post.date
+    tags.value = [...post.tags]
+    draft.value = post.draft
+    summary.value = post.summary ?? ''
+    body.value = post.body
+
+    // Update CodeMirror
+    if (editorView) {
+      editorView.dispatch({
+        changes: { from: 0, to: editorView.state.doc.length, insert: post.body },
+      })
+    }
+
+    showHistory.value = false
+    saveStatus.value = 'saved'
+  } catch (e: any) {
+    error.value = e.message || 'Restore failed'
+  } finally {
+    restoringVersion.value = false
+  }
+}
+
+function formatTimestamp(iso: string): string {
+  const date = new Date(iso)
+  const now = Date.now()
+  const diff = now - date.getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1) return 'Just now'
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days}d ago`
+  return date.toLocaleDateString()
+}
 
 // --- Tags ---
 function addTag() {
@@ -354,6 +450,19 @@ async function handleDelete() {
         @click="showPreview = !showPreview"
       >
         Preview
+      </button>
+
+      <!-- History toggle (edit mode only) -->
+      <button
+        v-if="isEditing"
+        class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
+        :class="showHistory
+          ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
+          : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
+        @click="showHistory = !showHistory"
+      >
+        <div class="i-carbon-recently-viewed text-sm"></div>
+        History
       </button>
 
       <!-- Delete (edit mode only) -->
@@ -539,6 +648,53 @@ async function handleDelete() {
           <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
         </div>
         <div class="p-6 prose prose-sm max-w-none" v-html="previewHtml"></div>
+      </div>
+
+      <!-- History pane -->
+      <div
+        v-if="showHistory"
+        class="w-72 border-l border-gray-200 bg-white flex flex-col shrink-0"
+      >
+        <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 shrink-0">
+          Version History
+        </div>
+
+        <!-- Version list -->
+        <div v-if="historyLoading" class="flex-1 flex items-center justify-center">
+          <span class="text-xs text-gray-400">Loading...</span>
+        </div>
+
+        <div v-else-if="historyEntries.length === 0" class="flex-1 flex items-center justify-center p-4">
+          <span class="text-xs text-gray-400 text-center">No versions yet. Save some changes first.</span>
+        </div>
+
+        <div v-else class="flex-1 overflow-y-auto">
+          <button
+            v-for="entry in historyEntries"
+            :key="entry.full_id"
+            class="w-full text-left px-3 py-2 border-b border-gray-50 hover:bg-gray-50 cursor-pointer bg-transparent border-x-0 border-t-0 transition-colors"
+            :class="selectedVersion?.id === entry.full_id ? 'bg-indigo-50' : ''"
+            @click="selectVersion(entry)"
+          >
+            <div class="text-xs text-gray-700 truncate">{{ entry.message || 'Untitled change' }}</div>
+            <div class="text-[10px] text-gray-400 mt-0.5">{{ formatTimestamp(entry.timestamp) }}</div>
+          </button>
+        </div>
+
+        <!-- Selected version detail -->
+        <div v-if="selectedVersion" class="border-t border-gray-200 p-3 shrink-0 space-y-2">
+          <div class="text-xs text-gray-500">
+            <span class="font-medium text-gray-700">{{ selectedVersion.title }}</span>
+          </div>
+          <div class="text-[10px] text-gray-400">{{ formatTimestamp(selectedVersion.timestamp) }}</div>
+          <button
+            class="w-full px-2.5 py-1.5 text-xs rounded-md bg-amber-500 text-white hover:bg-amber-600 transition-colors disabled:opacity-50 cursor-pointer border-none"
+            :disabled="restoringVersion"
+            @click="handleRestore"
+          >
+            {{ restoringVersion ? 'Restoring...' : 'Restore this version' }}
+          </button>
+        </div>
       </div>
     </div>
   </template>

@@ -11,6 +11,7 @@ use crate::serve::AppState;
 
 pub mod build_handler;
 pub mod categories;
+pub mod git_handler;
 pub mod media;
 pub mod posts;
 pub mod settings;
@@ -67,7 +68,16 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/media", get(media::list))
         .route("/settings", get(settings::get_settings))
-        .route("/themes", get(themes::list));
+        .route("/themes", get(themes::list))
+        .route("/git/status", get(git_handler::get_status))
+        .route(
+            "/git/history/{space}/{category}/{slug}",
+            get(git_handler::get_history),
+        )
+        .route(
+            "/git/version/{commit_id}/{space}/{category}/{slug}",
+            get(git_handler::get_version),
+        );
 
     // Write routes require auth
     let protected = Router::new()
@@ -98,6 +108,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/build", post(build_handler::trigger_build))
         .route("/preview", post(build_handler::preview))
+        .route("/git/restore", post(git_handler::restore))
+        .route("/git/sync", post(git_handler::trigger_sync))
+        .route("/git/config", axum::routing::put(git_handler::update_config))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     public

@@ -99,6 +99,8 @@ pub async fn create(
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(cat_dir.join("_category.toml"), toml_str)?;
 
+    crate::git::try_commit(&state.project_dir, &format!("Create category {}/{}", space, slug));
+
     Ok(Json(CategoryInfo {
         slug,
         name: payload.name,

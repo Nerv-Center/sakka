@@ -12,6 +12,19 @@ pub struct SiteConfig {
     pub posts_per_page: Option<usize>,
     #[serde(default)]
     pub headers: HeadersConfig,
+    #[serde(default)]
+    pub git: GitConfig,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct GitConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    pub remote_url: Option<String>,
+    pub auth_method: Option<String>,
+    pub username: Option<String>,
+    pub token: Option<String>,
+    pub ssh_key_path: Option<String>,
 }
 
 /// Configurable HTTP security headers. All fields are optional:

@@ -141,6 +141,8 @@ pub async fn upload(
         });
     }
 
+    crate::git::try_commit(&state.project_dir, &format!("Upload media to {}/{}", space, category));
+
     // Rebuild so media files are copied to output
     crate::builder::build(&state.project_dir, &state.output_dir, false)
         .map_err(|e| anyhow::anyhow!("Upload saved but rebuild failed: {}", e))?;
@@ -192,6 +194,8 @@ pub async fn delete(
     }
 
     std::fs::remove_file(&path)?;
+
+    crate::git::try_commit(&state.project_dir, &format!("Delete media {}/{}/{}", space, category, filename));
 
     crate::builder::build(&state.project_dir, &state.output_dir, false)
         .map_err(|e| anyhow::anyhow!("File deleted but rebuild failed: {}", e))?;

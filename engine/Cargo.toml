@@ -19,6 +19,7 @@ slug = "0.1"
 anyhow = "1"
 bcrypt = "0.17"
 rand = "0.9"
+git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2", "https"] }
 
 axum = { version = "0.8", features = ["multipart"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"], optional = true }

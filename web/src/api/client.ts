@@ -6,6 +6,8 @@ import type {
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme,
   PreviewRequest, PreviewResult,
+  GitStatus, VersionEntry, VersionContent,
+  GitConfigResponse, UpdateGitConfig,
   ApiError,
 } from './types'
 
@@ -225,6 +227,57 @@ export function updateSettings(data: UpdateSettings): Promise<SettingsResponse> 
     method: 'PUT',
     body: JSON.stringify(data),
   })
+}
+
+// --- Git / Versions ---
+
+export function getGitStatus(): Promise<GitStatus> {
+  return request('/git/status')
+}
+
+export function getGitConfig(): Promise<GitConfigResponse> {
+  return request('/git/config')
+}
+
+export function updateGitConfig(data: UpdateGitConfig): Promise<GitConfigResponse> {
+  return request('/git/config', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function getPostHistory(
+  space: string,
+  category: string,
+  slug: string,
+  limit = 50,
+): Promise<VersionEntry[]> {
+  return request(`/git/history/${e(space)}/${e(category)}/${e(slug)}?limit=${limit}`)
+}
+
+export function getPostVersion(
+  commitId: string,
+  space: string,
+  category: string,
+  slug: string,
+): Promise<VersionContent> {
+  return request(`/git/version/${e(commitId)}/${e(space)}/${e(category)}/${e(slug)}`)
+}
+
+export function restoreVersion(data: {
+  space: string
+  category: string
+  slug: string
+  version_id: string
+}): Promise<{ restored: boolean; version_id: string }> {
+  return request('/git/restore', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function syncToRemote(): Promise<{ success: boolean; message: string }> {
+  return request('/git/sync', { method: 'POST' })
 }
 
 // --- Build / Preview ---

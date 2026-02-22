@@ -5,6 +5,7 @@ mod compiler;
 mod config;
 mod content;
 mod builder;
+mod git;
 mod render;
 
 #[cfg(feature = "serve")]

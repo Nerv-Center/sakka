@@ -125,6 +125,47 @@ export interface PreviewResult {
   html: string
 }
 
+// --- Git / Versions ---
+
+export interface GitStatus {
+  enabled: boolean
+  initialized: boolean
+  remote_configured: boolean
+  remote_url: string | null
+  unpushed_count: number
+  total_versions: number
+}
+
+export interface VersionEntry {
+  id: string
+  full_id: string
+  message: string
+  timestamp: string
+}
+
+export interface VersionContent {
+  id: string
+  timestamp: string
+  title: string
+  body: string
+}
+
+export interface GitConfigResponse {
+  enabled: boolean
+  remote_url: string | null
+  auth_method: string | null
+  username: string | null
+  has_token: boolean
+}
+
+export interface UpdateGitConfig {
+  enabled?: boolean
+  remote_url?: string
+  auth_method?: string
+  username?: string
+  token?: string
+}
+
 // --- Error ---
 
 export interface ApiError {

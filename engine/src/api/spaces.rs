@@ -144,6 +144,8 @@ pub async fn update(
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(&config_path, toml_str)?;
 
+    crate::git::try_commit(&state.project_dir, &format!("Update space {}", space));
+
     Ok(Json(SpaceInfo {
         slug: space,
         name: config.name,
@@ -176,6 +178,8 @@ pub async fn create(
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;
+
+    crate::git::try_commit(&state.project_dir, &format!("Create space {}", slug));
 
     Ok(Json(SpaceInfo {
         slug,

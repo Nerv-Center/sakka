@@ -270,6 +270,8 @@ pub async fn create(
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
 
+    crate::git::try_commit(&state.project_dir, &format!("Create {}/{}/{}", space, category, slug));
+
     // Rebuild so the post is immediately live
     crate::builder::build(&state.project_dir, &state.output_dir, false)
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
@@ -330,6 +332,8 @@ pub async fn update(
     let content = serialize_post(&fm, &body)?;
     std::fs::write(&path, content)?;
 
+    crate::git::try_commit(&state.project_dir, &format!("Update {}/{}/{}", space, category, slug));
+
     // Rebuild so the changes are immediately live
     crate::builder::build(&state.project_dir, &state.output_dir, false)
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
@@ -367,6 +371,8 @@ pub async fn delete(
     }
 
     std::fs::remove_file(&path)?;
+
+    crate::git::try_commit(&state.project_dir, &format!("Delete {}/{}/{}", space, category, slug));
 
     // Rebuild so the deletion is reflected immediately
     crate::builder::build(&state.project_dir, &state.output_dir, false)
