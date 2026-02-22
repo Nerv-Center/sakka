@@ -268,7 +268,7 @@ fn token_set(project_dir: &Path) -> Result<()> {
 }
 
 fn token_generate(project_dir: &Path) -> Result<()> {
-    use rand::Rng;
+    use rand::RngExt;
 
     let mut config = SiteConfig::load(project_dir)?;
 
