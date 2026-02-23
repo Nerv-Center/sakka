@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use git2::{Cred, Oid, Repository, Signature};
+use git2::{Commit, Cred, Oid, Repository, Signature};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -22,6 +22,12 @@ pub struct RepoStatus {
     pub remote_url: Option<String>,
     pub unpushed_count: u32,
     pub total_versions: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiffLine {
+    pub kind: String,
+    pub content: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -120,6 +126,118 @@ pub fn commit_content(project_dir: &Path, message: &str) -> Result<Option<Oid>> 
     let sig = signature()?;
     let oid = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &[])?;
     Ok(Some(oid))
+}
+
+/// Squash consecutive HEAD commits that only modify `rel_path` into one commit.
+/// Used when publishing a draft post to collapse intermediate saves.
+/// Falls back to `commit_content` if there are fewer than 2 squashable commits.
+pub fn squash_post_commits(
+    project_dir: &Path,
+    rel_path: &str,
+    message: &str,
+) -> Result<Option<Oid>> {
+    let repo = open_or_init(project_dir)?;
+
+    let head = match repo.head() {
+        Ok(h) => match h.peel_to_commit() {
+            Ok(c) => c,
+            Err(_) => return commit_content(project_dir, message),
+        },
+        Err(_) => return commit_content(project_dir, message),
+    };
+
+    // Walk from HEAD backward, collecting commits that ONLY modify our file
+    let mut squashable: Vec<Oid> = Vec::new();
+    let mut current = head;
+
+    loop {
+        if current.parent_count() == 0 {
+            break; // Never squash the initial commit
+        }
+
+        if commit_only_modifies(&repo, &current, rel_path)? {
+            squashable.push(current.id());
+            current = current.parent(0)?;
+        } else {
+            break;
+        }
+    }
+
+    if squashable.len() < 2 {
+        // Nothing worth squashing — do a normal commit
+        return commit_content(project_dir, message);
+    }
+
+    // `current` is now the first non-squashable commit (our reset target)
+    let reset_target = current;
+
+    // Soft reset: moves HEAD back but keeps working tree + index intact
+    repo.reset(
+        reset_target.as_object(),
+        git2::ResetType::Soft,
+        None,
+    )?;
+
+    // Re-stage and commit (same as commit_content but repo is already open)
+    let mut index = repo.index()?;
+    index.add_all(["content/*", "themes/*"], git2::IndexAddOption::DEFAULT, None)?;
+    index.update_all(["content/*", "themes/*"], None)?;
+    index.write()?;
+
+    let tree_oid = index.write_tree()?;
+    let tree = repo.find_tree(tree_oid)?;
+
+    // Check there are actual changes vs the reset target
+    let target_tree = reset_target.tree()?;
+    let diff = repo.diff_tree_to_tree(Some(&target_tree), Some(&tree), None)?;
+    if diff.deltas().count() == 0 {
+        return Ok(None);
+    }
+
+    let sig = signature()?;
+    let oid = repo.commit(
+        Some("HEAD"),
+        &sig,
+        &sig,
+        message,
+        &tree,
+        &[&reset_target],
+    )?;
+
+    Ok(Some(oid))
+}
+
+/// Check if a commit exclusively modifies the given file path (no other files touched).
+fn commit_only_modifies(repo: &Repository, commit: &Commit, rel_path: &str) -> Result<bool> {
+    if commit.parent_count() == 0 {
+        return Ok(false);
+    }
+
+    let parent = commit.parent(0)?;
+    let parent_tree = parent.tree()?;
+    let commit_tree = commit.tree()?;
+
+    let diff = repo.diff_tree_to_tree(Some(&parent_tree), Some(&commit_tree), None)?;
+
+    let mut has_target = false;
+    let mut has_other = false;
+
+    for delta in diff.deltas() {
+        let path = delta
+            .new_file()
+            .path()
+            .or_else(|| delta.old_file().path());
+
+        match path.and_then(|p| p.to_str()) {
+            Some(p) if p == rel_path => has_target = true,
+            _ => {
+                has_other = true;
+                break;
+            }
+        }
+    }
+
+    Ok(has_target && !has_other)
 }
 
 /// Get version history for a specific file path (relative to project_dir).
@@ -221,6 +339,53 @@ pub fn restore_file(project_dir: &Path, commit_id: &str, rel_path: &str) -> Resu
     Ok(())
 }
 
+/// Get a diff for a file between the given commit and its parent.
+pub fn file_diff(project_dir: &Path, commit_id: &str, rel_path: &str) -> Result<Vec<DiffLine>> {
+    let repo = Repository::open(project_dir).context("No git repository")?;
+    let oid = Oid::from_str(commit_id).context("Invalid commit ID")?;
+    let commit = repo.find_commit(oid)?;
+    let new_tree = commit.tree()?;
+
+    let old_tree = if commit.parent_count() > 0 {
+        Some(commit.parent(0)?.tree()?)
+    } else {
+        None
+    };
+
+    let mut opts = git2::DiffOptions::new();
+    opts.context_lines(3);
+    opts.pathspec(rel_path);
+
+    let diff = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), Some(&mut opts))?;
+
+    let mut lines = Vec::new();
+
+    diff.foreach(
+        &mut |_, _| true,
+        None,
+        None,
+        Some(&mut |_delta, _hunk, line| {
+            let kind = match line.origin() {
+                '+' => "add",
+                '-' => "remove",
+                ' ' => "context",
+                _ => return true,
+            };
+            let content = std::str::from_utf8(line.content())
+                .unwrap_or("")
+                .trim_end_matches('\n')
+                .to_string();
+            lines.push(DiffLine {
+                kind: kind.to_string(),
+                content,
+            });
+            true
+        }),
+    )?;
+
+    Ok(lines)
+}
+
 /// Get current repository status.
 pub fn repo_status(project_dir: &Path) -> Result<RepoStatus> {
     let repo = match Repository::open(project_dir) {
@@ -317,6 +482,19 @@ pub fn try_commit(project_dir: &Path, message: &str) {
         Ok(config) if config.git.enabled => {
             if let Err(e) = commit_content(project_dir, message) {
                 eprintln!("Warning: git commit failed: {}", e);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Like `try_commit` but squashes consecutive commits for the same file.
+/// Used when publishing a draft to collapse intermediate save commits.
+pub fn try_squash_and_commit(project_dir: &Path, rel_path: &str, message: &str) {
+    match SiteConfig::load(project_dir) {
+        Ok(config) if config.git.enabled => {
+            if let Err(e) = squash_post_commits(project_dir, rel_path, message) {
+                eprintln!("Warning: git squash commit failed: {}", e);
             }
         }
         _ => {}

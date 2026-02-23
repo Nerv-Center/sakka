@@ -153,6 +153,21 @@ pub async fn get_version(
     }))
 }
 
+pub async fn get_diff(
+    State(state): State<Arc<AppState>>,
+    Path((commit_id, space, category, slug)): Path<(String, String, String, String)>,
+) -> Result<Json<Vec<git::DiffLine>>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+    validate_commit_id(&commit_id)?;
+
+    let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+    let lines = git::file_diff(&state.project_dir, &commit_id, &rel_path)?;
+
+    Ok(Json(lines))
+}
+
 pub async fn restore(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<RestoreRequest>,
@@ -205,6 +220,20 @@ pub async fn trigger_sync(
     Ok(Json(SyncResponse {
         success: true,
         message: "Synced to remote".to_string(),
+    }))
+}
+
+pub async fn get_config(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<GitConfigResponse>, ApiError> {
+    let config = SiteConfig::load(&state.project_dir)?;
+
+    Ok(Json(GitConfigResponse {
+        enabled: config.git.enabled,
+        remote_url: config.git.remote_url,
+        auth_method: config.git.auth_method,
+        username: config.git.username,
+        has_token: config.git.token.is_some(),
     }))
 }
 

@@ -312,27 +312,57 @@ pub async fn update(
     let raw = std::fs::read_to_string(&path)?;
     let (mut fm, mut body) = parse_frontmatter(&raw)?;
 
-    if let Some(title) = payload.title {
-        fm.title = title;
+    let mut changes: Vec<&str> = Vec::new();
+
+    if let Some(ref title) = payload.title {
+        if *title != fm.title {
+            changes.push("title");
+        }
+        fm.title = title.clone();
     }
-    if let Some(tags) = payload.tags {
-        fm.tags = tags;
+    if let Some(ref tags) = payload.tags {
+        if *tags != fm.tags {
+            changes.push("tags");
+        }
+        fm.tags = tags.clone();
     }
-    if let Some(summary) = payload.summary {
-        fm.summary = Some(summary);
+    if let Some(ref summary) = payload.summary {
+        if fm.summary.as_deref() != Some(summary) {
+            changes.push("summary");
+        }
+        fm.summary = Some(summary.clone());
     }
     if let Some(draft) = payload.draft {
+        if draft != fm.draft {
+            if draft { changes.push("unpublish") } else { changes.push("publish") };
+        }
         fm.draft = draft;
     }
-    if let Some(new_body) = payload.body {
-        body = new_body;
+    if let Some(ref new_body) = payload.body {
+        if *new_body != body {
+            changes.push("body");
+        }
+        body = new_body.clone();
     }
 
     // Use proper TOML serialization (prevents injection)
     let content = serialize_post(&fm, &body)?;
     std::fs::write(&path, content)?;
 
-    crate::git::try_commit(&state.project_dir, &format!("Update {}/{}/{}", space, category, slug));
+    let is_publishing = changes.contains(&"publish");
+
+    if is_publishing {
+        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        let msg = format!("Publish {}", slug);
+        crate::git::try_squash_and_commit(&state.project_dir, &rel_path, &msg);
+    } else {
+        let commit_msg = if changes.is_empty() {
+            format!("Touch {}", slug)
+        } else {
+            format!("Update {}: {}", slug, changes.join(", "))
+        };
+        crate::git::try_commit(&state.project_dir, &commit_msg);
+    }
 
     // Rebuild so the changes are immediately live
     crate::builder::build(&state.project_dir, &state.output_dir, false)

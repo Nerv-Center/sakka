@@ -77,6 +77,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/git/version/{commit_id}/{space}/{category}/{slug}",
             get(git_handler::get_version),
+        )
+        .route(
+            "/git/diff/{commit_id}/{space}/{category}/{slug}",
+            get(git_handler::get_diff),
         );
 
     // Write routes require auth
@@ -110,7 +114,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/preview", post(build_handler::preview))
         .route("/git/restore", post(git_handler::restore))
         .route("/git/sync", post(git_handler::trigger_sync))
-        .route("/git/config", axum::routing::put(git_handler::update_config))
+        .route("/git/config", get(git_handler::get_config).put(git_handler::update_config))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     public

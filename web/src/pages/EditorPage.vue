@@ -6,10 +6,12 @@ import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { MergeView } from '@codemirror/merge'
+import { gutterDiffExtension, setBaseline } from '../editor/gutterDiff'
 import {
   getPost, createPost, updatePost, deletePost,
   listSpaces, listCategories, preview as apiPreview,
-  getPostHistory, getPostVersion, restoreVersion,
+  getPostHistory, getPostVersion,
 } from '../api/client'
 import type { SpaceInfo, CategoryInfo, VersionEntry, VersionContent } from '../api/types'
 
@@ -50,8 +52,13 @@ const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
 const showHistory = ref(false)
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
-const selectedVersion = ref<VersionContent | null>(null)
+const diffMode = ref(false)
+const diffVersionId = ref<string | null>(null)
+const diffVersionLabel = ref('')
+const diffVersionData = ref<VersionContent | null>(null)
+const diffLoading = ref(false)
 const restoringVersion = ref(false)
+const diffOldLeft = ref(localStorage.getItem('sakka_diff_side') !== 'new-left')
 
 // --- Dropdown data ---
 const allSpaces = ref<SpaceInfo[]>([])
@@ -62,6 +69,10 @@ const editorRef = ref<HTMLElement | null>(null)
 let editorView: EditorView | null = null
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 
+// --- MergeView ---
+const mergeRef = ref<HTMLElement | null>(null)
+let mergeView: MergeView | null = null
+
 // Track if post has been saved at least once (for edit mode)
 const slug = ref(paramSlug ?? '')
 
@@ -70,7 +81,8 @@ const canSave = computed(() =>
   title.value.trim() !== '' &&
   selectedSpace.value !== '' &&
   selectedCategory.value !== '' &&
-  !saving.value
+  !saving.value &&
+  !(isEditing.value && saveStatus.value === 'saved')
 )
 
 // --- Load spaces + categories ---
@@ -101,6 +113,8 @@ onMounted(async () => {
     await nextTick()
     initEditor()
   }
+
+  window.addEventListener('keydown', handleKeydown)
 })
 
 // When space changes, reload categories
@@ -130,7 +144,11 @@ function initEditor() {
     extensions: [
       lineNumbers(),
       history(),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
+      keymap.of([
+        { key: 'Mod-s', run: () => { save(); return true }, preventDefault: true },
+        ...defaultKeymap,
+        ...historyKeymap,
+      ]),
       markdown(),
       oneDark,
       EditorView.updateListener.of((update) => {
@@ -140,6 +158,7 @@ function initEditor() {
           schedulePreview()
         }
       }),
+      gutterDiffExtension(),
       EditorView.theme({
         '&': { height: '100%' },
         '.cm-scroller': { overflow: 'auto' },
@@ -154,7 +173,9 @@ function initEditor() {
 }
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
   editorView?.destroy()
+  destroyMergeView()
   if (previewTimer) clearTimeout(previewTimer)
 })
 
@@ -213,7 +234,7 @@ watch(showHistory, (on) => {
     showPreview.value = false
     loadHistory()
   } else {
-    selectedVersion.value = null
+    exitDiffMode()
   }
 })
 
@@ -229,50 +250,129 @@ async function loadHistory() {
   }
 }
 
-async function selectVersion(entry: VersionEntry) {
+// --- Diff mode ---
+
+async function enterDiffMode(entry: VersionEntry) {
+  if (diffMode.value && diffVersionId.value === entry.full_id) {
+    exitDiffMode()
+    return
+  }
+
+  const wasInDiffMode = diffMode.value
+  diffLoading.value = true
+  diffVersionId.value = entry.full_id
+  diffVersionLabel.value = `${commitLabel(entry.message)} — ${formatTimestamp(entry.timestamp)}`
+
   try {
-    selectedVersion.value = await getPostVersion(
+    const version = await getPostVersion(
       entry.full_id,
       selectedSpace.value,
       selectedCategory.value,
       slug.value,
     )
+    diffVersionData.value = version
+
+    // Enter diff mode only after data is ready (avoids flash)
+    if (!wasInDiffMode) {
+      diffMode.value = true
+    }
+
+    await nextTick()
+    createMergeView()
   } catch (e: any) {
     error.value = e.message || 'Failed to load version'
+    if (!wasInDiffMode) {
+      diffVersionId.value = null
+      diffVersionLabel.value = ''
+    }
+  } finally {
+    diffLoading.value = false
   }
 }
 
+function createMergeView() {
+  destroyMergeView()
+  if (!mergeRef.value || !diffVersionData.value) return
+
+  const sharedExtensions = [
+    lineNumbers(),
+    markdown(),
+    oneDark,
+    EditorState.readOnly.of(true),
+    EditorView.editable.of(false),
+    EditorView.theme({
+      '&': { height: '100%' },
+      '.cm-scroller': { overflow: 'auto' },
+    }),
+  ]
+
+  const oldDoc = diffVersionData.value.body
+  const newDoc = body.value
+  const leftDoc = diffOldLeft.value ? oldDoc : newDoc
+  const rightDoc = diffOldLeft.value ? newDoc : oldDoc
+
+  mergeView = new MergeView({
+    a: {
+      doc: leftDoc,
+      extensions: sharedExtensions,
+    },
+    b: {
+      doc: rightDoc,
+      extensions: sharedExtensions,
+    },
+    parent: mergeRef.value,
+    highlightChanges: true,
+    gutter: true,
+  })
+}
+
+function destroyMergeView() {
+  if (mergeView) {
+    mergeView.destroy()
+    mergeView = null
+  }
+}
+
+function toggleDiffSide() {
+  diffOldLeft.value = !diffOldLeft.value
+  localStorage.setItem('sakka_diff_side', diffOldLeft.value ? 'old-left' : 'new-left')
+  createMergeView()
+}
+
+function exitDiffMode() {
+  diffMode.value = false
+  diffVersionId.value = null
+  diffVersionLabel.value = ''
+  diffVersionData.value = null
+  destroyMergeView()
+}
+
+function navigateDiffVersion(direction: -1 | 1) {
+  if (!diffVersionId.value || historyEntries.value.length === 0) return
+  const idx = historyEntries.value.findIndex(e => e.full_id === diffVersionId.value)
+  if (idx < 0) return
+  const next = idx + direction
+  if (next < 0 || next >= historyEntries.value.length) return
+  enterDiffMode(historyEntries.value[next])
+}
+
 async function handleRestore() {
-  if (!selectedVersion.value) return
-  if (!confirm('Restore this version? Your current content will be replaced.')) return
+  if (!diffVersionData.value) return
+  if (!confirm('Restore this version? You can review the changes before saving.')) return
 
   restoringVersion.value = true
   try {
-    await restoreVersion({
-      space: selectedSpace.value,
-      category: selectedCategory.value,
-      slug: slug.value,
-      version_id: selectedVersion.value.id,
-    })
+    title.value = diffVersionData.value.title
+    body.value = diffVersionData.value.body
 
-    // Reload post to get restored content
-    const post = await getPost(selectedSpace.value, selectedCategory.value, slug.value)
-    title.value = post.title
-    date.value = post.date
-    tags.value = [...post.tags]
-    draft.value = post.draft
-    summary.value = post.summary ?? ''
-    body.value = post.body
-
-    // Update CodeMirror
     if (editorView) {
       editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: post.body },
+        changes: { from: 0, to: editorView.state.doc.length, insert: diffVersionData.value.body },
       })
     }
 
-    showHistory.value = false
-    saveStatus.value = 'saved'
+    exitDiffMode()
+    saveStatus.value = 'unsaved'
   } catch (e: any) {
     error.value = e.message || 'Restore failed'
   } finally {
@@ -292,6 +392,32 @@ function formatTimestamp(iso: string): string {
   const days = Math.floor(hours / 24)
   if (days < 7) return `${days}d ago`
   return date.toLocaleDateString()
+}
+
+// --- Commit message parsing ---
+function commitLabel(message: string): string {
+  if (!message) return 'Untitled change'
+  const colon = message.indexOf(':')
+  return colon > 0 ? message.slice(0, colon).trim() : message
+}
+
+function commitTags(message: string): string[] {
+  if (!message) return []
+  const colon = message.indexOf(':')
+  if (colon < 0) return []
+  return message.slice(colon + 1).split(',').map(s => s.trim()).filter(Boolean)
+}
+
+function tagStyle(tag: string): string {
+  switch (tag) {
+    case 'title': return 'bg-blue-100 text-blue-600'
+    case 'body': return 'bg-purple-100 text-purple-600'
+    case 'tags': return 'bg-teal-100 text-teal-600'
+    case 'summary': return 'bg-gray-200 text-gray-600'
+    case 'publish': return 'bg-emerald-100 text-emerald-600'
+    case 'unpublish': return 'bg-amber-100 text-amber-600'
+    default: return 'bg-gray-100 text-gray-500'
+  }
 }
 
 // --- Tags ---
@@ -341,6 +467,7 @@ function handleRefKeydown(e: KeyboardEvent) {
 // --- Save ---
 async function save() {
   if (!canSave.value) return
+  if (isEditing.value && saveStatus.value === 'saved') return
   saving.value = true
   error.value = ''
 
@@ -366,10 +493,47 @@ async function save() {
       router.replace(`/editor/${selectedSpace.value}/${selectedCategory.value}/${result.slug}`)
     }
     saveStatus.value = 'saved'
+
+    // Update diff baseline to current (just-saved) content
+    if (editorView) {
+      editorView.dispatch({ effects: setBaseline.of(editorView.state.doc.toString()) })
+    }
+
+    // Refresh history if panel is open
+    if (showHistory.value) loadHistory()
   } catch (e: any) {
     error.value = e.message || 'Save failed'
   } finally {
     saving.value = false
+  }
+}
+
+// --- Keyboard shortcuts ---
+function handleKeydown(e: KeyboardEvent) {
+  const mod = e.ctrlKey || e.metaKey
+
+  if (mod && !e.shiftKey && e.key === 's') {
+    e.preventDefault()
+    save()
+    return
+  }
+
+  if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
+    e.preventDefault()
+    showPreview.value = !showPreview.value
+    return
+  }
+
+  if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
+    e.preventDefault()
+    if (isEditing.value) showHistory.value = !showHistory.value
+    return
+  }
+
+  if (e.key === 'Escape') {
+    if (diffMode.value) { exitDiffMode(); return }
+    if (showPreview.value) { showPreview.value = false; return }
+    if (showHistory.value) { showHistory.value = false; return }
   }
 }
 
@@ -632,14 +796,75 @@ async function handleDelete() {
       </div>
     </div>
 
-    <!-- Editor + Preview -->
+    <!-- Editor + Preview + History -->
     <div class="flex-1 flex overflow-hidden">
-      <!-- CodeMirror -->
-      <div ref="editorRef" class="flex-1 overflow-hidden"></div>
+      <!-- Normal editor (hidden in diff mode, preserved) -->
+      <div ref="editorRef" class="flex-1 overflow-hidden" v-show="!diffMode"></div>
 
-      <!-- Preview pane -->
+      <!-- Diff view -->
+      <div v-if="diffMode" class="flex-1 flex flex-col overflow-hidden">
+        <!-- Diff banner -->
+        <div class="px-4 py-2 bg-gray-800 border-b border-gray-700 flex items-center gap-2 shrink-0">
+          <button
+            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            :disabled="!historyEntries.length || historyEntries.findIndex(e => e.full_id === diffVersionId) <= 0"
+            @click="navigateDiffVersion(-1)"
+            title="Newer version"
+          >
+            <div class="i-carbon-chevron-up text-sm"></div>
+          </button>
+          <button
+            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            :disabled="!historyEntries.length || historyEntries.findIndex(e => e.full_id === diffVersionId) >= historyEntries.length - 1"
+            @click="navigateDiffVersion(1)"
+            title="Older version"
+          >
+            <div class="i-carbon-chevron-down text-sm"></div>
+          </button>
+
+          <div class="text-sm text-gray-300 truncate flex-1">
+            <span class="text-white font-medium">{{ diffVersionLabel }}</span>
+          </div>
+
+          <button
+            class="px-2.5 py-1 text-xs rounded-md bg-amber-500 text-white hover:bg-amber-600 transition-colors disabled:opacity-50 cursor-pointer border-none flex items-center gap-1"
+            :disabled="restoringVersion"
+            @click="handleRestore"
+          >
+            <div v-if="restoringVersion" class="i-carbon-renew text-sm animate-spin"></div>
+            {{ restoringVersion ? 'Loading...' : 'Load this version' }}
+          </button>
+
+          <button
+            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
+            @click="toggleDiffSide"
+            title="Swap sides"
+          >
+            <div class="i-carbon-arrows-horizontal text-sm"></div>
+          </button>
+
+          <button
+            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
+            @click="exitDiffMode"
+            title="Close diff (Esc)"
+          >
+            <div class="i-carbon-close text-sm"></div>
+          </button>
+        </div>
+
+        <!-- Side labels -->
+        <div class="flex shrink-0 border-b border-gray-700">
+          <div class="flex-1 px-3 py-1 text-[11px] text-gray-400 bg-gray-900 border-r border-gray-700">{{ diffOldLeft ? 'Old version' : 'Current content' }}</div>
+          <div class="flex-1 px-3 py-1 text-[11px] text-gray-400 bg-gray-900">{{ diffOldLeft ? 'Current content' : 'Old version' }}</div>
+        </div>
+
+        <!-- MergeView container -->
+        <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
+      </div>
+
+      <!-- Preview pane (hidden in diff mode) -->
       <div
-        v-if="showPreview"
+        v-if="showPreview && !diffMode"
         class="w-1/2 border-l border-gray-200 bg-white overflow-y-auto"
       >
         <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
@@ -653,13 +878,12 @@ async function handleDelete() {
       <!-- History pane -->
       <div
         v-if="showHistory"
-        class="w-72 border-l border-gray-200 bg-white flex flex-col shrink-0"
+        class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0"
       >
         <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 shrink-0">
           Version History
         </div>
 
-        <!-- Version list -->
         <div v-if="historyLoading" class="flex-1 flex items-center justify-center">
           <span class="text-xs text-gray-400">Loading...</span>
         </div>
@@ -672,30 +896,41 @@ async function handleDelete() {
           <button
             v-for="entry in historyEntries"
             :key="entry.full_id"
-            class="w-full text-left px-3 py-2 border-b border-gray-50 hover:bg-gray-50 cursor-pointer bg-transparent border-x-0 border-t-0 transition-colors"
-            :class="selectedVersion?.id === entry.full_id ? 'bg-indigo-50' : ''"
-            @click="selectVersion(entry)"
+            class="w-full text-left px-3 py-2 hover:bg-gray-50 cursor-pointer bg-transparent border-none border-b border-gray-100 transition-colors"
+            :class="diffVersionId === entry.full_id
+              ? 'bg-indigo-50 border-l-2 border-l-indigo-400'
+              : 'border-l-2 border-l-transparent'"
+            @click="enterDiffMode(entry)"
           >
-            <div class="text-xs text-gray-700 truncate">{{ entry.message || 'Untitled change' }}</div>
-            <div class="text-[10px] text-gray-400 mt-0.5">{{ formatTimestamp(entry.timestamp) }}</div>
-          </button>
-        </div>
-
-        <!-- Selected version detail -->
-        <div v-if="selectedVersion" class="border-t border-gray-200 p-3 shrink-0 space-y-2">
-          <div class="text-xs text-gray-500">
-            <span class="font-medium text-gray-700">{{ selectedVersion.title }}</span>
-          </div>
-          <div class="text-[10px] text-gray-400">{{ formatTimestamp(selectedVersion.timestamp) }}</div>
-          <button
-            class="w-full px-2.5 py-1.5 text-xs rounded-md bg-amber-500 text-white hover:bg-amber-600 transition-colors disabled:opacity-50 cursor-pointer border-none"
-            :disabled="restoringVersion"
-            @click="handleRestore"
-          >
-            {{ restoringVersion ? 'Restoring...' : 'Restore this version' }}
+            <div class="flex items-center gap-1.5">
+              <div v-if="diffLoading && diffVersionId === entry.full_id" class="i-carbon-renew text-xs text-indigo-500 animate-spin shrink-0"></div>
+              <div class="text-xs text-gray-700 truncate">{{ commitLabel(entry.message) }}</div>
+            </div>
+            <div class="flex items-center gap-1 mt-0.5 flex-wrap">
+              <span class="text-[10px] text-gray-400">{{ formatTimestamp(entry.timestamp) }}</span>
+              <span class="text-[10px] text-gray-300 font-mono">{{ entry.id }}</span>
+              <span
+                v-for="tag in commitTags(entry.message)"
+                :key="tag"
+                class="px-1 py-0 rounded text-[9px] font-medium"
+                :class="tagStyle(tag)"
+              >{{ tag }}</span>
+            </div>
           </button>
         </div>
       </div>
     </div>
   </template>
 </template>
+
+<style>
+.cm-mergeView {
+  height: 100%;
+}
+.cm-mergeView .cm-editor {
+  height: 100%;
+}
+.cm-mergeView .cm-scroller {
+  overflow: auto;
+}
+</style>

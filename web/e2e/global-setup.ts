@@ -22,7 +22,7 @@ export default async function globalSetup() {
   // Write a concrete sakka.toml (scaffold has template placeholder)
   writeFileSync(
     join(tempDir, 'sakka.toml'),
-    `title = "Test Blog"\nbase_url = ""\ndescription = "E2E test blog"\n`,
+    `title = "Test Blog"\nbase_url = ""\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n`,
   )
 
   // 2. Copy web/dist into the temp project so CMS is served

@@ -73,7 +73,7 @@ function isActive(path: string): boolean {
 
     <!-- Main content area -->
     <main class="flex-1 flex flex-col overflow-hidden min-w-0 bg-[#f4f5f7]">
-      <RouterView :key="route.matched[0]?.path ?? route.fullPath" />
+      <RouterView />
     </main>
   </div>
 </template>

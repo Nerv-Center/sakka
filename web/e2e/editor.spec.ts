@@ -13,8 +13,8 @@ test.describe('Editor', () => {
   test('create, edit, and delete a post', async ({ page }) => {
     // 1. Navigate to new post
     await page.goto('/_admin/editor')
-    // Back link in toolbar — use the specific button in main content area
-    await expect(page.locator('main button:has-text("Content")')).toBeVisible()
+    // Back link in toolbar
+    await expect(page.locator('main button:has-text("Posts")')).toBeVisible({ timeout: 10_000 })
 
     // 2. Fill in the form
     const titleInput = page.locator('input[placeholder="Post title"]')
@@ -50,8 +50,8 @@ test.describe('Editor', () => {
     page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', { name: 'Delete' }).click()
 
-    // Should navigate back to content
-    await expect(page).toHaveURL(/\/_admin\/content/, { timeout: 5000 })
+    // Should navigate back to posts
+    await expect(page).toHaveURL(/\/_admin\/posts/, { timeout: 5000 })
   })
 
   test('preview toggle shows preview pane', async ({ page }) => {
@@ -76,5 +76,259 @@ test.describe('Editor', () => {
     await toggle.click()
     const newText = await toggle.textContent()
     expect(newText).not.toBe(initialText)
+  })
+})
+
+test.describe('Keyboard shortcuts', () => {
+  test('Ctrl+S saves the post', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+
+    // Modify title to trigger unsaved state
+    await titleInput.fill('Hello World Shortcut Test')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Save via Ctrl+S
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Restore original title
+    await titleInput.fill('Hello World')
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+  })
+
+  test('Ctrl+Shift+P toggles preview', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.keyboard.press('Control+Shift+p')
+    await expect(page.locator('.w-1\\/2')).toBeVisible({ timeout: 10_000 })
+
+    // Close preview
+    await page.keyboard.press('Control+Shift+p')
+    await expect(page.locator('.w-1\\/2')).not.toBeVisible()
+  })
+
+  test('Ctrl+Shift+H toggles history panel', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open history
+    await page.keyboard.press('Control+Shift+h')
+    await expect(page.getByText('Version History')).toBeVisible({ timeout: 5000 })
+
+    // Close history
+    await page.keyboard.press('Control+Shift+h')
+    await expect(page.getByText('Version History')).not.toBeVisible()
+  })
+
+  test('Escape closes preview pane', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.keyboard.press('Control+Shift+p')
+    await expect(page.locator('.w-1\\/2')).toBeVisible({ timeout: 10_000 })
+
+    // Close with Escape
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.w-1\\/2')).not.toBeVisible()
+  })
+
+  test('Ctrl+S works inside CodeMirror', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Click into CodeMirror and type
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await editor.pressSequentially(' ', { delay: 10 })
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Save via Ctrl+S while CodeMirror has focus
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+  })
+})
+
+test.describe('Gutter diff', () => {
+  test('no markers on initial load', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // The diff gutter should exist but have no change markers
+    await expect(page.locator('.cm-diff-gutter')).toBeVisible()
+    await expect(page.locator('.cm-diff-added')).toHaveCount(0)
+    await expect(page.locator('.cm-diff-modified')).toHaveCount(0)
+  })
+
+  test('typing shows added markers in gutter', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Click at end of document and add new lines
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await editor.pressSequentially('new line of text', { delay: 10 })
+
+    // Should show at least one added marker
+    await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5000 })
+  })
+
+  test('modifying a line shows modified marker', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Select the first line and replace it
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.type('replaced line')
+
+    // Should show a modified marker
+    await expect(page.locator('.cm-diff-modified').first()).toBeVisible({ timeout: 5000 })
+  })
+
+  test('markers clear after save', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+
+    // Type in editor to create markers
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await editor.pressSequentially('temp line', { delay: 10 })
+
+    // Markers should appear
+    await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5000 })
+
+    // Save
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Markers should clear (baseline updated to saved content)
+    await expect(page.locator('.cm-diff-added')).toHaveCount(0, { timeout: 5000 })
+    await expect(page.locator('.cm-diff-modified')).toHaveCount(0)
+  })
+})
+
+test.describe('MergeView diff', () => {
+  // Helper: ensure post is loaded and save to create a git commit
+  async function setupWithVersion(page: import('@playwright/test').Page) {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+
+    // Save to ensure at least one git version exists
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+  }
+
+  // Helper: open history panel and click the first version entry
+  async function openDiffMode(page: import('@playwright/test').Page) {
+    await page.keyboard.press('Control+Shift+h')
+    await expect(page.getByText('Version History')).toBeVisible({ timeout: 5000 })
+
+    // Version entries are buttons inside the history panel (w-80 sidebar)
+    const historyPanel = page.locator('.w-80').filter({ hasText: 'Version History' })
+    const versionEntry = historyPanel.locator('button').first()
+    await expect(versionEntry).toBeVisible({ timeout: 5000 })
+    await versionEntry.click()
+
+    await expect(page.locator('.cm-mergeView')).toBeVisible({ timeout: 10_000 })
+    return versionEntry
+  }
+
+  test('clicking a version opens MergeView', async ({ page }) => {
+    await setupWithVersion(page)
+    await openDiffMode(page)
+
+    // Side labels should be visible
+    await expect(page.getByText('Old version')).toBeVisible()
+    await expect(page.getByText('Current content')).toBeVisible()
+
+    // "Load this version" button should exist
+    await expect(page.getByRole('button', { name: 'Load this version' })).toBeVisible()
+
+    // Normal editor should be hidden (gutter only exists in the main editor)
+    await expect(page.locator('.cm-diff-gutter')).not.toBeVisible()
+  })
+
+  test('Escape closes diff mode', async ({ page }) => {
+    await setupWithVersion(page)
+    await openDiffMode(page)
+
+    // Close with Escape
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.cm-mergeView')).not.toBeVisible()
+
+    // Normal editor should be back
+    await expect(page.locator('.cm-diff-gutter')).toBeVisible()
+
+    // History panel should still be open
+    await expect(page.getByText('Version History')).toBeVisible()
+  })
+
+  test('load this version restores content and marks unsaved', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+
+    // Save twice with different titles to create multiple versions
+    const originalTitle = await titleInput.inputValue()
+    await titleInput.clear()
+    await titleInput.fill('MergeView Restore Test V1')
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    await titleInput.clear()
+    await titleInput.fill('MergeView Restore Test V2')
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Open history — should have multiple versions
+    await page.keyboard.press('Control+Shift+h')
+    await expect(page.getByText('Version History')).toBeVisible({ timeout: 5000 })
+
+    // Click an older version (not the latest)
+    const historyPanel = page.locator('.w-80').filter({ hasText: 'Version History' })
+    const versionEntries = historyPanel.locator('button')
+    await expect(versionEntries.first()).toBeVisible({ timeout: 5000 })
+    const count = await versionEntries.count()
+    await versionEntries.nth(Math.min(1, count - 1)).click()
+    await expect(page.locator('.cm-mergeView')).toBeVisible({ timeout: 10_000 })
+
+    // Accept the confirm dialog, then click "Load this version"
+    page.once('dialog', dialog => dialog.accept())
+    await page.getByRole('button', { name: 'Load this version' }).click()
+
+    // Diff mode should close
+    await expect(page.locator('.cm-mergeView')).not.toBeVisible({ timeout: 5000 })
+
+    // Should show unsaved changes
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Restore original title
+    await titleInput.clear()
+    await titleInput.fill(originalTitle)
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+  })
+
+  test('clicking same version again closes diff', async ({ page }) => {
+    await setupWithVersion(page)
+    const versionEntry = await openDiffMode(page)
+
+    // Click the same version again to toggle off
+    await versionEntry.click()
+    await expect(page.locator('.cm-mergeView')).not.toBeVisible({ timeout: 5000 })
   })
 })

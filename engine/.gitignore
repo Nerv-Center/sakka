@@ -1,0 +1,5 @@
+public/
+.sakka-cache
+target/
+web/node_modules/
+web/dist/
