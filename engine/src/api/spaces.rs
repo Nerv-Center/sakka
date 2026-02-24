@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -14,6 +15,7 @@ pub struct SpaceInfo {
     name: String,
     description: Option<String>,
     theme: Option<String>,
+    style: Option<HashMap<String, String>>,
 }
 
 #[derive(Deserialize)]
@@ -21,6 +23,35 @@ pub struct CreateSpace {
     name: String,
     description: Option<String>,
     theme: Option<String>,
+    style: Option<HashMap<String, String>>,
+}
+
+fn space_info_from_config(slug: String, config: crate::content::space::SpaceConfig) -> SpaceInfo {
+    SpaceInfo {
+        slug,
+        name: config.name,
+        description: config.description,
+        theme: config.theme,
+        style: config.style,
+    }
+}
+
+fn load_config(
+    dir: &std::path::Path,
+    fallback_name: &str,
+) -> Result<crate::content::space::SpaceConfig, ApiError> {
+    let config_path = dir.join("_space.toml");
+    if config_path.exists() {
+        let content = std::fs::read_to_string(&config_path)?;
+        Ok(toml::from_str(&content)?)
+    } else {
+        Ok(crate::content::space::SpaceConfig {
+            name: fallback_name.to_string(),
+            description: None,
+            theme: None,
+            style: None,
+        })
+    }
 }
 
 pub async fn list(
@@ -49,21 +80,8 @@ pub async fn list(
             continue;
         }
 
-        let config_path = path.join("_space.toml");
-        let (name, description, theme) = if config_path.exists() {
-            let content = std::fs::read_to_string(&config_path)?;
-            let config: crate::content::space::SpaceConfig = toml::from_str(&content)?;
-            (config.name, config.description, config.theme)
-        } else {
-            (slug.clone(), None, None)
-        };
-
-        spaces.push(SpaceInfo {
-            slug,
-            name,
-            description,
-            theme,
-        });
+        let config = load_config(&path, &slug)?;
+        spaces.push(space_info_from_config(slug, config));
     }
 
     Ok(Json(spaces))
@@ -80,21 +98,8 @@ pub async fn get_one(
         return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
 
-    let config_path = dir.join("_space.toml");
-    let (name, description, theme) = if config_path.exists() {
-        let content = std::fs::read_to_string(&config_path)?;
-        let config: crate::content::space::SpaceConfig = toml::from_str(&content)?;
-        (config.name, config.description, config.theme)
-    } else {
-        (space.clone(), None, None)
-    };
-
-    Ok(Json(SpaceInfo {
-        slug: space,
-        name,
-        description,
-        theme,
-    }))
+    let config = load_config(&dir, &space)?;
+    Ok(Json(space_info_from_config(space, config)))
 }
 
 #[derive(Deserialize)]
@@ -102,6 +107,7 @@ pub struct UpdateSpace {
     name: Option<String>,
     description: Option<String>,
     theme: Option<String>,
+    style: Option<HashMap<String, String>>,
 }
 
 pub async fn update(
@@ -118,16 +124,7 @@ pub async fn update(
 
     // Load existing config
     let config_path = dir.join("_space.toml");
-    let mut config: crate::content::space::SpaceConfig = if config_path.exists() {
-        let content = std::fs::read_to_string(&config_path)?;
-        toml::from_str(&content)?
-    } else {
-        crate::content::space::SpaceConfig {
-            name: space.clone(),
-            description: None,
-            theme: None,
-        }
-    };
+    let mut config = load_config(&dir, &space)?;
 
     // Apply updates
     if let Some(name) = payload.name {
@@ -139,6 +136,14 @@ pub async fn update(
     if let Some(theme) = payload.theme {
         config.theme = if theme.is_empty() { None } else { Some(theme) };
     }
+    if let Some(style) = payload.style {
+        // Empty map clears all overrides
+        config.style = if style.is_empty() {
+            None
+        } else {
+            Some(style)
+        };
+    }
 
     // Write back using proper TOML serialization (prevents injection)
     let toml_str = toml::to_string_pretty(&config)?;
@@ -146,12 +151,7 @@ pub async fn update(
 
     crate::git::try_commit(&state.project_dir, &format!("Update space {}", space));
 
-    Ok(Json(SpaceInfo {
-        slug: space,
-        name: config.name,
-        description: config.description,
-        theme: config.theme,
-    }))
+    Ok(Json(space_info_from_config(space, config)))
 }
 
 pub async fn create(
@@ -172,19 +172,15 @@ pub async fn create(
 
     // Use proper TOML serialization (prevents injection)
     let config = crate::content::space::SpaceConfig {
-        name: payload.name.clone(),
-        description: payload.description.clone(),
-        theme: payload.theme.clone(),
+        name: payload.name,
+        description: payload.description,
+        theme: payload.theme,
+        style: payload.style,
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;
 
     crate::git::try_commit(&state.project_dir, &format!("Create space {}", slug));
 
-    Ok(Json(SpaceInfo {
-        slug,
-        name: payload.name,
-        description: payload.description,
-        theme: payload.theme,
-    }))
+    Ok(Json(space_info_from_config(slug, config)))
 }

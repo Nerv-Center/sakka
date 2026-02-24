@@ -5,56 +5,109 @@ import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import {
   getThemeFile, updateThemeFile, triggerBuild,
-  listAllPosts,
+  listAllPosts, listSpaces, getSpace, updateSpace, getSettings,
 } from '../api/client'
+import type { SpaceInfo } from '../api/types'
+import { parseCssVars, classifyValue, colorToHex, varLabel } from '../utils/css-vars'
+import type { BaseCssVar, OverrideCssVar } from '../utils/css-vars'
+import { useColorPicker } from '../composables/useColorPicker'
 
 const route = useRoute()
 const router = useRouter()
 const themeSlug = route.params.slug as string
 
-// --- State ---
-const fileContent = ref('')
-const originalContent = ref('')
+// --- Shared state ---
 const loading = ref(true)
 const saving = ref(false)
+const building = ref(false)
 const error = ref('')
 const saveStatus = ref<'idle' | 'saved' | 'unsaved'>('idle')
-const building = ref(false)
-
-// --- CSS variable state ---
-interface CssVar {
-  name: string
-  value: string
-  kind: 'color' | 'size' | 'text'
-}
-const cssVars = ref<CssVar[]>([])
-
-// --- Color picker ---
-const openPicker = ref<string | null>(null)
-
-// --- Preview ---
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const previewUrl = ref('/')
 
+// --- Color picker (shared composable) ---
+const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
+const pickerPosition = ref({ top: 0, left: 0 })
+
+function openPickerAt(name: string, event: MouseEvent) {
+  const el = event.currentTarget as HTMLElement
+  const rect = el.getBoundingClientRect()
+  pickerPosition.value = { top: rect.bottom + 4, left: rect.left }
+  togglePicker(name)
+}
+
+const pickerVar = computed(() => {
+  if (!openPicker.value) return null
+  return activeVars.value.find(v => v.name === openPicker.value) ?? null
+})
+
+// --- Scope: base theme or space override ---
+type EditScope = { kind: 'base' } | { kind: 'space'; slug: string }
+const editScope = ref<EditScope>({ kind: 'base' })
+const isSpaceMode = computed(() => editScope.value.kind === 'space')
+
+// --- Spaces using this theme ---
+const spacesUsingTheme = ref<SpaceInfo[]>([])
+const allPosts = ref<{ space: string; category: string; slug: string }[]>([])
+
+// --- Base theme state ---
+const baseFileContent = ref('')
+const baseOriginalContent = ref('')
+const baseCssVars = ref<BaseCssVar[]>([])
+
+// --- Space override state ---
+const spaceOverrideVars = ref<OverrideCssVar[]>([])
+const spaceData = ref<SpaceInfo | null>(null)
+
 // --- Computed ---
-const isDirty = computed(() => fileContent.value !== originalContent.value)
+const isDirty = computed(() => {
+  if (editScope.value.kind === 'base') {
+    return baseFileContent.value !== baseOriginalContent.value
+  }
+  // Space mode
+  if (!spaceData.value) return false
+  const currentMap = buildStyleMap()
+  const original = spaceData.value.style ?? {}
+  const keys = new Set([...Object.keys(currentMap), ...Object.keys(original)])
+  for (const k of keys) {
+    if (currentMap[k] !== original[k]) return true
+  }
+  return false
+})
+
+const overrideCount = computed(() =>
+  spaceOverrideVars.value.filter(v => v.override !== null).length
+)
 
 // --- Load ---
 onMounted(async () => {
   try {
-    const [styleFile, posts] = await Promise.all([
+    const [styleFile, settings, spaces, posts] = await Promise.all([
       getThemeFile(themeSlug, 'static/style.css'),
+      getSettings(),
+      listSpaces(),
       listAllPosts().catch(() => []),
     ])
 
-    fileContent.value = styleFile.content
-    originalContent.value = styleFile.content
-    cssVars.value = parseCssVars(styleFile.content)
+    // Base theme
+    baseFileContent.value = styleFile.content
+    baseOriginalContent.value = styleFile.content
+    baseCssVars.value = parseCssVars(styleFile.content)
+    allPosts.value = posts
 
-    // Use a real post page for a richer preview
-    if (posts.length > 0) {
-      const p = posts[0]
-      previewUrl.value = `/${p.space}/${p.category}/${p.slug}/`
+    // Find spaces using this theme
+    const defaultTheme = settings.config.default_theme ?? 'default'
+    spacesUsingTheme.value = spaces.filter(s =>
+      s.theme === themeSlug || (s.theme === null && themeSlug === defaultTheme)
+    )
+
+    // Pick preview URL for base mode
+    pickPreviewUrl(null)
+
+    // Check if we should start in space mode
+    const spaceQuery = route.query.space as string | undefined
+    if (spaceQuery) {
+      await switchToSpace(spaceQuery)
     }
   } catch (e: any) {
     error.value = e.message || 'Failed to load theme'
@@ -67,50 +120,129 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
-  closePicker?.()
 })
 
-// --- CSS variable parsing ---
-function parseCssVars(source: string): CssVar[] {
-  const vars: CssVar[] = []
-  const rootMatch = source.match(/:root\s*\{([^}]+)\}/)
-  if (!rootMatch) return vars
-
-  const body = rootMatch[1]
-  const varRegex = /--([\w-]+)\s*:\s*([^;]+);/g
-  let match
-  while ((match = varRegex.exec(body)) !== null) {
-    const name = match[1]
-    const value = match[2].trim()
-    vars.push({ name, value, kind: classifyValue(value) })
+// --- Preview URL ---
+function pickPreviewUrl(spaceSlug: string | null) {
+  if (spaceSlug) {
+    const spacePosts = allPosts.value.filter(p => p.space === spaceSlug)
+    if (spacePosts.length > 0) {
+      const p = spacePosts[0]
+      previewUrl.value = `/${p.space}/${p.category}/${p.slug}/`
+    } else {
+      previewUrl.value = `/${spaceSlug}/`
+    }
+  } else {
+    if (allPosts.value.length > 0) {
+      const p = allPosts.value[0]
+      previewUrl.value = `/${p.space}/${p.category}/${p.slug}/`
+    } else {
+      previewUrl.value = '/'
+    }
   }
-  return vars
 }
 
-function classifyValue(value: string): 'color' | 'size' | 'text' {
-  if (/^#[0-9a-f]{3,8}$/i.test(value)) return 'color'
-  if (/^rgba?\(/i.test(value)) return 'color'
-  if (/^hsla?\(/i.test(value)) return 'color'
-  if (/^[\d.]+(?:rem|px|em|%)$/.test(value)) return 'size'
-  return 'text'
+// --- Scope switching ---
+async function switchToSpace(slug: string) {
+  try {
+    const space = await getSpace(slug)
+    spaceData.value = space
+    const overrides = space.style ?? {}
+    spaceOverrideVars.value = baseCssVars.value.map(v => ({
+      name: v.name,
+      defaultValue: v.value,
+      override: overrides[v.name] ?? null,
+      kind: classifyValue(overrides[v.name] ?? v.value),
+    }))
+    editScope.value = { kind: 'space', slug }
+    pickPreviewUrl(slug)
+    saveStatus.value = 'idle'
+    router.replace({ query: { space: slug } })
+  } catch (e: any) {
+    error.value = e.message || 'Failed to load space'
+  }
 }
 
+function switchToBase() {
+  editScope.value = { kind: 'base' }
+  spaceData.value = null
+  spaceOverrideVars.value = []
+  pickPreviewUrl(null)
+  saveStatus.value = 'idle'
+  router.replace({ query: {} })
+}
+
+function handleScopeChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  if (value === '') {
+    switchToBase()
+  } else {
+    switchToSpace(value)
+  }
+}
+
+// --- Base mode: update CSS var in file content ---
 function updateCssVar(name: string, newValue: string) {
   const regex = new RegExp(`(--${name}\\s*:\\s*)[^;]+(;)`)
-  fileContent.value = fileContent.value.replace(regex, `$1${newValue}$2`)
+  baseFileContent.value = baseFileContent.value.replace(regex, `$1${newValue}$2`)
 
-  const v = cssVars.value.find(v => v.name === name)
+  const v = baseCssVars.value.find(v => v.name === name)
   if (v) {
     v.value = newValue
     v.kind = classifyValue(newValue)
   }
 
-  // Live-inject into preview iframe
   injectCssVar(name, newValue)
-
   saveStatus.value = 'unsaved'
 }
 
+// --- Space mode: set/clear overrides ---
+function setOverride(name: string, value: string) {
+  const v = spaceOverrideVars.value.find(v => v.name === name)
+  if (v) {
+    v.override = value
+    v.kind = classifyValue(value)
+    injectCssVar(name, value)
+  }
+  saveStatus.value = 'unsaved'
+}
+
+function clearOverride(name: string) {
+  const v = spaceOverrideVars.value.find(v => v.name === name)
+  if (v) {
+    v.override = null
+    v.kind = classifyValue(v.defaultValue)
+    injectCssVar(name, v.defaultValue)
+  }
+  saveStatus.value = 'unsaved'
+}
+
+function clearAllOverrides() {
+  for (const v of spaceOverrideVars.value) {
+    if (v.override !== null) {
+      v.override = null
+      v.kind = classifyValue(v.defaultValue)
+      injectCssVar(v.name, v.defaultValue)
+    }
+  }
+  saveStatus.value = 'unsaved'
+}
+
+// --- Reset to saved state ---
+function resetAll() {
+  if (editScope.value.kind === 'base') {
+    baseFileContent.value = baseOriginalContent.value
+    baseCssVars.value = parseCssVars(baseOriginalContent.value)
+    for (const v of baseCssVars.value) {
+      injectCssVar(v.name, v.value)
+    }
+  } else {
+    clearAllOverrides()
+  }
+  saveStatus.value = 'idle'
+}
+
+// --- Shared helpers ---
 function injectCssVar(name: string, value: string) {
   try {
     const doc = previewRef.value?.contentDocument
@@ -120,50 +252,43 @@ function injectCssVar(name: string, value: string) {
   }
 }
 
-function colorToHex(value: string): string {
-  if (/^#[0-9a-f]{6}$/i.test(value)) return value
-  if (/^#[0-9a-f]{3}$/i.test(value)) {
-    const r = value[1], g = value[2], b = value[3]
-    return `#${r}${r}${g}${g}${b}${b}`
-  }
-  return value
-}
-
-function handlePickerChange(name: string, color: any) {
-  // vue-color preserves the input format: since we pass a hex string,
-  // it emits a hex string back (not an object with .hex/.hex8 props)
-  const hex = typeof color === 'string' ? color
-    : color.hex8 ? color.hex8.slice(0, 7)
-    : color.hex
-  if (hex && classifyValue(hex) === 'color') {
+function applyVar(name: string, hex: string) {
+  if (isSpaceMode.value) {
+    setOverride(name, hex)
+  } else {
     updateCssVar(name, hex)
   }
 }
 
-let closePicker: (() => void) | null = null
-
-function togglePicker(name: string) {
-  if (openPicker.value === name) {
-    openPicker.value = null
-    closePicker?.()
-    closePicker = null
-    return
-  }
-  openPicker.value = name
-
-  // Defer so the current click doesn't trigger the close handler
-  requestAnimationFrame(() => {
-    const handler = (e: MouseEvent) => {
-      const picker = document.querySelector('[data-color-picker]')
-      if (picker && picker.contains(e.target as Node)) return
-      openPicker.value = null
-      document.removeEventListener('mousedown', handler)
-      closePicker = null
-    }
-    document.addEventListener('mousedown', handler)
-    closePicker = () => document.removeEventListener('mousedown', handler)
-  })
+function getVarValue(v: BaseCssVar | OverrideCssVar): string {
+  if ('override' in v) return v.override ?? v.defaultValue
+  return v.value
 }
+
+function getVarPlaceholder(v: BaseCssVar | OverrideCssVar): string | undefined {
+  if ('defaultValue' in v) return v.defaultValue
+  return undefined
+}
+
+function isOverridden(v: BaseCssVar | OverrideCssVar): boolean {
+  return 'override' in v && v.override !== null
+}
+
+// --- Build style map for space save ---
+function buildStyleMap(): Record<string, string> {
+  const map: Record<string, string> = {}
+  for (const v of spaceOverrideVars.value) {
+    if (v.override !== null) {
+      map[v.name] = v.override
+    }
+  }
+  return map
+}
+
+// --- Active vars (what the template iterates over) ---
+const activeVars = computed(() =>
+  isSpaceMode.value ? spaceOverrideVars.value : baseCssVars.value
+)
 
 // --- Save ---
 async function save() {
@@ -173,8 +298,14 @@ async function save() {
   building.value = true
 
   try {
-    await updateThemeFile(themeSlug, 'static/style.css', fileContent.value)
-    originalContent.value = fileContent.value
+    if (editScope.value.kind === 'base') {
+      await updateThemeFile(themeSlug, 'static/style.css', baseFileContent.value)
+      baseOriginalContent.value = baseFileContent.value
+    } else {
+      const styleMap = buildStyleMap()
+      const updated = await updateSpace(editScope.value.slug, { style: styleMap })
+      spaceData.value = updated
+    }
     saveStatus.value = 'saved'
 
     await triggerBuild()
@@ -227,10 +358,24 @@ function handleKeydown(e: KeyboardEvent) {
 
       <span class="text-sm font-semibold text-gray-900">{{ themeSlug }}</span>
 
+      <!-- Scope selector -->
+      <select
+        v-if="spacesUsingTheme.length > 0"
+        :value="editScope.kind === 'base' ? '' : editScope.slug"
+        @change="handleScopeChange"
+        class="text-xs px-2 py-1 rounded border border-gray-200 bg-white outline-none cursor-pointer"
+        data-scope-selector
+      >
+        <option value="">Base Theme</option>
+        <option v-for="s in spacesUsingTheme" :key="s.slug" :value="s.slug">
+          {{ s.name }}
+        </option>
+      </select>
+
       <div class="flex-1"></div>
 
       <!-- Save status -->
-      <span class="text-xs text-gray-400" v-if="saveStatus === 'saved'">
+      <span class="text-xs text-gray-400" v-if="saveStatus === 'saved' && !isDirty">
         <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
       </span>
       <span class="text-xs text-amber-500" v-else-if="saveStatus === 'unsaved' || isDirty">
@@ -250,6 +395,15 @@ function handleKeydown(e: KeyboardEvent) {
       >
         <div class="i-carbon-renew text-sm"></div>
         Refresh
+      </button>
+
+      <!-- Reset -->
+      <button
+        v-if="isDirty"
+        class="text-xs px-2.5 py-1 rounded-md border border-gray-300 text-gray-500 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+        @click="resetAll"
+      >
+        Reset
       </button>
 
       <!-- Save -->
@@ -273,48 +427,49 @@ function handleKeydown(e: KeyboardEvent) {
     <div class="flex-1 flex overflow-hidden">
       <!-- CSS variable controls -->
       <div class="w-80 border-r border-gray-200 bg-white overflow-y-auto p-5 shrink-0">
-        <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">Style</h3>
+        <!-- Section heading -->
+        <div class="flex items-center gap-2 mb-4">
+          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+            {{ isSpaceMode ? 'Style Overrides' : 'Style' }}
+          </h3>
+          <span v-if="isSpaceMode && overrideCount > 0" class="text-[10px] bg-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded-full">
+            {{ overrideCount }}
+          </span>
+        </div>
 
-        <div v-if="cssVars.length === 0" class="text-sm text-gray-400">
+        <div v-if="activeVars.length === 0" class="text-sm text-gray-400">
           No CSS custom properties found in :root.
         </div>
 
         <div v-else class="space-y-3">
           <div
-            v-for="v in cssVars"
+            v-for="v in activeVars"
             :key="v.name"
             class="flex items-center gap-2.5"
+            :class="{ 'opacity-50': isSpaceMode && !isOverridden(v) }"
           >
-            <label class="text-xs text-gray-500 font-mono w-24 shrink-0 truncate" :title="'--' + v.name">
-              {{ v.name }}
-            </label>
+            <div class="w-28 shrink-0">
+              <label class="text-xs text-gray-600 block truncate" :title="varLabel(v.name)">
+                {{ varLabel(v.name) }}
+              </label>
+              <span class="text-[10px] text-gray-300 font-mono">--{{ v.name }}</span>
+            </div>
 
             <!-- Color input -->
             <template v-if="v.kind === 'color'">
-              <div class="relative flex-1 min-w-0 flex items-center gap-2">
+              <div class="flex-1 min-w-0 flex items-center gap-2">
                 <button
                   class="w-7 h-7 rounded border border-gray-300 cursor-pointer p-0 shrink-0"
-                  :style="{ backgroundColor: v.value }"
-                  @click="togglePicker(v.name)"
+                  :style="{ backgroundColor: getVarValue(v) }"
+                  @click="openPickerAt(v.name, $event)"
                 ></button>
                 <input
                   type="text"
-                  :value="v.value"
-                  @change="updateCssVar(v.name, ($event.target as HTMLInputElement).value)"
+                  :value="getVarValue(v)"
+                  :placeholder="getVarPlaceholder(v)"
+                  @change="applyVar(v.name, ($event.target as HTMLInputElement).value)"
                   class="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400"
                 >
-                <!-- Chrome picker popover -->
-                <div
-                  v-if="openPicker === v.name"
-                  data-color-picker
-                  class="absolute left-0 top-full mt-1 z-50"
-                  @mousedown.stop
-                >
-                  <ChromePicker
-                    :model-value="colorToHex(v.value)"
-                    @update:model-value="handlePickerChange(v.name, $event)"
-                  />
-                </div>
               </div>
             </template>
 
@@ -322,13 +477,25 @@ function handleKeydown(e: KeyboardEvent) {
             <template v-else>
               <input
                 type="text"
-                :value="v.value"
-                @change="updateCssVar(v.name, ($event.target as HTMLInputElement).value)"
+                :value="getVarValue(v)"
+                :placeholder="getVarPlaceholder(v)"
+                @change="applyVar(v.name, ($event.target as HTMLInputElement).value)"
                 class="flex-1 min-w-0 px-2 py-1 text-xs rounded border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400"
               >
             </template>
+
+            <!-- Reset button (space mode only) -->
+            <button
+              v-if="isSpaceMode && isOverridden(v)"
+              class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-0 shrink-0"
+              title="Reset to theme default"
+              @click="clearOverride(v.name)"
+            >
+              <div class="i-carbon-close text-sm"></div>
+            </button>
           </div>
         </div>
+
       </div>
 
       <!-- Preview pane -->
@@ -344,5 +511,21 @@ function handleKeydown(e: KeyboardEvent) {
         ></iframe>
       </div>
     </div>
+
+    <!-- Color picker popover (teleported to body to avoid overflow clipping) -->
+    <Teleport to="body">
+      <div
+        v-if="pickerVar"
+        data-color-picker
+        class="fixed z-[9999]"
+        :style="{ top: pickerPosition.top + 'px', left: pickerPosition.left + 'px' }"
+        @mousedown.stop
+      >
+        <ChromePicker
+          :model-value="colorToHex(getVarValue(pickerVar))"
+          @update:model-value="handlePickerChange(pickerVar.name, $event, applyVar)"
+        />
+      </div>
+    </Teleport>
   </template>
 </template>

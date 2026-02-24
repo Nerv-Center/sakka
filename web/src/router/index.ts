@@ -33,6 +33,11 @@ const router = createRouter({
       component: () => import('../pages/SpacesPage.vue'),
     },
     {
+      path: '/spaces/:slug',
+      name: 'space-editor',
+      component: () => import('../pages/SpaceEditorPage.vue'),
+    },
+    {
       path: '/themes',
       name: 'themes',
       component: () => import('../pages/ThemesPage.vue'),

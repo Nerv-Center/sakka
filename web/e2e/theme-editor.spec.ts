@@ -19,14 +19,16 @@ test.describe('Theme Editor', () => {
     await page.goto('/_admin/themes/default')
     await expect(page.getByText('Style')).toBeVisible()
 
-    // All 7 CSS variables from the default theme should be listed
-    await expect(page.getByText('bg', { exact: true })).toBeVisible()
-    await expect(page.getByText('fg', { exact: true })).toBeVisible()
-    await expect(page.getByText('accent')).toBeVisible()
-    await expect(page.getByText('muted')).toBeVisible()
-    await expect(page.getByText('border', { exact: true })).toBeVisible()
-    await expect(page.getByText('card-bg')).toBeVisible()
-    await expect(page.getByText('max-width')).toBeVisible()
+    // All 9 CSS variables from the default theme should be listed (friendly labels)
+    await expect(page.getByText('Background', { exact: true })).toBeVisible()
+    await expect(page.getByText('Foreground', { exact: true })).toBeVisible()
+    await expect(page.getByText('Accent', { exact: true })).toBeVisible()
+    await expect(page.getByText('Muted Text')).toBeVisible()
+    await expect(page.getByText('Border', { exact: true })).toBeVisible()
+    await expect(page.getByText('Card Background')).toBeVisible()
+    await expect(page.getByText('Max Width')).toBeVisible()
+    await expect(page.getByText('Font Family')).toBeVisible()
+    await expect(page.getByText('Background Image')).toBeVisible()
   })
 
   test('color swatch opens picker on click', async ({ page }) => {
@@ -129,5 +131,105 @@ test.describe('Theme Editor', () => {
 
     const saveBtn = page.getByRole('button', { name: 'Save' })
     await expect(saveBtn).toBeDisabled()
+  })
+})
+
+test.describe('Theme Editor - Scope Selector', () => {
+  test('scope selector shows spaces using this theme', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+
+    const scopeSelect = page.locator('[data-scope-selector]')
+    await expect(scopeSelect).toBeVisible()
+    await expect(scopeSelect).toContainText('Base Theme')
+    await expect(scopeSelect).toContainText('Example')
+  })
+
+  test('switching to space mode shows override controls', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+
+    // Switch to Example space
+    const scopeSelect = page.locator('[data-scope-selector]')
+    await scopeSelect.selectOption('example')
+
+    // Should switch to Style Overrides heading
+    await expect(page.getByText('Style Overrides')).toBeVisible()
+
+    // URL should update
+    await expect(page).toHaveURL(/\?space=example/)
+  })
+
+  test('query param loads directly in space mode', async ({ page }) => {
+    await page.goto('/_admin/themes/default?space=example')
+
+    await expect(page.getByText('Style Overrides')).toBeVisible()
+    await expect(page.getByText('Background', { exact: true })).toBeVisible()
+  })
+
+  test('space mode shows all vars including font-family and bg-image', async ({ page }) => {
+    await page.goto('/_admin/themes/default?space=example')
+    await expect(page.getByText('Style Overrides')).toBeVisible()
+
+    await expect(page.getByText('Font Family')).toBeVisible()
+    await expect(page.getByText('Background Image')).toBeVisible()
+  })
+
+  test('space mode shows reset button after override', async ({ page }) => {
+    await page.goto('/_admin/themes/default?space=example')
+    await expect(page.getByText('Style Overrides')).toBeVisible()
+
+    // Set an override
+    const bgRow = page.locator('text=--bg').first().locator('../..')
+    const bgInput = bgRow.locator('input[type="text"]')
+    await bgInput.clear()
+    await bgInput.fill('#ff0000')
+    await bgInput.press('Enter')
+
+    // Reset button should appear
+    const resetBtn = bgRow.locator('button[title="Reset to theme default"]')
+    await expect(resetBtn).toBeVisible()
+
+    // Click reset
+    await resetBtn.click()
+    await expect(resetBtn).not.toBeVisible()
+  })
+
+  test('saving in space mode persists via space API', async ({ page }) => {
+    await page.goto('/_admin/themes/default?space=example')
+    await expect(page.getByText('Style Overrides')).toBeVisible()
+
+    // Set bg override
+    const bgRow = page.locator('text=--bg').first().locator('../..')
+    const bgInput = bgRow.locator('input[type="text"]')
+    await bgInput.clear()
+    await bgInput.fill('#fff0f5')
+    await bgInput.press('Enter')
+
+    // Save
+    const saveBtn = page.getByRole('button', { name: 'Save' })
+    await expect(saveBtn).toBeEnabled()
+    await saveBtn.click()
+
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 10000 })
+
+    // Verify via API
+    const port = process.env.TEST_PORT || '4445'
+    const res = await fetch(`http://localhost:${port}/api/spaces/example`)
+    const data = await res.json()
+    expect(data.style).toBeTruthy()
+    expect(data.style.bg).toBe('#fff0f5')
+  })
+
+  test('switching back to base mode hides override controls', async ({ page }) => {
+    await page.goto('/_admin/themes/default?space=example')
+    await expect(page.getByText('Style Overrides')).toBeVisible()
+
+    // Switch back to base
+    const scopeSelect = page.locator('[data-scope-selector]')
+    await scopeSelect.selectOption('')
+
+    // Should show "Style" not "Style Overrides"
+    await expect(page.getByText('Style Overrides')).not.toBeVisible()
   })
 })

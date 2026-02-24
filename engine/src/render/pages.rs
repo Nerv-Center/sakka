@@ -5,6 +5,7 @@ use tera::Context;
 use crate::content::graph::{
     CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
+use crate::content::space::SpaceConfig;
 
 use super::templates::TemplateEngine;
 
@@ -122,11 +123,44 @@ fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
         .unwrap_or(graph.config().theme())
 }
 
+/// Generate an inline `<style>` block from a space's style overrides.
+fn space_style_css(config: &SpaceConfig) -> String {
+    let style = match &config.style {
+        Some(s) if !s.is_empty() => s,
+        _ => return String::new(),
+    };
+
+    let mut vars = Vec::new();
+    for (key, value) in style {
+        // Sanitize: skip values containing { } < > to prevent CSS injection
+        if value.contains('{')
+            || value.contains('}')
+            || value.contains('<')
+            || value.contains('>')
+        {
+            continue;
+        }
+        vars.push(format!("--{}: {};", key, value));
+    }
+
+    if vars.is_empty() {
+        return String::new();
+    }
+
+    let mut css = String::from("<style>:root{");
+    for v in &vars {
+        css.push_str(v);
+    }
+    css.push_str("}</style>");
+    css
+}
+
 pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
     ctx.insert("spaces_nav", &space_nav(graph));
+    ctx.insert("space_style", &"");
     ctx.insert(
         "spaces",
         &graph
@@ -191,6 +225,7 @@ pub fn render_space_index(
     recent.sort_by(|a, b| b.date.cmp(&a.date));
     recent.truncate(10);
     ctx.insert("recent_posts", &recent);
+    ctx.insert("space_style", &space_style_css(&space_data.config));
 
     engine.render(theme, "space_index.html", &ctx)
 }
@@ -260,6 +295,7 @@ pub fn render_category_index(
             next_url: format!("{}page/{}/", base_path, page + 1),
         },
     );
+    ctx.insert("space_style", &space_style_css(&sub_data.config));
 
     engine.render(theme, "category_index.html", &ctx)
 }
@@ -320,6 +356,7 @@ pub fn render_tag_index(
             next_url: format!("{}page/{}/", base_path, page + 1),
         },
     );
+    ctx.insert("space_style", &space_style_css(&sub_data.config));
 
     engine.render(theme, "tag_index.html", &ctx)
 }
@@ -387,6 +424,8 @@ pub fn render_post_page(
         );
     }
 
+    ctx.insert("space_style", &space_style_css(&sub_data.config));
+
     engine.render(theme, "post.html", &ctx)
 }
 
@@ -395,5 +434,6 @@ pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Strin
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
     ctx.insert("spaces_nav", &space_nav(graph));
+    ctx.insert("space_style", &"");
     engine.render(theme, "404.html", &ctx)
 }

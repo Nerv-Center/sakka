@@ -26,9 +26,9 @@ test.describe('Dashboard', () => {
     await expect(page).toHaveURL(/\/_admin\/editor$/)
   })
 
-  test('view all link navigates to content', async ({ page }) => {
+  test('view all link navigates to posts', async ({ page }) => {
     await page.goto('/_admin/')
     await page.getByText('View all').click()
-    await expect(page).toHaveURL(/\/_admin\/content/)
+    await expect(page).toHaveURL(/\/_admin\/posts/)
   })
 })

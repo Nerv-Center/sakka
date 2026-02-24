@@ -16,10 +16,10 @@ test.describe('Settings', () => {
     await page.goto('/_admin/settings/general')
     await expect(page.getByText('Site Settings')).toBeVisible()
 
-    // Switch to Git tab
-    await page.getByRole('link', { name: 'Git' }).click()
+    // Switch to Versions tab
+    await page.getByRole('link', { name: 'Versions' }).click()
     await page.waitForURL('**/settings/git')
-    await expect(page.getByText('Git Integration')).toBeVisible()
+    await expect(page.getByText('Version History')).toBeVisible()
 
     // Switch back to General
     await page.getByRole('link', { name: 'General' }).click()

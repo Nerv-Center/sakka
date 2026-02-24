@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   getSettings, listSpaces, listCategories,
   createSpace, updateSpace,
@@ -9,6 +10,8 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import FormField from '../components/ui/FormField.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
+
+const router = useRouter()
 
 const spaces = ref<SpaceInfo[]>([])
 const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
@@ -136,8 +139,8 @@ async function handleCreateSpace() {
               :key="sb.slug"
               class="py-2.5 flex items-center gap-3"
             >
-              <div class="flex-1 min-w-0">
-                <div class="text-sm font-medium text-gray-900">{{ sb.name }}</div>
+              <div class="flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
+                <div class="text-sm font-medium text-gray-900 hover:text-indigo-600 transition-colors">{{ sb.name }}</div>
                 <div class="text-xs text-gray-400 font-mono">{{ sb.slug }}</div>
               </div>
               <select
