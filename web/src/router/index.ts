@@ -38,6 +38,11 @@ const router = createRouter({
       component: () => import('../pages/ThemesPage.vue'),
     },
     {
+      path: '/themes/:slug',
+      name: 'theme-editor',
+      component: () => import('../pages/ThemeEditorPage.vue'),
+    },
+    {
       path: '/media',
       name: 'media',
       component: () => import('../pages/MediaPage.vue'),

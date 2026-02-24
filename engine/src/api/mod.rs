@@ -69,6 +69,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/media", get(media::list))
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))
+        .route("/themes/{name}/files", get(themes::list_files))
+        .route("/themes/{name}/files/{*path}", get(themes::get_file))
         .route("/git/status", get(git_handler::get_status))
         .route(
             "/git/history/{space}/{category}/{slug}",
@@ -110,6 +112,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/settings", axum::routing::put(settings::update_settings))
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
+        .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
         .route("/build", post(build_handler::trigger_build))
         .route("/preview", post(build_handler::preview))
         .route("/git/restore", post(git_handler::restore))

@@ -115,6 +115,16 @@ export interface CreateTheme {
   from?: string
 }
 
+export interface ThemeFile {
+  path: string
+  kind: 'template' | 'static'
+}
+
+export interface ThemeFileContent {
+  path: string
+  content: string
+}
+
 // --- Build / Preview ---
 
 export interface PreviewRequest {

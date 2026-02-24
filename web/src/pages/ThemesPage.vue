@@ -115,7 +115,7 @@ async function handleDeleteTheme(slug: string) {
               <label class="block text-xs text-gray-500 mb-0.5">Based on</label>
               <select v-model="newThemeFrom" class="input-base">
                 <option value="">default</option>
-                <option v-for="t in themeList" :key="t.slug" :value="t.slug">{{ t.slug }}</option>
+                <option v-for="t in themeList.filter(t => t.slug !== 'default')" :key="t.slug" :value="t.slug">{{ t.slug }}</option>
               </select>
             </div>
             <button
@@ -139,15 +139,18 @@ async function handleDeleteTheme(slug: string) {
               :key="t.slug"
               class="py-2.5 flex items-center gap-3"
             >
-              <div class="flex-1 min-w-0">
+              <router-link
+                :to="`/themes/${t.slug}`"
+                class="flex-1 min-w-0 cursor-pointer hover:text-indigo-600 transition-colors"
+              >
                 <div class="text-sm font-medium text-gray-900">{{ t.slug }}</div>
                 <div class="text-xs text-gray-400">{{ t.templates.length }} templates</div>
-              </div>
+              </router-link>
               <button
                 class="text-xs text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 :disabled="isThemeInUse(t.slug) || deletingTheme === t.slug"
                 :title="isThemeInUse(t.slug) ? 'Theme is in use' : 'Delete theme'"
-                @click="handleDeleteTheme(t.slug)"
+                @click.stop="handleDeleteTheme(t.slug)"
               >
                 {{ deletingTheme === t.slug ? 'Deleting...' : 'Delete' }}
               </button>

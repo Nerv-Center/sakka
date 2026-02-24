@@ -4,7 +4,7 @@ import type {
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
   MediaEntry,
   SettingsResponse, UpdateSettings,
-  ThemeInfo, CreateTheme,
+  ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent,
   PreviewRequest, PreviewResult,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
@@ -213,6 +213,25 @@ export function createTheme(data: CreateTheme): Promise<ThemeInfo> {
 export function deleteTheme(name: string): Promise<{ deleted: string }> {
   return request(`/themes/${e(name)}`, {
     method: 'DELETE',
+  })
+}
+
+export function listThemeFiles(theme: string): Promise<ThemeFile[]> {
+  return request(`/themes/${e(theme)}/files`)
+}
+
+export function getThemeFile(theme: string, path: string): Promise<ThemeFileContent> {
+  return request(`/themes/${e(theme)}/files/${path}`)
+}
+
+export function updateThemeFile(
+  theme: string,
+  path: string,
+  content: string,
+): Promise<{ saved: string }> {
+  return request(`/themes/${e(theme)}/files/${path}`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
   })
 }
 
