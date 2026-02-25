@@ -2,6 +2,37 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.4.0 - 2026-02-25
+#### Features
+- add media settings UI and S3 backend tests - (bff7f75) - 0xdev
+- add tag autocomplete with API endpoint - (9317a2e) - 0xdev
+- refactor media to flat directory with backend abstraction - (c421ffa) - 0xdev
+- unify theme editor with per-space style overrides - (cea04e2) - 0xdev
+- add visual theme editor with color picker - (e4f1f98) - 0xdev
+#### Bug Fixes
+- prevent blank line accumulation on post save - (57495d6) - 0xdev
+
+- - -
+
+## web-0.4.0 - 2026-02-25
+#### Features
+- add media settings UI and S3 backend tests - (bff7f75) - 0xdev
+- add include/exclude tag filter modal to content page - (57fdc3e) - 0xdev
+- add tag autocomplete with API endpoint - (9317a2e) - 0xdev
+- refactor media to flat directory with backend abstraction - (c421ffa) - 0xdev
+- unify theme editor with per-space style overrides - (cea04e2) - 0xdev
+- add visual theme editor with color picker - (e4f1f98) - 0xdev
+
+- - -
+
+## 0.4.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.4.0
+- engine bumped to engine-0.4.0
+### Global changes
+
+- - -
+
 ## web-0.3.0 - 2026-02-23
 #### Features
 - add editor diff view and squash-on-publish - (761e605) - 0xdev
