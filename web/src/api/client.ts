@@ -8,6 +8,7 @@ import type {
   PreviewRequest, PreviewResult,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
+  MediaConfigResponse, UpdateMediaConfig,
   ApiError,
 } from './types'
 
@@ -245,6 +246,19 @@ export function getSettings(): Promise<SettingsResponse> {
 
 export function updateSettings(data: UpdateSettings): Promise<SettingsResponse> {
   return request('/settings', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+// --- Media Config ---
+
+export function getMediaConfig(): Promise<MediaConfigResponse> {
+  return request('/media/config')
+}
+
+export function updateMediaConfig(data: UpdateMediaConfig): Promise<MediaConfigResponse> {
+  return request('/media/config', {
     method: 'PUT',
     body: JSON.stringify(data),
   })

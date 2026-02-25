@@ -141,3 +141,249 @@ impl MediaBackend for S3Backend {
         Ok(entries)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::MediaConfig;
+
+    fn valid_config() -> MediaConfig {
+        MediaConfig {
+            backend: "s3".into(),
+            endpoint: Some("https://s3.example.com".into()),
+            bucket: Some("test-bucket".into()),
+            region: Some("us-west-2".into()),
+            access_key: Some("AKIATEST".into()),
+            secret_key: Some("secrettest".into()),
+            public_url: Some("https://cdn.example.com".into()),
+            path_style: false,
+        }
+    }
+
+    // --- Config validation tests ---
+
+    #[test]
+    fn new_valid_config() {
+        let config = valid_config();
+        assert!(S3Backend::new(&config).is_ok());
+    }
+
+    #[test]
+    fn new_missing_endpoint() {
+        let mut config = valid_config();
+        config.endpoint = None;
+        let err = S3Backend::new(&config).unwrap_err();
+        assert!(
+            err.to_string().contains("endpoint is required"),
+            "Expected 'endpoint is required', got: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn new_missing_bucket() {
+        let mut config = valid_config();
+        config.bucket = None;
+        let err = S3Backend::new(&config).unwrap_err();
+        assert!(
+            err.to_string().contains("bucket is required"),
+            "Expected 'bucket is required', got: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn new_missing_access_key() {
+        let mut config = valid_config();
+        config.access_key = None;
+        let err = S3Backend::new(&config).unwrap_err();
+        assert!(
+            err.to_string().contains("access_key is required"),
+            "Expected 'access_key is required', got: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn new_missing_secret_key() {
+        let mut config = valid_config();
+        config.secret_key = None;
+        let err = S3Backend::new(&config).unwrap_err();
+        assert!(
+            err.to_string().contains("secret_key is required"),
+            "Expected 'secret_key is required', got: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn new_missing_public_url() {
+        let mut config = valid_config();
+        config.public_url = None;
+        let err = S3Backend::new(&config).unwrap_err();
+        assert!(
+            err.to_string().contains("public_url is required"),
+            "Expected 'public_url is required', got: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn new_defaults_region() {
+        let mut config = valid_config();
+        config.region = None;
+        // Should succeed — region defaults to us-east-1
+        assert!(S3Backend::new(&config).is_ok());
+    }
+
+    #[test]
+    fn new_trims_public_url_slash() {
+        let mut config = valid_config();
+        config.public_url = Some("https://cdn.example.com/".into());
+        let backend = S3Backend::new(&config).unwrap();
+        assert_eq!(backend.public_url, "https://cdn.example.com");
+    }
+
+    #[test]
+    fn new_path_style() {
+        let mut config = valid_config();
+        config.path_style = true;
+        assert!(S3Backend::new(&config).is_ok());
+    }
+
+    // --- Integration tests (skipped without env vars) ---
+
+    fn s3_test_backend() -> Option<S3Backend> {
+        let endpoint = std::env::var("SAKKA_S3_TEST_ENDPOINT").ok()?;
+        let bucket = std::env::var("SAKKA_S3_TEST_BUCKET").ok()?;
+        let access_key = std::env::var("SAKKA_S3_TEST_ACCESS_KEY").ok()?;
+        let secret_key = std::env::var("SAKKA_S3_TEST_SECRET_KEY").ok()?;
+        let public_url = std::env::var("SAKKA_S3_TEST_PUBLIC_URL")
+            .unwrap_or_else(|_| format!("{}/{}", endpoint, bucket));
+
+        let config = MediaConfig {
+            backend: "s3".into(),
+            endpoint: Some(endpoint),
+            bucket: Some(bucket),
+            region: Some("us-east-1".into()),
+            access_key: Some(access_key),
+            secret_key: Some(secret_key),
+            public_url: Some(public_url),
+            path_style: true,
+        };
+
+        S3Backend::new(&config).ok()
+    }
+
+    /// Generate a unique test key to avoid collisions between test runs.
+    fn test_key(prefix: &str) -> String {
+        format!("sakka-test-{}-{}", prefix, rand::random::<u32>())
+    }
+
+    #[tokio::test]
+    async fn s3_upload_and_list() {
+        let Some(backend) = s3_test_backend() else {
+            eprintln!("Skipping s3_upload_and_list: set SAKKA_S3_TEST_* env vars");
+            return;
+        };
+
+        let key = test_key("upload");
+        let entry = backend
+            .upload(&key, b"hello s3", "text/plain")
+            .await
+            .expect("upload should succeed");
+
+        assert_eq!(entry.name, key);
+        assert_eq!(entry.size, 8);
+        assert!(entry.url.contains(&key));
+
+        let entries = backend.list().await.expect("list should succeed");
+        assert!(
+            entries.iter().any(|e| e.name == key),
+            "Uploaded file should appear in list"
+        );
+
+        // Cleanup
+        let _ = backend.delete(&key).await;
+    }
+
+    #[tokio::test]
+    async fn s3_upload_rejects_dot_files() {
+        let Some(backend) = s3_test_backend() else {
+            eprintln!("Skipping s3_upload_rejects_dot_files: set SAKKA_S3_TEST_* env vars");
+            return;
+        };
+
+        let result = backend.upload(".hidden", b"data", "text/plain").await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn s3_upload_sanitizes_slashes() {
+        let Some(backend) = s3_test_backend() else {
+            eprintln!("Skipping s3_upload_sanitizes_slashes: set SAKKA_S3_TEST_* env vars");
+            return;
+        };
+
+        let key = test_key("slash");
+        let input = format!("path/to/{}", key);
+        let entry = backend
+            .upload(&input, b"data", "text/plain")
+            .await
+            .expect("upload should succeed");
+
+        let expected_name = format!("path_to_{}", key);
+        assert_eq!(entry.name, expected_name);
+
+        // Cleanup
+        let _ = backend.delete(&expected_name).await;
+    }
+
+    #[tokio::test]
+    async fn s3_delete_uploaded_file() {
+        let Some(backend) = s3_test_backend() else {
+            eprintln!("Skipping s3_delete_uploaded_file: set SAKKA_S3_TEST_* env vars");
+            return;
+        };
+
+        let key = test_key("delete");
+        backend
+            .upload(&key, b"doomed", "text/plain")
+            .await
+            .expect("upload should succeed");
+
+        backend.delete(&key).await.expect("delete should succeed");
+
+        let entries = backend.list().await.expect("list should succeed");
+        assert!(
+            !entries.iter().any(|e| e.name == key),
+            "Deleted file should not appear in list"
+        );
+    }
+
+    #[tokio::test]
+    async fn s3_delete_rejects_invalid_names() {
+        let Some(backend) = s3_test_backend() else {
+            eprintln!("Skipping s3_delete_rejects_invalid_names: set SAKKA_S3_TEST_* env vars");
+            return;
+        };
+
+        assert!(backend.delete("").await.is_err());
+        assert!(backend.delete("..").await.is_err());
+        assert!(backend.delete(".hidden").await.is_err());
+        assert!(backend.delete("foo/bar").await.is_err());
+        assert!(backend.delete("foo\\bar").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn s3_list_empty_prefix() {
+        let Some(backend) = s3_test_backend() else {
+            eprintln!("Skipping s3_list_empty_prefix: set SAKKA_S3_TEST_* env vars");
+            return;
+        };
+
+        // Just verify list doesn't error — bucket may have other test artifacts
+        let entries = backend.list().await;
+        assert!(entries.is_ok());
+    }
+}

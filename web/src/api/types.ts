@@ -184,6 +184,31 @@ export interface UpdateGitConfig {
   token?: string
 }
 
+// --- Media Config ---
+
+export interface MediaConfigResponse {
+  backend: string
+  endpoint: string | null
+  bucket: string | null
+  region: string | null
+  public_url: string | null
+  path_style: boolean
+  has_access_key: boolean
+  has_secret_key: boolean
+  s3_available: boolean
+}
+
+export interface UpdateMediaConfig {
+  backend?: string
+  endpoint?: string
+  bucket?: string
+  region?: string
+  access_key?: string
+  secret_key?: string
+  public_url?: string
+  path_style?: boolean
+}
+
 // --- Error ---
 
 export interface ApiError {

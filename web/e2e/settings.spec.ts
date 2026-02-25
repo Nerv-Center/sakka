@@ -27,6 +27,49 @@ test.describe('Settings', () => {
     await expect(page.getByText('Site Settings')).toBeVisible()
   })
 
+  test('tabs include media section', async ({ page }) => {
+    await page.goto('/_admin/settings/general')
+    await expect(page.getByText('Site Settings')).toBeVisible()
+
+    // Switch to Media tab (scoped to main to avoid sidebar nav link)
+    await page.getByRole('main').getByRole('link', { name: 'Media' }).click()
+    await page.waitForURL('**/settings/media')
+    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+  })
+
+  test('media tab shows backend selector', async ({ page }) => {
+    await page.goto('/_admin/settings/media')
+    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+
+    // Local should be selected by default
+    const backendSelect = page.locator('select').first()
+    await expect(backendSelect).toHaveValue('local')
+
+    // S3 configuration section should not be visible
+    await expect(page.getByText('S3 Configuration')).not.toBeVisible()
+  })
+
+  test('media tab shows restart hint', async ({ page }) => {
+    await page.goto('/_admin/settings/media')
+    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+
+    // Should show restart hint
+    await expect(page.getByText('requires a server restart')).toBeVisible()
+  })
+
+  test('media tab saves and persists', async ({ page }) => {
+    await page.goto('/_admin/settings/media')
+    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+
+    // Save with local backend (default)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
+
+    // Reload and verify still local
+    await page.reload()
+    await expect(page.locator('select').first()).toHaveValue('local')
+  })
+
   test('save settings persists changes', async ({ page }) => {
     await page.goto('/_admin/settings')
     await page.waitForURL('**/settings/general')

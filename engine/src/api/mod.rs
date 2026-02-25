@@ -13,6 +13,7 @@ pub mod build_handler;
 pub mod categories;
 pub mod git_handler;
 pub mod media;
+pub mod media_config;
 pub mod posts;
 pub mod settings;
 pub mod spaces;
@@ -117,6 +118,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/git/restore", post(git_handler::restore))
         .route("/git/sync", post(git_handler::trigger_sync))
         .route("/git/config", get(git_handler::get_config).put(git_handler::update_config))
+        .route("/media/config", get(media_config::get_config).put(media_config::update_config))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     public

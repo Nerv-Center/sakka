@@ -20,4 +20,10 @@ export const settingsSections: SettingsSection[] = [
     icon: 'i-carbon-recently-viewed',
     component: () => import('./GitSettings.vue'),
   },
+  {
+    id: 'media',
+    label: 'Media',
+    icon: 'i-carbon-image',
+    component: () => import('./MediaSettings.vue'),
+  },
 ]
