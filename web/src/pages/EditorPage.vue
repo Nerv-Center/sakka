@@ -10,10 +10,11 @@ import { MergeView } from '@codemirror/merge'
 import { gutterDiffExtension, setBaseline } from '../editor/gutterDiff'
 import {
   getPost, createPost, updatePost, deletePost,
-  listSpaces, listCategories, preview as apiPreview,
+  listSpaces, listCategories, listTags, preview as apiPreview,
   getPostHistory, getPostVersion,
 } from '../api/client'
-import type { SpaceInfo, CategoryInfo, VersionEntry, VersionContent } from '../api/types'
+import type { SpaceInfo, CategoryInfo, TagInfo, VersionEntry, VersionContent } from '../api/types'
+import TagInput from '../components/TagInput.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +31,7 @@ const selectedSpace = ref(paramSpace ?? '')
 const selectedCategory = ref(paramCategory ?? '')
 const date = ref(new Date().toISOString().slice(0, 10))
 const tags = ref<string[]>([])
-const tagInput = ref('')
+const allTags = ref<TagInfo[]>([])
 const draft = ref(true)
 const summary = ref('')
 const series = ref('')
@@ -87,6 +88,9 @@ const canSave = computed(() =>
 
 // --- Load spaces + categories ---
 onMounted(async () => {
+  // Non-blocking: fetch tags for autocomplete
+  listTags().then(t => { allTags.value = t }).catch(() => {})
+
   try {
     allSpaces.value = await listSpaces()
 
@@ -420,27 +424,6 @@ function tagStyle(tag: string): string {
   }
 }
 
-// --- Tags ---
-function addTag() {
-  const raw = tagInput.value.trim().replace(/,/g, '')
-  if (raw && !tags.value.includes(raw)) {
-    tags.value.push(raw)
-  }
-  tagInput.value = ''
-}
-
-function removeTag(index: number) {
-  tags.value.splice(index, 1)
-}
-
-function handleTagKeydown(e: KeyboardEvent) {
-  if (e.key === 'Enter' || e.key === ',') {
-    e.preventDefault()
-    addTag()
-  } else if (e.key === 'Backspace' && !tagInput.value && tags.value.length) {
-    tags.value.pop()
-  }
-}
 
 // --- Refs ---
 function addRef() {
@@ -697,26 +680,8 @@ async function handleDelete() {
       </div>
 
       <!-- Tags -->
-      <div class="flex items-center flex-wrap gap-1.5 mt-3">
-        <span
-          v-for="(tag, i) in tags"
-          :key="tag"
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700"
-        >
-          {{ tag }}
-          <button
-            class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
-            @click="removeTag(i)"
-          >&times;</button>
-        </span>
-        <input
-          v-model="tagInput"
-          type="text"
-          placeholder="Add tag..."
-          class="border-none outline-none bg-transparent text-sm text-gray-700 placeholder-gray-400 w-24 py-0.5"
-          @keydown="handleTagKeydown"
-          @blur="addTag"
-        >
+      <div class="mt-3">
+        <TagInput v-model="tags" :all-tags="allTags" />
       </div>
 
       <!-- Collapsible metadata -->

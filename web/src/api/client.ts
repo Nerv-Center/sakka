@@ -2,7 +2,7 @@ import type {
   SpaceInfo, CreateSpace, UpdateSpace,
   CategoryInfo, CreateCategory,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
-  MediaEntry,
+  MediaEntry, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent,
   PreviewRequest, PreviewResult,
@@ -148,6 +148,12 @@ export function deletePost(
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'DELETE',
   })
+}
+
+// --- Tags ---
+
+export function listTags(): Promise<TagInfo[]> {
+  return request('/tags')
 }
 
 // --- Media ---

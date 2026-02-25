@@ -332,3 +332,62 @@ test.describe('MergeView diff', () => {
     await expect(page.locator('.cm-mergeView')).not.toBeVisible({ timeout: 5000 })
   })
 })
+
+test.describe('Tag autocomplete', () => {
+  test('shows existing tags as chips', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // The hello-world post has tags ["intro", "sakka"]
+    const tagChips = page.locator('span:has-text("×")').filter({ hasText: /^(intro|sakka)/ })
+    await expect(tagChips).toHaveCount(2)
+  })
+
+  test('typing shows autocomplete suggestions', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Remove existing tags first so they appear as suggestions
+    const removeButtons = page.locator('span:has-text("intro") button')
+    await removeButtons.click()
+
+    // Type in the tag input
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('int')
+
+    // Should show dropdown with "intro" suggestion
+    const dropdown = page.locator('div:has-text("intro")').filter({ hasText: /^\d+$/ }).locator('..')
+    await expect(page.locator('text=intro').last()).toBeVisible({ timeout: 3000 })
+  })
+
+  test('Enter adds a new custom tag', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('newtag')
+    await tagInput.press('Enter')
+
+    // New tag should appear as a chip
+    await expect(page.locator('span:has-text("newtag")')).toBeVisible()
+    // Input should be cleared
+    await expect(tagInput).toHaveValue('')
+  })
+
+  test('Backspace removes last tag', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Should have 2 tag chips initially (indigo pill style)
+    const tagChips = page.locator('.bg-indigo-50')
+    await expect(tagChips).toHaveCount(2, { timeout: 3000 })
+
+    // Focus input and press Backspace
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.focus()
+    await tagInput.press('Backspace')
+
+    // Should have 1 tag chip remaining
+    await expect(tagChips).toHaveCount(1)
+  })
+})

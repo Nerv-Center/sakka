@@ -73,6 +73,13 @@ export interface UpdatePost {
   body?: string
 }
 
+// --- Tags ---
+
+export interface TagInfo {
+  name: string
+  count: number
+}
+
 // --- Media ---
 
 export interface MediaEntry {

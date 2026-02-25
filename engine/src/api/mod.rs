@@ -16,6 +16,7 @@ pub mod media;
 pub mod posts;
 pub mod settings;
 pub mod spaces;
+pub mod tags;
 pub mod themes;
 
 type ApiState = Arc<AppState>;
@@ -67,6 +68,7 @@ pub fn router(state: ApiState) -> Router {
             get(posts::get_one),
         )
         .route("/media", get(media::list))
+        .route("/tags", get(tags::list))
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))
         .route("/themes/{name}/files", get(themes::list_files))
