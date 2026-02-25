@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { listMedia, uploadMedia, deleteMedia, listSpaces, listCategories } from '../api/client'
-import type { MediaEntry, SpaceInfo, CategoryInfo } from '../api/types'
+import { listMedia, uploadMedia, deleteMedia } from '../api/client'
+import type { MediaEntry } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 
@@ -11,28 +11,23 @@ const error = ref('')
 
 // Filters
 const search = ref('')
-const filterSpace = ref('')
 
 // Upload state
 const showUpload = ref(false)
-const uploadSpace = ref('')
-const uploadCategory = ref('')
 const uploading = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+
+// Drag-and-drop
+const dragging = ref(false)
+let dragCounter = 0
 
 // Selection
 const selected = ref<MediaEntry | null>(null)
 const copied = ref(false)
 
-// Dropdown data
-const allSpaces = ref<SpaceInfo[]>([])
-const uploadCategories = ref<CategoryInfo[]>([])
-
 onMounted(async () => {
   try {
-    const [m, s] = await Promise.all([listMedia(), listSpaces()])
-    files.value = m
-    allSpaces.value = s
+    files.value = await listMedia()
   } catch (e: any) {
     error.value = e.message || 'Failed to load'
   } finally {
@@ -40,20 +35,56 @@ onMounted(async () => {
   }
 })
 
+function onDragEnter(e: DragEvent) {
+  e.preventDefault()
+  dragCounter++
+  if (e.dataTransfer?.types.includes('Files')) {
+    dragging.value = true
+  }
+}
+
+function onDragLeave(e: DragEvent) {
+  e.preventDefault()
+  dragCounter--
+  if (dragCounter <= 0) {
+    dragCounter = 0
+    dragging.value = false
+  }
+}
+
+function onDragOver(e: DragEvent) {
+  e.preventDefault()
+}
+
+async function onDrop(e: DragEvent) {
+  e.preventDefault()
+  dragCounter = 0
+  dragging.value = false
+
+  const dt = e.dataTransfer
+  if (!dt?.files.length) return
+
+  uploading.value = true
+  error.value = ''
+  try {
+    const uploaded = await uploadMedia(dt.files)
+    files.value.push(...uploaded)
+    files.value.sort((a, b) => a.name.localeCompare(b.name))
+  } catch (e: any) {
+    error.value = e.message || 'Upload failed'
+  } finally {
+    uploading.value = false
+  }
+}
+
 const filteredFiles = computed(() => {
   return files.value.filter(f => {
     if (search.value) {
       const q = search.value.toLowerCase()
       if (!f.name.toLowerCase().includes(q)) return false
     }
-    if (filterSpace.value && f.space !== filterSpace.value) return false
     return true
   })
-})
-
-const uniqueSpaces = computed(() => {
-  const set = new Set(files.value.map(f => f.space))
-  return [...set].sort()
 })
 
 function formatSize(bytes: number): string {
@@ -67,7 +98,7 @@ function isImage(name: string): boolean {
 }
 
 function selectFile(file: MediaEntry) {
-  selected.value = selected.value?.path === file.path ? null : file
+  selected.value = selected.value?.name === file.name ? null : file
   copied.value = false
 }
 
@@ -79,38 +110,21 @@ function copySnippet() {
   setTimeout(() => { copied.value = false }, 2000)
 }
 
-// Upload flow
-async function onUploadSpaceChange(sb: string) {
-  uploadSpace.value = sb
-  uploadCategory.value = ''
-  if (sb) {
-    try {
-      uploadCategories.value = await listCategories(sb)
-    } catch {
-      uploadCategories.value = []
-    }
-  } else {
-    uploadCategories.value = []
-  }
-}
-
 function triggerFileInput() {
   fileInputRef.value?.click()
 }
 
 async function handleFileSelect(e: Event) {
   const input = e.target as HTMLInputElement
-  if (!input.files?.length || !uploadSpace.value || !uploadCategory.value) return
+  if (!input.files?.length) return
 
   uploading.value = true
   error.value = ''
   try {
-    const uploaded = await uploadMedia(uploadSpace.value, uploadCategory.value, input.files)
+    const uploaded = await uploadMedia(input.files)
     files.value.push(...uploaded)
     files.value.sort((a, b) => a.name.localeCompare(b.name))
     showUpload.value = false
-    uploadSpace.value = ''
-    uploadCategory.value = ''
   } catch (e: any) {
     error.value = e.message || 'Upload failed'
   } finally {
@@ -124,8 +138,8 @@ async function handleDelete() {
   if (!confirm(`Delete "${selected.value.name}"?`)) return
 
   try {
-    await deleteMedia(selected.value.space, selected.value.category, selected.value.name)
-    files.value = files.value.filter(f => f.path !== selected.value!.path)
+    await deleteMedia(selected.value.name)
+    files.value = files.value.filter(f => f.name !== selected.value!.name)
     selected.value = null
   } catch (e: any) {
     error.value = e.message || 'Delete failed'
@@ -134,6 +148,26 @@ async function handleDelete() {
 </script>
 
 <template>
+  <div
+    class="flex-1 flex flex-col overflow-hidden"
+    @dragenter="onDragEnter"
+    @dragleave="onDragLeave"
+    @dragover="onDragOver"
+    @drop="onDrop"
+  >
+  <!-- Drag-and-drop overlay -->
+  <Transition name="fade">
+    <div
+      v-if="dragging"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-indigo-500/10 backdrop-blur-[2px] pointer-events-none"
+    >
+      <div class="bg-white rounded-xl shadow-lg px-8 py-6 text-center border-2 border-dashed border-indigo-400">
+        <div class="i-carbon-upload text-3xl text-indigo-500 mx-auto mb-2"></div>
+        <div class="text-sm font-medium text-gray-700">Drop files to upload</div>
+      </div>
+    </div>
+  </Transition>
+
   <PageHeader title="Media" :count="`${files.length} files`">
     <template #actions>
       <button
@@ -154,31 +188,9 @@ async function handleDelete() {
     <div v-if="showUpload" class="mb-5 p-4 bg-white rounded-lg border border-gray-200">
       <div class="text-sm font-medium text-gray-700 mb-3">Upload files</div>
       <div class="flex items-end gap-3">
-        <div>
-          <label class="block text-xs text-gray-500 mb-0.5">Space</label>
-          <select
-            :value="uploadSpace"
-            @change="onUploadSpaceChange(($event.target as HTMLSelectElement).value)"
-            class="px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-          >
-            <option value="">Select...</option>
-            <option v-for="sb in allSpaces" :key="sb.slug" :value="sb.slug">{{ sb.name }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs text-gray-500 mb-0.5">Category</label>
-          <select
-            v-model="uploadCategory"
-            :disabled="!uploadSpace"
-            class="px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 disabled:opacity-50"
-          >
-            <option value="">Select...</option>
-            <option v-for="cat in uploadCategories" :key="cat.slug" :value="cat.slug">{{ cat.name }}</option>
-          </select>
-        </div>
         <button
           class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          :disabled="!uploadSpace || !uploadCategory || uploading"
+          :disabled="uploading"
           @click="triggerFileInput"
         >
           {{ uploading ? 'Uploading...' : 'Choose Files' }}
@@ -207,10 +219,6 @@ async function handleDelete() {
         placeholder="Search files..."
         class="input-base w-56"
       >
-      <select v-model="filterSpace" class="input-base w-auto">
-        <option value="">All spaces</option>
-        <option v-for="sb in uniqueSpaces" :key="sb" :value="sb">{{ sb }}</option>
-      </select>
     </div>
 
     <!-- Loading -->
@@ -229,26 +237,25 @@ async function handleDelete() {
         <div class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(160px, 1fr))">
           <div
             v-for="file in filteredFiles"
-            :key="file.path"
+            :key="file.name"
             class="bg-white rounded-lg border overflow-hidden cursor-pointer transition-all"
-            :class="selected?.path === file.path
+            :class="selected?.name === file.name
               ? 'border-indigo-400 shadow-md'
               : 'border-gray-200 hover:border-gray-300 hover:shadow-sm'"
             @click="selectFile(file)"
           >
             <!-- Thumbnail area -->
-            <div class="aspect-square bg-gray-50 flex items-center justify-center text-2xl text-gray-300">
+            <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
               <template v-if="isImage(file.name)">
-                <div class="i-carbon-image text-3xl"></div>
+                <img :src="file.url" :alt="file.name" class="w-full h-full object-cover" loading="lazy">
               </template>
               <template v-else>
-                <div class="i-carbon-document text-3xl"></div>
+                <div class="i-carbon-document text-3xl text-gray-300"></div>
               </template>
             </div>
             <!-- Info -->
             <div class="p-2.5">
               <div class="text-xs font-medium text-gray-900 truncate">{{ file.name }}</div>
-              <div class="text-[10px] text-gray-400 mt-0.5">{{ file.space }}/{{ file.category }}</div>
               <div class="text-[10px] text-gray-400">{{ formatSize(file.size) }}</div>
             </div>
           </div>
@@ -260,13 +267,17 @@ async function handleDelete() {
         v-if="selected"
         class="w-64 shrink-0 bg-white rounded-lg border border-gray-200 p-4 self-start sticky top-0"
       >
-        <div class="aspect-square bg-gray-50 rounded-md flex items-center justify-center text-4xl text-gray-300 mb-3">
-          <div :class="isImage(selected.name) ? 'i-carbon-image' : 'i-carbon-document'" class="text-5xl"></div>
+        <div class="aspect-square bg-gray-50 rounded-md flex items-center justify-center overflow-hidden mb-3">
+          <template v-if="isImage(selected.name)">
+            <img :src="selected.url" :alt="selected.name" class="w-full h-full object-cover">
+          </template>
+          <template v-else>
+            <div class="i-carbon-document text-5xl text-gray-300"></div>
+          </template>
         </div>
 
         <div class="text-sm font-medium text-gray-900 break-all">{{ selected.name }}</div>
-        <div class="text-xs text-gray-400 mt-1">{{ selected.space }}/{{ selected.category }}</div>
-        <div class="text-xs text-gray-400">{{ formatSize(selected.size) }}</div>
+        <div class="text-xs text-gray-400 mt-1">{{ formatSize(selected.size) }}</div>
 
         <!-- Copy snippet -->
         <div v-if="isImage(selected.name)" class="mt-3">
@@ -290,4 +301,16 @@ async function handleDelete() {
       </div>
     </div>
   </div>
+  </div>
 </template>
+
+<style scoped>
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.15s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+</style>

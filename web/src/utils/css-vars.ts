@@ -1,4 +1,4 @@
-export type CssVarKind = 'color' | 'size' | 'text'
+export type CssVarKind = 'color' | 'size' | 'image' | 'text'
 
 export interface BaseCssVar {
   name: string
@@ -34,6 +34,7 @@ export function classifyValue(value: string): CssVarKind {
   if (/^rgba?\(/i.test(value)) return 'color'
   if (/^hsla?\(/i.test(value)) return 'color'
   if (/^[\d.]+(?:rem|px|em|%)$/.test(value)) return 'size'
+  if (/^url\(/i.test(value) || value === 'none') return 'image'
   return 'text'
 }
 

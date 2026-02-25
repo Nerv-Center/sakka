@@ -11,6 +11,7 @@ import type { SpaceInfo } from '../api/types'
 import { parseCssVars, classifyValue, colorToHex, varLabel } from '../utils/css-vars'
 import type { BaseCssVar, OverrideCssVar } from '../utils/css-vars'
 import { useColorPicker } from '../composables/useColorPicker'
+import MediaPickerModal from '../components/MediaPickerModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,6 +29,9 @@ const previewUrl = ref('/')
 // --- Color picker (shared composable) ---
 const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
 const pickerPosition = ref({ top: 0, left: 0 })
+
+// --- Media picker ---
+const mediaPickerVar = ref<string | null>(null)
 
 function openPickerAt(name: string, event: MouseEvent) {
   const el = event.currentTarget as HTMLElement
@@ -473,6 +477,37 @@ function handleKeydown(e: KeyboardEvent) {
               </div>
             </template>
 
+            <!-- Image input -->
+            <template v-else-if="v.kind === 'image'">
+              <div class="flex-1 min-w-0 flex items-center gap-1.5">
+                <div
+                  v-if="getVarValue(v).startsWith('url(')"
+                  class="w-7 h-7 rounded border border-gray-300 bg-gray-50 overflow-hidden shrink-0"
+                >
+                  <img
+                    :src="getVarValue(v).replace(/^url\(/, '').replace(/\)$/, '')"
+                    class="w-full h-full object-cover"
+                  >
+                </div>
+                <div v-else class="w-7 h-7 rounded border border-gray-300 bg-gray-50 flex items-center justify-center shrink-0">
+                  <div class="i-carbon-no-image text-xs text-gray-300"></div>
+                </div>
+                <button
+                  class="px-2 py-1 text-[10px] rounded border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+                  @click="mediaPickerVar = v.name"
+                >
+                  Browse
+                </button>
+                <button
+                  v-if="getVarValue(v) !== 'none'"
+                  class="px-2 py-1 text-[10px] rounded border border-gray-300 text-gray-400 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+                  @click="applyVar(v.name, 'none')"
+                >
+                  Clear
+                </button>
+              </div>
+            </template>
+
             <!-- Size / text input -->
             <template v-else>
               <input
@@ -527,5 +562,12 @@ function handleKeydown(e: KeyboardEvent) {
         />
       </div>
     </Teleport>
+
+    <!-- Media picker modal -->
+    <MediaPickerModal
+      v-if="mediaPickerVar"
+      @select="(url: string) => { applyVar(mediaPickerVar!, url); mediaPickerVar = null }"
+      @close="mediaPickerVar = null"
+    />
   </template>
 </template>

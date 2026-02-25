@@ -101,12 +101,9 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/{category}/posts/{slug}",
             axum::routing::put(posts::update).delete(posts::delete),
         )
+        .route("/media", post(media::upload))
         .route(
-            "/media/{space}/{category}",
-            post(media::upload),
-        )
-        .route(
-            "/media/{space}/{category}/{filename}",
+            "/media/{filename}",
             axum::routing::delete(media::delete),
         )
         .route("/settings", axum::routing::put(settings::update_settings))

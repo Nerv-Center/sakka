@@ -14,6 +14,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::api;
 use crate::builder;
 use crate::config::{HeadersConfig, SiteConfig};
+use crate::media::{self, MediaBackend};
 
 #[derive(Embed)]
 #[folder = "../web/dist/"]
@@ -23,6 +24,7 @@ pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
+    pub media_backend: Arc<dyn MediaBackend>,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) -> Result<()> {
@@ -36,10 +38,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
 
         let config = SiteConfig::load(&project_dir)?;
 
+        let media_backend = media::create_backend(&config.media, &project_dir)?;
+
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
+            media_backend,
         });
 
         // Set up file watcher
@@ -59,12 +64,17 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
         let fallback = ServeDir::new(&output_dir)
             .not_found_service(ServeFile::new(output_dir.join("404.html")));
 
+        // Serve media files directly from media/ directory
+        let media_dir = project_dir.join("media");
+        let _ = std::fs::create_dir_all(&media_dir);
+
         // CMS SPA: serve embedded web assets at /_admin/
 
         let security_headers = Arc::new(resolve_security_headers(&config.headers));
 
         let app = Router::new()
             .nest("/api", api_routes)
+            .nest_service("/media", ServeDir::new(&media_dir))
             .route("/_admin", axum::routing::get(serve_admin))
             .route("/_admin/", axum::routing::get(serve_admin))
             .route("/_admin/{*path}", axum::routing::get(serve_admin))

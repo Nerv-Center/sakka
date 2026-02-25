@@ -14,6 +14,8 @@ pub struct SiteConfig {
     pub headers: HeadersConfig,
     #[serde(default)]
     pub git: GitConfig,
+    #[serde(default)]
+    pub media: MediaConfig,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -39,6 +41,39 @@ pub struct HeadersConfig {
     pub x_content_type_options: Option<String>,
     pub referrer_policy: Option<String>,
     pub permissions_policy: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct MediaConfig {
+    #[serde(default = "default_media_backend")]
+    pub backend: String,
+    pub endpoint: Option<String>,
+    pub bucket: Option<String>,
+    pub region: Option<String>,
+    pub access_key: Option<String>,
+    pub secret_key: Option<String>,
+    pub public_url: Option<String>,
+    #[serde(default)]
+    pub path_style: bool,
+}
+
+fn default_media_backend() -> String {
+    "local".into()
+}
+
+impl Default for MediaConfig {
+    fn default() -> Self {
+        Self {
+            backend: default_media_backend(),
+            endpoint: None,
+            bucket: None,
+            region: None,
+            access_key: None,
+            secret_key: None,
+            public_url: None,
+            path_style: false,
+        }
+    }
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —

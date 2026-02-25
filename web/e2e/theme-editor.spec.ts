@@ -233,3 +233,40 @@ test.describe('Theme Editor - Scope Selector', () => {
     await expect(page.getByText('Style Overrides')).not.toBeVisible()
   })
 })
+
+test.describe('Theme Editor - Image Variables', () => {
+  test('bg-image variable shows Browse button in base mode', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+
+    // Background Image row should have a Browse button instead of a text input
+    await expect(page.getByText('Background Image')).toBeVisible()
+    const bgImageRow = page.locator('text=--bg-image').locator('../..')
+    await expect(bgImageRow.getByRole('button', { name: 'Browse' })).toBeVisible()
+  })
+
+  test('bg-image Browse button opens media picker modal', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+
+    const bgImageRow = page.locator('text=--bg-image').locator('../..')
+    await bgImageRow.getByRole('button', { name: 'Browse' }).click()
+
+    // Media picker modal should appear
+    await expect(page.getByRole('heading', { name: 'Select Image' })).toBeVisible()
+  })
+
+  test('media picker close button dismisses modal', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+
+    const bgImageRow = page.locator('text=--bg-image').locator('../..')
+    await bgImageRow.getByRole('button', { name: 'Browse' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Select Image' })).toBeVisible()
+
+    // Close button (the X)
+    await page.locator('.i-carbon-close').last().click()
+    await expect(page.getByRole('heading', { name: 'Select Image' })).not.toBeVisible()
+  })
+})

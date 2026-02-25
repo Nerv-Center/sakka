@@ -77,10 +77,8 @@ export interface UpdatePost {
 
 export interface MediaEntry {
   name: string
-  space: string
-  category: string
   size: number
-  path: string
+  url: string
 }
 
 // --- Settings ---

@@ -12,9 +12,11 @@ test.describe('Media', () => {
     await page.goto('/_admin/media')
     await page.getByRole('button', { name: 'Upload' }).click()
     await expect(page.getByText('Upload files')).toBeVisible()
-    // Should have space and category selects with labels
-    await expect(page.locator('label:has-text("Space")')).toBeVisible()
-    await expect(page.locator('label:has-text("Category")')).toBeVisible()
+    // Should have Choose Files and Cancel, no Space/Category labels
+    await expect(page.getByRole('button', { name: 'Choose Files' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    await expect(page.locator('label:has-text("Space")')).not.toBeVisible()
+    await expect(page.locator('label:has-text("Category")')).not.toBeVisible()
   })
 
   test('upload and delete a file', async ({ page }) => {
@@ -24,16 +26,7 @@ test.describe('Media', () => {
     await page.getByRole('button', { name: 'Upload' }).click()
     await expect(page.getByText('Upload files')).toBeVisible()
 
-    // Select space and category via the upload panel's selects
-    const uploadPanel = page.locator('.mb-5.p-4')
-    const spaceSelect = uploadPanel.locator('select').first()
-    await spaceSelect.selectOption('example')
-    // Wait for categories to load
-    const categorySelect = uploadPanel.locator('select').nth(1)
-    await expect(categorySelect).toBeEnabled({ timeout: 5000 })
-    await categorySelect.selectOption('general')
-
-    // Upload a file via the hidden input
+    // Upload a file via the hidden input (no space/category selection needed)
     const fileInput = page.locator('input[type="file"]')
     await fileInput.setInputFiles({
       name: 'test-image.txt',

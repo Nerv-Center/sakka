@@ -569,6 +569,8 @@ mod tests {
             api_token_hash: None,
             posts_per_page: None,
             headers: Default::default(),
+            git: Default::default(),
+            media: Default::default(),
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

@@ -157,8 +157,6 @@ export function listMedia(): Promise<MediaEntry[]> {
 }
 
 export async function uploadMedia(
-  space: string,
-  category: string,
   files: FileList,
 ): Promise<MediaEntry[]> {
   const formData = new FormData()
@@ -166,7 +164,7 @@ export async function uploadMedia(
     formData.append('files', file)
   }
 
-  const res = await fetch(`${API_BASE}/media/${e(space)}/${e(category)}`, {
+  const res = await fetch(`${API_BASE}/media`, {
     method: 'POST',
     headers: getAuthHeaders(),
     body: formData,
@@ -188,11 +186,9 @@ export async function uploadMedia(
 }
 
 export function deleteMedia(
-  space: string,
-  category: string,
   filename: string,
 ): Promise<{ deleted: string }> {
-  return request(`/media/${e(space)}/${e(category)}/${e(filename)}`, {
+  return request(`/media/${e(filename)}`, {
     method: 'DELETE',
   })
 }
