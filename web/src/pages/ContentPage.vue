@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAllPosts, listSpaces } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
+import TagFilterModal from '../components/TagFilterModal.vue'
 
 const router = useRouter()
 
@@ -16,7 +17,15 @@ const error = ref('')
 // Filters
 const search = ref('')
 const filterSpace = ref('')
-const filterStatus = ref('')
+const filterCategory = ref('')
+const filterStatus = ref<'' | 'published' | 'draft'>('')
+const includeTags = ref<string[]>([])
+const excludeTags = ref<string[]>([])
+const showTagFilter = ref(false)
+
+// Sort
+const sortBy = ref<'date' | 'title' | 'location'>('date')
+const sortDir = ref<'asc' | 'desc'>('desc')
 
 onMounted(async () => {
   try {
@@ -30,23 +39,132 @@ onMounted(async () => {
   }
 })
 
-const filteredPosts = computed(() => {
-  return posts.value.filter(post => {
-    if (search.value) {
-      const q = search.value.toLowerCase()
-      if (!post.title.toLowerCase().includes(q)) return false
-    }
-    if (filterSpace.value && post.space !== filterSpace.value) return false
-    if (filterStatus.value === 'published' && post.draft) return false
-    if (filterStatus.value === 'draft' && !post.draft) return false
-    return true
-  })
+// Reset category when space changes
+watch(filterSpace, () => {
+  filterCategory.value = ''
 })
 
 const uniqueSpaces = computed(() => {
   const set = new Set(posts.value.map(p => p.space))
   return [...set].sort()
 })
+
+const uniqueCategories = computed(() => {
+  if (!filterSpace.value) return []
+  const set = new Set(
+    posts.value
+      .filter(p => p.space === filterSpace.value)
+      .map(p => p.category)
+  )
+  return [...set].sort()
+})
+
+const uniqueTags = computed(() => {
+  const counts = new Map<string, number>()
+  for (const post of posts.value) {
+    for (const tag of post.tags) {
+      counts.set(tag, (counts.get(tag) || 0) + 1)
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([name, count]) => ({ name, count }))
+})
+
+const hasActiveFilters = computed(() =>
+  search.value || filterSpace.value || filterCategory.value || filterStatus.value
+  || includeTags.value.length > 0 || excludeTags.value.length > 0
+)
+
+const tagFilterCount = computed(() =>
+  includeTags.value.length + excludeTags.value.length
+)
+
+const filteredPosts = computed(() => {
+  let result = posts.value.filter(post => {
+    if (search.value) {
+      const q = search.value.toLowerCase()
+      const matches = post.title.toLowerCase().includes(q)
+        || post.slug.toLowerCase().includes(q)
+        || post.tags.some(t => t.toLowerCase().includes(q))
+        || (post.summary?.toLowerCase().includes(q) ?? false)
+        || post.space.toLowerCase().includes(q)
+        || post.category.toLowerCase().includes(q)
+      if (!matches) return false
+    }
+    if (filterSpace.value && post.space !== filterSpace.value) return false
+    if (filterCategory.value && post.category !== filterCategory.value) return false
+    if (filterStatus.value === 'published' && post.draft) return false
+    if (filterStatus.value === 'draft' && !post.draft) return false
+    if (includeTags.value.length > 0 && !post.tags.some(t => includeTags.value.includes(t))) return false
+    if (excludeTags.value.length > 0 && post.tags.some(t => excludeTags.value.includes(t))) return false
+    return true
+  })
+
+  result.sort((a, b) => {
+    let cmp = 0
+    if (sortBy.value === 'date') {
+      cmp = a.date.localeCompare(b.date)
+    } else if (sortBy.value === 'title') {
+      cmp = a.title.localeCompare(b.title)
+    } else if (sortBy.value === 'location') {
+      cmp = `${a.space}/${a.category}`.localeCompare(`${b.space}/${b.category}`)
+    }
+    return sortDir.value === 'asc' ? cmp : -cmp
+  })
+
+  return result
+})
+
+const headerCount = computed(() => {
+  if (hasActiveFilters.value) {
+    return `${filteredPosts.value.length} of ${posts.value.length} posts`
+  }
+  return `${posts.value.length} posts`
+})
+
+function toggleSort(col: 'date' | 'title' | 'location') {
+  if (sortBy.value === col) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortBy.value = col
+    sortDir.value = col === 'title' || col === 'location' ? 'asc' : 'desc'
+  }
+}
+
+function clearFilter(key: 'search' | 'space' | 'category' | 'status') {
+  if (key === 'search') search.value = ''
+  else if (key === 'space') { filterSpace.value = ''; filterCategory.value = '' }
+  else if (key === 'category') filterCategory.value = ''
+  else if (key === 'status') filterStatus.value = ''
+}
+
+function removeIncludeTag(tag: string) {
+  includeTags.value = includeTags.value.filter(t => t !== tag)
+}
+
+function removeExcludeTag(tag: string) {
+  excludeTags.value = excludeTags.value.filter(t => t !== tag)
+}
+
+function clearAllFilters() {
+  search.value = ''
+  filterSpace.value = ''
+  filterCategory.value = ''
+  filterStatus.value = ''
+  includeTags.value = []
+  excludeTags.value = []
+}
+
+function toggleIncludeTag(tag: string) {
+  if (includeTags.value.includes(tag)) {
+    includeTags.value = includeTags.value.filter(t => t !== tag)
+  } else {
+    // Remove from excludes if present, add to includes
+    excludeTags.value = excludeTags.value.filter(t => t !== tag)
+    includeTags.value = [...includeTags.value, tag]
+  }
+}
 
 function openPost(post: PostEntry) {
   router.push(`/editor/${post.space}/${post.category}/${post.slug}`)
@@ -58,7 +176,7 @@ function newPost() {
 </script>
 
 <template>
-  <PageHeader title="Posts" :count="`${posts.length} posts`">
+  <PageHeader title="Posts" :count="headerCount">
     <template #actions>
       <button
         class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
@@ -75,22 +193,99 @@ function newPost() {
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
 
     <!-- Filters -->
-    <div class="flex items-center gap-3 mb-5">
-      <input
-        v-model="search"
-        type="text"
-        placeholder="Search posts..."
-        class="input-base w-56"
-      >
+    <div class="flex items-center gap-3 mb-3">
+      <div class="relative flex-1 max-w-xs">
+        <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></div>
+        <input
+          v-model="search"
+          type="text"
+          placeholder="Search title, tags, slug..."
+          class="input-base w-full pl-8"
+        >
+      </div>
       <select v-model="filterSpace" class="input-base w-auto">
         <option value="">All spaces</option>
-        <option v-for="sb in uniqueSpaces" :key="sb" :value="sb">{{ sb }}</option>
+        <option v-for="s in uniqueSpaces" :key="s" :value="s">{{ s }}</option>
       </select>
+      <select
+        v-model="filterCategory"
+        class="input-base w-auto"
+        :disabled="!filterSpace"
+      >
+        <option value="">All categories</option>
+        <option v-for="c in uniqueCategories" :key="c" :value="c">{{ c }}</option>
+      </select>
+      <button
+        class="input-base w-auto flex items-center gap-1.5 cursor-pointer"
+        @click="showTagFilter = true"
+      >
+        Tags{{ tagFilterCount > 0 ? ` (${tagFilterCount})` : '' }}
+        <div class="i-carbon-filter text-xs text-gray-400"></div>
+      </button>
       <select v-model="filterStatus" class="input-base w-auto">
         <option value="">All status</option>
         <option value="published">Published</option>
         <option value="draft">Draft</option>
       </select>
+    </div>
+
+    <!-- Active filter pills -->
+    <div v-if="hasActiveFilters" class="flex items-center gap-2 mb-4 flex-wrap">
+      <span
+        v-if="search"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-700"
+      >
+        search: {{ search }}
+        <button class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="clearFilter('search')">&times;</button>
+      </span>
+      <span
+        v-if="filterSpace"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700"
+      >
+        space: {{ filterSpace }}
+        <button class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="clearFilter('space')">&times;</button>
+      </span>
+      <span
+        v-if="filterCategory"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700"
+      >
+        category: {{ filterCategory }}
+        <button class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="clearFilter('category')">&times;</button>
+      </span>
+      <span
+        v-for="tag in includeTags"
+        :key="'inc-' + tag"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-teal-50 text-teal-700"
+      >
+        +{{ tag }}
+        <button class="text-teal-400 hover:text-teal-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="removeIncludeTag(tag)">&times;</button>
+      </span>
+      <span
+        v-for="tag in excludeTags"
+        :key="'exc-' + tag"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-50 text-red-700"
+      >
+        -{{ tag }}
+        <button class="text-red-400 hover:text-red-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="removeExcludeTag(tag)">&times;</button>
+      </span>
+      <span
+        v-if="filterStatus"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
+        :class="filterStatus === 'draft' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'"
+      >
+        {{ filterStatus }}
+        <button
+          class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
+          :class="filterStatus === 'draft' ? 'text-amber-400 hover:text-amber-700' : 'text-emerald-400 hover:text-emerald-700'"
+          @click="clearFilter('status')"
+        >&times;</button>
+      </span>
+      <button
+        class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer underline"
+        @click="clearAllFilters"
+      >
+        Clear all
+      </button>
     </div>
 
     <!-- Loading -->
@@ -113,9 +308,27 @@ function newPost() {
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b border-gray-200 bg-gray-50">
-            <th class="text-left py-2.5 px-4 font-medium text-gray-500 w-[40%]">Title</th>
-            <th class="text-left py-2.5 px-4 font-medium text-gray-500">Location</th>
-            <th class="text-left py-2.5 px-4 font-medium text-gray-500">Date</th>
+            <th
+              class="text-left py-2.5 px-4 font-medium text-gray-500 w-[40%] cursor-pointer select-none hover:text-gray-700 transition-colors"
+              @click="toggleSort('title')"
+            >
+              Title
+              <span v-if="sortBy === 'title'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            </th>
+            <th
+              class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
+              @click="toggleSort('location')"
+            >
+              Location
+              <span v-if="sortBy === 'location'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            </th>
+            <th
+              class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
+              @click="toggleSort('date')"
+            >
+              Date
+              <span v-if="sortBy === 'date'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            </th>
             <th class="text-left py-2.5 px-4 font-medium text-gray-500">Status</th>
             <th class="text-left py-2.5 px-4 font-medium text-gray-500">Tags</th>
             <th class="w-12"></th>
@@ -154,13 +367,19 @@ function newPost() {
             </td>
             <td class="py-2.5 px-4">
               <div class="flex flex-wrap gap-1">
-                <span
+                <button
                   v-for="tag in post.tags"
                   :key="tag"
-                  class="inline-block px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-600"
+                  class="inline-block px-1.5 py-0.5 rounded text-xs bg-transparent border-none cursor-pointer p-0 transition-colors"
+                  :class="includeTags.includes(tag)
+                    ? 'bg-teal-100 text-teal-700'
+                    : excludeTags.includes(tag)
+                      ? 'bg-red-100 text-red-700'
+                      : 'bg-gray-100 text-gray-600 hover:bg-teal-50 hover:text-teal-600'"
+                  @click="toggleIncludeTag(tag)"
                 >
                   {{ tag }}
-                </span>
+                </button>
               </div>
             </td>
             <td class="py-2.5 px-4 text-right">
@@ -177,4 +396,13 @@ function newPost() {
       </table>
     </div>
   </div>
+
+  <!-- Tag filter modal -->
+  <TagFilterModal
+    v-if="showTagFilter"
+    :all-tags="uniqueTags"
+    v-model:include-tags="includeTags"
+    v-model:exclude-tags="excludeTags"
+    @close="showTagFilter = false"
+  />
 </template>
