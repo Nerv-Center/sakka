@@ -48,7 +48,7 @@ pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
 
     let frontmatter_str = &after_first[..end];
     let body = &after_first[end + 4..];
-    let body = body.strip_prefix('\n').unwrap_or(body);
+    let body = body.trim_start_matches('\n');
 
     let frontmatter: Frontmatter = toml::from_str(frontmatter_str)?;
     Ok((frontmatter, body.to_string()))
@@ -77,7 +77,7 @@ Hello world!"#;
         assert_eq!(fm.tags, vec!["rust", "blog"]);
         assert_eq!(fm.summary.as_deref(), Some("A test post"));
         assert!(!fm.draft);
-        assert!(body.trim_start().starts_with("= Test Post"));
+        assert!(body.starts_with("= Test Post"), "body should not have leading newlines: {:?}", &body[..20.min(body.len())]);
     }
 
     #[test]
@@ -89,9 +89,10 @@ Hello world!"#;
     #[test]
     fn test_draft_default() {
         let raw = "---\ntitle = \"Draft\"\ndate = \"2026-01-01\"\n---\nContent";
-        let (fm, _) = parse_frontmatter(raw).unwrap();
+        let (fm, body) = parse_frontmatter(raw).unwrap();
         assert!(!fm.draft);
         assert!(fm.tags.is_empty());
+        assert_eq!(body, "Content");
     }
 
     #[test]
@@ -120,7 +121,28 @@ Character page."#;
         let (fm, body) = parse_frontmatter(raw).unwrap();
         assert_eq!(fm.content_type, "page");
         assert_eq!(fm.refs, vec!["episodes/ep-001", "episodes/ep-002"]);
-        assert!(body.trim_start().starts_with("= Goku"));
+        assert!(body.starts_with("= Goku"), "body should not have leading newlines");
+    }
+
+    #[test]
+    fn test_roundtrip_no_blank_line_accumulation() {
+        // Regression: each save was adding an extra blank line at the top
+        let raw = "---\ntitle = \"RT\"\ndate = \"2026-01-01\"\n---\n\n= Hello\n\nWorld.";
+        let (fm, body) = parse_frontmatter(raw).unwrap();
+        assert_eq!(body, "= Hello\n\nWorld.");
+
+        // Simulate serialize → re-parse cycle
+        let serialized = format!("---\ntitle = \"{}\"\ndate = \"{}\"\n---\n\n{}", fm.title, fm.date, body);
+        let (_, body2) = parse_frontmatter(&serialized).unwrap();
+        assert_eq!(body, body2, "body should be identical after round-trip");
+    }
+
+    #[test]
+    fn test_multiple_blank_lines_after_frontmatter() {
+        // Even if a file has extra blank lines, body should start clean
+        let raw = "---\ntitle = \"X\"\ndate = \"2026-01-01\"\n---\n\n\n\n= Body";
+        let (_, body) = parse_frontmatter(raw).unwrap();
+        assert!(body.starts_with("= Body"), "should strip all leading newlines from body");
     }
 
     #[test]
