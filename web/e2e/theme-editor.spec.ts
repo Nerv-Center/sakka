@@ -65,6 +65,29 @@ test.describe('Theme Editor - Default (read-only)', () => {
     await expect(page.getByText('Background Image')).toBeVisible()
   })
 
+  test('editor shows decoration variables', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+
+    await expect(page.getByText('Decoration', { exact: true })).toBeVisible()
+    await expect(page.getByText('Decoration Image')).toBeVisible()
+    await expect(page.getByText('Decoration X')).toBeVisible()
+    await expect(page.getByText('Decoration Y')).toBeVisible()
+    await expect(page.getByText('Decoration Opacity')).toBeVisible()
+  })
+
+  test('range sliders are disabled for default theme', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+
+    const sliders = page.locator('input[type="range"]')
+    const count = await sliders.count()
+    expect(count).toBeGreaterThan(0)
+    for (let i = 0; i < count; i++) {
+      await expect(sliders.nth(i)).toBeDisabled()
+    }
+  })
+
   test('back button returns to themes list', async ({ page }) => {
     await page.goto('/_admin/themes/default')
     await expect(page.getByText('Style')).toBeVisible()
@@ -182,6 +205,18 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
     await expect(page.getByText('Unsaved changes')).toBeVisible()
   })
+
+  test('range slider updates value and marks unsaved', async ({ page }) => {
+    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await expect(page.getByText('Style')).toBeVisible()
+
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+    const slider = page.locator('input[type="range"]').first()
+    await slider.fill('75')
+
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+  })
 })
 
 test.describe('Theme Editor - Image Variables', () => {
@@ -189,5 +224,11 @@ test.describe('Theme Editor - Image Variables', () => {
     await page.goto('/_admin/themes/default')
     await expect(page.getByText('Style')).toBeVisible()
     await expect(page.getByText('Background Image')).toBeVisible()
+  })
+
+  test('deco-image variable shows in default theme', async ({ page }) => {
+    await page.goto('/_admin/themes/default')
+    await expect(page.getByText('Style')).toBeVisible()
+    await expect(page.getByText('Decoration Image')).toBeVisible()
   })
 })

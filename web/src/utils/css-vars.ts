@@ -1,9 +1,25 @@
-export type CssVarKind = 'color' | 'size' | 'image' | 'text'
+export type CssVarKind = 'color' | 'size' | 'image' | 'range' | 'text'
 
 export interface BaseCssVar {
   name: string
   value: string
   kind: CssVarKind
+}
+
+export interface RangeMeta {
+  min: number
+  max: number
+  step: number
+  unit: string
+}
+
+export const RANGE_META: Record<string, RangeMeta> = {
+  'deco-x':       { min: -50, max: 150, step: 1,    unit: '%' },
+  'deco-y':       { min: -50, max: 150, step: 1,    unit: '%' },
+  'deco-width':   { min: 50,  max: 800, step: 10,   unit: 'px' },
+  'deco-scale':   { min: 0,   max: 3,   step: 0.05, unit: '' },
+  'deco-rotate':  { min: -180, max: 180, step: 1,   unit: 'deg' },
+  'deco-opacity': { min: 0,   max: 1,   step: 0.05, unit: '' },
 }
 
 export function parseCssVars(source: string): BaseCssVar[] {
@@ -17,7 +33,8 @@ export function parseCssVars(source: string): BaseCssVar[] {
   while ((match = varRegex.exec(body)) !== null) {
     const name = match[1]
     const value = match[2].trim()
-    vars.push({ name, value, kind: classifyValue(value) })
+    const kind = name in RANGE_META ? 'range' : classifyValue(value)
+    vars.push({ name, value, kind })
   }
   return vars
 }
@@ -41,6 +58,13 @@ const VAR_LABELS: Record<string, string> = {
   'max-width': 'Max Width',
   'font-family': 'Font Family',
   'bg-image': 'Background Image',
+  'deco-image': 'Decoration Image',
+  'deco-x': 'Decoration X',
+  'deco-y': 'Decoration Y',
+  'deco-width': 'Decoration Width',
+  'deco-scale': 'Decoration Scale',
+  'deco-rotate': 'Decoration Rotate',
+  'deco-opacity': 'Decoration Opacity',
 }
 
 export function varLabel(name: string): string {
@@ -54,4 +78,12 @@ export function colorToHex(value: string): string {
     return `#${r}${r}${g}${g}${b}${b}`
   }
   return value
+}
+
+export function parseRangeValue(value: string, meta: RangeMeta): number {
+  return parseFloat(value) || meta.min
+}
+
+export function formatRangeValue(num: number, meta: RangeMeta): string {
+  return meta.unit ? `${num}${meta.unit}` : `${num}`
 }

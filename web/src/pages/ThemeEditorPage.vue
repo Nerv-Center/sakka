@@ -6,7 +6,7 @@ import 'vue-color/style.css'
 import {
   getThemeFile, updateThemeFile, triggerBuild, listAllPosts,
 } from '../api/client'
-import { parseCssVars, classifyValue, colorToHex, varLabel } from '../utils/css-vars'
+import { parseCssVars, classifyValue, colorToHex, varLabel, RANGE_META, parseRangeValue, formatRangeValue } from '../utils/css-vars'
 import type { BaseCssVar } from '../utils/css-vars'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
@@ -55,6 +55,10 @@ const allPosts = ref<{ space: string; category: string; slug: string }[]>([])
 
 // --- Computed ---
 const isDirty = computed(() => fileContent.value !== originalContent.value)
+const hasDecoImage = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'deco-image')
+  return v ? v.value !== 'none' : false
+})
 
 // --- Load ---
 onMounted(async () => {
@@ -98,7 +102,9 @@ function updateCssVar(name: string, newValue: string) {
   const v = cssVars.value.find(v => v.name === name)
   if (v) {
     v.value = newValue
-    v.kind = classifyValue(newValue)
+    if (!(name in RANGE_META)) {
+      v.kind = classifyValue(newValue)
+    }
   }
 
   injectCssVar(name, newValue)
@@ -261,11 +267,22 @@ function handleKeydown(e: KeyboardEvent) {
         </div>
 
         <div v-else class="space-y-3">
-          <div
+          <template
             v-for="v in cssVars"
             :key="v.name"
-            class="flex items-center gap-2.5"
           >
+            <!-- Skip deco controls when no image is set -->
+            <template v-if="v.name.startsWith('deco-') && v.name !== 'deco-image' && !hasDecoImage">
+              <!-- hidden -->
+            </template>
+            <template v-else>
+
+            <!-- Decoration section separator -->
+            <div v-if="v.name === 'deco-image'" class="border-t border-gray-100 pt-3 mt-1">
+              <h4 class="text-[10px] font-semibold text-gray-300 uppercase tracking-wider mb-2">Decoration</h4>
+            </div>
+
+            <div class="flex items-center gap-2.5">
             <div class="w-28 shrink-0">
               <label class="text-xs text-gray-600 block truncate" :title="varLabel(v.name)">
                 {{ varLabel(v.name) }}
@@ -324,6 +341,29 @@ function handleKeydown(e: KeyboardEvent) {
               </div>
             </template>
 
+            <!-- Range slider input -->
+            <template v-else-if="v.kind === 'range'">
+              <div class="flex-1 min-w-0 flex items-center gap-2">
+                <input
+                  type="range"
+                  :min="RANGE_META[v.name].min"
+                  :max="RANGE_META[v.name].max"
+                  :step="RANGE_META[v.name].step"
+                  :value="parseRangeValue(v.value, RANGE_META[v.name])"
+                  :disabled="isReadOnly"
+                  @input="updateCssVar(v.name, formatRangeValue(+($event.target as HTMLInputElement).value, RANGE_META[v.name]))"
+                  class="flex-1 min-w-0 h-1.5 accent-indigo-500"
+                >
+                <input
+                  type="text"
+                  :value="v.value"
+                  :disabled="isReadOnly"
+                  @change="updateCssVar(v.name, ($event.target as HTMLInputElement).value)"
+                  class="w-16 px-1.5 py-1 text-xs rounded border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400 text-right"
+                >
+              </div>
+            </template>
+
             <!-- Size / text input -->
             <template v-else>
               <input
@@ -335,6 +375,8 @@ function handleKeydown(e: KeyboardEvent) {
               >
             </template>
           </div>
+          </template><!-- /v-else (skip deco controls) -->
+          </template><!-- /v-for -->
         </div>
 
       </div>
