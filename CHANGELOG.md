@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.5.0 - 2026-02-26
+#### Features
+- (**web**) redesign theme editor with grouped sidebar layout - (482eb7d) - 0xdev
+- (**web**) add Typst syntax highlighting and autocomplete - (ebdb3a6) - 0xdev
+- (**web**) add insert toolbar and post media panel to editor - (d37cfc2) - 0xdev
+- add decorative image layer to themes - (1edf790) - 0xdev
+#### Refactoring
+- simplify theme model with immutable default - (9577a5b) - 0xdev
+#### Miscellaneous Chores
+- (**web**) update web dependencies - (96d439e) - 0xdev
+
+- - -
+
 ## engine-0.4.0 - 2026-02-25
 #### Features
 - add media settings UI and S3 backend tests - (bff7f75) - 0xdev
