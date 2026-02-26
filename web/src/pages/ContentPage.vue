@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSpaces } from '../api/client'
+import { listAllPosts, listSpaces, deletePost } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
+import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import TagFilterModal from '../components/TagFilterModal.vue'
 
 const router = useRouter()
@@ -173,6 +174,62 @@ function openPost(post: PostEntry) {
 function newPost() {
   router.push('/editor')
 }
+
+// --- Selection & Delete ---
+function postKey(p: PostEntry) {
+  return `${p.space}/${p.category}/${p.slug}`
+}
+
+const selected = ref(new Set<string>())
+const allSelected = computed(() =>
+  filteredPosts.value.length > 0 && filteredPosts.value.every(p => selected.value.has(postKey(p)))
+)
+
+function toggleSelectAll() {
+  if (allSelected.value) {
+    selected.value = new Set()
+  } else {
+    selected.value = new Set(filteredPosts.value.map(postKey))
+  }
+}
+
+function toggleSelect(post: PostEntry) {
+  const key = postKey(post)
+  const next = new Set(selected.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  selected.value = next
+}
+
+const confirmDelete = ref<PostEntry[] | null>(null)
+const deleting = ref(false)
+
+function askDeleteOne(post: PostEntry) {
+  confirmDelete.value = [post]
+}
+
+function askDeleteSelected() {
+  const toDelete = filteredPosts.value.filter(p => selected.value.has(postKey(p)))
+  if (toDelete.length > 0) confirmDelete.value = toDelete
+}
+
+async function executeDelete() {
+  if (!confirmDelete.value) return
+  deleting.value = true
+  try {
+    for (const p of confirmDelete.value) {
+      await deletePost(p.space, p.category, p.slug)
+    }
+    const deletedKeys = new Set(confirmDelete.value.map(postKey))
+    posts.value = posts.value.filter(p => !deletedKeys.has(postKey(p)))
+    selected.value = new Set([...selected.value].filter(k => !deletedKeys.has(k)))
+    confirmDelete.value = null
+  } catch (e: any) {
+    error.value = e.message || 'Delete failed'
+  } finally {
+    deleting.value = false
+  }
+}
 </script>
 
 <template>
@@ -288,6 +345,27 @@ function newPost() {
       </button>
     </div>
 
+    <!-- Bulk action bar -->
+    <div
+      v-if="selected.size > 0"
+      class="flex items-center gap-3 mb-3 px-3 py-2 bg-indigo-50 rounded-md border border-indigo-200"
+    >
+      <span class="text-sm text-indigo-700 font-medium">{{ selected.size }} selected</span>
+      <button
+        class="px-2.5 py-1 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 cursor-pointer transition-colors border-none flex items-center gap-1"
+        @click="askDeleteSelected"
+      >
+        <div class="i-carbon-trash-can text-xs"></div>
+        Delete
+      </button>
+      <button
+        class="px-2.5 py-1 text-xs rounded-md border border-indigo-300 text-indigo-600 bg-white hover:bg-indigo-50 cursor-pointer transition-colors"
+        @click="selected = new Set()"
+      >
+        Clear selection
+      </button>
+    </div>
+
     <!-- Loading -->
     <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">
       Loading posts...
@@ -308,6 +386,14 @@ function newPost() {
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b border-gray-200 bg-gray-50">
+            <th class="py-2.5 px-3 w-8">
+              <input
+                type="checkbox"
+                :checked="allSelected"
+                class="accent-indigo-500 cursor-pointer"
+                @change="toggleSelectAll"
+              >
+            </th>
             <th
               class="text-left py-2.5 px-4 font-medium text-gray-500 w-[40%] cursor-pointer select-none hover:text-gray-700 transition-colors"
               @click="toggleSort('title')"
@@ -339,7 +425,16 @@ function newPost() {
             v-for="post in filteredPosts"
             :key="`${post.space}/${post.category}/${post.slug}`"
             class="border-b border-gray-100 hover:bg-gray-50 transition-colors"
+            :class="selected.has(postKey(post)) ? 'bg-indigo-50/50' : ''"
           >
+            <td class="py-2.5 px-3">
+              <input
+                type="checkbox"
+                :checked="selected.has(postKey(post))"
+                class="accent-indigo-500 cursor-pointer"
+                @change="toggleSelect(post)"
+              >
+            </td>
             <td class="py-2.5 px-4">
               <button
                 class="text-left font-medium text-gray-900 hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0"
@@ -383,13 +478,22 @@ function newPost() {
               </div>
             </td>
             <td class="py-2.5 px-4 text-right">
-              <button
-                class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
-                @click="openPost(post)"
-                title="Edit"
-              >
-                <div class="i-carbon-edit text-sm"></div>
-              </button>
+              <div class="flex items-center justify-end gap-0.5">
+                <button
+                  class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+                  @click="openPost(post)"
+                  title="Edit"
+                >
+                  <div class="i-carbon-edit text-sm"></div>
+                </button>
+                <button
+                  class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+                  @click.stop="askDeleteOne(post)"
+                  title="Delete"
+                >
+                  <div class="i-carbon-trash-can text-sm"></div>
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -404,5 +508,18 @@ function newPost() {
     v-model:include-tags="includeTags"
     v-model:exclude-tags="excludeTags"
     @close="showTagFilter = false"
+  />
+
+  <!-- Delete confirmation modal -->
+  <ConfirmModal
+    v-if="confirmDelete"
+    :title="confirmDelete.length === 1 ? 'Delete post' : `Delete ${confirmDelete.length} posts`"
+    :message="confirmDelete.length === 1
+      ? `Are you sure you want to delete '${confirmDelete[0].title}'? This cannot be undone.`
+      : `Are you sure you want to delete ${confirmDelete.length} posts? This cannot be undone.`"
+    confirm-label="Delete"
+    :loading="deleting"
+    @confirm="executeDelete"
+    @close="confirmDelete = null"
   />
 </template>
