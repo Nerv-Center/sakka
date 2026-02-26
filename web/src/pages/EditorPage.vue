@@ -5,6 +5,7 @@ import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { markdown } from '@codemirror/lang-markdown'
 import { MergeView } from '@codemirror/merge'
 import { gutterDiffExtension, setBaseline } from '../editor/gutterDiff'
 import { typstLanguage } from '../editor/typstHighlight'
@@ -607,13 +608,12 @@ const mediaAvailable = computed(() =>
 function findMediaInEditor(media: MediaEntry) {
   if (!editorView) return
   const doc = editorView.state.doc.toString()
-  const idx = doc.indexOf(media.url) !== -1
-    ? doc.indexOf(media.url)
-    : doc.indexOf(media.name)
+  const urlIdx = doc.indexOf(media.url)
+  const idx = urlIdx !== -1 ? urlIdx : doc.indexOf(media.name)
   if (idx === -1) return
-  const end = idx + (doc.indexOf(media.url) !== -1 ? media.url.length : media.name.length)
+  const len = urlIdx !== -1 ? media.url.length : media.name.length
   editorView.dispatch({
-    selection: { anchor: idx, head: end },
+    selection: { anchor: idx, head: idx + len },
     scrollIntoView: true,
   })
   editorView.focus()

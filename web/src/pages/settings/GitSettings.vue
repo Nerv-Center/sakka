@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '../../api/client'
 import type { GitStatus, GitConfigResponse } from '../../api/types'
+import { useSaveState } from '../../composables/useSaveState'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -16,10 +17,8 @@ const username = ref('')
 const token = ref('')
 
 const loading = ref(true)
-const saving = ref(false)
+const { saving, saveStatus, error, save } = useSaveState()
 const syncing = ref(false)
-const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
-const error = ref('')
 const syncMessage = ref('')
 const syncError = ref('')
 
@@ -39,29 +38,18 @@ onMounted(async () => {
   }
 })
 
-async function saveConfig() {
-  saving.value = true
-  error.value = ''
-  saveStatus.value = 'idle'
-  try {
-    const result = await updateGitConfig({
+function saveConfig() {
+  save(async () => {
+    config.value = await updateGitConfig({
       enabled: enabled.value,
       remote_url: remoteUrl.value || undefined,
       auth_method: authMethod.value,
       username: username.value || undefined,
       token: token.value || undefined,
     })
-    config.value = result
     token.value = ''
-    saveStatus.value = 'saved'
     status.value = await getGitStatus()
-    setTimeout(() => { saveStatus.value = 'idle' }, 3000)
-  } catch (e: any) {
-    error.value = e.message || 'Save failed'
-    saveStatus.value = 'error'
-  } finally {
-    saving.value = false
-  }
+  })
 }
 
 async function handleSync() {

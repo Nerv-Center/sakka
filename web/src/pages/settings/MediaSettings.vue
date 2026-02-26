@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { getMediaConfig, updateMediaConfig } from '../../api/client'
 import type { MediaConfigResponse } from '../../api/types'
+import { useSaveState } from '../../composables/useSaveState'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -18,9 +19,7 @@ const secretKey = ref('')
 const pathStyle = ref(false)
 
 const loading = ref(true)
-const saving = ref(false)
-const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
-const error = ref('')
+const { saving, saveStatus, error, save } = useSaveState()
 
 onMounted(async () => {
   try {
@@ -39,12 +38,9 @@ onMounted(async () => {
   }
 })
 
-async function saveConfig() {
-  saving.value = true
-  error.value = ''
-  saveStatus.value = 'idle'
-  try {
-    const result = await updateMediaConfig({
+function saveConfig() {
+  save(async () => {
+    config.value = await updateMediaConfig({
       backend: backend.value,
       endpoint: endpoint.value || undefined,
       bucket: bucket.value || undefined,
@@ -54,17 +50,9 @@ async function saveConfig() {
       public_url: publicUrl.value || undefined,
       path_style: pathStyle.value,
     })
-    config.value = result
     accessKey.value = ''
     secretKey.value = ''
-    saveStatus.value = 'saved'
-    setTimeout(() => { saveStatus.value = 'idle' }, 3000)
-  } catch (e: any) {
-    error.value = e.message || 'Save failed'
-    saveStatus.value = 'error'
-  } finally {
-    saving.value = false
-  }
+  })
 }
 </script>
 

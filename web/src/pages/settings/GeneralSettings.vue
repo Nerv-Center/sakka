@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
+import { useSaveState } from '../../composables/useSaveState'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -13,9 +14,7 @@ const postsPerPage = ref(10)
 const themes = ref<string[]>([])
 
 const loading = ref(true)
-const saving = ref(false)
-const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
-const error = ref('')
+const { saving, saveStatus, error, save } = useSaveState()
 
 onMounted(async () => {
   try {
@@ -33,26 +32,14 @@ onMounted(async () => {
   }
 })
 
-async function saveSettings() {
-  saving.value = true
-  error.value = ''
-  saveStatus.value = 'idle'
-  try {
-    await updateSettings({
-      title: title.value,
-      base_url: baseUrl.value,
-      description: description.value || undefined,
-      default_theme: defaultTheme.value || undefined,
-      posts_per_page: postsPerPage.value,
-    })
-    saveStatus.value = 'saved'
-    setTimeout(() => { saveStatus.value = 'idle' }, 3000)
-  } catch (e: any) {
-    error.value = e.message || 'Save failed'
-    saveStatus.value = 'error'
-  } finally {
-    saving.value = false
-  }
+function saveSettings() {
+  save(() => updateSettings({
+    title: title.value,
+    base_url: baseUrl.value,
+    description: description.value || undefined,
+    default_theme: defaultTheme.value || undefined,
+    posts_per_page: postsPerPage.value,
+  }))
 }
 </script>
 

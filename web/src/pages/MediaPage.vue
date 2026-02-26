@@ -4,6 +4,7 @@ import { listMedia, uploadMedia, deleteMedia } from '../api/client'
 import type { MediaEntry } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
+import ConfirmModal from '../components/ui/ConfirmModal.vue'
 
 const files = ref<MediaEntry[]>([])
 const loading = ref(true)
@@ -133,16 +134,21 @@ async function handleFileSelect(e: Event) {
   }
 }
 
-async function handleDelete() {
-  if (!selected.value) return
-  if (!confirm(`Delete "${selected.value.name}"?`)) return
+const confirmDelete = ref(false)
+const deleting = ref(false)
 
+async function executeDelete() {
+  if (!selected.value) return
+  deleting.value = true
   try {
     await deleteMedia(selected.value.name)
     files.value = files.value.filter(f => f.name !== selected.value!.name)
     selected.value = null
+    confirmDelete.value = false
   } catch (e: any) {
     error.value = e.message || 'Delete failed'
+  } finally {
+    deleting.value = false
   }
 }
 </script>
@@ -294,13 +300,24 @@ async function handleDelete() {
         <!-- Delete -->
         <button
           class="mt-4 w-full px-3 py-1.5 text-sm rounded-md border border-gray-300 text-red-500 hover:bg-red-50 hover:border-red-300 transition-colors cursor-pointer"
-          @click="handleDelete"
+          @click="confirmDelete = true"
         >
           Delete
         </button>
       </div>
     </div>
   </div>
+
+  <!-- Delete confirmation modal -->
+  <ConfirmModal
+    v-if="confirmDelete && selected"
+    title="Delete file"
+    :message="`Are you sure you want to delete '${selected.name}'? This cannot be undone.`"
+    confirm-label="Delete"
+    :loading="deleting"
+    @confirm="executeDelete"
+    @close="confirmDelete = false"
+  />
   </div>
 </template>
 
