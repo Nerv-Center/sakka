@@ -79,6 +79,7 @@ export interface UpdatePost {
   summary?: string
   draft?: boolean
   body?: string
+  note?: string
 }
 
 // --- Tags ---
@@ -166,6 +167,7 @@ export interface VersionEntry {
   id: string
   full_id: string
   message: string
+  note?: string
   timestamp: string
 }
 

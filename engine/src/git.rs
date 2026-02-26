@@ -12,6 +12,8 @@ pub struct VersionEntry {
     pub id: String,
     pub full_id: String,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub timestamp: String,
 }
 
@@ -296,10 +298,19 @@ pub fn file_history(
                 .map(|dt| dt.to_rfc3339())
                 .unwrap_or_default();
 
+            let raw_msg = commit.message().unwrap_or("");
+            let subject = commit.summary().unwrap_or(raw_msg).to_string();
+            let note = raw_msg
+                .find("\n\n")
+                .map(|pos| raw_msg[pos + 2..].trim())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string());
+
             entries.push(VersionEntry {
                 id,
                 full_id,
-                message: commit.message().unwrap_or("").to_string(),
+                message: subject,
+                note,
                 timestamp,
             });
         }

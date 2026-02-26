@@ -50,6 +50,7 @@ pub struct UpdatePost {
     summary: Option<String>,
     draft: Option<bool>,
     body: Option<String>,
+    note: Option<String>,
 }
 
 /// Serialize a Frontmatter struct into a `---\n...\n---\n\n` delimited string
@@ -351,17 +352,25 @@ pub async fn update(
 
     let is_publishing = changes.contains(&"publish");
 
+    // Helper: append user note as commit body if present
+    let append_note = |subject: String| -> String {
+        match &payload.note {
+            Some(n) if !n.trim().is_empty() => format!("{}\n\n{}", subject, n.trim()),
+            _ => subject,
+        }
+    };
+
     if is_publishing {
         let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
-        let msg = format!("Publish {}", slug);
+        let msg = append_note(format!("Publish {}", slug));
         crate::git::try_squash_and_commit(&state.project_dir, &rel_path, &msg);
     } else {
-        let commit_msg = if changes.is_empty() {
+        let subject = if changes.is_empty() {
             format!("Touch {}", slug)
         } else {
             format!("Update {}: {}", slug, changes.join(", "))
         };
-        crate::git::try_commit(&state.project_dir, &commit_msg);
+        crate::git::try_commit(&state.project_dir, &append_note(subject));
     }
 
     // Rebuild so the changes are immediately live
