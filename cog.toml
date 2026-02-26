@@ -18,6 +18,6 @@ post_bump_hooks = []
 path = "web"
 changelog_path = "CHANGELOG.md"
 pre_bump_hooks = [
-    """npm --prefix web version "{{version}}" --no-git-tag-version""",
+    """npm version "{{version}}" --no-git-tag-version""",
 ]
 post_bump_hooks = []
