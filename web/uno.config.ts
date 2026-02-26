@@ -1,6 +1,13 @@
 import { defineConfig, presetWind, presetIcons, presetAttributify } from 'unocss'
 
 export default defineConfig({
+  safelist: [
+    'i-carbon-color-palette',
+    'i-carbon-text-font',
+    'i-carbon-grid',
+    'i-carbon-image',
+    'i-carbon-star',
+  ],
   presets: [
     presetWind(),
     presetAttributify(),

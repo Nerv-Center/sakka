@@ -87,3 +87,43 @@ export function parseRangeValue(value: string, meta: RangeMeta): number {
 export function formatRangeValue(num: number, meta: RangeMeta): string {
   return meta.unit ? `${num}${meta.unit}` : `${num}`
 }
+
+export interface VarGroup {
+  key: string
+  label: string
+  icon: string
+  vars: string[]
+}
+
+export const VAR_GROUPS: VarGroup[] = [
+  {
+    key: 'colors',
+    label: 'Colors',
+    icon: 'i-carbon-color-palette',
+    vars: ['bg', 'fg', 'accent', 'muted', 'border', 'card-bg'],
+  },
+  {
+    key: 'typography',
+    label: 'Type',
+    icon: 'i-carbon-text-font',
+    vars: ['font-family'],
+  },
+  {
+    key: 'layout',
+    label: 'Layout',
+    icon: 'i-carbon-grid',
+    vars: ['max-width'],
+  },
+  {
+    key: 'background',
+    label: 'Background',
+    icon: 'i-carbon-image',
+    vars: ['bg-image'],
+  },
+  {
+    key: 'decoration',
+    label: 'Decoration',
+    icon: 'i-carbon-star',
+    vars: ['deco-image', 'deco-x', 'deco-y', 'deco-width', 'deco-scale', 'deco-rotate', 'deco-opacity'],
+  },
+]
