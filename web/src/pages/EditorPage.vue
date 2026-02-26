@@ -12,7 +12,7 @@ import { typstLanguage } from '../editor/typstHighlight'
 import { typstAutocomplete } from '../editor/typstAutocomplete'
 import {
   getPost, createPost, updatePost, deletePost,
-  listSpaces, listCategories, listTags, preview as apiPreview,
+  listSpaces, listCategories, createCategory, listTags, preview as apiPreview,
   getPostHistory, getPostVersion,
   listMedia, uploadMedia,
 } from '../api/client'
@@ -72,6 +72,9 @@ const mediaLoading = ref(false)
 // --- Dropdown data ---
 const allSpaces = ref<SpaceInfo[]>([])
 const categories = ref<CategoryInfo[]>([])
+const showNewCategory = ref(false)
+const newCategoryName = ref('')
+const creatingNewCategory = ref(false)
 
 // --- CodeMirror ---
 const editorRef = ref<HTMLElement | null>(null)
@@ -146,6 +149,23 @@ watch(selectedSpace, async (sb) => {
     categories.value = []
   }
 })
+
+async function handleCreateCategory() {
+  const name = newCategoryName.value.trim()
+  if (!name || !selectedSpace.value) return
+  creatingNewCategory.value = true
+  try {
+    const cat = await createCategory(selectedSpace.value, { name })
+    categories.value.push(cat)
+    selectedCategory.value = cat.slug
+    newCategoryName.value = ''
+    showNewCategory.value = false
+  } catch {
+    // silently fail — user can retry
+  } finally {
+    creatingNewCategory.value = false
+  }
+}
 
 // --- CodeMirror init ---
 function initEditor() {
@@ -874,6 +894,35 @@ async function handleDelete() {
           <option value="">Category...</option>
           <option v-for="cat in categories" :key="cat.slug" :value="cat.slug">{{ cat.name }}</option>
         </select>
+
+        <!-- Inline new category -->
+        <template v-if="!isEditing && selectedSpace">
+          <template v-if="showNewCategory">
+            <input
+              v-model="newCategoryName"
+              type="text"
+              placeholder="Name..."
+              class="px-2 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 w-28"
+              @keydown.enter="handleCreateCategory"
+              @keydown.escape="showNewCategory = false"
+            >
+            <button
+              class="px-2 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 border-none cursor-pointer"
+              :disabled="!newCategoryName.trim() || creatingNewCategory"
+              @click="handleCreateCategory"
+            >
+              {{ creatingNewCategory ? '...' : 'Add' }}
+            </button>
+          </template>
+          <button
+            v-else
+            class="p-1 text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer rounded hover:bg-gray-100 transition-colors"
+            title="New category"
+            @click="showNewCategory = true"
+          >
+            <div class="i-carbon-add text-sm"></div>
+          </button>
+        </template>
 
         <div class="ml-auto">
           <input

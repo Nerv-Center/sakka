@@ -378,6 +378,85 @@ pub async fn update(
     }))
 }
 
+#[derive(Deserialize)]
+pub struct MovePost {
+    target_space: String,
+    target_category: String,
+}
+
+pub async fn move_post(
+    State(state): State<Arc<AppState>>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+    Json(payload): Json<MovePost>,
+) -> Result<Json<PostEntry>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+    validate_slug(&payload.target_space)?;
+    validate_slug(&payload.target_category)?;
+
+    let content_dir = state.project_dir.join("content");
+    let src_path = content_dir
+        .join(&space)
+        .join(&category)
+        .join(format!("{}.typ", slug));
+
+    if !src_path.exists() {
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    let target_dir = content_dir
+        .join(&payload.target_space)
+        .join(&payload.target_category);
+    if !target_dir.exists() {
+        return Err(ApiError::not_found(format!(
+            "Target category '{}/{}' not found",
+            payload.target_space, payload.target_category
+        )));
+    }
+
+    let dest_path = target_dir.join(format!("{}.typ", slug));
+    if dest_path.exists() {
+        return Err(ApiError::conflict(format!(
+            "Post '{}' already exists in {}/{}",
+            slug, payload.target_space, payload.target_category
+        )));
+    }
+
+    // Read frontmatter before moving (we need it for the response)
+    let raw = std::fs::read_to_string(&src_path)?;
+    let (fm, _) = parse_frontmatter(&raw)?;
+
+    std::fs::rename(&src_path, &dest_path)?;
+
+    crate::git::try_commit(
+        &state.project_dir,
+        &format!(
+            "Move {}/{}/{} to {}/{}/{}",
+            space, category, slug, payload.target_space, payload.target_category, slug
+        ),
+    );
+
+    crate::builder::build(&state.project_dir, &state.output_dir, false)
+        .map_err(|e| anyhow::anyhow!("Post moved but rebuild failed: {}", e))?;
+
+    Ok(Json(PostEntry {
+        info: PostInfo {
+            slug,
+            title: fm.title,
+            date: fm.date,
+            tags: fm.tags,
+            summary: fm.summary,
+            draft: fm.draft,
+        },
+        space: payload.target_space,
+        category: payload.target_category,
+    }))
+}
+
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,

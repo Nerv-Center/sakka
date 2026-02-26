@@ -1,6 +1,6 @@
 import type {
   SpaceInfo, CreateSpace, UpdateSpace,
-  CategoryInfo, CreateCategory,
+  CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
   MediaEntry, TagInfo,
   SettingsResponse, UpdateSettings,
@@ -97,6 +97,32 @@ export function createCategory(
   })
 }
 
+export function updateCategory(
+  space: string,
+  slug: string,
+  data: UpdateCategory,
+): Promise<CategoryInfo> {
+  return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteCategory(
+  space: string,
+  slug: string,
+  payload?: {
+    selected_posts?: string[]
+    target_space?: string
+    target_category?: string
+  },
+): Promise<{ deleted: string; moved_to_target: number; moved_to_general: number }> {
+  return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
+    method: 'DELETE',
+    body: JSON.stringify(payload ?? {}),
+  })
+}
+
 // --- Posts ---
 
 export function listAllPosts(): Promise<PostEntry[]> {
@@ -148,6 +174,18 @@ export function deletePost(
 ): Promise<{ deleted: string }> {
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'DELETE',
+  })
+}
+
+export function movePost(
+  space: string,
+  category: string,
+  slug: string,
+  data: MovePost,
+): Promise<PostEntry> {
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/move`, {
+    method: 'POST',
+    body: JSON.stringify(data),
   })
 }
 

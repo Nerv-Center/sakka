@@ -3,11 +3,15 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getSpace, updateSpace, getSettings,
+  listSpaces, listCategories, listPosts,
+  createCategory, updateCategory, deleteCategory,
 } from '../api/client'
-import type { SpaceInfo } from '../api/types'
+import type { SpaceInfo, CategoryInfo, PostInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
+import ConfirmModal from '../components/ui/ConfirmModal.vue'
+import DeleteCategoryModal from '../components/DeleteCategoryModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,11 +29,26 @@ const spaceName = ref('')
 const spaceDescription = ref('')
 const spaceTheme = ref('')
 
+// Categories
+const allSpaces = ref<SpaceInfo[]>([])
+const categories = ref<CategoryInfo[]>([])
+const showNewCategory = ref(false)
+const newCategoryName = ref('')
+const creatingCategory = ref(false)
+const editingCategory = ref<string | null>(null)
+const editName = ref('')
+const deletingCategory = ref<CategoryInfo | null>(null)
+const deletingPosts = ref<PostInfo[]>([])
+const deleteLoading = ref(false)
+const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
+
 onMounted(async () => {
   try {
-    const [spaceData, settings] = await Promise.all([
+    const [spaceData, settings, cats, spaces] = await Promise.all([
       getSpace(slug),
       getSettings(),
+      listCategories(slug),
+      listSpaces(),
     ])
     space.value = spaceData
     spaceName.value = spaceData.name
@@ -37,6 +56,8 @@ onMounted(async () => {
     spaceTheme.value = spaceData.theme ?? ''
     themes.value = settings.themes
     defaultTheme.value = settings.config.default_theme ?? 'default'
+    categories.value = cats
+    allSpaces.value = spaces
   } catch (e: any) {
     error.value = e.message || 'Failed to load space'
   } finally {
@@ -74,6 +95,114 @@ async function save() {
     error.value = e.message || 'Save failed'
   } finally {
     saving.value = false
+  }
+}
+
+// --- Category CRUD ---
+
+async function handleCreateCategory() {
+  if (!newCategoryName.value.trim()) return
+  creatingCategory.value = true
+  error.value = ''
+  try {
+    const cat = await createCategory(slug, { name: newCategoryName.value.trim() })
+    categories.value.push(cat)
+    newCategoryName.value = ''
+    showNewCategory.value = false
+  } catch (e: any) {
+    error.value = e.message || 'Failed to create category'
+  } finally {
+    creatingCategory.value = false
+  }
+}
+
+function startRename(cat: CategoryInfo) {
+  editingCategory.value = cat.slug
+  editName.value = cat.name
+}
+
+async function finishRename(cat: CategoryInfo) {
+  const trimmed = editName.value.trim()
+  editingCategory.value = null
+  if (!trimmed || trimmed === cat.name) return
+
+  error.value = ''
+  try {
+    const updated = await updateCategory(slug, cat.slug, { name: trimmed })
+    const idx = categories.value.findIndex(c => c.slug === cat.slug)
+    if (idx !== -1) categories.value[idx] = updated
+  } catch (e: any) {
+    error.value = e.message || 'Failed to rename category'
+  }
+}
+
+async function startDelete(cat: CategoryInfo) {
+  if (cat.post_count === 0) {
+    confirmDeleteEmpty.value = cat
+  } else {
+    error.value = ''
+    try {
+      const posts = await listPosts(slug, cat.slug)
+      deletingPosts.value = posts
+      deletingCategory.value = cat
+    } catch (e: any) {
+      error.value = e.message || 'Failed to load posts'
+    }
+  }
+}
+
+async function handleDeleteEmpty() {
+  if (!confirmDeleteEmpty.value) return
+  deleteLoading.value = true
+  error.value = ''
+  try {
+    await deleteCategory(slug, confirmDeleteEmpty.value.slug)
+    categories.value = categories.value.filter(
+      c => c.slug !== confirmDeleteEmpty.value!.slug,
+    )
+    confirmDeleteEmpty.value = null
+  } catch (e: any) {
+    error.value = e.message || 'Failed to delete category'
+  } finally {
+    deleteLoading.value = false
+  }
+}
+
+async function handleDeleteCategory(
+  selectedSlugs: string[],
+  targetSpace?: string,
+  targetCategory?: string,
+) {
+  if (!deletingCategory.value) return
+  deleteLoading.value = true
+  error.value = ''
+  try {
+    const result = await deleteCategory(slug, deletingCategory.value.slug, {
+      selected_posts: selectedSlugs,
+      target_space: targetSpace,
+      target_category: targetCategory,
+    })
+    categories.value = categories.value.filter(
+      c => c.slug !== deletingCategory.value!.slug,
+    )
+    // Update general's count
+    const general = categories.value.find(c => c.slug === 'general')
+    if (general) {
+      general.post_count += result.moved_to_general
+    }
+    // Update target's count (if in same space)
+    if (targetCategory && (!targetSpace || targetSpace === slug)) {
+      const target = categories.value.find(c => c.slug === targetCategory)
+      if (target) {
+        target.post_count += result.moved_to_target
+      }
+    }
+    deletingCategory.value = null
+    deletingPosts.value = []
+  } catch (e: any) {
+    error.value = e.message || 'Failed to delete category'
+  } finally {
+    deleteLoading.value = false
   }
 }
 </script>
@@ -156,7 +285,115 @@ async function save() {
             </div>
           </div>
         </SectionCard>
+
+        <!-- Categories -->
+        <SectionCard>
+          <div class="flex items-center gap-2 mb-3">
+            <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Categories</h3>
+            <div class="flex-1"></div>
+            <button
+              class="text-xs text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer flex items-center gap-0.5"
+              @click="showNewCategory = !showNewCategory"
+            >
+              <div class="i-carbon-add text-sm"></div>
+              {{ showNewCategory ? 'Cancel' : 'New' }}
+            </button>
+          </div>
+
+          <!-- New category form -->
+          <div v-if="showNewCategory" class="mb-3 flex items-center gap-2">
+            <input
+              v-model="newCategoryName"
+              type="text"
+              placeholder="Category name"
+              class="flex-1 px-2 py-1 text-sm rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+              @keydown.enter="handleCreateCategory"
+              @keydown.escape="showNewCategory = false"
+            >
+            <button
+              class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 border-none cursor-pointer"
+              :disabled="!newCategoryName.trim() || creatingCategory"
+              @click="handleCreateCategory"
+            >
+              {{ creatingCategory ? 'Creating...' : 'Create' }}
+            </button>
+          </div>
+
+          <!-- Category list -->
+          <div v-if="categories.length === 0 && !showNewCategory" class="text-sm text-gray-400 py-3 text-center">
+            No categories yet.
+          </div>
+          <div v-else class="divide-y divide-gray-100">
+            <div
+              v-for="cat in categories"
+              :key="cat.slug"
+              class="py-2 flex items-center gap-2"
+            >
+              <!-- Name (editable) -->
+              <div class="flex-1 min-w-0">
+                <template v-if="editingCategory === cat.slug">
+                  <input
+                    v-model="editName"
+                    type="text"
+                    class="w-full px-1.5 py-0.5 text-sm rounded border border-indigo-300 bg-white outline-none focus:border-indigo-400"
+                    @keydown.enter="finishRename(cat)"
+                    @keydown.escape="editingCategory = null"
+                    @blur="finishRename(cat)"
+                  >
+                </template>
+                <template v-else>
+                  <button
+                    class="text-sm text-gray-900 hover:text-indigo-600 bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
+                    title="Click to rename"
+                    @click="startRename(cat)"
+                  >
+                    {{ cat.name }}
+                  </button>
+                  <div class="text-[10px] text-gray-400 font-mono">{{ cat.slug }}</div>
+                </template>
+              </div>
+
+              <!-- Post count -->
+              <span class="text-xs text-gray-400 whitespace-nowrap">
+                {{ cat.post_count }} post{{ cat.post_count === 1 ? '' : 's' }}
+              </span>
+
+              <!-- Delete (hidden for "general") -->
+              <button
+                v-if="cat.slug !== 'general'"
+                class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+                title="Delete category"
+                @click="startDelete(cat)"
+              >
+                <div class="i-carbon-trash-can text-sm"></div>
+              </button>
+            </div>
+          </div>
+        </SectionCard>
       </div>
     </template>
   </div>
+
+  <!-- Empty category confirm -->
+  <ConfirmModal
+    v-if="confirmDeleteEmpty"
+    :title="`Delete &quot;${confirmDeleteEmpty.name}&quot;`"
+    message="This category is empty. It will be permanently deleted."
+    confirm-label="Delete"
+    :loading="deleteLoading"
+    @confirm="handleDeleteEmpty"
+    @close="confirmDeleteEmpty = null"
+  />
+
+  <!-- Delete category with post picker -->
+  <DeleteCategoryModal
+    v-if="deletingCategory"
+    :category="deletingCategory"
+    :posts="deletingPosts"
+    :spaces="allSpaces"
+    :current-space="slug"
+    :loading="deleteLoading"
+    @confirm="handleDeleteCategory"
+    @close="deletingCategory = null; deletingPosts = []"
+  />
 </template>

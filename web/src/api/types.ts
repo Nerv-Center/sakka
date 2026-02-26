@@ -27,11 +27,22 @@ export interface CategoryInfo {
   slug: string
   name: string
   description: string | null
+  post_count: number
 }
 
 export interface CreateCategory {
   name: string
   description?: string
+}
+
+export interface UpdateCategory {
+  name?: string
+  description?: string
+}
+
+export interface MovePost {
+  target_space: string
+  target_category: string
 }
 
 // --- Posts ---

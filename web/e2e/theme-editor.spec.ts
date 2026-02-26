@@ -65,12 +65,13 @@ test.describe('Theme Editor - Default (read-only)', () => {
     await page.goto('/_admin/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
-    await expect(page.getByText('Background', { exact: true })).toBeVisible()
-    await expect(page.getByText('Foreground', { exact: true })).toBeVisible()
-    await expect(page.getByText('Accent', { exact: true })).toBeVisible()
-    await expect(page.getByText('Muted Text')).toBeVisible()
-    await expect(page.getByText('Border', { exact: true })).toBeVisible()
-    await expect(page.getByText('Card Background')).toBeVisible()
+    // Labels include CSS var name as child span, so target <label> by title attribute
+    await expect(page.locator('label[title="Background"]')).toBeVisible()
+    await expect(page.locator('label[title="Foreground"]')).toBeVisible()
+    await expect(page.locator('label[title="Accent"]')).toBeVisible()
+    await expect(page.locator('label[title="Muted Text"]')).toBeVisible()
+    await expect(page.locator('label[title="Border"]')).toBeVisible()
+    await expect(page.locator('label[title="Card Background"]')).toBeVisible()
   })
 
   test('clicking group tab switches controls', async ({ page }) => {
@@ -81,7 +82,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
     await page.getByRole('button', { name: 'Type' }).click()
     await expect(page.getByText('Font Family')).toBeVisible()
     // Color vars should not be visible
-    await expect(page.getByText('Foreground', { exact: true })).not.toBeVisible()
+    await expect(page.locator('label[title="Foreground"]')).not.toBeVisible()
 
     // Switch to Layout group
     await page.getByRole('button', { name: 'Layout' }).click()

@@ -165,6 +165,18 @@ pub async fn create(
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;
 
+    // Auto-create default "general" category
+    let general_dir = dir.join("general");
+    std::fs::create_dir_all(&general_dir)?;
+    let general_config = crate::content::category::CategoryConfig {
+        name: "General".to_string(),
+        description: None,
+    };
+    std::fs::write(
+        general_dir.join("_category.toml"),
+        toml::to_string_pretty(&general_config)?,
+    )?;
+
     crate::git::try_commit(&state.project_dir, &format!("Create space {}", slug));
 
     Ok(Json(space_info_from_config(slug, config)))

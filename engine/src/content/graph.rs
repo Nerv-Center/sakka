@@ -582,7 +582,6 @@ mod tests {
                 name: "Anime".to_string(),
                 description: None,
                 theme: None,
-                style: None,
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);

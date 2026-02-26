@@ -19,17 +19,15 @@ fn main() {
         if web_dir.join("package.json").exists() {
             println!("cargo:warning=Building CMS (npm run build)...");
 
-            let status = if cfg!(target_os = "windows") {
-                Command::new("cmd")
-                    .args(["/c", "npm", "run", "build"])
-                    .current_dir(&web_dir)
-                    .status()
+            let npm = if cfg!(target_os = "windows") {
+                "npm.cmd"
             } else {
-                Command::new("npm")
-                    .args(["run", "build"])
-                    .current_dir(&web_dir)
-                    .status()
+                "npm"
             };
+            let status = Command::new(npm)
+                .args(["run", "build"])
+                .current_dir(&web_dir)
+                .status();
 
             match status {
                 Ok(s) if s.success() => {}

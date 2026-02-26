@@ -97,12 +97,20 @@ pub fn router(state: ApiState) -> Router {
             post(categories::create),
         )
         .route(
+            "/spaces/{space}/categories/{slug}",
+            axum::routing::put(categories::update).delete(categories::delete),
+        )
+        .route(
             "/spaces/{space}/{category}/posts",
             post(posts::create),
         )
         .route(
             "/spaces/{space}/{category}/posts/{slug}",
             axum::routing::put(posts::update).delete(posts::delete),
+        )
+        .route(
+            "/spaces/{space}/{category}/posts/{slug}/move",
+            post(posts::move_post),
         )
         .route("/media", post(media::upload))
         .route(
@@ -126,6 +134,7 @@ pub fn router(state: ApiState) -> Router {
         .with_state(state)
 }
 
+#[derive(Debug)]
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {

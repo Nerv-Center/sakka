@@ -13,12 +13,47 @@ pub struct CategoryInfo {
     slug: String,
     name: String,
     description: Option<String>,
+    post_count: usize,
 }
 
 #[derive(Deserialize)]
 pub struct CreateCategory {
     name: String,
     description: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateCategory {
+    name: Option<String>,
+    description: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+pub struct DeleteCategoryPayload {
+    /// Post slugs to move to the specified target (rest go to "general").
+    #[serde(default)]
+    selected_posts: Vec<String>,
+    /// Target space (defaults to same space).
+    target_space: Option<String>,
+    /// Target category for the selected posts.
+    target_category: Option<String>,
+}
+
+/// Count .typ files in a directory.
+fn count_posts(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    e.path()
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        == Some("typ")
+                })
+                .count()
+        })
+        .unwrap_or(0)
 }
 
 pub async fn list(
@@ -58,10 +93,13 @@ pub async fn list(
             (slug.clone(), None)
         };
 
+        let post_count = count_posts(&path);
+
         categories.push(CategoryInfo {
             slug,
             name,
             description,
+            post_count,
         });
     }
 
@@ -105,5 +143,413 @@ pub async fn create(
         slug,
         name: payload.name,
         description: payload.description,
+        post_count: 0,
     }))
+}
+
+pub async fn update(
+    State(state): State<Arc<AppState>>,
+    Path((space, slug)): Path<(String, String)>,
+    Json(payload): Json<UpdateCategory>,
+) -> Result<Json<CategoryInfo>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&slug)?;
+
+    let space_dir = state.project_dir.join("content").join(&space);
+    if !space_dir.exists() {
+        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
+    }
+
+    let cat_dir = space_dir.join(&slug);
+    if !cat_dir.exists() {
+        return Err(ApiError::not_found(format!(
+            "Category '{}/{}' not found",
+            space, slug
+        )));
+    }
+
+    // Load existing config (or defaults)
+    let config_path = cat_dir.join("_category.toml");
+    let (mut name, mut description) = if config_path.exists() {
+        let content = std::fs::read_to_string(&config_path)?;
+        let config: crate::content::category::CategoryConfig = toml::from_str(&content)?;
+        (config.name, config.description)
+    } else {
+        (slug.clone(), None)
+    };
+
+    if let Some(ref new_name) = payload.name {
+        name = new_name.clone();
+    }
+    if let Some(ref new_desc) = payload.description {
+        description = if new_desc.is_empty() {
+            None
+        } else {
+            Some(new_desc.clone())
+        };
+    }
+
+    // "general" is a protected system category — allow name/description
+    // changes but never rename the directory.
+    let new_slug = slug::slugify(&name);
+    let final_dir = if slug == "general" {
+        cat_dir
+    } else if new_slug != slug {
+        let target = space_dir.join(&new_slug);
+        if target.exists() {
+            return Err(ApiError::conflict(format!(
+                "Category '{}' already exists",
+                new_slug
+            )));
+        }
+        std::fs::rename(&cat_dir, &target)?;
+        target
+    } else {
+        cat_dir
+    };
+    let final_slug = if slug == "general" {
+        "general".to_string()
+    } else {
+        new_slug.clone()
+    };
+
+    // Write updated config
+    let config = crate::content::category::CategoryConfig {
+        name: name.clone(),
+        description: description.clone(),
+    };
+    let toml_str = toml::to_string_pretty(&config)?;
+    std::fs::write(final_dir.join("_category.toml"), toml_str)?;
+
+    let post_count = count_posts(&final_dir);
+
+    if final_slug != slug {
+        crate::git::try_commit(
+            &state.project_dir,
+            &format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug),
+        );
+    } else {
+        crate::git::try_commit(
+            &state.project_dir,
+            &format!("Update category {}/{}", space, slug),
+        );
+    }
+
+    Ok(Json(CategoryInfo {
+        slug: final_slug,
+        name,
+        description,
+        post_count,
+    }))
+}
+
+/// Ensure the "general" category exists in a space directory, creating it
+/// if missing.  Used as a fallback destination when deleting categories.
+fn ensure_general(space_dir: &std::path::Path) -> Result<std::path::PathBuf, ApiError> {
+    let general_dir = space_dir.join("general");
+    if !general_dir.exists() {
+        std::fs::create_dir_all(&general_dir)?;
+        let config = crate::content::category::CategoryConfig {
+            name: "General".to_string(),
+            description: None,
+        };
+        std::fs::write(
+            general_dir.join("_category.toml"),
+            toml::to_string_pretty(&config)
+                .map_err(|e| anyhow::anyhow!("Failed to serialize category config: {}", e))?,
+        )?;
+    }
+    Ok(general_dir)
+}
+
+/// Move `.typ` files from `src_dir` matching the given slugs to `dest_dir`.
+/// Returns the number of files moved.
+fn move_posts_by_slug(
+    src_dir: &std::path::Path,
+    dest_dir: &std::path::Path,
+    slugs: &[String],
+) -> Result<usize, ApiError> {
+    let mut moved = 0;
+    for slug in slugs {
+        let filename = format!("{}.typ", slug);
+        let src = src_dir.join(&filename);
+        if !src.exists() {
+            continue; // skip missing posts silently
+        }
+        let dest = dest_dir.join(&filename);
+        if dest.exists() {
+            return Err(ApiError::conflict(format!(
+                "Post '{}' already exists in target category",
+                slug
+            )));
+        }
+        std::fs::rename(&src, &dest)?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
+/// Move all remaining `.typ` files from `src_dir` to `dest_dir`.
+/// Returns the number of files moved.
+fn move_all_remaining_posts(
+    src_dir: &std::path::Path,
+    dest_dir: &std::path::Path,
+) -> Result<usize, ApiError> {
+    let mut moved = 0;
+    for entry in std::fs::read_dir(src_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("typ") {
+            let filename = path.file_name().unwrap();
+            let dest = dest_dir.join(filename);
+            if dest.exists() {
+                return Err(ApiError::conflict(format!(
+                    "Post '{}' already exists in target category",
+                    filename.to_string_lossy()
+                )));
+            }
+            std::fs::rename(&path, &dest)?;
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
+pub async fn delete(
+    State(state): State<Arc<AppState>>,
+    Path((space, slug)): Path<(String, String)>,
+    Json(payload): Json<DeleteCategoryPayload>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&slug)?;
+
+    if slug == "general" {
+        return Err(ApiError::bad_request(
+            "The 'general' category cannot be deleted",
+        ));
+    }
+
+    let space_dir = state.project_dir.join("content").join(&space);
+    if !space_dir.exists() {
+        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
+    }
+
+    let cat_dir = space_dir.join(&slug);
+    if !cat_dir.exists() {
+        return Err(ApiError::not_found(format!(
+            "Category '{}/{}' not found",
+            space, slug
+        )));
+    }
+
+    let mut moved_to_target = 0usize;
+
+    // 1. Move selected posts to the chosen target (if any)
+    if !payload.selected_posts.is_empty() {
+        if let Some(ref target_cat) = payload.target_category {
+            let target_space_slug = payload.target_space.as_deref().unwrap_or(&space);
+            validate_slug(target_space_slug)?;
+            validate_slug(target_cat)?;
+
+            let target_dir = state
+                .project_dir
+                .join("content")
+                .join(target_space_slug)
+                .join(target_cat);
+            if !target_dir.exists() {
+                return Err(ApiError::not_found(format!(
+                    "Target category '{}/{}' not found",
+                    target_space_slug, target_cat
+                )));
+            }
+
+            moved_to_target =
+                move_posts_by_slug(&cat_dir, &target_dir, &payload.selected_posts)?;
+        }
+    }
+
+    // 2. Move all remaining posts to "general" in the same space
+    let general_dir = ensure_general(&space_dir)?;
+    let moved_to_general = move_all_remaining_posts(&cat_dir, &general_dir)?;
+
+    // 3. Remove the now-empty category directory
+    std::fs::remove_dir_all(&cat_dir)?;
+
+    crate::git::try_commit(
+        &state.project_dir,
+        &format!(
+            "Delete category {}/{} ({} to target, {} to general)",
+            space, slug, moved_to_target, moved_to_general
+        ),
+    );
+
+    crate::builder::build(&state.project_dir, &state.output_dir, false)
+        .map_err(|e| anyhow::anyhow!("Category deleted but rebuild failed: {}", e))?;
+
+    Ok(Json(serde_json::json!({
+        "deleted": slug,
+        "moved_to_target": moved_to_target,
+        "moved_to_general": moved_to_general
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn make_post(dir: &std::path::Path, slug: &str) {
+        std::fs::write(
+            dir.join(format!("{}.typ", slug)),
+            format!("---\ntitle = \"{}\"\ndate = \"2024-01-01\"\n---\n= {}\n", slug, slug),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn count_posts_empty_dir() {
+        let tmp = TempDir::new().unwrap();
+        assert_eq!(count_posts(tmp.path()), 0);
+    }
+
+    #[test]
+    fn count_posts_ignores_non_typ() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("readme.md"), "hi").unwrap();
+        std::fs::write(tmp.path().join("_category.toml"), "name = \"X\"").unwrap();
+        make_post(tmp.path(), "real-post");
+        assert_eq!(count_posts(tmp.path()), 1);
+    }
+
+    #[test]
+    fn count_posts_counts_all_typ() {
+        let tmp = TempDir::new().unwrap();
+        make_post(tmp.path(), "a");
+        make_post(tmp.path(), "b");
+        make_post(tmp.path(), "c");
+        assert_eq!(count_posts(tmp.path()), 3);
+    }
+
+    #[test]
+    fn count_posts_nonexistent_dir() {
+        let tmp = TempDir::new().unwrap();
+        assert_eq!(count_posts(&tmp.path().join("nope")), 0);
+    }
+
+    #[test]
+    fn ensure_general_creates_dir_and_config() {
+        let tmp = TempDir::new().unwrap();
+        let result = ensure_general(tmp.path()).unwrap();
+        assert_eq!(result, tmp.path().join("general"));
+        assert!(result.exists());
+        let config = std::fs::read_to_string(result.join("_category.toml")).unwrap();
+        assert!(config.contains("General"));
+    }
+
+    #[test]
+    fn ensure_general_idempotent() {
+        let tmp = TempDir::new().unwrap();
+        ensure_general(tmp.path()).unwrap();
+        // Write a custom config to prove it doesn't overwrite
+        std::fs::write(
+            tmp.path().join("general").join("_category.toml"),
+            "name = \"Custom\"\n",
+        )
+        .unwrap();
+        ensure_general(tmp.path()).unwrap();
+        let config =
+            std::fs::read_to_string(tmp.path().join("general").join("_category.toml")).unwrap();
+        assert!(config.contains("Custom"));
+    }
+
+    #[test]
+    fn move_posts_by_slug_moves_selected() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+
+        make_post(&src, "alpha");
+        make_post(&src, "beta");
+        make_post(&src, "gamma");
+
+        let moved = move_posts_by_slug(
+            &src,
+            &dest,
+            &["alpha".into(), "gamma".into()],
+        )
+        .unwrap();
+
+        assert_eq!(moved, 2);
+        assert!(dest.join("alpha.typ").exists());
+        assert!(dest.join("gamma.typ").exists());
+        assert!(!src.join("alpha.typ").exists());
+        assert!(src.join("beta.typ").exists()); // not moved
+    }
+
+    #[test]
+    fn move_posts_by_slug_skips_missing() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+
+        make_post(&src, "exists");
+
+        let moved =
+            move_posts_by_slug(&src, &dest, &["exists".into(), "nope".into()]).unwrap();
+        assert_eq!(moved, 1);
+    }
+
+    #[test]
+    fn move_posts_by_slug_conflict() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+
+        make_post(&src, "dup");
+        make_post(&dest, "dup");
+
+        let result = move_posts_by_slug(&src, &dest, &["dup".into()]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn move_all_remaining_posts_moves_typ_only() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+
+        make_post(&src, "a");
+        make_post(&src, "b");
+        std::fs::write(src.join("_category.toml"), "name = \"X\"").unwrap();
+
+        let moved = move_all_remaining_posts(&src, &dest).unwrap();
+        assert_eq!(moved, 2);
+        assert!(dest.join("a.typ").exists());
+        assert!(dest.join("b.typ").exists());
+        // Non-typ file stays
+        assert!(src.join("_category.toml").exists());
+    }
+
+    #[test]
+    fn move_all_remaining_conflict() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+
+        make_post(&src, "conflict");
+        make_post(&dest, "conflict");
+
+        let result = move_all_remaining_posts(&src, &dest);
+        assert!(result.is_err());
+    }
 }

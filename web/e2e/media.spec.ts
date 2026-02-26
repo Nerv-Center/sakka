@@ -40,11 +40,16 @@ test.describe('Media', () => {
     // Click to select (target the grid item specifically)
     await page.getByText('test-image.txt').first().click()
 
-    // Delete — set up dialog handler before clicking
-    page.once('dialog', dialog => dialog.accept())
+    // Click Delete to open confirm modal
     await page.getByRole('button', { name: 'Delete' }).click()
+    const modalMsg = page.getByText('Are you sure you want to delete')
+    await expect(modalMsg).toBeVisible()
 
-    // Should be gone — wait for the empty state to appear
+    // Confirm deletion via the modal's red confirm button
+    await page.locator('button.bg-red-500').click()
+
+    // Wait for modal to close, then verify file is gone
+    await expect(modalMsg).not.toBeVisible({ timeout: 5000 })
     await expect(page.getByText('No media files yet')).toBeVisible({ timeout: 5000 })
   })
 })

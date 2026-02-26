@@ -107,12 +107,12 @@ test.describe('Content', () => {
     await page.goto('/_admin/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
-    // Initially shows total count
-    await expect(page.getByText('1 posts')).toBeVisible()
+    // Initially shows total count (at least 1, may vary due to other specs)
+    await expect(page.getByText(/^\d+ posts$/)).toBeVisible()
 
-    // Search for something that doesn't match
+    // Search for something that doesn't match — shows "0 of N posts"
     await page.getByPlaceholder('Search title, tags, slug...').fill('nonexistent')
-    await expect(page.getByText('0 of 1 posts')).toBeVisible()
+    await expect(page.getByText(/^0 of \d+ posts$/)).toBeVisible()
   })
 
   test('tag filter modal opens and closes', async ({ page }) => {
@@ -184,8 +184,8 @@ test.describe('Content', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByText('Filter by Tags')).not.toBeVisible()
 
-    // Post should be hidden since it has the "intro" tag
-    await expect(page.getByText('No posts match your filters.')).toBeVisible()
+    // Hello World has the "intro" tag, so it should be hidden
+    await expect(page.getByText('Hello World')).not.toBeVisible()
 
     // Exclude pill visible in the page (not modal)
     await expect(page.locator('#app span:has-text("-intro")')).toBeVisible()
