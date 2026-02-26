@@ -137,6 +137,10 @@ impl ApiError {
         ApiError(StatusCode::CONFLICT, msg.to_string())
     }
 
+    pub fn forbidden(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::FORBIDDEN, msg.to_string())
+    }
+
     pub fn bad_request(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::BAD_REQUEST, msg.to_string())
     }

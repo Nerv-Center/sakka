@@ -143,10 +143,16 @@ async function handleDeleteTheme(slug: string) {
                 :to="`/themes/${t.slug}`"
                 class="flex-1 min-w-0 cursor-pointer hover:text-indigo-600 transition-colors"
               >
-                <div class="text-sm font-medium text-gray-900">{{ t.slug }}</div>
+                <div class="text-sm font-medium text-gray-900 flex items-center gap-1.5">
+                  {{ t.slug }}
+                  <span v-if="t.slug === 'default'" class="text-[10px] text-gray-400 font-normal flex items-center gap-0.5">
+                    <span class="i-carbon-locked text-[10px]"></span>built-in
+                  </span>
+                </div>
                 <div class="text-xs text-gray-400">{{ t.templates.length }} templates</div>
               </router-link>
               <button
+                v-if="t.slug !== 'default'"
                 class="text-xs text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 :disabled="isThemeInUse(t.slug) || deletingTheme === t.slug"
                 :title="isThemeInUse(t.slug) ? 'Theme is in use' : 'Delete theme'"

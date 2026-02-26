@@ -87,6 +87,10 @@ pub async fn delete(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     validate_slug(&name)?;
 
+    if name == "default" {
+        return Err(ApiError::forbidden("Cannot delete the default theme"));
+    }
+
     let themes_dir = state.project_dir.join("themes");
     let target = themes_dir.join(&name);
 
@@ -172,6 +176,11 @@ pub async fn update_file(
     Json(payload): Json<UpdateFilePayload>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     validate_slug(&name)?;
+
+    if name == "default" {
+        return Err(ApiError::forbidden("The default theme is read-only"));
+    }
+
     let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
 
     // Create parent dirs if needed (e.g. static/)

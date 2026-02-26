@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-test.describe('Space Editor (info-only)', () => {
+test.describe('Space Editor', () => {
   test('navigating to space editor from spaces list', async ({ page }) => {
     await page.goto('/_admin/spaces')
     await expect(page.getByText('Example', { exact: true })).toBeVisible()
@@ -18,10 +18,6 @@ test.describe('Space Editor (info-only)', () => {
     const nameInput = page.locator('input').first()
     await expect(nameInput).toHaveValue('Example')
 
-    // Should NOT show a style overrides editing section — that's in the theme editor now
-    // (The "Edit style overrides" link text is fine, we're checking there's no editing UI)
-    await expect(page.locator('h3:has-text("Style Overrides")')).not.toBeVisible()
-
     // Should NOT have a color picker or preview iframe
     await expect(page.locator('[data-color-picker]')).not.toBeVisible()
     await expect(page.locator('iframe')).not.toBeVisible()
@@ -37,13 +33,13 @@ test.describe('Space Editor (info-only)', () => {
     await expect(themeSelect).toBeVisible()
   })
 
-  test('edit style overrides link navigates to theme editor', async ({ page }) => {
+  test('edit theme link navigates to theme editor', async ({ page }) => {
     await page.goto('/_admin/spaces/example')
     await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
 
-    // Click "Edit style overrides" link
-    await page.getByText('Edit style overrides').click()
-    await expect(page).toHaveURL(/\/_admin\/themes\/.*\?space=example/)
+    // Click "Edit theme" link
+    await page.getByText('Edit theme').click()
+    await expect(page).toHaveURL(/\/_admin\/themes\/default/)
   })
 
   test('save button is disabled when no changes', async ({ page }) => {

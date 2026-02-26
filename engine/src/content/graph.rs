@@ -152,7 +152,6 @@ impl ContentGraph {
                     name: slug.clone(),
                     description: None,
                     theme: None,
-                    style: None,
                 }
             };
 

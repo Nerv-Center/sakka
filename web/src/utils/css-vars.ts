@@ -6,13 +6,6 @@ export interface BaseCssVar {
   kind: CssVarKind
 }
 
-export interface OverrideCssVar {
-  name: string
-  defaultValue: string
-  override: string | null
-  kind: CssVarKind
-}
-
 export function parseCssVars(source: string): BaseCssVar[] {
   const vars: BaseCssVar[] = []
   const rootMatch = source.match(/:root\s*\{([^}]+)\}/)

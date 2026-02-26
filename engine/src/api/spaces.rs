@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -15,7 +14,6 @@ pub struct SpaceInfo {
     name: String,
     description: Option<String>,
     theme: Option<String>,
-    style: Option<HashMap<String, String>>,
 }
 
 #[derive(Deserialize)]
@@ -23,7 +21,6 @@ pub struct CreateSpace {
     name: String,
     description: Option<String>,
     theme: Option<String>,
-    style: Option<HashMap<String, String>>,
 }
 
 fn space_info_from_config(slug: String, config: crate::content::space::SpaceConfig) -> SpaceInfo {
@@ -32,7 +29,6 @@ fn space_info_from_config(slug: String, config: crate::content::space::SpaceConf
         name: config.name,
         description: config.description,
         theme: config.theme,
-        style: config.style,
     }
 }
 
@@ -49,7 +45,6 @@ fn load_config(
             name: fallback_name.to_string(),
             description: None,
             theme: None,
-            style: None,
         })
     }
 }
@@ -107,7 +102,6 @@ pub struct UpdateSpace {
     name: Option<String>,
     description: Option<String>,
     theme: Option<String>,
-    style: Option<HashMap<String, String>>,
 }
 
 pub async fn update(
@@ -135,14 +129,6 @@ pub async fn update(
     }
     if let Some(theme) = payload.theme {
         config.theme = if theme.is_empty() { None } else { Some(theme) };
-    }
-    if let Some(style) = payload.style {
-        // Empty map clears all overrides
-        config.style = if style.is_empty() {
-            None
-        } else {
-            Some(style)
-        };
     }
 
     // Write back using proper TOML serialization (prevents injection)
@@ -175,7 +161,6 @@ pub async fn create(
         name: payload.name,
         description: payload.description,
         theme: payload.theme,
-        style: payload.style,
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;

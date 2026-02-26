@@ -52,15 +52,9 @@ const isDirty = computed(() => {
   return false
 })
 
-const styleEditorUrl = computed(() => {
+const themeEditorUrl = computed(() => {
   const theme = spaceTheme.value || defaultTheme.value
-  return `/themes/${theme}?space=${slug}`
-})
-
-const overrideCount = computed(() => {
-  const style = space.value?.style
-  if (!style) return 0
-  return Object.keys(style).length
+  return `/themes/${theme}`
 })
 
 async function save() {
@@ -154,12 +148,9 @@ async function save() {
             <div class="flex items-center gap-2 pt-1">
               <button
                 class="text-sm text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer px-0 flex items-center gap-1"
-                @click="router.push(styleEditorUrl)"
+                @click="router.push(themeEditorUrl)"
               >
-                Edit style overrides
-                <span v-if="overrideCount > 0" class="text-[10px] bg-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded-full">
-                  {{ overrideCount }}
-                </span>
+                Edit theme
                 <div class="i-carbon-arrow-right text-sm"></div>
               </button>
             </div>
