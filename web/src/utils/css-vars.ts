@@ -14,6 +14,7 @@ export interface RangeMeta {
 }
 
 export const RANGE_META: Record<string, RangeMeta> = {
+  'max-width':    { min: 30,  max: 120, step: 1,    unit: 'rem' },
   'deco-x':       { min: -50, max: 150, step: 1,    unit: '%' },
   'deco-y':       { min: -50, max: 150, step: 1,    unit: '%' },
   'deco-width':   { min: 50,  max: 800, step: 10,   unit: 'px' },

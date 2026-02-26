@@ -38,7 +38,12 @@ function openPickerAt(name: string, event: MouseEvent) {
   if (isReadOnly.value) return
   const el = event.currentTarget as HTMLElement
   const rect = el.getBoundingClientRect()
-  pickerPosition.value = { top: rect.bottom + 4, left: rect.left }
+  const pickerHeight = 230
+  const fitsBelow = rect.bottom + pickerHeight + 8 < window.innerHeight
+  pickerPosition.value = {
+    top: fitsBelow ? rect.bottom + 4 : rect.top - pickerHeight - 4,
+    left: rect.left,
+  }
   togglePicker(name)
 }
 
@@ -165,9 +170,14 @@ async function save() {
 }
 
 function refreshPreview() {
-  if (previewRef.value) {
-    previewRef.value.src = previewRef.value.src
-  }
+  const iframe = previewRef.value
+  if (!iframe) return
+  iframe.src = iframe.src
+  iframe.addEventListener('load', () => {
+    for (const v of cssVars.value) {
+      injectCssVar(v.name, v.value)
+    }
+  }, { once: true })
 }
 
 // --- Keyboard ---
