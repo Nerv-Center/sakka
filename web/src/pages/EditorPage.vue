@@ -4,10 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { MergeView } from '@codemirror/merge'
 import { gutterDiffExtension, setBaseline } from '../editor/gutterDiff'
+import { typstLanguage } from '../editor/typstHighlight'
+import { typstAutocomplete } from '../editor/typstAutocomplete'
 import {
   getPost, createPost, updatePost, deletePost,
   listSpaces, listCategories, listTags, preview as apiPreview,
@@ -159,7 +160,8 @@ function initEditor() {
         ...defaultKeymap,
         ...historyKeymap,
       ]),
-      markdown(),
+      ...typstLanguage(),
+      typstAutocomplete(),
       oneDark,
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {

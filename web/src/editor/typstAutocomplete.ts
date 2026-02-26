@@ -1,0 +1,156 @@
+import { autocompletion, CompletionContext, type Completion } from '@codemirror/autocomplete'
+
+// --- Sakka helpers (from sakka.typ) ---
+const sakkaHelpers: Completion[] = [
+  {
+    label: 'web-img',
+    type: 'function',
+    detail: 'Sakka helper',
+    info: 'web-img(url, alt: "", caption: none, width: "80%")',
+    apply: '#web-img("url", alt: "")',
+  },
+  {
+    label: 'youtube',
+    type: 'function',
+    detail: 'Sakka helper',
+    info: 'youtube(url-or-id, width: "560", height: "315")',
+    apply: '#youtube("")',
+  },
+  {
+    label: 'accordion',
+    type: 'function',
+    detail: 'Sakka helper',
+    info: 'accordion(title, open: false)[body]',
+    apply: '#accordion("")[]\n',
+  },
+  {
+    label: 'sort-table',
+    type: 'function',
+    detail: 'Sakka helper',
+    info: 'sort-table(headers: (), footer: none, rows)',
+    apply: '#sort-table(\n  headers: ([Col 1], [Col 2]),\n  (\n    ([Data], [Data]),\n  ),\n)\n',
+  },
+]
+
+// --- Typst built-in functions ---
+const typstFunctions: Completion[] = [
+  // Document & layout
+  { label: 'set', type: 'keyword', detail: 'set rule' },
+  { label: 'show', type: 'keyword', detail: 'show rule' },
+  { label: 'let', type: 'keyword', detail: 'variable binding' },
+  { label: 'import', type: 'keyword', detail: 'import module', apply: '#import "": ' },
+  { label: 'include', type: 'keyword', detail: 'include file', apply: '#include ""' },
+  { label: 'if', type: 'keyword', detail: 'conditional' },
+  { label: 'else', type: 'keyword', detail: 'else branch' },
+  { label: 'for', type: 'keyword', detail: 'for loop' },
+  { label: 'while', type: 'keyword', detail: 'while loop' },
+  { label: 'return', type: 'keyword', detail: 'return value' },
+  { label: 'context', type: 'keyword', detail: 'context expression' },
+
+  // Text & markup
+  { label: 'text', type: 'function', detail: 'text element' },
+  { label: 'heading', type: 'function', detail: 'heading element' },
+  { label: 'strong', type: 'function', detail: 'bold text' },
+  { label: 'emph', type: 'function', detail: 'italic text' },
+  { label: 'underline', type: 'function', detail: 'underlined text' },
+  { label: 'strike', type: 'function', detail: 'strikethrough' },
+  { label: 'highlight', type: 'function', detail: 'highlighted text' },
+  { label: 'super', type: 'function', detail: 'superscript' },
+  { label: 'sub', type: 'function', detail: 'subscript' },
+  { label: 'raw', type: 'function', detail: 'raw/code block' },
+  { label: 'link', type: 'function', detail: 'hyperlink', apply: '#link("")[text]' },
+  { label: 'footnote', type: 'function', detail: 'footnote' },
+  { label: 'cite', type: 'function', detail: 'citation' },
+  { label: 'bibliography', type: 'function', detail: 'bibliography' },
+  { label: 'outline', type: 'function', detail: 'table of contents' },
+
+  // Lists
+  { label: 'list', type: 'function', detail: 'bullet list' },
+  { label: 'enum', type: 'function', detail: 'numbered list' },
+  { label: 'terms', type: 'function', detail: 'term list' },
+
+  // Layout
+  { label: 'page', type: 'function', detail: 'page settings' },
+  { label: 'pagebreak', type: 'function', detail: 'page break' },
+  { label: 'par', type: 'function', detail: 'paragraph' },
+  { label: 'parbreak', type: 'function', detail: 'paragraph break' },
+  { label: 'linebreak', type: 'function', detail: 'line break' },
+  { label: 'v', type: 'function', detail: 'vertical space' },
+  { label: 'h', type: 'function', detail: 'horizontal space' },
+  { label: 'block', type: 'function', detail: 'block element' },
+  { label: 'box', type: 'function', detail: 'inline box' },
+  { label: 'grid', type: 'function', detail: 'grid layout' },
+  { label: 'stack', type: 'function', detail: 'stack layout' },
+  { label: 'columns', type: 'function', detail: 'column layout' },
+  { label: 'colbreak', type: 'function', detail: 'column break' },
+  { label: 'align', type: 'function', detail: 'alignment' },
+  { label: 'pad', type: 'function', detail: 'padding' },
+  { label: 'place', type: 'function', detail: 'absolute placement' },
+  { label: 'move', type: 'function', detail: 'offset element' },
+  { label: 'rotate', type: 'function', detail: 'rotate element' },
+  { label: 'scale', type: 'function', detail: 'scale element' },
+  { label: 'hide', type: 'function', detail: 'hidden element' },
+  { label: 'repeat', type: 'function', detail: 'repeat content' },
+
+  // Tables & figures
+  { label: 'table', type: 'function', detail: 'native table' },
+  { label: 'figure', type: 'function', detail: 'figure with caption' },
+  { label: 'image', type: 'function', detail: 'local image', apply: '#image("")' },
+
+  // Drawing
+  { label: 'line', type: 'function', detail: 'draw line' },
+  { label: 'rect', type: 'function', detail: 'rectangle' },
+  { label: 'circle', type: 'function', detail: 'circle' },
+  { label: 'ellipse', type: 'function', detail: 'ellipse' },
+  { label: 'polygon', type: 'function', detail: 'polygon' },
+  { label: 'path', type: 'function', detail: 'path' },
+
+  // State & introspection
+  { label: 'counter', type: 'function', detail: 'counter' },
+  { label: 'state', type: 'function', detail: 'mutable state' },
+  { label: 'query', type: 'function', detail: 'query elements' },
+  { label: 'selector', type: 'function', detail: 'element selector' },
+  { label: 'numbering', type: 'function', detail: 'numbering pattern' },
+  { label: 'regex', type: 'function', detail: 'regular expression' },
+
+  // Data
+  { label: 'json', type: 'function', detail: 'load JSON' },
+  { label: 'csv', type: 'function', detail: 'load CSV' },
+  { label: 'toml', type: 'function', detail: 'load TOML' },
+  { label: 'yaml', type: 'function', detail: 'load YAML' },
+  { label: 'xml', type: 'function', detail: 'load XML' },
+  { label: 'read', type: 'function', detail: 'read file' },
+
+  // HTML (Typst 0.12+)
+  { label: 'html.elem', type: 'function', detail: 'HTML element' },
+]
+
+const allCompletions = [...sakkaHelpers, ...typstFunctions]
+
+function typstCompletionSource(context: CompletionContext) {
+  // Match after `#` — the trigger character for Typst functions
+  const match = context.matchBefore(/#[\w-]*/)
+  if (!match) return null
+
+  // The text after # is what we're filtering by
+  const query = match.text.slice(1) // strip the #
+
+  return {
+    from: match.from,
+    options: allCompletions.map(c => ({
+      ...c,
+      // If the completion has a custom apply string, use it as-is
+      // Otherwise, prepend # to the label
+      apply: c.apply ?? `#${c.label}`,
+    })),
+    filter: true, // let CM6 fuzzy-filter based on query
+  }
+}
+
+export function typstAutocomplete() {
+  return autocompletion({
+    override: [typstCompletionSource],
+    activateOnTyping: true,
+    icons: true,
+  })
+}
