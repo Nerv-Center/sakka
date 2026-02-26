@@ -566,7 +566,7 @@ function handleKeydown(e: KeyboardEvent) {
     <!-- Media picker modal -->
     <MediaPickerModal
       v-if="mediaPickerVar"
-      @select="(url: string) => { applyVar(mediaPickerVar!, url); mediaPickerVar = null }"
+      @select="(url: string) => { applyVar(mediaPickerVar!, `url(${url})`); mediaPickerVar = null }"
       @close="mediaPickerVar = null"
     />
   </template>

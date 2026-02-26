@@ -12,9 +12,11 @@ import {
   getPost, createPost, updatePost, deletePost,
   listSpaces, listCategories, listTags, preview as apiPreview,
   getPostHistory, getPostVersion,
+  listMedia, uploadMedia,
 } from '../api/client'
-import type { SpaceInfo, CategoryInfo, TagInfo, VersionEntry, VersionContent } from '../api/types'
+import type { SpaceInfo, CategoryInfo, TagInfo, VersionEntry, VersionContent, MediaEntry } from '../api/types'
 import TagInput from '../components/TagInput.vue'
+import MediaPickerModal from '../components/MediaPickerModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -60,6 +62,10 @@ const diffVersionData = ref<VersionContent | null>(null)
 const diffLoading = ref(false)
 const restoringVersion = ref(false)
 const diffOldLeft = ref(localStorage.getItem('sakka_diff_side') !== 'new-left')
+const showPostMedia = ref(false)
+const showMediaPicker = ref(false)
+const allMedia = ref<MediaEntry[]>([])
+const mediaLoading = ref(false)
 
 // --- Dropdown data ---
 const allSpaces = ref<SpaceInfo[]>([])
@@ -228,6 +234,7 @@ async function compilePreview() {
 watch(showPreview, (on) => {
   if (on) {
     showHistory.value = false
+    showPostMedia.value = false
     compilePreview()
   }
 })
@@ -447,6 +454,184 @@ function handleRefKeydown(e: KeyboardEvent) {
   }
 }
 
+// --- Insert toolbar ---
+function insertSnippet(snippet: string, cursorOffset?: number) {
+  if (!editorView) return
+  const { from, to } = editorView.state.selection.main
+  editorView.dispatch({
+    changes: { from, to, insert: snippet },
+    selection: cursorOffset != null
+      ? { anchor: from + cursorOffset }
+      : { anchor: from + snippet.length },
+  })
+  editorView.focus()
+  markDirty()
+}
+
+function handleMediaSelect(url: string) {
+  insertSnippet(`#web-img("${url}")`)
+  showMediaPicker.value = false
+}
+
+function insertYoutube() {
+  insertSnippet('#youtube("")', 10)
+}
+
+function insertTable() {
+  insertSnippet('#sort-table(\n  headers: ([Col 1], [Col 2]),\n  (\n    ([Data], [Data]),\n  ),\n)\n', 23)
+}
+
+function insertAccordion() {
+  insertSnippet('#accordion("Title")[Content]\n', 12)
+}
+
+function insertBold() {
+  if (!editorView) return
+  const { from, to } = editorView.state.selection.main
+  const selected = editorView.state.sliceDoc(from, to)
+  if (selected) {
+    const snippet = `*${selected}*`
+    editorView.dispatch({
+      changes: { from, to, insert: snippet },
+      selection: { anchor: from + 1, head: from + 1 + selected.length },
+    })
+  } else {
+    editorView.dispatch({
+      changes: { from, to, insert: '**' },
+      selection: { anchor: from + 1 },
+    })
+  }
+  editorView.focus()
+  markDirty()
+}
+
+function insertItalic() {
+  if (!editorView) return
+  const { from, to } = editorView.state.selection.main
+  const selected = editorView.state.sliceDoc(from, to)
+  if (selected) {
+    const snippet = `_${selected}_`
+    editorView.dispatch({
+      changes: { from, to, insert: snippet },
+      selection: { anchor: from + 1, head: from + 1 + selected.length },
+    })
+  } else {
+    editorView.dispatch({
+      changes: { from, to, insert: '__' },
+      selection: { anchor: from + 1 },
+    })
+  }
+  editorView.focus()
+  markDirty()
+}
+
+function insertHeading() {
+  if (!editorView) return
+  const { from } = editorView.state.selection.main
+  const line = editorView.state.doc.lineAt(from)
+  const match = line.text.match(/^(=+)\s/)
+  if (match) {
+    // Already a heading — add one more level
+    editorView.dispatch({
+      changes: { from: line.from, to: line.from + match[1].length, insert: match[1] + '=' },
+    })
+  } else {
+    // Not a heading — make it one
+    editorView.dispatch({
+      changes: { from: line.from, insert: '= ' },
+    })
+  }
+  editorView.focus()
+  markDirty()
+}
+
+function insertLink() {
+  if (!editorView) return
+  const { from, to } = editorView.state.selection.main
+  const selected = editorView.state.sliceDoc(from, to)
+  if (selected) {
+    const snippet = `#link("url")[${selected}]\n`
+    editorView.dispatch({
+      changes: { from, to, insert: snippet },
+      selection: { anchor: from + 7, head: from + 10 },
+    })
+    editorView.focus()
+    markDirty()
+  } else {
+    insertSnippet('#link("url")[text]\n', 7)
+  }
+}
+
+function handleMediaUploadInPanel(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (!input.files?.length) return
+  uploadMedia(input.files).then(entries => {
+    if (entries.length > 0) {
+      insertSnippet(`#web-img("${entries[0].url}")`)
+      // Refresh media list
+      listMedia().then(m => { allMedia.value = m }).catch(() => {})
+    }
+  }).catch(() => {})
+  input.value = ''
+}
+
+// --- Post Media panel ---
+const postMediaRefs = computed(() => {
+  const patterns = [
+    /web-img\("([^"]+)"\)/g,
+    /image\("([^"]+)"\)/g,
+  ]
+  const refs = new Set<string>()
+  for (const pattern of patterns) {
+    for (const match of body.value.matchAll(pattern)) {
+      refs.add(match[1])
+    }
+  }
+  return refs
+})
+
+const mediaInPost = computed(() =>
+  allMedia.value.filter(m =>
+    postMediaRefs.value.has(m.url) || postMediaRefs.value.has(m.name)
+  )
+)
+
+const mediaAvailable = computed(() =>
+  allMedia.value.filter(m =>
+    !postMediaRefs.value.has(m.url) && !postMediaRefs.value.has(m.name)
+  )
+)
+
+function findMediaInEditor(media: MediaEntry) {
+  if (!editorView) return
+  const doc = editorView.state.doc.toString()
+  const idx = doc.indexOf(media.url) !== -1
+    ? doc.indexOf(media.url)
+    : doc.indexOf(media.name)
+  if (idx === -1) return
+  const end = idx + (doc.indexOf(media.url) !== -1 ? media.url.length : media.name.length)
+  editorView.dispatch({
+    selection: { anchor: idx, head: end },
+    scrollIntoView: true,
+  })
+  editorView.focus()
+}
+
+function insertMediaFromPanel(media: MediaEntry) {
+  insertSnippet(`#web-img("${media.url}")`)
+}
+
+watch(showPostMedia, async (on) => {
+  if (on) {
+    showPreview.value = false
+    mediaLoading.value = true
+    try {
+      allMedia.value = await listMedia()
+    } catch { /* ignore */ }
+    mediaLoading.value = false
+  }
+})
+
 // --- Save ---
 async function save() {
   if (!canSave.value) return
@@ -513,10 +698,18 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
 
+  if (mod && !e.shiftKey && e.key.toLowerCase() === 'm') {
+    e.preventDefault()
+    showMediaPicker.value = !showMediaPicker.value
+    return
+  }
+
   if (e.key === 'Escape') {
+    if (showMediaPicker.value) { showMediaPicker.value = false; return }
     if (diffMode.value) { exitDiffMode(); return }
     if (showPreview.value) { showPreview.value = false; return }
     if (showHistory.value) { showHistory.value = false; return }
+    if (showPostMedia.value) { showPostMedia.value = false; return }
   }
 }
 
@@ -597,6 +790,18 @@ async function handleDelete() {
         @click="showPreview = !showPreview"
       >
         Preview
+      </button>
+
+      <!-- Post Media toggle -->
+      <button
+        class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
+        :class="showPostMedia
+          ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
+          : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
+        @click="showPostMedia = !showPostMedia"
+      >
+        <div class="i-carbon-image text-sm"></div>
+        Media
       </button>
 
       <!-- History toggle (edit mode only) -->
@@ -761,6 +966,83 @@ async function handleDelete() {
       </div>
     </div>
 
+    <!-- Insert toolbar -->
+    <div class="px-4 py-1.5 bg-gray-50 border-b border-gray-200 flex items-center gap-1 shrink-0">
+      <!-- Text formatting -->
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+        title="Insert heading"
+        @click="insertHeading"
+      >
+        <div class="i-carbon-text-bold text-sm"></div>
+        Heading
+      </button>
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+        title="Bold"
+        @click="insertBold"
+      >
+        <div class="i-carbon-text-bold text-sm font-black"></div>
+        Bold
+      </button>
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1 italic"
+        title="Italic"
+        @click="insertItalic"
+      >
+        <div class="i-carbon-text-italic text-sm"></div>
+        Italic
+      </button>
+
+      <div class="w-px h-4 bg-gray-300 mx-1"></div>
+
+      <!-- Components -->
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+        title="Insert table"
+        @click="insertTable"
+      >
+        <div class="i-carbon-table text-sm"></div>
+        Table
+      </button>
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+        title="Insert accordion"
+        @click="insertAccordion"
+      >
+        <div class="i-carbon-list text-sm"></div>
+        Accordion
+      </button>
+
+      <div class="w-px h-4 bg-gray-300 mx-1"></div>
+
+      <!-- Objects -->
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+        title="Insert image (Ctrl+M)"
+        @click="showMediaPicker = true"
+      >
+        <div class="i-carbon-image text-sm"></div>
+        Image
+      </button>
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+        title="Insert link"
+        @click="insertLink"
+      >
+        <div class="i-carbon-link text-sm"></div>
+        Link
+      </button>
+      <button
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+        title="Insert YouTube embed"
+        @click="insertYoutube"
+      >
+        <div class="i-carbon-video text-sm"></div>
+        YouTube
+      </button>
+    </div>
+
     <!-- Editor + Preview + History -->
     <div class="flex-1 flex overflow-hidden">
       <!-- Normal editor (hidden in diff mode, preserved) -->
@@ -840,6 +1122,92 @@ async function handleDelete() {
         <div class="p-6 prose prose-sm max-w-none" v-html="previewHtml"></div>
       </div>
 
+      <!-- Post Media pane -->
+      <div
+        v-if="showPostMedia && !diffMode"
+        class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0"
+      >
+        <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
+          Post Media
+          <span v-if="mediaLoading" class="text-amber-500">Loading...</span>
+        </div>
+
+        <div v-if="mediaLoading" class="flex-1 flex items-center justify-center">
+          <span class="text-xs text-gray-400">Loading media...</span>
+        </div>
+
+        <div v-else class="flex-1 overflow-y-auto p-3">
+          <!-- Referenced in this post -->
+          <div v-if="mediaInPost.length > 0" class="mb-4">
+            <div class="text-[10px] text-gray-400 uppercase tracking-wide mb-2">In this post ({{ mediaInPost.length }})</div>
+            <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(90px, 1fr))">
+              <div
+                v-for="file in mediaInPost"
+                :key="file.name"
+                class="rounded border border-indigo-200 bg-indigo-50/30 overflow-hidden cursor-pointer hover:border-indigo-400 transition-all"
+                title="Click to find in editor"
+                @click="findMediaInEditor(file)"
+              >
+                <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
+                  <img
+                    v-if="/\.(jpg|jpeg|png|gif|svg|webp|avif|ico)$/i.test(file.name)"
+                    :src="file.url"
+                    :alt="file.name"
+                    class="w-full h-full object-cover"
+                    loading="lazy"
+                  >
+                  <div v-else class="i-carbon-document text-2xl text-gray-300"></div>
+                </div>
+                <div class="px-1.5 py-1">
+                  <div class="text-[9px] text-gray-600 truncate">{{ file.name }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Available (not referenced) -->
+          <div v-if="mediaAvailable.length > 0">
+            <div class="text-[10px] text-gray-400 uppercase tracking-wide mb-2">Available ({{ mediaAvailable.length }})</div>
+            <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(90px, 1fr))">
+              <div
+                v-for="file in mediaAvailable"
+                :key="file.name"
+                class="rounded border border-gray-200 overflow-hidden cursor-pointer hover:border-indigo-400 hover:shadow-sm transition-all"
+                title="Click to insert"
+                @click="insertMediaFromPanel(file)"
+              >
+                <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
+                  <img
+                    v-if="/\.(jpg|jpeg|png|gif|svg|webp|avif|ico)$/i.test(file.name)"
+                    :src="file.url"
+                    :alt="file.name"
+                    class="w-full h-full object-cover"
+                    loading="lazy"
+                  >
+                  <div v-else class="i-carbon-document text-2xl text-gray-300"></div>
+                </div>
+                <div class="px-1.5 py-1">
+                  <div class="text-[9px] text-gray-600 truncate">{{ file.name }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="!mediaLoading && allMedia.length === 0" class="text-xs text-gray-400 text-center py-8">
+            No media uploaded yet.
+          </div>
+
+          <!-- Upload button -->
+          <div class="mt-4">
+            <label class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer transition-colors">
+              <div class="i-carbon-upload text-sm"></div>
+              Upload
+              <input type="file" class="hidden" multiple accept="image/*,video/*" @change="handleMediaUploadInPanel">
+            </label>
+          </div>
+        </div>
+      </div>
+
       <!-- History pane -->
       <div
         v-if="showHistory"
@@ -885,6 +1253,13 @@ async function handleDelete() {
         </div>
       </div>
     </div>
+
+    <!-- Media picker modal -->
+    <MediaPickerModal
+      v-if="showMediaPicker"
+      @select="handleMediaSelect"
+      @close="showMediaPicker = false"
+    />
   </template>
 </template>
 

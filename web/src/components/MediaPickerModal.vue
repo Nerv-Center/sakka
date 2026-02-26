@@ -35,7 +35,7 @@ const imageFiles = computed(() => {
 })
 
 function selectFile(file: MediaEntry) {
-  emit('select', `url(${file.url})`)
+  emit('select', file.url)
 }
 </script>
 
