@@ -391,3 +391,94 @@ test.describe('Tag autocomplete', () => {
     await expect(tagChips).toHaveCount(1)
   })
 })
+
+test.describe('Autosave draft', () => {
+  test('editing a post and navigating away restores draft on return', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+
+    // Capture current server title for cleanup
+    const originalTitle = await titleInput.inputValue()
+
+    // Modify title to trigger autosave
+    await titleInput.clear()
+    await titleInput.fill('Hello Draft Test')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Wait for debounced draft save (2s) plus margin
+    await page.waitForTimeout(2500)
+
+    // Navigate away
+    await page.goto('/_admin/posts')
+
+    // Navigate back — draft should be silently restored
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(titleInput).toHaveValue('Hello Draft Test', { timeout: 10_000 })
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Restore original title and save to clean up
+    await titleInput.clear()
+    await titleInput.fill(originalTitle)
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+  })
+
+  test('draft is cleared after save', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+
+    // Capture current server title for cleanup
+    const originalTitle = await titleInput.inputValue()
+
+    // Modify and wait for autosave
+    await titleInput.clear()
+    await titleInput.fill('Draft Clear Test')
+    await page.waitForTimeout(2500)
+
+    // Save — should clear the draft
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Navigate away and back — should load server content, not a draft
+    await page.goto('/_admin/posts')
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(titleInput).toHaveValue('Draft Clear Test', { timeout: 10_000 })
+    // Should NOT show unsaved (no draft restored)
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+    // Restore original title
+    await titleInput.clear()
+    await titleInput.fill(originalTitle)
+    await page.keyboard.press('Control+s')
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+  })
+
+  test('new post draft is restored', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Fill in some content
+    await titleInput.fill('Unsaved New Post')
+
+    // Select space and category
+    const spaceSelect = page.locator('main select').first()
+    await spaceSelect.selectOption('example')
+    const categorySelect = page.locator('main select').nth(1)
+    await expect(categorySelect).toBeEnabled({ timeout: 5000 })
+    await categorySelect.selectOption('general')
+
+    // Wait for autosave
+    await page.waitForTimeout(2500)
+
+    // Navigate away
+    await page.goto('/_admin/posts')
+
+    // Come back to new post — draft should be restored
+    await page.goto('/_admin/editor')
+    await expect(titleInput).toHaveValue('Unsaved New Post', { timeout: 10_000 })
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+  })
+})

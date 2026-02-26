@@ -54,6 +54,7 @@ const showPreview = ref(false)
 const showMetadata = ref(false)
 const previewHtml = ref('')
 const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
+const versionNote = ref('')
 const showHistory = ref(false)
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
@@ -80,6 +81,8 @@ const creatingNewCategory = ref(false)
 const editorRef = ref<HTMLElement | null>(null)
 let editorView: EditorView | null = null
 let previewTimer: ReturnType<typeof setTimeout> | null = null
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+let ready = false
 
 // --- MergeView ---
 const mergeRef = ref<HTMLElement | null>(null)
@@ -96,6 +99,124 @@ const canSave = computed(() =>
   !saving.value &&
   !(isEditing.value && saveStatus.value === 'saved')
 )
+
+// --- Autosave to localStorage ---
+interface DraftData {
+  title: string
+  body: string
+  tags: string[]
+  summary: string
+  draft: boolean
+  space?: string
+  category?: string
+  serverHash: string
+  timestamp: number
+}
+
+const pendingDraft = ref<DraftData | null>(null)
+let currentServerHash = ''
+
+function simpleHash(str: string): string {
+  let h = 5381
+  for (let i = 0; i < str.length; i++)
+    h = ((h << 5) + h + str.charCodeAt(i)) | 0
+  return h.toString(36)
+}
+
+function draftKey(): string {
+  if (slug.value && selectedSpace.value && selectedCategory.value) {
+    return `sakka:draft:${selectedSpace.value}/${selectedCategory.value}/${slug.value}`
+  }
+  return 'sakka:draft:new'
+}
+
+function saveDraft() {
+  const data: DraftData = {
+    title: title.value,
+    body: body.value,
+    tags: [...tags.value],
+    summary: summary.value,
+    draft: draft.value,
+    serverHash: currentServerHash,
+    timestamp: Date.now(),
+  }
+  if (!slug.value) {
+    data.space = selectedSpace.value
+    data.category = selectedCategory.value
+  }
+  try {
+    localStorage.setItem(draftKey(), JSON.stringify(data))
+  } catch { /* quota exceeded — ignore */ }
+}
+
+function scheduleDraftSave() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = setTimeout(saveDraft, 2000)
+}
+
+function loadDraft() {
+  const key = draftKey()
+  const raw = localStorage.getItem(key)
+  if (!raw) return
+
+  try {
+    const data: DraftData = JSON.parse(raw)
+
+    if (isNew) {
+      // New post: always silently restore
+      title.value = data.title
+      body.value = data.body
+      tags.value = [...data.tags]
+      summary.value = data.summary
+      draft.value = data.draft
+      if (data.space) selectedSpace.value = data.space
+      if (data.category) selectedCategory.value = data.category
+      saveStatus.value = 'unsaved'
+      return
+    }
+
+    // Existing post: check for conflict
+    if (data.serverHash === currentServerHash) {
+      // No conflict — silently restore
+      title.value = data.title
+      body.value = data.body
+      tags.value = [...data.tags]
+      summary.value = data.summary
+      draft.value = data.draft
+      saveStatus.value = 'unsaved'
+    } else {
+      // Conflict — show banner, let user decide
+      pendingDraft.value = data
+    }
+  } catch {
+    // Corrupt data — remove it
+    localStorage.removeItem(key)
+  }
+}
+
+function restoreDraft() {
+  if (!pendingDraft.value) return
+  const data = pendingDraft.value
+  title.value = data.title
+  body.value = data.body
+  tags.value = [...data.tags]
+  summary.value = data.summary
+  draft.value = data.draft
+
+  if (editorView) {
+    editorView.dispatch({
+      changes: { from: 0, to: editorView.state.doc.length, insert: data.body },
+    })
+  }
+
+  pendingDraft.value = null
+  saveStatus.value = 'unsaved'
+}
+
+function discardDraft() {
+  pendingDraft.value = null
+  localStorage.removeItem(draftKey())
+}
 
 // --- Load spaces + categories ---
 onMounted(async () => {
@@ -120,13 +241,18 @@ onMounted(async () => {
       summary.value = post.summary ?? ''
       body.value = post.body
       slug.value = paramSlug
+      currentServerHash = simpleHash(post.title + '\0' + post.body)
     }
+
+    // Check for a saved draft in localStorage
+    loadDraft()
   } catch (e: any) {
     error.value = e.message || 'Failed to load'
   } finally {
     loading.value = false
     await nextTick()
     initEditor()
+    ready = true
   }
 
   window.addEventListener('keydown', handleKeydown)
@@ -210,6 +336,7 @@ onBeforeUnmount(() => {
   editorView?.destroy()
   destroyMergeView()
   if (previewTimer) clearTimeout(previewTimer)
+  if (draftTimer) clearTimeout(draftTimer)
 })
 
 // --- Dirty tracking ---
@@ -217,11 +344,12 @@ function markDirty() {
   if (saveStatus.value !== 'unsaved') {
     saveStatus.value = 'unsaved'
   }
+  scheduleDraftSave()
 }
 
-// Mark dirty on frontmatter changes
+// Mark dirty on frontmatter changes (ready is set after init to avoid false triggers)
 watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, series, episode, refs], () => {
-  if (!loading.value) markDirty()
+  if (ready) markDirty()
 }, { deep: true })
 
 // --- Preview ---
@@ -658,6 +786,10 @@ watch(showPostMedia, async (on) => {
 async function save() {
   if (!canSave.value) return
   if (isEditing.value && saveStatus.value === 'saved') return
+
+  // Cancel any pending autosave so it can't re-save after we clear
+  if (draftTimer) { clearTimeout(draftTimer); draftTimer = null }
+
   saving.value = true
   error.value = ''
 
@@ -669,6 +801,7 @@ async function save() {
         summary: summary.value || undefined,
         draft: draft.value,
         body: body.value,
+        note: versionNote.value || undefined,
       })
     } else {
       const result = await createPost(selectedSpace.value, selectedCategory.value, {
@@ -683,6 +816,12 @@ async function save() {
       router.replace(`/editor/${selectedSpace.value}/${selectedCategory.value}/${result.slug}`)
     }
     saveStatus.value = 'saved'
+    versionNote.value = ''
+
+    // Clear autosave draft and update server hash
+    currentServerHash = simpleHash(title.value + '\0' + body.value)
+    localStorage.removeItem(draftKey())
+    localStorage.removeItem('sakka:draft:new')
 
     // Update diff baseline to current (just-saved) content
     if (editorView) {
@@ -791,6 +930,17 @@ async function handleDelete() {
         Unsaved changes
       </span>
 
+      <!-- Version note (edit mode only) -->
+      <input
+        v-if="isEditing"
+        type="text"
+        v-model="versionNote"
+        placeholder="Version note (optional)"
+        class="text-xs px-2 py-1 rounded-md border border-gray-200 bg-white text-gray-600 w-48 outline-none focus:border-indigo-300 placeholder:text-gray-300"
+        @keydown.ctrl.s.prevent="save"
+        @keydown.meta.s.prevent="save"
+      />
+
       <!-- Draft toggle -->
       <button
         class="text-xs px-2.5 py-1 rounded-full border cursor-pointer transition-colors flex items-center gap-1.5"
@@ -863,6 +1013,28 @@ async function handleDelete() {
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ error }}
       <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">dismiss</button>
+    </div>
+
+    <!-- Draft recovery banner -->
+    <div v-if="pendingDraft" class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 shrink-0">
+      <div class="i-carbon-warning-alt text-amber-500 text-base shrink-0"></div>
+      <span class="text-xs text-amber-800">
+        You have unsaved changes from {{ formatTimestamp(new Date(pendingDraft.timestamp).toISOString()) }}.
+        The server version has changed since then.
+      </span>
+      <div class="flex-1"></div>
+      <button
+        class="px-2.5 py-1 text-xs rounded-md bg-amber-500 text-white hover:bg-amber-600 border-none cursor-pointer transition-colors"
+        @click="restoreDraft"
+      >
+        Restore my draft
+      </button>
+      <button
+        class="px-2.5 py-1 text-xs rounded-md border border-amber-300 text-amber-700 bg-white hover:bg-amber-50 cursor-pointer transition-colors"
+        @click="discardDraft"
+      >
+        Discard
+      </button>
     </div>
 
     <!-- Frontmatter -->
@@ -1300,6 +1472,7 @@ async function handleDelete() {
                 :class="tagStyle(tag)"
               >{{ tag }}</span>
             </div>
+            <div v-if="entry.note" class="text-[10px] text-gray-500 mt-0.5 italic truncate">{{ entry.note }}</div>
           </button>
         </div>
       </div>
