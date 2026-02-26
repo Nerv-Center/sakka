@@ -2,6 +2,40 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.5.0 - 2026-02-26
+#### Features
+- rework category delete to always preserve posts - (63c237f) - 0xdev
+- add decorative image layer to themes - (1edf790) - 0xdev
+#### Refactoring
+- simplify theme model with immutable default - (9577a5b) - 0xdev
+
+- - -
+
+## web-0.6.0 - 2026-02-26
+#### Features
+- (**web**) add post selection and delete to content page - (7470512) - 0xdev
+- rework category delete to always preserve posts - (63c237f) - 0xdev
+#### Bug Fixes
+- (**web**) theme editor color picker positioning and refresh behavior - (f1dfbeb) - 0xdev
+#### Refactoring
+- (**web**) fix bugs and extract shared patterns - (ba35fba) - 0xdev
+
+- - -
+
+## 0.5.0 - 2026-02-26
+### Package updates
+- web bumped to web-0.6.0
+- engine bumped to engine-0.5.0
+### Global changes
+#### Features
+- (**web**) redesign theme editor with grouped sidebar layout - (482eb7d) - 0xdev
+#### Bug Fixes
+- correct cog web pre_bump_hook path - (28c762b) - 0xdev
+#### Miscellaneous Chores
+- (**version**) web-0.5.0 - (34e6d51) - 0xdev
+
+- - -
+
 ## web-0.5.0 - 2026-02-26
 #### Features
 - (**web**) redesign theme editor with grouped sidebar layout - (482eb7d) - 0xdev
