@@ -28,4 +28,5 @@ spikes/
 engine/content/
 engine/themes/
 engine/public/
+engine/media/
 engine/sakka.toml
