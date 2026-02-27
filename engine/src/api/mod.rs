@@ -19,6 +19,7 @@ pub mod settings;
 pub mod spaces;
 pub mod tags;
 pub mod themes;
+pub mod trash;
 
 type ApiState = Arc<AppState>;
 
@@ -74,6 +75,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", get(themes::list))
         .route("/themes/{name}/files", get(themes::list_files))
         .route("/themes/{name}/files/{*path}", get(themes::get_file))
+        .route("/trash", get(trash::list))
         .route("/git/status", get(git_handler::get_status))
         .route(
             "/git/history/{space}/{category}/{slug}",
@@ -121,6 +123,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
+        .route(
+            "/trash/{space}/{category}/{slug}",
+            post(trash::restore).delete(trash::destroy),
+        )
         .route("/build", post(build_handler::trigger_build))
         .route("/preview", post(build_handler::preview))
         .route("/git/restore", post(git_handler::restore))

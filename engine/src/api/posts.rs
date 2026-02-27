@@ -267,6 +267,7 @@ pub async fn create(
         refs: vec![],
         series: None,
         episode: None,
+        deleted_at: None,
     };
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
@@ -488,13 +489,30 @@ pub async fn delete(
         )));
     }
 
+    // Soft delete: move to .trash/ with deleted_at timestamp
+    let raw = std::fs::read_to_string(&path)?;
+    let (mut fm, body) = crate::content::frontmatter::parse_frontmatter(&raw)?;
+    fm.deleted_at = Some(chrono::Utc::now().to_rfc3339());
+
+    let trash_dir = state
+        .project_dir
+        .join(".trash")
+        .join(&space)
+        .join(&category);
+    std::fs::create_dir_all(&trash_dir)?;
+
+    let trash_path = trash_dir.join(format!("{}.typ", slug));
+    std::fs::write(&trash_path, serialize_post(&fm, &body)?)?;
     std::fs::remove_file(&path)?;
 
-    crate::git::try_commit(&state.project_dir, &format!("Delete {}/{}/{}", space, category, slug));
+    crate::git::try_commit(
+        &state.project_dir,
+        &format!("Trash {}/{}/{}", space, category, slug),
+    );
 
     // Rebuild so the deletion is reflected immediately
     crate::builder::build(&state.project_dir, &state.output_dir, false)
-        .map_err(|e| anyhow::anyhow!("Post deleted but rebuild failed: {}", e))?;
+        .map_err(|e| anyhow::anyhow!("Post trashed but rebuild failed: {}", e))?;
 
     Ok(Json(serde_json::json!({ "deleted": slug })))
 }

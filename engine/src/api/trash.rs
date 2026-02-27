@@ -1,0 +1,228 @@
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::Json;
+use serde::Serialize;
+
+use crate::content::frontmatter::parse_frontmatter;
+use crate::serve::AppState;
+
+use super::{validate_slug, ApiError};
+
+#[derive(Serialize)]
+pub struct TrashedPost {
+    pub slug: String,
+    pub title: String,
+    pub date: String,
+    pub tags: Vec<String>,
+    pub summary: Option<String>,
+    pub draft: bool,
+    pub space: String,
+    pub category: String,
+    pub deleted_at: String,
+}
+
+/// List all trashed posts by walking .trash/ directory.
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<TrashedPost>>, ApiError> {
+    let trash_dir = state.project_dir.join(".trash");
+    let mut entries = Vec::new();
+
+    if !trash_dir.exists() {
+        return Ok(Json(entries));
+    }
+
+    for sp_entry in std::fs::read_dir(&trash_dir)? {
+        let sp_entry = sp_entry?;
+        let sp_path = sp_entry.path();
+        if !sp_path.is_dir() {
+            continue;
+        }
+        let space = sp_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+
+        for cat_entry in std::fs::read_dir(&sp_path)? {
+            let cat_entry = cat_entry?;
+            let cat_path = cat_entry.path();
+            if !cat_path.is_dir() {
+                continue;
+            }
+            let category = cat_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+
+            for file_entry in std::fs::read_dir(&cat_path)? {
+                let file_entry = file_entry?;
+                let file_path = file_entry.path();
+                if file_path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                    continue;
+                }
+                let slug = file_path
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_string();
+
+                let raw = match std::fs::read_to_string(&file_path) {
+                    Ok(r) => r,
+                    Err(_) => continue,
+                };
+                let (fm, _) = match parse_frontmatter(&raw) {
+                    Ok(r) => r,
+                    Err(_) => continue,
+                };
+
+                entries.push(TrashedPost {
+                    slug,
+                    title: fm.title,
+                    date: fm.date,
+                    tags: fm.tags,
+                    summary: fm.summary,
+                    draft: fm.draft,
+                    space: space.clone(),
+                    category: category.clone(),
+                    deleted_at: fm.deleted_at.unwrap_or_default(),
+                });
+            }
+        }
+    }
+
+    // Sort by deleted_at descending (most recent first)
+    entries.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
+
+    Ok(Json(entries))
+}
+
+/// Restore a trashed post back to content/.
+pub async fn restore(
+    State(state): State<Arc<AppState>>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+) -> Result<Json<TrashedPost>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
+    let trash_path = state
+        .project_dir
+        .join(".trash")
+        .join(&space)
+        .join(&category)
+        .join(format!("{}.typ", slug));
+
+    if !trash_path.exists() {
+        return Err(ApiError::not_found(format!(
+            "Trashed post not found: {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    // Check target category directory exists
+    let target_cat_dir = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&category);
+    if !target_cat_dir.exists() {
+        return Err(ApiError::conflict(format!(
+            "Target category no longer exists: {}/{}",
+            space, category
+        )));
+    }
+
+    let target_path = target_cat_dir.join(format!("{}.typ", slug));
+    if target_path.exists() {
+        return Err(ApiError::conflict(format!(
+            "A post already exists at {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    // Read, strip deleted_at, write to content/
+    let raw = std::fs::read_to_string(&trash_path)?;
+    let (mut fm, body) = parse_frontmatter(&raw)?;
+    fm.deleted_at = None;
+
+    let fm_toml = toml::to_string_pretty(&fm)
+        .map_err(|e| anyhow::anyhow!("Failed to serialize frontmatter: {}", e))?;
+    std::fs::write(&target_path, format!("---\n{}---\n\n{}", fm_toml, body))?;
+
+    // Remove from trash and clean empty parent dirs
+    std::fs::remove_file(&trash_path)?;
+    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
+
+    crate::git::try_commit(
+        &state.project_dir,
+        &format!("Restore {}/{}/{}", space, category, slug),
+    );
+
+    crate::builder::build(&state.project_dir, &state.output_dir, false)
+        .map_err(|e| anyhow::anyhow!("Post restored but rebuild failed: {}", e))?;
+
+    Ok(Json(TrashedPost {
+        slug,
+        title: fm.title,
+        date: fm.date,
+        tags: fm.tags,
+        summary: fm.summary,
+        draft: fm.draft,
+        space,
+        category,
+        deleted_at: String::new(),
+    }))
+}
+
+/// Permanently delete a trashed post.
+pub async fn destroy(
+    State(state): State<Arc<AppState>>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
+    let trash_path = state
+        .project_dir
+        .join(".trash")
+        .join(&space)
+        .join(&category)
+        .join(format!("{}.typ", slug));
+
+    if !trash_path.exists() {
+        return Err(ApiError::not_found(format!(
+            "Trashed post not found: {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    std::fs::remove_file(&trash_path)?;
+    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
+
+    crate::git::try_commit(
+        &state.project_dir,
+        &format!("Permanently delete {}/{}/{}", space, category, slug),
+    );
+
+    Ok(Json(serde_json::json!({ "deleted": slug })))
+}
+
+/// Remove empty parent directories up to (but not including) the root.
+fn clean_empty_parents(root: &std::path::Path, file: &std::path::Path) {
+    let mut dir = file.parent();
+    while let Some(d) = dir {
+        if d == root {
+            break;
+        }
+        if std::fs::read_dir(d).map(|mut r| r.next().is_none()).unwrap_or(true) {
+            let _ = std::fs::remove_dir(d);
+        } else {
+            break;
+        }
+        dir = d.parent();
+    }
+}
