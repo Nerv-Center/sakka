@@ -1,0 +1,68 @@
+# cargo-deny configuration for Sakka
+# Run: cargo deny check
+
+[graph]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+# Advisory database checks (CVEs, unmaintained crates)
+[advisories]
+ignore = [
+    # Typst transitive dependencies — unmaintained but no replacement available
+    { id = "RUSTSEC-2025-0141", reason = "bincode via syntect (Typst dep), no action possible" },
+    { id = "RUSTSEC-2024-0436", reason = "paste via hayagriva (Typst dep), no action possible" },
+    { id = "RUSTSEC-2024-0320", reason = "yaml-rust via syntect (Typst dep), no action possible" },
+]
+
+# License checks
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "0BSD",
+]
+confidence-threshold = 0.8
+
+exceptions = [
+    # r-efi is LGPL-2.1-or-later but only used for EFI runtime (WASM/embedded),
+    # never linked into the sakka binary on normal targets
+    { allow = ["LGPL-2.1-or-later"], crate = "r-efi" },
+]
+
+[licenses.private]
+# Ignore unlicensed workspace crates (sakka itself)
+ignore = true
+
+# Crate bans (duplicate detection, deny-list)
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = [
+    # Known problematic crates — add here if needed
+]
+skip = []
+skip-tree = []
+
+# Source checks (registry/git origin)
+[sources]
+unknown-registry = "warn"
+unknown-git = "warn"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
