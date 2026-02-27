@@ -12,6 +12,8 @@ mod render;
 #[cfg(feature = "serve")]
 mod api;
 #[cfg(feature = "serve")]
+mod rate_limit;
+#[cfg(feature = "serve")]
 mod serve;
 
 use anyhow::Result;

@@ -222,8 +222,13 @@ test.describe('Media upload restrictions', () => {
   })
 
   test('allow valid image upload', async () => {
+    // Real PNG magic bytes so magic byte validation passes
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    ])
     const form = new FormData()
-    form.append('files', new Blob(['fake png data'], { type: 'image/png' }), 'test-sec.png')
+    form.append('files', new Blob([pngBytes], { type: 'image/png' }), 'test-sec.png')
 
     const res = await fetch(`${API}/media`, { method: 'POST', body: form })
     expect(res.ok).toBe(true)

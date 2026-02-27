@@ -15,6 +15,7 @@ use crate::api;
 use crate::builder;
 use crate::config::{HeadersConfig, SiteConfig};
 use crate::media::{self, MediaBackend};
+use crate::rate_limit::RateLimiter;
 
 #[derive(Embed)]
 #[folder = "../web/dist/"]
@@ -25,6 +26,7 @@ pub struct AppState {
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
     pub media_backend: Arc<dyn MediaBackend>,
+    pub rate_limiter: RateLimiter,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -45,6 +47,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
             media_backend,
+            rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
         });
 
         // Set up file watcher
@@ -116,7 +119,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;
-        axum::serve(listener, app).await?;
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await?;
 
         Ok(())
     })

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
@@ -22,6 +22,28 @@ pub mod themes;
 pub mod trash;
 
 type ApiState = Arc<AppState>;
+
+async fn rate_limit_middleware(
+    State(state): State<ApiState>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> impl IntoResponse {
+    let ip = req
+        .extensions()
+        .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
+        .map(|ci| ci.0.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+
+    if !state.rate_limiter.check(ip) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            serde_json::json!({ "error": "too many requests, slow down" }).to_string(),
+        )
+            .into_response();
+    }
+
+    next.run(req).await
+}
 
 async fn auth_middleware(
     State(state): State<ApiState>,
@@ -100,7 +122,10 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/{category}/posts/{slug}/move",
             post(posts::move_post),
         )
-        .route("/media", post(media::upload))
+        .route(
+            "/media",
+            post(media::upload).layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
+        )
         .route(
             "/media/{filename}",
             axum::routing::delete(media::delete),
@@ -137,6 +162,10 @@ pub fn router(state: ApiState) -> Router {
 
     public
         .merge(protected)
+        // 2 MB default body limit (media upload overrides to 55 MB above)
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
+        // Rate limit: 200 requests per minute per IP
+        .layer(middleware::from_fn_with_state(state.clone(), rate_limit_middleware))
         .with_state(state)
 }
 

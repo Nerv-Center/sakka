@@ -32,6 +32,56 @@ fn has_allowed_extension(filename: &str) -> bool {
     ALLOWED_EXTENSIONS.iter().any(|ext| lower.ends_with(&format!(".{}", ext)))
 }
 
+/// Validates that file content matches expected magic bytes for its extension.
+/// Prevents disguised files (e.g., an .exe renamed to .png).
+fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError> {
+    let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
+
+    if data.is_empty() {
+        return Err(ApiError::bad_request(format!("File '{}' is empty", filename)));
+    }
+
+    let valid = match ext.as_str() {
+        "png" => data.starts_with(b"\x89PNG"),
+        "jpg" | "jpeg" => data.starts_with(b"\xff\xd8\xff"),
+        "gif" => data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a"),
+        "bmp" => data.starts_with(b"BM"),
+        "webp" => data.starts_with(b"RIFF"),
+        "tiff" | "tif" => data.starts_with(b"II\x2a\x00") || data.starts_with(b"MM\x00\x2a"),
+        "ico" => data.starts_with(b"\x00\x00\x01\x00"),
+        "pdf" => data.starts_with(b"%PDF"),
+        "zip" => data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06"),
+        "gz" => data.starts_with(b"\x1f\x8b"),
+        "mp3" => {
+            data.starts_with(b"\xff\xfb")
+                || data.starts_with(b"\xff\xf3")
+                || data.starts_with(b"\xff\xf2")
+                || data.starts_with(b"ID3")
+        }
+        "ogg" | "ogv" => data.starts_with(b"OggS"),
+        "flac" => data.starts_with(b"fLaC"),
+        "wav" => data.starts_with(b"RIFF"),
+        "webm" => data.starts_with(b"\x1a\x45\xdf\xa3"),
+        "woff" => data.starts_with(b"wOFF"),
+        "woff2" => data.starts_with(b"wOF2"),
+        "ttf" => data.starts_with(b"\x00\x01\x00\x00"),
+        "otf" => data.starts_with(b"OTTO"),
+        "mp4" | "mov" | "m4a" | "avif" => data.len() >= 8 && &data[4..8] == b"ftyp",
+        // SVG (text/XML), AAC (variable sync word), TAR (no standard magic),
+        // EOT (complex header) — skip validation for these
+        _ => return Ok(()),
+    };
+
+    if !valid {
+        return Err(ApiError::bad_request(format!(
+            "File '{}' content does not match its .{} extension",
+            filename, ext
+        )));
+    }
+
+    Ok(())
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
@@ -72,6 +122,8 @@ pub async fn upload(
                 MAX_FILE_SIZE / 1024 / 1024
             )));
         }
+
+        validate_magic_bytes(&data, &file_name)?;
 
         let entry = state
             .media_backend
