@@ -11,6 +11,7 @@ const navSections = [
     { to: '/posts',  label: 'Posts',  icon: 'i-carbon-document' },
     { to: '/media',  label: 'Media',  icon: 'i-carbon-image' },
     { to: '/spaces', label: 'Spaces', icon: 'i-carbon-categories' },
+    { to: '/trash',  label: 'Trash',  icon: 'i-carbon-trash-can' },
   ]},
   { label: 'Appearance', items: [
     { to: '/themes', label: 'Themes', icon: 'i-carbon-paint-brush' },

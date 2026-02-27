@@ -53,6 +53,11 @@ const router = createRouter({
       component: () => import('../pages/MediaPage.vue'),
     },
     {
+      path: '/trash',
+      name: 'trash',
+      component: () => import('../pages/TrashPage.vue'),
+    },
+    {
       path: '/settings',
       component: () => import('../pages/SettingsPage.vue'),
       redirect: '/settings/general',

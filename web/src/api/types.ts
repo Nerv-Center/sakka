@@ -82,6 +82,20 @@ export interface UpdatePost {
   note?: string
 }
 
+// --- Trash ---
+
+export interface TrashedPost {
+  slug: string
+  title: string
+  date: string
+  tags: string[]
+  summary: string | null
+  draft: boolean
+  space: string
+  category: string
+  deleted_at: string
+}
+
 // --- Tags ---
 
 export interface TagInfo {

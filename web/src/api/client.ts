@@ -2,6 +2,7 @@ import type {
   SpaceInfo, CreateSpace, UpdateSpace,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
+  TrashedPost,
   MediaEntry, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent,
@@ -186,6 +187,32 @@ export function movePost(
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/move`, {
     method: 'POST',
     body: JSON.stringify(data),
+  })
+}
+
+// --- Trash ---
+
+export function listTrash(): Promise<TrashedPost[]> {
+  return request('/trash')
+}
+
+export function restorePost(
+  space: string,
+  category: string,
+  slug: string,
+): Promise<TrashedPost> {
+  return request(`/trash/${e(space)}/${e(category)}/${e(slug)}`, {
+    method: 'POST',
+  })
+}
+
+export function permanentlyDelete(
+  space: string,
+  category: string,
+  slug: string,
+): Promise<{ deleted: string }> {
+  return request(`/trash/${e(space)}/${e(category)}/${e(slug)}`, {
+    method: 'DELETE',
   })
 }
 

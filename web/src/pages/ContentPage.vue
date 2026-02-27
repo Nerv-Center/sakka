@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSpaces, deletePost } from '../api/client'
+import { listAllPosts, listSpaces, deletePost, movePost } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
+import MoveModal from '../components/ui/MoveModal.vue'
 import TagFilterModal from '../components/TagFilterModal.vue'
 
 const router = useRouter()
@@ -230,6 +231,46 @@ async function executeDelete() {
     deleting.value = false
   }
 }
+
+// --- Move ---
+const movingPosts = ref<PostEntry[] | null>(null)
+const moveLoading = ref(false)
+
+function askMoveOne(post: PostEntry) {
+  movingPosts.value = [post]
+}
+
+function askMoveSelected() {
+  const toMove = filteredPosts.value.filter(p => selected.value.has(postKey(p)))
+  if (toMove.length > 0) movingPosts.value = toMove
+}
+
+async function executeMove(targetSpace: string, targetCategory: string) {
+  if (!movingPosts.value) return
+  moveLoading.value = true
+  try {
+    for (const p of movingPosts.value) {
+      await movePost(p.space, p.category, p.slug, {
+        target_space: targetSpace,
+        target_category: targetCategory,
+      })
+    }
+    // Refresh post list to reflect new locations
+    const movedKeys = new Set(movingPosts.value.map(postKey))
+    for (const p of posts.value) {
+      if (movedKeys.has(postKey(p))) {
+        p.space = targetSpace
+        p.category = targetCategory
+      }
+    }
+    selected.value = new Set()
+    movingPosts.value = null
+  } catch (e: any) {
+    error.value = e.message || 'Move failed'
+  } finally {
+    moveLoading.value = false
+  }
+}
 </script>
 
 <template>
@@ -352,11 +393,18 @@ async function executeDelete() {
     >
       <span class="text-sm text-indigo-700 font-medium">{{ selected.size }} selected</span>
       <button
+        class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 cursor-pointer transition-colors border-none flex items-center gap-1"
+        @click="askMoveSelected"
+      >
+        <div class="i-carbon-move text-xs"></div>
+        Move
+      </button>
+      <button
         class="px-2.5 py-1 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 cursor-pointer transition-colors border-none flex items-center gap-1"
         @click="askDeleteSelected"
       >
         <div class="i-carbon-trash-can text-xs"></div>
-        Delete
+        Move to Trash
       </button>
       <button
         class="px-2.5 py-1 text-xs rounded-md border border-indigo-300 text-indigo-600 bg-white hover:bg-indigo-50 cursor-pointer transition-colors"
@@ -487,9 +535,16 @@ async function executeDelete() {
                   <div class="i-carbon-edit text-sm"></div>
                 </button>
                 <button
+                  class="text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"
+                  @click.stop="askMoveOne(post)"
+                  title="Move"
+                >
+                  <div class="i-carbon-move text-sm"></div>
+                </button>
+                <button
                   class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
                   @click.stop="askDeleteOne(post)"
-                  title="Delete"
+                  title="Move to Trash"
                 >
                   <div class="i-carbon-trash-can text-sm"></div>
                 </button>
@@ -513,13 +568,22 @@ async function executeDelete() {
   <!-- Delete confirmation modal -->
   <ConfirmModal
     v-if="confirmDelete"
-    :title="confirmDelete.length === 1 ? 'Delete post' : `Delete ${confirmDelete.length} posts`"
+    :title="confirmDelete.length === 1 ? 'Move to Trash' : `Trash ${confirmDelete.length} posts`"
     :message="confirmDelete.length === 1
-      ? `Are you sure you want to delete '${confirmDelete[0].title}'? This cannot be undone.`
-      : `Are you sure you want to delete ${confirmDelete.length} posts? This cannot be undone.`"
-    confirm-label="Delete"
+      ? `Move '${confirmDelete[0].title}' to trash? You can restore it later.`
+      : `Move ${confirmDelete.length} posts to trash? You can restore them later.`"
+    confirm-label="Move to Trash"
     :loading="deleting"
     @confirm="executeDelete"
     @close="confirmDelete = null"
+  />
+
+  <!-- Move modal -->
+  <MoveModal
+    v-if="movingPosts"
+    :posts="movingPosts"
+    :loading="moveLoading"
+    @confirm="executeMove"
+    @close="movingPosts = null"
   />
 </template>

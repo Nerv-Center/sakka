@@ -877,7 +877,7 @@ function handleKeydown(e: KeyboardEvent) {
 // --- Delete ---
 async function handleDelete() {
   if (!isEditing.value) return
-  if (!confirm(`Delete "${title.value}"? This cannot be undone.`)) return
+  if (!confirm(`Move "${title.value}" to trash?`)) return
 
   saving.value = true
   try {

@@ -265,3 +265,61 @@ test.describe('Theme Editor - Image Variables', () => {
     await expect(page.getByText('Decoration Image')).toBeVisible()
   })
 })
+
+test.describe('Theme CRUD', () => {
+  const THEME = 'e2e-crud-theme'
+  const port = process.env.TEST_PORT || '4445'
+
+  test.afterAll(async ({ request }) => {
+    // Ensure cleanup even if create test passes but delete test fails
+    await request.delete(`http://localhost:${port}/api/themes/${THEME}`)
+  })
+
+  test('create a new theme via UI', async ({ page }) => {
+    await page.goto('/_admin/themes')
+    await expect(page.getByRole('heading', { name: 'Themes' })).toBeVisible()
+
+    // Open the new theme form
+    await page.getByRole('button', { name: 'New Theme' }).click()
+
+    // Create button should be disabled with empty name
+    const createBtn = page.getByRole('button', { name: 'Create' })
+    await expect(createBtn).toBeDisabled()
+
+    // Fill the name
+    await page.getByPlaceholder('e.g. dark-mode').fill(THEME)
+    await expect(createBtn).toBeEnabled()
+    await createBtn.click()
+
+    // Theme should appear in the list
+    await expect(page.getByText(THEME)).toBeVisible({ timeout: 5000 })
+  })
+
+  test('delete a theme via UI', async ({ page }) => {
+    // Ensure theme exists
+    await fetch(`http://localhost:${port}/api/themes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: THEME, from: 'default' }),
+    })
+
+    await page.goto('/_admin/themes')
+    await expect(page.getByText(THEME)).toBeVisible({ timeout: 5000 })
+
+    // Click delete on the theme row
+    const row = page.locator('div', { hasText: THEME }).filter({ has: page.locator('button') })
+    await row.getByRole('button', { name: 'Delete' }).click()
+
+    // Theme should disappear
+    await expect(page.getByText(THEME)).not.toBeVisible({ timeout: 5000 })
+  })
+
+  test('default theme cannot be deleted', async ({ page }) => {
+    await page.goto('/_admin/themes')
+    await expect(page.getByText('default')).toBeVisible({ timeout: 5000 })
+
+    // The default theme row should not have a delete button
+    const defaultRow = page.locator('div').filter({ hasText: 'built-in' })
+    await expect(defaultRow.getByRole('button', { name: 'Delete' })).not.toBeVisible()
+  })
+})
