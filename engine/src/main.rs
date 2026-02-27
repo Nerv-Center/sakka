@@ -28,9 +28,9 @@ fn main() -> Result<()> {
         Command::New { kind } => commands::new(&project_dir, kind),
         Command::Build { drafts, output } => builder::build(&project_dir, &output, drafts),
         #[cfg(feature = "serve")]
-        Command::Serve { port, watch } => {
+        Command::Serve { port, bind, watch } => {
             let output = project_dir.join("public");
-            serve::run(project_dir, output, port, watch)
+            serve::run(project_dir, output, port, &bind, watch)
         }
         Command::Token { action } => commands::token(&project_dir, action),
     }

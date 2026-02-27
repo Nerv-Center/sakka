@@ -29,16 +29,16 @@ test.describe('Media', () => {
     // Upload a file via the hidden input (no space/category selection needed)
     const fileInput = page.locator('input[type="file"]')
     await fileInput.setInputFiles({
-      name: 'test-image.txt',
-      mimeType: 'text/plain',
-      buffer: Buffer.from('hello e2e test'),
+      name: 'test-image.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('fake png data for e2e'),
     })
 
     // File should appear in grid
-    await expect(page.getByText('test-image.txt')).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText('test-image.png')).toBeVisible({ timeout: 5000 })
 
     // Click to select (target the grid item specifically)
-    await page.getByText('test-image.txt').first().click()
+    await page.getByText('test-image.png').first().click()
 
     // Click Delete to open confirm modal
     await page.getByRole('button', { name: 'Delete' }).click()

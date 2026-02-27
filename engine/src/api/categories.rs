@@ -346,6 +346,9 @@ pub async fn delete(
 
     // 1. Move selected posts to the chosen target (if any)
     if !payload.selected_posts.is_empty() {
+        for slug in &payload.selected_posts {
+            validate_slug(slug)?;
+        }
         if let Some(ref target_cat) = payload.target_category {
             let target_space_slug = payload.target_space.as_deref().unwrap_or(&space);
             validate_slug(target_space_slug)?;

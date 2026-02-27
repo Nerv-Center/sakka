@@ -6,7 +6,7 @@ test.describe('Content', () => {
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
     // Should show the scaffold hello-world post
     await expect(page.getByText('Hello World')).toBeVisible()
-    await expect(page.getByText('example/general')).toBeVisible()
+    await expect(page.getByText('example/general').first()).toBeVisible()
   })
 
   test('search filters posts by title', async ({ page }) => {

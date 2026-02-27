@@ -66,6 +66,7 @@ pub async fn create(
     }
 
     let base = payload.from.as_deref().unwrap_or("default");
+    validate_slug(base)?;
     let source = themes_dir.join(base);
     if !source.exists() {
         return Err(ApiError::not_found(format!(

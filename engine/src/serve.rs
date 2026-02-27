@@ -8,7 +8,7 @@ use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::Router;
 use rust_embed::Embed;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::api;
@@ -27,7 +27,7 @@ pub struct AppState {
     pub media_backend: Arc<dyn MediaBackend>,
 }
 
-pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) -> Result<()> {
+pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
         // Run initial build
@@ -58,6 +58,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
             });
         }
 
+        let has_token = state.api_token_hash.is_some();
         let api_routes = api::router(state);
 
         // Serve static files, falling back to 404.html for missing paths
@@ -79,7 +80,18 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
             .route("/_admin/", axum::routing::get(serve_admin))
             .route("/_admin/{*path}", axum::routing::get(serve_admin))
             .fallback_service(fallback)
-            .layer(CorsLayer::permissive())
+            .layer(
+                CorsLayer::new()
+                    .allow_origin(AllowOrigin::exact(
+                        HeaderValue::from_str(&format!("http://{}:{}", bind, port))
+                            .unwrap_or_else(|_| HeaderValue::from_static("http://localhost")),
+                    ))
+                    .allow_methods(AllowMethods::any())
+                    .allow_headers(AllowHeaders::list([
+                        header::CONTENT_TYPE,
+                        header::AUTHORIZATION,
+                    ])),
+            )
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
                 let hdrs = security_headers.clone();
                 async move {
@@ -91,10 +103,14 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, watch: bool) ->
                 }
             }));
 
-        let addr = format!("0.0.0.0:{}", port);
-        println!("\nServing at http://localhost:{}/", port);
-        println!("CMS at http://localhost:{}/_admin/", port);
-        println!("API at http://localhost:{}/api/", port);
+        let addr = format!("{}:{}", bind, port);
+        println!("\nServing at http://{}:{}/", bind, port);
+        println!("CMS at http://{}:{}/_admin/", bind, port);
+        println!("API at http://{}:{}/api/", bind, port);
+        if !has_token {
+            eprintln!("\nWARNING: No API token configured. All write endpoints are open.");
+            eprintln!("Run `sakka token generate` to secure your instance.");
+        }
         if watch {
             println!("Watching for changes...");
         }

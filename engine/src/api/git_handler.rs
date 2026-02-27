@@ -289,9 +289,7 @@ pub async fn update_config(
         }
     }
 
-    let toml_str = toml::to_string_pretty(&config)?;
-    let config_path = state.project_dir.join("sakka.toml");
-    std::fs::write(&config_path, toml_str)?;
+    config.save(&state.project_dir)?;
 
     Ok(Json(GitConfigResponse {
         enabled: config.git.enabled,

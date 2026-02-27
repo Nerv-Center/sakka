@@ -74,21 +74,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))
         .route("/themes/{name}/files", get(themes::list_files))
-        .route("/themes/{name}/files/{*path}", get(themes::get_file))
-        .route("/trash", get(trash::list))
-        .route("/git/status", get(git_handler::get_status))
-        .route(
-            "/git/history/{space}/{category}/{slug}",
-            get(git_handler::get_history),
-        )
-        .route(
-            "/git/version/{commit_id}/{space}/{category}/{slug}",
-            get(git_handler::get_version),
-        )
-        .route(
-            "/git/diff/{commit_id}/{space}/{category}/{slug}",
-            get(git_handler::get_diff),
-        );
+        .route("/themes/{name}/files/{*path}", get(themes::get_file));
 
     // Write routes require auth
     let protected = Router::new()
@@ -126,6 +112,20 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/trash/{space}/{category}/{slug}",
             post(trash::restore).delete(trash::destroy),
+        )
+        .route("/trash", get(trash::list))
+        .route("/git/status", get(git_handler::get_status))
+        .route(
+            "/git/history/{space}/{category}/{slug}",
+            get(git_handler::get_history),
+        )
+        .route(
+            "/git/version/{commit_id}/{space}/{category}/{slug}",
+            get(git_handler::get_version),
+        )
+        .route(
+            "/git/diff/{commit_id}/{space}/{category}/{slug}",
+            get(git_handler::get_diff),
         )
         .route("/build", post(build_handler::trigger_build))
         .route("/preview", post(build_handler::preview))
@@ -173,7 +173,14 @@ impl IntoResponse for ApiError {
 
 impl<E: Into<anyhow::Error>> From<E> for ApiError {
     fn from(err: E) -> Self {
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, err.into().to_string())
+        let err = err.into();
+        // Log full error (with paths) server-side for debugging
+        eprintln!("API error: {:#}", err);
+        // Return generic message — never leak internal paths to clients
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Internal server error".to_string(),
+        )
     }
 }
 

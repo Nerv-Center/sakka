@@ -306,20 +306,20 @@ test.describe('Theme CRUD', () => {
     await page.goto('/_admin/themes')
     await expect(page.getByText(THEME)).toBeVisible({ timeout: 5000 })
 
-    // Click delete on the theme row
-    const row = page.locator('div', { hasText: THEME }).filter({ has: page.locator('button') })
-    await row.getByRole('button', { name: 'Delete' }).click()
+    // Click delete on the theme row (use title to find the right button)
+    await page.getByTitle('Delete theme').click()
 
     // Theme should disappear
     await expect(page.getByText(THEME)).not.toBeVisible({ timeout: 5000 })
   })
 
-  test('default theme cannot be deleted', async ({ page }) => {
+  test('default theme has no delete button', async ({ page }) => {
     await page.goto('/_admin/themes')
-    await expect(page.getByText('default')).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText('built-in')).toBeVisible({ timeout: 5000 })
 
-    // The default theme row should not have a delete button
-    const defaultRow = page.locator('div').filter({ hasText: 'built-in' })
-    await expect(defaultRow.getByRole('button', { name: 'Delete' })).not.toBeVisible()
+    // Default theme uses v-if — no Delete button rendered for it.
+    // Scope to the specific row containing "built-in" marker.
+    const defaultRow = page.locator('div.flex.items-center').filter({ hasText: 'built-in' })
+    await expect(defaultRow.locator('button')).not.toBeVisible()
   })
 })

@@ -260,10 +260,9 @@ fn token_set(project_dir: &Path) -> Result<()> {
     let hash = bcrypt::hash(token, bcrypt::DEFAULT_COST)?;
     config.api_token_hash = Some(hash);
 
-    let toml_str = toml::to_string_pretty(&config)?;
-    std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
+    config.save(project_dir)?;
 
-    println!("API token hash saved to sakka.toml");
+    println!("API token hash saved to .secrets.toml");
     Ok(())
 }
 
@@ -281,12 +280,11 @@ fn token_generate(project_dir: &Path) -> Result<()> {
     let hash = bcrypt::hash(&token, bcrypt::DEFAULT_COST)?;
     config.api_token_hash = Some(hash);
 
-    let toml_str = toml::to_string_pretty(&config)?;
-    std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
+    config.save(project_dir)?;
 
     println!("Generated API token (save this — it cannot be recovered):\n");
     println!("  {}", token);
-    println!("\nHash saved to sakka.toml");
+    println!("\nHash saved to .secrets.toml");
     Ok(())
 }
 
@@ -300,8 +298,7 @@ fn token_remove(project_dir: &Path) -> Result<()> {
 
     config.api_token_hash = None;
 
-    let toml_str = toml::to_string_pretty(&config)?;
-    std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
+    config.save(project_dir)?;
 
     println!("API token removed. All write endpoints are now unprotected.");
     Ok(())

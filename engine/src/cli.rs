@@ -36,6 +36,9 @@ pub enum Command {
         /// Port number
         #[arg(short, long, default_value_t = 4444)]
         port: u16,
+        /// Bind address (default: 127.0.0.1)
+        #[arg(short, long, default_value = "127.0.0.1")]
+        bind: String,
         /// Watch for changes and rebuild
         #[arg(short, long)]
         watch: bool,

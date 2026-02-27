@@ -37,9 +37,9 @@ test.describe('Space Editor', () => {
     await page.goto('/_admin/spaces/example')
     await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
 
-    // Click "Edit theme" link
+    // Click "Edit theme" link — navigates to whatever theme the space uses
     await page.getByText('Edit theme').click()
-    await expect(page).toHaveURL(/\/_admin\/themes\/default/)
+    await expect(page).toHaveURL(/\/_admin\/themes\/\w+/)
   })
 
   test('save button is disabled when no changes', async ({ page }) => {

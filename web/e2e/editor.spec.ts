@@ -1,7 +1,16 @@
 import { test, expect } from '@playwright/test'
 
+const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
 test.describe('Editor', () => {
   test('loads existing post', async ({ page }) => {
+    // Reset hello-world title in case a previous run left it modified
+    await fetch(`${API}/spaces/example/general/posts/hello-world`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Hello World' }),
+    })
+
     await page.goto('/_admin/editor/example/general/hello-world')
     // Title should be populated
     const titleInput = page.locator('input[placeholder="Post title"]')
@@ -81,6 +90,13 @@ test.describe('Editor', () => {
 
 test.describe('Keyboard shortcuts', () => {
   test('Ctrl+S saves the post', async ({ page }) => {
+    // Reset title in case a previous run left it modified
+    await fetch(`${API}/spaces/example/general/posts/hello-world`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Hello World' }),
+    })
+
     await page.goto('/_admin/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
@@ -440,6 +456,9 @@ test.describe('Autosave draft', () => {
     // Save — should clear the draft
     await page.keyboard.press('Control+s')
     await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Brief pause to let draft clearing propagate in localStorage
+    await page.waitForTimeout(500)
 
     // Navigate away and back — should load server content, not a draft
     await page.goto('/_admin/posts')

@@ -8,6 +8,7 @@ pub struct SiteConfig {
     pub base_url: String,
     pub description: Option<String>,
     pub default_theme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub api_token_hash: Option<String>,
     pub posts_per_page: Option<usize>,
     #[serde(default)]
@@ -25,6 +26,7 @@ pub struct GitConfig {
     pub remote_url: Option<String>,
     pub auth_method: Option<String>,
     pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
     pub ssh_key_path: Option<String>,
 }
@@ -50,7 +52,9 @@ pub struct MediaConfig {
     pub endpoint: Option<String>,
     pub bucket: Option<String>,
     pub region: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub access_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub secret_key: Option<String>,
     pub public_url: Option<String>,
     #[serde(default)]
@@ -99,13 +103,122 @@ impl From<&SiteConfig> for SiteConfigPublic {
     }
 }
 
+/// Secrets that should live in `.secrets.toml` (gitignored), not `sakka.toml`.
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct SecretsConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_token_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "GitSecrets::is_empty")]
+    pub git: GitSecrets,
+    #[serde(default, skip_serializing_if = "MediaSecrets::is_empty")]
+    pub media: MediaSecrets,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct GitSecrets {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct MediaSecrets {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret_key: Option<String>,
+}
+
+impl GitSecrets {
+    pub fn is_empty(&self) -> bool {
+        self.token.is_none()
+    }
+}
+
+impl MediaSecrets {
+    pub fn is_empty(&self) -> bool {
+        self.access_key.is_none() && self.secret_key.is_none()
+    }
+}
+
+impl SecretsConfig {
+    fn is_empty(&self) -> bool {
+        self.api_token_hash.is_none()
+            && self.git.is_empty()
+            && self.media.is_empty()
+    }
+
+    fn apply_to(&self, config: &mut SiteConfig) {
+        if self.api_token_hash.is_some() {
+            config.api_token_hash = self.api_token_hash.clone();
+        }
+        if self.git.token.is_some() {
+            config.git.token = self.git.token.clone();
+        }
+        if self.media.access_key.is_some() {
+            config.media.access_key = self.media.access_key.clone();
+        }
+        if self.media.secret_key.is_some() {
+            config.media.secret_key = self.media.secret_key.clone();
+        }
+    }
+
+    fn from_config(config: &SiteConfig) -> Self {
+        SecretsConfig {
+            api_token_hash: config.api_token_hash.clone(),
+            git: GitSecrets {
+                token: config.git.token.clone(),
+            },
+            media: MediaSecrets {
+                access_key: config.media.access_key.clone(),
+                secret_key: config.media.secret_key.clone(),
+            },
+        }
+    }
+}
+
 impl SiteConfig {
+    /// Load config from `sakka.toml`, overlaying secrets from `.secrets.toml`.
     pub fn load(project_dir: &Path) -> Result<Self> {
         let path = project_dir.join("sakka.toml");
         let content = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read {}", path.display()))?;
-        let config: SiteConfig = toml::from_str(&content)?;
+        let mut config: SiteConfig = toml::from_str(&content)?;
+
+        // Overlay secrets from .secrets.toml (if it exists)
+        let secrets_path = project_dir.join(".secrets.toml");
+        if let Ok(secrets_content) = std::fs::read_to_string(&secrets_path) {
+            if let Ok(secrets) = toml::from_str::<SecretsConfig>(&secrets_content) {
+                secrets.apply_to(&mut config);
+            }
+        }
+
         Ok(config)
+    }
+
+    /// Save config: non-secret fields → `sakka.toml`, secrets → `.secrets.toml`.
+    pub fn save(&self, project_dir: &Path) -> Result<()> {
+        let secrets = SecretsConfig::from_config(self);
+
+        // Strip secrets before writing sakka.toml
+        let mut public_config = self.clone();
+        public_config.api_token_hash = None;
+        public_config.git.token = None;
+        public_config.media.access_key = None;
+        public_config.media.secret_key = None;
+
+        let toml_str = toml::to_string_pretty(&public_config)?;
+        std::fs::write(project_dir.join("sakka.toml"), toml_str)?;
+
+        // Write secrets to .secrets.toml
+        let secrets_path = project_dir.join(".secrets.toml");
+        if !secrets.is_empty() {
+            let secrets_str = toml::to_string_pretty(&secrets)?;
+            std::fs::write(&secrets_path, secrets_str)?;
+        } else if secrets_path.exists() {
+            std::fs::remove_file(&secrets_path)?;
+        }
+
+        Ok(())
     }
 
     pub fn theme(&self) -> &str {

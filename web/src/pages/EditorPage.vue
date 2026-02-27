@@ -53,6 +53,9 @@ const saveStatus = ref<'idle' | 'saved' | 'unsaved'>('idle')
 const showPreview = ref(false)
 const showMetadata = ref(false)
 const previewHtml = ref('')
+const previewSrcdoc = computed(() =>
+  `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,sans-serif;padding:1.5rem;max-width:none;margin:0;line-height:1.6}img{max-width:100%}</style></head><body>${previewHtml.value}</body></html>`
+)
 const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
 const versionNote = ref('')
 const showHistory = ref(false)
@@ -1342,7 +1345,12 @@ async function handleDelete() {
           <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
           <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
         </div>
-        <div class="p-6 prose prose-sm max-w-none" v-html="previewHtml"></div>
+        <iframe
+          :srcdoc="previewSrcdoc"
+          sandbox="allow-same-origin"
+          class="w-full flex-1 border-none bg-white"
+          style="min-height: 200px"
+        ></iframe>
       </div>
 
       <!-- Post Media pane -->

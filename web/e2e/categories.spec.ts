@@ -7,7 +7,7 @@ test.describe('Categories in Space Editor', () => {
     // General category name button
     await expect(page.getByRole('button', { name: 'General' })).toBeVisible()
     // General shows post count
-    await expect(page.getByText(/\d+ posts?/)).toBeVisible()
+    await expect(page.getByText(/\d+ posts?/).first()).toBeVisible()
   })
 
   test('general category has no delete button', async ({ page }) => {
@@ -36,7 +36,7 @@ test.describe('Categories in Space Editor', () => {
     // New category should appear in the list
     await expect(page.getByText('E2E Test Category')).toBeVisible({ timeout: 5000 })
     await expect(page.getByText('e2e-test-category')).toBeVisible()
-    await expect(page.getByText('0 posts')).toBeVisible()
+    await expect(page.getByText('0 posts').first()).toBeVisible()
   })
 
   test('rename category by clicking name', async ({ page }) => {
@@ -89,8 +89,20 @@ test.describe('Categories in Space Editor', () => {
   })
 
   test('delete category with posts shows picker modal', async ({ page }) => {
-    // Create a post in a new category via API first
     const baseUrl = `http://localhost:${process.env.TEST_PORT || 4445}`
+
+    // Clean up leftover artifacts from prior runs
+    await fetch(`${baseUrl}/api/spaces/example/general/posts/test-post-in-category`, { method: 'DELETE' })
+    await fetch(`${baseUrl}/api/trash/example/general/test-post-in-category`, { method: 'DELETE' })
+    await fetch(`${baseUrl}/api/spaces/example/has-posts/posts/test-post-in-category`, { method: 'DELETE' })
+    await fetch(`${baseUrl}/api/trash/example/has-posts/test-post-in-category`, { method: 'DELETE' })
+    await fetch(`${baseUrl}/api/spaces/example/categories/has-posts`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+
+    // Create a post in a new category via API
     await fetch(`${baseUrl}/api/spaces/example/categories`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

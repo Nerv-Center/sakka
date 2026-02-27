@@ -307,6 +307,7 @@ function handleKeydown(e: KeyboardEvent) {
           <iframe
             ref="previewRef"
             :src="previewUrl"
+            sandbox="allow-same-origin allow-scripts"
             class="flex-1 w-full border-none bg-white"
           ></iframe>
         </div>
