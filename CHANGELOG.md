@@ -2,6 +2,42 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.6.0 - 2026-02-27
+#### Features
+- add soft delete with .trash/ directory and trash API - (6c168e0) - 0xdev
+- add version notes to editor save - (8eec681) - 0xdev
+#### Bug Fixes
+- add rate limiting, body size limits, and magic byte validation - (5d0ef4d) - 0xdev
+- security hardening — secrets isolation, input validation, XSS prevention - (3b742ce) - 0xdev
+#### Miscellaneous Chores
+- add supply chain security tooling - (4472167) - 0xdev
+
+- - -
+
+## web-0.7.0 - 2026-02-27
+#### Features
+- (**web**) add move posts UI, trash page, and E2E tests - (ea97d59) - 0xdev
+- (**web**) add localStorage autosave and version note UI - (ef65c95) - 0xdev
+- add version notes to editor save - (8eec681) - 0xdev
+#### Bug Fixes
+- add rate limiting, body size limits, and magic byte validation - (5d0ef4d) - 0xdev
+- security hardening — secrets isolation, input validation, XSS prevention - (3b742ce) - 0xdev
+
+- - -
+
+## 0.6.0 - 2026-02-27
+### Package updates
+- web bumped to web-0.7.0
+- engine bumped to engine-0.6.0
+### Global changes
+#### Bug Fixes
+- security hardening — secrets isolation, input validation, XSS prevention - (3b742ce) - 0xdev
+#### Miscellaneous Chores
+- gitignore engine/media/ runtime artifact - (52e0ae6) - 0xdev
+- add supply chain security tooling - (4472167) - 0xdev
+
+- - -
+
 ## engine-0.5.0 - 2026-02-26
 #### Features
 - rework category delete to always preserve posts - (63c237f) - 0xdev
