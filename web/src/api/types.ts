@@ -67,6 +67,7 @@ export interface PostFull extends PostInfo {
 
 export interface CreatePost {
   title: string
+  slug?: string
   tags?: string[]
   summary?: string
   draft?: boolean
@@ -75,6 +76,7 @@ export interface CreatePost {
 
 export interface UpdatePost {
   title?: string
+  slug?: string
   tags?: string[]
   summary?: string
   draft?: boolean

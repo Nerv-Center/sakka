@@ -37,6 +37,7 @@ pub struct PostEntry {
 #[derive(Deserialize)]
 pub struct CreatePost {
     title: String,
+    slug: Option<String>,
     tags: Option<Vec<String>>,
     summary: Option<String>,
     draft: Option<bool>,
@@ -46,6 +47,7 @@ pub struct CreatePost {
 #[derive(Deserialize)]
 pub struct UpdatePost {
     title: Option<String>,
+    slug: Option<String>,
     tags: Option<Vec<String>>,
     summary: Option<String>,
     draft: Option<bool>,
@@ -230,7 +232,20 @@ pub async fn create(
     validate_slug(&space)?;
     validate_slug(&category)?;
 
-    let slug = slug::slugify(&payload.title);
+    let slug = match &payload.slug {
+        Some(s) if !s.is_empty() => {
+            let s = slug::slugify(s);
+            if s.is_empty() {
+                return Err(ApiError::bad_request(
+                    "Slug resolves to empty after sanitization",
+                ));
+            }
+            s
+        }
+        _ => slug::slugify(&payload.title),
+    };
+    validate_slug(&slug)?;
+
     let cat_dir = state
         .project_dir
         .join("content")
@@ -349,7 +364,41 @@ pub async fn update(
 
     // Use proper TOML serialization (prevents injection)
     let content = serialize_post(&fm, &body)?;
-    std::fs::write(&path, content)?;
+
+    // Slug rename
+    let new_slug = if let Some(ref req) = payload.slug {
+        let s = slug::slugify(req);
+        if s.is_empty() {
+            return Err(ApiError::bad_request(
+                "Slug resolves to empty after sanitization",
+            ));
+        }
+        validate_slug(&s)?;
+        s
+    } else {
+        slug.clone()
+    };
+
+    let cat_dir = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&category);
+
+    if new_slug != slug {
+        let new_path = cat_dir.join(format!("{}.typ", new_slug));
+        if new_path.exists() {
+            return Err(ApiError::conflict(format!(
+                "Post '{}' already exists",
+                new_slug
+            )));
+        }
+        std::fs::write(&new_path, &content)?;
+        std::fs::remove_file(&path)?;
+        changes.push("slug");
+    } else {
+        std::fs::write(&path, &content)?;
+    }
 
     let is_publishing = changes.contains(&"publish");
 
@@ -362,14 +411,14 @@ pub async fn update(
     };
 
     if is_publishing {
-        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
-        let msg = append_note(format!("Publish {}", slug));
+        let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
+        let msg = append_note(format!("Publish {}", new_slug));
         crate::git::try_squash_and_commit(&state.project_dir, &rel_path, &msg);
     } else {
         let subject = if changes.is_empty() {
-            format!("Touch {}", slug)
+            format!("Touch {}", new_slug)
         } else {
-            format!("Update {}: {}", slug, changes.join(", "))
+            format!("Update {}: {}", new_slug, changes.join(", "))
         };
         crate::git::try_commit(&state.project_dir, &append_note(subject));
     }
@@ -379,7 +428,7 @@ pub async fn update(
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
 
     Ok(Json(PostInfo {
-        slug,
+        slug: new_slug,
         title: fm.title,
         date: fm.date,
         tags: fm.tags,

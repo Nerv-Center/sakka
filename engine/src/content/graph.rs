@@ -555,6 +555,7 @@ mod tests {
             refs: vec![],
             series: None,
             episode: None,
+            deleted_at: None,
         }
     }
 
@@ -638,6 +639,7 @@ mod tests {
             refs: vec![],
             series: None,
             episode: None,
+            deleted_at: None,
         };
 
         let goku = graph.add_node(NodeKind::Content(ContentData {

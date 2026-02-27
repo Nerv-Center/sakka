@@ -95,10 +95,29 @@ let mergeView: MergeView | null = null
 const slug = ref(paramSlug ?? '')
 
 const isEditing = computed(() => !!slug.value)
+
+// --- Slug editor state ---
+const customSlug = ref('')
+const slugManuallyEdited = ref(false)
+const slugEditing = ref(false)
+
+function clientSlugify(s: string): string {
+  return s.toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-')
+}
+
+const effectiveSlug = computed(() => {
+  if (isEditing.value) return slugEditing.value ? customSlug.value : slug.value
+  return slugManuallyEdited.value ? customSlug.value : clientSlugify(title.value)
+})
 const canSave = computed(() =>
   title.value.trim() !== '' &&
   selectedSpace.value !== '' &&
   selectedCategory.value !== '' &&
+  effectiveSlug.value !== '' &&
   !saving.value &&
   !(isEditing.value && saveStatus.value === 'saved')
 )
@@ -351,7 +370,7 @@ function markDirty() {
 }
 
 // Mark dirty on frontmatter changes (ready is set after init to avoid false triggers)
-watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, series, episode, refs], () => {
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, series, episode, refs, customSlug, slugEditing], () => {
   if (ready) markDirty()
 }, { deep: true })
 
@@ -798,17 +817,29 @@ async function save() {
 
   try {
     if (isEditing.value) {
-      await updatePost(selectedSpace.value, selectedCategory.value, slug.value, {
+      const slugPayload = slugEditing.value && customSlug.value !== slug.value
+        ? customSlug.value : undefined
+      const oldDraftKey = draftKey()
+      const result = await updatePost(selectedSpace.value, selectedCategory.value, slug.value, {
         title: title.value,
+        slug: slugPayload,
         tags: tags.value,
         summary: summary.value || undefined,
         draft: draft.value,
         body: body.value,
         note: versionNote.value || undefined,
       })
+      if (result.slug !== slug.value) {
+        localStorage.removeItem(oldDraftKey)
+        slug.value = result.slug
+        slugEditing.value = false
+        customSlug.value = ''
+        router.replace(`/editor/${selectedSpace.value}/${selectedCategory.value}/${result.slug}`)
+      }
     } else {
       const result = await createPost(selectedSpace.value, selectedCategory.value, {
         title: title.value,
+        slug: slugManuallyEdited.value ? effectiveSlug.value : undefined,
         tags: tags.value,
         summary: summary.value || undefined,
         draft: draft.value,
@@ -816,6 +847,8 @@ async function save() {
       })
       // Post created — switch to edit mode
       slug.value = result.slug
+      slugManuallyEdited.value = false
+      customSlug.value = ''
       router.replace(`/editor/${selectedSpace.value}/${selectedCategory.value}/${result.slug}`)
     }
     saveStatus.value = 'saved'
@@ -1050,6 +1083,61 @@ async function handleDelete() {
         class="w-full text-2xl font-bold text-gray-900 border-none outline-none bg-transparent p-0 placeholder-gray-300"
       >
 
+      <!-- Slug -->
+      <div class="flex items-center gap-2 mt-2">
+        <span class="text-xs text-gray-400 shrink-0 w-7">Slug</span>
+        <template v-if="!isEditing">
+          <input
+            v-if="slugManuallyEdited"
+            :value="customSlug"
+            type="text"
+            placeholder="custom-slug"
+            class="flex-1 px-2 py-0.5 text-sm font-mono rounded-md border border-indigo-300 bg-white outline-none focus:border-indigo-400"
+            @input="customSlug = clientSlugify(($event.target as HTMLInputElement).value)"
+          >
+          <span
+            v-else
+            class="flex-1 text-sm font-mono text-gray-400 cursor-pointer hover:text-gray-600 px-2 py-0.5 rounded-md hover:bg-gray-50 transition-colors truncate"
+            title="Click to customize slug"
+            @click="slugManuallyEdited = true; customSlug = clientSlugify(title)"
+          >{{ clientSlugify(title) || 'untitled' }}</span>
+          <button
+            v-if="slugManuallyEdited"
+            class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+            title="Reset to auto-generated"
+            @click="slugManuallyEdited = false; customSlug = ''"
+          ><div class="i-carbon-reset text-sm"></div></button>
+        </template>
+        <template v-else>
+          <input
+            v-if="slugEditing"
+            :value="customSlug"
+            type="text"
+            class="flex-1 px-2 py-0.5 text-sm font-mono rounded-md border border-amber-300 bg-amber-50 outline-none focus:border-amber-400"
+            @input="customSlug = clientSlugify(($event.target as HTMLInputElement).value)"
+          >
+          <span
+            v-else
+            class="flex-1 text-sm font-mono text-gray-500 px-2 py-0.5 truncate"
+          >{{ slug }}</span>
+          <button
+            v-if="!slugEditing"
+            class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+            title="Rename slug (changes the URL)"
+            @click="slugEditing = true; customSlug = slug"
+          ><div class="i-carbon-edit text-sm"></div></button>
+          <button
+            v-if="slugEditing"
+            class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+            title="Cancel rename"
+            @click="slugEditing = false; customSlug = ''"
+          ><div class="i-carbon-close text-sm"></div></button>
+        </template>
+      </div>
+      <div v-if="selectedSpace && selectedCategory && effectiveSlug" class="text-xs text-gray-400 mt-0.5 ml-9 font-mono truncate">
+        /{{ selectedSpace }}/{{ selectedCategory }}/{{ effectiveSlug }}/
+      </div>
+
       <!-- Location + Date row -->
       <div class="flex items-center gap-2 mt-3 flex-wrap">
         <select
@@ -1121,72 +1209,64 @@ async function handleDelete() {
           class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer flex items-center gap-1 p-0"
           @click="showMetadata = !showMetadata"
         >
-          <span class="transition-transform inline-block" :class="showMetadata ? 'rotate-90' : ''">&#9656;</span>
+          <div class="i-carbon-chevron-right text-[10px] transition-transform" :class="showMetadata ? 'rotate-90' : ''"></div>
           Metadata
-          <span v-if="summary || series || refs.length" class="ml-1 px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-500 text-[10px]">
+          <span v-if="summary || series || refs.length" class="ml-1 w-4 h-4 rounded-full bg-gray-200 text-gray-500 text-[10px] inline-flex items-center justify-center">
             {{ [summary ? 1 : 0, series ? 1 : 0, refs.length ? 1 : 0].reduce((a, b) => a + b, 0) }}
           </span>
         </button>
 
-        <div v-if="showMetadata" class="mt-2 space-y-2.5 pl-3 border-l-2 border-gray-100">
+        <div v-if="showMetadata" class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 items-center">
           <!-- Summary -->
-          <div>
-            <label class="block text-xs text-gray-500 mb-0.5">Summary</label>
+          <label class="text-xs text-gray-400 select-none">Summary</label>
+          <input
+            v-model="summary"
+            type="text"
+            placeholder="One-line summary..."
+            class="w-full px-2 py-1 text-sm rounded bg-transparent border border-transparent outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white transition-colors"
+          >
+
+          <!-- Series + Episode -->
+          <label class="text-xs text-gray-400 select-none">Series</label>
+          <div class="flex items-center gap-2">
             <input
-              v-model="summary"
+              v-model="series"
               type="text"
-              placeholder="One-line summary..."
-              class="w-full px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
+              placeholder="series-slug"
+              class="flex-1 px-2 py-1 text-sm font-mono rounded bg-transparent border border-transparent outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white transition-colors"
+            >
+            <span class="text-xs text-gray-300">#</span>
+            <input
+              v-model.number="episode"
+              type="number"
+              min="1"
+              placeholder="—"
+              class="w-14 px-2 py-1 text-sm rounded bg-transparent border border-transparent outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white transition-colors text-center"
             >
           </div>
 
-          <!-- Series + Episode -->
-          <div class="flex items-end gap-3">
-            <div class="flex-1">
-              <label class="block text-xs text-gray-500 mb-0.5">Series</label>
-              <input
-                v-model="series"
-                type="text"
-                placeholder="series-slug"
-                class="w-full px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 font-mono"
-              >
-            </div>
-            <div class="w-20">
-              <label class="block text-xs text-gray-500 mb-0.5">Episode</label>
-              <input
-                v-model.number="episode"
-                type="number"
-                min="1"
-                placeholder="#"
-                class="w-full px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              >
-            </div>
-          </div>
-
           <!-- Refs -->
-          <div>
-            <label class="block text-xs text-gray-500 mb-0.5">References</label>
-            <div class="flex items-center flex-wrap gap-1.5">
-              <span
-                v-for="(r, i) in refs"
-                :key="r"
-                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600 font-mono"
-              >
-                {{ r }}
-                <button
-                  class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
-                  @click="removeRef(i)"
-                >&times;</button>
-              </span>
-              <input
-                v-model="refInput"
-                type="text"
-                placeholder="path/to/ref"
-                class="border-none outline-none bg-transparent text-sm text-gray-700 placeholder-gray-400 w-32 py-0.5 font-mono"
-                @keydown="handleRefKeydown"
-                @blur="addRef"
-              >
-            </div>
+          <label class="text-xs text-gray-400 select-none self-start mt-1">Refs</label>
+          <div class="flex items-center flex-wrap gap-1.5 py-0.5">
+            <span
+              v-for="(r, i) in refs"
+              :key="r"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-gray-100 text-gray-600 font-mono"
+            >
+              {{ r }}
+              <button
+                class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
+                @click="removeRef(i)"
+              >&times;</button>
+            </span>
+            <input
+              v-model="refInput"
+              type="text"
+              placeholder="add ref..."
+              class="border-none outline-none bg-transparent text-sm text-gray-700 placeholder-gray-300 w-24 py-0.5 font-mono"
+              @keydown="handleRefKeydown"
+              @blur="addRef"
+            >
           </div>
         </div>
       </div>

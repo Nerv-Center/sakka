@@ -114,6 +114,7 @@ mod tests {
             output_dir: tmp.join("public"),
             api_token_hash: None,
             media_backend,
+            rate_limiter: crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,
