@@ -121,6 +121,7 @@ export interface SiteConfig {
   description: string | null
   default_theme: string | null
   posts_per_page: number | null
+  locale: string | null
 }
 
 export interface SettingsResponse {
@@ -134,6 +135,7 @@ export interface UpdateSettings {
   description?: string
   default_theme?: string
   posts_per_page?: number
+  locale?: string
 }
 
 // --- Themes ---

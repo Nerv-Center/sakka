@@ -8,6 +8,9 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import MoveModal from '../components/ui/MoveModal.vue'
 import TagFilterModal from '../components/TagFilterModal.vue'
+import { useLocale } from '../composables/useLocale'
+
+const { formatDate } = useLocale()
 import SearchSelect from '../components/SearchSelect.vue'
 
 const router = useRouter()
@@ -500,7 +503,7 @@ async function executeMove(targetSpace: string, targetCategory: string) {
             <td class="py-2.5 px-4 font-mono text-xs text-gray-500">
               {{ post.space }}/{{ post.category }}
             </td>
-            <td class="py-2.5 px-4 text-gray-500">{{ post.date }}</td>
+            <td class="py-2.5 px-4 text-gray-500">{{ formatDate(post.date) }}</td>
             <td class="py-2.5 px-4">
               <span
                 class="inline-block px-2 py-0.5 rounded-full text-xs font-medium"

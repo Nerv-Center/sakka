@@ -5,6 +5,9 @@ import { listAllPosts, listSpaces } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
+import { useLocale } from '../composables/useLocale'
+
+const { formatDate } = useLocale()
 
 const router = useRouter()
 
@@ -105,7 +108,7 @@ function openPost(post: PostEntry) {
             >
               {{ post.draft ? 'Draft' : 'Published' }}
             </span>
-            <div class="text-xs text-gray-400 shrink-0">{{ post.date }}</div>
+            <div class="text-xs text-gray-400 shrink-0">{{ formatDate(post.date) }}</div>
           </div>
         </div>
       </div>

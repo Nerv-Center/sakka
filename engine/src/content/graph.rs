@@ -568,6 +568,7 @@ mod tests {
             default_theme: None,
             api_token_hash: None,
             posts_per_page: None,
+            locale: None,
             headers: Default::default(),
             git: Default::default(),
             media: Default::default(),

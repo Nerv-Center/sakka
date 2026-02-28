@@ -11,6 +11,7 @@ pub struct SiteConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_token_hash: Option<String>,
     pub posts_per_page: Option<usize>,
+    pub locale: Option<String>,
     #[serde(default)]
     pub headers: HeadersConfig,
     #[serde(default)]
@@ -89,6 +90,7 @@ pub struct SiteConfigPublic {
     pub description: Option<String>,
     pub default_theme: Option<String>,
     pub posts_per_page: Option<usize>,
+    pub locale: Option<String>,
 }
 
 impl From<&SiteConfig> for SiteConfigPublic {
@@ -99,6 +101,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             description: c.description.clone(),
             default_theme: c.default_theme.clone(),
             posts_per_page: c.posts_per_page,
+            locale: c.locale.clone(),
         }
     }
 }

@@ -19,6 +19,9 @@ import {
 import type { SpaceInfo, CategoryInfo, TagInfo, VersionEntry, VersionContent, MediaEntry } from '../api/types'
 import PostMetaEditor from '../components/PostMetaEditor.vue'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
+import { useLocale } from '../composables/useLocale'
+
+const { t, formatDate, formatRelative } = useLocale()
 
 const route = useRoute()
 const router = useRouter()
@@ -181,6 +184,17 @@ function loadDraft() {
 
     // Existing post: check for conflict
     if (data.serverHash === currentServerHash) {
+      // Hash matches — but is the draft actually different from what we loaded?
+      const same = data.title === title.value &&
+        data.body === body.value &&
+        data.summary === summary.value &&
+        data.draft === draft.value &&
+        JSON.stringify(data.tags) === JSON.stringify(tags.value)
+      if (same) {
+        // Stale draft — discard it
+        localStorage.removeItem(key)
+        return
+      }
       // No conflict — silently restore
       title.value = data.title
       body.value = data.body
@@ -540,19 +554,8 @@ async function handleRestore() {
   }
 }
 
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso)
-  const now = Date.now()
-  const diff = now - date.getTime()
-  const mins = Math.floor(diff / 60000)
-  if (mins < 1) return 'Just now'
-  if (mins < 60) return `${mins}m ago`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
-  return date.toLocaleDateString()
-}
+// formatTimestamp → useLocale().formatRelative
+const formatTimestamp = formatRelative
 
 // --- Commit message parsing ---
 function commitLabel(message: string): string {
@@ -905,7 +908,7 @@ async function handleDelete() {
       </button>
 
       <!-- Date -->
-      <span class="text-xs font-mono text-gray-400">{{ date }}</span>
+      <span v-if="isEditing" class="text-xs text-gray-400">{{ t('created') }} {{ formatDate(date) }}</span>
 
       <div class="flex-1"></div>
 

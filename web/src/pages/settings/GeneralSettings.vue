@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
+import { useLocale, LOCALE_OPTIONS } from '../../composables/useLocale'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -12,10 +13,12 @@ const baseUrl = ref('')
 const description = ref('')
 const defaultTheme = ref('')
 const postsPerPage = ref(10)
+const siteLocale = ref('')
 const themes = ref<string[]>([])
 
 const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
+const { setLocale } = useLocale()
 
 onMounted(async () => {
   try {
@@ -25,7 +28,9 @@ onMounted(async () => {
     description.value = settings.config.description ?? ''
     defaultTheme.value = settings.config.default_theme ?? ''
     postsPerPage.value = settings.config.posts_per_page ?? 10
+    siteLocale.value = settings.config.locale ?? ''
     themes.value = settings.themes
+    setLocale(siteLocale.value)
   } catch (e: any) {
     error.value = e.message || 'Failed to load settings'
   } finally {
@@ -39,13 +44,17 @@ const themeOptions = computed(() => [
 ])
 
 function saveSettings() {
-  save(() => updateSettings({
-    title: title.value,
-    base_url: baseUrl.value,
-    description: description.value || undefined,
-    default_theme: defaultTheme.value || undefined,
-    posts_per_page: postsPerPage.value,
-  }))
+  save(async () => {
+    await updateSettings({
+      title: title.value,
+      base_url: baseUrl.value,
+      description: description.value || undefined,
+      default_theme: defaultTheme.value || undefined,
+      posts_per_page: postsPerPage.value,
+      locale: siteLocale.value || undefined,
+    })
+    setLocale(siteLocale.value)
+  })
 }
 </script>
 
@@ -97,6 +106,10 @@ function saveSettings() {
               </FormField>
             </div>
           </div>
+
+          <FormField label="Locale" hint="Controls how dates are displayed in the admin">
+            <SearchSelect v-model="siteLocale" :options="LOCALE_OPTIONS" placeholder="Auto (browser default)" />
+          </FormField>
         </div>
       </SectionCard>
 

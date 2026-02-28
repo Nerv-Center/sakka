@@ -5,6 +5,9 @@ import type { TrashedPost } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
+import { useLocale } from '../composables/useLocale'
+
+const { formatRelative } = useLocale()
 
 const items = ref<TrashedPost[]>([])
 const loading = ref(true)
@@ -112,20 +115,6 @@ async function executeDestroy() {
   }
 }
 
-function formatDate(iso: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const now = Date.now()
-  const diff = now - d.getTime()
-  const mins = Math.floor(diff / 60000)
-  if (mins < 1) return 'Just now'
-  if (mins < 60) return `${mins}m ago`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
-  return d.toLocaleDateString()
-}
 </script>
 
 <template>
@@ -222,7 +211,7 @@ function formatDate(iso: string): string {
               {{ item.space }}/{{ item.category }}
             </td>
             <td class="py-2.5 px-4 text-gray-500 text-xs">
-              {{ formatDate(item.deleted_at) }}
+              {{ formatRelative(item.deleted_at) }}
             </td>
             <td class="py-2.5 px-4 text-right">
               <div class="flex items-center justify-end gap-0.5">

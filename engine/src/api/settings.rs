@@ -22,6 +22,7 @@ pub struct UpdateSettings {
     pub description: Option<String>,
     pub default_theme: Option<String>,
     pub posts_per_page: Option<usize>,
+    pub locale: Option<String>,
 }
 
 pub async fn get_settings(
@@ -56,6 +57,9 @@ pub async fn update_settings(
     }
     if let Some(per_page) = payload.posts_per_page {
         config.posts_per_page = Some(per_page);
+    }
+    if let Some(locale) = payload.locale {
+        config.locale = if locale.is_empty() { None } else { Some(locale) };
     }
 
     let toml_str = toml::to_string_pretty(&config)?;

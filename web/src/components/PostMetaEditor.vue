@@ -73,24 +73,8 @@ function handleCreateCategory() {
 
 <template>
   <div class="px-6 py-4 bg-white border-b border-gray-200 shrink-0">
-    <!-- Title -->
-    <input
-      v-model="title"
-      type="text"
-      placeholder="Post title"
-      class="w-full text-2xl font-bold text-gray-900 border-none outline-none bg-transparent p-0 placeholder-gray-300"
-    >
-
-    <!-- Summary as subtitle -->
-    <input
-      v-model="summary"
-      type="text"
-      placeholder="Add a summary..."
-      class="w-full mt-1 text-sm text-gray-500 italic border-none outline-none bg-transparent p-0 placeholder-gray-300"
-    >
-
     <!-- Breadcrumb location bar -->
-    <div class="mt-3 flex items-center bg-gray-50 rounded-lg border border-gray-200 px-1.5 py-1 gap-0.5 flex-wrap">
+    <div class="flex items-center bg-gray-50 rounded-lg border border-gray-200 px-1.5 py-1 gap-0.5 flex-wrap">
       <!-- Space -->
       <SearchSelect
         v-if="isNew"
@@ -191,6 +175,22 @@ function handleCreateCategory() {
       </template>
 
     </div>
+
+    <!-- Title -->
+    <input
+      v-model="title"
+      type="text"
+      placeholder="Post title"
+      class="w-full mt-3 text-2xl font-bold text-gray-900 border-none outline-none bg-transparent p-0 placeholder-gray-300"
+    >
+
+    <!-- Summary as subtitle -->
+    <input
+      v-model="summary"
+      type="text"
+      placeholder="Add a summary..."
+      class="w-full mt-1 text-sm text-gray-500 italic border-none outline-none bg-transparent p-0 placeholder-gray-300"
+    >
 
     <!-- Tags -->
     <div class="mt-3">
