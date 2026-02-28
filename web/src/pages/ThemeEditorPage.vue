@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import {
-  getThemeFile, updateThemeFile, triggerBuild, listAllPosts,
+  getThemeFile, updateThemeFile, triggerBuild,
 } from '../api/client'
 import { parseCssVars, classifyValue, colorToHex, varLabel, RANGE_META, parseRangeValue, formatRangeValue, VAR_GROUPS } from '../utils/css-vars'
 import type { BaseCssVar } from '../utils/css-vars'
@@ -56,7 +56,6 @@ const pickerVar = computed(() => {
 const fileContent = ref('')
 const originalContent = ref('')
 const cssVars = ref<BaseCssVar[]>([])
-const allPosts = ref<{ space: string; category: string; slug: string }[]>([])
 
 // --- Groups ---
 const activeGroup = ref('colors')
@@ -79,23 +78,15 @@ const hasDecoImage = computed(() => {
 // --- Load ---
 onMounted(async () => {
   try {
-    const [styleFile, posts] = await Promise.all([
-      getThemeFile(themeSlug, 'static/style.css'),
-      listAllPosts().catch(() => []),
-    ])
+    const styleFile = await getThemeFile(themeSlug, 'static/style.css')
 
     fileContent.value = styleFile.content
     originalContent.value = styleFile.content
     cssVars.value = parseCssVars(styleFile.content)
-    allPosts.value = posts
 
-    // Pick preview URL
-    if (allPosts.value.length > 0) {
-      const p = allPosts.value[0]
-      previewUrl.value = `/${p.space}/${p.category}/${p.slug}/`
-    } else {
-      previewUrl.value = '/'
-    }
+    // Preview the home page — always exists after a build and shows
+    // the most theme elements (header, nav, post cards, footer).
+    previewUrl.value = '/'
   } catch (e: any) {
     error.value = e.message || 'Failed to load theme'
   } finally {
