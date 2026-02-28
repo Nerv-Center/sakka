@@ -114,6 +114,10 @@ pub async fn create(
     validate_slug(&space)?;
 
     let slug = slug::slugify(&payload.name);
+    if slug.is_empty() {
+        return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
+    }
+    validate_slug(&slug)?;
     let space_dir = state.project_dir.join("content").join(&space);
     if !space_dir.exists() {
         return Err(ApiError::not_found(format!("Space '{}' not found", space)));
@@ -192,6 +196,10 @@ pub async fn update(
     // "general" is a protected system category — allow name/description
     // changes but never rename the directory.
     let new_slug = slug::slugify(&name);
+    if new_slug.is_empty() {
+        return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
+    }
+    validate_slug(&new_slug)?;
     let final_dir = if slug == "general" {
         cat_dir
     } else if new_slug != slug {

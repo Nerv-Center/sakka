@@ -1,6 +1,37 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page, type Locator } from '@playwright/test'
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
+/**
+ * Helper: interact with a SearchSelect component.
+ * Finds the trigger by placeholder text, opens it, optionally searches, then clicks the option.
+ */
+async function pickSearchSelect(page: Page, placeholder: string, optionText: string) {
+  // Click the trigger button whose span contains the placeholder or current label
+  const trigger = page.locator('button', { hasText: placeholder }).first()
+  if (!(await trigger.isVisible())) {
+    // Might already have a value — find by the container's SearchSelect trigger
+    const allTriggers = page.locator('.relative.inline-flex > button')
+    for (let i = 0; i < await allTriggers.count(); i++) {
+      const btn = allTriggers.nth(i)
+      if (await btn.isVisible()) {
+        await btn.click()
+        break
+      }
+    }
+  } else {
+    await trigger.click()
+  }
+
+  // Type in the search input inside the dropdown
+  const searchInput = page.locator('input[placeholder="Search..."]')
+  await expect(searchInput).toBeVisible({ timeout: 3000 })
+  await searchInput.fill(optionText)
+
+  // Click the matching option
+  const option = page.locator('.max-h-48 > div').filter({ hasText: optionText }).first()
+  await option.click()
+}
 
 test.describe('Editor', () => {
   test('loads existing post', async ({ page }) => {
@@ -29,13 +60,11 @@ test.describe('Editor', () => {
     const titleInput = page.locator('input[placeholder="Post title"]')
     await titleInput.fill('E2E Test Post')
 
-    // Select space and category (selects inside <main>, not sidebar)
-    const spaceSelect = page.locator('main select').first()
-    await spaceSelect.selectOption('example')
-    // Wait for categories to load
-    const categorySelect = page.locator('main select').nth(1)
-    await expect(categorySelect).toBeEnabled({ timeout: 5000 })
-    await categorySelect.selectOption('general')
+    // Select space and category via SearchSelect dropdowns
+    await pickSearchSelect(page, 'Space...', 'Example')
+    // Wait briefly for categories to load after space selection
+    await page.waitForTimeout(500)
+    await pickSearchSelect(page, 'Category...', 'General')
 
     // Type in CodeMirror
     const editor = page.locator('.cm-content')
@@ -482,12 +511,10 @@ test.describe('Autosave draft', () => {
     // Fill in some content
     await titleInput.fill('Unsaved New Post')
 
-    // Select space and category
-    const spaceSelect = page.locator('main select').first()
-    await spaceSelect.selectOption('example')
-    const categorySelect = page.locator('main select').nth(1)
-    await expect(categorySelect).toBeEnabled({ timeout: 5000 })
-    await categorySelect.selectOption('general')
+    // Select space and category via SearchSelect dropdowns
+    await pickSearchSelect(page, 'Space...', 'Example')
+    await page.waitForTimeout(500)
+    await pickSearchSelect(page, 'Category...', 'General')
 
     // Wait for autosave
     await page.waitForTimeout(2500)
@@ -499,5 +526,149 @@ test.describe('Autosave draft', () => {
     await page.goto('/_admin/editor')
     await expect(titleInput).toHaveValue('Unsaved New Post', { timeout: 10_000 })
     await expect(page.getByText('Unsaved changes')).toBeVisible()
+  })
+})
+
+test.describe('SearchSelect', () => {
+  test('opens dropdown on click and shows options', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Click the space SearchSelect trigger
+    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
+    await spaceTrigger.click()
+
+    // Dropdown should appear with search input and at least one option
+    const searchInput = page.locator('input[placeholder="Search..."]')
+    await expect(searchInput).toBeVisible({ timeout: 3000 })
+    await expect(page.locator('.max-h-48 > div').first()).toBeVisible()
+  })
+
+  test('filters options by typing', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Open space dropdown
+    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
+    await spaceTrigger.click()
+
+    const searchInput = page.locator('input[placeholder="Search..."]')
+    await searchInput.fill('zzz_nonexistent')
+
+    // Should show "No results"
+    await expect(page.getByText('No results')).toBeVisible()
+  })
+
+  test('selects option and updates trigger label', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Select a space
+    await pickSearchSelect(page, 'Space...', 'Example')
+
+    // Trigger should now show "Example" instead of "Space..."
+    await expect(page.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+  })
+
+  test('keyboard navigation works', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Open space dropdown
+    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
+    await spaceTrigger.click()
+
+    const searchInput = page.locator('input[placeholder="Search..."]')
+    await expect(searchInput).toBeVisible({ timeout: 3000 })
+
+    // Arrow down to highlight first option
+    await searchInput.press('ArrowDown')
+
+    // The first option should be highlighted (bg-indigo-50)
+    const firstOption = page.locator('.max-h-48 > div').first()
+    await expect(firstOption).toHaveClass(/bg-indigo-50/)
+
+    // Capture the text of the highlighted option before pressing Enter
+    const optionText = await firstOption.locator('span').first().textContent()
+
+    // Press Enter to select
+    await searchInput.press('Enter')
+
+    // Dropdown should close
+    await expect(searchInput).not.toBeVisible()
+
+    // Trigger should show the selected option text
+    const breadcrumb = page.locator('.bg-gray-50.rounded-lg')
+    await expect(breadcrumb.locator('button').first()).toContainText(optionText!, { timeout: 5000 })
+  })
+
+  test('Escape closes dropdown without selecting', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Open space dropdown
+    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
+    await spaceTrigger.click()
+
+    const searchInput = page.locator('input[placeholder="Search..."]')
+    await expect(searchInput).toBeVisible({ timeout: 3000 })
+
+    // Press Escape
+    await searchInput.press('Escape')
+
+    // Dropdown should close
+    await expect(searchInput).not.toBeVisible()
+
+    // Trigger should still show placeholder
+    await expect(page.locator('button', { hasText: 'Space...' }).first()).toBeVisible()
+  })
+
+  test('click outside closes dropdown', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Open space dropdown
+    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
+    await spaceTrigger.click()
+
+    const searchInput = page.locator('input[placeholder="Search..."]')
+    await expect(searchInput).toBeVisible({ timeout: 3000 })
+
+    // Click outside (on the title input)
+    await page.locator('input[placeholder="Post title"]').click()
+
+    // Dropdown should close
+    await expect(searchInput).not.toBeVisible()
+  })
+
+  test('category dropdown is disabled until space is selected', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Category trigger should be disabled
+    const categoryTrigger = page.locator('button', { hasText: 'Category...' }).first()
+    await expect(categoryTrigger).toBeDisabled()
+
+    // Select a space
+    await pickSearchSelect(page, 'Space...', 'Example')
+
+    // Now category should be enabled
+    await expect(categoryTrigger).toBeEnabled({ timeout: 3000 })
+  })
+
+  test('shows checkmark on selected option', async ({ page }) => {
+    await page.goto('/_admin/editor')
+    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+
+    // Select a space
+    await pickSearchSelect(page, 'Space...', 'Example')
+
+    // Reopen the dropdown
+    const spaceTrigger = page.locator('button', { hasText: 'Example' }).first()
+    await spaceTrigger.click()
+
+    // The selected option should have a checkmark icon
+    const selectedOption = page.locator('.max-h-48 > div').filter({ hasText: 'Example' })
+    await expect(selectedOption.locator('.i-carbon-checkmark')).toBeVisible()
   })
 })

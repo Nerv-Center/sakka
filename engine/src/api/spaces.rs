@@ -145,6 +145,10 @@ pub async fn create(
     Json(payload): Json<CreateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     let slug = slug::slugify(&payload.name);
+    if slug.is_empty() {
+        return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
+    }
+    validate_slug(&slug)?;
     let dir = state.project_dir.join("content").join(&slug);
 
     if dir.exists() {
