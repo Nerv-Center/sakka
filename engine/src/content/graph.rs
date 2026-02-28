@@ -569,6 +569,7 @@ mod tests {
             api_token_hash: None,
             posts_per_page: None,
             locale: None,
+            date_format: None,
             headers: Default::default(),
             git: Default::default(),
             media: Default::default(),

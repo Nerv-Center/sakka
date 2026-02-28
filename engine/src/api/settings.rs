@@ -23,6 +23,7 @@ pub struct UpdateSettings {
     pub default_theme: Option<String>,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
+    pub date_format: Option<String>,
 }
 
 pub async fn get_settings(
@@ -60,6 +61,9 @@ pub async fn update_settings(
     }
     if let Some(locale) = payload.locale {
         config.locale = if locale.is_empty() { None } else { Some(locale) };
+    }
+    if let Some(date_format) = payload.date_format {
+        config.date_format = if date_format.is_empty() { None } else { Some(date_format) };
     }
 
     let toml_str = toml::to_string_pretty(&config)?;

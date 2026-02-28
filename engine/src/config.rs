@@ -12,6 +12,7 @@ pub struct SiteConfig {
     pub api_token_hash: Option<String>,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
+    pub date_format: Option<String>,
     #[serde(default)]
     pub headers: HeadersConfig,
     #[serde(default)]
@@ -91,6 +92,7 @@ pub struct SiteConfigPublic {
     pub default_theme: Option<String>,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
+    pub date_format: Option<String>,
 }
 
 impl From<&SiteConfig> for SiteConfigPublic {
@@ -102,6 +104,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             default_theme: c.default_theme.clone(),
             posts_per_page: c.posts_per_page,
             locale: c.locale.clone(),
+            date_format: c.date_format.clone(),
         }
     }
 }

@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
-import { useLocale, LOCALE_OPTIONS } from '../../composables/useLocale'
+import { useLocale, LOCALE_OPTIONS, DATE_FORMAT_OPTIONS } from '../../composables/useLocale'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -14,11 +14,12 @@ const description = ref('')
 const defaultTheme = ref('')
 const postsPerPage = ref(10)
 const siteLocale = ref('')
+const siteDateFormat = ref('short')
 const themes = ref<string[]>([])
 
 const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
-const { setLocale } = useLocale()
+const { setLocale, setDateFormat } = useLocale()
 
 onMounted(async () => {
   try {
@@ -29,8 +30,10 @@ onMounted(async () => {
     defaultTheme.value = settings.config.default_theme ?? ''
     postsPerPage.value = settings.config.posts_per_page ?? 10
     siteLocale.value = settings.config.locale ?? ''
+    siteDateFormat.value = settings.config.date_format ?? 'short'
     themes.value = settings.themes
     setLocale(siteLocale.value)
+    setDateFormat(siteDateFormat.value)
   } catch (e: any) {
     error.value = e.message || 'Failed to load settings'
   } finally {
@@ -52,8 +55,10 @@ function saveSettings() {
       default_theme: defaultTheme.value || undefined,
       posts_per_page: postsPerPage.value,
       locale: siteLocale.value || undefined,
+      date_format: siteDateFormat.value === 'short' ? undefined : siteDateFormat.value,
     })
     setLocale(siteLocale.value)
+    setDateFormat(siteDateFormat.value)
   })
 }
 </script>
@@ -107,9 +112,18 @@ function saveSettings() {
             </div>
           </div>
 
-          <FormField label="Locale" hint="Controls how dates are displayed in the admin">
-            <SearchSelect v-model="siteLocale" :options="LOCALE_OPTIONS" placeholder="Auto (browser default)" />
-          </FormField>
+          <div class="flex gap-4">
+            <div class="flex-1">
+              <FormField label="Locale" hint="Language and region for dates">
+                <SearchSelect v-model="siteLocale" :options="LOCALE_OPTIONS" placeholder="Auto (browser default)" />
+              </FormField>
+            </div>
+            <div class="flex-1">
+              <FormField label="Date Format" hint="Text (Feb 19) or numeric (2/19)">
+                <SearchSelect v-model="siteDateFormat" :options="DATE_FORMAT_OPTIONS" />
+              </FormField>
+            </div>
+          </div>
         </div>
       </SectionCard>
 

@@ -2,6 +2,7 @@ import { ref } from 'vue'
 
 // Module-level reactive state — shared across all callers
 const locale = ref<string | null>(null)
+const dateFormat = ref<string>('short')
 
 /** Curated locale list for the settings picker. */
 export const LOCALE_OPTIONS = [
@@ -54,9 +55,18 @@ const LABELS: Record<string, Record<string, string>> = {
   tr: { created: 'Oluşturulma' },
 }
 
+export const DATE_FORMAT_OPTIONS = [
+  { slug: 'short', name: 'Text — Feb 19, 2026' },
+  { slug: 'numeric', name: 'Numeric — 2/19/2026' },
+]
+
 export function useLocale() {
   function setLocale(l: string | null) {
     locale.value = l || null
+  }
+
+  function setDateFormat(f: string | null) {
+    dateFormat.value = f || 'short'
   }
 
   /** Effective locale for Intl APIs (undefined = browser default). */
@@ -70,12 +80,13 @@ export function useLocale() {
     return LABELS[lang]?.[key] ?? LABELS.en[key] ?? key
   }
 
-  /** Format a YYYY-MM-DD or ISO date string as a short locale date. */
+  /** Format a YYYY-MM-DD or ISO date string using the chosen format + locale. */
   function formatDate(dateStr: string): string {
     const d = new Date(dateStr.length === 10 ? dateStr + 'T00:00' : dateStr)
-    return d.toLocaleDateString(effectiveLocale(), {
-      month: 'short', day: 'numeric', year: 'numeric',
-    })
+    const opts: Intl.DateTimeFormatOptions = dateFormat.value === 'numeric'
+      ? { year: 'numeric', month: 'numeric', day: 'numeric' }
+      : { month: 'short', day: 'numeric', year: 'numeric' }
+    return d.toLocaleDateString(effectiveLocale(), opts)
   }
 
   /** Relative time ("5m ago") with locale date fallback after 7 days. */
@@ -92,5 +103,5 @@ export function useLocale() {
     return date.toLocaleDateString(effectiveLocale())
   }
 
-  return { locale, setLocale, t, formatDate, formatRelative }
+  return { locale, dateFormat, setLocale, setDateFormat, t, formatDate, formatRelative }
 }
