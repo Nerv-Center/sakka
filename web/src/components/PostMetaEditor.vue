@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type { SpaceInfo, CategoryInfo, TagInfo } from '../api/types'
-import TagInput from './TagInput.vue'
 import SearchSelect from './SearchSelect.vue'
 
 const props = defineProps<{
@@ -194,7 +193,16 @@ function handleCreateCategory() {
 
     <!-- Tags -->
     <div class="mt-3">
-      <TagInput v-model="tags" :all-tags="allTags" />
+      <SearchSelect
+        v-model="tags"
+        :options="allTags"
+        label-key="name"
+        value-key="name"
+        secondary-key="count"
+        multiple
+        creatable
+        placeholder="Add tag..."
+      />
     </div>
   </div>
 </template>
