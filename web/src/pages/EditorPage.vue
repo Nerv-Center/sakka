@@ -17,7 +17,7 @@ import {
   listMedia, uploadMedia,
 } from '../api/client'
 import type { SpaceInfo, CategoryInfo, TagInfo, VersionEntry, VersionContent, MediaEntry } from '../api/types'
-import TagInput from '../components/TagInput.vue'
+import PostMetaEditor from '../components/PostMetaEditor.vue'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 
 const route = useRoute()
@@ -38,10 +38,6 @@ const tags = ref<string[]>([])
 const allTags = ref<TagInfo[]>([])
 const draft = ref(true)
 const summary = ref('')
-const series = ref('')
-const episode = ref<number | null>(null)
-const refs = ref<string[]>([])
-const refInput = ref('')
 const defaultBody = '#import "sakka.typ": youtube, web-img, accordion, sort-table\n\n'
 const body = ref(isNew ? defaultBody : '')
 
@@ -51,7 +47,6 @@ const saving = ref(false)
 const error = ref('')
 const saveStatus = ref<'idle' | 'saved' | 'unsaved'>('idle')
 const showPreview = ref(false)
-const showMetadata = ref(false)
 const previewHtml = ref('')
 const previewSrcdoc = computed(() =>
   `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,sans-serif;padding:1.5rem;max-width:none;margin:0;line-height:1.6}img{max-width:100%}</style></head><body>${previewHtml.value}</body></html>`
@@ -76,9 +71,6 @@ const mediaLoading = ref(false)
 // --- Dropdown data ---
 const allSpaces = ref<SpaceInfo[]>([])
 const categories = ref<CategoryInfo[]>([])
-const showNewCategory = ref(false)
-const newCategoryName = ref('')
-const creatingNewCategory = ref(false)
 
 // --- CodeMirror ---
 const editorRef = ref<HTMLElement | null>(null)
@@ -101,23 +93,13 @@ const customSlug = ref('')
 const slugManuallyEdited = ref(false)
 const slugEditing = ref(false)
 
-function clientSlugify(s: string): string {
-  return s.toLowerCase()
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .replace(/-{2,}/g, '-')
-}
-
-const effectiveSlug = computed(() => {
-  if (isEditing.value) return slugEditing.value ? customSlug.value : slug.value
-  return slugManuallyEdited.value ? customSlug.value : clientSlugify(title.value)
-})
+// PostMetaEditor computes effectiveSlug; access via template ref
+const metaRef = ref<InstanceType<typeof PostMetaEditor> | null>(null)
 const canSave = computed(() =>
   title.value.trim() !== '' &&
   selectedSpace.value !== '' &&
   selectedCategory.value !== '' &&
-  effectiveSlug.value !== '' &&
+  (metaRef.value?.effectiveSlug ?? '') !== '' &&
   !saving.value &&
   !(isEditing.value && saveStatus.value === 'saved')
 )
@@ -298,20 +280,14 @@ watch(selectedSpace, async (sb) => {
   }
 })
 
-async function handleCreateCategory() {
-  const name = newCategoryName.value.trim()
+async function handleCreateCategory(name: string) {
   if (!name || !selectedSpace.value) return
-  creatingNewCategory.value = true
   try {
     const cat = await createCategory(selectedSpace.value, { name })
     categories.value.push(cat)
     selectedCategory.value = cat.slug
-    newCategoryName.value = ''
-    showNewCategory.value = false
   } catch {
     // silently fail — user can retry
-  } finally {
-    creatingNewCategory.value = false
   }
 }
 
@@ -370,7 +346,7 @@ function markDirty() {
 }
 
 // Mark dirty on frontmatter changes (ready is set after init to avoid false triggers)
-watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, series, episode, refs, customSlug, slugEditing], () => {
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing], () => {
   if (ready) markDirty()
 }, { deep: true })
 
@@ -605,27 +581,6 @@ function tagStyle(tag: string): string {
 }
 
 
-// --- Refs ---
-function addRef() {
-  const raw = refInput.value.trim()
-  if (raw && !refs.value.includes(raw)) {
-    refs.value.push(raw)
-  }
-  refInput.value = ''
-}
-
-function removeRef(index: number) {
-  refs.value.splice(index, 1)
-}
-
-function handleRefKeydown(e: KeyboardEvent) {
-  if (e.key === 'Enter') {
-    e.preventDefault()
-    addRef()
-  } else if (e.key === 'Backspace' && !refInput.value && refs.value.length) {
-    refs.value.pop()
-  }
-}
 
 // --- Insert toolbar ---
 function insertSnippet(snippet: string, cursorOffset?: number) {
@@ -839,7 +794,7 @@ async function save() {
     } else {
       const result = await createPost(selectedSpace.value, selectedCategory.value, {
         title: title.value,
-        slug: slugManuallyEdited.value ? effectiveSlug.value : undefined,
+        slug: slugManuallyEdited.value ? (metaRef.value?.effectiveSlug ?? '') : undefined,
         tags: tags.value,
         summary: summary.value || undefined,
         draft: draft.value,
@@ -949,12 +904,8 @@ async function handleDelete() {
         Posts
       </button>
 
-      <!-- Location breadcrumb -->
-      <div v-if="selectedSpace" class="text-xs text-gray-400 flex items-center gap-1">
-        <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-medium">{{ selectedSpace }}</span>
-        <span v-if="selectedCategory">/</span>
-        <span v-if="selectedCategory" class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-medium">{{ selectedCategory }}</span>
-      </div>
+      <!-- Date -->
+      <span class="text-xs font-mono text-gray-400">{{ date }}</span>
 
       <div class="flex-1"></div>
 
@@ -1074,203 +1025,23 @@ async function handleDelete() {
     </div>
 
     <!-- Frontmatter -->
-    <div class="px-6 py-4 bg-white border-b border-gray-200 shrink-0">
-      <!-- Title -->
-      <input
-        v-model="title"
-        type="text"
-        placeholder="Post title"
-        class="w-full text-2xl font-bold text-gray-900 border-none outline-none bg-transparent p-0 placeholder-gray-300"
-      >
-
-      <!-- Slug -->
-      <div class="flex items-center gap-2 mt-2">
-        <span class="text-xs text-gray-400 shrink-0 w-7">Slug</span>
-        <template v-if="!isEditing">
-          <input
-            v-if="slugManuallyEdited"
-            :value="customSlug"
-            type="text"
-            placeholder="custom-slug"
-            class="flex-1 px-2 py-0.5 text-sm font-mono rounded-md border border-indigo-300 bg-white outline-none focus:border-indigo-400"
-            @input="customSlug = clientSlugify(($event.target as HTMLInputElement).value)"
-          >
-          <span
-            v-else
-            class="flex-1 text-sm font-mono text-gray-400 cursor-pointer hover:text-gray-600 px-2 py-0.5 rounded-md hover:bg-gray-50 transition-colors truncate"
-            title="Click to customize slug"
-            @click="slugManuallyEdited = true; customSlug = clientSlugify(title)"
-          >{{ clientSlugify(title) || 'untitled' }}</span>
-          <button
-            v-if="slugManuallyEdited"
-            class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
-            title="Reset to auto-generated"
-            @click="slugManuallyEdited = false; customSlug = ''"
-          ><div class="i-carbon-reset text-sm"></div></button>
-        </template>
-        <template v-else>
-          <input
-            v-if="slugEditing"
-            :value="customSlug"
-            type="text"
-            class="flex-1 px-2 py-0.5 text-sm font-mono rounded-md border border-amber-300 bg-amber-50 outline-none focus:border-amber-400"
-            @input="customSlug = clientSlugify(($event.target as HTMLInputElement).value)"
-          >
-          <span
-            v-else
-            class="flex-1 text-sm font-mono text-gray-500 px-2 py-0.5 truncate"
-          >{{ slug }}</span>
-          <button
-            v-if="!slugEditing"
-            class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
-            title="Rename slug (changes the URL)"
-            @click="slugEditing = true; customSlug = slug"
-          ><div class="i-carbon-edit text-sm"></div></button>
-          <button
-            v-if="slugEditing"
-            class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
-            title="Cancel rename"
-            @click="slugEditing = false; customSlug = ''"
-          ><div class="i-carbon-close text-sm"></div></button>
-        </template>
-      </div>
-      <div v-if="selectedSpace && selectedCategory && effectiveSlug" class="text-xs text-gray-400 mt-0.5 ml-9 font-mono truncate">
-        /{{ selectedSpace }}/{{ selectedCategory }}/{{ effectiveSlug }}/
-      </div>
-
-      <!-- Location + Date row -->
-      <div class="flex items-center gap-2 mt-3 flex-wrap">
-        <select
-          v-model="selectedSpace"
-          :disabled="isEditing"
-          class="px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          <option value="">Space...</option>
-          <option v-for="sb in allSpaces" :key="sb.slug" :value="sb.slug">{{ sb.name }}</option>
-        </select>
-        <span class="text-gray-400 text-sm">/</span>
-        <select
-          v-model="selectedCategory"
-          :disabled="isEditing || !selectedSpace"
-          class="px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          <option value="">Category...</option>
-          <option v-for="cat in categories" :key="cat.slug" :value="cat.slug">{{ cat.name }}</option>
-        </select>
-
-        <!-- Inline new category -->
-        <template v-if="!isEditing && selectedSpace">
-          <template v-if="showNewCategory">
-            <input
-              v-model="newCategoryName"
-              type="text"
-              placeholder="Name..."
-              class="px-2 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 w-28"
-              @keydown.enter="handleCreateCategory"
-              @keydown.escape="showNewCategory = false"
-            >
-            <button
-              class="px-2 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 border-none cursor-pointer"
-              :disabled="!newCategoryName.trim() || creatingNewCategory"
-              @click="handleCreateCategory"
-            >
-              {{ creatingNewCategory ? '...' : 'Add' }}
-            </button>
-          </template>
-          <button
-            v-else
-            class="p-1 text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer rounded hover:bg-gray-100 transition-colors"
-            title="New category"
-            @click="showNewCategory = true"
-          >
-            <div class="i-carbon-add text-sm"></div>
-          </button>
-        </template>
-
-        <div class="ml-auto">
-          <input
-            v-model="date"
-            type="text"
-            placeholder="YYYY-MM-DD"
-            pattern="\d{4}-\d{2}-\d{2}"
-            class="px-2.5 py-1 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 font-mono w-28"
-          >
-        </div>
-      </div>
-
-      <!-- Tags -->
-      <div class="mt-3">
-        <TagInput v-model="tags" :all-tags="allTags" />
-      </div>
-
-      <!-- Collapsible metadata -->
-      <div class="mt-3">
-        <button
-          class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer flex items-center gap-1 p-0"
-          @click="showMetadata = !showMetadata"
-        >
-          <div class="i-carbon-chevron-right text-[10px] transition-transform" :class="showMetadata ? 'rotate-90' : ''"></div>
-          Metadata
-          <span v-if="summary || series || refs.length" class="ml-1 w-4 h-4 rounded-full bg-gray-200 text-gray-500 text-[10px] inline-flex items-center justify-center">
-            {{ [summary ? 1 : 0, series ? 1 : 0, refs.length ? 1 : 0].reduce((a, b) => a + b, 0) }}
-          </span>
-        </button>
-
-        <div v-if="showMetadata" class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 items-center">
-          <!-- Summary -->
-          <label class="text-xs text-gray-400 select-none">Summary</label>
-          <input
-            v-model="summary"
-            type="text"
-            placeholder="One-line summary..."
-            class="w-full px-2 py-1 text-sm rounded bg-transparent border border-transparent outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white transition-colors"
-          >
-
-          <!-- Series + Episode -->
-          <label class="text-xs text-gray-400 select-none">Series</label>
-          <div class="flex items-center gap-2">
-            <input
-              v-model="series"
-              type="text"
-              placeholder="series-slug"
-              class="flex-1 px-2 py-1 text-sm font-mono rounded bg-transparent border border-transparent outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white transition-colors"
-            >
-            <span class="text-xs text-gray-300">#</span>
-            <input
-              v-model.number="episode"
-              type="number"
-              min="1"
-              placeholder="—"
-              class="w-14 px-2 py-1 text-sm rounded bg-transparent border border-transparent outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white transition-colors text-center"
-            >
-          </div>
-
-          <!-- Refs -->
-          <label class="text-xs text-gray-400 select-none self-start mt-1">Refs</label>
-          <div class="flex items-center flex-wrap gap-1.5 py-0.5">
-            <span
-              v-for="(r, i) in refs"
-              :key="r"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-gray-100 text-gray-600 font-mono"
-            >
-              {{ r }}
-              <button
-                class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
-                @click="removeRef(i)"
-              >&times;</button>
-            </span>
-            <input
-              v-model="refInput"
-              type="text"
-              placeholder="add ref..."
-              class="border-none outline-none bg-transparent text-sm text-gray-700 placeholder-gray-300 w-24 py-0.5 font-mono"
-              @keydown="handleRefKeydown"
-              @blur="addRef"
-            >
-          </div>
-        </div>
-      </div>
-    </div>
+    <PostMetaEditor
+      ref="metaRef"
+      v-model:title="title"
+      v-model:summary="summary"
+      v-model:tags="tags"
+      v-model:selected-space="selectedSpace"
+      v-model:selected-category="selectedCategory"
+      v-model:custom-slug="customSlug"
+      v-model:slug-manually-edited="slugManuallyEdited"
+      v-model:slug-editing="slugEditing"
+      :slug="slug"
+      :all-spaces="allSpaces"
+      :categories="categories"
+      :all-tags="allTags"
+      :is-new="!isEditing"
+      @create-category="handleCreateCategory"
+    />
 
     <!-- Insert toolbar -->
     <div class="px-4 py-1.5 bg-gray-50 border-b border-gray-200 flex items-center gap-1 shrink-0">
