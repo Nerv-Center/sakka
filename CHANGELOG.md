@@ -2,6 +2,37 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.8.0 - 2026-02-28
+#### Features
+- (**web**) add SearchSelect component, replace native selects - (4bfe12b) - 0xdev
+- slug editor with inline rename support - (380ce6a) - 0xdev
+#### Bug Fixes
+- (**web**) use home page for theme editor preview - (a162f7a) - 0xdev
+- validate slugs on space/category creation, update E2E for SearchSelect - (841563b) - 0xdev
+#### Refactoring
+- (**web**) replace all native selects with SearchSelect - (1673062) - 0xdev
+- (**web**) extract PostMetaEditor component with Design H layout - (8ff24b8) - 0xdev
+
+- - -
+
+## engine-0.7.0 - 2026-02-28
+#### Features
+- slug editor with inline rename support - (380ce6a) - 0xdev
+#### Bug Fixes
+- validate slugs on space/category creation, update E2E for SearchSelect - (841563b) - 0xdev
+
+- - -
+
+## 0.7.0 - 2026-02-28
+### Package updates
+- engine bumped to engine-0.7.0
+- web bumped to web-0.8.0
+### Global changes
+#### Refactoring
+- (**web**) replace all native selects with SearchSelect - (1673062) - 0xdev
+
+- - -
+
 ## engine-0.6.0 - 2026-02-27
 #### Features
 - add soft delete with .trash/ directory and trash API - (6c168e0) - 0xdev
