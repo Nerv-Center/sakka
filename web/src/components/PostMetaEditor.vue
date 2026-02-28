@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import type { SpaceInfo, CategoryInfo, TagInfo } from '../api/types'
 import TagInput from './TagInput.vue'
+import SearchSelect from './SearchSelect.vue'
 
 const props = defineProps<{
   slug: string
@@ -91,29 +92,24 @@ function handleCreateCategory() {
     <!-- Breadcrumb location bar -->
     <div class="mt-3 flex items-center bg-gray-50 rounded-lg border border-gray-200 px-1.5 py-1 gap-0.5 flex-wrap">
       <!-- Space -->
-      <template v-if="isNew">
-        <select
-          v-model="selectedSpace"
-          class="appearance-none px-2.5 py-1 text-xs rounded-md border border-gray-200 bg-white outline-none focus:border-indigo-400 cursor-pointer"
-        >
-          <option value="">Space...</option>
-          <option v-for="sb in allSpaces" :key="sb.slug" :value="sb.slug">{{ sb.name }}</option>
-        </select>
-      </template>
+      <SearchSelect
+        v-if="isNew"
+        v-model="selectedSpace"
+        :options="allSpaces"
+        placeholder="Space..."
+      />
       <span v-else class="px-2.5 py-1 text-xs rounded-md text-gray-600 font-medium">{{ spaceName }}</span>
 
       <span class="text-gray-300 text-sm select-none">/</span>
 
       <!-- Category -->
       <template v-if="isNew">
-        <select
+        <SearchSelect
           v-model="selectedCategory"
+          :options="categories"
           :disabled="!selectedSpace"
-          class="appearance-none px-2.5 py-1 text-xs rounded-md border border-gray-200 bg-white outline-none focus:border-indigo-400 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <option value="">Category...</option>
-          <option v-for="cat in categories" :key="cat.slug" :value="cat.slug">{{ cat.name }}</option>
-        </select>
+          placeholder="Category..."
+        />
         <!-- New category -->
         <template v-if="selectedSpace">
           <template v-if="showNewCategory">
