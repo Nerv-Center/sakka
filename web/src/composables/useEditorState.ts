@@ -1,0 +1,96 @@
+import { ref, computed } from 'vue'
+import type { SpaceInfo, CategoryInfo, TagInfo, PostFull } from '../api/types'
+
+// Module-level singleton state (same pattern as useLocale)
+const title = ref('')
+const summary = ref('')
+const tags = ref<string[]>([])
+const selectedSpace = ref('')
+const selectedCategory = ref('')
+const customSlug = ref('')
+const slugManuallyEdited = ref(false)
+const slugEditing = ref(false)
+const slug = ref('')
+const date = ref('')
+const draft = ref(true)
+const body = ref('')
+const versionNote = ref('')
+
+// Reference data (loaded by EditorPage, consumed by blocks)
+const allSpaces = ref<SpaceInfo[]>([])
+const categories = ref<CategoryInfo[]>([])
+const allTags = ref<TagInfo[]>([])
+
+const isNew = ref(true)
+const isEditing = computed(() => !!slug.value)
+
+// Slug helpers
+function clientSlugify(s: string): string {
+  return s.toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-')
+}
+
+const effectiveSlug = computed(() => {
+  if (isEditing.value) return slugEditing.value ? customSlug.value : slug.value
+  return slugManuallyEdited.value ? customSlug.value : clientSlugify(title.value ?? '')
+})
+
+export function useEditorState() {
+  /** Initialize from route params. Call once in EditorPage onMounted. */
+  function init(params: { space?: string; category?: string; slug?: string }) {
+    reset()
+    selectedSpace.value = params.space ?? ''
+    selectedCategory.value = params.category ?? ''
+    slug.value = params.slug ?? ''
+    isNew.value = !params.slug
+    date.value = new Date().toISOString().slice(0, 10)
+  }
+
+  /** Populate from an API-loaded post. */
+  function loadPost(post: PostFull, routeSlug: string) {
+    title.value = post.title
+    date.value = post.date
+    tags.value = [...post.tags]
+    draft.value = post.draft
+    summary.value = post.summary ?? ''
+    body.value = post.body
+    slug.value = routeSlug
+  }
+
+  /** Clear all state. Call on unmount or before re-init. */
+  function reset() {
+    title.value = ''
+    summary.value = ''
+    tags.value = []
+    selectedSpace.value = ''
+    selectedCategory.value = ''
+    customSlug.value = ''
+    slugManuallyEdited.value = false
+    slugEditing.value = false
+    slug.value = ''
+    date.value = ''
+    draft.value = true
+    body.value = ''
+    versionNote.value = ''
+    allSpaces.value = []
+    categories.value = []
+    allTags.value = []
+    isNew.value = true
+  }
+
+  return {
+    // Form state
+    title, summary, tags, selectedSpace, selectedCategory,
+    customSlug, slugManuallyEdited, slugEditing, slug, date,
+    draft, body, versionNote,
+    // Reference data
+    allSpaces, categories, allTags,
+    // Computed
+    isNew, isEditing, effectiveSlug,
+    // Methods
+    clientSlugify, init, loadPost, reset,
+  }
+}

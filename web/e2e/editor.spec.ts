@@ -76,9 +76,14 @@ test.describe('Editor', () => {
 
   test('draft toggle switches state', async ({ page }) => {
     await page.goto('/_admin/editor/example/general/hello-world')
-    // Find the draft toggle button
+    // Open the Publish panel tab (draft toggle lives in the publishing block)
+    const publishTab = page.getByRole('button', { name: 'Publish' })
+    await expect(publishTab).toBeVisible({ timeout: 10_000 })
+    await publishTab.click()
+
+    // Find the draft toggle button inside the panel
     const toggle = page.getByRole('button', { name: /Draft|Published/ })
-    await expect(toggle).toBeVisible({ timeout: 10_000 })
+    await expect(toggle).toBeVisible({ timeout: 5_000 })
     const initialText = await toggle.textContent()
 
     await toggle.click()

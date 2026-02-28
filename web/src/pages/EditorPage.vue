@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
@@ -12,16 +12,43 @@ import { typstLanguage } from '../editor/typstHighlight'
 import { typstAutocomplete } from '../editor/typstAutocomplete'
 import {
   getPost, createPost, updatePost, deletePost,
-  listSpaces, listCategories, createCategory, listTags, preview as apiPreview,
+  listSpaces, listCategories, listTags, preview as apiPreview,
   getPostHistory, getPostVersion,
   listMedia, uploadMedia,
 } from '../api/client'
-import type { SpaceInfo, CategoryInfo, TagInfo, VersionEntry, VersionContent, MediaEntry } from '../api/types'
-import PostMetaEditor from '../components/PostMetaEditor.vue'
+import type { VersionEntry, VersionContent, MediaEntry } from '../api/types'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 import { useLocale } from '../composables/useLocale'
+import { useEditorState } from '../composables/useEditorState'
+import { useEditorLayout } from '../composables/useEditorLayout'
+import { EDITOR_BLOCKS } from '../editor/blocks'
 
-const { t, formatDate, formatRelative } = useLocale()
+const { formatRelative } = useLocale()
+
+// --- Editor state (shared with blocks) ---
+const es = useEditorState()
+const {
+  title, summary, tags, selectedSpace, selectedCategory,
+  customSlug, slugManuallyEdited, slugEditing, slug, date,
+  draft, body, versionNote,
+  allSpaces, categories, allTags,
+  isNew, isEditing, effectiveSlug, init: initState, loadPost, reset: resetState,
+} = es
+
+// --- Block layout ---
+const { headerBlocks, panelBlocks } = useEditorLayout()
+
+// Resolve block components (cached)
+const blockComponents = new Map<string, Component>()
+for (const def of EDITOR_BLOCKS) {
+  blockComponents.set(def.key, defineAsyncComponent(def.component))
+}
+function getBlockComponent(key: string): Component | undefined {
+  return blockComponents.get(key)
+}
+function getBlockDef(key: string) {
+  return EDITOR_BLOCKS.find(b => b.key === key)
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -30,33 +57,23 @@ const router = useRouter()
 const paramSpace = route.params.space as string | undefined
 const paramCategory = route.params.category as string | undefined
 const paramSlug = route.params.slug as string | undefined
-const isNew = !paramSlug
 
-// --- Form state ---
-const title = ref('')
-const selectedSpace = ref(paramSpace ?? '')
-const selectedCategory = ref(paramCategory ?? '')
-const date = ref(new Date().toISOString().slice(0, 10))
-const tags = ref<string[]>([])
-const allTags = ref<TagInfo[]>([])
-const draft = ref(true)
-const summary = ref('')
+// Initialize shared state from route params
+initState({ space: paramSpace, category: paramCategory, slug: paramSlug })
 const defaultBody = '#import "sakka.typ": youtube, web-img, accordion, sort-table\n\n'
-const body = ref(isNew ? defaultBody : '')
+if (isNew.value) body.value = defaultBody
 
 // --- UI state ---
-const loading = ref(!isNew)
+const loading = ref(!isNew.value)
 const saving = ref(false)
 const error = ref('')
 const saveStatus = ref<'idle' | 'saved' | 'unsaved'>('idle')
-const showPreview = ref(false)
+const activePanel = ref<string | null>(null)
 const previewHtml = ref('')
 const previewSrcdoc = computed(() =>
   `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,sans-serif;padding:1.5rem;max-width:none;margin:0;line-height:1.6}img{max-width:100%}</style></head><body>${previewHtml.value}</body></html>`
 )
 const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
-const versionNote = ref('')
-const showHistory = ref(false)
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
 const diffMode = ref(false)
@@ -66,14 +83,18 @@ const diffVersionData = ref<VersionContent | null>(null)
 const diffLoading = ref(false)
 const restoringVersion = ref(false)
 const diffOldLeft = ref(localStorage.getItem('sakka_diff_side') !== 'new-left')
-const showPostMedia = ref(false)
 const showMediaPicker = ref(false)
 const allMedia = ref<MediaEntry[]>([])
 const mediaLoading = ref(false)
 
-// --- Dropdown data ---
-const allSpaces = ref<SpaceInfo[]>([])
-const categories = ref<CategoryInfo[]>([])
+// Panel convenience computeds
+const showPreview = computed(() => activePanel.value === 'preview')
+const showHistory = computed(() => activePanel.value === 'history')
+const showPostMedia = computed(() => activePanel.value === 'media')
+
+function togglePanel(id: string) {
+  activePanel.value = activePanel.value === id ? null : id
+}
 
 // --- CodeMirror ---
 const editorRef = ref<HTMLElement | null>(null)
@@ -86,23 +107,11 @@ let ready = false
 const mergeRef = ref<HTMLElement | null>(null)
 let mergeView: MergeView | null = null
 
-// Track if post has been saved at least once (for edit mode)
-const slug = ref(paramSlug ?? '')
-
-const isEditing = computed(() => !!slug.value)
-
-// --- Slug editor state ---
-const customSlug = ref('')
-const slugManuallyEdited = ref(false)
-const slugEditing = ref(false)
-
-// PostMetaEditor computes effectiveSlug; access via template ref
-const metaRef = ref<InstanceType<typeof PostMetaEditor> | null>(null)
 const canSave = computed(() =>
   title.value.trim() !== '' &&
   selectedSpace.value !== '' &&
   selectedCategory.value !== '' &&
-  (metaRef.value?.effectiveSlug ?? '') !== '' &&
+  effectiveSlug.value !== '' &&
   !saving.value &&
   !(isEditing.value && saveStatus.value === 'saved')
 )
@@ -169,7 +178,7 @@ function loadDraft() {
   try {
     const data: DraftData = JSON.parse(raw)
 
-    if (isNew) {
+    if (isNew.value) {
       // New post: always silently restore
       title.value = data.title
       body.value = data.body
@@ -252,13 +261,7 @@ onMounted(async () => {
     // Load existing post if editing
     if (paramSpace && paramCategory && paramSlug) {
       const post = await getPost(paramSpace, paramCategory, paramSlug)
-      title.value = post.title
-      date.value = post.date
-      tags.value = [...post.tags]
-      draft.value = post.draft
-      summary.value = post.summary ?? ''
-      body.value = post.body
-      slug.value = paramSlug
+      loadPost(post, paramSlug)
       currentServerHash = simpleHash(post.title + '\0' + post.body)
     }
 
@@ -293,17 +296,6 @@ watch(selectedSpace, async (sb) => {
     categories.value = []
   }
 })
-
-async function handleCreateCategory(name: string) {
-  if (!name || !selectedSpace.value) return
-  try {
-    const cat = await createCategory(selectedSpace.value, { name })
-    categories.value.push(cat)
-    selectedCategory.value = cat.slug
-  } catch {
-    // silently fail — user can retry
-  }
-}
 
 // --- CodeMirror init ---
 function initEditor() {
@@ -349,6 +341,7 @@ onBeforeUnmount(() => {
   destroyMergeView()
   if (previewTimer) clearTimeout(previewTimer)
   if (draftTimer) clearTimeout(draftTimer)
+  resetState()
 })
 
 // --- Dirty tracking ---
@@ -394,22 +387,12 @@ async function compilePreview() {
   }
 }
 
-watch(showPreview, (on) => {
-  if (on) {
-    showHistory.value = false
-    showPostMedia.value = false
-    compilePreview()
-  }
-})
-
-// --- Version History ---
-watch(showHistory, (on) => {
-  if (on) {
-    showPreview.value = false
-    loadHistory()
-  } else {
-    exitDiffMode()
-  }
+// --- Panel switching ---
+watch(activePanel, (id, oldId) => {
+  if (id === 'preview') compilePreview()
+  if (id === 'history') loadHistory()
+  if (oldId === 'history') exitDiffMode()
+  if (id === 'media') loadMediaPanel()
 })
 
 async function loadHistory() {
@@ -751,16 +734,13 @@ function insertMediaFromPanel(media: MediaEntry) {
   insertSnippet(`#web-img("${media.url}")`)
 }
 
-watch(showPostMedia, async (on) => {
-  if (on) {
-    showPreview.value = false
-    mediaLoading.value = true
-    try {
-      allMedia.value = await listMedia()
-    } catch { /* ignore */ }
-    mediaLoading.value = false
-  }
-})
+async function loadMediaPanel() {
+  mediaLoading.value = true
+  try {
+    allMedia.value = await listMedia()
+  } catch { /* ignore */ }
+  mediaLoading.value = false
+}
 
 // --- Save ---
 async function save() {
@@ -797,7 +777,7 @@ async function save() {
     } else {
       const result = await createPost(selectedSpace.value, selectedCategory.value, {
         title: title.value,
-        slug: slugManuallyEdited.value ? (metaRef.value?.effectiveSlug ?? '') : undefined,
+        slug: slugManuallyEdited.value ? effectiveSlug.value : undefined,
         tags: tags.value,
         summary: summary.value || undefined,
         draft: draft.value,
@@ -843,13 +823,13 @@ function handleKeydown(e: KeyboardEvent) {
 
   if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
     e.preventDefault()
-    showPreview.value = !showPreview.value
+    togglePanel('preview')
     return
   }
 
   if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
     e.preventDefault()
-    if (isEditing.value) showHistory.value = !showHistory.value
+    if (isEditing.value) togglePanel('history')
     return
   }
 
@@ -862,9 +842,7 @@ function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (showMediaPicker.value) { showMediaPicker.value = false; return }
     if (diffMode.value) { exitDiffMode(); return }
-    if (showPreview.value) { showPreview.value = false; return }
-    if (showHistory.value) { showHistory.value = false; return }
-    if (showPostMedia.value) { showPostMedia.value = false; return }
+    if (activePanel.value) { activePanel.value = null; return }
   }
 }
 
@@ -907,9 +885,6 @@ async function handleDelete() {
         Posts
       </button>
 
-      <!-- Date -->
-      <span v-if="isEditing" class="text-xs text-gray-400">{{ t('created') }} {{ formatDate(date) }}</span>
-
       <div class="flex-1"></div>
 
       <!-- Save status -->
@@ -920,64 +895,53 @@ async function handleDelete() {
         Unsaved changes
       </span>
 
-      <!-- Version note (edit mode only) -->
-      <input
-        v-if="isEditing"
-        type="text"
-        v-model="versionNote"
-        placeholder="Version note (optional)"
-        class="text-xs px-2 py-1 rounded-md border border-gray-200 bg-white text-gray-600 w-48 outline-none focus:border-indigo-300 placeholder:text-gray-300"
-        @keydown.ctrl.s.prevent="save"
-        @keydown.meta.s.prevent="save"
-      />
-
-      <!-- Draft toggle -->
-      <button
-        class="text-xs px-2.5 py-1 rounded-full border cursor-pointer transition-colors flex items-center gap-1.5"
-        :class="draft
-          ? 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'
-          : 'border-emerald-400 text-emerald-600 bg-emerald-50 hover:bg-emerald-100'"
-        @click="draft = !draft"
-      >
-        <span class="inline-block w-1.5 h-1.5 rounded-full" :class="draft ? 'bg-gray-400' : 'bg-emerald-500'"></span>
-        {{ draft ? 'Draft' : 'Published' }}
-      </button>
-
-      <!-- Preview toggle -->
+      <!-- Tool panel toggles -->
       <button
         class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors"
-        :class="showPreview
+        :class="activePanel === 'preview'
           ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
           : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-        @click="showPreview = !showPreview"
+        @click="togglePanel('preview')"
       >
         Preview
       </button>
 
-      <!-- Post Media toggle -->
       <button
         class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
-        :class="showPostMedia
+        :class="activePanel === 'media'
           ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
           : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-        @click="showPostMedia = !showPostMedia"
+        @click="togglePanel('media')"
       >
         <div class="i-carbon-image text-sm"></div>
         Media
       </button>
 
-      <!-- History toggle (edit mode only) -->
       <button
         v-if="isEditing"
         class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
-        :class="showHistory
+        :class="activePanel === 'history'
           ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
           : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-        @click="showHistory = !showHistory"
+        @click="togglePanel('history')"
       >
         <div class="i-carbon-recently-viewed text-sm"></div>
         History
       </button>
+
+      <!-- Block panel toggles -->
+      <template v-for="bp in panelBlocks" :key="bp.key">
+        <button
+          class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
+          :class="activePanel === bp.key
+            ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
+            : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
+          @click="togglePanel(bp.key)"
+        >
+          <div :class="getBlockDef(bp.key)?.icon" class="text-sm"></div>
+          {{ getBlockDef(bp.key)?.label }}
+        </button>
+      </template>
 
       <!-- Delete (edit mode only) -->
       <button
@@ -1027,24 +991,12 @@ async function handleDelete() {
       </button>
     </div>
 
-    <!-- Frontmatter -->
-    <PostMetaEditor
-      ref="metaRef"
-      v-model:title="title"
-      v-model:summary="summary"
-      v-model:tags="tags"
-      v-model:selected-space="selectedSpace"
-      v-model:selected-category="selectedCategory"
-      v-model:custom-slug="customSlug"
-      v-model:slug-manually-edited="slugManuallyEdited"
-      v-model:slug-editing="slugEditing"
-      :slug="slug"
-      :all-spaces="allSpaces"
-      :categories="categories"
-      :all-tags="allTags"
-      :is-new="!isEditing"
-      @create-category="handleCreateCategory"
-    />
+    <!-- Header-zone blocks -->
+    <div class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
+      <template v-for="bp in headerBlocks" :key="bp.key">
+        <component :is="getBlockComponent(bp.key)" zone="header" />
+      </template>
+    </div>
 
     <!-- Insert toolbar -->
     <div class="px-4 py-1.5 bg-gray-50 border-b border-gray-200 flex items-center gap-1 shrink-0">
@@ -1291,6 +1243,17 @@ async function handleDelete() {
             </label>
           </div>
         </div>
+      </div>
+
+      <!-- Block panel (for panel-zone blocks) -->
+      <div
+        v-if="activePanel && !['preview', 'history', 'media'].includes(activePanel) && !diffMode"
+        class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0 overflow-y-auto"
+      >
+        <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 shrink-0">
+          {{ getBlockDef(activePanel)?.label }}
+        </div>
+        <component :is="getBlockComponent(activePanel)" zone="panel" />
       </div>
 
       <!-- History pane -->
