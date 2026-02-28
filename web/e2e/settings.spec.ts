@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { pickSearchSelect } from './helpers'
 
 test.describe('Settings', () => {
   test('shows site settings', async ({ page }) => {
@@ -67,6 +68,36 @@ test.describe('Settings', () => {
     // Reload and verify still local
     await page.reload()
     await expect(page.locator('button', { hasText: 'Local filesystem' }).first()).toBeVisible()
+  })
+
+  test('locale picker shows and defaults to auto', async ({ page }) => {
+    await page.goto('/_admin/settings/general')
+    await expect(page.getByText('Site Settings')).toBeVisible()
+
+    // Locale field should be visible with "Auto" placeholder
+    await expect(page.getByText('Locale')).toBeVisible()
+    await expect(page.locator('button', { hasText: 'Auto (browser default)' }).first()).toBeVisible()
+  })
+
+  test('locale setting saves and persists', async ({ page }) => {
+    await page.goto('/_admin/settings/general')
+    await expect(page.getByText('Site Settings')).toBeVisible()
+
+    // Pick German locale
+    await pickSearchSelect(page, 'Auto (browser default)', 'Deutsch')
+
+    // Save
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
+
+    // Reload and verify it persisted
+    await page.reload()
+    await expect(page.locator('button', { hasText: 'Deutsch' }).first()).toBeVisible()
+
+    // Restore to Auto
+    await pickSearchSelect(page, 'Deutsch', 'Auto')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
   })
 
   test('save settings persists changes', async ({ page }) => {
