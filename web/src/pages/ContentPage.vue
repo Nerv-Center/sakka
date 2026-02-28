@@ -8,6 +8,7 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import MoveModal from '../components/ui/MoveModal.vue'
 import TagFilterModal from '../components/TagFilterModal.vue'
+import SearchSelect from '../components/SearchSelect.vue'
 
 const router = useRouter()
 
@@ -72,6 +73,22 @@ const uniqueTags = computed(() => {
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([name, count]) => ({ name, count }))
 })
+
+const spaceOptions = computed(() => [
+  { name: 'All spaces', slug: '' },
+  ...uniqueSpaces.value.map(s => ({ name: s, slug: s })),
+])
+
+const categoryOptions = computed(() => [
+  { name: 'All categories', slug: '' },
+  ...uniqueCategories.value.map(c => ({ name: c, slug: c })),
+])
+
+const statusOptions = [
+  { name: 'All status', slug: '' },
+  { name: 'Published', slug: 'published' },
+  { name: 'Draft', slug: 'draft' },
+]
 
 const hasActiveFilters = computed(() =>
   search.value || filterSpace.value || filterCategory.value || filterStatus.value
@@ -301,18 +318,8 @@ async function executeMove(targetSpace: string, targetCategory: string) {
           class="input-base w-full pl-8"
         >
       </div>
-      <select v-model="filterSpace" class="input-base w-auto">
-        <option value="">All spaces</option>
-        <option v-for="s in uniqueSpaces" :key="s" :value="s">{{ s }}</option>
-      </select>
-      <select
-        v-model="filterCategory"
-        class="input-base w-auto"
-        :disabled="!filterSpace"
-      >
-        <option value="">All categories</option>
-        <option v-for="c in uniqueCategories" :key="c" :value="c">{{ c }}</option>
-      </select>
+      <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="All spaces" />
+      <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="All categories" :disabled="!filterSpace" />
       <button
         class="input-base w-auto flex items-center gap-1.5 cursor-pointer"
         @click="showTagFilter = true"
@@ -320,11 +327,7 @@ async function executeMove(targetSpace: string, targetCategory: string) {
         Tags{{ tagFilterCount > 0 ? ` (${tagFilterCount})` : '' }}
         <div class="i-carbon-filter text-xs text-gray-400"></div>
       </button>
-      <select v-model="filterStatus" class="input-base w-auto">
-        <option value="">All status</option>
-        <option value="published">Published</option>
-        <option value="draft">Draft</option>
-      </select>
+      <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="All status" />
     </div>
 
     <!-- Active filter pills -->

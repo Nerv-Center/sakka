@@ -12,6 +12,7 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import DeleteCategoryModal from '../components/DeleteCategoryModal.vue'
+import SearchSelect from '../components/SearchSelect.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -77,6 +78,11 @@ const themeEditorUrl = computed(() => {
   const theme = spaceTheme.value || defaultTheme.value
   return `/themes/${theme}`
 })
+
+const themeOptions = computed(() => [
+  { name: `Site default (${defaultTheme.value})`, slug: '' },
+  ...themes.value.filter(t => t !== defaultTheme.value).map(t => ({ name: t, slug: t })),
+])
 
 async function save() {
   if (saving.value || !isDirty.value) return
@@ -266,13 +272,7 @@ async function handleDeleteCategory(
           <div class="space-y-3">
             <div>
               <label class="text-xs text-gray-500 block mb-1">Theme</label>
-              <select
-                v-model="spaceTheme"
-                class="w-full px-2 py-1.5 text-sm rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              >
-                <option value="">Site default ({{ defaultTheme }})</option>
-                <option v-for="t in themes.filter(t => t !== defaultTheme)" :key="t" :value="t">{{ t }}</option>
-              </select>
+              <SearchSelect v-model="spaceTheme" :options="themeOptions" placeholder="Select theme..." />
             </div>
             <div class="flex items-center gap-2 pt-1">
               <button

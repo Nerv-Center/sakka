@@ -2,6 +2,7 @@
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
 import type { PostEntry, SpaceInfo, CategoryInfo } from '../../api/types'
 import { listSpaces, listCategories } from '../../api/client'
+import SearchSelect from '../SearchSelect.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -84,25 +85,12 @@ function handleKeydown(e: KeyboardEvent) {
 
           <div class="flex flex-col gap-2">
             <label class="text-xs font-medium text-gray-500">Space</label>
-            <select
-              v-model="selectedSpace"
-              class="px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white text-gray-700 outline-none focus:border-indigo-300"
-            >
-              <option value="">Select space...</option>
-              <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
-            </select>
+            <SearchSelect v-model="selectedSpace" :options="spaces" placeholder="Select space..." />
           </div>
 
           <div class="flex flex-col gap-2">
             <label class="text-xs font-medium text-gray-500">Category</label>
-            <select
-              v-model="selectedCategory"
-              :disabled="!selectedSpace"
-              class="px-2.5 py-1.5 text-sm rounded-md border border-gray-300 bg-white text-gray-700 outline-none focus:border-indigo-300 disabled:opacity-50"
-            >
-              <option value="">Select category...</option>
-              <option v-for="c in categories" :key="c.slug" :value="c.slug">{{ c.name }}</option>
-            </select>
+            <SearchSelect v-model="selectedCategory" :options="categories" placeholder="Select category..." :disabled="!selectedSpace" />
           </div>
         </div>
 

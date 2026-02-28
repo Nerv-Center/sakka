@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { pickSearchSelect } from './helpers'
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 
@@ -44,12 +45,10 @@ test.describe('Move posts', () => {
     const modal = page.locator('.fixed')
     await expect(modal.getByText('Move "Move Test Post"')).toBeVisible()
 
-    // Select target space and category
-    const spaceSelect = modal.locator('select').first()
-    await spaceSelect.selectOption('example')
-    const categorySelect = modal.locator('select').nth(1)
-    await expect(categorySelect).toBeEnabled({ timeout: 5000 })
-    await categorySelect.selectOption('move-target')
+    // Space is pre-selected for single-post move; pick category
+    const catTrigger = page.locator('button', { hasText: 'Select category...' }).first()
+    await expect(catTrigger).toBeEnabled({ timeout: 5000 })
+    await pickSearchSelect(page, 'Select category...', 'move-target')
 
     // Click Move button in modal
     await modal.locator('button', { hasText: /^Move$/ }).click()
@@ -95,12 +94,11 @@ test.describe('Move posts', () => {
     const modal = page.locator('.fixed')
     await expect(modal.getByText('Move 2 posts')).toBeVisible()
 
-    // Select destination
-    const spaceSelect = modal.locator('select').first()
-    await spaceSelect.selectOption('example')
-    const categorySelect = modal.locator('select').nth(1)
-    await expect(categorySelect).toBeEnabled({ timeout: 5000 })
-    await categorySelect.selectOption('move-target')
+    // Select destination (space not pre-selected for bulk move)
+    await pickSearchSelect(page, 'Select space...', 'Example')
+    const catTrigger = page.locator('button', { hasText: 'Select category...' }).first()
+    await expect(catTrigger).toBeEnabled({ timeout: 5000 })
+    await pickSearchSelect(page, 'Select category...', 'move-target')
 
     await modal.locator('button', { hasText: /^Move$/ }).click()
 

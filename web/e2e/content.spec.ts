@@ -57,11 +57,11 @@ test.describe('Content', () => {
     await page.goto('/_admin/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
-    // Filter controls present
-    await expect(page.locator('select').filter({ hasText: 'All spaces' })).toBeVisible()
-    await expect(page.locator('select').filter({ hasText: 'All categories' })).toBeVisible()
-    await expect(page.locator('select').filter({ hasText: 'All status' })).toBeVisible()
-    // Tags button instead of select
+    // Filter controls present (SearchSelect triggers)
+    await expect(page.locator('button', { hasText: 'All spaces' })).toBeVisible()
+    await expect(page.locator('button', { hasText: 'All categories' })).toBeVisible()
+    await expect(page.locator('button', { hasText: 'All status' })).toBeVisible()
+    // Tags button
     await expect(page.getByRole('button', { name: /Tags/ })).toBeVisible()
   })
 

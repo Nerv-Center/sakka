@@ -6,6 +6,7 @@ import { useSaveState } from '../../composables/useSaveState'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
+import SearchSelect from '../../components/SearchSelect.vue'
 
 const status = ref<GitStatus | null>(null)
 const config = ref<GitConfigResponse | null>(null)
@@ -21,6 +22,11 @@ const { saving, saveStatus, error, save } = useSaveState()
 const syncing = ref(false)
 const syncMessage = ref('')
 const syncError = ref('')
+
+const authOptions = [
+  { name: 'None', slug: 'none' },
+  { name: 'Personal Access Token', slug: 'token' },
+]
 
 onMounted(async () => {
   try {
@@ -113,10 +119,7 @@ async function handleSync() {
           </FormField>
 
           <FormField label="Authentication">
-            <select v-model="authMethod" class="input-base">
-              <option value="none">None</option>
-              <option value="token">Personal Access Token</option>
-            </select>
+            <SearchSelect v-model="authMethod" :options="authOptions" placeholder="Select auth..." />
           </FormField>
 
           <template v-if="authMethod === 'token'">

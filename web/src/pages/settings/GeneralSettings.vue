@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
+import SearchSelect from '../../components/SearchSelect.vue'
 
 const title = ref('')
 const baseUrl = ref('')
@@ -31,6 +32,11 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+const themeOptions = computed(() => [
+  { name: 'Default', slug: '' },
+  ...themes.value.map(t => ({ name: t, slug: t })),
+])
 
 function saveSettings() {
   save(() => updateSettings({
@@ -76,10 +82,7 @@ function saveSettings() {
           <div class="flex gap-4">
             <div class="flex-1">
               <FormField label="Theme">
-                <select v-model="defaultTheme" class="input-base">
-                  <option value="">Default</option>
-                  <option v-for="t in themes" :key="t" :value="t">{{ t }}</option>
-                </select>
+                <SearchSelect v-model="defaultTheme" :options="themeOptions" placeholder="Default" />
               </FormField>
             </div>
             <div class="w-32">

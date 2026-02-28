@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   getSettings, listSpaces, listCategories,
@@ -10,6 +10,7 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import FormField from '../components/ui/FormField.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
+import SearchSelect from '../components/SearchSelect.vue'
 
 const router = useRouter()
 
@@ -74,6 +75,11 @@ async function handleCreateSpace() {
     creatingSpace.value = false
   }
 }
+
+const themeOptions = computed(() => [
+  { name: 'Site default', slug: '' },
+  ...themes.value.map(t => ({ name: t, slug: t })),
+])
 </script>
 
 <template>
@@ -112,10 +118,7 @@ async function handleCreateSpace() {
             </div>
             <div class="w-36">
               <FormField label="Theme">
-                <select v-model="newSpaceTheme" class="input-base">
-                  <option value="">Site default</option>
-                  <option v-for="t in themes" :key="t" :value="t">{{ t }}</option>
-                </select>
+                <SearchSelect v-model="newSpaceTheme" :options="themeOptions" placeholder="Site default" />
               </FormField>
             </div>
             <button
@@ -143,14 +146,12 @@ async function handleCreateSpace() {
                 <div class="text-sm font-medium text-gray-900 hover:text-indigo-600 transition-colors">{{ sb.name }}</div>
                 <div class="text-xs text-gray-400 font-mono">{{ sb.slug }}</div>
               </div>
-              <select
-                :value="sb.theme ?? ''"
-                @change="handleSpaceThemeChange(sb.slug, ($event.target as HTMLSelectElement).value)"
-                class="px-2 py-0.5 text-xs rounded border border-gray-200 bg-white outline-none focus:border-indigo-400"
-              >
-                <option value="">Site default</option>
-                <option v-for="t in themes" :key="t" :value="t">{{ t }}</option>
-              </select>
+              <SearchSelect
+                :model-value="sb.theme ?? ''"
+                :options="themeOptions"
+                placeholder="Site default"
+                @update:model-value="(val: string) => handleSpaceThemeChange(sb.slug, val)"
+              />
               <div class="text-xs text-gray-400">
                 {{ spaceCategories[sb.slug]?.length ?? 0 }} categories
               </div>

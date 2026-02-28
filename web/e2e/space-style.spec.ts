@@ -27,9 +27,9 @@ test.describe('Space Editor', () => {
     await page.goto('/_admin/spaces/example')
     await expect(page.getByText('Info')).toBeVisible()
 
-    // Appearance section with theme select
+    // Appearance section with theme SearchSelect
     await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
-    const themeSelect = page.locator('select')
+    const themeSelect = page.locator('.relative.inline-flex > button').first()
     await expect(themeSelect).toBeVisible()
   })
 

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { getMediaConfig, updateMediaConfig } from '../../api/client'
 import type { MediaConfigResponse } from '../../api/types'
 import { useSaveState } from '../../composables/useSaveState'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
+import SearchSelect from '../../components/SearchSelect.vue'
 
 const config = ref<MediaConfigResponse | null>(null)
 
@@ -38,6 +39,11 @@ onMounted(async () => {
   }
 })
 
+const backendOptions = computed(() => [
+  { name: 'Local filesystem', slug: 'local' },
+  ...(config.value?.s3_available ? [{ name: 'S3-compatible storage', slug: 's3' }] : []),
+])
+
 function saveConfig() {
   save(async () => {
     config.value = await updateMediaConfig({
@@ -67,10 +73,7 @@ function saveConfig() {
       <SectionCard title="Storage Backend">
         <div class="space-y-3.5">
           <FormField label="Backend">
-            <select v-model="backend" class="input-base">
-              <option value="local">Local filesystem</option>
-              <option v-if="config?.s3_available" value="s3">S3-compatible storage</option>
-            </select>
+            <SearchSelect v-model="backend" :options="backendOptions" placeholder="Select backend..." />
           </FormField>
 
           <p v-if="!config?.s3_available && backend === 'local'" class="text-[10px] text-gray-400">

@@ -1,37 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
+import { pickSearchSelect } from './helpers'
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
-
-/**
- * Helper: interact with a SearchSelect component.
- * Finds the trigger by placeholder text, opens it, optionally searches, then clicks the option.
- */
-async function pickSearchSelect(page: Page, placeholder: string, optionText: string) {
-  // Click the trigger button whose span contains the placeholder or current label
-  const trigger = page.locator('button', { hasText: placeholder }).first()
-  if (!(await trigger.isVisible())) {
-    // Might already have a value — find by the container's SearchSelect trigger
-    const allTriggers = page.locator('.relative.inline-flex > button')
-    for (let i = 0; i < await allTriggers.count(); i++) {
-      const btn = allTriggers.nth(i)
-      if (await btn.isVisible()) {
-        await btn.click()
-        break
-      }
-    }
-  } else {
-    await trigger.click()
-  }
-
-  // Type in the search input inside the dropdown
-  const searchInput = page.locator('input[placeholder="Search..."]')
-  await expect(searchInput).toBeVisible({ timeout: 3000 })
-  await searchInput.fill(optionText)
-
-  // Click the matching option
-  const option = page.locator('.max-h-48 > div').filter({ hasText: optionText }).first()
-  await option.click()
-}
 
 test.describe('Editor', () => {
   test('loads existing post', async ({ page }) => {

@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import type { CategoryInfo, PostInfo, SpaceInfo } from '../api/types'
 import { listCategories } from '../api/client'
+import SearchSelect from './SearchSelect.vue'
 
 const props = defineProps<{
   category: CategoryInfo
@@ -64,6 +65,10 @@ async function loadCategories(spaceSlug: string) {
 }
 
 watch(targetSpace, (s) => loadCategories(s), { immediate: true })
+
+const targetCategoryOptions = computed(() =>
+  targetCategories.value.map(c => ({ ...c, displayName: `${c.name} (${c.post_count})` }))
+)
 
 // Confirm handler
 function handleConfirm() {
@@ -154,28 +159,19 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
               Move {{ selected.size }} selected to:
             </p>
             <div class="flex items-center gap-2">
-              <select
+              <SearchSelect
                 v-if="spaces.length > 1"
                 v-model="targetSpace"
-                class="flex-1 px-2 py-1 text-sm rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              >
-                <option
-                  v-for="s in spaces"
-                  :key="s.slug"
-                  :value="s.slug"
-                >{{ s.name }}</option>
-              </select>
-              <select
+                :options="spaces"
+                placeholder="Select space..."
+              />
+              <SearchSelect
                 v-model="targetCategory"
-                class="flex-1 px-2 py-1 text-sm rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+                :options="targetCategoryOptions"
+                label-key="displayName"
+                placeholder="Select category..."
                 :disabled="loadingCategories || targetCategories.length === 0"
-              >
-                <option
-                  v-for="cat in targetCategories"
-                  :key="cat.slug"
-                  :value="cat.slug"
-                >{{ cat.name }} ({{ cat.post_count }})</option>
-              </select>
+              />
             </div>
           </template>
 

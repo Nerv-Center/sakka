@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import {
   getSettings, listThemes, listSpaces,
   createTheme, deleteTheme,
@@ -8,6 +8,7 @@ import type { ThemeInfo, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
+import SearchSelect from '../components/SearchSelect.vue'
 
 const themeList = ref<ThemeInfo[]>([])
 const defaultTheme = ref('')
@@ -76,6 +77,11 @@ async function handleDeleteTheme(slug: string) {
     deletingTheme.value = ''
   }
 }
+
+const themeFromOptions = computed(() => [
+  { name: 'default', slug: '' },
+  ...themeList.value.filter(t => t.slug !== 'default').map(t => ({ name: t.slug, slug: t.slug })),
+])
 </script>
 
 <template>
@@ -113,10 +119,7 @@ async function handleDeleteTheme(slug: string) {
             </div>
             <div class="w-36">
               <label class="block text-xs text-gray-500 mb-0.5">Based on</label>
-              <select v-model="newThemeFrom" class="input-base">
-                <option value="">default</option>
-                <option v-for="t in themeList.filter(t => t.slug !== 'default')" :key="t.slug" :value="t.slug">{{ t.slug }}</option>
-              </select>
+              <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="default" />
             </div>
             <button
               class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"

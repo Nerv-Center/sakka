@@ -41,9 +41,8 @@ test.describe('Settings', () => {
     await page.goto('/_admin/settings/media')
     await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
 
-    // Local should be selected by default
-    const backendSelect = page.locator('select').first()
-    await expect(backendSelect).toHaveValue('local')
+    // Local should be selected by default (SearchSelect trigger shows label)
+    await expect(page.locator('button', { hasText: 'Local filesystem' }).first()).toBeVisible()
 
     // S3 configuration section should not be visible
     await expect(page.getByText('S3 Configuration')).not.toBeVisible()
@@ -67,7 +66,7 @@ test.describe('Settings', () => {
 
     // Reload and verify still local
     await page.reload()
-    await expect(page.locator('select').first()).toHaveValue('local')
+    await expect(page.locator('button', { hasText: 'Local filesystem' }).first()).toBeVisible()
   })
 
   test('save settings persists changes', async ({ page }) => {
