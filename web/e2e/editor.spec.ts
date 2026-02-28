@@ -405,6 +405,122 @@ test.describe('Tag autocomplete', () => {
     // Should have 1 tag chip remaining
     await expect(tagChips).toHaveCount(1)
   })
+
+  test('clicking suggestion adds tag', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Remove "intro" so it appears as a suggestion
+    await page.locator('span:has-text("intro") button').click()
+    await expect(page.locator('.bg-indigo-50')).toHaveCount(1, { timeout: 3000 })
+
+    // Type to trigger autocomplete and click the suggestion
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('int')
+    const suggestion = page.locator('.shadow-lg div').filter({ hasText: 'intro' }).first()
+    await expect(suggestion).toBeVisible({ timeout: 3000 })
+    await suggestion.click()
+
+    // Tag should be added back as a chip
+    await expect(page.locator('.bg-indigo-50')).toHaveCount(2)
+    // Input should be cleared and still focused for next entry
+    await expect(tagInput).toHaveValue('')
+  })
+
+  test('× button removes a tag', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    const tagChips = page.locator('.bg-indigo-50')
+    await expect(tagChips).toHaveCount(2, { timeout: 3000 })
+
+    // Click the × button on the first tag
+    await tagChips.first().locator('button').click()
+    await expect(tagChips).toHaveCount(1)
+  })
+
+  test('duplicate tag is not added', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.bg-indigo-50')).toHaveCount(2, { timeout: 3000 })
+
+    // Try adding "intro" which already exists
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('intro')
+    await tagInput.press('Enter')
+
+    // Should still have exactly 2 chips
+    await expect(page.locator('.bg-indigo-50')).toHaveCount(2)
+  })
+
+  test('blur auto-commits typed text', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.bg-indigo-50')).toHaveCount(2, { timeout: 3000 })
+
+    // Type a tag and click away to trigger blur
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('blurtag')
+    await page.locator('input[placeholder="Post title"]').click()
+
+    // Wait for the 150ms blur delay
+    await page.waitForTimeout(300)
+
+    // Tag should have been committed
+    await expect(page.locator('span:has-text("blurtag")')).toBeVisible()
+    await expect(page.locator('.bg-indigo-50')).toHaveCount(3)
+  })
+
+  test('selected tags are excluded from suggestions', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // "intro" is already selected — search for it
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('intro')
+
+    // The dropdown should either not appear or not contain "intro"
+    // Wait briefly to ensure any dropdown would have appeared
+    await page.waitForTimeout(300)
+    const dropdown = page.locator('.shadow-lg .max-h-48, .shadow-lg.py-1')
+    const introInDropdown = dropdown.locator('div').filter({ hasText: /^intro/ })
+    await expect(introInDropdown).toHaveCount(0)
+  })
+
+  test('comma adds a tag', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.bg-indigo-50')).toHaveCount(2, { timeout: 3000 })
+
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('commatag')
+    await tagInput.press(',')
+
+    // Tag should appear as a chip
+    await expect(page.locator('span:has-text("commatag")')).toBeVisible()
+    await expect(tagInput).toHaveValue('')
+  })
+
+  test('autocomplete shows tag count', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Remove "intro" so it appears as a suggestion with its count
+    await page.locator('span:has-text("intro") button').click()
+
+    const tagInput = page.locator('input[placeholder="Add tag..."]')
+    await tagInput.fill('int')
+
+    // The suggestion row should show a count number
+    const suggestionRow = page.locator('.shadow-lg div').filter({ hasText: 'intro' }).first()
+    await expect(suggestionRow).toBeVisible({ timeout: 3000 })
+    // Count is rendered as a secondary span with text-gray-400
+    const countSpan = suggestionRow.locator('.text-gray-400')
+    await expect(countSpan).toBeVisible()
+    // Count should be a number (the tag is used on at least 1 post)
+    const countText = await countSpan.textContent()
+    expect(Number(countText?.trim())).toBeGreaterThan(0)
+  })
 })
 
 test.describe('Autosave draft', () => {
