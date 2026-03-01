@@ -36,9 +36,9 @@ const es = useEditorState()
 const {
   title, summary, tags, selectedSpace, selectedCategory,
   customSlug, slugManuallyEdited, slugEditing, slug, date,
-  draft, body, versionNote,
+  draft, body, versionNote, publishAt, visibility, sticky,
   allSpaces, categories, allTags,
-  isNew, isEditing, effectiveSlug, init: initState, loadPost, reset: resetState,
+  isNew, isEditing, effectiveSlug, postStatus, init: initState, loadPost, reset: resetState,
 } = es
 
 // --- Block layout ---
@@ -193,7 +193,7 @@ function draftKey(): string {
   return 'sakka:draft:new'
 }
 
-function saveDraft() {
+function persistDraft() {
   const data: DraftData = {
     title: title.value,
     body: body.value,
@@ -212,9 +212,9 @@ function saveDraft() {
   } catch { /* quota exceeded — ignore */ }
 }
 
-function scheduleDraftSave() {
+function scheduleAutosave() {
   if (draftTimer) clearTimeout(draftTimer)
-  draftTimer = setTimeout(saveDraft, 2000)
+  draftTimer = setTimeout(persistDraft, 2000)
 }
 
 function loadDraft() {
@@ -354,7 +354,7 @@ function initEditor() {
       lineNumbers(),
       history(),
       keymap.of([
-        { key: 'Mod-s', run: () => { save(); return true }, preventDefault: true },
+        { key: 'Mod-s', run: () => { if (postStatus.value === 'draft') saveDraft(); else updatePublished(); return true }, preventDefault: true },
         ...defaultKeymap,
         ...historyKeymap,
       ]),
@@ -397,11 +397,11 @@ function markDirty() {
   if (saveStatus.value !== 'unsaved') {
     saveStatus.value = 'unsaved'
   }
-  scheduleDraftSave()
+  scheduleAutosave()
 }
 
 // Mark dirty on frontmatter changes (ready is set after init to avoid false triggers)
-watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing], () => {
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky], () => {
   if (ready) markDirty()
 }, { deep: true })
 
@@ -652,7 +652,14 @@ function handleMediaChanged() {
 }
 
 // --- Save ---
-async function save() {
+const hasScheduledDate = computed(() => {
+  if (!publishAt.value) return false
+  const dt = new Date(publishAt.value)
+  return !isNaN(dt.getTime()) && dt > new Date()
+})
+
+/** Core save logic shared by all save actions. */
+async function doSave() {
   if (!canSave.value) return
   if (isEditing.value && saveStatus.value === 'saved') return
 
@@ -675,6 +682,10 @@ async function save() {
         draft: draft.value,
         body: body.value,
         note: versionNote.value || undefined,
+        date: date.value,
+        publish_at: publishAt.value ?? '',
+        visibility: visibility.value,
+        sticky: sticky.value,
       })
       if (result.slug !== slug.value) {
         localStorage.removeItem(oldDraftKey)
@@ -691,6 +702,9 @@ async function save() {
         summary: summary.value || undefined,
         draft: draft.value,
         body: body.value,
+        publish_at: publishAt.value ?? undefined,
+        visibility: visibility.value,
+        sticky: sticky.value,
       })
       // Post created — switch to edit mode
       slug.value = result.slug
@@ -720,13 +734,37 @@ async function save() {
   }
 }
 
+function saveDraft() {
+  draft.value = true
+  publishAt.value = null
+  doSave()
+}
+
+function publish() {
+  draft.value = false
+  publishAt.value = null
+  doSave()
+}
+
+function schedule() {
+  draft.value = false
+  // Keep publishAt as-is
+  doSave()
+}
+
+function updatePublished() {
+  // Keep current state
+  doSave()
+}
+
 // --- Keyboard shortcuts ---
 function handleKeydown(e: KeyboardEvent) {
   const mod = e.ctrlKey || e.metaKey
 
   if (mod && !e.shiftKey && e.key === 's') {
     e.preventDefault()
-    save()
+    if (postStatus.value === 'draft') saveDraft()
+    else updatePublished()
     return
   }
 
@@ -798,11 +836,16 @@ async function handleDelete() {
       :can-save="canSave"
       :is-editing="isEditing"
       :active-panel="activePanel"
+      :post-status="postStatus"
+      :has-scheduled-date="hasScheduledDate"
       @go-back="router.push('/posts')"
       @toggle-panel="togglePanel"
       @toggle-layout="toggleLayoutMode"
       @delete="handleDelete"
-      @save="save"
+      @save-draft="saveDraft"
+      @publish="publish"
+      @schedule="schedule"
+      @update="updatePublished"
     />
 
     <!-- Error -->

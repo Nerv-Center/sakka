@@ -56,8 +56,10 @@ const LABELS: Record<string, Record<string, string>> = {
 }
 
 export const DATE_FORMAT_OPTIONS = [
-  { slug: 'short', name: 'Text — Feb 19, 2026' },
+  { slug: 'short', name: 'Short — Feb 19, 2026' },
+  { slug: 'long', name: 'Long — February 19, 2026' },
   { slug: 'numeric', name: 'Numeric — 2/19/2026' },
+  { slug: 'iso', name: 'ISO — 2026-02-19' },
 ]
 
 export function useLocale() {
@@ -83,10 +85,18 @@ export function useLocale() {
   /** Format a YYYY-MM-DD or ISO date string using the chosen format + locale. */
   function formatDate(dateStr: string): string {
     const d = new Date(dateStr.length === 10 ? dateStr + 'T00:00' : dateStr)
-    const opts: Intl.DateTimeFormatOptions = dateFormat.value === 'numeric'
-      ? { year: 'numeric', month: 'numeric', day: 'numeric' }
-      : { month: 'short', day: 'numeric', year: 'numeric' }
-    return d.toLocaleDateString(effectiveLocale(), opts)
+    switch (dateFormat.value) {
+      case 'long':
+        return d.toLocaleDateString(effectiveLocale(), { month: 'long', day: 'numeric', year: 'numeric' })
+      case 'numeric':
+        return d.toLocaleDateString(effectiveLocale(), { year: 'numeric', month: 'numeric', day: 'numeric' })
+      case 'iso': {
+        const pad = (n: number) => n.toString().padStart(2, '0')
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+      }
+      default: // 'short'
+        return d.toLocaleDateString(effectiveLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
+    }
   }
 
   /** Relative time ("5m ago") with locale date fallback after 7 days. */

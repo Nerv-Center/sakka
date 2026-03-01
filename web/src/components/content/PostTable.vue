@@ -195,14 +195,32 @@ function emitDeleteSelected() {
           </td>
           <td class="py-2.5 px-4 text-gray-500">{{ formatDate(post.date) }}</td>
           <td class="py-2.5 px-4">
-            <span
-              class="inline-block px-2 py-0.5 rounded-full text-xs font-medium"
-              :class="post.draft
-                ? 'bg-amber-50 text-amber-700'
-                : 'bg-emerald-50 text-emerald-700'"
-            >
-              {{ post.draft ? 'Draft' : 'Published' }}
-            </span>
+            <div class="flex items-center gap-1 flex-wrap">
+              <span
+                class="inline-block px-2 py-0.5 rounded-full text-xs font-medium"
+                :class="post.draft
+                  ? 'bg-amber-50 text-amber-700'
+                  : post.publish_at && new Date(post.publish_at) > new Date()
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'bg-emerald-50 text-emerald-700'"
+              >
+                {{ post.draft ? 'Draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'Scheduled' : 'Published' }}
+              </span>
+              <span
+                v-if="post.sticky"
+                class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 text-indigo-600"
+                title="Pinned"
+              >
+                Pinned
+              </span>
+              <span
+                v-if="post.visibility === 'unlisted'"
+                class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-gray-100 text-gray-500"
+                title="Unlisted"
+              >
+                Unlisted
+              </span>
+            </div>
           </td>
           <td class="py-2.5 px-4">
             <div class="flex flex-wrap gap-1">

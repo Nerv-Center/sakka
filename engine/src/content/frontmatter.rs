@@ -9,6 +9,18 @@ fn is_default_type(s: &str) -> bool {
     s == "post"
 }
 
+fn default_visibility() -> String {
+    "public".to_string()
+}
+
+fn is_default_visibility(s: &str) -> bool {
+    s == "public"
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Frontmatter {
     pub title: String,
@@ -33,6 +45,23 @@ pub struct Frontmatter {
     pub episode: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_at: Option<String>,
+    #[serde(
+        default = "default_visibility",
+        skip_serializing_if = "is_default_visibility"
+    )]
+    pub visibility: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sticky: bool,
+}
+
+impl Frontmatter {
+    /// Serialize frontmatter + body into a `---\n...\n---\n\n{body}` string.
+    pub fn serialize_with_body(&self, body: &str) -> Result<String, toml::ser::Error> {
+        let fm_toml = toml::to_string_pretty(self)?;
+        Ok(format!("---\n{}---\n\n{}", fm_toml, body))
+    }
 }
 
 pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
@@ -105,6 +134,9 @@ Hello world!"#;
         assert!(fm.refs.is_empty());
         assert!(fm.series.is_none());
         assert!(fm.episode.is_none());
+        assert!(fm.publish_at.is_none());
+        assert_eq!(fm.visibility, "public");
+        assert!(!fm.sticky);
     }
 
     #[test]
@@ -165,5 +197,95 @@ Content."#;
         assert_eq!(fm.episode, Some(1));
         assert_eq!(fm.refs, vec!["characters/goku"]);
         assert_eq!(fm.content_type, "post");
+    }
+
+    #[test]
+    fn test_publish_at_round_trip() {
+        let raw = r#"---
+title = "Scheduled"
+date = "2026-03-15"
+publish_at = "2026-03-15T10:00:00Z"
+---
+
+Content"#;
+        let (fm, body) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.publish_at.as_deref(), Some("2026-03-15T10:00:00Z"));
+
+        let serialized = fm.serialize_with_body(&body).unwrap();
+        assert!(serialized.contains("publish_at"), "publish_at should appear in TOML");
+        let (fm2, _) = parse_frontmatter(&serialized).unwrap();
+        assert_eq!(fm2.publish_at, fm.publish_at);
+    }
+
+    #[test]
+    fn test_visibility_unlisted() {
+        let raw = r#"---
+title = "Hidden"
+date = "2026-01-01"
+visibility = "unlisted"
+---
+
+Content"#;
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.visibility, "unlisted");
+    }
+
+    #[test]
+    fn test_sticky_true() {
+        let raw = r#"---
+title = "Pinned"
+date = "2026-01-01"
+sticky = true
+---
+
+Content"#;
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert!(fm.sticky);
+    }
+
+    #[test]
+    fn test_defaults_not_serialized() {
+        let fm = Frontmatter {
+            title: "Test".to_string(),
+            date: "2026-01-01".to_string(),
+            tags: vec![],
+            summary: None,
+            draft: false,
+            content_type: "post".to_string(),
+            refs: vec![],
+            series: None,
+            episode: None,
+            deleted_at: None,
+            publish_at: None,
+            visibility: "public".to_string(),
+            sticky: false,
+        };
+        let serialized = fm.serialize_with_body("Body").unwrap();
+        assert!(!serialized.contains("publish_at"), "publish_at=None should not appear");
+        assert!(!serialized.contains("visibility"), "visibility=public should not appear");
+        assert!(!serialized.contains("sticky"), "sticky=false should not appear");
+    }
+
+    #[test]
+    fn test_non_defaults_serialized() {
+        let fm = Frontmatter {
+            title: "Test".to_string(),
+            date: "2026-01-01".to_string(),
+            tags: vec![],
+            summary: None,
+            draft: false,
+            content_type: "post".to_string(),
+            refs: vec![],
+            series: None,
+            episode: None,
+            deleted_at: None,
+            publish_at: Some("2026-06-01T12:00:00Z".to_string()),
+            visibility: "unlisted".to_string(),
+            sticky: true,
+        };
+        let serialized = fm.serialize_with_body("Body").unwrap();
+        assert!(serialized.contains("publish_at"), "publish_at should appear");
+        assert!(serialized.contains("visibility"), "visibility should appear");
+        assert!(serialized.contains("sticky"), "sticky should appear");
     }
 }

@@ -46,6 +46,8 @@ struct PostView {
     slug: String,
     body: String,
     url: String,
+    sticky: bool,
+    visibility: String,
 }
 
 #[derive(Serialize)]
@@ -111,7 +113,14 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         slug: data.slug.clone(),
         body: data.compiled_html.clone().unwrap_or_default(),
         url,
+        sticky: data.frontmatter.sticky,
+        visibility: data.frontmatter.visibility.clone(),
     }
+}
+
+/// Sort posts sticky-first, then by date descending.
+fn sort_sticky_then_date(posts: &mut [PostView]) {
+    posts.sort_by(|a, b| b.sticky.cmp(&a.sticky).then(b.date.cmp(&a.date)));
 }
 
 fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
@@ -178,7 +187,7 @@ pub fn render_space_index(
             .collect::<Vec<_>>(),
     );
 
-    // Recent posts across all categories
+    // Recent posts across all categories (public only, sticky first)
     let mut recent: Vec<PostView> = graph
         .categories_of(space)
         .iter()
@@ -186,10 +195,11 @@ pub fn render_space_index(
             graph
                 .contents_of(*cat_id)
                 .into_iter()
+                .filter(|(_, data)| data.frontmatter.visibility == "public")
                 .map(|(cid, _)| post_view_from_content(graph, cid))
         })
         .collect();
-    recent.sort_by(|a, b| b.date.cmp(&a.date));
+    sort_sticky_then_date(&mut recent);
     recent.truncate(10);
     ctx.insert("recent_posts", &recent);
 
@@ -209,11 +219,13 @@ pub fn render_category_index(
     let sub_data = graph.space(space);
     let cat_data = graph.category(category);
 
-    let all_posts: Vec<PostView> = graph
+    let mut all_posts: Vec<PostView> = graph
         .contents_of(category)
         .iter()
+        .filter(|(_, data)| data.frontmatter.visibility == "public")
         .map(|(cid, _)| post_view_from_content(graph, *cid))
         .collect();
+    sort_sticky_then_date(&mut all_posts);
 
     let total_pages = ((all_posts.len() as f64) / (per_page as f64)).ceil() as usize;
     let total_pages = total_pages.max(1);
@@ -279,10 +291,12 @@ pub fn render_tag_index(
     let theme = theme_for_space(graph, space);
     let sub_data = graph.space(space);
 
-    let all_posts: Vec<PostView> = content_ids
+    let mut all_posts: Vec<PostView> = content_ids
         .iter()
+        .filter(|(_, data)| data.frontmatter.visibility == "public")
         .map(|(cid, _)| post_view_from_content(graph, *cid))
         .collect();
+    sort_sticky_then_date(&mut all_posts);
 
     let total_pages = ((all_posts.len() as f64) / (per_page as f64)).ceil() as usize;
     let total_pages = total_pages.max(1);

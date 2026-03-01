@@ -6,10 +6,22 @@ use petgraph::graph::{DiGraph, NodeIndex};
 use petgraph::visit::EdgeRef;
 use petgraph::Direction;
 
+use chrono::Utc;
+
 use crate::config::SiteConfig;
 
 use super::category::CategoryConfig;
 use super::frontmatter::{parse_frontmatter, Frontmatter};
+
+/// Returns true if `publish_at` is set to a future date/time.
+pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
+    match &fm.publish_at {
+        Some(s) => chrono::DateTime::parse_from_rfc3339(s)
+            .map(|dt| dt > Utc::now())
+            .unwrap_or(false),
+        None => false,
+    }
+}
 use super::space::SpaceConfig;
 
 // --- Typed handles ---
@@ -231,6 +243,10 @@ impl ContentGraph {
                         continue;
                     }
 
+                    if !include_drafts && is_future_publish_at(&frontmatter) {
+                        continue;
+                    }
+
                     let content_type = match frontmatter.content_type.as_str() {
                         "page" => ContentType::Page,
                         _ => ContentType::Post,
@@ -442,6 +458,10 @@ impl ContentGraph {
 
         for (cat_id, _) in self.categories_of(space) {
             for (content_id, content) in self.contents_of(cat_id) {
+                // Skip unlisted posts so they don't generate tag index entries
+                if content.frontmatter.visibility != "public" {
+                    continue;
+                }
                 for tag in &content.frontmatter.tags {
                     tags.entry(tag.clone()).or_default().push((content_id, content));
                 }
@@ -556,6 +576,9 @@ mod tests {
             series: None,
             episode: None,
             deleted_at: None,
+            publish_at: None,
+            visibility: "public".to_string(),
+            sticky: false,
         }
     }
 
@@ -642,6 +665,9 @@ mod tests {
             series: None,
             episode: None,
             deleted_at: None,
+            publish_at: None,
+            visibility: "public".to_string(),
+            sticky: false,
         };
 
         let goku = graph.add_node(NodeKind::Content(ContentData {
@@ -802,5 +828,25 @@ mod tests {
         assert_eq!(g.post_count_for_space(subs[0].0), 3);
         let cats = g.categories_of(subs[0].0);
         assert_eq!(g.post_count_for_category(cats[0].0), 3);
+    }
+
+    #[test]
+    fn test_is_future_publish_at() {
+        let mut fm = make_frontmatter("Test", "2026-01-01");
+
+        // None → not future
+        assert!(!is_future_publish_at(&fm));
+
+        // Past date → not future
+        fm.publish_at = Some("2020-01-01T00:00:00+00:00".to_string());
+        assert!(!is_future_publish_at(&fm));
+
+        // Far future → future
+        fm.publish_at = Some("2099-12-31T23:59:59+00:00".to_string());
+        assert!(is_future_publish_at(&fm));
+
+        // Invalid string → not future (graceful fallback)
+        fm.publish_at = Some("not-a-date".to_string());
+        assert!(!is_future_publish_at(&fm));
     }
 }

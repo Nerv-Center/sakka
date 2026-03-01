@@ -74,21 +74,149 @@ test.describe('Editor', () => {
     await expect(page.locator('.w-1\\/2')).toBeVisible({ timeout: 10_000 })
   })
 
-  test('draft toggle switches state', async ({ page }) => {
+  test('shows context-aware save buttons and status in panel', async ({ page }) => {
     await page.goto('/_admin/editor/example/general/hello-world')
-    // Open the Publish panel tab (draft toggle lives in the publishing block)
-    const publishTab = page.getByRole('button', { name: 'Publish' })
-    await expect(publishTab).toBeVisible({ timeout: 10_000 })
+    // Wait for editor to load
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // The scaffold post is published (draft=false), so toolbar should show "Update"
+    const updateBtn = page.getByRole('button', { name: 'Update' })
+    await expect(updateBtn).toBeVisible()
+
+    // Open the Publish panel — status badge should show "Published"
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
+    await publishTab.click()
+    await expect(page.getByText('Published')).toBeVisible({ timeout: 5_000 })
+  })
+})
+
+test.describe('Publishing settings', () => {
+  test('draft post shows Save Draft and Publish buttons', async ({ page }) => {
+    // Create a draft post via API
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Pub Test Draft', body: 'content', draft: true }),
+    })
+
+    await page.goto('/_admin/editor/example/general/pub-test-draft')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Draft post toolbar should have "Save Draft" and action "Publish" button
+    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeVisible()
+    // Use exact match to distinguish from the panel tab "Publish"
+    await expect(page.locator('button').filter({ hasText: /^Publish$/ })).toBeVisible()
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/pub-test-draft`, { method: 'DELETE' })
+  })
+
+  test('published post shows Update button', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Published post should show "Update" only
+    await expect(page.getByRole('button', { name: 'Update' })).toBeVisible()
+    // Should NOT have Save Draft or Publish
+    await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
+  })
+
+  test('publishing panel shows schedule and visibility controls', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Open the Publish panel tab
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
     await publishTab.click()
 
-    // Find the draft toggle button inside the panel
-    const toggle = page.getByRole('button', { name: /Draft|Published/ })
-    await expect(toggle).toBeVisible({ timeout: 5_000 })
-    const initialText = await toggle.textContent()
+    // Should see publish date, schedule, visibility, and sticky controls
+    await expect(page.locator('input[type="date"]')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('input[type="datetime-local"]')).toBeVisible()
+    await expect(page.locator('select')).toBeVisible()
+    await expect(page.getByText('Sticky (pin to top)')).toBeVisible()
+  })
 
-    await toggle.click()
-    const newText = await toggle.textContent()
-    expect(newText).not.toBe(initialText)
+  test('setting schedule shows Schedule button on draft', async ({ page }) => {
+    // Create a draft post
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Schedule Test', body: 'content', draft: true }),
+    })
+
+    await page.goto('/_admin/editor/example/general/schedule-test')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Open Publish panel tab (the first "Publish" button is the panel tab with an icon)
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
+    await publishTab.click()
+
+    const schedulePicker = page.locator('input[type="datetime-local"]')
+    await schedulePicker.fill('2099-12-31T23:59')
+
+    // Toolbar should now show "Schedule" instead of "Publish"
+    await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toBeVisible()
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/schedule-test`, { method: 'DELETE' })
+  })
+
+  test('editable date persists after save', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Open Publish panel and change the date
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
+    await publishTab.click()
+
+    const dateInput = page.locator('input[type="date"]')
+    await dateInput.fill('2025-06-15')
+
+    // Save (Update button for published post)
+    await page.getByRole('button', { name: 'Update' }).click()
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 10_000 })
+
+    // Reload and verify date persisted
+    await page.reload()
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+    await publishTab.click()
+    await expect(dateInput).toHaveValue('2025-06-15')
+
+    // Restore original date
+    await fetch(`${API}/spaces/example/general/posts/hello-world`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: '2026-01-01' }),
+    })
+  })
+
+  test('sticky and unlisted indicators in post table', async ({ page }) => {
+    // Create a sticky unlisted post via API
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Indicator Test', body: 'content', draft: false,
+        sticky: true, visibility: 'unlisted',
+      }),
+    })
+
+    await page.goto('/_admin/posts')
+    await expect(page.getByText('Indicator Test')).toBeVisible({ timeout: 10_000 })
+
+    // Should show Pinned and Unlisted badges
+    const row = page.locator('tr', { hasText: 'Indicator Test' })
+    await expect(row.getByText('Pinned')).toBeVisible()
+    await expect(row.getByText('Unlisted')).toBeVisible()
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/indicator-test`, { method: 'DELETE' })
   })
 })
 

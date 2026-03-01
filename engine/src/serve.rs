@@ -1,5 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use axum::extract::Request;
@@ -57,6 +58,26 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             std::thread::spawn(move || {
                 if let Err(e) = watch_and_rebuild(&proj, &out) {
                     eprintln!("File watcher error: {}", e);
+                }
+            });
+        }
+
+        // Scheduled post checker: every 60s, publish due scheduled posts
+        {
+            let proj = project_dir.clone();
+            let out = output_dir.clone();
+            tokio::spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_secs(60));
+                interval.tick().await; // skip immediate first tick
+                loop {
+                    interval.tick().await;
+                    if let Some(count) = clear_due_publish_at(&proj) {
+                        println!("Published {} scheduled post(s), rebuilding...", count);
+                        match builder::build(&proj, &out, false) {
+                            Ok(()) => println!("Scheduled rebuild complete."),
+                            Err(e) => eprintln!("Scheduled rebuild failed: {}", e),
+                        }
+                    }
                 }
             });
         }
@@ -257,5 +278,74 @@ fn watch_and_rebuild(project_dir: &std::path::Path, output_dir: &std::path::Path
             }
             last_build = Instant::now();
         }
+    }
+}
+
+/// Walk `content/` for scheduled posts that are due. Clear their `publish_at`
+/// and return the number of posts updated, or `None` if no changes were made.
+fn clear_due_publish_at(project_dir: &Path) -> Option<usize> {
+    use chrono::Utc;
+    use crate::content::frontmatter::parse_frontmatter;
+
+    let content_dir = project_dir.join("content");
+    if !content_dir.exists() {
+        return None;
+    }
+
+    let now = Utc::now();
+    let mut count = 0;
+
+    for entry in walkdir::WalkDir::new(&content_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+            continue;
+        }
+
+        let raw = match std::fs::read_to_string(path) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+
+        let (mut fm, body) = match parse_frontmatter(&raw) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+
+        // Only process non-draft posts with a past/current publish_at
+        if fm.draft {
+            continue;
+        }
+
+        let publish_at = match &fm.publish_at {
+            Some(s) => s,
+            None => continue,
+        };
+
+        let dt = match chrono::DateTime::parse_from_rfc3339(publish_at) {
+            Ok(dt) => dt,
+            Err(_) => continue,
+        };
+
+        if dt > now {
+            continue;
+        }
+
+        // Due — clear publish_at and rewrite the file
+        fm.publish_at = None;
+        if let Ok(content) = fm.serialize_with_body(&body) {
+            if std::fs::write(path, content).is_ok() {
+                count += 1;
+            }
+        }
+    }
+
+    if count > 0 {
+        crate::git::try_commit(project_dir, &format!("Publish {} scheduled post(s)", count));
+        Some(count)
+    } else {
+        None
     }
 }

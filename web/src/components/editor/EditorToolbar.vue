@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useEditorLayout } from '../../composables/useEditorLayout'
+import { useEditorState } from '../../composables/useEditorState'
+import { useLocale } from '../../composables/useLocale'
 import { EDITOR_BLOCKS } from '../../editor/blocks'
 
 defineProps<{
@@ -8,14 +10,22 @@ defineProps<{
   canSave: boolean
   isEditing: boolean
   activePanel: string | null
+  postStatus: 'draft' | 'scheduled' | 'published'
+  hasScheduledDate: boolean
 }>()
+
+const { date } = useEditorState()
+const { t, formatDate } = useLocale()
 
 const emit = defineEmits<{
   'go-back': []
   'toggle-panel': [id: string]
   'toggle-layout': []
   'delete': []
-  'save': []
+  'save-draft': []
+  'publish': []
+  'schedule': []
+  'update': []
 }>()
 
 const { panelBlocks, layoutEditMode } = useEditorLayout()
@@ -34,6 +44,8 @@ function getBlockDef(key: string) {
       <div class="i-carbon-arrow-left text-base"></div>
       Posts
     </button>
+
+    <span v-if="date" class="text-xs text-gray-400">{{ t('created') }} {{ formatDate(date) }}</span>
 
     <div class="flex-1"></div>
 
@@ -114,14 +126,38 @@ function getBlockDef(key: string) {
       Delete
     </button>
 
-    <!-- Save -->
-    <button
-      class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-      :disabled="!canSave"
-      @click="emit('save')"
-    >
-      <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
-      {{ saving ? 'Saving...' : 'Save' }}
-    </button>
+    <!-- Action buttons: context-aware Save Draft / Publish / Schedule / Update -->
+    <template v-if="postStatus === 'draft'">
+      <!-- Save Draft (muted) -->
+      <button
+        class="px-3 py-1.5 text-sm rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+        :disabled="!canSave"
+        @click="emit('save-draft')"
+      >
+        <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
+        {{ saving ? 'Saving...' : 'Save Draft' }}
+      </button>
+
+      <!-- Publish or Schedule (primary) -->
+      <button
+        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+        :disabled="!canSave"
+        @click="hasScheduledDate ? emit('schedule') : emit('publish')"
+      >
+        {{ hasScheduledDate ? 'Schedule' : 'Publish' }}
+      </button>
+    </template>
+
+    <template v-else>
+      <!-- Published or Scheduled: single Update button -->
+      <button
+        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+        :disabled="!canSave"
+        @click="emit('update')"
+      >
+        <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
+        {{ saving ? 'Saving...' : 'Update' }}
+      </button>
+    </template>
   </div>
 </template>

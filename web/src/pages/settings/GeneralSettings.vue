@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
 import { useLocale, LOCALE_OPTIONS, DATE_FORMAT_OPTIONS } from '../../composables/useLocale'
@@ -21,6 +21,16 @@ const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
 const { setLocale, setDateFormat } = useLocale()
 
+// Dirty tracking: snapshot initial values after load
+const snapshot = ref('')
+function takeSnapshot() {
+  snapshot.value = JSON.stringify([title.value, baseUrl.value, description.value, defaultTheme.value, postsPerPage.value, siteLocale.value, siteDateFormat.value])
+}
+const isDirty = computed(() => {
+  if (!snapshot.value) return false
+  return JSON.stringify([title.value, baseUrl.value, description.value, defaultTheme.value, postsPerPage.value, siteLocale.value, siteDateFormat.value]) !== snapshot.value
+})
+
 onMounted(async () => {
   try {
     const settings = await getSettings()
@@ -34,6 +44,7 @@ onMounted(async () => {
     themes.value = settings.themes
     setLocale(siteLocale.value)
     setDateFormat(siteDateFormat.value)
+    takeSnapshot()
   } catch (e: any) {
     error.value = e.message || 'Failed to load settings'
   } finally {
@@ -43,7 +54,9 @@ onMounted(async () => {
 
 const themeOptions = computed(() => [
   { name: 'Default', slug: '' },
-  ...themes.value.map(t => ({ name: t, slug: t })),
+  ...themes.value
+    .filter(t => t.toLowerCase() !== 'default')
+    .map(t => ({ name: t, slug: t })),
 ])
 
 function saveSettings() {
@@ -59,6 +72,7 @@ function saveSettings() {
     })
     setLocale(siteLocale.value)
     setDateFormat(siteDateFormat.value)
+    takeSnapshot()
   })
 }
 </script>
@@ -130,7 +144,7 @@ function saveSettings() {
       <div class="mt-4 flex items-center gap-3">
         <button
           class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
-          :disabled="saving || loading"
+          :disabled="saving || loading || !isDirty"
           @click="saveSettings"
         >
           {{ saving ? 'Saving...' : 'Save' }}

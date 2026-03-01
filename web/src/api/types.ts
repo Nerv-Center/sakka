@@ -54,6 +54,9 @@ export interface PostInfo {
   tags: string[]
   summary: string | null
   draft: boolean
+  publish_at: string | null
+  visibility: string
+  sticky: boolean
 }
 
 export interface PostEntry extends PostInfo {
@@ -72,6 +75,9 @@ export interface CreatePost {
   summary?: string
   draft?: boolean
   body: string
+  publish_at?: string
+  visibility?: string
+  sticky?: boolean
 }
 
 export interface UpdatePost {
@@ -82,6 +88,10 @@ export interface UpdatePost {
   draft?: boolean
   body?: string
   note?: string
+  date?: string
+  publish_at?: string
+  visibility?: string
+  sticky?: boolean
 }
 
 // --- Trash ---

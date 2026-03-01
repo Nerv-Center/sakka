@@ -15,6 +15,9 @@ const date = ref('')
 const draft = ref(true)
 const body = ref('')
 const versionNote = ref('')
+const publishAt = ref<string | null>(null)
+const visibility = ref('public')
+const sticky = ref(false)
 
 // Reference data (loaded by EditorPage, consumed by blocks)
 const allSpaces = ref<SpaceInfo[]>([])
@@ -23,6 +26,16 @@ const allTags = ref<TagInfo[]>([])
 
 const isNew = ref(true)
 const isEditing = computed(() => !!slug.value)
+
+/** Derived post status: draft | scheduled | published */
+const postStatus = computed<'draft' | 'scheduled' | 'published'>(() => {
+  if (draft.value) return 'draft'
+  if (publishAt.value) {
+    const dt = new Date(publishAt.value)
+    if (dt > new Date()) return 'scheduled'
+  }
+  return 'published'
+})
 
 // Slug helpers
 function clientSlugify(s: string): string {
@@ -58,6 +71,9 @@ export function useEditorState() {
     summary.value = post.summary ?? ''
     body.value = post.body
     slug.value = routeSlug
+    publishAt.value = post.publish_at ?? null
+    visibility.value = post.visibility ?? 'public'
+    sticky.value = post.sticky ?? false
   }
 
   /** Clear all state. Call on unmount or before re-init. */
@@ -75,6 +91,9 @@ export function useEditorState() {
     draft.value = true
     body.value = ''
     versionNote.value = ''
+    publishAt.value = null
+    visibility.value = 'public'
+    sticky.value = false
     allSpaces.value = []
     categories.value = []
     allTags.value = []
@@ -85,11 +104,11 @@ export function useEditorState() {
     // Form state
     title, summary, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote,
+    draft, body, versionNote, publishAt, visibility, sticky,
     // Reference data
     allSpaces, categories, allTags,
     // Computed
-    isNew, isEditing, effectiveSlug,
+    isNew, isEditing, effectiveSlug, postStatus,
     // Methods
     clientSlugify, init, loadPost, reset,
   }

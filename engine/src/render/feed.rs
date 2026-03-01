@@ -48,6 +48,7 @@ fn collect_feed_items<'a>(
     let base_url = &graph.config().base_url;
     let mut items: Vec<FeedItem> = content_ids
         .iter()
+        .filter(|(cid, _, _)| graph.content(*cid).frontmatter.visibility == "public")
         .map(|(cid, _, _)| {
             let data = graph.content(*cid);
             let url = graph.url_path(*cid, base_url);

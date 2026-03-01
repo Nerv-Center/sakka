@@ -17,6 +17,10 @@ pub struct PostInfo {
     tags: Vec<String>,
     summary: Option<String>,
     draft: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publish_at: Option<String>,
+    visibility: String,
+    sticky: bool,
 }
 
 #[derive(Serialize)]
@@ -42,6 +46,9 @@ pub struct CreatePost {
     summary: Option<String>,
     draft: Option<bool>,
     body: String,
+    publish_at: Option<String>,
+    visibility: Option<String>,
+    sticky: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -53,13 +60,29 @@ pub struct UpdatePost {
     draft: Option<bool>,
     body: Option<String>,
     note: Option<String>,
+    date: Option<String>,
+    publish_at: Option<String>,
+    visibility: Option<String>,
+    sticky: Option<bool>,
 }
 
-/// Serialize a Frontmatter struct into a `---\n...\n---\n\n` delimited string
-/// followed by the body. Uses toml::to_string_pretty to prevent injection.
+/// Wrapper around `Frontmatter::serialize_with_body` for convenience.
 fn serialize_post(fm: &Frontmatter, body: &str) -> Result<String, toml::ser::Error> {
-    let fm_toml = toml::to_string_pretty(fm)?;
-    Ok(format!("---\n{}---\n\n{}", fm_toml, body))
+    fm.serialize_with_body(body)
+}
+
+fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
+    PostInfo {
+        slug,
+        title: fm.title.clone(),
+        date: fm.date.clone(),
+        tags: fm.tags.clone(),
+        summary: fm.summary.clone(),
+        draft: fm.draft,
+        publish_at: fm.publish_at.clone(),
+        visibility: fm.visibility.clone(),
+        sticky: fm.sticky,
+    }
 }
 
 pub async fn list_all(
@@ -117,14 +140,7 @@ pub async fn list_all(
                         .unwrap_or("")
                         .to_string();
                     entries.push(PostEntry {
-                        info: PostInfo {
-                            slug,
-                            title: fm.title,
-                            date: fm.date,
-                            tags: fm.tags,
-                            summary: fm.summary,
-                            draft: fm.draft,
-                        },
+                        info: post_info(slug, &fm),
                         space: space.clone(),
                         category: category.clone(),
                     });
@@ -171,14 +187,7 @@ pub async fn list(
                 .and_then(|n| n.to_str())
                 .unwrap_or("")
                 .to_string();
-            posts.push(PostInfo {
-                slug,
-                title: fm.title,
-                date: fm.date,
-                tags: fm.tags,
-                summary: fm.summary,
-                draft: fm.draft,
-            });
+            posts.push(post_info(slug, &fm));
         }
     }
 
@@ -212,14 +221,7 @@ pub async fn get_one(
     let (fm, body) = parse_frontmatter(&raw)?;
 
     Ok(Json(PostFull {
-        info: PostInfo {
-            slug,
-            title: fm.title,
-            date: fm.date,
-            tags: fm.tags,
-            summary: fm.summary,
-            draft: fm.draft,
-        },
+        info: post_info(slug, &fm),
         body,
     }))
 }
@@ -283,6 +285,9 @@ pub async fn create(
         series: None,
         episode: None,
         deleted_at: None,
+        publish_at: payload.publish_at,
+        visibility: payload.visibility.unwrap_or_else(|| "public".to_string()),
+        sticky: payload.sticky.unwrap_or(false),
     };
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
@@ -293,14 +298,7 @@ pub async fn create(
     crate::builder::build(&state.project_dir, &state.output_dir, false)
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
 
-    Ok(Json(PostInfo {
-        slug,
-        title: payload.title,
-        date: today,
-        tags,
-        summary: payload.summary,
-        draft,
-    }))
+    Ok(Json(post_info(slug, &fm)))
 }
 
 pub async fn update(
@@ -360,6 +358,39 @@ pub async fn update(
             changes.push("body");
         }
         body = new_body.clone();
+    }
+    if let Some(ref date) = payload.date {
+        if *date != fm.date {
+            changes.push("date");
+        }
+        fm.date = date.clone();
+    }
+    if let Some(ref publish_at) = payload.publish_at {
+        let new_val = if publish_at.is_empty() { None } else { Some(publish_at.clone()) };
+        if new_val != fm.publish_at {
+            if new_val.is_some() { changes.push("schedule") } else { changes.push("unschedule") };
+        }
+        fm.publish_at = new_val;
+    }
+    if let Some(ref visibility) = payload.visibility {
+        if *visibility != fm.visibility {
+            changes.push("visibility");
+        }
+        fm.visibility = visibility.clone();
+    }
+    if let Some(sticky) = payload.sticky {
+        if sticky != fm.sticky {
+            if sticky { changes.push("pin") } else { changes.push("unpin") };
+        }
+        fm.sticky = sticky;
+    }
+
+    // Publishing clears publish_at (immediate publish)
+    if payload.draft == Some(false) && !fm.draft {
+        // If transitioning from draft→published, clear schedule
+        if fm.publish_at.is_some() && changes.contains(&"publish") {
+            fm.publish_at = None;
+        }
     }
 
     // Use proper TOML serialization (prevents injection)
@@ -427,14 +458,7 @@ pub async fn update(
     crate::builder::build(&state.project_dir, &state.output_dir, false)
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
 
-    Ok(Json(PostInfo {
-        slug: new_slug,
-        title: fm.title,
-        date: fm.date,
-        tags: fm.tags,
-        summary: fm.summary,
-        draft: fm.draft,
-    }))
+    Ok(Json(post_info(new_slug, &fm)))
 }
 
 #[derive(Deserialize)]
@@ -503,14 +527,7 @@ pub async fn move_post(
         .map_err(|e| anyhow::anyhow!("Post moved but rebuild failed: {}", e))?;
 
     Ok(Json(PostEntry {
-        info: PostInfo {
-            slug,
-            title: fm.title,
-            date: fm.date,
-            tags: fm.tags,
-            summary: fm.summary,
-            draft: fm.draft,
-        },
+        info: post_info(slug, &fm),
         space: payload.target_space,
         category: payload.target_category,
     }))
