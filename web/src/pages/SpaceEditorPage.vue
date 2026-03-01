@@ -7,6 +7,8 @@ import {
   createCategory, updateCategory, deleteCategory,
 } from '../api/client'
 import type { SpaceInfo, CategoryInfo, PostInfo } from '../api/types'
+import { useSaveState } from '../composables/useSaveState'
+import { useFormSnapshot } from '../composables/useFormSnapshot'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
@@ -22,13 +24,14 @@ const space = ref<SpaceInfo | null>(null)
 const themes = ref<string[]>([])
 const defaultTheme = ref('default')
 const loading = ref(true)
-const saving = ref(false)
-const error = ref('')
-const saveStatus = ref<'idle' | 'saved'>('idle')
+const { saving, saveStatus, error, save } = useSaveState()
 
 const spaceName = ref('')
 const spaceDescription = ref('')
 const spaceTheme = ref('')
+const { isDirty, takeSnapshot } = useFormSnapshot(() => [
+  spaceName.value, spaceDescription.value, spaceTheme.value,
+])
 
 // Categories
 const allSpaces = ref<SpaceInfo[]>([])
@@ -59,19 +62,12 @@ onMounted(async () => {
     defaultTheme.value = settings.config.default_theme ?? 'default'
     categories.value = cats
     allSpaces.value = spaces
+    takeSnapshot()
   } catch (e: any) {
     error.value = e.message || 'Failed to load space'
   } finally {
     loading.value = false
   }
-})
-
-const isDirty = computed(() => {
-  if (!space.value) return false
-  if (spaceName.value !== space.value.name) return true
-  if (spaceDescription.value !== (space.value.description ?? '')) return true
-  if (spaceTheme.value !== (space.value.theme ?? '')) return true
-  return false
 })
 
 const themeEditorUrl = computed(() => {
@@ -84,24 +80,15 @@ const themeOptions = computed(() => [
   ...themes.value.filter(t => t !== defaultTheme.value).map(t => ({ name: t, slug: t })),
 ])
 
-async function save() {
-  if (saving.value || !isDirty.value) return
-  saving.value = true
-  error.value = ''
-
-  try {
-    const updated = await updateSpace(slug, {
+function saveSpace() {
+  save(async () => {
+    space.value = await updateSpace(slug, {
       name: spaceName.value,
       description: spaceDescription.value || undefined,
       theme: spaceTheme.value || undefined,
     })
-    space.value = updated
-    saveStatus.value = 'saved'
-  } catch (e: any) {
-    error.value = e.message || 'Save failed'
-  } finally {
-    saving.value = false
-  }
+    takeSnapshot()
+  })
 }
 
 // --- Category CRUD ---
@@ -224,16 +211,10 @@ async function handleDeleteCategory(
         Spaces
       </button>
       <div class="flex-1"></div>
-      <span class="text-xs text-gray-400" v-if="saveStatus === 'saved' && !isDirty">
-        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
-      </span>
-      <button
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        :disabled="!isDirty || saving"
-        @click="save"
-      >
+      <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSpace">
         {{ saving ? 'Saving...' : 'Save' }}
       </button>
+      <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
     </template>
   </PageHeader>
 
@@ -252,7 +233,7 @@ async function handleDeleteCategory(
               <input
                 v-model="spaceName"
                 type="text"
-                class="w-full px-2 py-1.5 text-sm rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+                class="input-base"
               >
             </div>
             <div>
@@ -261,7 +242,7 @@ async function handleDeleteCategory(
                 v-model="spaceDescription"
                 type="text"
                 placeholder="Optional description"
-                class="w-full px-2 py-1.5 text-sm rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+                class="input-base"
               >
             </div>
           </div>

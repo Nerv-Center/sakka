@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '../../api/client'
 import type { GitStatus, GitConfigResponse } from '../../api/types'
 import { useSaveState } from '../../composables/useSaveState'
+import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -19,6 +20,10 @@ const token = ref('')
 
 const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
+const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
+  enabled.value, remoteUrl.value, authMethod.value, username.value,
+])
+const isDirty = computed(() => formDirty.value || token.value !== '')
 const syncing = ref(false)
 const syncMessage = ref('')
 const syncError = ref('')
@@ -37,6 +42,7 @@ onMounted(async () => {
     remoteUrl.value = c.remote_url ?? ''
     authMethod.value = c.auth_method ?? 'none'
     username.value = c.username ?? ''
+    takeSnapshot()
   } catch (e: any) {
     error.value = e.message || 'Failed to load version settings'
   } finally {
@@ -55,6 +61,7 @@ function saveConfig() {
     })
     token.value = ''
     status.value = await getGitStatus()
+    takeSnapshot()
   })
 }
 
@@ -157,17 +164,14 @@ async function handleSync() {
 
       <!-- Actions -->
       <div class="flex items-center gap-3">
-        <button
-          class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
-          :disabled="saving || loading"
-          @click="saveConfig"
-        >
+        <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveConfig">
           {{ saving ? 'Saving...' : 'Save' }}
         </button>
+        <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
 
         <button
           v-if="status?.remote_configured"
-          class="px-3 py-1.5 text-sm rounded-md border border-gray-300 text-gray-700 bg-white hover:bg-gray-50 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+          class="btn-secondary flex items-center gap-1.5"
           :disabled="syncing || !status?.remote_configured"
           @click="handleSync"
         >
@@ -175,7 +179,6 @@ async function handleSync() {
           {{ syncing ? 'Syncing...' : 'Sync Now' }}
         </button>
 
-        <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
         <span v-if="syncMessage" class="text-sm text-emerald-600">{{ syncMessage }}</span>
         <span v-if="syncError" class="text-sm text-red-500">{{ syncError }}</span>
       </div>

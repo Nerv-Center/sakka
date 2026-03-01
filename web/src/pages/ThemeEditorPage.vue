@@ -8,6 +8,7 @@ import {
 } from '../api/client'
 import { parseCssVars, classifyValue, colorToHex, RANGE_META, VAR_GROUPS } from '../utils/css-vars'
 import type { BaseCssVar } from '../utils/css-vars'
+import { useSaveState } from '../composables/useSaveState'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 import VarFieldList from '../components/theme/VarFieldList.vue'
@@ -21,10 +22,8 @@ const isReadOnly = computed(() => themeSlug === 'default')
 
 // --- Shared state ---
 const loading = ref(true)
-const saving = ref(false)
 const building = ref(false)
-const error = ref('')
-const saveStatus = ref<'idle' | 'saved' | 'unsaved'>('idle')
+const { saving, saveStatus, error, save: doSave } = useSaveState()
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const previewUrl = ref('/')
 
@@ -116,7 +115,6 @@ function updateCssVar(name: string, newValue: string) {
   }
 
   injectCssVar(name, newValue)
-  saveStatus.value = 'unsaved'
 }
 
 // --- Reset to saved state ---
@@ -126,7 +124,6 @@ function resetAll() {
   for (const v of cssVars.value) {
     injectCssVar(v.name, v.value)
   }
-  saveStatus.value = 'idle'
 }
 
 // --- Shared helpers ---
@@ -140,25 +137,19 @@ function injectCssVar(name: string, value: string) {
 }
 
 // --- Save ---
-async function save() {
-  if (saving.value || isReadOnly.value) return
-  saving.value = true
-  error.value = ''
-  building.value = true
-
-  try {
-    await updateThemeFile(themeSlug, 'static/style.css', fileContent.value)
-    originalContent.value = fileContent.value
-    saveStatus.value = 'saved'
-
-    await triggerBuild()
-    refreshPreview()
-  } catch (e: any) {
-    error.value = e.message || 'Save failed'
-  } finally {
-    saving.value = false
-    building.value = false
-  }
+function save() {
+  if (isReadOnly.value) return
+  doSave(async () => {
+    building.value = true
+    try {
+      await updateThemeFile(themeSlug, 'static/style.css', fileContent.value)
+      originalContent.value = fileContent.value
+      await triggerBuild()
+      refreshPreview()
+    } finally {
+      building.value = false
+    }
+  })
 }
 
 function refreshPreview() {
@@ -217,7 +208,7 @@ function handleKeydown(e: KeyboardEvent) {
       <span class="text-xs text-gray-400" v-if="saveStatus === 'saved' && !isDirty">
         <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
       </span>
-      <span class="text-xs text-amber-500" v-else-if="!isReadOnly && (saveStatus === 'unsaved' || isDirty)">
+      <span class="text-xs text-amber-500" v-else-if="!isReadOnly && isDirty">
         Unsaved changes
       </span>
 
@@ -248,7 +239,7 @@ function handleKeydown(e: KeyboardEvent) {
       <!-- Save -->
       <button
         v-if="!isReadOnly"
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+        class="btn-primary flex items-center gap-1.5"
         :disabled="!isDirty || saving"
         @click="save"
       >

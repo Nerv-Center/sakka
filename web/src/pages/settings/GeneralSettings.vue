@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
+import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import { useLocale, LOCALE_OPTIONS, DATE_FORMAT_OPTIONS } from '../../composables/useLocale'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
@@ -20,16 +21,10 @@ const themes = ref<string[]>([])
 const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
 const { setLocale, setDateFormat } = useLocale()
-
-// Dirty tracking: snapshot initial values after load
-const snapshot = ref('')
-function takeSnapshot() {
-  snapshot.value = JSON.stringify([title.value, baseUrl.value, description.value, defaultTheme.value, postsPerPage.value, siteLocale.value, siteDateFormat.value])
-}
-const isDirty = computed(() => {
-  if (!snapshot.value) return false
-  return JSON.stringify([title.value, baseUrl.value, description.value, defaultTheme.value, postsPerPage.value, siteLocale.value, siteDateFormat.value]) !== snapshot.value
-})
+const { isDirty, takeSnapshot } = useFormSnapshot(() => [
+  title.value, baseUrl.value, description.value, defaultTheme.value,
+  postsPerPage.value, siteLocale.value, siteDateFormat.value,
+])
 
 onMounted(async () => {
   try {
@@ -142,11 +137,7 @@ function saveSettings() {
       </SectionCard>
 
       <div class="mt-4 flex items-center gap-3">
-        <button
-          class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
-          :disabled="saving || loading || !isDirty"
-          @click="saveSettings"
-        >
+        <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSettings">
           {{ saving ? 'Saving...' : 'Save' }}
         </button>
         <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>

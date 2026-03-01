@@ -27,6 +27,7 @@ import LayoutPanel from '../components/editor/LayoutPanel.vue'
 import { useLocale } from '../composables/useLocale'
 import { useEditorState } from '../composables/useEditorState'
 import { useEditorLayout } from '../composables/useEditorLayout'
+import { useFormSnapshot } from '../composables/useFormSnapshot'
 import { EDITOR_BLOCKS } from '../editor/blocks'
 
 const { formatRelative } = useLocale()
@@ -40,6 +41,14 @@ const {
   allSpaces, categories, allTags,
   isNew, isEditing, effectiveSlug, postStatus, init: initState, loadPost, reset: resetState,
 } = es
+
+// --- Dirty tracking (snapshot-based) ---
+const { isDirty, takeSnapshot } = useFormSnapshot(() => [
+  title.value, body.value, tags.value, summary.value,
+  draft.value, date.value, publishAt.value, visibility.value,
+  sticky.value, customSlug.value,
+  selectedSpace.value, selectedCategory.value,
+])
 
 // --- Block layout ---
 const { headerBlocks, panelBlocks, layoutEditMode, reorderBlock } = useEditorLayout()
@@ -73,7 +82,7 @@ if (isNew.value) body.value = defaultBody
 const loading = ref(!isNew.value)
 const saving = ref(false)
 const error = ref('')
-const saveStatus = ref<'idle' | 'saved' | 'unsaved'>('idle')
+const saveStatus = ref<'idle' | 'saved'>('idle')
 const activePanel = ref<string | null>(null)
 const previewHtml = ref('')
 const previewSrcdoc = computed(() =>
@@ -159,8 +168,7 @@ const canSave = computed(() =>
   selectedSpace.value !== '' &&
   selectedCategory.value !== '' &&
   effectiveSlug.value !== '' &&
-  !saving.value &&
-  !(isEditing.value && saveStatus.value === 'saved')
+  !saving.value
 )
 
 // --- Autosave to localStorage ---
@@ -234,7 +242,6 @@ function loadDraft() {
       draft.value = data.draft
       if (data.space) selectedSpace.value = data.space
       if (data.category) selectedCategory.value = data.category
-      saveStatus.value = 'unsaved'
       return
     }
 
@@ -257,7 +264,6 @@ function loadDraft() {
       tags.value = [...data.tags]
       summary.value = data.summary
       draft.value = data.draft
-      saveStatus.value = 'unsaved'
     } else {
       // Conflict — show banner, let user decide
       pendingDraft.value = data
@@ -284,7 +290,6 @@ function restoreDraft() {
   }
 
   pendingDraft.value = null
-  saveStatus.value = 'unsaved'
 }
 
 function discardDraft() {
@@ -310,10 +315,14 @@ onMounted(async () => {
       const post = await getPost(paramSpace, paramCategory, paramSlug)
       loadPost(post, paramSlug)
       currentServerHash = simpleHash(post.title + '\0' + post.body)
+      takeSnapshot()
     }
 
-    // Check for a saved draft in localStorage
+    // Check for a saved draft in localStorage (may make isDirty true)
     loadDraft()
+
+    // Snapshot for new posts (after draft restore so isDirty starts clean)
+    if (isNew.value) takeSnapshot()
   } catch (e: any) {
     error.value = e.message || 'Failed to load'
   } finally {
@@ -354,7 +363,7 @@ function initEditor() {
       lineNumbers(),
       history(),
       keymap.of([
-        { key: 'Mod-s', run: () => { if (postStatus.value === 'draft') saveDraft(); else updatePublished(); return true }, preventDefault: true },
+        { key: 'Mod-s', run: () => { if (!isEditing.value || isDirty.value) { if (postStatus.value === 'draft') saveDraft(); else updatePublished() } return true }, preventDefault: true },
         ...defaultKeymap,
         ...historyKeymap,
       ]),
@@ -364,7 +373,7 @@ function initEditor() {
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           body.value = update.state.doc.toString()
-          markDirty()
+          scheduleAutosave()
           schedulePreview()
         }
       }),
@@ -392,17 +401,9 @@ onBeforeUnmount(() => {
   resetState()
 })
 
-// --- Dirty tracking ---
-function markDirty() {
-  if (saveStatus.value !== 'unsaved') {
-    saveStatus.value = 'unsaved'
-  }
-  scheduleAutosave()
-}
-
-// Mark dirty on frontmatter changes (ready is set after init to avoid false triggers)
+// Autosave on frontmatter changes (ready is set after init to avoid false triggers)
 watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky], () => {
-  if (ready) markDirty()
+  if (ready) scheduleAutosave()
 }, { deep: true })
 
 // --- Preview ---
@@ -586,7 +587,6 @@ async function handleRestore() {
     }
 
     exitDiffMode()
-    saveStatus.value = 'unsaved'
   } catch (e: any) {
     error.value = e.message || 'Restore failed'
   } finally {
@@ -661,8 +661,6 @@ const hasScheduledDate = computed(() => {
 /** Core save logic shared by all save actions. */
 async function doSave() {
   if (!canSave.value) return
-  if (isEditing.value && saveStatus.value === 'saved') return
-
   // Cancel any pending autosave so it can't re-save after we clear
   if (draftTimer) { clearTimeout(draftTimer); draftTimer = null }
 
@@ -714,6 +712,7 @@ async function doSave() {
     }
     saveStatus.value = 'saved'
     versionNote.value = ''
+    takeSnapshot()
 
     // Clear autosave draft and update server hash
     currentServerHash = simpleHash(title.value + '\0' + body.value)
@@ -763,6 +762,7 @@ function handleKeydown(e: KeyboardEvent) {
 
   if (mod && !e.shiftKey && e.key === 's') {
     e.preventDefault()
+    if (isEditing.value && !isDirty.value) return
     if (postStatus.value === 'draft') saveDraft()
     else updatePublished()
     return
@@ -832,6 +832,7 @@ async function handleDelete() {
     <!-- Toolbar -->
     <EditorToolbar
       :save-status="saveStatus"
+      :is-dirty="isDirty"
       :saving="saving"
       :can-save="canSave"
       :is-editing="isEditing"

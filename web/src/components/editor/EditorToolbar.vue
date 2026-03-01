@@ -5,7 +5,8 @@ import { useLocale } from '../../composables/useLocale'
 import { EDITOR_BLOCKS } from '../../editor/blocks'
 
 defineProps<{
-  saveStatus: 'idle' | 'saved' | 'unsaved'
+  saveStatus: 'idle' | 'saved'
+  isDirty: boolean
   saving: boolean
   canSave: boolean
   isEditing: boolean
@@ -50,10 +51,10 @@ function getBlockDef(key: string) {
     <div class="flex-1"></div>
 
     <!-- Save status -->
-    <span class="text-xs text-gray-400" v-if="saveStatus === 'saved'">
+    <span class="text-xs text-gray-400" v-if="saveStatus === 'saved' && !isDirty">
       <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
     </span>
-    <span class="text-xs text-amber-500" v-else-if="saveStatus === 'unsaved'">
+    <span class="text-xs text-amber-500" v-else-if="isDirty">
       Unsaved changes
     </span>
 
@@ -130,8 +131,8 @@ function getBlockDef(key: string) {
     <template v-if="postStatus === 'draft'">
       <!-- Save Draft (muted) -->
       <button
-        class="px-3 py-1.5 text-sm rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-        :disabled="!canSave"
+        class="btn-secondary flex items-center gap-1.5"
+        :disabled="!canSave || (isEditing && !isDirty)"
         @click="emit('save-draft')"
       >
         <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
@@ -140,7 +141,7 @@ function getBlockDef(key: string) {
 
       <!-- Publish or Schedule (primary) -->
       <button
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+        class="btn-primary flex items-center gap-1.5"
         :disabled="!canSave"
         @click="hasScheduledDate ? emit('schedule') : emit('publish')"
       >
@@ -149,14 +150,14 @@ function getBlockDef(key: string) {
     </template>
 
     <template v-else>
-      <!-- Published or Scheduled: single Update button -->
+      <!-- Published or Scheduled: single Save button -->
       <button
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-        :disabled="!canSave"
+        class="btn-primary flex items-center gap-1.5"
+        :disabled="!canSave || !isDirty"
         @click="emit('update')"
       >
         <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
-        {{ saving ? 'Saving...' : 'Update' }}
+        {{ saving ? 'Saving...' : 'Save' }}
       </button>
     </template>
   </div>

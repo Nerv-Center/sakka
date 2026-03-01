@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { getMediaConfig, updateMediaConfig } from '../../api/client'
 import type { MediaConfigResponse } from '../../api/types'
 import { useSaveState } from '../../composables/useSaveState'
+import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -21,6 +22,11 @@ const pathStyle = ref(false)
 
 const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
+const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
+  backend.value, endpoint.value, bucket.value, region.value,
+  publicUrl.value, pathStyle.value,
+])
+const isDirty = computed(() => formDirty.value || accessKey.value !== '' || secretKey.value !== '')
 
 onMounted(async () => {
   try {
@@ -32,6 +38,7 @@ onMounted(async () => {
     region.value = c.region ?? ''
     publicUrl.value = c.public_url ?? ''
     pathStyle.value = c.path_style
+    takeSnapshot()
   } catch (e: any) {
     error.value = e.message || 'Failed to load media settings'
   } finally {
@@ -58,6 +65,7 @@ function saveConfig() {
     })
     accessKey.value = ''
     secretKey.value = ''
+    takeSnapshot()
   })
 }
 </script>
@@ -159,14 +167,9 @@ function saveConfig() {
 
       <!-- Actions -->
       <div class="flex items-center gap-3">
-        <button
-          class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
-          :disabled="saving || loading"
-          @click="saveConfig"
-        >
+        <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveConfig">
           {{ saving ? 'Saving...' : 'Save' }}
         </button>
-
         <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
       </div>
     </div>

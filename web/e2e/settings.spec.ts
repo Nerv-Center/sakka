@@ -61,12 +61,10 @@ test.describe('Settings', () => {
     await page.goto('/_admin/settings/media')
     await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
 
-    // Save with local backend (default)
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    // Save button should be disabled when nothing changed
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
 
-    // Reload and verify still local
-    await page.reload()
+    // Verify local backend is shown
     await expect(page.locator('button', { hasText: 'Local filesystem' }).first()).toBeVisible()
   })
 
