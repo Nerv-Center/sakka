@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.8.1 - 2026-03-01
+#### Bug Fixes
+- (**engine**) move blocking ops to spawn_blocking, exempt loopback from rate limit - (74535b5) - 0xdev
+
+- - -
+
 ## web-0.9.0 - 2026-03-01
 #### Features
 - (**web**) snapshot-based dirty tracking with useFormSnapshot - (f6d7998) - 0xdev
