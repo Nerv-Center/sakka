@@ -18,6 +18,7 @@ import {
 } from '../api/client'
 import type { VersionEntry, VersionContent, MediaEntry } from '../api/types'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
+import LayoutPanel from '../components/editor/LayoutPanel.vue'
 import { useLocale } from '../composables/useLocale'
 import { useEditorState } from '../composables/useEditorState'
 import { useEditorLayout } from '../composables/useEditorLayout'
@@ -36,7 +37,7 @@ const {
 } = es
 
 // --- Block layout ---
-const { headerBlocks, panelBlocks } = useEditorLayout()
+const { headerBlocks, panelBlocks, layoutEditMode, reorderBlock } = useEditorLayout()
 
 // Resolve block components (cached)
 const blockComponents = new Map<string, Component>()
@@ -93,7 +94,48 @@ const showHistory = computed(() => activePanel.value === 'history')
 const showPostMedia = computed(() => activePanel.value === 'media')
 
 function togglePanel(id: string) {
+  if (id !== 'layout' && layoutEditMode.value) {
+    layoutEditMode.value = false
+  }
   activePanel.value = activePanel.value === id ? null : id
+}
+
+function toggleLayoutMode() {
+  layoutEditMode.value = !layoutEditMode.value
+  if (layoutEditMode.value) {
+    activePanel.value = 'layout'
+  } else if (activePanel.value === 'layout') {
+    activePanel.value = null
+  }
+}
+
+// --- Header drag (layout edit mode) ---
+let headerDragKey = ''
+let headerDragOverIndex = -1
+
+function handleHeaderDragStart(key: string, e: DragEvent) {
+  headerDragKey = key
+  e.dataTransfer!.effectAllowed = 'move'
+  e.dataTransfer!.setData('text/plain', key)
+}
+
+function handleHeaderDragOver(index: number, e: DragEvent) {
+  if (!headerDragKey) return
+  e.preventDefault()
+  e.dataTransfer!.dropEffect = 'move'
+  headerDragOverIndex = index
+}
+
+function handleHeaderDrop(index: number) {
+  if (!headerDragKey) return
+  reorderBlock(headerDragKey, 'header', index)
+  headerDragKey = ''
+  headerDragOverIndex = -1
+}
+
+function handleHeaderDragEnd() {
+  headerDragKey = ''
+  headerDragOverIndex = -1
 }
 
 // --- CodeMirror ---
@@ -337,6 +379,7 @@ function initEditor() {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
+  layoutEditMode.value = false
   editorView?.destroy()
   destroyMergeView()
   if (previewTimer) clearTimeout(previewTimer)
@@ -839,7 +882,14 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
 
+  if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
+    e.preventDefault()
+    toggleLayoutMode()
+    return
+  }
+
   if (e.key === 'Escape') {
+    if (layoutEditMode.value) { layoutEditMode.value = false; activePanel.value = activePanel.value === 'layout' ? null : activePanel.value; return }
     if (showMediaPicker.value) { showMediaPicker.value = false; return }
     if (diffMode.value) { exitDiffMode(); return }
     if (activePanel.value) { activePanel.value = null; return }
@@ -943,6 +993,18 @@ async function handleDelete() {
         </button>
       </template>
 
+      <!-- Layout toggle -->
+      <button
+        class="text-xs px-2 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
+        :class="layoutEditMode
+          ? 'border-amber-300 text-amber-600 bg-amber-50'
+          : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
+        @click="toggleLayoutMode"
+        title="Edit layout (Ctrl+Shift+L)"
+      >
+        <div class="i-carbon-settings-adjust text-sm"></div>
+      </button>
+
       <!-- Delete (edit mode only) -->
       <button
         v-if="isEditing"
@@ -993,8 +1055,25 @@ async function handleDelete() {
 
     <!-- Header-zone blocks -->
     <div class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
-      <template v-for="bp in headerBlocks" :key="bp.key">
-        <component :is="getBlockComponent(bp.key)" zone="header" />
+      <template v-for="(bp, index) in headerBlocks" :key="bp.key">
+        <div
+          class="flex items-start gap-2"
+          :draggable="layoutEditMode"
+          @dragstart="layoutEditMode && handleHeaderDragStart(bp.key, $event)"
+          @dragover="layoutEditMode && handleHeaderDragOver(index, $event)"
+          @drop="layoutEditMode && handleHeaderDrop(index)"
+          @dragend="handleHeaderDragEnd"
+        >
+          <div
+            v-if="layoutEditMode"
+            class="mt-1.5 cursor-grab text-gray-300 hover:text-gray-500 shrink-0"
+          >
+            <div class="i-carbon-draggable text-sm"></div>
+          </div>
+          <div class="flex-1 min-w-0">
+            <component :is="getBlockComponent(bp.key)" zone="header" />
+          </div>
+        </div>
       </template>
     </div>
 
@@ -1247,7 +1326,7 @@ async function handleDelete() {
 
       <!-- Block panel (for panel-zone blocks) -->
       <div
-        v-if="activePanel && !['preview', 'history', 'media'].includes(activePanel) && !diffMode"
+        v-if="activePanel && !['preview', 'history', 'media', 'layout'].includes(activePanel) && !diffMode"
         class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0 overflow-y-auto"
       >
         <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 shrink-0">
@@ -1255,6 +1334,12 @@ async function handleDelete() {
         </div>
         <component :is="getBlockComponent(activePanel)" zone="panel" />
       </div>
+
+      <!-- Layout panel -->
+      <LayoutPanel
+        v-if="activePanel === 'layout' && !diffMode"
+        class="w-80 border-l border-gray-200 bg-white shrink-0"
+      />
 
       <!-- History pane -->
       <div

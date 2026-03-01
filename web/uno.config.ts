@@ -1,4 +1,5 @@
 import { defineConfig, presetWind, presetIcons, presetAttributify } from 'unocss'
+import { icons as carbonIcons } from '@iconify-json/carbon'
 
 export default defineConfig({
   safelist: [
@@ -7,13 +8,18 @@ export default defineConfig({
     'i-carbon-grid',
     'i-carbon-image',
     'i-carbon-star',
+    // Block registry icons (applied via dynamic :class)
+    'i-carbon-folder',
+    'i-carbon-text-short-paragraph',
+    'i-carbon-tag',
+    'i-carbon-send',
   ],
   presets: [
     presetWind(),
     presetAttributify(),
     presetIcons({
       scale: 1.2,
-      cdn: 'https://esm.sh/',
+      collections: { carbon: () => carbonIcons },
     }),
   ],
   shortcuts: {

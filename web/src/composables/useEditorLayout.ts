@@ -12,6 +12,7 @@ const STORAGE_KEY = 'sakka:editor-layout'
 
 // Module-level singleton
 const placements = ref<BlockPlacement[]>(loadOrDefault())
+const layoutEditMode = ref(false)
 
 function loadOrDefault(): BlockPlacement[] {
   try {
@@ -73,6 +74,14 @@ export function useEditorLayout() {
       .sort((a, b) => a.order - b.order)
   )
 
+  const allHeaderBlocks = computed(() =>
+    placements.value.filter(p => p.zone === 'header').sort((a, b) => a.order - b.order)
+  )
+
+  const allPanelBlocks = computed(() =>
+    placements.value.filter(p => p.zone === 'panel').sort((a, b) => a.order - b.order)
+  )
+
   function moveBlock(key: string, toZone: BlockZone) {
     const def = EDITOR_BLOCKS.find(b => b.key === key)
     if (!def || !def.allowedZones.includes(toZone)) return
@@ -100,10 +109,33 @@ export function useEditorLayout() {
     persist()
   }
 
+  function reorderBlock(key: string, targetZone: BlockZone, newIndex: number) {
+    const def = EDITOR_BLOCKS.find(b => b.key === key)
+    if (!def || !def.allowedZones.includes(targetZone)) return
+
+    const p = placements.value.find(p => p.key === key)
+    if (!p) return
+
+    p.zone = targetZone
+
+    // Rebuild order for the target zone
+    const zoneBlocks = placements.value
+      .filter(x => x.zone === targetZone && x.key !== key)
+      .sort((a, b) => a.order - b.order)
+
+    zoneBlocks.splice(newIndex, 0, p)
+    zoneBlocks.forEach((bp, i) => { bp.order = i })
+    persist()
+  }
+
   function resetToDefaults() {
     placements.value = defaultPlacements()
     persist()
   }
 
-  return { placements, headerBlocks, panelBlocks, moveBlock, toggleVisibility, resetToDefaults }
+  return {
+    placements, headerBlocks, panelBlocks,
+    allHeaderBlocks, allPanelBlocks,
+    layoutEditMode, moveBlock, reorderBlock, toggleVisibility, resetToDefaults,
+  }
 }
