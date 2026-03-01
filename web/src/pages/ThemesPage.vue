@@ -88,7 +88,7 @@ const themeFromOptions = computed(() => [
   <PageHeader title="Themes" :count="`${themeList.length} themes`">
     <template #actions>
       <button
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
+        class="btn-primary flex items-center gap-1.5"
         @click="showNewTheme = !showNewTheme"
       >
         <div class="i-carbon-add text-base"></div>
@@ -122,7 +122,7 @@ const themeFromOptions = computed(() => [
               <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="default" />
             </div>
             <button
-              class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
+              class="btn-primary"
               :disabled="!newThemeName.trim() || creatingTheme"
               @click="handleCreateTheme"
             >

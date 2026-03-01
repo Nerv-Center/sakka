@@ -97,14 +97,14 @@ function handleKeydown(e: KeyboardEvent) {
         <!-- Footer -->
         <div class="px-5 py-3 border-t border-gray-100 flex justify-end gap-2 shrink-0">
           <button
-            class="px-3 py-1.5 text-sm rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+            class="btn-secondary"
             :disabled="loading"
             @click="emit('close')"
           >
             Cancel
           </button>
           <button
-            class="px-3 py-1.5 text-sm rounded-md text-white cursor-pointer transition-colors disabled:opacity-60 bg-indigo-500 hover:bg-indigo-600"
+            class="btn-primary"
             :disabled="!canConfirm"
             @click="emit('confirm', selectedSpace, selectedCategory)"
           >

@@ -177,7 +177,7 @@ async function executeDelete() {
   <PageHeader title="Media" :count="`${files.length} files`">
     <template #actions>
       <button
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
+        class="btn-primary flex items-center gap-1.5"
         @click="showUpload = !showUpload"
       >
         <div class="i-carbon-upload text-base"></div>
@@ -195,7 +195,7 @@ async function executeDelete() {
       <div class="text-sm font-medium text-gray-700 mb-3">Upload files</div>
       <div class="flex items-end gap-3">
         <button
-          class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          class="btn-primary"
           :disabled="uploading"
           @click="triggerFileInput"
         >

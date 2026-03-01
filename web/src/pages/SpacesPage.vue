@@ -86,7 +86,7 @@ const themeOptions = computed(() => [
   <PageHeader title="Spaces" :count="`${spaces.length} spaces`">
     <template #actions>
       <button
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors flex items-center gap-1.5"
+        class="btn-primary flex items-center gap-1.5"
         @click="showNewSpace = !showNewSpace"
       >
         <div class="i-carbon-add text-base"></div>
@@ -122,7 +122,7 @@ const themeOptions = computed(() => [
               </FormField>
             </div>
             <button
-              class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50"
+              class="btn-primary"
               :disabled="!newSpaceName.trim() || creatingSpace"
               @click="handleCreateSpace"
             >
