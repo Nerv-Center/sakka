@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSpaces, deletePost, movePost } from '../api/client'
-import type { PostEntry, SpaceInfo } from '../api/types'
+import { listAllPosts, listSpaces, listTags, deletePost, movePost, updatePost } from '../api/client'
+import type { PostEntry, SpaceInfo, TagInfo, UpdatePost } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
@@ -16,6 +16,7 @@ const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
 const spaces = ref<SpaceInfo[]>([])
+const allTags = ref<TagInfo[]>([])
 const loading = ref(true)
 const error = ref('')
 
@@ -30,9 +31,10 @@ const showTagFilter = ref(false)
 
 onMounted(async () => {
   try {
-    const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
+    const [p, s, t] = await Promise.all([listAllPosts(), listSpaces(), listTags()])
     posts.value = p
     spaces.value = s
+    allTags.value = t
   } catch (e: any) {
     error.value = e.message || 'Failed to load posts'
   } finally {
@@ -199,6 +201,25 @@ async function executeMove(targetSpace: string, targetCategory: string) {
     moveLoading.value = false
   }
 }
+
+// --- Quick edit ---
+const quickEditSaving = ref(false)
+
+async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
+  quickEditSaving.value = true
+  try {
+    const updated = await updatePost(post.space, post.category, post.slug, data)
+    const key = `${post.space}/${post.category}/${post.slug}`
+    const idx = posts.value.findIndex(p =>
+      `${p.space}/${p.category}/${p.slug}` === key
+    )
+    if (idx !== -1) posts.value[idx] = { ...posts.value[idx], ...updated }
+  } catch (e: any) {
+    error.value = e.message || 'Update failed'
+  } finally {
+    quickEditSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -253,10 +274,13 @@ async function executeMove(targetSpace: string, targetCategory: string) {
       :posts="filteredPosts"
       :include-tags="includeTags"
       :exclude-tags="excludeTags"
+      :all-tags="allTags"
+      :quick-edit-saving="quickEditSaving"
       @open="openPost"
       @move="movingPosts = $event"
       @delete="confirmDelete = $event"
       @toggle-include-tag="toggleIncludeTag"
+      @update="handleQuickUpdate"
     />
   </div>
 

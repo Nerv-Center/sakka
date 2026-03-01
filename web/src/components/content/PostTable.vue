@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import type { PostEntry } from '../../api/types'
+import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
 import { useLocale } from '../../composables/useLocale'
+import QuickEditRow from './QuickEditRow.vue'
 
 const { formatDate } = useLocale()
 
@@ -9,6 +10,8 @@ const props = defineProps<{
   posts: PostEntry[]
   includeTags: string[]
   excludeTags: string[]
+  allTags: TagInfo[]
+  quickEditSaving: boolean
 }>()
 
 const emit = defineEmits<{
@@ -16,6 +19,7 @@ const emit = defineEmits<{
   move: [posts: PostEntry[]]
   delete: [posts: PostEntry[]]
   'toggle-include-tag': [tag: string]
+  update: [post: PostEntry, data: UpdatePost]
 }>()
 
 // --- Sort ---
@@ -94,6 +98,19 @@ function emitDeleteSelected() {
   const toDelete = sortedPosts.value.filter(p => selected.value.has(postKey(p)))
   if (toDelete.length > 0) emit('delete', toDelete)
 }
+
+// --- Quick edit ---
+
+const editingKey = ref<string | null>(null)
+
+function startQuickEdit(post: PostEntry) {
+  editingKey.value = postKey(post)
+}
+
+function handleQuickSave(post: PostEntry, data: UpdatePost) {
+  emit('update', post, data)
+  editingKey.value = null
+}
 </script>
 
 <template>
@@ -165,11 +182,13 @@ function emitDeleteSelected() {
         </tr>
       </thead>
       <tbody>
+        <template v-for="post in sortedPosts" :key="`${post.space}/${post.category}/${post.slug}`">
         <tr
-          v-for="post in sortedPosts"
-          :key="`${post.space}/${post.category}/${post.slug}`"
           class="border-b border-gray-100 hover:bg-gray-50 transition-colors"
-          :class="selected.has(postKey(post)) ? 'bg-indigo-50/50' : ''"
+          :class="[
+            selected.has(postKey(post)) ? 'bg-indigo-50/50' : '',
+            editingKey === postKey(post) ? 'bg-indigo-50/30' : '',
+          ]"
         >
           <td class="py-2.5 px-3">
             <input
@@ -243,8 +262,9 @@ function emitDeleteSelected() {
             <div class="flex items-center justify-end gap-0.5">
               <button
                 class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
-                @click="emit('open', post)"
-                title="Edit"
+                :class="editingKey === postKey(post) ? 'text-indigo-500 bg-indigo-50' : ''"
+                @click="editingKey === postKey(post) ? editingKey = null : startQuickEdit(post)"
+                title="Quick edit"
               >
                 <div class="i-carbon-edit text-sm"></div>
               </button>
@@ -265,6 +285,15 @@ function emitDeleteSelected() {
             </div>
           </td>
         </tr>
+        <QuickEditRow
+          v-if="editingKey === postKey(post)"
+          :post="post"
+          :all-tags="allTags"
+          :saving="quickEditSaving"
+          @save="data => handleQuickSave(post, data)"
+          @cancel="editingKey = null"
+        />
+        </template>
       </tbody>
     </table>
   </div>
