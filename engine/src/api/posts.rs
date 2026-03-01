@@ -385,10 +385,13 @@ pub async fn update(
         fm.sticky = sticky;
     }
 
-    // Publishing clears publish_at (immediate publish)
+    // Publishing clears stale publish_at — but not if a new schedule was
+    // explicitly set in the same request (draft → scheduled transition).
     if payload.draft == Some(false) && !fm.draft {
-        // If transitioning from draft→published, clear schedule
-        if fm.publish_at.is_some() && changes.contains(&"publish") {
+        if fm.publish_at.is_some()
+            && changes.contains(&"publish")
+            && !changes.contains(&"schedule")
+        {
             fm.publish_at = None;
         }
     }

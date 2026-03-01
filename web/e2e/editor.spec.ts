@@ -80,9 +80,9 @@ test.describe('Editor', () => {
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
-    // The scaffold post is published (draft=false), so toolbar should show "Update"
-    const updateBtn = page.getByRole('button', { name: 'Update' })
-    await expect(updateBtn).toBeVisible()
+    // The scaffold post is published (draft=false), so toolbar should show "Save"
+    const saveBtn = page.getByRole('button', { name: 'Save' })
+    await expect(saveBtn).toBeVisible()
 
     // Open the Publish panel — status badge should show "Published"
     const publishTab = page.getByRole('button', { name: 'Publish' }).first()
@@ -113,14 +113,13 @@ test.describe('Publishing settings', () => {
     await fetch(`${API}/spaces/example/general/posts/pub-test-draft`, { method: 'DELETE' })
   })
 
-  test('published post shows Update button', async ({ page }) => {
+  test('published post shows Save button', async ({ page }) => {
     await page.goto('/_admin/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
-    // Published post should show "Update" only
-    await expect(page.getByRole('button', { name: 'Update' })).toBeVisible()
-    // Should NOT have Save Draft or Publish
+    // Published post should show "Save" only (not Save Draft or Publish)
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
   })
 
@@ -178,8 +177,8 @@ test.describe('Publishing settings', () => {
     const dateInput = page.locator('input[type="date"]')
     await dateInput.fill('2025-06-15')
 
-    // Save (Update button for published post)
-    await page.getByRole('button', { name: 'Update' }).click()
+    // Save (published post)
+    await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Saved')).toBeVisible({ timeout: 10_000 })
 
     // Reload and verify date persisted
@@ -217,6 +216,175 @@ test.describe('Publishing settings', () => {
 
     // Clean up
     await fetch(`${API}/spaces/example/general/posts/indicator-test`, { method: 'DELETE' })
+  })
+
+  test('clicking Publish transitions draft to published', async ({ page }) => {
+    // Create a fresh draft
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Publish Flow', body: 'test content', draft: true }),
+    })
+
+    await page.goto('/_admin/editor/example/general/publish-flow')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Should start as draft with both buttons
+    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeVisible()
+    const publishBtn = page.locator('button').filter({ hasText: /^Publish$/ })
+    await expect(publishBtn).toBeVisible()
+
+    // Click Publish
+    await publishBtn.click()
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Toolbar should now show Save (not Save Draft / Publish)
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
+
+    // Open Publish panel — status badge should show "Published"
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
+    await publishTab.click()
+    await expect(page.getByText('Published')).toBeVisible({ timeout: 5000 })
+
+    // Verify via API
+    const res = await fetch(`${API}/spaces/example/general/posts/publish-flow`)
+    const post = await res.json()
+    expect(post.draft).toBe(false)
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/publish-flow`, { method: 'DELETE' })
+  })
+
+  test('visibility change persists after save', async ({ page }) => {
+    // Create a published post with default visibility (public)
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Vis Test', body: 'content', draft: false }),
+    })
+
+    await page.goto('/_admin/editor/example/general/vis-test')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Open Publish panel and change visibility to "unlisted"
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
+    await publishTab.click()
+
+    const visSelect = page.locator('select')
+    await expect(visSelect).toBeVisible({ timeout: 5_000 })
+    await expect(visSelect).toHaveValue('public')
+    await visSelect.selectOption('unlisted')
+
+    // Save
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Reload and verify
+    await page.reload()
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+    await publishTab.click()
+    await expect(visSelect).toHaveValue('unlisted')
+
+    // Verify via API
+    const res = await fetch(`${API}/spaces/example/general/posts/vis-test`)
+    const post = await res.json()
+    expect(post.visibility).toBe('unlisted')
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/vis-test`, { method: 'DELETE' })
+  })
+
+  test('sticky toggle persists after save', async ({ page }) => {
+    // Create a published post (sticky defaults to false)
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Sticky Test', body: 'content', draft: false }),
+    })
+
+    await page.goto('/_admin/editor/example/general/sticky-test')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Open Publish panel
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
+    await publishTab.click()
+
+    // Sticky toggle should be off (gray background)
+    const stickyToggle = page.locator('button.rounded-full.bg-gray-300')
+    await expect(stickyToggle).toBeVisible({ timeout: 5_000 })
+
+    // Click to enable sticky
+    await stickyToggle.click()
+
+    // Toggle should now be indigo (on)
+    await expect(page.locator('button.rounded-full.bg-indigo-500')).toBeVisible()
+
+    // Save
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Reload and verify
+    await page.reload()
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+    await publishTab.click()
+    await expect(page.locator('button.rounded-full.bg-indigo-500')).toBeVisible()
+
+    // Verify via API
+    const res = await fetch(`${API}/spaces/example/general/posts/sticky-test`)
+    const post = await res.json()
+    expect(post.sticky).toBe(true)
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/sticky-test`, { method: 'DELETE' })
+  })
+
+  test('scheduling a draft saves with publish_at and transitions to scheduled', async ({ page }) => {
+    // Create a draft
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Schedule Flow', body: 'content', draft: true }),
+    })
+
+    await page.goto('/_admin/editor/example/general/schedule-flow')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Open Publish panel and set a future schedule
+    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
+    await publishTab.click()
+
+    const schedulePicker = page.locator('input[type="datetime-local"]')
+    await schedulePicker.fill('2099-12-31T23:59')
+
+    // Toolbar should show "Schedule" button instead of "Publish"
+    const scheduleBtn = page.getByRole('button', { name: 'Schedule', exact: true })
+    await expect(scheduleBtn).toBeVisible()
+
+    // Click Schedule
+    await scheduleBtn.click()
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Status badge should show "Scheduled"
+    await expect(page.getByText('Scheduled')).toBeVisible()
+
+    // Toolbar should now show Save (published/scheduled mode)
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
+
+    // Verify via API
+    const res = await fetch(`${API}/spaces/example/general/posts/schedule-flow`)
+    const post = await res.json()
+    expect(post.draft).toBe(false)
+    expect(post.publish_at).toBeTruthy()
+    expect(new Date(post.publish_at).getFullYear()).toBe(2099)
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/schedule-flow`, { method: 'DELETE' })
   })
 })
 
@@ -369,15 +537,18 @@ test.describe('Gutter diff', () => {
 })
 
 test.describe('MergeView diff', () => {
-  // Helper: ensure post is loaded and save to create a git commit
+  // Helper: ensure post is loaded and at least one git version exists
   async function setupWithVersion(page: import('@playwright/test').Page) {
+    // Save via API to guarantee a git version without needing UI dirty state
+    await fetch(`${API}/spaces/example/general/posts/hello-world`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Hello World' }),
+    })
+
     await page.goto('/_admin/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
-
-    // Save to ensure at least one git version exists
-    await page.keyboard.press('Control+s')
-    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
   }
 
   // Helper: open history panel and click the first version entry
@@ -656,6 +827,122 @@ test.describe('Tag autocomplete', () => {
   })
 })
 
+test.describe('Dirty tracking', () => {
+  test('published post: Save disabled when no changes', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+
+    // Save button should be disabled (no changes since load)
+    const saveBtn = page.getByRole('button', { name: 'Save' })
+    await expect(saveBtn).toBeDisabled()
+
+    // No status indicator should show
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+    await expect(page.getByText('Saved')).not.toBeVisible()
+  })
+
+  test('published post: Save enables after editing', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+
+    // Edit the title
+    await titleInput.fill('Hello World Modified')
+
+    // Save should now be enabled
+    const saveBtn = page.getByRole('button', { name: 'Save' })
+    await expect(saveBtn).toBeEnabled()
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Restore (don't save — let dirty tracking detect the revert)
+    await titleInput.fill('Hello World')
+    await expect(saveBtn).toBeDisabled()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+  })
+
+  test('draft post: Save Draft disabled but Publish enabled when no changes', async ({ page }) => {
+    // Create a draft post via API
+    await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Dirty Track Draft', body: 'content', draft: true }),
+    })
+
+    await page.goto('/_admin/editor/example/general/dirty-track-draft')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+
+    // Save Draft disabled (no changes), Publish still enabled (state transition)
+    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeDisabled()
+    await expect(page.locator('button').filter({ hasText: /^Publish$/ })).toBeEnabled()
+
+    // Edit makes Save Draft enabled
+    await titleInput.fill('Dirty Track Draft Edited')
+    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeEnabled()
+
+    // Clean up
+    await fetch(`${API}/spaces/example/general/posts/dirty-track-draft`, { method: 'DELETE' })
+  })
+
+  test('Ctrl+S is a no-op when nothing changed', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+
+    // Press Ctrl+S — nothing should happen (no "Saved" indicator)
+    await page.keyboard.press('Control+s')
+
+    // Brief wait to ensure any save would have completed
+    await page.waitForTimeout(500)
+    await expect(page.getByText('Saved')).not.toBeVisible()
+  })
+
+  test('save disables button until next change', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+
+    const saveBtn = page.getByRole('button', { name: 'Save' })
+
+    // Edit and save
+    await titleInput.fill('Hello World Save Cycle')
+    await expect(saveBtn).toBeEnabled()
+    await saveBtn.click()
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+
+    // Button should be disabled again (snapshot updated)
+    await expect(saveBtn).toBeDisabled()
+
+    // Edit again — button re-enables
+    await titleInput.fill('Hello World Save Cycle 2')
+    await expect(saveBtn).toBeEnabled()
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Restore original title and save
+    await titleInput.fill('Hello World')
+    await saveBtn.click()
+    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+  })
+
+  test('body edits in CodeMirror enable save', async ({ page }) => {
+    await page.goto('/_admin/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    const saveBtn = page.getByRole('button', { name: 'Save' })
+    await expect(saveBtn).toBeDisabled()
+
+    // Type in CodeMirror
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await editor.pressSequentially(' ', { delay: 10 })
+
+    // Save should now be enabled
+    await expect(saveBtn).toBeEnabled()
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+  })
+})
+
 test.describe('Autosave draft', () => {
   test('editing a post and navigating away restores draft on return', async ({ page }) => {
     await page.goto('/_admin/editor/example/general/hello-world')
@@ -681,11 +968,13 @@ test.describe('Autosave draft', () => {
     await expect(titleInput).toHaveValue('Hello Draft Test', { timeout: 10_000 })
     await expect(page.getByText('Unsaved changes')).toBeVisible()
 
-    // Restore original title and save to clean up
-    await titleInput.clear()
-    await titleInput.fill(originalTitle)
-    await page.keyboard.press('Control+s')
-    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
+    // Restore original title via API (UI save would be a no-op since
+    // filling the original title matches the snapshot → isDirty false)
+    await fetch(`${API}/spaces/example/general/posts/hello-world`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: originalTitle }),
+    })
   })
 
   test('draft is cleared after save', async ({ page }) => {
@@ -742,9 +1031,9 @@ test.describe('Autosave draft', () => {
     await page.goto('/_admin/posts')
 
     // Come back to new post — draft should be restored
+    // (snapshot is taken after restore, so isDirty starts clean — no "Unsaved changes")
     await page.goto('/_admin/editor')
     await expect(titleInput).toHaveValue('Unsaved New Post', { timeout: 10_000 })
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
   })
 })
 
