@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
@@ -527,6 +527,23 @@ pub fn try_squash_and_commit(project_dir: &Path, rel_path: &str, message: &str) 
         }
         _ => {}
     }
+}
+
+/// Async version of `try_commit`: runs on the blocking thread pool so it
+/// doesn't starve Tokio's async worker threads.
+pub async fn try_commit_async(project_dir: PathBuf, message: String) {
+    let _ = tokio::task::spawn_blocking(move || {
+        try_commit(&project_dir, &message);
+    })
+    .await;
+}
+
+/// Async version of `try_squash_and_commit`: runs on the blocking thread pool.
+pub async fn try_squash_async(project_dir: PathBuf, rel_path: String, message: String) {
+    let _ = tokio::task::spawn_blocking(move || {
+        try_squash_and_commit(&project_dir, &rel_path, &message);
+    })
+    .await;
 }
 
 // --- Helpers ---

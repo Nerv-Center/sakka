@@ -34,6 +34,11 @@ async fn rate_limit_middleware(
         .map(|ci| ci.0.ip())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
 
+    // Skip rate limiting for loopback — local admin traffic is trusted
+    if ip.is_loopback() {
+        return next.run(req).await;
+    }
+
     if !state.rate_limiter.check(ip) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -164,7 +169,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(protected)
         // 2 MB default body limit (media upload overrides to 55 MB above)
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
-        // Rate limit: 200 requests per minute per IP
+        // Rate limit per IP (configured in serve.rs)
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_middleware))
         .with_state(state)
 }

@@ -191,10 +191,10 @@ pub async fn update_file(
 
     std::fs::write(&resolved, &payload.content)?;
 
-    crate::git::try_commit(
-        &state.project_dir,
-        &format!("Update theme {}: {}", name, file_path),
-    );
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!("Update theme {}: {}", name, file_path),
+    ).await;
 
     Ok(Json(serde_json::json!({ "saved": file_path })))
 }

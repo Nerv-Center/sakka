@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -235,4 +235,16 @@ fn copy_content_assets(content_dir: &Path, output_dir: &Path) -> Result<()> {
         std::fs::copy(path, dest)?;
     }
     Ok(())
+}
+
+/// Async version: runs the full build on the blocking thread pool so it
+/// doesn't starve Tokio's async worker threads.
+pub async fn build_async(
+    project_dir: PathBuf,
+    output_dir: PathBuf,
+    include_drafts: bool,
+) -> Result<()> {
+    tokio::task::spawn_blocking(move || build(&project_dir, &output_dir, include_drafts))
+        .await
+        .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))?
 }

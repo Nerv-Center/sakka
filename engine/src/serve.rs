@@ -72,8 +72,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 loop {
                     interval.tick().await;
                     if let Some(count) = clear_due_publish_at(&proj) {
+                        crate::git::try_commit_async(
+                            proj.clone(),
+                            format!("Publish {} scheduled post(s)", count),
+                        ).await;
                         println!("Published {} scheduled post(s), rebuilding...", count);
-                        match builder::build(&proj, &out, false) {
+                        match builder::build_async(proj.clone(), out.clone(), false).await {
                             Ok(()) => println!("Scheduled rebuild complete."),
                             Err(e) => eprintln!("Scheduled rebuild failed: {}", e),
                         }
@@ -343,7 +347,6 @@ fn clear_due_publish_at(project_dir: &Path) -> Option<usize> {
     }
 
     if count > 0 {
-        crate::git::try_commit(project_dir, &format!("Publish {} scheduled post(s)", count));
         Some(count)
     } else {
         None

@@ -186,10 +186,11 @@ pub async fn restore(
 
     // Commit the restore
     let msg = format!("Restore {} to earlier version", payload.slug);
-    git::try_commit(&state.project_dir, &msg);
+    git::try_commit_async(state.project_dir.clone(), msg).await;
 
     // Rebuild
-    crate::builder::build(&state.project_dir, &state.output_dir, false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+        .await
         .map_err(|e| anyhow::anyhow!("Restored but rebuild failed: {}", e))?;
 
     Ok(Json(RestoreResponse {

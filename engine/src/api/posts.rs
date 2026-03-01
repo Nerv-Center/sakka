@@ -292,10 +292,11 @@ pub async fn create(
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
 
-    crate::git::try_commit(&state.project_dir, &format!("Create {}/{}/{}", space, category, slug));
+    crate::git::try_commit_async(state.project_dir.clone(), format!("Create {}/{}/{}", space, category, slug)).await;
 
     // Rebuild so the post is immediately live
-    crate::builder::build(&state.project_dir, &state.output_dir, false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+        .await
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
 
     Ok(Json(post_info(slug, &fm)))
@@ -447,18 +448,19 @@ pub async fn update(
     if is_publishing {
         let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
         let msg = append_note(format!("Publish {}", new_slug));
-        crate::git::try_squash_and_commit(&state.project_dir, &rel_path, &msg);
+        crate::git::try_squash_async(state.project_dir.clone(), rel_path, msg).await;
     } else {
         let subject = if changes.is_empty() {
             format!("Touch {}", new_slug)
         } else {
             format!("Update {}: {}", new_slug, changes.join(", "))
         };
-        crate::git::try_commit(&state.project_dir, &append_note(subject));
+        crate::git::try_commit_async(state.project_dir.clone(), append_note(subject)).await;
     }
 
     // Rebuild so the changes are immediately live
-    crate::builder::build(&state.project_dir, &state.output_dir, false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+        .await
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
 
     Ok(Json(post_info(new_slug, &fm)))
@@ -518,15 +520,16 @@ pub async fn move_post(
 
     std::fs::rename(&src_path, &dest_path)?;
 
-    crate::git::try_commit(
-        &state.project_dir,
-        &format!(
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!(
             "Move {}/{}/{} to {}/{}/{}",
             space, category, slug, payload.target_space, payload.target_category, slug
         ),
-    );
+    ).await;
 
-    crate::builder::build(&state.project_dir, &state.output_dir, false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+        .await
         .map_err(|e| anyhow::anyhow!("Post moved but rebuild failed: {}", e))?;
 
     Ok(Json(PostEntry {
@@ -574,13 +577,14 @@ pub async fn delete(
     std::fs::write(&trash_path, serialize_post(&fm, &body)?)?;
     std::fs::remove_file(&path)?;
 
-    crate::git::try_commit(
-        &state.project_dir,
-        &format!("Trash {}/{}/{}", space, category, slug),
-    );
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!("Trash {}/{}/{}", space, category, slug),
+    ).await;
 
     // Rebuild so the deletion is reflected immediately
-    crate::builder::build(&state.project_dir, &state.output_dir, false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+        .await
         .map_err(|e| anyhow::anyhow!("Post trashed but rebuild failed: {}", e))?;
 
     Ok(Json(serde_json::json!({ "deleted": slug })))

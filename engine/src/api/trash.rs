@@ -156,12 +156,13 @@ pub async fn restore(
     std::fs::remove_file(&trash_path)?;
     clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
-    crate::git::try_commit(
-        &state.project_dir,
-        &format!("Restore {}/{}/{}", space, category, slug),
-    );
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!("Restore {}/{}/{}", space, category, slug),
+    ).await;
 
-    crate::builder::build(&state.project_dir, &state.output_dir, false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+        .await
         .map_err(|e| anyhow::anyhow!("Post restored but rebuild failed: {}", e))?;
 
     Ok(Json(TrashedPost {
@@ -203,10 +204,10 @@ pub async fn destroy(
     std::fs::remove_file(&trash_path)?;
     clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
-    crate::git::try_commit(
-        &state.project_dir,
-        &format!("Permanently delete {}/{}/{}", space, category, slug),
-    );
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!("Permanently delete {}/{}/{}", space, category, slug),
+    ).await;
 
     Ok(Json(serde_json::json!({ "deleted": slug })))
 }

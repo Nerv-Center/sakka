@@ -12,7 +12,7 @@ use super::ApiError;
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    crate::builder::build(&state.project_dir, &state.output_dir, false)?;
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false).await?;
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }
 

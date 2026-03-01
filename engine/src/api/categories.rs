@@ -141,7 +141,7 @@ pub async fn create(
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(cat_dir.join("_category.toml"), toml_str)?;
 
-    crate::git::try_commit(&state.project_dir, &format!("Create category {}/{}", space, slug));
+    crate::git::try_commit_async(state.project_dir.clone(), format!("Create category {}/{}", space, slug)).await;
 
     Ok(Json(CategoryInfo {
         slug,
@@ -232,15 +232,15 @@ pub async fn update(
     let post_count = count_posts(&final_dir);
 
     if final_slug != slug {
-        crate::git::try_commit(
-            &state.project_dir,
-            &format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug),
-        );
+        crate::git::try_commit_async(
+            state.project_dir.clone(),
+            format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug),
+        ).await;
     } else {
-        crate::git::try_commit(
-            &state.project_dir,
-            &format!("Update category {}/{}", space, slug),
-        );
+        crate::git::try_commit_async(
+            state.project_dir.clone(),
+            format!("Update category {}/{}", space, slug),
+        ).await;
     }
 
     Ok(Json(CategoryInfo {
@@ -386,15 +386,16 @@ pub async fn delete(
     // 3. Remove the now-empty category directory
     std::fs::remove_dir_all(&cat_dir)?;
 
-    crate::git::try_commit(
-        &state.project_dir,
-        &format!(
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!(
             "Delete category {}/{} ({} to target, {} to general)",
             space, slug, moved_to_target, moved_to_general
         ),
-    );
+    ).await;
 
-    crate::builder::build(&state.project_dir, &state.output_dir, false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+        .await
         .map_err(|e| anyhow::anyhow!("Category deleted but rebuild failed: {}", e))?;
 
     Ok(Json(serde_json::json!({
