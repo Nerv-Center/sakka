@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
+import { ref, watch, onMounted, computed } from 'vue'
 import type { PostEntry, SpaceInfo, CategoryInfo } from '../../api/types'
 import { listSpaces, listCategories } from '../../api/client'
 import SearchSelect from '../SearchSelect.vue'
+import BaseModal from './BaseModal.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -30,7 +31,6 @@ const canConfirm = computed(() =>
 )
 
 onMounted(async () => {
-  document.addEventListener('keydown', handleKeydown)
   spaces.value = await listSpaces()
 
   // Pre-select current space/category if moving a single post
@@ -38,8 +38,6 @@ onMounted(async () => {
     selectedSpace.value = props.posts[0].space
   }
 })
-
-onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 
 watch(selectedSpace, async (space) => {
   selectedCategory.value = ''
@@ -53,65 +51,39 @@ watch(selectedSpace, async (space) => {
     categories.value = []
   }
 })
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close')
-}
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="fixed inset-0 z-[9998] flex items-center justify-center">
-      <!-- Backdrop -->
-      <div class="absolute inset-0 bg-black/40" @mousedown="emit('close')"></div>
+  <BaseModal :title="title" @close="emit('close')">
+    <div class="px-5 py-4 flex flex-col gap-3">
+      <p class="text-sm text-gray-600">Choose a destination:</p>
 
-      <!-- Modal -->
-      <div class="relative bg-white rounded-lg shadow-xl w-[400px] flex flex-col">
-        <!-- Header -->
-        <div class="px-5 py-4 border-b border-gray-200 flex items-center gap-3 shrink-0">
-          <h2 class="text-sm font-semibold text-gray-900">{{ title }}</h2>
-          <div class="flex-1"></div>
-          <button
-            class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1"
-            @click="emit('close')"
-          >
-            <div class="i-carbon-close text-lg"></div>
-          </button>
-        </div>
+      <div class="flex flex-col gap-2">
+        <label class="text-xs font-medium text-gray-500">Space</label>
+        <SearchSelect v-model="selectedSpace" :options="spaces" placeholder="Select space..." />
+      </div>
 
-        <!-- Body -->
-        <div class="px-5 py-4 flex flex-col gap-3">
-          <p class="text-sm text-gray-600">Choose a destination:</p>
-
-          <div class="flex flex-col gap-2">
-            <label class="text-xs font-medium text-gray-500">Space</label>
-            <SearchSelect v-model="selectedSpace" :options="spaces" placeholder="Select space..." />
-          </div>
-
-          <div class="flex flex-col gap-2">
-            <label class="text-xs font-medium text-gray-500">Category</label>
-            <SearchSelect v-model="selectedCategory" :options="categories" placeholder="Select category..." :disabled="!selectedSpace" />
-          </div>
-        </div>
-
-        <!-- Footer -->
-        <div class="px-5 py-3 border-t border-gray-100 flex justify-end gap-2 shrink-0">
-          <button
-            class="btn-secondary"
-            :disabled="loading"
-            @click="emit('close')"
-          >
-            Cancel
-          </button>
-          <button
-            class="btn-primary"
-            :disabled="!canConfirm"
-            @click="emit('confirm', selectedSpace, selectedCategory)"
-          >
-            {{ loading ? 'Moving...' : 'Move' }}
-          </button>
-        </div>
+      <div class="flex flex-col gap-2">
+        <label class="text-xs font-medium text-gray-500">Category</label>
+        <SearchSelect v-model="selectedCategory" :options="categories" placeholder="Select category..." :disabled="!selectedSpace" />
       </div>
     </div>
-  </Teleport>
+
+    <template #footer>
+      <button
+        class="btn-secondary"
+        :disabled="loading"
+        @click="emit('close')"
+      >
+        Cancel
+      </button>
+      <button
+        class="btn-primary"
+        :disabled="!canConfirm"
+        @click="emit('confirm', selectedSpace, selectedCategory)"
+      >
+        {{ loading ? 'Moving...' : 'Move' }}
+      </button>
+    </template>
+  </BaseModal>
 </template>

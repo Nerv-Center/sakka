@@ -43,10 +43,12 @@ const emit = defineEmits<{
                 class="w-8 h-8 rounded-md border border-gray-300 p-0 shrink-0"
                 :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
                 :style="{ backgroundColor: v.value }"
+                :data-swatch="v.name"
                 @click="emit('pick-color', v.name, $event)"
               ></button>
               <input
                 type="text"
+                :data-var="v.name"
                 :value="v.value"
                 :disabled="readOnly"
                 @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
@@ -102,6 +104,7 @@ const emit = defineEmits<{
               >
               <input
                 type="text"
+                :data-var="v.name"
                 :value="v.value"
                 :disabled="readOnly"
                 @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
@@ -114,6 +117,7 @@ const emit = defineEmits<{
           <template v-else>
             <input
               type="text"
+              :data-var="v.name"
               :value="v.value"
               :disabled="readOnly"
               @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"

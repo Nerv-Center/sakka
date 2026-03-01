@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type { CategoryInfo, PostInfo, SpaceInfo } from '../api/types'
 import { listCategories } from '../api/client'
 import SearchSelect from './SearchSelect.vue'
+import BaseModal from './ui/BaseModal.vue'
 
 const props = defineProps<{
   category: CategoryInfo
@@ -85,123 +86,96 @@ function handleConfirm() {
     emit('confirm', [])
   }
 }
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close')
-}
-
-onMounted(() => document.addEventListener('keydown', handleKeydown))
-onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="fixed inset-0 z-[9998] flex items-center justify-center">
-      <div class="absolute inset-0 bg-black/40" @mousedown="emit('close')"></div>
+  <BaseModal :title="`Delete \u201C${category.name}\u201D`" width="480px" max-height="80vh" @close="emit('close')">
+    <div class="px-5 py-4 space-y-3 overflow-y-auto">
+      <p class="text-sm text-gray-600">
+        {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be redistributed.
+      </p>
 
-      <div class="relative bg-white rounded-lg shadow-xl w-[480px] max-h-[80vh] flex flex-col">
-        <!-- Header -->
-        <div class="px-5 py-4 border-b border-gray-200 flex items-center gap-3 shrink-0">
-          <h2 class="text-sm font-semibold text-gray-900">Delete "{{ category.name }}"</h2>
-          <div class="flex-1"></div>
-          <button
-            class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1"
-            @click="emit('close')"
+      <!-- Post list with checkboxes -->
+      <div class="border border-gray-200 rounded-md divide-y divide-gray-100 max-h-[240px] overflow-y-auto">
+        <!-- Select all -->
+        <label class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50 sticky top-0 bg-white border-b border-gray-200 z-10">
+          <input
+            type="checkbox"
+            :checked="allSelected"
+            :indeterminate="selected.size > 0 && !allSelected"
+            class="accent-indigo-500"
+            @change="toggleAll"
           >
-            <div class="i-carbon-close text-lg"></div>
-          </button>
-        </div>
+          <span class="text-xs font-medium text-gray-500">Select all</span>
+        </label>
 
-        <!-- Body -->
-        <div class="px-5 py-4 space-y-3 overflow-y-auto">
-          <p class="text-sm text-gray-600">
-            {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be redistributed.
-          </p>
-
-          <!-- Post list with checkboxes -->
-          <div class="border border-gray-200 rounded-md divide-y divide-gray-100 max-h-[240px] overflow-y-auto">
-            <!-- Select all -->
-            <label class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50 sticky top-0 bg-white border-b border-gray-200 z-10">
-              <input
-                type="checkbox"
-                :checked="allSelected"
-                :indeterminate="selected.size > 0 && !allSelected"
-                class="accent-indigo-500"
-                @change="toggleAll"
-              >
-              <span class="text-xs font-medium text-gray-500">Select all</span>
-            </label>
-
-            <!-- Individual posts -->
-            <label
-              v-for="post in posts"
-              :key="post.slug"
-              class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50"
-            >
-              <input
-                type="checkbox"
-                :checked="selected.has(post.slug)"
-                class="accent-indigo-500"
-                @change="togglePost(post.slug)"
-              >
-              <span class="text-sm text-gray-900 truncate flex-1">{{ post.title }}</span>
-              <span class="text-[10px] text-gray-400 whitespace-nowrap">{{ post.date }}</span>
-              <span
-                v-if="post.draft"
-                class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
-              >Draft</span>
-            </label>
-          </div>
-
-          <!-- Destination picker (only when posts are selected) -->
-          <template v-if="selected.size > 0">
-            <p class="text-xs font-medium text-gray-500">
-              Move {{ selected.size }} selected to:
-            </p>
-            <div class="flex items-center gap-2">
-              <SearchSelect
-                v-if="spaces.length > 1"
-                v-model="targetSpace"
-                :options="spaces"
-                placeholder="Select space..."
-              />
-              <SearchSelect
-                v-model="targetCategory"
-                :options="targetCategoryOptions"
-                label-key="displayName"
-                placeholder="Select category..."
-                :disabled="loadingCategories || targetCategories.length === 0"
-              />
-            </div>
-          </template>
-
-          <!-- Remaining info -->
-          <p v-if="selected.size === 0" class="text-xs text-gray-400">
-            All {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be moved to General.
-          </p>
-          <p v-else-if="remainingCount > 0" class="text-xs text-gray-400">
-            {{ remainingCount }} remaining post{{ remainingCount === 1 ? '' : 's' }} will be moved to General.
-          </p>
-        </div>
-
-        <!-- Footer -->
-        <div class="px-5 py-3 border-t border-gray-100 flex justify-end gap-2 shrink-0">
-          <button
-            class="btn-secondary"
-            :disabled="loading"
-            @click="emit('close')"
+        <!-- Individual posts -->
+        <label
+          v-for="post in posts"
+          :key="post.slug"
+          class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50"
+        >
+          <input
+            type="checkbox"
+            :checked="selected.has(post.slug)"
+            class="accent-indigo-500"
+            @change="togglePost(post.slug)"
           >
-            Cancel
-          </button>
-          <button
-            class="btn-primary"
-            :disabled="loading || (selected.size > 0 && !targetCategory)"
-            @click="handleConfirm"
-          >
-            {{ loading ? 'Deleting...' : 'Move & Delete' }}
-          </button>
-        </div>
+          <span class="text-sm text-gray-900 truncate flex-1">{{ post.title }}</span>
+          <span class="text-[10px] text-gray-400 whitespace-nowrap">{{ post.date }}</span>
+          <span
+            v-if="post.draft"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
+          >Draft</span>
+        </label>
       </div>
+
+      <!-- Destination picker (only when posts are selected) -->
+      <template v-if="selected.size > 0">
+        <p class="text-xs font-medium text-gray-500">
+          Move {{ selected.size }} selected to:
+        </p>
+        <div class="flex items-center gap-2">
+          <SearchSelect
+            v-if="spaces.length > 1"
+            v-model="targetSpace"
+            :options="spaces"
+            placeholder="Select space..."
+          />
+          <SearchSelect
+            v-model="targetCategory"
+            :options="targetCategoryOptions"
+            label-key="displayName"
+            placeholder="Select category..."
+            :disabled="loadingCategories || targetCategories.length === 0"
+          />
+        </div>
+      </template>
+
+      <!-- Remaining info -->
+      <p v-if="selected.size === 0" class="text-xs text-gray-400">
+        All {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be moved to General.
+      </p>
+      <p v-else-if="remainingCount > 0" class="text-xs text-gray-400">
+        {{ remainingCount }} remaining post{{ remainingCount === 1 ? '' : 's' }} will be moved to General.
+      </p>
     </div>
-  </Teleport>
+
+    <template #footer>
+      <button
+        class="btn-secondary"
+        :disabled="loading"
+        @click="emit('close')"
+      >
+        Cancel
+      </button>
+      <button
+        class="btn-primary"
+        :disabled="loading || (selected.size > 0 && !targetCategory)"
+        @click="handleConfirm"
+      >
+        {{ loading ? 'Deleting...' : 'Move & Delete' }}
+      </button>
+    </template>
+  </BaseModal>
 </template>

@@ -245,6 +245,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
           v-for="(tag, i) in (modelValue as string[])"
           :key="tag"
           class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700"
+          data-testid="tag-chip"
         >
           {{ tag }}
           <button

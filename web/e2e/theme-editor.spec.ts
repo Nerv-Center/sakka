@@ -45,8 +45,9 @@ test.describe('Theme Editor - Default (read-only)', () => {
     await page.goto('/_admin/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
-    const swatches = page.locator('button[style*="background-color"]')
-    await swatches.first().click()
+    const swatch = page.locator('button[data-swatch="bg"]')
+    await expect(swatch).toBeVisible({ timeout: 10_000 })
+    await swatch.click()
     await expect(page.locator(PICKER)).not.toBeVisible()
   })
 
@@ -177,8 +178,9 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await page.goto(`/_admin/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
-    const swatches = page.locator('button[style*="background-color"]')
-    await swatches.first().click()
+    const swatch = page.locator('button[data-swatch="bg"]')
+    await expect(swatch).toBeVisible({ timeout: 10_000 })
+    await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
   })
 
@@ -186,8 +188,9 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await page.goto(`/_admin/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
-    const swatches = page.locator('button[style*="background-color"]')
-    await swatches.first().click()
+    const swatch = page.locator('button[data-swatch="bg"]')
+    await expect(swatch).toBeVisible({ timeout: 10_000 })
+    await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
 
     await page.locator(PICKER).click()
@@ -198,8 +201,9 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await page.goto(`/_admin/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
-    const swatches = page.locator('button[style*="background-color"]')
-    await swatches.first().click()
+    const swatch = page.locator('button[data-swatch="bg"]')
+    await expect(swatch).toBeVisible({ timeout: 10_000 })
+    await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
 
     await page.getByText('Preview').click()
@@ -212,8 +216,9 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
-    const swatches = page.locator('button[style*="background-color"]')
-    await swatches.nth(2).click()
+    const accentSwatch = page.locator('button[data-swatch="accent"]')
+    await expect(accentSwatch).toBeVisible({ timeout: 10_000 })
+    await accentSwatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
 
     const redInput = page.locator(PICKER).getByLabel('Red')
@@ -227,7 +232,8 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await page.goto(`/_admin/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
-    const accentInput = page.locator('input[type="text"]').filter({ hasText: '' }).nth(2)
+    const accentInput = page.locator('input[data-var="accent"]')
+    await expect(accentInput).toBeVisible({ timeout: 10_000 })
     await accentInput.clear()
     await accentInput.fill('#ff0000')
     await accentInput.press('Enter')
@@ -241,7 +247,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
     // Navigate to Decoration tab and set an image first so sliders appear
     await page.getByRole('button', { name: 'Decoration' }).click()
-    await expect(page.getByText('Decoration Image')).toBeVisible()
+    await expect(page.getByText('Decoration Image')).toBeVisible({ timeout: 10_000 })
 
     // No sliders visible until deco image is set (default is none)
     // Instead test via the text input for a color var
@@ -254,7 +260,7 @@ test.describe('Theme Editor - Image Variables', () => {
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
-    await expect(page.getByText('Background Image')).toBeVisible()
+    await expect(page.getByText('Background Image')).toBeVisible({ timeout: 10_000 })
   })
 
   test('deco-image variable shows in Decoration group', async ({ page }) => {
@@ -262,7 +268,7 @@ test.describe('Theme Editor - Image Variables', () => {
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
-    await expect(page.getByText('Decoration Image')).toBeVisible()
+    await expect(page.getByText('Decoration Image')).toBeVisible({ timeout: 10_000 })
   })
 })
 

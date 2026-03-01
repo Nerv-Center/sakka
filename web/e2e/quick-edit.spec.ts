@@ -85,7 +85,10 @@ test.describe('Quick Edit', () => {
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).not.toBeVisible({ timeout: 5000 })
+
+    // Wait for the status badge in the table row to update (proves API round-trip completed)
+    const row = page.locator('tr', { has: page.getByText('Quick Edit Test', { exact: true }) })
+    await expect(row.getByText('Draft')).toBeVisible({ timeout: 5000 })
 
     // Verify via API
     const res = await fetch(`${API}/spaces/example/general/posts/${SLUG}`)

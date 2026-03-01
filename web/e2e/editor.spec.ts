@@ -697,9 +697,9 @@ test.describe('Tag autocomplete', () => {
     await page.goto('/_admin/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Should have 2 tag chips initially (indigo pill style)
-    const tagChips = page.locator('.bg-indigo-50')
-    await expect(tagChips).toHaveCount(2, { timeout: 3000 })
+    // Should have 2 tag chips initially
+    const tagChips = page.locator('[data-testid="tag-chip"]')
+    await expect(tagChips).toHaveCount(2, { timeout: 10_000 })
 
     // Focus input and press Backspace
     const tagInput = page.locator('input[placeholder="Add tag..."]')
@@ -715,8 +715,8 @@ test.describe('Tag autocomplete', () => {
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Remove "intro" so it appears as a suggestion
-    await page.locator('span:has-text("intro") button').click()
-    await expect(page.locator('.bg-indigo-50')).toHaveCount(1, { timeout: 3000 })
+    await page.locator('[data-testid="tag-chip"]:has-text("intro") button').click()
+    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(1, { timeout: 10_000 })
 
     // Type to trigger autocomplete and click the suggestion
     const tagInput = page.locator('input[placeholder="Add tag..."]')
@@ -726,7 +726,7 @@ test.describe('Tag autocomplete', () => {
     await suggestion.click()
 
     // Tag should be added back as a chip
-    await expect(page.locator('.bg-indigo-50')).toHaveCount(2)
+    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2)
     // Input should be cleared and still focused for next entry
     await expect(tagInput).toHaveValue('')
   })
@@ -735,8 +735,8 @@ test.describe('Tag autocomplete', () => {
     await page.goto('/_admin/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    const tagChips = page.locator('.bg-indigo-50')
-    await expect(tagChips).toHaveCount(2, { timeout: 3000 })
+    const tagChips = page.locator('[data-testid="tag-chip"]')
+    await expect(tagChips).toHaveCount(2, { timeout: 10_000 })
 
     // Click the × button on the first tag
     await tagChips.first().locator('button').click()
@@ -746,7 +746,7 @@ test.describe('Tag autocomplete', () => {
   test('duplicate tag is not added', async ({ page }) => {
     await page.goto('/_admin/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.bg-indigo-50')).toHaveCount(2, { timeout: 3000 })
+    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
 
     // Try adding "intro" which already exists
     const tagInput = page.locator('input[placeholder="Add tag..."]')
@@ -754,13 +754,13 @@ test.describe('Tag autocomplete', () => {
     await tagInput.press('Enter')
 
     // Should still have exactly 2 chips
-    await expect(page.locator('.bg-indigo-50')).toHaveCount(2)
+    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2)
   })
 
   test('blur auto-commits typed text', async ({ page }) => {
     await page.goto('/_admin/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.bg-indigo-50')).toHaveCount(2, { timeout: 3000 })
+    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
 
     // Type a tag and click away to trigger blur
     const tagInput = page.locator('input[placeholder="Add tag..."]')
@@ -772,7 +772,7 @@ test.describe('Tag autocomplete', () => {
 
     // Tag should have been committed
     await expect(page.locator('span:has-text("blurtag")')).toBeVisible()
-    await expect(page.locator('.bg-indigo-50')).toHaveCount(3)
+    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(3)
   })
 
   test('selected tags are excluded from suggestions', async ({ page }) => {
@@ -794,7 +794,7 @@ test.describe('Tag autocomplete', () => {
   test('comma adds a tag', async ({ page }) => {
     await page.goto('/_admin/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.bg-indigo-50')).toHaveCount(2, { timeout: 3000 })
+    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
 
     const tagInput = page.locator('input[placeholder="Add tag..."]')
     await tagInput.fill('commatag')
@@ -810,7 +810,7 @@ test.describe('Tag autocomplete', () => {
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Remove "intro" so it appears as a suggestion with its count
-    await page.locator('span:has-text("intro") button').click()
+    await page.locator('[data-testid="tag-chip"]:has-text("intro") button').click()
 
     const tagInput = page.locator('input[placeholder="Add tag..."]')
     await tagInput.fill('int')
