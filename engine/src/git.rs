@@ -1,9 +1,16 @@
+use std::path::Path;
+use std::sync::Mutex;
+
 use anyhow::{Context, Result};
 use git2::{Commit, Cred, Oid, Repository, Signature};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 use crate::config::SiteConfig;
+
+/// Serializes all git write operations (commit, squash) to prevent race
+/// conditions where concurrent API requests could attribute file changes
+/// to the wrong commit message.
+static GIT_LOCK: Mutex<()> = Mutex::new(());
 
 // --- Types ---
 
@@ -90,7 +97,14 @@ fn open_or_init(project_dir: &Path) -> Result<Repository> {
 
 /// Stage all content/themes changes and commit.
 /// Returns `Ok(Some(oid))` if committed, `Ok(None)` if nothing changed.
+/// Acquires `GIT_LOCK` to prevent concurrent commit races.
 pub fn commit_content(project_dir: &Path, message: &str) -> Result<Option<Oid>> {
+    let _lock = GIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    commit_content_impl(project_dir, message)
+}
+
+/// Internal: commit without acquiring the lock (caller must hold it).
+fn commit_content_impl(project_dir: &Path, message: &str) -> Result<Option<Oid>> {
     let repo = open_or_init(project_dir)?;
     let mut index = repo.index()?;
 
@@ -132,20 +146,23 @@ pub fn commit_content(project_dir: &Path, message: &str) -> Result<Option<Oid>> 
 
 /// Squash consecutive HEAD commits that only modify `rel_path` into one commit.
 /// Used when publishing a draft post to collapse intermediate saves.
-/// Falls back to `commit_content` if there are fewer than 2 squashable commits.
+/// Falls back to a normal commit if there are fewer than 2 squashable commits.
+/// Acquires `GIT_LOCK` to prevent concurrent commit races.
 pub fn squash_post_commits(
     project_dir: &Path,
     rel_path: &str,
     message: &str,
 ) -> Result<Option<Oid>> {
+    let _lock = GIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
     let repo = open_or_init(project_dir)?;
 
     let head = match repo.head() {
         Ok(h) => match h.peel_to_commit() {
             Ok(c) => c,
-            Err(_) => return commit_content(project_dir, message),
+            Err(_) => return commit_content_impl(project_dir, message),
         },
-        Err(_) => return commit_content(project_dir, message),
+        Err(_) => return commit_content_impl(project_dir, message),
     };
 
     // Walk from HEAD backward, collecting commits that ONLY modify our file
@@ -167,7 +184,7 @@ pub fn squash_post_commits(
 
     if squashable.len() < 2 {
         // Nothing worth squashing — do a normal commit
-        return commit_content(project_dir, message);
+        return commit_content_impl(project_dir, message);
     }
 
     // `current` is now the first non-squashable commit (our reset target)
@@ -555,4 +572,315 @@ fn count_unpushed(repo: &Repository) -> u32 {
     let _ = revwalk.push(local_oid);
     let _ = revwalk.hide(remote_oid);
     revwalk.count() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+    use tempfile::TempDir;
+
+    /// Set up a minimal git repo with content directory and an initial post.
+    fn setup_project(tmp: &Path) {
+        // Create content structure
+        let cat_dir = tmp.join("content").join("blog").join("general");
+        std::fs::create_dir_all(&cat_dir).unwrap();
+        std::fs::write(
+            cat_dir.join("_category.toml"),
+            "name = \"General\"\n",
+        ).unwrap();
+
+        // sakka.toml so git is enabled
+        std::fs::write(
+            tmp.join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"\"\n\n[git]\nenabled = true\n",
+        ).unwrap();
+
+        // Create initial post
+        std::fs::write(
+            cat_dir.join("hello.typ"),
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nInitial body\n",
+        ).unwrap();
+
+        // Initialize repo with initial commit
+        commit_content(tmp, "Initial content").unwrap();
+    }
+
+    #[test]
+    fn sequential_commits_all_recorded() {
+        let tmp = TempDir::new().unwrap();
+        setup_project(tmp.path());
+
+        let post_path = tmp.path()
+            .join("content/blog/general/hello.typ");
+
+        for i in 0..10 {
+            std::fs::write(
+                &post_path,
+                format!("---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nBody v{}\n", i),
+            ).unwrap();
+            let result = commit_content(tmp.path(), &format!("Update #{}", i));
+            assert!(result.is_ok(), "Commit #{} failed: {:?}", i, result.err());
+            assert!(result.unwrap().is_some(), "Commit #{} had no changes", i);
+        }
+
+        // Verify commits exist (initial setup + 10 updates)
+        let repo = Repository::open(tmp.path()).unwrap();
+        let count = count_commits(&repo);
+        assert!(count >= 11, "Expected at least 11 commits, got {}", count);
+
+        // Verify git repo is not corrupted — file history should include
+        // all 10 updates plus the initial creation
+        let history = file_history(tmp.path(), "content/blog/general/hello.typ", 100).unwrap();
+        assert_eq!(history.len(), 11, "Expected 11 file-level changes (1 create + 10 updates), got {}", history.len());
+    }
+
+    #[test]
+    fn concurrent_commits_no_corruption() {
+        let tmp = TempDir::new().unwrap();
+        setup_project(tmp.path());
+
+        let n_threads = 8;
+        let barrier = Arc::new(Barrier::new(n_threads));
+        let project_dir = tmp.path().to_path_buf();
+
+        let handles: Vec<_> = (0..n_threads)
+            .map(|i| {
+                let barrier = Arc::clone(&barrier);
+                let dir = project_dir.clone();
+                std::thread::spawn(move || {
+                    // Each thread creates its own file to avoid write conflicts on the same file
+                    let post_path = dir
+                        .join("content/blog/general")
+                        .join(format!("post-{}.typ", i));
+                    std::fs::write(
+                        &post_path,
+                        format!(
+                            "---\ntitle = \"Post {}\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nThread {} content\n",
+                            i, i
+                        ),
+                    ).unwrap();
+
+                    // Synchronize all threads to commit at the same time
+                    barrier.wait();
+
+                    commit_content(&dir, &format!("Thread {} commit", i))
+                })
+            })
+            .collect();
+
+        let mut successes = 0;
+        let mut errors = 0;
+
+        for handle in handles {
+            match handle.join().unwrap() {
+                Ok(Some(_)) => successes += 1,
+                Ok(None) => {} // no changes (another thread already committed this)
+                Err(_) => errors += 1,
+            }
+        }
+
+        // At least some commits should succeed
+        assert!(successes > 0, "No concurrent commits succeeded");
+
+        // Verify the repo is not corrupted — we can still open it and read history
+        let repo = Repository::open(tmp.path()).unwrap();
+        let head = repo.head().unwrap();
+        let _commit = head.peel_to_commit().unwrap();
+        let _tree = _commit.tree().unwrap();
+
+        // All post files should exist on disk
+        for i in 0..n_threads {
+            let path = project_dir
+                .join("content/blog/general")
+                .join(format!("post-{}.typ", i));
+            assert!(path.exists(), "post-{}.typ missing after concurrent commits", i);
+        }
+
+        // The repo should be in a valid state — history should be walkable
+        let total = count_commits(&repo);
+        assert!(total >= 2, "Expected at least 2 commits, got {}", total);
+
+        eprintln!(
+            "Concurrent commit results: {} successes, {} errors, {} total commits",
+            successes, errors, total
+        );
+    }
+
+    #[test]
+    fn concurrent_updates_same_file() {
+        // This is the dangerous case: multiple threads modifying the same file simultaneously
+        let tmp = TempDir::new().unwrap();
+        setup_project(tmp.path());
+
+        let n_threads = 5;
+        let barrier = Arc::new(Barrier::new(n_threads));
+        let project_dir = tmp.path().to_path_buf();
+
+        let handles: Vec<_> = (0..n_threads)
+            .map(|i| {
+                let barrier = Arc::clone(&barrier);
+                let dir = project_dir.clone();
+                std::thread::spawn(move || {
+                    let post_path = dir.join("content/blog/general/hello.typ");
+                    std::fs::write(
+                        &post_path,
+                        format!(
+                            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nVersion from thread {}\n",
+                            i
+                        ),
+                    ).unwrap();
+
+                    barrier.wait();
+
+                    commit_content(&dir, &format!("Thread {} update", i))
+                })
+            })
+            .collect();
+
+        let mut successes = 0;
+        let mut errors = 0;
+
+        for handle in handles {
+            match handle.join().unwrap() {
+                Ok(Some(_)) => successes += 1,
+                Ok(None) => {} // no diff vs HEAD
+                Err(_) => errors += 1,
+            }
+        }
+
+        // Verify repo integrity — this is the key assertion
+        let repo = Repository::open(tmp.path()).unwrap();
+        let head = repo.head().unwrap();
+        let commit = head.peel_to_commit().unwrap();
+        let tree = commit.tree().unwrap();
+
+        // Tree must be valid and contain the file
+        assert!(
+            tree.get_path(Path::new("content/blog/general/hello.typ")).is_ok(),
+            "hello.typ missing from HEAD tree after concurrent updates"
+        );
+
+        // The file on disk should have content from one of the threads
+        let content = std::fs::read_to_string(
+            project_dir.join("content/blog/general/hello.typ")
+        ).unwrap();
+        assert!(
+            content.contains("Version from thread"),
+            "File content corrupted: {}",
+            content
+        );
+
+        eprintln!(
+            "Same-file concurrent results: {} successes, {} errors",
+            successes, errors
+        );
+    }
+
+    #[test]
+    fn commit_no_changes_returns_none() {
+        let tmp = TempDir::new().unwrap();
+        setup_project(tmp.path());
+
+        // Commit again without changing anything
+        let result = commit_content(tmp.path(), "No-op commit").unwrap();
+        assert!(result.is_none(), "Expected None for no-change commit");
+    }
+
+    #[test]
+    fn squash_collapses_consecutive_edits() {
+        let tmp = TempDir::new().unwrap();
+        setup_project(tmp.path());
+
+        let post_path = tmp.path().join("content/blog/general/hello.typ");
+        let rel_path = "content/blog/general/hello.typ";
+
+        // Make 5 consecutive edits to the same file
+        for i in 0..5 {
+            std::fs::write(
+                &post_path,
+                format!("---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nEdit {}\n", i),
+            ).unwrap();
+            commit_content(tmp.path(), &format!("Draft save #{}", i)).unwrap();
+        }
+
+        let repo = Repository::open(tmp.path()).unwrap();
+        let before_count = count_commits(&repo);
+        drop(repo);
+
+        // Now squash
+        std::fs::write(
+            &post_path,
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nPublished!\n",
+        ).unwrap();
+        let result = squash_post_commits(tmp.path(), rel_path, "Publish hello");
+        assert!(result.is_ok(), "Squash failed: {:?}", result.err());
+
+        let repo = Repository::open(tmp.path()).unwrap();
+        let after_count = count_commits(&repo);
+
+        assert!(
+            after_count < before_count,
+            "Squash should reduce commit count: before={}, after={}",
+            before_count, after_count
+        );
+    }
+
+    #[test]
+    fn file_history_returns_correct_entries() {
+        let tmp = TempDir::new().unwrap();
+        setup_project(tmp.path());
+
+        let post_path = tmp.path().join("content/blog/general/hello.typ");
+
+        // Make 3 edits
+        for i in 0..3 {
+            std::fs::write(
+                &post_path,
+                format!("---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nRevision {}\n", i),
+            ).unwrap();
+            commit_content(tmp.path(), &format!("Update: rev{}", i)).unwrap();
+        }
+
+        let history = file_history(tmp.path(), "content/blog/general/hello.typ", 100).unwrap();
+
+        // 3 updates + 1 initial = 4 changes
+        assert_eq!(history.len(), 4, "Expected 4 history entries, got {}", history.len());
+
+        // All update messages should be present (don't assert on order —
+        // commits within the same second may have non-deterministic TIME ordering)
+        let messages: Vec<&str> = history.iter().map(|e| e.message.as_str()).collect();
+        assert!(messages.iter().any(|m| m.contains("rev0")), "rev0 missing from {:?}", messages);
+        assert!(messages.iter().any(|m| m.contains("rev1")), "rev1 missing from {:?}", messages);
+        assert!(messages.iter().any(|m| m.contains("rev2")), "rev2 missing from {:?}", messages);
+    }
+
+    #[test]
+    fn file_at_version_roundtrip() {
+        let tmp = TempDir::new().unwrap();
+        setup_project(tmp.path());
+
+        let post_path = tmp.path().join("content/blog/general/hello.typ");
+        let original = std::fs::read_to_string(&post_path).unwrap();
+
+        // Modify the file
+        std::fs::write(
+            &post_path,
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ntags = []\n---\n\nModified body\n",
+        ).unwrap();
+        commit_content(tmp.path(), "Modify hello").unwrap();
+
+        // Get history — find the initial version by message
+        let history = file_history(tmp.path(), "content/blog/general/hello.typ", 100).unwrap();
+        assert!(history.len() >= 2);
+
+        let initial = history.iter().find(|e| e.message.contains("Initial")).unwrap();
+        let old_version = file_at_version(
+            tmp.path(),
+            &initial.full_id,
+            "content/blog/general/hello.typ",
+        ).unwrap();
+
+        assert_eq!(old_version.unwrap(), original);
+    }
 }

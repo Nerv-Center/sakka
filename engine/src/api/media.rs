@@ -144,3 +144,147 @@ pub async fn delete(
 
     Ok(Json(serde_json::json!({ "deleted": filename })))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // --- Extension validation ---
+
+    #[test]
+    fn allowed_extensions_accepted() {
+        let allowed = &[
+            "photo.jpg", "photo.jpeg", "photo.png", "photo.gif",
+            "photo.webp", "icon.svg", "icon.ico", "photo.avif",
+            "doc.pdf", "song.mp3", "song.ogg", "song.wav",
+            "video.mp4", "video.webm", "font.woff2", "font.ttf",
+            "archive.zip", "archive.tar", "archive.gz",
+        ];
+        for name in allowed {
+            assert!(has_allowed_extension(name), "'{}' should be allowed", name);
+        }
+    }
+
+    #[test]
+    fn disallowed_extensions_rejected() {
+        let disallowed = &[
+            "script.exe", "script.sh", "script.bat", "script.cmd",
+            "script.js", "script.py", "page.html", "style.css",
+            "config.toml", "data.json", "readme.md", "file.dll",
+            "program.msi", "script.ps1", "binary.so",
+        ];
+        for name in disallowed {
+            assert!(!has_allowed_extension(name), "'{}' should be rejected", name);
+        }
+    }
+
+    #[test]
+    fn case_insensitive_extension() {
+        assert!(has_allowed_extension("PHOTO.JPG"));
+        assert!(has_allowed_extension("Photo.Png"));
+        assert!(has_allowed_extension("VIDEO.MP4"));
+        assert!(!has_allowed_extension("SCRIPT.EXE"));
+    }
+
+    #[test]
+    fn no_extension_rejected() {
+        assert!(!has_allowed_extension("noextension"));
+        assert!(!has_allowed_extension(""));
+        assert!(!has_allowed_extension("."));
+    }
+
+    // --- Magic byte validation ---
+
+    #[test]
+    fn valid_png_magic_bytes() {
+        let data = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+        assert!(validate_magic_bytes(data, "test.png").is_ok());
+    }
+
+    #[test]
+    fn invalid_png_magic_bytes() {
+        let data = b"MZ\x90\x00"; // PE executable header
+        assert!(validate_magic_bytes(data, "fake.png").is_err());
+    }
+
+    #[test]
+    fn valid_jpeg_magic_bytes() {
+        let data = b"\xff\xd8\xff\xe0\x00\x10JFIF";
+        assert!(validate_magic_bytes(data, "photo.jpg").is_ok());
+    }
+
+    #[test]
+    fn exe_disguised_as_jpeg() {
+        let data = b"MZ\x90\x00\x03\x00\x00\x00"; // PE header
+        assert!(validate_magic_bytes(data, "totally-not-malware.jpg").is_err());
+    }
+
+    #[test]
+    fn valid_gif_magic_bytes() {
+        let data = b"GIF89a\x01\x00\x01\x00";
+        assert!(validate_magic_bytes(data, "anim.gif").is_ok());
+    }
+
+    #[test]
+    fn valid_pdf_magic_bytes() {
+        let data = b"%PDF-1.4\n";
+        assert!(validate_magic_bytes(data, "doc.pdf").is_ok());
+    }
+
+    #[test]
+    fn empty_file_rejected() {
+        let data: &[u8] = b"";
+        let result = validate_magic_bytes(data, "empty.png");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn svg_skips_magic_validation() {
+        // SVG is text/XML — no standard magic bytes, validation is skipped
+        let data = b"<svg xmlns='http://www.w3.org/2000/svg'></svg>";
+        assert!(validate_magic_bytes(data, "icon.svg").is_ok());
+
+        // Even garbage data passes for SVG (validation is skipped)
+        let data = b"definitely not svg";
+        assert!(validate_magic_bytes(data, "icon.svg").is_ok());
+    }
+
+    #[test]
+    fn valid_mp4_ftyp() {
+        // MP4 files have "ftyp" at bytes 4-7
+        let data = b"\x00\x00\x00\x1cftypisom\x00\x00\x02\x00";
+        assert!(validate_magic_bytes(data, "video.mp4").is_ok());
+    }
+
+    #[test]
+    fn mp4_wrong_magic() {
+        let data = b"\x00\x00\x00\x1cXXXXisom";
+        assert!(validate_magic_bytes(data, "video.mp4").is_err());
+    }
+
+    // --- Path traversal (validate_slug from parent mod) ---
+
+    #[test]
+    fn path_traversal_rejected() {
+        use super::super::validate_slug;
+
+        assert!(validate_slug("..").is_err(), ".. should be rejected");
+        assert!(validate_slug(".").is_err(), ". should be rejected");
+        assert!(validate_slug("../etc/passwd").is_err());
+        assert!(validate_slug("..\\windows\\system32").is_err());
+        assert!(validate_slug("foo/bar").is_err(), "slash should be rejected");
+        assert!(validate_slug("foo\\bar").is_err(), "backslash should be rejected");
+        assert!(validate_slug("").is_err(), "empty slug should be rejected");
+        assert!(validate_slug("foo\0bar").is_err(), "null byte should be rejected");
+    }
+
+    #[test]
+    fn valid_slugs_accepted() {
+        use super::super::validate_slug;
+
+        assert!(validate_slug("hello-world").is_ok());
+        assert!(validate_slug("post-123").is_ok());
+        assert!(validate_slug("a").is_ok());
+        assert!(validate_slug("my_post").is_ok());
+    }
+}

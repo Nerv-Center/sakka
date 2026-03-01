@@ -126,4 +126,111 @@ mod tests {
         assert!(html.contains("<figcaption"), "figcaption missing");
         assert!(html.contains("Photo credit"), "caption text missing");
     }
+
+    // --- Adversarial input tests ---
+
+    #[test]
+    fn adversarial_deeply_nested_content() {
+        // 200 levels of nested #box — should compile or error, not hang
+        let depth = 200;
+        let mut source = String::new();
+        for _ in 0..depth {
+            source.push_str("#box[");
+        }
+        source.push_str("inner");
+        for _ in 0..depth {
+            source.push(']');
+        }
+
+        let result = compile_typst(&source);
+        // We only care that it terminates — success or error is fine
+        let _ = result;
+    }
+
+    #[test]
+    fn adversarial_large_document() {
+        // ~1MB of repeated text (within the 2MB API body limit)
+        let line = "= Heading\nLorem ipsum dolor sit amet. ";
+        let count = 1_000_000 / line.len();
+        let source = line.repeat(count);
+
+        let result = compile_typst(&source);
+        // Must terminate — success or error is acceptable
+        let _ = result;
+    }
+
+    #[test]
+    fn adversarial_invalid_syntax() {
+        let source = "#let x = #let y = #let z = ))))[[[{{{}}}";
+        let result = compile_typst(source);
+        assert!(result.is_err(), "Garbage input should produce an error");
+    }
+
+    #[test]
+    fn adversarial_recursive_show_rule() {
+        // A show rule that tries to trigger infinite expansion
+        let source = r#"
+#show heading: it => [
+  == Recurse
+  #it
+]
+
+= Start
+"#;
+        let result = compile_typst(source);
+        // Typst has its own recursion depth limits — should error, not hang
+        let _ = result;
+    }
+
+    #[test]
+    fn adversarial_huge_table() {
+        // Table with 500 rows — produces large output from small input
+        let mut source = String::from("#table(columns: 3,\n");
+        for i in 0..500 {
+            source.push_str(&format!("[R{}C1], [R{}C2], [R{}C3],\n", i, i, i));
+        }
+        source.push(')');
+
+        let result = compile_typst(&source);
+        // Must terminate
+        let _ = result;
+    }
+
+    #[test]
+    fn adversarial_long_single_line() {
+        // Single line with 100K characters
+        let source = "a".repeat(100_000);
+        let result = compile_typst(&source);
+        let _ = result;
+    }
+
+    #[test]
+    fn adversarial_while_loop_bounded() {
+        // Typst has while loops — test a large but bounded one
+        let source = r#"
+#let i = 0
+#while i < 10000 {
+  i = i + 1
+}
+Done: #i
+"#;
+        let result = compile_typst(source);
+        // Should terminate (bounded loop)
+        assert!(result.is_ok(), "Bounded while loop should succeed");
+    }
+
+    #[test]
+    fn adversarial_empty_input() {
+        let result = compile_typst("");
+        // Empty input should succeed (produces empty HTML)
+        assert!(result.is_ok(), "Empty input should compile");
+    }
+
+    #[test]
+    fn adversarial_null_bytes() {
+        let source = "Hello\0World\0\0\0";
+        let result = compile_typst(source);
+        // Should not panic — error or success are both fine
+        let _ = result;
+    }
 }
