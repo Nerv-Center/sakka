@@ -6,10 +6,11 @@ import 'vue-color/style.css'
 import {
   getThemeFile, updateThemeFile, triggerBuild,
 } from '../api/client'
-import { parseCssVars, classifyValue, colorToHex, varLabel, RANGE_META, parseRangeValue, formatRangeValue, VAR_GROUPS } from '../utils/css-vars'
+import { parseCssVars, classifyValue, colorToHex, RANGE_META, VAR_GROUPS } from '../utils/css-vars'
 import type { BaseCssVar } from '../utils/css-vars'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
+import VarFieldList from '../components/theme/VarFieldList.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -306,114 +307,14 @@ function handleKeydown(e: KeyboardEvent) {
         <!-- Settings detail panel -->
         <div class="h-48 shrink-0 border-t border-gray-200 bg-white overflow-y-auto" data-settings-detail>
           <div class="px-4 py-3">
-            <div v-if="activeGroupVars.length === 0" class="text-sm text-gray-400">
-              No variables in this group.
-            </div>
-
-            <div v-else class="flex flex-wrap gap-x-6 gap-y-3">
-              <template
-                v-for="v in activeGroupVars"
-                :key="v.name"
-              >
-                <!-- Skip deco sliders when no image is set -->
-                <template v-if="v.name.startsWith('deco-') && v.name !== 'deco-image' && !hasDecoImage">
-                  <!-- hidden -->
-                </template>
-                <template v-else>
-                  <div class="min-w-48">
-                    <label class="text-xs text-gray-600 block mb-1" :title="varLabel(v.name)">
-                      {{ varLabel(v.name) }}
-                      <span class="text-[10px] text-gray-300 font-mono ml-1">--{{ v.name }}</span>
-                    </label>
-
-                    <!-- Color input -->
-                    <template v-if="v.kind === 'color'">
-                      <div class="flex items-center gap-2">
-                        <button
-                          class="w-8 h-8 rounded-md border border-gray-300 p-0 shrink-0"
-                          :class="isReadOnly ? 'cursor-default' : 'cursor-pointer'"
-                          :style="{ backgroundColor: v.value }"
-                          @click="openPickerAt(v.name, $event)"
-                        ></button>
-                        <input
-                          type="text"
-                          :value="v.value"
-                          :disabled="isReadOnly"
-                          @change="updateCssVar(v.name, ($event.target as HTMLInputElement).value)"
-                          class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
-                        >
-                      </div>
-                    </template>
-
-                    <!-- Image input -->
-                    <template v-else-if="v.kind === 'image'">
-                      <div class="flex items-center gap-2">
-                        <div
-                          v-if="v.value.startsWith('url(')"
-                          class="w-8 h-8 rounded-md border border-gray-300 bg-gray-50 overflow-hidden shrink-0"
-                        >
-                          <img
-                            :src="v.value.replace(/^url\(/, '').replace(/\)$/, '')"
-                            class="w-full h-full object-cover"
-                          >
-                        </div>
-                        <div v-else class="w-8 h-8 rounded-md border border-gray-300 bg-gray-50 flex items-center justify-center shrink-0">
-                          <div class="i-carbon-no-image text-sm text-gray-300"></div>
-                        </div>
-                        <button
-                          v-if="!isReadOnly"
-                          class="px-2.5 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
-                          @click="mediaPickerVar = v.name"
-                        >
-                          Browse
-                        </button>
-                        <button
-                          v-if="!isReadOnly && v.value !== 'none'"
-                          class="px-2.5 py-1.5 text-xs rounded-md border border-gray-300 text-gray-400 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
-                          @click="updateCssVar(v.name, 'none')"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    </template>
-
-                    <!-- Range slider input -->
-                    <template v-else-if="v.kind === 'range'">
-                      <div class="flex items-center gap-2">
-                        <input
-                          type="range"
-                          :min="RANGE_META[v.name].min"
-                          :max="RANGE_META[v.name].max"
-                          :step="RANGE_META[v.name].step"
-                          :value="parseRangeValue(v.value, RANGE_META[v.name])"
-                          :disabled="isReadOnly"
-                          @input="updateCssVar(v.name, formatRangeValue(+($event.target as HTMLInputElement).value, RANGE_META[v.name]))"
-                          class="w-28 h-1.5 accent-indigo-500"
-                        >
-                        <input
-                          type="text"
-                          :value="v.value"
-                          :disabled="isReadOnly"
-                          @change="updateCssVar(v.name, ($event.target as HTMLInputElement).value)"
-                          class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400 text-right"
-                        >
-                      </div>
-                    </template>
-
-                    <!-- Size / text input -->
-                    <template v-else>
-                      <input
-                        type="text"
-                        :value="v.value"
-                        :disabled="isReadOnly"
-                        @change="updateCssVar(v.name, ($event.target as HTMLInputElement).value)"
-                        class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
-                      >
-                    </template>
-                  </div>
-                </template>
-              </template>
-            </div>
+            <VarFieldList
+              :vars="activeGroupVars"
+              :read-only="isReadOnly"
+              :has-deco-image="hasDecoImage"
+              @update="updateCssVar"
+              @pick-color="openPickerAt"
+              @pick-image="mediaPickerVar = $event"
+            />
           </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, type Component } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
@@ -14,10 +14,15 @@ import {
   getPost, createPost, updatePost, deletePost,
   listSpaces, listCategories, listTags, preview as apiPreview,
   getPostHistory, getPostVersion,
-  listMedia, uploadMedia,
+  listMedia,
 } from '../api/client'
 import type { VersionEntry, VersionContent, MediaEntry } from '../api/types'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
+import EditorToolbar from '../components/editor/EditorToolbar.vue'
+import InsertToolbar from '../components/editor/InsertToolbar.vue'
+import HistoryPanel from '../components/editor/HistoryPanel.vue'
+import DiffBanner from '../components/editor/DiffBanner.vue'
+import PostMediaPanel from '../components/editor/PostMediaPanel.vue'
 import LayoutPanel from '../components/editor/LayoutPanel.vue'
 import { useLocale } from '../composables/useLocale'
 import { useEditorState } from '../composables/useEditorState'
@@ -140,7 +145,7 @@ function handleHeaderDragEnd() {
 
 // --- CodeMirror ---
 const editorRef = ref<HTMLElement | null>(null)
-let editorView: EditorView | null = null
+const editorView = shallowRef<EditorView | null>(null)
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 let draftTimer: ReturnType<typeof setTimeout> | null = null
 let ready = false
@@ -272,9 +277,9 @@ function restoreDraft() {
   summary.value = data.summary
   draft.value = data.draft
 
-  if (editorView) {
-    editorView.dispatch({
-      changes: { from: 0, to: editorView.state.doc.length, insert: data.body },
+  if (editorView.value) {
+    editorView.value.dispatch({
+      changes: { from: 0, to: editorView.value.state.doc.length, insert: data.body },
     })
   }
 
@@ -341,7 +346,7 @@ watch(selectedSpace, async (sb) => {
 
 // --- CodeMirror init ---
 function initEditor() {
-  if (!editorRef.value || editorView) return
+  if (!editorRef.value || editorView.value) return
 
   const state = EditorState.create({
     doc: body.value,
@@ -371,7 +376,7 @@ function initEditor() {
     ],
   })
 
-  editorView = new EditorView({
+  editorView.value = new EditorView({
     state,
     parent: editorRef.value,
   })
@@ -380,7 +385,7 @@ function initEditor() {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
   layoutEditMode.value = false
-  editorView?.destroy()
+  editorView.value?.destroy()
   destroyMergeView()
   if (previewTimer) clearTimeout(previewTimer)
   if (draftTimer) clearTimeout(draftTimer)
@@ -451,6 +456,15 @@ async function loadHistory() {
 }
 
 // --- Diff mode ---
+
+// formatTimestamp → useLocale().formatRelative
+const formatTimestamp = formatRelative
+
+function commitLabel(message: string): string {
+  if (!message) return 'Untitled change'
+  const colon = message.indexOf(':')
+  return colon > 0 ? message.slice(0, colon).trim() : message
+}
 
 async function enterDiffMode(entry: VersionEntry) {
   if (diffMode.value && diffVersionId.value === entry.full_id) {
@@ -565,9 +579,9 @@ async function handleRestore() {
     title.value = diffVersionData.value.title
     body.value = diffVersionData.value.body
 
-    if (editorView) {
-      editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: diffVersionData.value.body },
+    if (editorView.value) {
+      editorView.value.dispatch({
+        changes: { from: 0, to: editorView.value.state.doc.length, insert: diffVersionData.value.body },
       })
     }
 
@@ -580,49 +594,26 @@ async function handleRestore() {
   }
 }
 
-// formatTimestamp → useLocale().formatRelative
-const formatTimestamp = formatRelative
+const diffCanGoNewer = computed(() => {
+  if (!diffVersionId.value || !historyEntries.value.length) return false
+  return historyEntries.value.findIndex(e => e.full_id === diffVersionId.value) > 0
+})
 
-// --- Commit message parsing ---
-function commitLabel(message: string): string {
-  if (!message) return 'Untitled change'
-  const colon = message.indexOf(':')
-  return colon > 0 ? message.slice(0, colon).trim() : message
-}
+const diffCanGoOlder = computed(() => {
+  if (!diffVersionId.value || !historyEntries.value.length) return false
+  return historyEntries.value.findIndex(e => e.full_id === diffVersionId.value) < historyEntries.value.length - 1
+})
 
-function commitTags(message: string): string[] {
-  if (!message) return []
-  const colon = message.indexOf(':')
-  if (colon < 0) return []
-  return message.slice(colon + 1).split(',').map(s => s.trim()).filter(Boolean)
-}
+// --- Media panel helpers ---
 
-function tagStyle(tag: string): string {
-  switch (tag) {
-    case 'title': return 'bg-blue-100 text-blue-600'
-    case 'body': return 'bg-purple-100 text-purple-600'
-    case 'tags': return 'bg-teal-100 text-teal-600'
-    case 'summary': return 'bg-gray-200 text-gray-600'
-    case 'publish': return 'bg-emerald-100 text-emerald-600'
-    case 'unpublish': return 'bg-amber-100 text-amber-600'
-    default: return 'bg-gray-100 text-gray-500'
-  }
-}
-
-
-
-// --- Insert toolbar ---
-function insertSnippet(snippet: string, cursorOffset?: number) {
-  if (!editorView) return
-  const { from, to } = editorView.state.selection.main
-  editorView.dispatch({
+function insertSnippet(snippet: string) {
+  if (!editorView.value) return
+  const { from, to } = editorView.value.state.selection.main
+  editorView.value.dispatch({
     changes: { from, to, insert: snippet },
-    selection: cursorOffset != null
-      ? { anchor: from + cursorOffset }
-      : { anchor: from + snippet.length },
+    selection: { anchor: from + snippet.length },
   })
-  editorView.focus()
-  markDirty()
+  editorView.value.focus()
 }
 
 function handleMediaSelect(url: string) {
@@ -630,151 +621,22 @@ function handleMediaSelect(url: string) {
   showMediaPicker.value = false
 }
 
-function insertYoutube() {
-  insertSnippet('#youtube("")', 10)
+function handleMediaInsert(url: string) {
+  insertSnippet(`#web-img("${url}")`)
 }
 
-function insertTable() {
-  insertSnippet('#sort-table(\n  headers: ([Col 1], [Col 2]),\n  (\n    ([Data], [Data]),\n  ),\n)\n', 23)
-}
-
-function insertAccordion() {
-  insertSnippet('#accordion("Title")[Content]\n', 12)
-}
-
-function insertBold() {
-  if (!editorView) return
-  const { from, to } = editorView.state.selection.main
-  const selected = editorView.state.sliceDoc(from, to)
-  if (selected) {
-    const snippet = `*${selected}*`
-    editorView.dispatch({
-      changes: { from, to, insert: snippet },
-      selection: { anchor: from + 1, head: from + 1 + selected.length },
-    })
-  } else {
-    editorView.dispatch({
-      changes: { from, to, insert: '**' },
-      selection: { anchor: from + 1 },
-    })
-  }
-  editorView.focus()
-  markDirty()
-}
-
-function insertItalic() {
-  if (!editorView) return
-  const { from, to } = editorView.state.selection.main
-  const selected = editorView.state.sliceDoc(from, to)
-  if (selected) {
-    const snippet = `_${selected}_`
-    editorView.dispatch({
-      changes: { from, to, insert: snippet },
-      selection: { anchor: from + 1, head: from + 1 + selected.length },
-    })
-  } else {
-    editorView.dispatch({
-      changes: { from, to, insert: '__' },
-      selection: { anchor: from + 1 },
-    })
-  }
-  editorView.focus()
-  markDirty()
-}
-
-function insertHeading() {
-  if (!editorView) return
-  const { from } = editorView.state.selection.main
-  const line = editorView.state.doc.lineAt(from)
-  const match = line.text.match(/^(=+)\s/)
-  if (match) {
-    // Already a heading — add one more level
-    editorView.dispatch({
-      changes: { from: line.from, to: line.from + match[1].length, insert: match[1] + '=' },
-    })
-  } else {
-    // Not a heading — make it one
-    editorView.dispatch({
-      changes: { from: line.from, insert: '= ' },
-    })
-  }
-  editorView.focus()
-  markDirty()
-}
-
-function insertLink() {
-  if (!editorView) return
-  const { from, to } = editorView.state.selection.main
-  const selected = editorView.state.sliceDoc(from, to)
-  if (selected) {
-    const snippet = `#link("url")[${selected}]\n`
-    editorView.dispatch({
-      changes: { from, to, insert: snippet },
-      selection: { anchor: from + 7, head: from + 10 },
-    })
-    editorView.focus()
-    markDirty()
-  } else {
-    insertSnippet('#link("url")[text]\n', 7)
-  }
-}
-
-function handleMediaUploadInPanel(event: Event) {
-  const input = event.target as HTMLInputElement
-  if (!input.files?.length) return
-  uploadMedia(input.files).then(entries => {
-    if (entries.length > 0) {
-      insertSnippet(`#web-img("${entries[0].url}")`)
-      // Refresh media list
-      listMedia().then(m => { allMedia.value = m }).catch(() => {})
-    }
-  }).catch(() => {})
-  input.value = ''
-}
-
-// --- Post Media panel ---
-const postMediaRefs = computed(() => {
-  const patterns = [
-    /web-img\("([^"]+)"\)/g,
-    /image\("([^"]+)"\)/g,
-  ]
-  const refs = new Set<string>()
-  for (const pattern of patterns) {
-    for (const match of body.value.matchAll(pattern)) {
-      refs.add(match[1])
-    }
-  }
-  return refs
-})
-
-const mediaInPost = computed(() =>
-  allMedia.value.filter(m =>
-    postMediaRefs.value.has(m.url) || postMediaRefs.value.has(m.name)
-  )
-)
-
-const mediaAvailable = computed(() =>
-  allMedia.value.filter(m =>
-    !postMediaRefs.value.has(m.url) && !postMediaRefs.value.has(m.name)
-  )
-)
-
-function findMediaInEditor(media: MediaEntry) {
-  if (!editorView) return
-  const doc = editorView.state.doc.toString()
+function handleMediaFind(media: MediaEntry) {
+  if (!editorView.value) return
+  const doc = editorView.value.state.doc.toString()
   const urlIdx = doc.indexOf(media.url)
   const idx = urlIdx !== -1 ? urlIdx : doc.indexOf(media.name)
   if (idx === -1) return
   const len = urlIdx !== -1 ? media.url.length : media.name.length
-  editorView.dispatch({
+  editorView.value.dispatch({
     selection: { anchor: idx, head: idx + len },
     scrollIntoView: true,
   })
-  editorView.focus()
-}
-
-function insertMediaFromPanel(media: MediaEntry) {
-  insertSnippet(`#web-img("${media.url}")`)
+  editorView.value.focus()
 }
 
 async function loadMediaPanel() {
@@ -783,6 +645,10 @@ async function loadMediaPanel() {
     allMedia.value = await listMedia()
   } catch { /* ignore */ }
   mediaLoading.value = false
+}
+
+function handleMediaChanged() {
+  listMedia().then(m => { allMedia.value = m }).catch(() => {})
 }
 
 // --- Save ---
@@ -841,8 +707,8 @@ async function save() {
     localStorage.removeItem('sakka:draft:new')
 
     // Update diff baseline to current (just-saved) content
-    if (editorView) {
-      editorView.dispatch({ effects: setBaseline.of(editorView.state.doc.toString()) })
+    if (editorView.value) {
+      editorView.value.dispatch({ effects: setBaseline.of(editorView.value.state.doc.toString()) })
     }
 
     // Refresh history if panel is open
@@ -926,104 +792,18 @@ async function handleDelete() {
   <!-- Editor -->
   <template v-else>
     <!-- Toolbar -->
-    <div class="px-4 py-2 bg-white border-b border-gray-200 flex items-center gap-3 shrink-0">
-      <button
-        class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
-        @click="router.push('/posts')"
-      >
-        <div class="i-carbon-arrow-left text-base"></div>
-        Posts
-      </button>
-
-      <div class="flex-1"></div>
-
-      <!-- Save status -->
-      <span class="text-xs text-gray-400" v-if="saveStatus === 'saved'">
-        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
-      </span>
-      <span class="text-xs text-amber-500" v-else-if="saveStatus === 'unsaved'">
-        Unsaved changes
-      </span>
-
-      <!-- Tool panel toggles -->
-      <button
-        class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors"
-        :class="activePanel === 'preview'
-          ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
-          : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-        @click="togglePanel('preview')"
-      >
-        Preview
-      </button>
-
-      <button
-        class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
-        :class="activePanel === 'media'
-          ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
-          : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-        @click="togglePanel('media')"
-      >
-        <div class="i-carbon-image text-sm"></div>
-        Media
-      </button>
-
-      <button
-        v-if="isEditing"
-        class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
-        :class="activePanel === 'history'
-          ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
-          : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-        @click="togglePanel('history')"
-      >
-        <div class="i-carbon-recently-viewed text-sm"></div>
-        History
-      </button>
-
-      <!-- Block panel toggles -->
-      <template v-for="bp in panelBlocks" :key="bp.key">
-        <button
-          class="text-xs px-2.5 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
-          :class="activePanel === bp.key
-            ? 'border-indigo-300 text-indigo-600 bg-indigo-50'
-            : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-          @click="togglePanel(bp.key)"
-        >
-          <div :class="getBlockDef(bp.key)?.icon" class="text-sm"></div>
-          {{ getBlockDef(bp.key)?.label }}
-        </button>
-      </template>
-
-      <!-- Layout toggle -->
-      <button
-        class="text-xs px-2 py-1 rounded-md border cursor-pointer transition-colors flex items-center gap-1"
-        :class="layoutEditMode
-          ? 'border-amber-300 text-amber-600 bg-amber-50'
-          : 'border-gray-300 text-gray-500 bg-white hover:bg-gray-50'"
-        @click="toggleLayoutMode"
-        title="Edit layout (Ctrl+Shift+L)"
-      >
-        <div class="i-carbon-settings-adjust text-sm"></div>
-      </button>
-
-      <!-- Delete (edit mode only) -->
-      <button
-        v-if="isEditing"
-        class="text-xs px-2 py-1 rounded-md border border-gray-300 text-red-500 bg-white hover:bg-red-50 hover:border-red-300 cursor-pointer transition-colors"
-        @click="handleDelete"
-      >
-        Delete
-      </button>
-
-      <!-- Save -->
-      <button
-        class="px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-        :disabled="!canSave"
-        @click="save"
-      >
-        <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
-        {{ saving ? 'Saving...' : 'Save' }}
-      </button>
-    </div>
+    <EditorToolbar
+      :save-status="saveStatus"
+      :saving="saving"
+      :can-save="canSave"
+      :is-editing="isEditing"
+      :active-panel="activePanel"
+      @go-back="router.push('/posts')"
+      @toggle-panel="togglePanel"
+      @toggle-layout="toggleLayoutMode"
+      @delete="handleDelete"
+      @save="save"
+    />
 
     <!-- Error -->
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
@@ -1078,147 +858,28 @@ async function handleDelete() {
     </div>
 
     <!-- Insert toolbar -->
-    <div class="px-4 py-1.5 bg-gray-50 border-b border-gray-200 flex items-center gap-1 shrink-0">
-      <!-- Text formatting -->
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-        title="Insert heading"
-        @click="insertHeading"
-      >
-        <div class="i-carbon-text-bold text-sm"></div>
-        Heading
-      </button>
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-        title="Bold"
-        @click="insertBold"
-      >
-        <div class="i-carbon-text-bold text-sm font-black"></div>
-        Bold
-      </button>
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1 italic"
-        title="Italic"
-        @click="insertItalic"
-      >
-        <div class="i-carbon-text-italic text-sm"></div>
-        Italic
-      </button>
+    <InsertToolbar :editor-view="editorView" @open-media-picker="showMediaPicker = true" />
 
-      <div class="w-px h-4 bg-gray-300 mx-1"></div>
-
-      <!-- Components -->
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-        title="Insert table"
-        @click="insertTable"
-      >
-        <div class="i-carbon-table text-sm"></div>
-        Table
-      </button>
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-        title="Insert accordion"
-        @click="insertAccordion"
-      >
-        <div class="i-carbon-list text-sm"></div>
-        Accordion
-      </button>
-
-      <div class="w-px h-4 bg-gray-300 mx-1"></div>
-
-      <!-- Objects -->
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-        title="Insert image (Ctrl+M)"
-        @click="showMediaPicker = true"
-      >
-        <div class="i-carbon-image text-sm"></div>
-        Image
-      </button>
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-        title="Insert link"
-        @click="insertLink"
-      >
-        <div class="i-carbon-link text-sm"></div>
-        Link
-      </button>
-      <button
-        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-        title="Insert YouTube embed"
-        @click="insertYoutube"
-      >
-        <div class="i-carbon-video text-sm"></div>
-        YouTube
-      </button>
-    </div>
-
-    <!-- Editor + Preview + History -->
+    <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden">
       <!-- Normal editor (hidden in diff mode, preserved) -->
       <div ref="editorRef" class="flex-1 overflow-hidden" v-show="!diffMode"></div>
 
       <!-- Diff view -->
-      <div v-if="diffMode" class="flex-1 flex flex-col overflow-hidden">
-        <!-- Diff banner -->
-        <div class="px-4 py-2 bg-gray-800 border-b border-gray-700 flex items-center gap-2 shrink-0">
-          <button
-            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-            :disabled="!historyEntries.length || historyEntries.findIndex(e => e.full_id === diffVersionId) <= 0"
-            @click="navigateDiffVersion(-1)"
-            title="Newer version"
-          >
-            <div class="i-carbon-chevron-up text-sm"></div>
-          </button>
-          <button
-            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-            :disabled="!historyEntries.length || historyEntries.findIndex(e => e.full_id === diffVersionId) >= historyEntries.length - 1"
-            @click="navigateDiffVersion(1)"
-            title="Older version"
-          >
-            <div class="i-carbon-chevron-down text-sm"></div>
-          </button>
-
-          <div class="text-sm text-gray-300 truncate flex-1">
-            <span class="text-white font-medium">{{ diffVersionLabel }}</span>
-          </div>
-
-          <button
-            class="px-2.5 py-1 text-xs rounded-md bg-amber-500 text-white hover:bg-amber-600 transition-colors disabled:opacity-50 cursor-pointer border-none flex items-center gap-1"
-            :disabled="restoringVersion"
-            @click="handleRestore"
-          >
-            <div v-if="restoringVersion" class="i-carbon-renew text-sm animate-spin"></div>
-            {{ restoringVersion ? 'Loading...' : 'Load this version' }}
-          </button>
-
-          <button
-            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
-            @click="toggleDiffSide"
-            title="Swap sides"
-          >
-            <div class="i-carbon-arrows-horizontal text-sm"></div>
-          </button>
-
-          <button
-            class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
-            @click="exitDiffMode"
-            title="Close diff (Esc)"
-          >
-            <div class="i-carbon-close text-sm"></div>
-          </button>
-        </div>
-
-        <!-- Side labels -->
-        <div class="flex shrink-0 border-b border-gray-700">
-          <div class="flex-1 px-3 py-1 text-[11px] text-gray-400 bg-gray-900 border-r border-gray-700">{{ diffOldLeft ? 'Old version' : 'Current content' }}</div>
-          <div class="flex-1 px-3 py-1 text-[11px] text-gray-400 bg-gray-900">{{ diffOldLeft ? 'Current content' : 'Old version' }}</div>
-        </div>
-
-        <!-- MergeView container -->
+      <DiffBanner
+        v-if="diffMode"
+        :version-label="diffVersionLabel"
+        :can-go-newer="diffCanGoNewer"
+        :can-go-older="diffCanGoOlder"
+        :restoring="restoringVersion"
+        :swapped="!diffOldLeft"
+        @navigate="navigateDiffVersion"
+        @restore="handleRestore"
+        @swap="toggleDiffSide"
+        @close="exitDiffMode"
+      >
         <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
-      </div>
+      </DiffBanner>
 
       <!-- Preview pane (hidden in diff mode) -->
       <div
@@ -1239,90 +900,15 @@ async function handleDelete() {
       </div>
 
       <!-- Post Media pane -->
-      <div
+      <PostMediaPanel
         v-if="showPostMedia && !diffMode"
-        class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0"
-      >
-        <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
-          Post Media
-          <span v-if="mediaLoading" class="text-amber-500">Loading...</span>
-        </div>
-
-        <div v-if="mediaLoading" class="flex-1 flex items-center justify-center">
-          <span class="text-xs text-gray-400">Loading media...</span>
-        </div>
-
-        <div v-else class="flex-1 overflow-y-auto p-3">
-          <!-- Referenced in this post -->
-          <div v-if="mediaInPost.length > 0" class="mb-4">
-            <div class="text-[10px] text-gray-400 uppercase tracking-wide mb-2">In this post ({{ mediaInPost.length }})</div>
-            <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(90px, 1fr))">
-              <div
-                v-for="file in mediaInPost"
-                :key="file.name"
-                class="rounded border border-indigo-200 bg-indigo-50/30 overflow-hidden cursor-pointer hover:border-indigo-400 transition-all"
-                title="Click to find in editor"
-                @click="findMediaInEditor(file)"
-              >
-                <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
-                  <img
-                    v-if="/\.(jpg|jpeg|png|gif|svg|webp|avif|ico)$/i.test(file.name)"
-                    :src="file.url"
-                    :alt="file.name"
-                    class="w-full h-full object-cover"
-                    loading="lazy"
-                  >
-                  <div v-else class="i-carbon-document text-2xl text-gray-300"></div>
-                </div>
-                <div class="px-1.5 py-1">
-                  <div class="text-[9px] text-gray-600 truncate">{{ file.name }}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Available (not referenced) -->
-          <div v-if="mediaAvailable.length > 0">
-            <div class="text-[10px] text-gray-400 uppercase tracking-wide mb-2">Available ({{ mediaAvailable.length }})</div>
-            <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(90px, 1fr))">
-              <div
-                v-for="file in mediaAvailable"
-                :key="file.name"
-                class="rounded border border-gray-200 overflow-hidden cursor-pointer hover:border-indigo-400 hover:shadow-sm transition-all"
-                title="Click to insert"
-                @click="insertMediaFromPanel(file)"
-              >
-                <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
-                  <img
-                    v-if="/\.(jpg|jpeg|png|gif|svg|webp|avif|ico)$/i.test(file.name)"
-                    :src="file.url"
-                    :alt="file.name"
-                    class="w-full h-full object-cover"
-                    loading="lazy"
-                  >
-                  <div v-else class="i-carbon-document text-2xl text-gray-300"></div>
-                </div>
-                <div class="px-1.5 py-1">
-                  <div class="text-[9px] text-gray-600 truncate">{{ file.name }}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="!mediaLoading && allMedia.length === 0" class="text-xs text-gray-400 text-center py-8">
-            No media uploaded yet.
-          </div>
-
-          <!-- Upload button -->
-          <div class="mt-4">
-            <label class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer transition-colors">
-              <div class="i-carbon-upload text-sm"></div>
-              Upload
-              <input type="file" class="hidden" multiple accept="image/*,video/*" @change="handleMediaUploadInPanel">
-            </label>
-          </div>
-        </div>
-      </div>
+        :body="body"
+        :media-items="allMedia"
+        :loading="mediaLoading"
+        @insert="handleMediaInsert"
+        @find="handleMediaFind"
+        @media-changed="handleMediaChanged"
+      />
 
       <!-- Block panel (for panel-zone blocks) -->
       <div
@@ -1342,50 +928,14 @@ async function handleDelete() {
       />
 
       <!-- History pane -->
-      <div
+      <HistoryPanel
         v-if="showHistory"
-        class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0"
-      >
-        <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 shrink-0">
-          Version History
-        </div>
-
-        <div v-if="historyLoading" class="flex-1 flex items-center justify-center">
-          <span class="text-xs text-gray-400">Loading...</span>
-        </div>
-
-        <div v-else-if="historyEntries.length === 0" class="flex-1 flex items-center justify-center p-4">
-          <span class="text-xs text-gray-400 text-center">No versions yet. Save some changes first.</span>
-        </div>
-
-        <div v-else class="flex-1 overflow-y-auto">
-          <button
-            v-for="entry in historyEntries"
-            :key="entry.full_id"
-            class="w-full text-left px-3 py-2 hover:bg-gray-50 cursor-pointer bg-transparent border-none border-b border-gray-100 transition-colors"
-            :class="diffVersionId === entry.full_id
-              ? 'bg-indigo-50 border-l-2 border-l-indigo-400'
-              : 'border-l-2 border-l-transparent'"
-            @click="enterDiffMode(entry)"
-          >
-            <div class="flex items-center gap-1.5">
-              <div v-if="diffLoading && diffVersionId === entry.full_id" class="i-carbon-renew text-xs text-indigo-500 animate-spin shrink-0"></div>
-              <div class="text-xs text-gray-700 truncate">{{ commitLabel(entry.message) }}</div>
-            </div>
-            <div class="flex items-center gap-1 mt-0.5 flex-wrap">
-              <span class="text-[10px] text-gray-400">{{ formatTimestamp(entry.timestamp) }}</span>
-              <span class="text-[10px] text-gray-300 font-mono">{{ entry.id }}</span>
-              <span
-                v-for="tag in commitTags(entry.message)"
-                :key="tag"
-                class="px-1 py-0 rounded text-[9px] font-medium"
-                :class="tagStyle(tag)"
-              >{{ tag }}</span>
-            </div>
-            <div v-if="entry.note" class="text-[10px] text-gray-500 mt-0.5 italic truncate">{{ entry.note }}</div>
-          </button>
-        </div>
-      </div>
+        :entries="historyEntries"
+        :loading="historyLoading"
+        :active-version-id="diffVersionId"
+        :diff-loading="diffLoading"
+        @enter-diff="enterDiffMode"
+      />
     </div>
 
     <!-- Media picker modal -->
