@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.10.0 - 2026-03-01
+#### Features
+- (**web**) inline quick edit for content list - (62cde3c) - 0xdev
+- (**web**) visual post creation flow with location picker modal - (9947e60) - 0xdev
+#### Refactoring
+- (**web**) extract BaseModal, add test data attributes - (e776809) - 0xdev
+- (**web**) extract ToggleSwitch and DateInput shared components - (cdc29e8) - 0xdev
+
+- - -
+
 ## engine-0.8.1 - 2026-03-01
 #### Bug Fixes
 - (**engine**) move blocking ops to spawn_blocking, exempt loopback from rate limit - (74535b5) - 0xdev
