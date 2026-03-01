@@ -20,10 +20,10 @@ test.describe('Dashboard', () => {
     await expect(page.getByText('Hello World')).toBeVisible()
   })
 
-  test('new post button navigates to editor', async ({ page }) => {
+  test('new post button opens creation modal', async ({ page }) => {
     await page.goto('/_admin/')
     await page.getByRole('button', { name: 'New Post' }).click()
-    await expect(page).toHaveURL(/\/_admin\/editor$/)
+    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
   })
 
   test('view all link navigates to posts', async ({ page }) => {

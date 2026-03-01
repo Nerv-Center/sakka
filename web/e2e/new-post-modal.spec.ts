@@ -1,0 +1,114 @@
+import { test, expect } from '@playwright/test'
+import { pickSearchSelect } from './helpers'
+
+const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
+test.describe('New Post Modal', () => {
+  test('dashboard: select space + category then navigate to editor', async ({ page }) => {
+    await page.goto('/_admin/')
+    await page.getByRole('button', { name: 'New Post' }).click()
+
+    // Modal is visible
+    const modal = page.locator('.fixed.inset-0')
+    await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
+
+    // Create button disabled initially (no category yet)
+    const createBtn = modal.getByRole('button', { name: 'Create' })
+    await expect(createBtn).toBeDisabled()
+
+    // Scaffold has only one space — auto-selected, so space shows "Example"
+    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+
+    // Wait for categories to load after auto-selection
+    await page.waitForTimeout(500)
+
+    // Pick category — scaffold has "general"
+    await pickSearchSelect(page, 'Select category...', 'General')
+
+    // Now enabled
+    await expect(createBtn).toBeEnabled()
+    await createBtn.click()
+
+    // Should navigate to editor with space/category in URL
+    await expect(page).toHaveURL(/\/_admin\/editor\/example\/general$/, { timeout: 5000 })
+  })
+
+  test('content page: pre-selects filtered space', async ({ page }) => {
+    await page.goto('/_admin/posts')
+    await expect(page.getByText('Hello World')).toBeVisible()
+
+    // Filter to "example" space via the filter bar
+    await pickSearchSelect(page, 'All spaces', 'example')
+    await page.waitForTimeout(300)
+
+    // Open the New Post modal
+    await page.getByRole('button', { name: 'New Post' }).click()
+    const modal = page.locator('.fixed.inset-0')
+    await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
+
+    // Space should be pre-selected — trigger shows "Example" not "Select space..."
+    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+  })
+
+  test('escape closes modal', async ({ page }) => {
+    await page.goto('/_admin/')
+    await page.getByRole('button', { name: 'New Post' }).click()
+    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
+  })
+
+  test('backdrop click closes modal', async ({ page }) => {
+    await page.goto('/_admin/')
+    await page.getByRole('button', { name: 'New Post' }).click()
+    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
+
+    // Click the backdrop (the bg-black/40 overlay)
+    const backdrop = page.locator('.fixed.inset-0 > .absolute.inset-0.bg-black\\/40')
+    await backdrop.click({ position: { x: 10, y: 10 } })
+    await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
+  })
+
+  test('cancel button closes modal', async ({ page }) => {
+    await page.goto('/_admin/')
+    await page.getByRole('button', { name: 'New Post' }).click()
+    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
+  })
+
+  test('inline category creation', async ({ page }) => {
+    // Create a test category via the modal's inline creation
+    await page.goto('/_admin/')
+    await page.getByRole('button', { name: 'New Post' }).click()
+
+    const modal = page.locator('.fixed.inset-0')
+    await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
+
+    // Scaffold has only one space — auto-selected (wait for spaces to load)
+    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible({ timeout: 5000 })
+    // Wait for categories to load after auto-selection
+    await expect(modal.locator('button[title="New category"]')).toBeVisible({ timeout: 5000 })
+
+    // Click the "+" button to show new category input
+    await modal.locator('button[title="New category"]').click()
+
+    // Fill in and create
+    const nameInput = modal.locator('input[placeholder="Category name..."]')
+    await expect(nameInput).toBeVisible()
+    await nameInput.fill('e2e-modal-cat')
+    await modal.getByRole('button', { name: 'Add' }).click()
+
+    // Category should be auto-selected, Create button enabled
+    const createBtn = modal.getByRole('button', { name: 'Create' })
+    await expect(createBtn).toBeEnabled({ timeout: 3000 })
+    await createBtn.click()
+
+    await expect(page).toHaveURL(/\/_admin\/editor\/example\/e2e-modal-cat$/, { timeout: 5000 })
+
+    // Cleanup: delete the category via API
+    await fetch(`${API}/spaces/example/categories/e2e-modal-cat`, { method: 'DELETE' })
+  })
+})

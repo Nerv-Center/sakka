@@ -7,6 +7,7 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import MoveModal from '../components/ui/MoveModal.vue'
+import NewPostModal from '../components/ui/NewPostModal.vue'
 import TagFilterModal from '../components/TagFilterModal.vue'
 import ContentFilterBar from '../components/content/ContentFilterBar.vue'
 import PostTable from '../components/content/PostTable.vue'
@@ -125,8 +126,15 @@ function openPost(post: PostEntry) {
   router.push(`/editor/${post.space}/${post.category}/${post.slug}`)
 }
 
+const showNewPost = ref(false)
+
 function newPost() {
-  router.push('/editor')
+  showNewPost.value = true
+}
+
+function handleNewPostConfirm(space: string, category: string) {
+  showNewPost.value = false
+  router.push(`/editor/${space}/${category}`)
 }
 
 function toggleIncludeTag(tag: string) {
@@ -281,5 +289,14 @@ async function executeMove(targetSpace: string, targetCategory: string) {
     :loading="moveLoading"
     @confirm="executeMove"
     @close="movingPosts = null"
+  />
+
+  <!-- New post modal -->
+  <NewPostModal
+    v-if="showNewPost"
+    :initial-space="filterSpace"
+    :initial-category="filterCategory"
+    @confirm="handleNewPostConfirm"
+    @close="showNewPost = false"
   />
 </template>

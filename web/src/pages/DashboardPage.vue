@@ -5,6 +5,7 @@ import { listAllPosts, listSpaces } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
+import NewPostModal from '../components/ui/NewPostModal.vue'
 import { useLocale } from '../composables/useLocale'
 
 const { formatDate } = useLocale()
@@ -32,8 +33,15 @@ const spaceCount = computed(() => spaces.value.length)
 
 const recentPosts = computed(() => posts.value.slice(0, 5))
 
+const showNewPost = ref(false)
+
 function openPost(post: PostEntry) {
   router.push(`/editor/${post.space}/${post.category}/${post.slug}`)
+}
+
+function handleNewPostConfirm(space: string, category: string) {
+  showNewPost.value = false
+  router.push(`/editor/${space}/${category}`)
 }
 </script>
 
@@ -42,7 +50,7 @@ function openPost(post: PostEntry) {
     <template #actions>
       <button
         class="btn-primary flex items-center gap-1.5"
-        @click="router.push('/editor')"
+        @click="showNewPost = true"
       >
         <div class="i-carbon-add text-base"></div>
         New Post
@@ -114,4 +122,10 @@ function openPost(post: PostEntry) {
       </div>
     </template>
   </div>
+
+  <NewPostModal
+    v-if="showNewPost"
+    @confirm="handleNewPostConfirm"
+    @close="showNewPost = false"
+  />
 </template>

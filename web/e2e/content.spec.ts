@@ -46,11 +46,11 @@ test.describe('Content', () => {
     await expect(page).toHaveURL(/\/_admin\/editor\/example\/general\/hello-world/)
   })
 
-  test('new post button navigates to editor', async ({ page }) => {
+  test('new post button opens creation modal', async ({ page }) => {
     await page.goto('/_admin/posts')
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
     await page.getByRole('button', { name: 'New Post' }).click()
-    await expect(page).toHaveURL(/\/_admin\/editor$/)
+    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
   })
 
   test('filter bar shows dropdowns and tags button', async ({ page }) => {
