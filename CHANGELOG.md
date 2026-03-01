@@ -2,6 +2,46 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.9.0 - 2026-03-01
+#### Features
+- (**web**) snapshot-based dirty tracking with useFormSnapshot - (f6d7998) - 0xdev
+- (**web**) add layout edit mode with drag-and-drop block reordering - (e590e5d) - 0xdev
+- add publishing settings and expand date format options - (cf80cfb) - 0xdev
+- add date format setting (text vs numeric) - (99ddf4c) - 0xdev
+- locale-aware date formatting with i18n labels - (f16816c) - 0xdev
+#### Bug Fixes
+- schedule publish_at cleared on draft→scheduled transition - (08e1c0a) - 0xdev
+#### Tests
+- (**web**) add E2E tests for SearchSelect multi mode - (6c4537d) - 0xdev
+- (**web**) add E2E tests for locale settings - (d73eaed) - 0xdev
+#### Refactoring
+- (**web**) standardize buttons with UnoCSS shortcuts - (d80d720) - 0xdev
+- (**web**) decompose large pages into focused child components - (d6f53bf) - 0xdev
+- (**web**) decompose editor into micro editor block system - (7676346) - 0xdev
+- (**web**) merge TagInput into SearchSelect - (5e2ad92) - 0xdev
+
+- - -
+
+## engine-0.8.0 - 2026-03-01
+#### Features
+- add publishing settings and expand date format options - (cf80cfb) - 0xdev
+- add date format setting (text vs numeric) - (99ddf4c) - 0xdev
+- locale-aware date formatting with i18n labels - (f16816c) - 0xdev
+#### Bug Fixes
+- schedule publish_at cleared on draft→scheduled transition - (08e1c0a) - 0xdev
+#### Tests
+- add robustness tests and serialize git commits - (6c13a84) - 0xdev
+
+- - -
+
+## 0.8.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.8.0
+- web bumped to web-0.9.0
+### Global changes
+
+- - -
+
 ## web-0.8.0 - 2026-02-28
 #### Features
 - (**web**) add SearchSelect component, replace native selects - (4bfe12b) - 0xdev
