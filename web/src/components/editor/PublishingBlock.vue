@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { useEditorState } from '../../composables/useEditorState'
 import { useLocale } from '../../composables/useLocale'
+import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import DateInput from '../ui/DateInput.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
@@ -99,11 +101,7 @@ const localPublishAt = computed({
       <!-- Publish date (editable) -->
       <div>
         <label class="text-xs font-medium text-gray-500 mb-1.5 block">{{ t('created') }}</label>
-        <input
-          type="date"
-          v-model="date"
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300"
-        />
+        <DateInput v-model="date" class="w-full" />
       </div>
 
       <!-- Schedule datetime -->
@@ -138,16 +136,7 @@ const localPublishAt = computed({
       <!-- Sticky toggle -->
       <div class="flex items-center justify-between">
         <label class="text-xs font-medium text-gray-500">Sticky (pin to top)</label>
-        <button
-          class="w-9 h-5 rounded-full transition-colors relative border-none cursor-pointer"
-          :class="sticky ? 'bg-indigo-500' : 'bg-gray-300'"
-          @click="sticky = !sticky"
-        >
-          <span
-            class="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform"
-            :class="sticky ? 'translate-x-4' : 'translate-x-0.5'"
-          ></span>
-        </button>
+        <ToggleSwitch v-model="sticky" />
       </div>
 
       <!-- Version note -->
