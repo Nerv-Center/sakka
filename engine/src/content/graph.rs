@@ -458,6 +458,24 @@ impl ContentGraph {
         self.parent_space_of_category(cat_id)
     }
 
+    /// Find content by slug within a space (searches all categories).
+    /// Returns the first match; wiki slugs should be unique within a space.
+    pub fn find_by_slug_in_space(&self, space: SpaceId, slug: &str) -> Option<ContentId> {
+        for (cat_id, _) in self.categories_of(space) {
+            for e in self.graph.edges_directed(cat_id.0, Direction::Outgoing) {
+                if *e.weight() != EdgeKind::Contains {
+                    continue;
+                }
+                if let NodeKind::Content(data) = &self.graph[e.target()] {
+                    if data.slug == slug {
+                        return Some(ContentId(e.target()));
+                    }
+                }
+            }
+        }
+        None
+    }
+
     // --- Cache key / URL ---
 
     pub fn cache_key(&self, content: ContentId) -> String {

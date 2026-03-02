@@ -33,4 +33,11 @@ impl TemplateEngine {
             .ok_or_else(|| anyhow!("Theme not found: {}", theme))?;
         Ok(engine.render(template, context)?)
     }
+
+    pub fn has_template(&self, theme: &str, template: &str) -> bool {
+        self.engines
+            .get(theme)
+            .map(|t| t.get_template_names().any(|n| n == template))
+            .unwrap_or(false)
+    }
 }

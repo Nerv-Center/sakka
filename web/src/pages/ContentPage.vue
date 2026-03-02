@@ -11,6 +11,8 @@ import NewPostModal from '../components/ui/NewPostModal.vue'
 import TagFilterModal from '../components/TagFilterModal.vue'
 import ContentFilterBar from '../components/content/ContentFilterBar.vue'
 import PostTable from '../components/content/PostTable.vue'
+import WikiTree from '../components/content/WikiTree.vue'
+import NotesList from '../components/content/NotesList.vue'
 
 const router = useRouter()
 
@@ -80,6 +82,11 @@ const spaceTypeMap = computed(() => {
   for (const s of spaces.value) map[s.slug] = s.space_type
   return map
 })
+
+// When a single space is selected, what type is it?
+const activeSpaceType = computed(() =>
+  filterSpace.value ? (spaceTypeMap.value[filterSpace.value] ?? 'blog') : ''
+)
 
 const spaceOptions = computed(() => [
   { name: 'All spaces', slug: '' },
@@ -277,7 +284,29 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       </template>
     </div>
 
-    <!-- Table -->
+    <!-- Wiki tree view -->
+    <WikiTree
+      v-else-if="activeSpaceType === 'wiki'"
+      :posts="filteredPosts"
+      :all-tags="allTags"
+      :quick-edit-saving="quickEditSaving"
+      @open="openPost"
+      @move="movingPosts = $event"
+      @delete="confirmDelete = $event"
+    />
+
+    <!-- Notes list view -->
+    <NotesList
+      v-else-if="activeSpaceType === 'notes'"
+      :posts="filteredPosts"
+      :all-tags="allTags"
+      :quick-edit-saving="quickEditSaving"
+      @open="openPost"
+      @move="movingPosts = $event"
+      @delete="confirmDelete = $event"
+    />
+
+    <!-- Default blog table -->
     <PostTable
       v-else
       :posts="filteredPosts"

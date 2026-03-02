@@ -48,6 +48,13 @@ struct PostView {
     url: String,
     sticky: bool,
     visibility: String,
+    parent: String,
+}
+
+#[derive(Serialize)]
+struct WikiAncestorView {
+    title: String,
+    url: String,
 }
 
 #[derive(Serialize)]
@@ -115,6 +122,7 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         url,
         sticky: data.frontmatter.sticky,
         visibility: data.frontmatter.visibility.clone(),
+        parent: data.frontmatter.parent.clone().unwrap_or_default(),
     }
 }
 
@@ -154,6 +162,23 @@ pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Stri
 }
 
 pub fn render_space_index(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    space: SpaceId,
+) -> Result<String> {
+    let space_type = graph.space(space).config.space_type.clone();
+    match space_type.as_str() {
+        "wiki" if engine.has_template(theme_for_space(graph, space), "wiki_index.html") => {
+            render_wiki_index(engine, graph, space)
+        }
+        "notes" if engine.has_template(theme_for_space(graph, space), "notes_index.html") => {
+            render_notes_index(engine, graph, space)
+        }
+        _ => render_blog_space_index(engine, graph, space),
+    }
+}
+
+fn render_blog_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
     space: SpaceId,
@@ -203,8 +228,85 @@ pub fn render_space_index(
     recent.truncate(10);
     ctx.insert("recent_posts", &recent);
 
-
     engine.render(theme, "space_index.html", &ctx)
+}
+
+fn render_wiki_index(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    space: SpaceId,
+) -> Result<String> {
+    let theme = theme_for_space(graph, space);
+    let space_data = graph.space(space);
+
+    // All public pages, sorted alphabetically
+    let mut pages: Vec<PostView> = graph
+        .categories_of(space)
+        .iter()
+        .flat_map(|(cat_id, _)| {
+            graph
+                .contents_of(*cat_id)
+                .into_iter()
+                .filter(|(_, data)| data.frontmatter.visibility == "public")
+                .map(|(cid, _)| post_view_from_content(graph, cid))
+        })
+        .collect();
+    pages.sort_by(|a, b| a.title.cmp(&b.title));
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &SiteView::from_graph(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
+    ctx.insert(
+        "space",
+        &SpaceView {
+            name: space_data.config.name.clone(),
+            slug: space_data.slug.clone(),
+            description: space_data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(space),
+        },
+    );
+    ctx.insert("pages", &pages);
+
+    engine.render(theme, "wiki_index.html", &ctx)
+}
+
+fn render_notes_index(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    space: SpaceId,
+) -> Result<String> {
+    let theme = theme_for_space(graph, space);
+    let space_data = graph.space(space);
+
+    // All public notes, sorted by date descending
+    let mut notes: Vec<PostView> = graph
+        .categories_of(space)
+        .iter()
+        .flat_map(|(cat_id, _)| {
+            graph
+                .contents_of(*cat_id)
+                .into_iter()
+                .filter(|(_, data)| data.frontmatter.visibility == "public")
+                .map(|(cid, _)| post_view_from_content(graph, cid))
+        })
+        .collect();
+    notes.sort_by(|a, b| b.date.cmp(&a.date));
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &SiteView::from_graph(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
+    ctx.insert(
+        "space",
+        &SpaceView {
+            name: space_data.config.name.clone(),
+            slug: space_data.slug.clone(),
+            description: space_data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(space),
+        },
+    );
+    ctx.insert("notes", &notes);
+
+    engine.render(theme, "notes_index.html", &ctx)
 }
 
 pub fn render_category_index(
@@ -348,6 +450,21 @@ pub fn render_post_page(
     content: ContentId,
 ) -> Result<String> {
     let (sub_id, _) = graph.parent_space_of_content(content);
+    let space_type = graph.space(sub_id).config.space_type.clone();
+    if space_type == "wiki"
+        && engine.has_template(theme_for_space(graph, sub_id), "wiki_page.html")
+    {
+        return render_wiki_page(engine, graph, content);
+    }
+    render_blog_post_page(engine, graph, content)
+}
+
+fn render_blog_post_page(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    content: ContentId,
+) -> Result<String> {
+    let (sub_id, _) = graph.parent_space_of_content(content);
     let theme = theme_for_space(graph, sub_id);
     let sub_data = graph.space(sub_id);
     let (cat_id, cat_data) = graph.parent_category(content);
@@ -405,9 +522,79 @@ pub fn render_post_page(
         );
     }
 
-
-
     engine.render(theme, "post.html", &ctx)
+}
+
+fn render_wiki_page(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    content: ContentId,
+) -> Result<String> {
+    let (sub_id, _) = graph.parent_space_of_content(content);
+    let theme = theme_for_space(graph, sub_id);
+    let sub_data = graph.space(sub_id);
+    let (cat_id, cat_data) = graph.parent_category(content);
+
+    // Clone slug and parent before any further borrows
+    let content_slug = graph.content(content).slug.clone();
+    let content_parent = graph.content(content).frontmatter.parent.clone();
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &SiteView::from_graph(graph));
+    ctx.insert("spaces_nav", &space_nav(graph));
+    ctx.insert(
+        "space",
+        &SpaceNav {
+            name: sub_data.config.name.clone(),
+            slug: sub_data.slug.clone(),
+        },
+    );
+    ctx.insert(
+        "category",
+        &CategoryView {
+            name: cat_data.config.name.clone(),
+            slug: cat_data.slug.clone(),
+            description: cat_data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_category(cat_id),
+        },
+    );
+    ctx.insert("post", &post_view_from_content(graph, content));
+
+    // Parent page breadcrumb
+    if let Some(ref parent_slug) = content_parent {
+        if let Some(parent_id) = graph.find_by_slug_in_space(sub_id, parent_slug) {
+            let parent_data = graph.content(parent_id);
+            ctx.insert(
+                "parent_page",
+                &WikiAncestorView {
+                    title: parent_data.frontmatter.title.clone(),
+                    url: graph.url_path(parent_id, &graph.config().base_url),
+                },
+            );
+        }
+    }
+
+    // Child pages
+    let children: Vec<PostView> = graph
+        .children_of(sub_id, Some(&content_slug))
+        .iter()
+        .filter(|(_, data)| data.frontmatter.visibility == "public")
+        .map(|(cid, _)| post_view_from_content(graph, *cid))
+        .collect();
+    ctx.insert("children", &children);
+
+    // Backlinks
+    let backlinks: Vec<BacklinkView> = graph
+        .backlinks_to(content)
+        .iter()
+        .map(|(cid, data)| BacklinkView {
+            title: data.frontmatter.title.clone(),
+            url: graph.url_path(*cid, &graph.config().base_url),
+        })
+        .collect();
+    ctx.insert("backlinks", &backlinks);
+
+    engine.render(theme, "wiki_page.html", &ctx)
 }
 
 pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {

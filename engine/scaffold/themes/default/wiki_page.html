@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}{{ post.title }} — {{ space.name }}{% endblock %}
+
+{% block head %}
+<link rel="canonical" href="{{ post.url }}">
+<link rel="stylesheet" href="{{ site.base_url }}/static/highlight.min.css">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{ post.title }}">
+<meta property="og:url" content="{{ post.url }}">
+{% if post.summary %}<meta property="og:description" content="{{ post.summary }}">
+<meta name="description" content="{{ post.summary }}">{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ site.base_url }}/static/highlight.min.js" defer></script>
+<script src="{{ site.base_url }}/static/highlight-init.js" defer></script>
+{% endblock %}
+
+{% block content %}
+<article class="wiki-page">
+    <header class="wiki-header">
+        <nav class="breadcrumb">
+            <a href="{{ site.base_url }}/{{ space.slug }}/">{{ space.name }}</a>
+            {% if parent_page %}
+            <span>/</span>
+            <a href="{{ parent_page.url }}">{{ parent_page.title }}</a>
+            {% endif %}
+            <span>/</span>
+            <span>{{ post.title }}</span>
+        </nav>
+        <h1>{{ post.title }}</h1>
+        {% if post.tags | length > 0 %}
+        <div class="tags">
+            {% for tag in post.tags %}
+            <a href="{{ site.base_url }}/{{ space.slug }}/tags/{{ tag }}/" class="tag">{{ tag }}</a>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </header>
+
+    <div class="post-body">
+        {{ post.body | safe }}
+    </div>
+
+    {% if children | length > 0 %}
+    <aside class="subpages">
+        <h2>Subpages</h2>
+        <ul>
+            {% for child in children %}
+            <li>
+                <a href="{{ child.url }}">{{ child.title }}</a>
+                {% if child.summary %} — {{ child.summary }}{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </aside>
+    {% endif %}
+
+    {% if backlinks | length > 0 %}
+    <aside class="backlinks">
+        <h2>Referenced by</h2>
+        <ul>
+            {% for link in backlinks %}
+            <li><a href="{{ link.url }}">{{ link.title }}</a></li>
+            {% endfor %}
+        </ul>
+    </aside>
+    {% endif %}
+</article>
+{% endblock %}
