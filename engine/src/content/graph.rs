@@ -596,6 +596,7 @@ mod tests {
             headers: Default::default(),
             git: Default::default(),
             media: Default::default(),
+            hooks: Default::default(),
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

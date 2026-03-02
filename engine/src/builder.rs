@@ -8,6 +8,7 @@ use crate::config::SiteConfig;
 use crate::content::graph::ContentGraph;
 use crate::render::feed;
 use crate::render::pages;
+use crate::render::sitemap;
 use crate::render::templates::TemplateEngine;
 
 pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Result<()> {
@@ -16,6 +17,10 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
     let themes_dir = project_dir.join("themes");
     let lib_sources = load_lib_files(project_dir);
     let per_page = config.per_page();
+    let hooks = config.hooks.clone();
+
+    // Pre-build hooks
+    run_hooks(&hooks.pre_build, "pre_build", project_dir)?;
 
     println!("Loading content...");
     let mut graph = ContentGraph::load(&content_dir, config, include_drafts)?;
@@ -90,6 +95,16 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
     // Global RSS feed
     let global_feed = feed::render_global_feed(&graph);
     std::fs::write(output_dir.join("feed.xml"), global_feed)?;
+
+    // Sitemap + robots.txt
+    let sitemap_xml = sitemap::render_sitemap(&graph);
+    std::fs::write(output_dir.join("sitemap.xml"), sitemap_xml)?;
+
+    let robots = format!(
+        "User-agent: *\nAllow: /\n\nSitemap: {}/sitemap.xml\n",
+        graph.config().base_url,
+    );
+    std::fs::write(output_dir.join("robots.txt"), robots)?;
 
     // Space pages
     for (sub_id, space_data) in graph.spaces() {
@@ -185,6 +200,9 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
     // Copy content assets (non-.typ files)
     copy_content_assets(&content_dir, output_dir)?;
 
+    // Post-build hooks
+    run_hooks(&hooks.post_build, "post_build", project_dir)?;
+
     println!(
         "\nBuild complete: {} compiled, {} cached, {} errors",
         compiled, cached_hits, errors
@@ -234,6 +252,29 @@ fn copy_content_assets(content_dir: &Path, output_dir: &Path) -> Result<()> {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::copy(path, dest)?;
+    }
+    Ok(())
+}
+
+fn run_hooks(hooks: &[String], label: &str, project_dir: &Path) -> Result<()> {
+    for cmd in hooks {
+        println!("  [{}] {}", label, cmd);
+        let status = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", cmd])
+                .current_dir(project_dir)
+                .status()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", cmd])
+                .current_dir(project_dir)
+                .status()
+        };
+        let status = status
+            .with_context(|| format!("{} hook failed to start: {}", label, cmd))?;
+        if !status.success() {
+            anyhow::bail!("{} hook exited with {}: {}", label, status, cmd);
+        }
     }
     Ok(())
 }

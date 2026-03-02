@@ -6,7 +6,7 @@ fn rss_date(iso_date: &str) -> String {
         .unwrap_or_else(|_| iso_date.to_string())
 }
 
-fn xml_escape(s: &str) -> String {
+pub(super) fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

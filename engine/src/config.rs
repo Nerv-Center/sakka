@@ -19,6 +19,8 @@ pub struct SiteConfig {
     pub git: GitConfig,
     #[serde(default)]
     pub media: MediaConfig,
+    #[serde(default)]
+    pub hooks: HooksConfig,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -61,6 +63,14 @@ pub struct MediaConfig {
     pub public_url: Option<String>,
     #[serde(default)]
     pub path_style: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct HooksConfig {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pre_build: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub post_build: Vec<String>,
 }
 
 fn default_media_backend() -> String {
