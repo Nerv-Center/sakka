@@ -174,7 +174,7 @@ fn resolve_security_headers(config: &HeadersConfig) -> Vec<(HeaderName, HeaderVa
         (
             &config.content_security_policy,
             "content-security-policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: https:; font-src 'self'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'",
         ),
         (&config.x_frame_options, "x-frame-options", "SAMEORIGIN"),
         (

@@ -20,6 +20,12 @@ const SCAFFOLD_404_HTML: &str = include_str!("../scaffold/themes/default/404.htm
 const SCAFFOLD_STYLE_CSS: &str = include_str!("../scaffold/themes/default/static/style.css");
 const SCAFFOLD_COMPONENTS_JS: &str =
     include_str!("../scaffold/themes/default/static/components.js");
+const SCAFFOLD_HIGHLIGHT_JS: &str =
+    include_str!("../scaffold/themes/default/static/highlight.min.js");
+const SCAFFOLD_HIGHLIGHT_CSS: &str =
+    include_str!("../scaffold/themes/default/static/highlight.min.css");
+const SCAFFOLD_HIGHLIGHT_INIT_JS: &str =
+    include_str!("../scaffold/themes/default/static/highlight-init.js");
 const SCAFFOLD_SPACE_TOML: &str = include_str!("../scaffold/content/example/_space.toml");
 const SCAFFOLD_CATEGORY_TOML: &str =
     include_str!("../scaffold/content/example/general/_category.toml");
@@ -59,6 +65,12 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     std::fs::write(theme_dir.join("404.html"), SCAFFOLD_404_HTML)?;
     std::fs::write(static_dir.join("style.css"), SCAFFOLD_STYLE_CSS)?;
     std::fs::write(static_dir.join("components.js"), SCAFFOLD_COMPONENTS_JS)?;
+    std::fs::write(static_dir.join("highlight.min.js"), SCAFFOLD_HIGHLIGHT_JS)?;
+    std::fs::write(static_dir.join("highlight.min.css"), SCAFFOLD_HIGHLIGHT_CSS)?;
+    std::fs::write(
+        static_dir.join("highlight-init.js"),
+        SCAFFOLD_HIGHLIGHT_INIT_JS,
+    )?;
 
     // Write example content
     let example_dir = project_dir.join("content/example/general");
