@@ -71,6 +71,21 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
         eprintln!("Warning: failed to save build cache: {}", e);
     }
 
+    // Wikilink resolution pass: replace `href="__wikilink:SLUG"` placeholders
+    // with real URLs now that the full content graph is built. This runs over
+    // all compiled HTML (cached and freshly compiled) on every build so that
+    // a slug rename or new page is always reflected without invalidating the cache.
+    println!("Resolving wikilinks...");
+    let wl_ids: Vec<_> = graph.all_content().into_iter().map(|(cid, _, _)| cid).collect();
+    for cid in wl_ids {
+        if let Some(html) = graph.content(cid).compiled_html.clone() {
+            let resolved = resolve_wikilinks_in_html(&html, &graph);
+            if resolved != html {
+                graph.set_compiled_html(cid, resolved);
+            }
+        }
+    }
+
     println!("Loading templates...");
     let theme_names = graph.unique_themes();
     let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
@@ -277,6 +292,79 @@ fn run_hooks(hooks: &[String], label: &str, project_dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Replace `href="__wikilink:SLUG"` placeholders in compiled HTML with real URLs.
+///
+/// For `[[slug]]` wikilinks (where link text equals the slug), the text is
+/// also replaced with the page's title. For `[[slug|Custom Text]]` wikilinks,
+/// the custom text is preserved.
+fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> String {
+    const MARKER: &str = "href=\"__wikilink:";
+    if !html.contains(MARKER) {
+        return html.to_string();
+    }
+
+    let base_url = &graph.config().base_url;
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+
+    while let Some(m) = rest.find(MARKER) {
+        out.push_str(&rest[..m]);
+        rest = &rest[m + MARKER.len()..];
+
+        // Extract the slug (up to the closing `"`)
+        let Some(q) = rest.find('"') else {
+            // Malformed — emit the marker verbatim and move on
+            out.push_str(MARKER);
+            continue;
+        };
+        let slug = &rest[..q];
+        rest = &rest[q + 1..]; // advance past the closing `"`
+
+        let (url, opt_title) = match graph.resolve_wikilink(slug) {
+            Some(cid) => {
+                let url = graph.url_path(cid, base_url);
+                let title = graph.content(cid).frontmatter.title.clone();
+                (url, Some(title))
+            }
+            None => {
+                eprintln!("  warning: unresolved wikilink [[{}]]", slug);
+                (format!("#broken-wikilink-{}", slug), None)
+            }
+        };
+
+        out.push_str("href=\"");
+        out.push_str(&url);
+        out.push('"');
+
+        // Auto-replace slug text with the page title when the link text is
+        // exactly the slug (i.e. author used `[[slug]]` without a label).
+        // Pattern after href attr: `...>SLUG</a>`
+        if let Some(ref title) = opt_title {
+            if let Some(tag_close) = rest.find('>') {
+                let remaining_attrs = &rest[..tag_close]; // attrs between `"` and `>`
+                let after_gt = &rest[tag_close + 1..];
+                let slug_end_tag = format!("{}</a>", slug);
+                if after_gt.starts_with(slug_end_tag.as_str()) {
+                    // Emit any remaining attrs, then replace slug text with title
+                    out.push_str(remaining_attrs);
+                    out.push('>');
+                    out.push_str(title);
+                    out.push_str("</a>");
+                    rest = &after_gt[slug_end_tag.len()..];
+                    continue;
+                }
+                // Not a slug-only link — emit normally
+                out.push_str(remaining_attrs);
+                out.push('>');
+                rest = after_gt;
+            }
+        }
+    }
+
+    out.push_str(rest);
+    out
 }
 
 /// Async version: runs the full build on the blocking thread pool so it

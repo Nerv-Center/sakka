@@ -4,21 +4,78 @@ use anyhow::{anyhow, Result};
 use typst_as_lib::TypstEngine;
 
 /// Sakka's built-in Typst helper library, injected as a virtual file.
-/// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table
+/// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table, wikilink
 const SAKKA_HELPERS: &str = include_str!("sakka_helpers.typ");
+
+/// Convert `[[slug]]` and `[[slug|Display Text]]` wikilink syntax into
+/// Typst `html.elem` calls with a placeholder href. The builder resolves
+/// the placeholders to real URLs after all content is compiled.
+///
+/// NOTE: The preprocessor does not skip raw/code blocks, so `[[...]]`
+/// inside backtick code blocks will also be transformed. Avoid using
+/// `[[` literally inside code examples if this is a concern.
+pub fn preprocess_wikilinks(source: &str) -> String {
+    if !source.contains("[[") {
+        return source.to_string();
+    }
+
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+
+    while let Some(open) = rest.find("[[") {
+        out.push_str(&rest[..open]);
+        rest = &rest[open + 2..];
+
+        let Some(close) = rest.find("]]") else {
+            // No closing `]]` — emit `[[` literally and keep scanning
+            out.push_str("[[");
+            continue;
+        };
+
+        let inner = &rest[..close];
+        rest = &rest[close + 2..];
+
+        let (slug, display) = match inner.find('|') {
+            Some(pipe) => {
+                let s = inner[..pipe].trim();
+                let d = inner[pipe + 1..].trim();
+                (s, if d.is_empty() { s } else { d })
+            }
+            None => {
+                let s = inner.trim();
+                (s, s)
+            }
+        };
+
+        if slug.is_empty() {
+            out.push_str("[[]]");
+            continue;
+        }
+
+        out.push_str(&format!(
+            "#html.elem(\"a\", attrs: (href: \"__wikilink:{}\", class: \"wikilink\"), [{}])",
+            slug, display
+        ));
+    }
+
+    out.push_str(rest);
+    out
+}
 
 /// Compile a Typst document to HTML.
 ///
 /// `lib_sources` provides additional virtual files (from `lib/`) that the
 /// document can `#import`. Each entry is `(filename, content)`.
 pub fn compile_typst(typst_body: &str, lib_sources: &[(String, String)]) -> Result<String> {
+    let preprocessed = preprocess_wikilinks(typst_body);
+
     let mut sources: Vec<(&str, &str)> = vec![("sakka.typ", SAKKA_HELPERS)];
     for (name, content) in lib_sources {
         sources.push((name.as_str(), content.as_str()));
     }
 
     let engine = TypstEngine::builder()
-        .main_file(typst_body)
+        .main_file(preprocessed.as_str())
         .with_static_source_file_resolver(sources)
         .with_package_file_resolver()
         .build();
@@ -111,6 +168,62 @@ pub fn parse_exports(source: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- preprocess_wikilinks tests ---
+
+    #[test]
+    fn test_preprocess_wikilinks_basic() {
+        let src = "See [[goku]] for details.";
+        let out = preprocess_wikilinks(src);
+        assert!(out.contains("__wikilink:goku"), "placeholder href missing");
+        assert!(!out.contains("[[goku]]"), "raw wikilink syntax should be replaced");
+        assert!(out.contains("[goku]"), "slug used as display text");
+    }
+
+    #[test]
+    fn test_preprocess_wikilinks_custom_text() {
+        let src = "[[goku|Son Goku]] is a Saiyan.";
+        let out = preprocess_wikilinks(src);
+        assert!(out.contains("__wikilink:goku"), "placeholder href missing");
+        assert!(out.contains("Son Goku"), "custom display text missing");
+        assert!(!out.contains("[["), "raw syntax should be gone");
+    }
+
+    #[test]
+    fn test_preprocess_wikilinks_no_match() {
+        let src = "Normal text without any links.";
+        let out = preprocess_wikilinks(src);
+        assert_eq!(out, src);
+    }
+
+    #[test]
+    fn test_preprocess_wikilinks_unclosed() {
+        let src = "Unclosed [[ bracket.";
+        let out = preprocess_wikilinks(src);
+        // Should preserve the `[[` literally and not corrupt the source
+        assert_eq!(out, src);
+    }
+
+    #[test]
+    fn test_preprocess_wikilinks_multiple() {
+        let src = "See [[goku]] and [[vegeta|Vegeta's page]].";
+        let out = preprocess_wikilinks(src);
+        assert!(out.contains("__wikilink:goku"));
+        assert!(out.contains("__wikilink:vegeta"));
+        assert!(out.contains("Vegeta's page"));
+    }
+
+    #[test]
+    fn test_preprocess_wikilinks_compiles() {
+        // Preprocessed wikilinks should produce valid Typst that compiles
+        let src = "See [[goku]] for the character.";
+        let preprocessed = preprocess_wikilinks(src);
+        let result = compile_typst(&preprocessed, &[]);
+        assert!(result.is_ok(), "Preprocessed wikilink failed to compile: {:?}", result.err());
+        let html = result.unwrap();
+        assert!(html.contains("__wikilink:goku"), "placeholder href should survive compilation");
+        assert!(html.contains("goku"), "link text should be present");
+    }
 
     #[test]
     fn test_basic_compilation() {

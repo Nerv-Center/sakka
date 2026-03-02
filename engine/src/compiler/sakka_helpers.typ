@@ -83,6 +83,21 @@
   )
 }
 
+/// Create a link to another page by its slug, resolved at build time.
+///
+/// Prefer the `[[slug]]` shorthand in content; use this function when you
+/// need to embed a wikilink inside a Typst expression or code block.
+///
+/// ```typst
+/// #import "sakka.typ": wikilink
+/// See #wikilink("goku") for the character overview.
+/// #wikilink("goku", [Son Goku])   // custom display text
+/// ```
+#let wikilink(slug, display: none) = {
+  let label = if display != none { display } else { [#slug] }
+  html.elem("a", attrs: (href: "__wikilink:" + slug, class: "wikilink"), label)
+}
+
 /// Create a table with proper <thead>, <tbody>, and optional <tfoot>.
 ///
 /// Theme JS hooks into `table.sortable` to add click-to-sort.

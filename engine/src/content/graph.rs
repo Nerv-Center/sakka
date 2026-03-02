@@ -476,6 +476,18 @@ impl ContentGraph {
         None
     }
 
+    /// Search all spaces for a page with the given slug.
+    /// Used to resolve `[[slug]]` wikilinks site-wide.
+    /// Returns the first match; slugs should be reasonably unique across the site.
+    pub fn resolve_wikilink(&self, slug: &str) -> Option<ContentId> {
+        for (space_id, _) in self.spaces() {
+            if let Some(cid) = self.find_by_slug_in_space(space_id, slug) {
+                return Some(cid);
+            }
+        }
+        None
+    }
+
     // --- Cache key / URL ---
 
     pub fn cache_key(&self, content: ContentId) -> String {
@@ -909,6 +921,24 @@ mod tests {
         let sorted = g.children_of(space_id, Some("goku"));
         assert_eq!(sorted.len(), 2);
         assert_eq!(sorted[0].1.slug, a_child); // "Alpha" < "Child of Goku"
+    }
+
+    #[test]
+    fn test_resolve_wikilink() {
+        let g = build_test_graph();
+
+        // Known slugs should resolve
+        assert!(g.resolve_wikilink("goku").is_some());
+        assert!(g.resolve_wikilink("ep-001").is_some());
+        assert!(g.resolve_wikilink("ep-002").is_some());
+
+        // Unknown slug returns None
+        assert!(g.resolve_wikilink("frieza").is_none());
+        assert!(g.resolve_wikilink("").is_none());
+
+        // Resolved content has correct data
+        let cid = g.resolve_wikilink("goku").unwrap();
+        assert_eq!(g.content(cid).frontmatter.title, "Goku");
     }
 
     #[test]
