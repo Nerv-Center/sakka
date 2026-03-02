@@ -203,6 +203,10 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
         }
     }
 
+    // Search index
+    let search_json = generate_search_index(&graph);
+    std::fs::write(output_dir.join("search-index.json"), search_json)?;
+
     // Copy theme static assets
     for theme_name in &theme_names {
         let static_dir = themes_dir.join(theme_name).join("static");
@@ -292,6 +296,37 @@ fn run_hooks(hooks: &[String], label: &str, project_dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Build the reader-facing search index as a JSON array.
+///
+/// Only public posts are included (visibility == "public", not draft).
+/// The index is written to `output/search-index.json` and fetched
+/// lazily by `search.js` when the visitor first opens the search modal.
+fn generate_search_index(graph: &ContentGraph) -> String {
+    let base_url = &graph.config().base_url;
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+
+    for (space_id, space_data) in graph.spaces() {
+        for (cat_id, _) in graph.categories_of(space_id) {
+            for (content_id, content_data) in graph.contents_of(cat_id) {
+                let fm = &content_data.frontmatter;
+                if fm.visibility != "public" {
+                    continue;
+                }
+                let url = graph.url_path(content_id, base_url);
+                entries.push(serde_json::json!({
+                    "title": fm.title,
+                    "url": url,
+                    "summary": fm.summary,
+                    "tags": fm.tags,
+                    "space": space_data.config.name,
+                }));
+            }
+        }
+    }
+
+    serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string())
 }
 
 /// Replace `href="__wikilink:SLUG"` placeholders in compiled HTML with real URLs.
