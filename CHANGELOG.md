@@ -2,6 +2,36 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.11.1 - 2026-03-02
+#### Bug Fixes
+- (**web**) preview pane iframe fills available space - (6e21d8b) - 0xdev
+#### Refactoring
+- (**web**) merge DateTimeInput into DateInput with time prop - (8855cf0) - 0xdev
+- (**web**) standardize publishing sidebar inputs - (d604f77) - 0xdev
+
+- - -
+
+## engine-0.10.0 - 2026-03-02
+#### Features
+- (**engine**) sitemap, Open Graph meta tags, and build hooks - (aeaa700) - 0xdev
+#### Bug Fixes
+- (**engine**) return Typst errors as 400 in preview endpoint - (5d3754a) - 0xdev
+
+- - -
+
+## 0.9.0 - 2026-03-02
+### Package updates
+- engine bumped to engine-0.10.0
+- web bumped to web-0.11.1
+### Global changes
+#### Miscellaneous Chores
+- (**version**) web-0.11.0 - (3f6c4f5) - 0xdev
+- (**version**) engine-0.9.0 - (0240cba) - 0xdev
+- (**version**) web-0.10.0 - (269deaf) - 0xdev
+- (**version**) engine-0.8.1 - (709342e) - 0xdev
+
+- - -
+
 ## web-0.11.0 - 2026-03-02
 #### Features
 - library visual upgrade, live bundle versions, and freeze support - (48cd473) - 0xdev
