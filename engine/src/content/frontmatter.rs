@@ -54,6 +54,9 @@ pub struct Frontmatter {
     pub visibility: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub sticky: bool,
+    /// Wiki hierarchy: slug of the parent page within this space.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 impl Frontmatter {
@@ -259,11 +262,31 @@ Content"#;
             publish_at: None,
             visibility: "public".to_string(),
             sticky: false,
+            parent: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(!serialized.contains("publish_at"), "publish_at=None should not appear");
         assert!(!serialized.contains("visibility"), "visibility=public should not appear");
         assert!(!serialized.contains("sticky"), "sticky=false should not appear");
+        assert!(!serialized.contains("parent"), "parent=None should not appear");
+    }
+
+    #[test]
+    fn test_parent_round_trip() {
+        let raw = r#"---
+title = "Child Page"
+date = "2026-01-01"
+parent = "overview"
+---
+
+Content"#;
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.parent.as_deref(), Some("overview"));
+
+        let serialized = fm.serialize_with_body("Content").unwrap();
+        assert!(serialized.contains("parent"), "parent should appear in TOML");
+        let (fm2, _) = parse_frontmatter(&serialized).unwrap();
+        assert_eq!(fm2.parent, fm.parent);
     }
 
     #[test]
@@ -282,6 +305,7 @@ Content"#;
             publish_at: Some("2026-06-01T12:00:00Z".to_string()),
             visibility: "unlisted".to_string(),
             sticky: true,
+            parent: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(serialized.contains("publish_at"), "publish_at should appear");

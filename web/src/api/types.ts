@@ -60,6 +60,7 @@ export interface PostInfo {
   publish_at: string | null
   visibility: string
   sticky: boolean
+  parent?: string | null
 }
 
 export interface PostEntry extends PostInfo {
@@ -81,6 +82,7 @@ export interface CreatePost {
   publish_at?: string
   visibility?: string
   sticky?: boolean
+  parent?: string
 }
 
 export interface UpdatePost {
@@ -95,6 +97,7 @@ export interface UpdatePost {
   publish_at?: string
   visibility?: string
   sticky?: boolean
+  parent?: string
 }
 
 // --- Trash ---

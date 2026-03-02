@@ -21,6 +21,8 @@ pub struct PostInfo {
     publish_at: Option<String>,
     visibility: String,
     sticky: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -49,6 +51,7 @@ pub struct CreatePost {
     publish_at: Option<String>,
     visibility: Option<String>,
     sticky: Option<bool>,
+    parent: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +67,7 @@ pub struct UpdatePost {
     publish_at: Option<String>,
     visibility: Option<String>,
     sticky: Option<bool>,
+    parent: Option<String>,
 }
 
 /// Wrapper around `Frontmatter::serialize_with_body` for convenience.
@@ -82,6 +86,7 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         publish_at: fm.publish_at.clone(),
         visibility: fm.visibility.clone(),
         sticky: fm.sticky,
+        parent: fm.parent.clone(),
     }
 }
 
@@ -288,6 +293,7 @@ pub async fn create(
         publish_at: payload.publish_at,
         visibility: payload.visibility.unwrap_or_else(|| "public".to_string()),
         sticky: payload.sticky.unwrap_or(false),
+        parent: payload.parent.filter(|s| !s.is_empty()),
     };
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
@@ -384,6 +390,13 @@ pub async fn update(
             if sticky { changes.push("pin") } else { changes.push("unpin") };
         }
         fm.sticky = sticky;
+    }
+    if let Some(ref parent) = payload.parent {
+        let new_val = if parent.is_empty() { None } else { Some(parent.clone()) };
+        if new_val != fm.parent {
+            changes.push("parent");
+        }
+        fm.parent = new_val;
     }
 
     // Publishing clears stale publish_at — but not if a new schedule was

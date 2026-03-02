@@ -404,6 +404,31 @@ impl ContentGraph {
         result
     }
 
+    /// Returns all content in a space whose `parent` field matches `parent_slug`.
+    /// Pass `None` to get root-level pages (no parent set).
+    /// Results are sorted alphabetically by title.
+    pub fn children_of(
+        &self,
+        space: SpaceId,
+        parent_slug: Option<&str>,
+    ) -> Vec<(ContentId, &ContentData)> {
+        let mut result = Vec::new();
+        for (cat_id, _) in self.categories_of(space) {
+            for e in self.graph.edges_directed(cat_id.0, Direction::Outgoing) {
+                if *e.weight() != EdgeKind::Contains {
+                    continue;
+                }
+                if let NodeKind::Content(data) = &self.graph[e.target()] {
+                    if data.frontmatter.parent.as_deref() == parent_slug {
+                        result.push((ContentId(e.target()), data));
+                    }
+                }
+            }
+        }
+        result.sort_by(|a, b| a.1.frontmatter.title.cmp(&b.1.frontmatter.title));
+        result
+    }
+
     // --- Ancestry ---
 
     pub fn parent_category(&self, content: ContentId) -> (CategoryId, &CategoryData) {
@@ -580,6 +605,7 @@ mod tests {
             publish_at: None,
             visibility: "public".to_string(),
             sticky: false,
+            parent: None,
         }
     }
 
@@ -671,6 +697,7 @@ mod tests {
             publish_at: None,
             visibility: "public".to_string(),
             sticky: false,
+            parent: None,
         };
 
         let goku = graph.add_node(NodeKind::Content(ContentData {
@@ -801,6 +828,69 @@ mod tests {
         assert_eq!(episodes.len(), 2);
         assert_eq!(episodes[0].2, 1); // episode 1
         assert_eq!(episodes[1].2, 2); // episode 2
+    }
+
+    #[test]
+    fn test_children_of() {
+        let mut g = build_test_graph();
+
+        let subs = g.spaces();
+        let space_id = subs[0].0;
+        let cats = g.categories_of(space_id);
+        let cat_id = cats[0].0;
+
+        // Add a "zebra" root page and a child page that references goku as parent
+        let mut fm_zebra = make_frontmatter("Zebra", "2026-01-10");
+        fm_zebra.parent = None; // root
+
+        let zebra = g.graph.add_node(NodeKind::Content(ContentData {
+            slug: "zebra".to_string(),
+            content_type: ContentType::Post,
+            frontmatter: fm_zebra,
+            typst_body: "= Zebra".to_string(),
+            compiled_html: None,
+        }));
+        g.graph.add_edge(cat_id.0, zebra, EdgeKind::Contains);
+
+        let mut fm_child = make_frontmatter("Child of Goku", "2026-01-11");
+        fm_child.parent = Some("goku".to_string());
+
+        let child = g.graph.add_node(NodeKind::Content(ContentData {
+            slug: "goku-child".to_string(),
+            content_type: ContentType::Post,
+            frontmatter: fm_child,
+            typst_body: "= Child".to_string(),
+            compiled_html: None,
+        }));
+        g.graph.add_edge(cat_id.0, child, EdgeKind::Contains);
+
+        // Root pages (parent = None): ep-001, ep-002, goku, zebra (goku-child has parent)
+        let roots = g.children_of(space_id, None);
+        assert_eq!(roots.len(), 4, "should have 4 root pages");
+        assert!(!roots.iter().any(|(_, d)| d.slug == "goku-child"));
+
+        // Children of goku
+        let goku_children = g.children_of(space_id, Some("goku"));
+        assert_eq!(goku_children.len(), 1);
+        assert_eq!(goku_children[0].1.slug, "goku-child");
+
+        // Alphabetical by title within children
+        let a_child: String = {
+            let mut fm = make_frontmatter("Alpha", "2026-01-12");
+            fm.parent = Some("goku".to_string());
+            let idx = g.graph.add_node(NodeKind::Content(ContentData {
+                slug: "alpha".to_string(),
+                content_type: ContentType::Post,
+                frontmatter: fm,
+                typst_body: String::new(),
+                compiled_html: None,
+            }));
+            g.graph.add_edge(cat_id.0, idx, EdgeKind::Contains);
+            "alpha".to_string()
+        };
+        let sorted = g.children_of(space_id, Some("goku"));
+        assert_eq!(sorted.len(), 2);
+        assert_eq!(sorted[0].1.slug, a_child); // "Alpha" < "Child of Goku"
     }
 
     #[test]
