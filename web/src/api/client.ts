@@ -10,6 +10,9 @@ import type {
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
   MediaConfigResponse, UpdateMediaConfig,
+  LibModule, LibModuleContent,
+  BundleInfo,
+  PackageListResponse, PackageQuery,
   ApiError,
 } from './types'
 
@@ -378,6 +381,52 @@ export function restoreVersion(data: {
 
 export function syncToRemote(): Promise<{ success: boolean; message: string }> {
   return request('/git/sync', { method: 'POST' })
+}
+
+// --- Library ---
+
+export function listLibModules(): Promise<LibModule[]> {
+  return request('/lib')
+}
+
+export function getLibModule(name: string): Promise<LibModuleContent> {
+  return request(`/lib/${e(name)}`)
+}
+
+export function updateLibModule(
+  name: string,
+  content: string,
+): Promise<LibModuleContent> {
+  return request(`/lib/${e(name)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  })
+}
+
+export function deleteLibModule(
+  name: string,
+): Promise<{ deleted: string }> {
+  return request(`/lib/${e(name)}`, {
+    method: 'DELETE',
+  })
+}
+
+// --- Bundles ---
+
+export function listBundles(): Promise<BundleInfo[]> {
+  return request('/bundles')
+}
+
+// --- Packages ---
+
+export function searchPackages(params?: PackageQuery): Promise<PackageListResponse> {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.category) qs.set('category', params.category)
+  if (params?.page) qs.set('page', String(params.page))
+  if (params?.per_page) qs.set('per_page', String(params.per_page))
+  const query = qs.toString()
+  return request(`/packages${query ? '?' + query : ''}`)
 }
 
 // --- Build / Preview ---

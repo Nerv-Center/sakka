@@ -115,6 +115,7 @@ mod tests {
             api_token_hash: None,
             media_backend,
             rate_limiter: crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
+            package_cache: Arc::new(crate::api::packages::PackageCache::new()),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

@@ -6,8 +6,11 @@ summary = "Your first Sakka blog post"
 ---
 
 #import "sakka.typ": youtube, web-img, accordion, sort-table
+#import "helpers.typ": greet
 
 = Hello World
+
+#greet("Sakka user")
 
 Welcome to your new Sakka-powered blog!
 

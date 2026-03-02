@@ -1,4 +1,5 @@
-import { ref, computed } from 'vue'
+import { ref, computed, shallowRef } from 'vue'
+import type { EditorView } from '@codemirror/view'
 import type { SpaceInfo, CategoryInfo, TagInfo, PostFull } from '../api/types'
 
 // Module-level singleton state (same pattern as useLocale)
@@ -23,6 +24,9 @@ const sticky = ref(false)
 const allSpaces = ref<SpaceInfo[]>([])
 const categories = ref<CategoryInfo[]>([])
 const allTags = ref<TagInfo[]>([])
+
+// CodeMirror editor instance (set by EditorPage, read by blocks like LibraryBlock)
+const editorView = shallowRef<EditorView | null>(null)
 
 const isNew = ref(true)
 const isEditing = computed(() => !!slug.value)
@@ -107,6 +111,8 @@ export function useEditorState() {
     draft, body, versionNote, publishAt, visibility, sticky,
     // Reference data
     allSpaces, categories, allTags,
+    // Editor instance (for blocks that need to manipulate the document)
+    editorView,
     // Computed
     isNew, isEditing, effectiveSlug, postStatus,
     // Methods

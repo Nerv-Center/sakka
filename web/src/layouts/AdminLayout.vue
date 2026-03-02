@@ -8,10 +8,11 @@ const navSections = [
     { to: '/dashboard', label: 'Dashboard', icon: 'i-carbon-dashboard' },
   ]},
   { label: 'Content', items: [
-    { to: '/posts',  label: 'Posts',  icon: 'i-carbon-document' },
-    { to: '/media',  label: 'Media',  icon: 'i-carbon-image' },
-    { to: '/spaces', label: 'Spaces', icon: 'i-carbon-categories' },
-    { to: '/trash',  label: 'Trash',  icon: 'i-carbon-trash-can' },
+    { to: '/posts',   label: 'Posts',   icon: 'i-carbon-document' },
+    { to: '/media',   label: 'Media',   icon: 'i-carbon-image' },
+    { to: '/library', label: 'Library', icon: 'i-carbon-code' },
+    { to: '/spaces',  label: 'Spaces',  icon: 'i-carbon-categories' },
+    { to: '/trash',   label: 'Trash',   icon: 'i-carbon-trash-can' },
   ]},
   { label: 'Appearance', items: [
     { to: '/themes', label: 'Themes', icon: 'i-carbon-paint-brush' },

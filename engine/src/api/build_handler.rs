@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::Json;
 use serde::Deserialize;
 
-use crate::compiler::typst_compiler::compile_typst;
+use crate::compiler::typst_compiler::{compile_typst, load_lib_files};
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -22,8 +22,10 @@ pub struct PreviewRequest {
 }
 
 pub async fn preview(
+    State(state): State<Arc<AppState>>,
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let html = compile_typst(&payload.body)?;
+    let lib_sources = load_lib_files(&state.project_dir);
+    let html = compile_typst(&payload.body, &lib_sources)?;
     Ok(Json(serde_json::json!({ "html": html })))
 }

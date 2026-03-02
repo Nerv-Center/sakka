@@ -9,10 +9,10 @@ import { markdown } from '@codemirror/lang-markdown'
 import { MergeView } from '@codemirror/merge'
 import { gutterDiffExtension, setBaseline } from '../editor/gutterDiff'
 import { typstLanguage } from '../editor/typstHighlight'
-import { typstAutocomplete } from '../editor/typstAutocomplete'
+import { typstAutocomplete, setLibCompletions } from '../editor/typstAutocomplete'
 import {
   getPost, createPost, updatePost, deletePost,
-  listSpaces, listCategories, listTags, preview as apiPreview,
+  listSpaces, listCategories, listTags, listLibModules, preview as apiPreview,
   getPostHistory, getPostVersion,
   listMedia,
 } from '../api/client'
@@ -299,8 +299,9 @@ function discardDraft() {
 
 // --- Load spaces + categories ---
 onMounted(async () => {
-  // Non-blocking: fetch tags for autocomplete
+  // Non-blocking: fetch tags and lib modules for autocomplete
   listTags().then(t => { allTags.value = t }).catch(() => {})
+  listLibModules().then(mods => { setLibCompletions(mods) }).catch(() => {})
 
   try {
     allSpaces.value = await listSpaces()
@@ -389,12 +390,14 @@ function initEditor() {
     state,
     parent: editorRef.value,
   })
+  es.editorView.value = editorView.value
 }
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
   layoutEditMode.value = false
   editorView.value?.destroy()
+  es.editorView.value = null
   destroyMergeView()
   if (previewTimer) clearTimeout(previewTimer)
   if (draftTimer) clearTimeout(draftTimer)

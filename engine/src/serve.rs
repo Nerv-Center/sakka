@@ -13,6 +13,7 @@ use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::api;
+use crate::api::packages::PackageCache;
 use crate::builder;
 use crate::config::{HeadersConfig, SiteConfig};
 use crate::media::{self, MediaBackend};
@@ -28,6 +29,7 @@ pub struct AppState {
     pub api_token_hash: Option<String>,
     pub media_backend: Arc<dyn MediaBackend>,
     pub rate_limiter: RateLimiter,
+    pub package_cache: Arc<PackageCache>,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -49,6 +51,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             api_token_hash: config.api_token_hash,
             media_backend,
             rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
+            package_cache: Arc::new(PackageCache::new()),
         });
 
         // Set up file watcher
@@ -255,12 +258,16 @@ fn watch_and_rebuild(project_dir: &std::path::Path, output_dir: &std::path::Path
 
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
+    let lib_dir = project_dir.join("lib");
 
     if content_dir.exists() {
         watcher.watch(&content_dir, RecursiveMode::Recursive)?;
     }
     if themes_dir.exists() {
         watcher.watch(&themes_dir, RecursiveMode::Recursive)?;
+    }
+    if lib_dir.exists() {
+        watcher.watch(&lib_dir, RecursiveMode::Recursive)?;
     }
 
     let mut last_build = Instant::now();

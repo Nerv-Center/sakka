@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::{anyhow, Result};
 use typst_as_lib::TypstEngine;
 
@@ -5,10 +7,20 @@ use typst_as_lib::TypstEngine;
 /// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table
 const SAKKA_HELPERS: &str = include_str!("sakka_helpers.typ");
 
-pub fn compile_typst(typst_body: &str) -> Result<String> {
+/// Compile a Typst document to HTML.
+///
+/// `lib_sources` provides additional virtual files (from `lib/`) that the
+/// document can `#import`. Each entry is `(filename, content)`.
+pub fn compile_typst(typst_body: &str, lib_sources: &[(String, String)]) -> Result<String> {
+    let mut sources: Vec<(&str, &str)> = vec![("sakka.typ", SAKKA_HELPERS)];
+    for (name, content) in lib_sources {
+        sources.push((name.as_str(), content.as_str()));
+    }
+
     let engine = TypstEngine::builder()
         .main_file(typst_body)
-        .with_static_source_file_resolver([("sakka.typ", SAKKA_HELPERS)])
+        .with_static_source_file_resolver(sources)
+        .with_package_file_resolver()
         .build();
 
     let result = engine.compile();
@@ -44,13 +56,65 @@ fn extract_body(html: &str) -> String {
     }
 }
 
+/// Read all `.typ` files from `project_dir/lib/` and return `(filename, content)` pairs.
+///
+/// Returns an empty vec if the `lib/` directory doesn't exist.
+pub fn load_lib_files(project_dir: &Path) -> Vec<(String, String)> {
+    let lib_dir = project_dir.join("lib");
+    if !lib_dir.is_dir() {
+        return Vec::new();
+    }
+
+    let mut modules = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&lib_dir) else {
+        return Vec::new();
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+            continue;
+        }
+        let Some(filename) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            modules.push((filename.to_string(), content));
+        }
+    }
+
+    modules.sort_by(|a, b| a.0.cmp(&b.0));
+    modules
+}
+
+/// Extract top-level `#let` binding names from a Typst source file.
+///
+/// Only bindings at column 0 (no indentation) are considered exports.
+pub fn parse_exports(source: &str) -> Vec<String> {
+    source
+        .lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("#let ")?;
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if name.is_empty() {
+                None
+            } else {
+                Some(name)
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn test_basic_compilation() {
-        let html = compile_typst("= Hello\nSome text").unwrap();
+        let html = compile_typst("= Hello\nSome text", &[]).unwrap();
         assert!(html.contains("Hello"));
         assert!(html.contains("Some text"));
     }
@@ -76,7 +140,7 @@ mod tests {
   ),
 )
 "#;
-        let html = compile_typst(source).unwrap();
+        let html = compile_typst(source, &[]).unwrap();
         assert!(html.contains("youtube.com/embed/dQw4w9WgXcQ"), "youtube iframe missing");
         assert!(html.contains("example.com/img.jpg"), "web-img missing");
         assert!(html.contains("<details"), "accordion missing");
@@ -101,7 +165,7 @@ mod tests {
   ),
 )
 "#;
-        let html = compile_typst(source).unwrap();
+        let html = compile_typst(source, &[]).unwrap();
         assert!(html.contains("<tfoot"), "tfoot missing");
     }
 
@@ -111,7 +175,7 @@ mod tests {
 #import "sakka.typ": youtube
 #youtube("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 "#;
-        let html = compile_typst(source).unwrap();
+        let html = compile_typst(source, &[]).unwrap();
         assert!(html.contains("youtube.com/embed/dQw4w9WgXcQ"), "ID not extracted from full URL");
     }
 
@@ -121,7 +185,7 @@ mod tests {
 #import "sakka.typ": web-img
 #web-img("https://example.com/photo.jpg", alt: "A photo", caption: [Photo credit])
 "#;
-        let html = compile_typst(source).unwrap();
+        let html = compile_typst(source, &[]).unwrap();
         assert!(html.contains("<figure"), "figure wrapper missing");
         assert!(html.contains("<figcaption"), "figcaption missing");
         assert!(html.contains("Photo credit"), "caption text missing");
@@ -142,7 +206,7 @@ mod tests {
             source.push(']');
         }
 
-        let result = compile_typst(&source);
+        let result = compile_typst(&source, &[]);
         // We only care that it terminates — success or error is fine
         let _ = result;
     }
@@ -154,7 +218,7 @@ mod tests {
         let count = 1_000_000 / line.len();
         let source = line.repeat(count);
 
-        let result = compile_typst(&source);
+        let result = compile_typst(&source, &[]);
         // Must terminate — success or error is acceptable
         let _ = result;
     }
@@ -162,7 +226,7 @@ mod tests {
     #[test]
     fn adversarial_invalid_syntax() {
         let source = "#let x = #let y = #let z = ))))[[[{{{}}}";
-        let result = compile_typst(source);
+        let result = compile_typst(source, &[]);
         assert!(result.is_err(), "Garbage input should produce an error");
     }
 
@@ -177,7 +241,7 @@ mod tests {
 
 = Start
 "#;
-        let result = compile_typst(source);
+        let result = compile_typst(source, &[]);
         // Typst has its own recursion depth limits — should error, not hang
         let _ = result;
     }
@@ -191,7 +255,7 @@ mod tests {
         }
         source.push(')');
 
-        let result = compile_typst(&source);
+        let result = compile_typst(&source, &[]);
         // Must terminate
         let _ = result;
     }
@@ -200,7 +264,7 @@ mod tests {
     fn adversarial_long_single_line() {
         // Single line with 100K characters
         let source = "a".repeat(100_000);
-        let result = compile_typst(&source);
+        let result = compile_typst(&source, &[]);
         let _ = result;
     }
 
@@ -214,14 +278,14 @@ mod tests {
 }
 Done: #i
 "#;
-        let result = compile_typst(source);
+        let result = compile_typst(source, &[]);
         // Should terminate (bounded loop)
         assert!(result.is_ok(), "Bounded while loop should succeed");
     }
 
     #[test]
     fn adversarial_empty_input() {
-        let result = compile_typst("");
+        let result = compile_typst("", &[]);
         // Empty input should succeed (produces empty HTML)
         assert!(result.is_ok(), "Empty input should compile");
     }
@@ -229,8 +293,112 @@ Done: #i
     #[test]
     fn adversarial_null_bytes() {
         let source = "Hello\0World\0\0\0";
-        let result = compile_typst(source);
+        let result = compile_typst(source, &[]);
         // Should not panic — error or success are both fine
         let _ = result;
+    }
+
+    // --- Library import tests ---
+
+    #[test]
+    fn test_compile_with_lib_import() {
+        let lib = vec![(
+            "greetings.typ".to_string(),
+            "#let greet(name) = [Hello, #name!]".to_string(),
+        )];
+        let source = r#"
+#import "greetings.typ": greet
+#greet("World")
+"#;
+        let html = compile_typst(source, &lib).unwrap();
+        assert!(html.contains("Hello,"), "lib function output missing");
+        assert!(html.contains("World"), "lib function arg missing");
+    }
+
+    #[test]
+    fn test_compile_with_multiple_libs() {
+        let libs = vec![
+            (
+                "utils.typ".to_string(),
+                "#let shout(text) = [#upper(text)!]".to_string(),
+            ),
+            (
+                "format.typ".to_string(),
+                "#let bold-text(t) = [*#t*]".to_string(),
+            ),
+        ];
+        let source = r#"
+#import "utils.typ": shout
+#import "format.typ": bold-text
+#shout("hey")
+#bold-text("important")
+"#;
+        let html = compile_typst(source, &libs).unwrap();
+        assert!(html.contains("HEY"), "shout function didn't uppercase");
+        assert!(html.contains("important"), "bold-text content missing");
+    }
+
+    #[test]
+    fn test_lib_and_sakka_coexist() {
+        let lib = vec![(
+            "custom.typ".to_string(),
+            "#let greeting() = [Custom hello]".to_string(),
+        )];
+        let source = r#"
+#import "sakka.typ": youtube
+#import "custom.typ": greeting
+#greeting()
+#youtube("abc123")
+"#;
+        let html = compile_typst(source, &lib).unwrap();
+        assert!(html.contains("Custom hello"), "custom lib missing");
+        assert!(html.contains("youtube.com/embed/abc123"), "sakka helper missing");
+    }
+
+    // --- parse_exports tests ---
+
+    #[test]
+    fn test_parse_exports_basic() {
+        let source = r#"
+#let greet(name) = [Hello, #name!]
+#let PI = 3.14159
+Some body text
+#let format-date(d) = { d }
+"#;
+        let exports = parse_exports(source);
+        assert_eq!(exports, vec!["greet", "PI", "format-date"]);
+    }
+
+    #[test]
+    fn test_parse_exports_ignores_indented() {
+        let source = "#let top() = [ok]\n  #let indented() = [nope]\n#let also-top = 1\n";
+        let exports = parse_exports(source);
+        assert_eq!(exports, vec!["top", "also-top"]);
+    }
+
+    #[test]
+    fn test_parse_exports_empty() {
+        assert!(parse_exports("").is_empty());
+        assert!(parse_exports("// just a comment\nSome text").is_empty());
+    }
+
+    #[test]
+    fn test_parse_exports_with_hyphens_and_underscores() {
+        let source = "#let my-func() = []\n#let my_other_func() = []\n";
+        let exports = parse_exports(source);
+        assert_eq!(exports, vec!["my-func", "my_other_func"]);
+    }
+
+    /// Test that @preview package imports work (requires network access).
+    /// Run explicitly: `cargo test test_preview_package_import -- --ignored`
+    #[test]
+    #[ignore]
+    fn test_preview_package_import() {
+        let source = r#"#import "@preview/note-me:0.6.0": note
+#note[Hello from a package!]"#;
+        let result = compile_typst(source, &[]);
+        assert!(result.is_ok(), "Package import failed: {:?}", result.err());
+        let html = result.unwrap();
+        assert!(html.contains("Hello from a package"), "Package content missing from output");
     }
 }

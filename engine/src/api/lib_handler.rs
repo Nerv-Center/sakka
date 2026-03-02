@@ -1,0 +1,146 @@
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+
+use crate::compiler::typst_compiler::parse_exports;
+use crate::serve::AppState;
+
+use super::{validate_slug, ApiError};
+
+#[derive(Serialize)]
+pub struct LibModule {
+    pub name: String,
+    pub filename: String,
+    pub exports: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct LibModuleContent {
+    pub name: String,
+    pub filename: String,
+    pub content: String,
+    pub exports: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateLibPayload {
+    pub content: String,
+}
+
+/// GET /api/lib — list all library modules with their exports.
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<LibModule>>, ApiError> {
+    let lib_dir = state.project_dir.join("lib");
+    if !lib_dir.is_dir() {
+        return Ok(Json(vec![]));
+    }
+
+    let mut modules = Vec::new();
+    let entries = std::fs::read_dir(&lib_dir)
+        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to read lib directory: {}", e)))?;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+            continue;
+        }
+        let Some(filename) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let name = filename.strip_suffix(".typ").unwrap_or(filename).to_string();
+        let content = std::fs::read_to_string(&path).unwrap_or_default();
+        let exports = parse_exports(&content);
+
+        modules.push(LibModule {
+            name,
+            filename: filename.to_string(),
+            exports,
+        });
+    }
+
+    modules.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Json(modules))
+}
+
+/// GET /api/lib/:name — get a single module's source and exports.
+pub async fn get_one(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<LibModuleContent>, ApiError> {
+    validate_slug(&name)?;
+
+    let path = state.project_dir.join("lib").join(format!("{}.typ", name));
+    if !path.exists() {
+        return Err(ApiError::not_found(format!("Module '{}' not found", name)));
+    }
+
+    let content = std::fs::read_to_string(&path)
+        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to read module: {}", e)))?;
+    let exports = parse_exports(&content);
+
+    Ok(Json(LibModuleContent {
+        name: name.clone(),
+        filename: format!("{}.typ", name),
+        content,
+        exports,
+    }))
+}
+
+/// PUT /api/lib/:name — create or update a library module.
+pub async fn update(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    Json(payload): Json<UpdateLibPayload>,
+) -> Result<Json<LibModuleContent>, ApiError> {
+    validate_slug(&name)?;
+
+    let lib_dir = state.project_dir.join("lib");
+    std::fs::create_dir_all(&lib_dir)
+        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to create lib directory: {}", e)))?;
+
+    let path = lib_dir.join(format!("{}.typ", name));
+    std::fs::write(&path, &payload.content)
+        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to write module: {}", e)))?;
+
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!("Update lib module: {}", name),
+    )
+    .await;
+
+    let exports = parse_exports(&payload.content);
+
+    Ok(Json(LibModuleContent {
+        name: name.clone(),
+        filename: format!("{}.typ", name),
+        content: payload.content,
+        exports,
+    }))
+}
+
+/// DELETE /api/lib/:name — delete a library module.
+pub async fn delete(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    validate_slug(&name)?;
+
+    let path = state.project_dir.join("lib").join(format!("{}.typ", name));
+    if !path.exists() {
+        return Err(ApiError::not_found(format!("Module '{}' not found", name)));
+    }
+
+    std::fs::remove_file(&path)
+        .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
+
+    crate::git::try_commit_async(
+        state.project_dir.clone(),
+        format!("Delete lib module: {}", name),
+    )
+    .await;
+
+    Ok(Json(serde_json::json!({ "deleted": name })))
+}

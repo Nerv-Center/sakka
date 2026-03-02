@@ -1,6 +1,13 @@
 import { test, expect } from '@playwright/test'
 
+const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
 test.describe('Spaces', () => {
+  test.afterAll(async ({ request }) => {
+    // Clean up test space if it exists
+    await request.delete(`${API}/spaces/e2e-test-blog`).catch(() => {})
+  })
+
   test('shows spaces list', async ({ page }) => {
     await page.goto('/_admin/spaces')
     await expect(page.getByRole('heading', { name: 'Spaces', exact: true })).toBeVisible()

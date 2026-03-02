@@ -249,6 +249,60 @@ export interface UpdateMediaConfig {
   path_style?: boolean
 }
 
+// --- Library ---
+
+export interface LibModule {
+  name: string
+  filename: string
+  exports: string[]
+}
+
+export interface LibModuleContent extends LibModule {
+  content: string
+}
+
+// --- Bundles ---
+
+export interface BundleInfo {
+  slug: string
+  name: string
+  description: string
+  package: string
+  version: string
+  template: string
+  installed: boolean
+}
+
+// --- Packages ---
+
+export interface PackageInfo {
+  name: string
+  version: string
+  entrypoint: string
+  description: string
+  authors: string[]
+  license: string
+  categories?: string[]
+  keywords?: string[]
+  repository?: string
+  installed: boolean
+}
+
+export interface PackageListResponse {
+  packages: PackageInfo[]
+  total: number
+  page: number
+  per_page: number
+  categories: string[]
+}
+
+export interface PackageQuery {
+  q?: string
+  category?: string
+  page?: number
+  per_page?: number
+}
+
 // --- Error ---
 
 export interface ApiError {

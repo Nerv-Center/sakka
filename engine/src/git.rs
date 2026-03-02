@@ -108,9 +108,9 @@ fn commit_content_impl(project_dir: &Path, message: &str) -> Result<Option<Oid>>
     let repo = open_or_init(project_dir)?;
     let mut index = repo.index()?;
 
-    // Stage content and themes (add new/modified, update handles deletions)
-    index.add_all(["content/*", "themes/*"], git2::IndexAddOption::DEFAULT, None)?;
-    index.update_all(["content/*", "themes/*"], None)?;
+    // Stage content, themes, and lib (add new/modified, update handles deletions)
+    index.add_all(["content/*", "themes/*", "lib/*"], git2::IndexAddOption::DEFAULT, None)?;
+    index.update_all(["content/*", "themes/*", "lib/*"], None)?;
     index.write()?;
 
     let tree_oid = index.write_tree()?;
@@ -199,8 +199,8 @@ pub fn squash_post_commits(
 
     // Re-stage and commit (same as commit_content but repo is already open)
     let mut index = repo.index()?;
-    index.add_all(["content/*", "themes/*"], git2::IndexAddOption::DEFAULT, None)?;
-    index.update_all(["content/*", "themes/*"], None)?;
+    index.add_all(["content/*", "themes/*", "lib/*"], git2::IndexAddOption::DEFAULT, None)?;
+    index.update_all(["content/*", "themes/*", "lib/*"], None)?;
     index.write()?;
 
     let tree_oid = index.write_tree()?;

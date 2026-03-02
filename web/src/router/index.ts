@@ -38,6 +38,16 @@ const router = createRouter({
       component: () => import('../pages/SpaceEditorPage.vue'),
     },
     {
+      path: '/library',
+      name: 'library',
+      component: () => import('../pages/LibraryPage.vue'),
+    },
+    {
+      path: '/library/:name',
+      name: 'library-editor',
+      component: () => import('../pages/LibraryEditorPage.vue'),
+    },
+    {
       path: '/themes',
       name: 'themes',
       component: () => import('../pages/ThemesPage.vue'),

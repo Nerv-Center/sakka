@@ -64,4 +64,14 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     defaultOrder: 0,
     hideable: true,
   },
+  {
+    key: 'library',
+    label: 'Library',
+    icon: 'i-carbon-code',
+    component: () => import('../components/editor/LibraryBlock.vue'),
+    allowedZones: ['panel'],
+    defaultZone: 'panel',
+    defaultOrder: 1,
+    hideable: true,
+  },
 ]

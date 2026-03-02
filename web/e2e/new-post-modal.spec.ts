@@ -87,8 +87,9 @@ test.describe('New Post Modal', () => {
     const modal = page.locator('.fixed.inset-0')
     await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
-    // Scaffold has only one space — auto-selected, wait for categories to load
-    await expect(modal.locator('button[title="New category"]')).toBeVisible({ timeout: 10_000 })
+    // Pick the Example space (don't rely on auto-select — parallel tests may create extra spaces)
+    await pickSearchSelect(page, 'Select space...', 'Example')
+    await expect(modal.locator('button[title="New category"]')).toBeVisible({ timeout: 5_000 })
 
     // Click the "+" button to show new category input
     await modal.locator('button[title="New category"]').click()

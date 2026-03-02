@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::cache::{BuildCache, content_hash};
-use crate::compiler::typst_compiler::compile_typst;
+use crate::compiler::typst_compiler::{compile_typst, load_lib_files};
 use crate::config::SiteConfig;
 use crate::content::graph::ContentGraph;
 use crate::render::feed;
@@ -14,6 +14,7 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
     let config = SiteConfig::load(project_dir)?;
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
+    let lib_sources = load_lib_files(project_dir);
     let per_page = config.per_page();
 
     println!("Loading content...");
@@ -46,7 +47,7 @@ pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Res
 
         let body = graph.content(*cid).typst_body.clone();
         print!("  Compiling {}...", cache_key);
-        match compile_typst(&body) {
+        match compile_typst(&body, &lib_sources) {
             Ok(html) => {
                 cache.insert(cache_key.clone(), *hash, html.clone());
                 graph.set_compiled_html(*cid, html);

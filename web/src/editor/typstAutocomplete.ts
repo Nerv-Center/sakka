@@ -125,15 +125,31 @@ const typstFunctions: Completion[] = [
   { label: 'html.elem', type: 'function', detail: 'HTML element' },
 ]
 
-const allCompletions = [...sakkaHelpers, ...typstFunctions]
+// --- Dynamic library completions (set at runtime by EditorPage) ---
+let libCompletions: Completion[] = []
+let libModuleNames: string[] = []
+
+/** Update library completions from fetched module data. */
+export function setLibCompletions(modules: { filename: string; exports: string[] }[]) {
+  libModuleNames = modules.map(m => m.filename)
+  libCompletions = modules.flatMap(m =>
+    m.exports.map(exp => ({
+      label: exp,
+      type: 'function' as const,
+      detail: `from ${m.filename}`,
+      apply: `#${exp}`,
+    })),
+  )
+}
+
+const staticCompletions = [...sakkaHelpers, ...typstFunctions]
 
 function typstCompletionSource(context: CompletionContext) {
   // Match after `#` — the trigger character for Typst functions
   const match = context.matchBefore(/#[\w-]*/)
   if (!match) return null
 
-  // The text after # is what we're filtering by
-  const query = match.text.slice(1) // strip the #
+  const allCompletions = [...staticCompletions, ...libCompletions]
 
   return {
     from: match.from,
@@ -147,9 +163,30 @@ function typstCompletionSource(context: CompletionContext) {
   }
 }
 
+function importPathCompletionSource(context: CompletionContext) {
+  // Match after `#import "` — suggest module filenames
+  const match = context.matchBefore(/#import\s+"[\w.-]*/)
+  if (!match) return null
+
+  const quoteIdx = match.text.lastIndexOf('"')
+  if (quoteIdx === -1) return null
+
+  const allFiles = ['sakka.typ', ...libModuleNames]
+
+  return {
+    from: match.from + quoteIdx + 1,
+    options: allFiles.map(name => ({
+      label: name,
+      type: 'file' as const,
+      detail: 'module',
+    })),
+    filter: true,
+  }
+}
+
 export function typstAutocomplete() {
   return autocompletion({
-    override: [typstCompletionSource],
+    override: [importPathCompletionSource, typstCompletionSource],
     activateOnTyping: true,
     icons: true,
   })
