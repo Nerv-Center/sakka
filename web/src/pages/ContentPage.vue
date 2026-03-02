@@ -74,6 +74,12 @@ const uniqueTags = computed(() => {
     .map(([name, count]) => ({ name, count }))
 })
 
+const spaceTypeMap = computed(() => {
+  const map: Record<string, string> = {}
+  for (const s of spaces.value) map[s.slug] = s.space_type
+  return map
+})
+
 const spaceOptions = computed(() => [
   { name: 'All spaces', slug: '' },
   ...uniqueSpaces.value.map(s => ({ name: s, slug: s })),
@@ -275,6 +281,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       :include-tags="includeTags"
       :exclude-tags="excludeTags"
       :all-tags="allTags"
+      :space-type-map="spaceTypeMap"
       :quick-edit-saving="quickEditSaving"
       @open="openPost"
       @move="movingPosts = $event"

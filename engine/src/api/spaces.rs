@@ -14,6 +14,7 @@ pub struct SpaceInfo {
     name: String,
     description: Option<String>,
     theme: Option<String>,
+    space_type: String,
 }
 
 #[derive(Deserialize)]
@@ -21,6 +22,7 @@ pub struct CreateSpace {
     name: String,
     description: Option<String>,
     theme: Option<String>,
+    space_type: Option<String>,
 }
 
 fn space_info_from_config(slug: String, config: crate::content::space::SpaceConfig) -> SpaceInfo {
@@ -29,6 +31,7 @@ fn space_info_from_config(slug: String, config: crate::content::space::SpaceConf
         name: config.name,
         description: config.description,
         theme: config.theme,
+        space_type: config.space_type,
     }
 }
 
@@ -45,6 +48,7 @@ fn load_config(
             name: fallback_name.to_string(),
             description: None,
             theme: None,
+            space_type: "blog".to_string(),
         })
     }
 }
@@ -102,6 +106,7 @@ pub struct UpdateSpace {
     name: Option<String>,
     description: Option<String>,
     theme: Option<String>,
+    space_type: Option<String>,
 }
 
 pub async fn update(
@@ -129,6 +134,9 @@ pub async fn update(
     }
     if let Some(theme) = payload.theme {
         config.theme = if theme.is_empty() { None } else { Some(theme) };
+    }
+    if let Some(space_type) = payload.space_type {
+        config.space_type = space_type;
     }
 
     // Write back using proper TOML serialization (prevents injection)
@@ -165,6 +173,7 @@ pub async fn create(
         name: payload.name,
         description: payload.description,
         theme: payload.theme,
+        space_type: payload.space_type.unwrap_or_else(|| "blog".to_string()),
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;

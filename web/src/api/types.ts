@@ -7,18 +7,21 @@ export interface SpaceInfo {
   name: string
   description: string | null
   theme: string | null
+  space_type: string
 }
 
 export interface CreateSpace {
   name: string
   description?: string
   theme?: string
+  space_type?: string
 }
 
 export interface UpdateSpace {
   name?: string
   description?: string
   theme?: string
+  space_type?: string
 }
 
 // --- Categories ---

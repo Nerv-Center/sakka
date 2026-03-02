@@ -29,8 +29,9 @@ const { saving, saveStatus, error, save } = useSaveState()
 const spaceName = ref('')
 const spaceDescription = ref('')
 const spaceTheme = ref('')
+const spaceType = ref('blog')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceTheme.value,
+  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value,
 ])
 
 // Categories
@@ -58,6 +59,7 @@ onMounted(async () => {
     spaceName.value = spaceData.name
     spaceDescription.value = spaceData.description ?? ''
     spaceTheme.value = spaceData.theme ?? ''
+    spaceType.value = spaceData.space_type ?? 'blog'
     themes.value = settings.themes
     defaultTheme.value = settings.config.default_theme ?? 'default'
     categories.value = cats
@@ -69,6 +71,12 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+const spaceTypeOptions = [
+  { name: 'Blog', slug: 'blog' },
+  { name: 'Wiki', slug: 'wiki' },
+  { name: 'Notes', slug: 'notes' },
+]
 
 const themeEditorUrl = computed(() => {
   const theme = spaceTheme.value || defaultTheme.value
@@ -86,6 +94,7 @@ function saveSpace() {
       name: spaceName.value,
       description: spaceDescription.value || undefined,
       theme: spaceTheme.value || undefined,
+      space_type: spaceType.value,
     })
     takeSnapshot()
   })
@@ -244,6 +253,10 @@ async function handleDeleteCategory(
                 placeholder="Optional description"
                 class="input-base"
               >
+            </div>
+            <div>
+              <label class="text-xs text-gray-500 block mb-1">Type</label>
+              <SearchSelect v-model="spaceType" :options="spaceTypeOptions" placeholder="Select type..." />
             </div>
           </div>
         </SectionCard>

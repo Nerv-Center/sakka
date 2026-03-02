@@ -11,6 +11,7 @@ const props = defineProps<{
   includeTags: string[]
   excludeTags: string[]
   allTags: TagInfo[]
+  spaceTypeMap?: Record<string, string>
   quickEditSaving: boolean
 }>()
 
@@ -209,8 +210,17 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
               {{ post.summary }}
             </div>
           </td>
-          <td class="py-2.5 px-4 font-mono text-xs text-gray-500">
-            {{ post.space }}/{{ post.category }}
+          <td class="py-2.5 px-4">
+            <div class="font-mono text-xs text-gray-500">{{ post.space }}/{{ post.category }}</div>
+            <span
+              v-if="spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
+              class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium mt-0.5"
+              :class="spaceTypeMap[post.space] === 'wiki'
+                ? 'bg-blue-50 text-blue-600'
+                : 'bg-amber-50 text-amber-600'"
+            >
+              {{ spaceTypeMap[post.space] }}
+            </span>
           </td>
           <td class="py-2.5 px-4 text-gray-500">{{ formatDate(post.date) }}</td>
           <td class="py-2.5 px-4">

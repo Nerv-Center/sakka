@@ -164,6 +164,7 @@ impl ContentGraph {
                     name: slug.clone(),
                     description: None,
                     theme: None,
+                    space_type: "blog".to_string(),
                 }
             };
 
@@ -609,6 +610,7 @@ mod tests {
                 name: "Anime".to_string(),
                 description: None,
                 theme: None,
+                space_type: "blog".to_string(),
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);
