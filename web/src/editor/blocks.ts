@@ -1,12 +1,19 @@
 import type { Component } from 'vue'
 
+import LocationBlock from '../components/editor/LocationBlock.vue'
+import TitleBlock from '../components/editor/TitleBlock.vue'
+import SummaryBlock from '../components/editor/SummaryBlock.vue'
+import TagsBlock from '../components/editor/TagsBlock.vue'
+import PublishingBlock from '../components/editor/PublishingBlock.vue'
+import LibraryBlock from '../components/editor/LibraryBlock.vue'
+
 export type BlockZone = 'header' | 'panel'
 
 export interface EditorBlockDef {
   key: string
   label: string
   icon: string
-  component: () => Promise<{ default: Component }>
+  component: Component
   allowedZones: BlockZone[]
   defaultZone: BlockZone
   defaultOrder: number
@@ -18,7 +25,7 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     key: 'location',
     label: 'Location',
     icon: 'i-carbon-folder',
-    component: () => import('../components/editor/LocationBlock.vue'),
+    component: LocationBlock,
     allowedZones: ['header'],
     defaultZone: 'header',
     defaultOrder: 0,
@@ -28,7 +35,7 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     key: 'title',
     label: 'Title',
     icon: 'i-carbon-text-bold',
-    component: () => import('../components/editor/TitleBlock.vue'),
+    component: TitleBlock,
     allowedZones: ['header'],
     defaultZone: 'header',
     defaultOrder: 1,
@@ -38,7 +45,7 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     key: 'summary',
     label: 'Summary',
     icon: 'i-carbon-text-short-paragraph',
-    component: () => import('../components/editor/SummaryBlock.vue'),
+    component: SummaryBlock,
     allowedZones: ['header', 'panel'],
     defaultZone: 'header',
     defaultOrder: 2,
@@ -48,7 +55,7 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     key: 'tags',
     label: 'Tags',
     icon: 'i-carbon-tag',
-    component: () => import('../components/editor/TagsBlock.vue'),
+    component: TagsBlock,
     allowedZones: ['header', 'panel'],
     defaultZone: 'header',
     defaultOrder: 3,
@@ -58,7 +65,7 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     key: 'publishing',
     label: 'Publish',
     icon: 'i-carbon-send',
-    component: () => import('../components/editor/PublishingBlock.vue'),
+    component: PublishingBlock,
     allowedZones: ['header', 'panel'],
     defaultZone: 'panel',
     defaultOrder: 0,
@@ -68,7 +75,7 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     key: 'library',
     label: 'Library',
     icon: 'i-carbon-code',
-    component: () => import('../components/editor/LibraryBlock.vue'),
+    component: LibraryBlock,
     allowedZones: ['panel'],
     defaultZone: 'panel',
     defaultOrder: 1,

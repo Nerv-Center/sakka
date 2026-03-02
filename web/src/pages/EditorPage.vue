@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, type Component } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
@@ -53,13 +53,8 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
 // --- Block layout ---
 const { headerBlocks, panelBlocks, layoutEditMode, reorderBlock } = useEditorLayout()
 
-// Resolve block components (cached)
-const blockComponents = new Map<string, Component>()
-for (const def of EDITOR_BLOCKS) {
-  blockComponents.set(def.key, defineAsyncComponent(def.component))
-}
 function getBlockComponent(key: string): Component | undefined {
-  return blockComponents.get(key)
+  return EDITOR_BLOCKS.find(b => b.key === key)?.component
 }
 function getBlockDef(key: string) {
   return EDITOR_BLOCKS.find(b => b.key === key)

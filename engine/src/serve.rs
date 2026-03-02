@@ -223,12 +223,22 @@ async fn serve_cms(uri: Uri) -> impl IntoResponse {
     let path = raw.trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
 
+    // Hashed assets (assets/*) can be cached forever; index.html must not be cached
+    let cache = if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+
     match CmsAssets::get(path) {
         Some(content) => {
             let mime = mime_guess::from_path(path).first_or_octet_stream();
             (
                 StatusCode::OK,
-                [(header::CONTENT_TYPE, mime.as_ref())],
+                [
+                    (header::CONTENT_TYPE, mime.as_ref()),
+                    (header::CACHE_CONTROL, cache),
+                ],
                 content.data,
             )
                 .into_response()
@@ -238,7 +248,10 @@ async fn serve_cms(uri: Uri) -> impl IntoResponse {
             match CmsAssets::get("index.html") {
                 Some(content) => (
                     StatusCode::OK,
-                    [(header::CONTENT_TYPE, "text/html")],
+                    [
+                        (header::CONTENT_TYPE, "text/html"),
+                        (header::CACHE_CONTROL, "no-cache"),
+                    ],
                     content.data,
                 )
                     .into_response(),
