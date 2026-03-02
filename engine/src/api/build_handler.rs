@@ -26,6 +26,8 @@ pub async fn preview(
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let lib_sources = load_lib_files(&state.project_dir);
-    let html = compile_typst(&payload.body, &lib_sources)?;
-    Ok(Json(serde_json::json!({ "html": html })))
+    match compile_typst(&payload.body, &lib_sources) {
+        Ok(html) => Ok(Json(serde_json::json!({ "html": html }))),
+        Err(e) => Err(ApiError::bad_request(format!("{}", e))),
+    }
 }
