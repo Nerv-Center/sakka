@@ -4,7 +4,6 @@ import { useEditorState } from '../../composables/useEditorState'
 import { useLocale } from '../../composables/useLocale'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import DateInput from '../ui/DateInput.vue'
-import DateTimeInput from '../ui/DateTimeInput.vue'
 import SearchSelect from '../SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
@@ -114,7 +113,7 @@ const localPublishAt = computed({
       <!-- Schedule datetime -->
       <div>
         <label class="text-xs font-medium text-gray-500 mb-1.5 block">Schedule</label>
-        <DateTimeInput v-model="localPublishAt" class="w-full" />
+        <DateInput v-model="localPublishAt" time class="w-full" />
         <button
           v-if="publishAt"
           class="mt-1 text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0"
