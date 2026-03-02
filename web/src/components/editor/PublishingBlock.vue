@@ -4,11 +4,18 @@ import { useEditorState } from '../../composables/useEditorState'
 import { useLocale } from '../../composables/useLocale'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import DateInput from '../ui/DateInput.vue'
+import DateTimeInput from '../ui/DateTimeInput.vue'
+import SearchSelect from '../SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
 const { draft, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
 const { t, formatDate } = useLocale()
+
+const visibilityOptions = [
+  { label: 'Public', value: 'public' },
+  { label: 'Unlisted', value: 'unlisted' },
+]
 
 const statusLabel = computed(() => {
   switch (postStatus.value) {
@@ -107,11 +114,7 @@ const localPublishAt = computed({
       <!-- Schedule datetime -->
       <div>
         <label class="text-xs font-medium text-gray-500 mb-1.5 block">Schedule</label>
-        <input
-          type="datetime-local"
-          v-model="localPublishAt"
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300"
-        />
+        <DateTimeInput v-model="localPublishAt" class="w-full" />
         <button
           v-if="publishAt"
           class="mt-1 text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0"
@@ -124,13 +127,14 @@ const localPublishAt = computed({
       <!-- Visibility -->
       <div>
         <label class="text-xs font-medium text-gray-500 mb-1.5 block">Visibility</label>
-        <select
-          v-model="visibility"
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300"
-        >
-          <option value="public">Public</option>
-          <option value="unlisted">Unlisted</option>
-        </select>
+        <SearchSelect
+          :model-value="visibility"
+          :options="visibilityOptions"
+          label-key="label"
+          value-key="value"
+          placeholder="Select visibility..."
+          @update:model-value="visibility = $event as string"
+        />
       </div>
 
       <!-- Sticky toggle -->

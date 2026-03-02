@@ -135,7 +135,7 @@ test.describe('Publishing settings', () => {
     // Should see publish date, schedule, visibility, and sticky controls
     await expect(page.locator('input[type="date"]')).toBeVisible({ timeout: 5_000 })
     await expect(page.locator('input[type="datetime-local"]')).toBeVisible()
-    await expect(page.locator('select')).toBeVisible()
+    await expect(page.locator('button', { hasText: 'Public' }).first()).toBeVisible()
     await expect(page.getByText('Sticky (pin to top)')).toBeVisible()
   })
 
@@ -273,10 +273,12 @@ test.describe('Publishing settings', () => {
     const publishTab = page.getByRole('button', { name: 'Publish' }).first()
     await publishTab.click()
 
-    const visSelect = page.locator('select')
-    await expect(visSelect).toBeVisible({ timeout: 5_000 })
-    await expect(visSelect).toHaveValue('public')
-    await visSelect.selectOption('unlisted')
+    // Visibility SearchSelect should show "Public" by default
+    const visTrigger = page.locator('button', { hasText: 'Public' }).first()
+    await expect(visTrigger).toBeVisible({ timeout: 5_000 })
+
+    // Change to "Unlisted"
+    await pickSearchSelect(page, 'Public', 'Unlisted')
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
@@ -286,7 +288,7 @@ test.describe('Publishing settings', () => {
     await page.reload()
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
     await publishTab.click()
-    await expect(visSelect).toHaveValue('unlisted')
+    await expect(page.locator('button', { hasText: 'Unlisted' }).first()).toBeVisible({ timeout: 5_000 })
 
     // Verify via API
     const res = await fetch(`${API}/spaces/example/general/posts/vis-test`)
