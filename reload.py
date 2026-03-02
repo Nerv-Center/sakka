@@ -96,7 +96,7 @@ def start_server(binary):
         sys.exit(1)
 
     print(f"\nsakka running (PID {proc.pid}) on port {PORT}")
-    print(f"  CMS:  http://localhost:{PORT}/_admin/")
+    print(f"  CMS:  http://localhost:{PORT}/_kanri/")
     print(f"  Site: http://localhost:{PORT}/")
     print(f"  API:  http://localhost:{PORT}/api/")
     print(f"\nStop with: python reload.py --kill")

@@ -25,7 +25,7 @@ test.afterEach(async () => {
 
 /** Find the table row containing our test post and click its Quick edit button */
 async function openQuickEdit(page: import('@playwright/test').Page) {
-  await page.goto('/_admin/posts')
+  await page.goto('/_kanri/posts')
   await expect(page.getByText('Quick Edit Test')).toBeVisible({ timeout: 5000 })
 
   // Find the row containing our post title, then click its pencil button
@@ -132,6 +132,6 @@ test.describe('Quick Edit', () => {
     // Click "Open full editor" link
     await page.getByText('Open full editor').click()
 
-    await expect(page).toHaveURL(new RegExp(`/_admin/editor/example/general/${SLUG}`))
+    await expect(page).toHaveURL(new RegExp(`/_kanri/editor/example/general/${SLUG}`))
   })
 })

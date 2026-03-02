@@ -10,7 +10,7 @@ test.describe('Library', () => {
   })
 
   test('library page loads with scaffold module', async ({ page }) => {
-    await page.goto('/_admin/library')
+    await page.goto('/_kanri/library')
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
     // Scaffold includes helpers.typ
     await expect(page.getByText('helpers.typ')).toBeVisible()
@@ -18,7 +18,7 @@ test.describe('Library', () => {
   })
 
   test('create a new module via UI', async ({ page }) => {
-    await page.goto('/_admin/library')
+    await page.goto('/_kanri/library')
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 
     // Open create form
@@ -36,7 +36,7 @@ test.describe('Library', () => {
       data: { content: '#let test-fn() = [Test output]' },
     })
 
-    await page.goto(`/_admin/library/${MODULE_NAME}`)
+    await page.goto(`/_kanri/library/${MODULE_NAME}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).toContainText('test-fn')
 
@@ -49,7 +49,7 @@ test.describe('Library', () => {
       data: { content: '#let old-func() = [old]' },
     })
 
-    await page.goto(`/_admin/library/${MODULE_NAME}`)
+    await page.goto(`/_kanri/library/${MODULE_NAME}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Clear and type new content
@@ -132,7 +132,7 @@ test.describe('Library', () => {
       data: { content: '#let temp() = [temp]' },
     })
 
-    await page.goto('/_admin/library')
+    await page.goto('/_kanri/library')
     await expect(page.getByText('to-delete.typ')).toBeVisible({ timeout: 5000 })
 
     // Click delete — accept the confirmation dialog
@@ -144,11 +144,11 @@ test.describe('Library', () => {
   })
 
   test('sidebar has Library link', async ({ page }) => {
-    await page.goto('/_admin/dashboard')
+    await page.goto('/_kanri/dashboard')
     const libLink = page.getByRole('link', { name: 'Library' })
     await expect(libLink).toBeVisible()
     await libLink.click()
-    await expect(page).toHaveURL(/\/_admin\/library/)
+    await expect(page).toHaveURL(/\/_kanri\/library/)
   })
 
   // --- Bundles & Packages ---
@@ -200,7 +200,7 @@ test.describe('Library', () => {
   })
 
   test('browse tab shows bundles and search input', async ({ page }) => {
-    await page.goto('/_admin/library')
+    await page.goto('/_kanri/library')
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 
     // Switch to Browse tab
@@ -221,7 +221,7 @@ test.describe('Library', () => {
     // Ensure datify is not installed
     await page.request.delete(`${API}/lib/datify`).catch(() => {})
 
-    await page.goto('/_admin/library')
+    await page.goto('/_kanri/library')
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 
     // Switch to Browse tab

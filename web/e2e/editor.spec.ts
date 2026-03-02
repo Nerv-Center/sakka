@@ -12,7 +12,7 @@ test.describe('Editor', () => {
       body: JSON.stringify({ title: 'Hello World' }),
     })
 
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     // Title should be populated
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
@@ -22,7 +22,7 @@ test.describe('Editor', () => {
 
   test('create, edit, and delete a post', async ({ page }) => {
     // 1. Navigate to new post
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     // Back link in toolbar
     await expect(page.locator('main button:has-text("Posts")')).toBeVisible({ timeout: 10_000 })
 
@@ -45,7 +45,7 @@ test.describe('Editor', () => {
     await page.getByRole('button', { name: 'Save' }).click()
 
     // Should redirect to edit URL
-    await expect(page).toHaveURL(/\/_admin\/editor\/example\/general\/e2e-test-post/, { timeout: 10_000 })
+    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/e2e-test-post/, { timeout: 10_000 })
     await expect(page.getByText('Saved')).toBeVisible()
 
     // 4. Edit the title
@@ -59,11 +59,11 @@ test.describe('Editor', () => {
     await page.getByRole('button', { name: 'Delete' }).click()
 
     // Should navigate back to posts
-    await expect(page).toHaveURL(/\/_admin\/posts/, { timeout: 5000 })
+    await expect(page).toHaveURL(/\/_kanri\/posts/, { timeout: 5000 })
   })
 
   test('preview toggle shows preview pane', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     // Wait for editor to load
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
@@ -75,7 +75,7 @@ test.describe('Editor', () => {
   })
 
   test('shows context-aware save buttons and status in panel', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     // Wait for editor to load
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
@@ -100,7 +100,7 @@ test.describe('Publishing settings', () => {
       body: JSON.stringify({ title: 'Pub Test Draft', body: 'content', draft: true }),
     })
 
-    await page.goto('/_admin/editor/example/general/pub-test-draft')
+    await page.goto('/_kanri/editor/example/general/pub-test-draft')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -114,7 +114,7 @@ test.describe('Publishing settings', () => {
   })
 
   test('published post shows Save button', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -124,7 +124,7 @@ test.describe('Publishing settings', () => {
   })
 
   test('publishing panel shows schedule and visibility controls', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -147,7 +147,7 @@ test.describe('Publishing settings', () => {
       body: JSON.stringify({ title: 'Schedule Test', body: 'content', draft: true }),
     })
 
-    await page.goto('/_admin/editor/example/general/schedule-test')
+    await page.goto('/_kanri/editor/example/general/schedule-test')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -166,7 +166,7 @@ test.describe('Publishing settings', () => {
   })
 
   test('editable date persists after save', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -206,7 +206,7 @@ test.describe('Publishing settings', () => {
       }),
     })
 
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Indicator Test')).toBeVisible({ timeout: 10_000 })
 
     // Should show Pinned and Unlisted badges
@@ -226,7 +226,7 @@ test.describe('Publishing settings', () => {
       body: JSON.stringify({ title: 'Publish Flow', body: 'test content', draft: true }),
     })
 
-    await page.goto('/_admin/editor/example/general/publish-flow')
+    await page.goto('/_kanri/editor/example/general/publish-flow')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -265,7 +265,7 @@ test.describe('Publishing settings', () => {
       body: JSON.stringify({ title: 'Vis Test', body: 'content', draft: false }),
     })
 
-    await page.goto('/_admin/editor/example/general/vis-test')
+    await page.goto('/_kanri/editor/example/general/vis-test')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -307,7 +307,7 @@ test.describe('Publishing settings', () => {
       body: JSON.stringify({ title: 'Sticky Test', body: 'content', draft: false }),
     })
 
-    await page.goto('/_admin/editor/example/general/sticky-test')
+    await page.goto('/_kanri/editor/example/general/sticky-test')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -352,7 +352,7 @@ test.describe('Publishing settings', () => {
       body: JSON.stringify({ title: 'Schedule Flow', body: 'content', draft: true }),
     })
 
-    await page.goto('/_admin/editor/example/general/schedule-flow')
+    await page.goto('/_kanri/editor/example/general/schedule-flow')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -399,7 +399,7 @@ test.describe('Keyboard shortcuts', () => {
       body: JSON.stringify({ title: 'Hello World' }),
     })
 
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
 
@@ -418,7 +418,7 @@ test.describe('Keyboard shortcuts', () => {
   })
 
   test('Ctrl+Shift+P toggles preview', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Open preview
@@ -431,7 +431,7 @@ test.describe('Keyboard shortcuts', () => {
   })
 
   test('Ctrl+Shift+H toggles history panel', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Open history
@@ -444,7 +444,7 @@ test.describe('Keyboard shortcuts', () => {
   })
 
   test('Escape closes preview pane', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Open preview
@@ -457,7 +457,7 @@ test.describe('Keyboard shortcuts', () => {
   })
 
   test('Ctrl+S works inside CodeMirror', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Click into CodeMirror and type
@@ -474,7 +474,7 @@ test.describe('Keyboard shortcuts', () => {
 
 test.describe('Gutter diff', () => {
   test('no markers on initial load', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // The diff gutter should exist but have no change markers
@@ -484,7 +484,7 @@ test.describe('Gutter diff', () => {
   })
 
   test('typing shows added markers in gutter', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Click at end of document and add new lines
@@ -499,7 +499,7 @@ test.describe('Gutter diff', () => {
   })
 
   test('modifying a line shows modified marker', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Select the first line and replace it
@@ -514,7 +514,7 @@ test.describe('Gutter diff', () => {
   })
 
   test('markers clear after save', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
 
@@ -548,7 +548,7 @@ test.describe('MergeView diff', () => {
       body: JSON.stringify({ title: 'Hello World' }),
     })
 
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
   }
@@ -599,7 +599,7 @@ test.describe('MergeView diff', () => {
   })
 
   test('load this version restores content and marks unsaved', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
 
@@ -656,7 +656,7 @@ test.describe('MergeView diff', () => {
 
 test.describe('Tag autocomplete', () => {
   test('shows existing tags as chips', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // The hello-world post has tags ["intro", "sakka"]
@@ -665,7 +665,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('typing shows autocomplete suggestions', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Remove existing tags first so they appear as suggestions
@@ -682,7 +682,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('Enter adds a new custom tag', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     const tagInput = page.locator('input[placeholder="Add tag..."]')
@@ -696,7 +696,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('Backspace removes last tag', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Should have 2 tag chips initially
@@ -713,7 +713,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('clicking suggestion adds tag', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Remove "intro" so it appears as a suggestion
@@ -734,7 +734,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('× button removes a tag', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     const tagChips = page.locator('[data-testid="tag-chip"]')
@@ -746,7 +746,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('duplicate tag is not added', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
 
@@ -760,7 +760,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('blur auto-commits typed text', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
 
@@ -778,7 +778,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('selected tags are excluded from suggestions', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // "intro" is already selected — search for it
@@ -794,7 +794,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('comma adds a tag', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
 
@@ -808,7 +808,7 @@ test.describe('Tag autocomplete', () => {
   })
 
   test('autocomplete shows tag count', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Remove "intro" so it appears as a suggestion with its count
@@ -831,7 +831,7 @@ test.describe('Tag autocomplete', () => {
 
 test.describe('Dirty tracking', () => {
   test('published post: Save disabled when no changes', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
 
@@ -845,7 +845,7 @@ test.describe('Dirty tracking', () => {
   })
 
   test('published post: Save enables after editing', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
 
@@ -871,7 +871,7 @@ test.describe('Dirty tracking', () => {
       body: JSON.stringify({ title: 'Dirty Track Draft', body: 'content', draft: true }),
     })
 
-    await page.goto('/_admin/editor/example/general/dirty-track-draft')
+    await page.goto('/_kanri/editor/example/general/dirty-track-draft')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -888,7 +888,7 @@ test.describe('Dirty tracking', () => {
   })
 
   test('Ctrl+S is a no-op when nothing changed', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
 
@@ -901,7 +901,7 @@ test.describe('Dirty tracking', () => {
   })
 
   test('save disables button until next change', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
 
@@ -928,7 +928,7 @@ test.describe('Dirty tracking', () => {
   })
 
   test('body edits in CodeMirror enable save', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     const saveBtn = page.getByRole('button', { name: 'Save' })
@@ -947,7 +947,7 @@ test.describe('Dirty tracking', () => {
 
 test.describe('Autosave draft', () => {
   test('editing a post and navigating away restores draft on return', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
 
@@ -963,10 +963,10 @@ test.describe('Autosave draft', () => {
     await page.waitForTimeout(2500)
 
     // Navigate away
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
 
     // Navigate back — draft should be silently restored
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(titleInput).toHaveValue('Hello Draft Test', { timeout: 10_000 })
     await expect(page.getByText('Unsaved changes')).toBeVisible()
 
@@ -980,7 +980,7 @@ test.describe('Autosave draft', () => {
   })
 
   test('draft is cleared after save', async ({ page }) => {
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
 
@@ -1000,8 +1000,8 @@ test.describe('Autosave draft', () => {
     await page.waitForTimeout(500)
 
     // Navigate away and back — should load server content, not a draft
-    await page.goto('/_admin/posts')
-    await page.goto('/_admin/editor/example/general/hello-world')
+    await page.goto('/_kanri/posts')
+    await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(titleInput).toHaveValue('Draft Clear Test', { timeout: 10_000 })
     // Should NOT show unsaved (no draft restored)
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
@@ -1014,7 +1014,7 @@ test.describe('Autosave draft', () => {
   })
 
   test('new post draft is restored', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
@@ -1030,18 +1030,18 @@ test.describe('Autosave draft', () => {
     await page.waitForTimeout(2500)
 
     // Navigate away
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
 
     // Come back to new post — draft should be restored
     // (snapshot is taken after restore, so isDirty starts clean — no "Unsaved changes")
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(titleInput).toHaveValue('Unsaved New Post', { timeout: 10_000 })
   })
 })
 
 test.describe('SearchSelect', () => {
   test('opens dropdown on click and shows options', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Click the space SearchSelect trigger
@@ -1055,7 +1055,7 @@ test.describe('SearchSelect', () => {
   })
 
   test('filters options by typing', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Open space dropdown
@@ -1070,7 +1070,7 @@ test.describe('SearchSelect', () => {
   })
 
   test('selects option and updates trigger label', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Select a space
@@ -1081,7 +1081,7 @@ test.describe('SearchSelect', () => {
   })
 
   test('keyboard navigation works', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Open space dropdown
@@ -1113,7 +1113,7 @@ test.describe('SearchSelect', () => {
   })
 
   test('Escape closes dropdown without selecting', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Open space dropdown
@@ -1134,7 +1134,7 @@ test.describe('SearchSelect', () => {
   })
 
   test('click outside closes dropdown', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Open space dropdown
@@ -1152,7 +1152,7 @@ test.describe('SearchSelect', () => {
   })
 
   test('category dropdown is disabled until space is selected', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Category trigger should be disabled
@@ -1167,7 +1167,7 @@ test.describe('SearchSelect', () => {
   })
 
   test('shows checkmark on selected option', async ({ page }) => {
-    await page.goto('/_admin/editor')
+    await page.goto('/_kanri/editor')
     await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
 
     // Select a space

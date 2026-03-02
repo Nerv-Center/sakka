@@ -2,14 +2,14 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Media', () => {
   test('shows empty state', async ({ page }) => {
-    await page.goto('/_admin/media')
+    await page.goto('/_kanri/media')
     await expect(page.getByRole('heading', { name: 'Media' })).toBeVisible()
     // Scaffold has no media files
     await expect(page.getByText('No media files yet')).toBeVisible()
   })
 
   test('upload button shows upload panel', async ({ page }) => {
-    await page.goto('/_admin/media')
+    await page.goto('/_kanri/media')
     await page.getByRole('button', { name: 'Upload' }).click()
     await expect(page.getByText('Upload files')).toBeVisible()
     // Should have Choose Files and Cancel, no Space/Category labels
@@ -20,7 +20,7 @@ test.describe('Media', () => {
   })
 
   test('upload and delete a file', async ({ page }) => {
-    await page.goto('/_admin/media')
+    await page.goto('/_kanri/media')
 
     // Open upload panel
     await page.getByRole('button', { name: 'Upload' }).click()

@@ -3,7 +3,7 @@ import { pickSearchSelect } from './helpers'
 
 test.describe('Settings', () => {
   test('shows site settings', async ({ page }) => {
-    await page.goto('/_admin/settings')
+    await page.goto('/_kanri/settings')
     await page.waitForURL('**/settings/general')
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     await expect(page.getByText('Site Settings')).toBeVisible()
@@ -14,7 +14,7 @@ test.describe('Settings', () => {
   })
 
   test('tabs navigate between sections', async ({ page }) => {
-    await page.goto('/_admin/settings/general')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByText('Site Settings')).toBeVisible()
 
     // Switch to Versions tab
@@ -29,7 +29,7 @@ test.describe('Settings', () => {
   })
 
   test('tabs include media section', async ({ page }) => {
-    await page.goto('/_admin/settings/general')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByText('Site Settings')).toBeVisible()
 
     // Switch to Media tab (scoped to main to avoid sidebar nav link)
@@ -39,7 +39,7 @@ test.describe('Settings', () => {
   })
 
   test('media tab shows backend selector', async ({ page }) => {
-    await page.goto('/_admin/settings/media')
+    await page.goto('/_kanri/settings/media')
     await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
 
     // Local should be selected by default (SearchSelect trigger shows label)
@@ -50,7 +50,7 @@ test.describe('Settings', () => {
   })
 
   test('media tab shows restart hint', async ({ page }) => {
-    await page.goto('/_admin/settings/media')
+    await page.goto('/_kanri/settings/media')
     await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
 
     // Should show restart hint
@@ -58,7 +58,7 @@ test.describe('Settings', () => {
   })
 
   test('media tab saves and persists', async ({ page }) => {
-    await page.goto('/_admin/settings/media')
+    await page.goto('/_kanri/settings/media')
     await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
 
     // Save button should be disabled when nothing changed
@@ -69,7 +69,7 @@ test.describe('Settings', () => {
   })
 
   test('locale picker shows and defaults to auto', async ({ page }) => {
-    await page.goto('/_admin/settings/general')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByText('Site Settings')).toBeVisible()
 
     // Locale field should be visible with "Auto" placeholder
@@ -78,7 +78,7 @@ test.describe('Settings', () => {
   })
 
   test('locale setting saves and persists', async ({ page }) => {
-    await page.goto('/_admin/settings/general')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByText('Site Settings')).toBeVisible()
 
     // Pick German locale
@@ -99,7 +99,7 @@ test.describe('Settings', () => {
   })
 
   test('save settings persists changes', async ({ page }) => {
-    await page.goto('/_admin/settings')
+    await page.goto('/_kanri/settings')
     await page.waitForURL('**/settings/general')
 
     // Change the title

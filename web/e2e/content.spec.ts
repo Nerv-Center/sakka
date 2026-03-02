@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Content', () => {
   test('shows post list with scaffold post', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
     // Should show the scaffold hello-world post
     await expect(page.getByText('Hello World')).toBeVisible()
@@ -10,7 +10,7 @@ test.describe('Content', () => {
   })
 
   test('search filters posts by title', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Search for something that doesn't match
@@ -23,7 +23,7 @@ test.describe('Content', () => {
   })
 
   test('search matches tags', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Search for a tag name
@@ -32,7 +32,7 @@ test.describe('Content', () => {
   })
 
   test('search matches slug', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     await page.getByPlaceholder('Search title, tags, slug...').fill('hello-world')
@@ -40,21 +40,21 @@ test.describe('Content', () => {
   })
 
   test('click post title navigates to editor', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
     await page.getByRole('button', { name: 'Hello World' }).click()
-    await expect(page).toHaveURL(/\/_admin\/editor\/example\/general\/hello-world/)
+    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/hello-world/)
   })
 
   test('new post button opens creation modal', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
   })
 
   test('filter bar shows dropdowns and tags button', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Filter controls present (SearchSelect triggers)
@@ -66,7 +66,7 @@ test.describe('Content', () => {
   })
 
   test('clicking tag in table adds include filter', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Click the "intro" tag in the table row
@@ -77,7 +77,7 @@ test.describe('Content', () => {
   })
 
   test('include tag pill clears on click', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Apply a tag include
@@ -91,7 +91,7 @@ test.describe('Content', () => {
   })
 
   test('sort by title toggles direction', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Click Title header to sort ascending
@@ -104,7 +104,7 @@ test.describe('Content', () => {
   })
 
   test('header count updates with filters', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Initially shows total count (at least 1, may vary due to other specs)
@@ -116,7 +116,7 @@ test.describe('Content', () => {
   })
 
   test('tag filter modal opens and closes', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Open modal
@@ -129,7 +129,7 @@ test.describe('Content', () => {
   })
 
   test('tag filter modal include/exclude cycling', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Open modal
@@ -152,7 +152,7 @@ test.describe('Content', () => {
   })
 
   test('tag filter modal search filters list', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Open modal
@@ -169,7 +169,7 @@ test.describe('Content', () => {
   })
 
   test('exclude tag hides matching posts', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Open modal and exclude the "intro" tag

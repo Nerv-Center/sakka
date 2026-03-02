@@ -34,7 +34,7 @@ test.describe('Move posts', () => {
       body: JSON.stringify({ title: 'Move Test Post', body: '= Move Test\n\nContent.' }),
     })
 
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Move Test Post')).toBeVisible({ timeout: 10_000 })
 
     // Click the move icon for the test post row
@@ -76,7 +76,7 @@ test.describe('Move posts', () => {
       body: JSON.stringify({ title: 'Bulk Move B', body: '= B' }),
     })
 
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Bulk Move A')).toBeVisible({ timeout: 10_000 })
 
     // Select both posts

@@ -9,14 +9,14 @@ test.describe('Spaces', () => {
   })
 
   test('shows spaces list', async ({ page }) => {
-    await page.goto('/_admin/spaces')
+    await page.goto('/_kanri/spaces')
     await expect(page.getByRole('heading', { name: 'Spaces', exact: true })).toBeVisible()
     // Scaffold has "example" space
     await expect(page.getByText('Example', { exact: true })).toBeVisible()
   })
 
   test('create new space', async ({ page }) => {
-    await page.goto('/_admin/spaces')
+    await page.goto('/_kanri/spaces')
 
     // Click New Space
     await page.getByRole('button', { name: 'New Space' }).click()

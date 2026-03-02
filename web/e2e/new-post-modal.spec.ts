@@ -5,7 +5,7 @@ const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 
 test.describe('New Post Modal', () => {
   test('dashboard: select space + category then navigate to editor', async ({ page }) => {
-    await page.goto('/_admin/')
+    await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
 
     // Modal is visible
@@ -30,11 +30,11 @@ test.describe('New Post Modal', () => {
     await createBtn.click()
 
     // Should navigate to editor with space/category in URL
-    await expect(page).toHaveURL(/\/_admin\/editor\/example\/general$/, { timeout: 5000 })
+    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general$/, { timeout: 5000 })
   })
 
   test('content page: pre-selects filtered space', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Filter to "example" space via the filter bar
@@ -51,7 +51,7 @@ test.describe('New Post Modal', () => {
   })
 
   test('escape closes modal', async ({ page }) => {
-    await page.goto('/_admin/')
+    await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
@@ -60,7 +60,7 @@ test.describe('New Post Modal', () => {
   })
 
   test('backdrop click closes modal', async ({ page }) => {
-    await page.goto('/_admin/')
+    await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
@@ -71,7 +71,7 @@ test.describe('New Post Modal', () => {
   })
 
   test('cancel button closes modal', async ({ page }) => {
-    await page.goto('/_admin/')
+    await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
@@ -81,7 +81,7 @@ test.describe('New Post Modal', () => {
 
   test('inline category creation', async ({ page }) => {
     // Create a test category via the modal's inline creation
-    await page.goto('/_admin/')
+    await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
 
     const modal = page.locator('.fixed.inset-0')
@@ -105,7 +105,7 @@ test.describe('New Post Modal', () => {
     await expect(createBtn).toBeEnabled({ timeout: 3000 })
     await createBtn.click()
 
-    await expect(page).toHaveURL(/\/_admin\/editor\/example\/e2e-modal-cat$/, { timeout: 5000 })
+    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/e2e-modal-cat$/, { timeout: 5000 })
 
     // Cleanup: delete the category via API
     await fetch(`${API}/spaces/example/categories/e2e-modal-cat`, { method: 'DELETE' })

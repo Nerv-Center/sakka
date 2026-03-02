@@ -21,7 +21,7 @@ use crate::rate_limit::RateLimiter;
 
 #[derive(Embed)]
 #[folder = "../web/dist/"]
-struct AdminAssets;
+struct CmsAssets;
 
 pub struct AppState {
     pub project_dir: PathBuf,
@@ -100,16 +100,16 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let media_dir = project_dir.join("media");
         let _ = std::fs::create_dir_all(&media_dir);
 
-        // CMS SPA: serve embedded web assets at /_admin/
+        // CMS SPA: serve embedded web assets at /_kanri/
 
         let security_headers = Arc::new(resolve_security_headers(&config.headers));
 
         let app = Router::new()
             .nest("/api", api_routes)
             .nest_service("/media", ServeDir::new(&media_dir))
-            .route("/_admin", axum::routing::get(serve_admin))
-            .route("/_admin/", axum::routing::get(serve_admin))
-            .route("/_admin/{*path}", axum::routing::get(serve_admin))
+            .route("/_kanri", axum::routing::get(serve_cms))
+            .route("/_kanri/", axum::routing::get(serve_cms))
+            .route("/_kanri/{*path}", axum::routing::get(serve_cms))
             .fallback_service(fallback)
             .layer(
                 CorsLayer::new()
@@ -136,7 +136,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         let addr = format!("{}:{}", bind, port);
         println!("\nServing at http://{}:{}/", bind, port);
-        println!("CMS at http://{}:{}/_admin/", bind, port);
+        println!("CMS at http://{}:{}/_kanri/", bind, port);
         println!("API at http://{}:{}/api/", bind, port);
         if !has_token {
             eprintln!("\nWARNING: No API token configured. All write endpoints are open.");
@@ -208,12 +208,12 @@ fn resolve_security_headers(config: &HeadersConfig) -> Vec<(HeaderName, HeaderVa
     headers
 }
 
-async fn serve_admin(uri: Uri) -> impl IntoResponse {
-    let raw = uri.path().strip_prefix("/_admin").unwrap_or(uri.path());
+async fn serve_cms(uri: Uri) -> impl IntoResponse {
+    let raw = uri.path().strip_prefix("/_kanri").unwrap_or(uri.path());
     let path = raw.trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
 
-    match AdminAssets::get(path) {
+    match CmsAssets::get(path) {
         Some(content) => {
             let mime = mime_guess::from_path(path).first_or_octet_stream();
             (
@@ -225,7 +225,7 @@ async fn serve_admin(uri: Uri) -> impl IntoResponse {
         }
         None => {
             // SPA fallback: serve index.html for client-side routing
-            match AdminAssets::get("index.html") {
+            match CmsAssets::get("index.html") {
                 Some(content) => (
                     StatusCode::OK,
                     [(header::CONTENT_TYPE, "text/html")],

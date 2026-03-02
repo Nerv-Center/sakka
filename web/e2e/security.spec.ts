@@ -399,7 +399,7 @@ test.describe('Preview sandbox', () => {
       body: JSON.stringify({ title: 'Sandbox Test', body: '= Sandbox\n\nTest content.' }),
     })
 
-    await page.goto('/_admin/editor/example/general/sandbox-test')
+    await page.goto('/_kanri/editor/example/general/sandbox-test')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Toggle preview

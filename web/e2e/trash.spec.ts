@@ -12,7 +12,7 @@ async function api(path: string, options: RequestInit = {}) {
 
 test.describe('Trash', () => {
   test('trash page shows in sidebar', async ({ page }) => {
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     const sidebar = page.locator('aside')
     await expect(sidebar.getByText('Trash')).toBeVisible()
   })
@@ -26,7 +26,7 @@ test.describe('Trash', () => {
       }
     }
 
-    await page.goto('/_admin/trash')
+    await page.goto('/_kanri/trash')
     await expect(page.getByText('Trash is empty.')).toBeVisible({ timeout: 5000 })
     await expect(page.getByText('0 items')).toBeVisible()
   })
@@ -39,7 +39,7 @@ test.describe('Trash', () => {
     })
     await fetch(`${API}/spaces/example/general/posts/table-test-post`, { method: 'DELETE' })
 
-    await page.goto('/_admin/trash')
+    await page.goto('/_kanri/trash')
     await expect(page.getByText('Table Test Post')).toBeVisible({ timeout: 10_000 })
 
     // Header should show item count
@@ -68,7 +68,7 @@ test.describe('Trash', () => {
       body: JSON.stringify({ title: 'Trash Test Post', body: '= Trash Test\n\nContent.' }),
     })
 
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Trash Test Post')).toBeVisible({ timeout: 10_000 })
 
     // Click trash icon on the test post row
@@ -84,7 +84,7 @@ test.describe('Trash', () => {
     await expect(page.locator('tbody').getByText('Trash Test Post')).not.toBeVisible({ timeout: 5000 })
 
     // Navigate to trash page — post should be there
-    await page.goto('/_admin/trash')
+    await page.goto('/_kanri/trash')
     await expect(page.getByText('Trash Test Post')).toBeVisible({ timeout: 10_000 })
     const trashRow = page.locator('tr', { hasText: 'Trash Test Post' })
     await expect(trashRow.getByText('example/general')).toBeVisible()
@@ -101,7 +101,7 @@ test.describe('Trash', () => {
     })
     await fetch(`${API}/spaces/example/general/posts/restore-test-post`, { method: 'DELETE' })
 
-    await page.goto('/_admin/trash')
+    await page.goto('/_kanri/trash')
     await expect(page.getByText('Restore Test Post')).toBeVisible({ timeout: 10_000 })
 
     // Click restore button
@@ -112,7 +112,7 @@ test.describe('Trash', () => {
     await expect(page.getByText('Restore Test Post')).not.toBeVisible({ timeout: 5000 })
 
     // Should be back in posts list
-    await page.goto('/_admin/posts')
+    await page.goto('/_kanri/posts')
     await expect(page.getByText('Restore Test Post')).toBeVisible({ timeout: 10_000 })
 
     // Clean up: delete and permanently remove
@@ -128,7 +128,7 @@ test.describe('Trash', () => {
     })
     await fetch(`${API}/spaces/example/general/posts/perma-delete-post`, { method: 'DELETE' })
 
-    await page.goto('/_admin/trash')
+    await page.goto('/_kanri/trash')
     await expect(page.getByText('Perma Delete Post')).toBeVisible({ timeout: 10_000 })
 
     // Click permanent delete
@@ -151,7 +151,7 @@ test.describe('Trash', () => {
       body: JSON.stringify({ title: 'Editor Trash Test', body: '= Editor Trash\n\nContent.' }),
     })
 
-    await page.goto('/_admin/editor/example/general/editor-trash-test')
+    await page.goto('/_kanri/editor/example/general/editor-trash-test')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Click Delete and accept the dialog
@@ -159,10 +159,10 @@ test.describe('Trash', () => {
     await page.getByRole('button', { name: 'Delete' }).click()
 
     // Should navigate to posts
-    await expect(page).toHaveURL(/\/_admin\/posts/, { timeout: 5000 })
+    await expect(page).toHaveURL(/\/_kanri\/posts/, { timeout: 5000 })
 
     // Post should be in trash
-    await page.goto('/_admin/trash')
+    await page.goto('/_kanri/trash')
     await expect(page.getByText('Editor Trash Test')).toBeVisible({ timeout: 10_000 })
 
     // Clean up

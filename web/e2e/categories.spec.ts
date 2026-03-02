@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Categories in Space Editor', () => {
   test('shows categories section with general', async ({ page }) => {
-    await page.goto('/_admin/spaces/example')
+    await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
     // General category name button
     await expect(page.getByRole('button', { name: 'General' })).toBeVisible()
@@ -11,7 +11,7 @@ test.describe('Categories in Space Editor', () => {
   })
 
   test('general category has no delete button', async ({ page }) => {
-    await page.goto('/_admin/spaces/example')
+    await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
 
     // Find the General category row — it should NOT have a trash icon
@@ -21,7 +21,7 @@ test.describe('Categories in Space Editor', () => {
   })
 
   test('create new category', async ({ page }) => {
-    await page.goto('/_admin/spaces/example')
+    await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
 
     // Click "New" to open inline form
@@ -40,7 +40,7 @@ test.describe('Categories in Space Editor', () => {
   })
 
   test('rename category by clicking name', async ({ page }) => {
-    await page.goto('/_admin/spaces/example')
+    await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
 
     // First create a category to rename
@@ -65,7 +65,7 @@ test.describe('Categories in Space Editor', () => {
   })
 
   test('delete empty category with confirm modal', async ({ page }) => {
-    await page.goto('/_admin/spaces/example')
+    await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
 
     // Create an empty category to delete
@@ -117,7 +117,7 @@ test.describe('Categories in Space Editor', () => {
       }),
     })
 
-    await page.goto('/_admin/spaces/example')
+    await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Has Posts' })).toBeVisible({ timeout: 5000 })
 

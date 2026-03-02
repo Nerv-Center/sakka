@@ -4,32 +4,32 @@ const PICKER = '[data-color-picker]'
 
 test.describe('Theme Editor - Default (read-only)', () => {
   test('themes page lists default theme with built-in label', async ({ page }) => {
-    await page.goto('/_admin/themes')
+    await page.goto('/_kanri/themes')
     await expect(page.getByRole('heading', { name: 'Themes' })).toBeVisible()
     await expect(page.getByText('default')).toBeVisible()
     await expect(page.getByText('built-in')).toBeVisible()
   })
 
   test('clicking theme card navigates to editor', async ({ page }) => {
-    await page.goto('/_admin/themes')
+    await page.goto('/_kanri/themes')
     await page.getByRole('link', { name: 'default' }).click()
-    await expect(page).toHaveURL(/\/_admin\/themes\/default/)
+    await expect(page).toHaveURL(/\/_kanri\/themes\/default/)
   })
 
   test('default theme shows read-only banner', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.getByText('Default theme is read-only')).toBeVisible()
     await expect(page.getByText('Built-in')).toBeVisible()
   })
 
   test('default theme has no Save button', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save' })).not.toBeVisible()
   })
 
   test('default theme inputs are disabled', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     // Text inputs in the active group should be disabled
@@ -42,7 +42,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('default theme color swatch does not open picker', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     const swatch = page.locator('button[data-swatch="bg"]')
@@ -52,7 +52,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('editor shows group tabs', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await expect(page.getByRole('button', { name: 'Colors' })).toBeVisible()
@@ -63,7 +63,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('Colors group shows color variables by default', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     // Labels include CSS var name as child span, so target <label> by title attribute
@@ -76,7 +76,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('clicking group tab switches controls', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     // Switch to Type group
@@ -95,7 +95,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('Decoration group shows deco variables', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
@@ -103,7 +103,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('range sliders are disabled for default theme', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     // Navigate to Decoration group where range sliders live
@@ -119,15 +119,15 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('back button returns to themes list', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Themes' }).click()
-    await expect(page).toHaveURL(/\/_admin\/themes$/)
+    await expect(page).toHaveURL(/\/_kanri\/themes$/)
   })
 
   test('preview iframe loads a page', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     const iframe = page.locator('iframe')
@@ -138,7 +138,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('no scope selector dropdown', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await expect(page.locator('[data-scope-selector]')).not.toBeVisible()
@@ -160,7 +160,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('custom theme has Save button', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     const saveBtn = page.getByRole('button', { name: 'Save' })
@@ -169,13 +169,13 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('custom theme has no read-only banner', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
     await expect(page.getByText('Default theme is read-only')).not.toBeVisible()
   })
 
   test('color swatch opens picker on click', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     const swatch = page.locator('button[data-swatch="bg"]')
@@ -185,7 +185,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('color picker stays open while interacting', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     const swatch = page.locator('button[data-swatch="bg"]')
@@ -198,7 +198,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('color picker closes on outside click', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     const swatch = page.locator('button[data-swatch="bg"]')
@@ -211,7 +211,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('changing color in picker marks as unsaved', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
@@ -229,7 +229,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('typing hex in text input marks as unsaved', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     const accentInput = page.locator('input[data-var="accent"]')
@@ -242,7 +242,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('range slider updates value and marks unsaved', async ({ page }) => {
-    await page.goto(`/_admin/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     // Navigate to Decoration tab and set an image first so sliders appear
@@ -256,7 +256,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
 test.describe('Theme Editor - Image Variables', () => {
   test('bg-image variable shows in Background group', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
@@ -264,7 +264,7 @@ test.describe('Theme Editor - Image Variables', () => {
   })
 
   test('deco-image variable shows in Decoration group', async ({ page }) => {
-    await page.goto('/_admin/themes/default')
+    await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
@@ -282,7 +282,7 @@ test.describe('Theme CRUD', () => {
   })
 
   test('create a new theme via UI', async ({ page }) => {
-    await page.goto('/_admin/themes')
+    await page.goto('/_kanri/themes')
     await expect(page.getByRole('heading', { name: 'Themes' })).toBeVisible()
 
     // Open the new theme form
@@ -309,7 +309,7 @@ test.describe('Theme CRUD', () => {
       body: JSON.stringify({ name: THEME, from: 'default' }),
     })
 
-    await page.goto('/_admin/themes')
+    await page.goto('/_kanri/themes')
     await expect(page.getByText(THEME)).toBeVisible({ timeout: 5000 })
 
     // Click delete on the theme row (use title to find the right button)
@@ -320,7 +320,7 @@ test.describe('Theme CRUD', () => {
   })
 
   test('default theme has no delete button', async ({ page }) => {
-    await page.goto('/_admin/themes')
+    await page.goto('/_kanri/themes')
     await expect(page.getByText('built-in')).toBeVisible({ timeout: 5000 })
 
     // Default theme uses v-if — no Delete button rendered for it.
