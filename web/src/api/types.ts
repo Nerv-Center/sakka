@@ -271,6 +271,9 @@ export interface BundleInfo {
   version: string
   template: string
   installed: boolean
+  installed_version?: string
+  update_available: boolean
+  frozen: boolean
 }
 
 // --- Packages ---
@@ -285,6 +288,8 @@ export interface PackageInfo {
   categories?: string[]
   keywords?: string[]
   repository?: string
+  updated_at?: number
+  compiler?: string
   installed: boolean
 }
 

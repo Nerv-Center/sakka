@@ -242,4 +242,72 @@ test.describe('Library', () => {
     // Cleanup
     await page.request.delete(`${API}/lib/datify`)
   })
+
+  test('freeze and unfreeze bundle via API', async ({ request }) => {
+    // Install datify first
+    const bundlesRes = await request.get(`${API}/bundles`)
+    const bundles = await bundlesRes.json()
+    const bundle = bundles.find((b: any) => b.slug === 'datify')
+    await request.put(`${API}/lib/${bundle.slug}`, {
+      data: { content: bundle.template },
+    })
+
+    // Freeze
+    const freezeRes = await request.put(`${API}/bundles/datify/freeze`, {
+      data: { frozen: true },
+    })
+    expect(freezeRes.ok()).toBeTruthy()
+    const freezeBody = await freezeRes.json()
+    expect(freezeBody.frozen).toBe(true)
+
+    // Verify frozen state in bundles list
+    const afterFreeze = await request.get(`${API}/bundles`)
+    const frozenBundle = (await afterFreeze.json()).find((b: any) => b.slug === 'datify')
+    expect(frozenBundle.frozen).toBe(true)
+
+    // Verify the @frozen comment is in the file
+    const libRes = await request.get(`${API}/lib/datify`)
+    const mod = await libRes.json()
+    expect(mod.content).toContain('// @frozen')
+
+    // Unfreeze
+    const unfreezeRes = await request.put(`${API}/bundles/datify/freeze`, {
+      data: { frozen: false },
+    })
+    expect(unfreezeRes.ok()).toBeTruthy()
+
+    // Verify unfrozen
+    const afterUnfreeze = await request.get(`${API}/bundles`)
+    const unfrozenBundle = (await afterUnfreeze.json()).find((b: any) => b.slug === 'datify')
+    expect(unfrozenBundle.frozen).toBe(false)
+
+    // Verify @frozen comment removed
+    const libRes2 = await request.get(`${API}/lib/datify`)
+    const mod2 = await libRes2.json()
+    expect(mod2.content).not.toContain('// @frozen')
+
+    // Cleanup
+    await request.delete(`${API}/lib/datify`)
+  })
+
+  test('bundles API returns update_available and installed_version', async ({ request }) => {
+    // Install datify
+    const bundlesRes = await request.get(`${API}/bundles`)
+    const bundles = await bundlesRes.json()
+    const bundle = bundles.find((b: any) => b.slug === 'datify')
+    await request.put(`${API}/lib/${bundle.slug}`, {
+      data: { content: bundle.template },
+    })
+
+    // Check installed bundle has version info
+    const afterRes = await request.get(`${API}/bundles`)
+    const after = (await afterRes.json()).find((b: any) => b.slug === 'datify')
+    expect(after.installed).toBe(true)
+    expect(after.installed_version).toBeTruthy()
+    expect(typeof after.update_available).toBe('boolean')
+    expect(typeof after.frozen).toBe('boolean')
+
+    // Cleanup
+    await request.delete(`${API}/lib/datify`)
+  })
 })

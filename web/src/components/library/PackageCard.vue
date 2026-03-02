@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { PackageInfo } from '../../api/types'
 
-defineProps<{
+const props = defineProps<{
   pkg: PackageInfo
   installing?: boolean
 }>()
@@ -9,16 +10,46 @@ defineProps<{
 defineEmits<{
   install: [pkg: PackageInfo]
 }>()
+
+const displayAuthors = computed(() => {
+  if (!props.pkg.authors?.length) return ''
+  return props.pkg.authors
+    .slice(0, 2)
+    .map(a => a.replace(/<[^>]+>/, '').trim())
+    .join(', ') + (props.pkg.authors.length > 2 ? ` +${props.pkg.authors.length - 2}` : '')
+})
+
+function formatAge(ts: number): string {
+  const diff = Date.now() / 1000 - ts
+  const days = Math.floor(diff / 86400)
+  if (days < 1) return 'today'
+  if (days < 30) return `${days}d ago`
+  const months = Math.floor(days / 30)
+  if (months < 12) return `${months}mo ago`
+  const years = Math.floor(months / 12)
+  return `${years}y ago`
+}
 </script>
 
 <template>
-  <div class="border border-gray-200 rounded-lg p-4 flex flex-col gap-2 bg-white">
+  <div
+    class="border rounded-lg p-4 flex flex-col gap-2.5 transition-all"
+    :class="pkg.installed
+      ? 'border-emerald-200 bg-emerald-50/20'
+      : 'border-gray-200 bg-white hover:border-indigo-200 hover:shadow-sm'"
+  >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <h3 class="text-sm font-semibold text-gray-900 truncate">{{ pkg.name }}</h3>
-        <div class="flex items-center gap-2 mt-0.5">
-          <span class="text-[10px] text-gray-400 font-mono">v{{ pkg.version }}</span>
+        <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-mono font-medium">
+            v{{ pkg.version }}
+          </span>
           <span v-if="pkg.license" class="text-[10px] text-gray-400">{{ pkg.license }}</span>
+          <span v-if="pkg.compiler" class="text-[10px] text-gray-400 flex items-center gap-0.5">
+            <div class="i-carbon-settings text-[8px]"></div>
+            {{ pkg.compiler }}+
+          </span>
         </div>
       </div>
       <button
@@ -29,25 +60,43 @@ defineEmits<{
       >
         {{ installing ? 'Installing...' : 'Install' }}
       </button>
-      <span v-else class="text-xs text-green-600 font-medium shrink-0 flex items-center gap-1">
+      <span v-else class="text-xs text-emerald-600 font-medium shrink-0 flex items-center gap-1">
         <div class="i-carbon-checkmark text-[10px]"></div>
         Installed
       </span>
     </div>
+
     <p class="text-xs text-gray-500 leading-relaxed line-clamp-2">{{ pkg.description }}</p>
-    <div v-if="(pkg.categories?.length ?? 0) > 0" class="flex flex-wrap gap-1 mt-auto">
-      <span
-        v-for="cat in pkg.categories"
-        :key="cat"
-        class="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500"
-      >{{ cat }}</span>
+
+    <div v-if="displayAuthors" class="text-[10px] text-gray-400 truncate">
+      by {{ displayAuthors }}
     </div>
-    <a
-      v-if="pkg.repository"
-      :href="pkg.repository"
-      target="_blank"
-      rel="noopener"
-      class="text-[10px] text-indigo-500 hover:text-indigo-700 mt-auto self-start"
-    >Repository</a>
+
+    <div class="flex items-end justify-between gap-2 mt-auto">
+      <div v-if="(pkg.categories?.length ?? 0) > 0" class="flex flex-wrap gap-1">
+        <span
+          v-for="cat in pkg.categories"
+          :key="cat"
+          class="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500"
+        >{{ cat }}</span>
+      </div>
+      <div v-else></div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <span v-if="pkg.updated_at" class="text-[10px] text-gray-400">
+          {{ formatAge(pkg.updated_at) }}
+        </span>
+        <a
+          v-if="pkg.repository"
+          :href="pkg.repository"
+          target="_blank"
+          rel="noopener"
+          class="flex items-center gap-0.5 text-[10px] text-gray-400 hover:text-indigo-600 transition-colors"
+        >
+          Repo
+          <div class="i-carbon-logo-github text-xs"></div>
+        </a>
+      </div>
+    </div>
   </div>
 </template>

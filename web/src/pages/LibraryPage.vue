@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import {
   listLibModules, updateLibModule, deleteLibModule,
-  listBundles, searchPackages,
+  listBundles, searchPackages, freezeBundle,
 } from '../api/client'
 import type { LibModule, BundleInfo, PackageInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -39,6 +39,8 @@ const installingSlug = ref('')
 const installedNames = computed(() => new Set(modules.value.map(m => m.name)))
 
 const totalPages = computed(() => Math.max(1, Math.ceil(packageTotal.value / packagePerPage)))
+
+const totalExports = computed(() => modules.value.reduce((sum, m) => sum + m.exports.length, 0))
 
 // --- Load modules ---
 onMounted(async () => {
@@ -183,17 +185,35 @@ async function installBundle(bundle: BundleInfo) {
   browseError.value = ''
   try {
     const mod = await updateLibModule(bundle.slug, bundle.template)
-    modules.value.push({
-      name: mod.name,
-      filename: mod.filename,
-      exports: mod.exports,
-    })
-    modules.value.sort((a, b) => a.name.localeCompare(b.name))
-    bundle.installed = true
+    const idx = modules.value.findIndex(m => m.name === bundle.slug)
+    if (idx >= 0) {
+      modules.value[idx] = { name: mod.name, filename: mod.filename, exports: mod.exports }
+    } else {
+      modules.value.push({ name: mod.name, filename: mod.filename, exports: mod.exports })
+      modules.value.sort((a, b) => a.name.localeCompare(b.name))
+    }
+    // Update bundle state in the ref
+    const b = bundles.value.find(b => b.slug === bundle.slug)
+    if (b) {
+      b.installed = true
+      b.installed_version = bundle.version
+      b.update_available = false
+    }
   } catch (e: any) {
     browseError.value = e.message || 'Failed to install bundle'
   } finally {
     installingSlug.value = ''
+  }
+}
+
+async function handleFreeze(bundle: BundleInfo, frozen: boolean) {
+  browseError.value = ''
+  try {
+    await freezeBundle(bundle.slug, frozen)
+    const b = bundles.value.find(b => b.slug === bundle.slug)
+    if (b) b.frozen = frozen
+  } catch (e: any) {
+    browseError.value = e.message || 'Failed to update freeze status'
   }
 }
 
@@ -260,8 +280,20 @@ const categoryOptions = computed(() =>
       </div>
 
       <!-- ===== MY MODULES TAB ===== -->
-      <div v-if="tab === 'modules'" class="max-w-xl">
+      <div v-if="tab === 'modules'" class="max-w-3xl">
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+
+        <!-- Stats -->
+        <div class="grid grid-cols-2 gap-4 mb-6">
+          <SectionCard>
+            <div class="text-sm text-gray-500 mb-1">Modules</div>
+            <div class="text-2xl font-semibold text-gray-900">{{ modules.length }}</div>
+          </SectionCard>
+          <SectionCard>
+            <div class="text-sm text-gray-500 mb-1">Total Exports</div>
+            <div class="text-2xl font-semibold text-indigo-600">{{ totalExports }}</div>
+          </SectionCard>
+        </div>
 
         <!-- New module form -->
         <div v-if="showNewModule" class="mb-4 p-3 bg-gray-50 rounded-md">
@@ -295,48 +327,79 @@ const categoryOptions = computed(() =>
             <div
               v-for="m in modules"
               :key="m.name"
-              class="py-2.5 flex items-center gap-3"
+              class="py-3 flex items-center gap-3"
               :data-module="m.name"
             >
+              <div class="w-8 h-8 rounded-md bg-indigo-50 flex items-center justify-center shrink-0">
+                <div class="i-carbon-code text-sm text-indigo-500"></div>
+              </div>
+
               <router-link
                 :to="`/library/${m.name}`"
                 class="flex-1 min-w-0 cursor-pointer hover:text-indigo-600 transition-colors"
               >
                 <div class="text-sm font-medium text-gray-900">{{ m.filename }}</div>
-                <div class="text-xs text-gray-400">
-                  {{ m.exports.length === 0 ? 'No exports' : m.exports.join(', ') }}
+                <div v-if="m.exports.length > 0" class="flex flex-wrap gap-1 mt-1">
+                  <span
+                    v-for="exp in m.exports.slice(0, 5)"
+                    :key="exp"
+                    class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 font-mono"
+                  >{{ exp }}</span>
+                  <span
+                    v-if="m.exports.length > 5"
+                    class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400"
+                  >+{{ m.exports.length - 5 }} more</span>
                 </div>
+                <div v-else class="text-xs text-gray-400 mt-0.5">No exports</div>
               </router-link>
+
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-medium shrink-0">
+                {{ m.exports.length }} {{ m.exports.length === 1 ? 'export' : 'exports' }}
+              </span>
+
               <button
-                class="text-xs text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 :disabled="deleting === m.name"
                 title="Delete module"
                 @click.stop="handleDelete(m.name)"
               >
-                {{ deleting === m.name ? 'Deleting...' : 'Delete' }}
+                <div class="i-carbon-trash-can text-sm"></div>
               </button>
             </div>
           </div>
         </SectionCard>
 
         <!-- Usage hint -->
-        <p class="mt-4 text-xs text-gray-400">
-          Import in posts: <code class="bg-gray-100 px-1 py-0.5 rounded">#import "module.typ": function-name</code>
-        </p>
+        <SectionCard class="mt-4">
+          <div class="flex items-start gap-2.5">
+            <div class="i-carbon-information text-sm text-indigo-400 shrink-0 mt-0.5"></div>
+            <div>
+              <div class="text-xs text-gray-500 mb-1">Import in posts:</div>
+              <code class="text-xs bg-gray-50 px-2 py-1 rounded font-mono text-gray-700">
+                #import "module.typ": function-name
+              </code>
+            </div>
+          </div>
+        </SectionCard>
       </div>
 
       <!-- ===== BROWSE & INSTALL TAB ===== -->
       <div v-if="tab === 'browse'">
         <ErrorBanner v-if="browseError" :message="browseError" @dismiss="browseError = ''" />
 
-        <div v-if="browseLoading && !browseLoaded" class="text-sm text-gray-400 py-12 text-center">
+        <div v-if="browseLoading && !browseLoaded" class="text-sm text-gray-400 py-12 text-center flex flex-col items-center gap-2">
+          <div class="i-carbon-renew text-xl text-gray-300 animate-spin"></div>
           Loading packages...
         </div>
 
         <template v-if="browseLoaded">
           <!-- Recommended for Blogs -->
           <section class="mb-8">
-            <h2 class="text-sm font-semibold text-gray-700 mb-3">Recommended for Blogs</h2>
+            <div class="flex items-center gap-2 mb-4">
+              <div class="i-carbon-star-filled text-base text-amber-500"></div>
+              <h2 class="text-sm font-semibold text-gray-900">Recommended for Blogs</h2>
+              <span class="text-xs text-gray-400">{{ bundles.length }} curated packages</span>
+            </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <BundleCard
                 v-for="b in bundles"
@@ -344,34 +407,47 @@ const categoryOptions = computed(() =>
                 :bundle="{ ...b, installed: b.installed || installedNames.has(b.slug) }"
                 :installing="installingSlug === b.slug"
                 @install="installBundle"
+                @freeze="handleFreeze"
               />
             </div>
           </section>
 
           <!-- Typst Universe -->
           <section>
-            <h2 class="text-sm font-semibold text-gray-700 mb-3">Typst Universe</h2>
+            <div class="flex items-center gap-2 mb-4">
+              <div class="i-carbon-earth text-base text-indigo-500"></div>
+              <h2 class="text-sm font-semibold text-gray-900">Typst Universe</h2>
+              <span class="text-xs text-gray-400">{{ packageTotal.toLocaleString() }} packages</span>
+            </div>
 
             <!-- Search + Filter -->
             <div class="flex items-center gap-3 mb-4">
-              <input
-                v-model="searchQuery"
-                type="text"
-                placeholder="Search packages..."
-                class="input-base flex-1 max-w-xs"
-              >
+              <div class="relative flex-1 max-w-xs">
+                <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></div>
+                <input
+                  v-model="searchQuery"
+                  type="text"
+                  placeholder="Search packages..."
+                  class="input-base pl-8 w-full"
+                >
+              </div>
               <SearchSelect
                 :model-value="categoryFilter"
                 :options="categoryOptions"
                 placeholder="All categories"
                 @update:model-value="categoryFilter = $event as string"
               />
-              <span v-if="browseLoading" class="text-xs text-gray-400">Loading...</span>
+              <span v-if="browseLoading" class="text-xs text-gray-400 flex items-center gap-1">
+                <div class="i-carbon-renew text-xs animate-spin"></div>
+                Loading...
+              </span>
             </div>
 
             <!-- Results -->
-            <div v-if="packages.length === 0 && !browseLoading" class="text-sm text-gray-400 py-8 text-center">
-              No packages found.
+            <div v-if="packages.length === 0 && !browseLoading" class="py-12 text-center">
+              <div class="i-carbon-search text-3xl text-gray-300 mx-auto mb-3"></div>
+              <div class="text-sm text-gray-400">No packages match your search.</div>
+              <div class="text-xs text-gray-300 mt-1">Try a different keyword or category.</div>
             </div>
             <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <PackageCard
@@ -384,18 +460,26 @@ const categoryOptions = computed(() =>
             </div>
 
             <!-- Pagination -->
-            <div v-if="totalPages > 1" class="flex items-center justify-center gap-4 mt-6">
+            <div v-if="totalPages > 1" class="flex items-center justify-center gap-2 mt-8">
               <button
-                class="text-xs text-gray-600 hover:text-indigo-600 disabled:opacity-30 disabled:cursor-not-allowed bg-transparent border-none cursor-pointer"
+                class="btn-secondary text-xs px-2.5 py-1 flex items-center gap-1"
                 :disabled="packagePage <= 1"
                 @click="prevPage"
-              >Previous</button>
-              <span class="text-xs text-gray-500">Page {{ packagePage }} of {{ totalPages }}</span>
+              >
+                <div class="i-carbon-chevron-left text-xs"></div>
+                Previous
+              </button>
+              <span class="text-xs text-gray-500 px-3">
+                Page {{ packagePage }} of {{ totalPages }}
+              </span>
               <button
-                class="text-xs text-gray-600 hover:text-indigo-600 disabled:opacity-30 disabled:cursor-not-allowed bg-transparent border-none cursor-pointer"
+                class="btn-secondary text-xs px-2.5 py-1 flex items-center gap-1"
                 :disabled="packagePage >= totalPages"
                 @click="nextPage"
-              >Next</button>
+              >
+                Next
+                <div class="i-carbon-chevron-right text-xs"></div>
+              </button>
             </div>
           </section>
         </template>

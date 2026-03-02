@@ -10,7 +10,7 @@ const navSections = [
   { label: 'Content', items: [
     { to: '/posts',   label: 'Posts',   icon: 'i-carbon-document' },
     { to: '/media',   label: 'Media',   icon: 'i-carbon-image' },
-    { to: '/library', label: 'Library', icon: 'i-carbon-code' },
+    { to: '/library', label: 'Library', icon: 'i-carbon-catalog' },
     { to: '/spaces',  label: 'Spaces',  icon: 'i-carbon-categories' },
     { to: '/trash',   label: 'Trash',   icon: 'i-carbon-trash-can' },
   ]},

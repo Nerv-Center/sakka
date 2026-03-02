@@ -170,6 +170,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/git/sync", post(git_handler::trigger_sync))
         .route("/git/config", get(git_handler::get_config).put(git_handler::update_config))
         .route("/lib/{name}", axum::routing::put(lib_handler::update).delete(lib_handler::delete))
+        .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 

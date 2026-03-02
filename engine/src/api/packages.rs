@@ -29,6 +29,10 @@ pub struct PackageInfo {
     pub keywords: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compiler: Option<String>,
     pub installed: bool,
 }
 
@@ -63,6 +67,9 @@ struct RawPackage {
     categories: Option<Vec<String>>,
     keywords: Option<Vec<String>>,
     repository: Option<String>,
+    #[serde(rename = "updatedAt")]
+    updated_at: Option<i64>,
+    compiler: Option<String>,
 }
 
 /// Cached, deduplicated package index.
@@ -84,6 +91,8 @@ struct PackageEntry {
     categories: Vec<String>,
     keywords: Vec<String>,
     repository: Option<String>,
+    updated_at: Option<i64>,
+    compiler: Option<String>,
 }
 
 pub struct PackageCache {
@@ -133,6 +142,19 @@ impl PackageCache {
             }
         }
     }
+
+    /// Look up latest version and description for packages by name.
+    /// Returns empty map on index fetch failure (callers should use fallbacks).
+    pub fn lookup_packages(&self, names: &[&str]) -> HashMap<String, (String, String)> {
+        let Ok((entries, _)) = self.get_or_refresh() else {
+            return HashMap::new();
+        };
+        entries
+            .into_iter()
+            .filter(|e| names.contains(&e.name.as_str()))
+            .map(|e| (e.name, (e.version, e.description)))
+            .collect()
+    }
 }
 
 /// Fetch the index and deduplicate to latest version per package name.
@@ -169,6 +191,8 @@ fn fetch_and_dedup() -> Result<(Vec<PackageEntry>, Vec<String>), String> {
             categories: cats,
             keywords: raw.keywords.unwrap_or_default(),
             repository: raw.repository,
+            updated_at: raw.updated_at,
+            compiler: raw.compiler,
         };
 
         by_name
@@ -191,7 +215,7 @@ fn fetch_and_dedup() -> Result<(Vec<PackageEntry>, Vec<String>), String> {
 }
 
 /// Compare two semver-like version strings (e.g. "1.2.3" vs "1.3.0").
-fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+pub(crate) fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     let parse = |s: &str| -> (u32, u32, u32) {
         let mut parts = s.split('.');
         let major = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
@@ -249,6 +273,8 @@ pub async fn search_packages(
                 categories: p.categories,
                 keywords: p.keywords,
                 repository: p.repository,
+                updated_at: p.updated_at,
+                compiler: p.compiler,
                 installed,
             }
         })
@@ -308,6 +334,8 @@ mod tests {
                 categories: None,
                 keywords: None,
                 repository: None,
+                updated_at: None,
+                compiler: None,
             },
             RawPackage {
                 name: "test-pkg".into(),
@@ -319,6 +347,8 @@ mod tests {
                 categories: None,
                 keywords: None,
                 repository: None,
+                updated_at: None,
+                compiler: None,
             },
             RawPackage {
                 name: "test-pkg".into(),
@@ -330,6 +360,8 @@ mod tests {
                 categories: None,
                 keywords: None,
                 repository: None,
+                updated_at: None,
+                compiler: None,
             },
         ];
 
@@ -346,6 +378,8 @@ mod tests {
                 categories: r.categories.unwrap_or_default(),
                 keywords: r.keywords.unwrap_or_default(),
                 repository: r.repository,
+                updated_at: r.updated_at,
+                compiler: r.compiler,
             };
             by_name
                 .entry(r.name)

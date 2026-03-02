@@ -417,6 +417,16 @@ export function listBundles(): Promise<BundleInfo[]> {
   return request('/bundles')
 }
 
+export function freezeBundle(
+  slug: string,
+  frozen: boolean,
+): Promise<{ frozen: boolean }> {
+  return request(`/bundles/${e(slug)}/freeze`, {
+    method: 'PUT',
+    body: JSON.stringify({ frozen }),
+  })
+}
+
 // --- Packages ---
 
 export function searchPackages(params?: PackageQuery): Promise<PackageListResponse> {
