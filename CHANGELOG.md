@@ -2,6 +2,47 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.12.0 - 2026-03-02
+#### Features
+- (**web**) type filter and badges in content list - (3d18605) - 0xdev
+- per-type templates and admin UI for wiki and notes - (2601554) - 0xdev
+- per-type content model: parent field and children_of() - (57420f5) - 0xdev
+- add space type field (blog, wiki, notes) - (43a8ef8) - 0xdev
+#### Performance Improvements
+- optimize CMS loading with cache headers and fewer chunks - (743a0ad) - 0xdev
+#### Refactoring
+- (**engine**) vendor highlight.js, drop CDN dependency - (4668633) - 0xdev
+- rename CMS route from /_admin to /_kanri - (c71734e) - 0xdev
+
+- - -
+
+## engine-0.11.0 - 2026-03-02
+#### Features
+- (**engine**) dark/light mode theme switcher (A3) - (715c0bc) - 0xdev
+- (**engine**) reader-facing search (A2) - (c1ed8cf) - 0xdev
+- (**engine**) wikilinks [[slug]] and [[slug|Text]] syntax - (ac485f1) - 0xdev
+- (**engine**) Lighthouse performance and SEO optimizations - (b7e9b6d) - 0xdev
+- per-type templates and admin UI for wiki and notes - (2601554) - 0xdev
+- per-type content model: parent field and children_of() - (57420f5) - 0xdev
+- add space type field (blog, wiki, notes) - (43a8ef8) - 0xdev
+#### Performance Improvements
+- optimize CMS loading with cache headers and fewer chunks - (743a0ad) - 0xdev
+#### Refactoring
+- (**engine**) vendor highlight.js, drop CDN dependency - (4668633) - 0xdev
+- rename CMS route from /_admin to /_kanri - (c71734e) - 0xdev
+
+- - -
+
+## 0.10.0 - 2026-03-02
+### Package updates
+- engine bumped to engine-0.11.0
+- web bumped to web-0.12.0
+### Global changes
+#### Refactoring
+- rename CMS route from /_admin to /_kanri - (c71734e) - 0xdev
+
+- - -
+
 ## web-0.11.1 - 2026-03-02
 #### Bug Fixes
 - (**web**) preview pane iframe fills available space - (6e21d8b) - 0xdev
