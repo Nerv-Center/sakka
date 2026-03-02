@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:grammar": "lezer-generator src/editor/typst.grammar -o src/editor/typst-parser.js",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@iconify-json/carbon": "^1.2.19",
+    "@lezer/generator": "^1.8.0",
     "@playwright/test": "^1.58.2",
     "@vitejs/plugin-vue": "^6.0.4",
     "highlight.js": "^11.11.1",

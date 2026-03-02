@@ -654,6 +654,7 @@ mod tests {
             git: Default::default(),
             media: Default::default(),
             hooks: Default::default(),
+            editor: Default::default(),
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

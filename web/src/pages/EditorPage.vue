@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { bracketMatching } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { markdown } from '@codemirror/lang-markdown'
 import { MergeView } from '@codemirror/merge'
@@ -364,6 +366,9 @@ function initEditor() {
         ...historyKeymap,
       ]),
       ...typstLanguage(),
+      bracketMatching(),
+      closeBrackets(),
+      keymap.of(closeBracketsKeymap),
       typstAutocomplete(),
       oneDark,
       EditorView.updateListener.of((update) => {

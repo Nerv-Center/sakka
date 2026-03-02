@@ -24,6 +24,9 @@ pub struct UpdateSettings {
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
+    pub editor_wasm_preview: Option<bool>,
+    pub editor_tinymist_lsp: Option<bool>,
+    pub editor_tinymist_path: Option<String>,
 }
 
 pub async fn get_settings(
@@ -65,10 +68,17 @@ pub async fn update_settings(
     if let Some(date_format) = payload.date_format {
         config.date_format = if date_format.is_empty() { None } else { Some(date_format) };
     }
+    if let Some(v) = payload.editor_wasm_preview {
+        config.editor.wasm_preview = v;
+    }
+    if let Some(v) = payload.editor_tinymist_lsp {
+        config.editor.tinymist_lsp = v;
+    }
+    if let Some(path) = payload.editor_tinymist_path {
+        config.editor.tinymist_path = if path.is_empty() { None } else { Some(path) };
+    }
 
-    let toml_str = toml::to_string_pretty(&config)?;
-    let config_path = state.project_dir.join("sakka.toml");
-    std::fs::write(&config_path, toml_str)?;
+    config.save(&state.project_dir)?;
 
     let themes = list_themes(&state.project_dir);
 

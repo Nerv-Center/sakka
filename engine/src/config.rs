@@ -21,6 +21,8 @@ pub struct SiteConfig {
     pub media: MediaConfig,
     #[serde(default)]
     pub hooks: HooksConfig,
+    #[serde(default)]
+    pub editor: EditorConfig,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -92,6 +94,39 @@ impl Default for MediaConfig {
     }
 }
 
+/// Editor feature flags — stored in `[editor]` in sakka.toml.
+/// Both flags default to `true`; users can opt out via the Editor
+/// settings tab (e.g. on low-memory machines or if they prefer the
+/// simpler server-side experience).
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct EditorConfig {
+    /// Enable typst.ts WASM preview in the editor (Part A, Phase 7).
+    /// When false the editor falls back to server-side preview.
+    #[serde(default = "default_true")]
+    pub wasm_preview: bool,
+    /// Enable Tinymist LSP for real-time diagnostics and smart
+    /// autocomplete (Part B, Phase 7). Requires tinymist in PATH.
+    #[serde(default = "default_true")]
+    pub tinymist_lsp: bool,
+    /// Override the path to the tinymist binary. Auto-detected from
+    /// PATH if omitted.
+    pub tinymist_path: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for EditorConfig {
+    fn default() -> Self {
+        Self {
+            wasm_preview: true,
+            tinymist_lsp: true,
+            tinymist_path: None,
+        }
+    }
+}
+
 /// API-safe projection of SiteConfig. Has no token field at all —
 /// the compiler prevents accidental token leakage.
 #[derive(Debug, Serialize, Clone)]
@@ -103,6 +138,7 @@ pub struct SiteConfigPublic {
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
+    pub editor: EditorConfig,
 }
 
 impl From<&SiteConfig> for SiteConfigPublic {
@@ -115,6 +151,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             posts_per_page: c.posts_per_page,
             locale: c.locale.clone(),
             date_format: c.date_format.clone(),
+            editor: c.editor.clone(),
         }
     }
 }
