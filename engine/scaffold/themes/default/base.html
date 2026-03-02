@@ -6,7 +6,8 @@
     <title>{% block title %}{{ site.title }}{% endblock %}</title>
     <link rel="stylesheet" href="{{ site.base_url }}/static/style.css">
     <link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.base_url }}/feed.xml">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github.min.css">
+    <meta property="og:site_name" content="{{ site.title }}">
+    {% if site.description %}<meta name="description" content="{{ site.description }}">{% endif %}
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -24,8 +25,7 @@
     <footer>
         <p>Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </footer>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
-    <script>hljs.highlightAll();</script>
-    <script src="{{ site.base_url }}/static/components.js"></script>
+    <script src="{{ site.base_url }}/static/components.js" defer></script>
+    {% block scripts %}{% endblock %}
 </body>
 </html>

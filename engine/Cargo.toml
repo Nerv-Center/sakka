@@ -28,7 +28,7 @@ ureq = { version = "3", optional = true }
 axum = { version = "0.8", features = ["multipart"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"], optional = true }
 notify = { version = "8.2.0", optional = true }
-tower-http = { version = "0.6", features = ["fs", "cors"], optional = true }
+tower-http = { version = "0.6", features = ["fs", "cors", "compression-gzip"], optional = true }
 rust-embed = { version = "8", optional = true }
 mime_guess = { version = "2", optional = true }
 rust-s3 = { version = "0.37", optional = true, default-features = false, features = ["tokio-rustls-tls"] }

@@ -2,6 +2,15 @@
 
 {% block title %}{{ category.name }} — {{ space.name }}{% endblock %}
 
+{% block head %}
+<link rel="canonical" href="{{ site.base_url }}/{{ space.slug }}/{{ category.slug }}/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ category.name }} — {{ space.name }}">
+<meta property="og:url" content="{{ site.base_url }}/{{ space.slug }}/{{ category.slug }}/">
+{% if category.description %}<meta property="og:description" content="{{ category.description }}">
+<meta name="description" content="{{ category.description }}">{% endif %}
+{% endblock %}
+
 {% block content %}
 <div class="category-index">
     <nav class="breadcrumb">

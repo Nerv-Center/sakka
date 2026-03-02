@@ -9,6 +9,7 @@ use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::Router;
 use rust_embed::Embed;
+use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -125,14 +126,23 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             )
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
                 let hdrs = security_headers.clone();
+                let path = req.uri().path().to_owned();
                 async move {
                     let mut res = next.run(req).await;
                     for (name, value) in hdrs.iter() {
                         res.headers_mut().insert(name.clone(), value.clone());
                     }
+                    // Cache static assets and media for 1 day; skip API/CMS/HTML
+                    if path.starts_with("/static/") || path.starts_with("/media/") {
+                        res.headers_mut().insert(
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static("public, max-age=86400"),
+                        );
+                    }
                     res
                 }
-            }));
+            }))
+            .layer(CompressionLayer::new());
 
         let addr = format!("{}:{}", bind, port);
         println!("\nServing at http://{}:{}/", bind, port);
@@ -164,7 +174,7 @@ fn resolve_security_headers(config: &HeadersConfig) -> Vec<(HeaderName, HeaderVa
         (
             &config.content_security_policy,
             "content-security-policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: https:; font-src 'self'",
         ),
         (&config.x_frame_options, "x-frame-options", "SAMEORIGIN"),
         (
