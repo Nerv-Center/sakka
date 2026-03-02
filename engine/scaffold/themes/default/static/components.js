@@ -1,3 +1,35 @@
+// Theme switcher — dark / light toggle with localStorage persistence.
+// The initial theme is applied synchronously in <head> (see base.html) to
+// prevent flash. This module handles the toggle button and icon state.
+(function () {
+    function getTheme() {
+        var saved = localStorage.getItem('theme');
+        if (saved) return saved;
+        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+
+    function applyTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        localStorage.setItem('theme', theme);
+        var sun  = document.getElementById('theme-icon-sun');
+        var moon = document.getElementById('theme-icon-moon');
+        if (sun && moon) {
+            sun.style.display  = theme === 'dark'  ? 'none'  : '';
+            moon.style.display = theme === 'light' ? 'none'  : '';
+        }
+    }
+
+    // Sync icon state on load
+    applyTheme(getTheme());
+
+    var btn = document.getElementById('theme-toggle');
+    if (btn) {
+        btn.addEventListener('click', function () {
+            applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
+        });
+    }
+}());
+
 // Sortable tables — hooks into <table class="sortable"> with <thead>/<th>.
 // Uses data-enhanced to skip already-wired tables on re-render.
 document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(function(table) {

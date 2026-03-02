@@ -17,6 +17,29 @@
     --deco-opacity: 1;
 }
 
+/* Dark mode — applied via [data-theme="dark"] on <html> by theme-init script.
+   Also activates automatically when the OS prefers dark and no explicit
+   preference has been saved in localStorage. */
+[data-theme="dark"] {
+    --bg: #141414;
+    --fg: #e8e8e8;
+    --accent: #60a5fa;
+    --muted: #888;
+    --border: #2e2e2e;
+    --card-bg: #1e1e1e;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --bg: #141414;
+        --fg: #e8e8e8;
+        --accent: #60a5fa;
+        --muted: #888;
+        --border: #2e2e2e;
+        --card-bg: #1e1e1e;
+    }
+}
+
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
@@ -69,7 +92,8 @@ a:hover { text-decoration: underline; }
     flex: 1;
 }
 
-/* Search trigger button in nav */
+/* Theme + search nav buttons */
+.theme-toggle,
 .search-trigger {
     display: flex;
     align-items: center;
@@ -83,6 +107,8 @@ a:hover { text-decoration: underline; }
     cursor: pointer;
     white-space: nowrap;
 }
+.theme-toggle { padding: 0.3rem 0.5rem; }
+.theme-toggle:hover,
 .search-trigger:hover { border-color: var(--accent); color: var(--accent); }
 .search-trigger kbd {
     font-family: inherit;
