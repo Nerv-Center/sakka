@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.11.0 - 2026-03-02
+#### Features
+- library visual upgrade, live bundle versions, and freeze support - (48cd473) - 0xdev
+- library system with @preview packages, bundles, and universe browser - (82937bb) - 0xdev
+
+- - -
+
 ## engine-0.9.0 - 2026-03-02
 #### Features
 - library visual upgrade, live bundle versions, and freeze support - (48cd473) - 0xdev
