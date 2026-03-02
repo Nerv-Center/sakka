@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.12.0 - 2026-03-02
+#### Features
+- Lezer grammar + editor settings tab (Phase 7 C1) - (2106efd) - 0xdev
+
+- - -
+
+## web-0.13.0 - 2026-03-02
+#### Features
+- Lezer grammar + editor settings tab (Phase 7 C1) - (2106efd) - 0xdev
+
+- - -
+
+## 0.11.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.13.0
+- engine bumped to engine-0.12.0
+### Global changes
+
+- - -
+
 ## web-0.12.0 - 2026-03-02
 #### Features
 - (**web**) type filter and badges in content list - (3d18605) - 0xdev
