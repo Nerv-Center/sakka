@@ -931,7 +931,7 @@ async function handleDelete() {
       <!-- Preview pane (hidden in diff mode) -->
       <div
         v-if="showPreview && !diffMode"
-        class="w-1/2 border-l border-gray-200 bg-white overflow-y-auto"
+        class="w-1/2 border-l border-gray-200 bg-white flex flex-col"
       >
         <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
           Preview
@@ -942,7 +942,6 @@ async function handleDelete() {
           :srcdoc="previewSrcdoc"
           sandbox="allow-same-origin"
           class="w-full flex-1 border-none bg-white"
-          style="min-height: 200px"
         ></iframe>
       </div>
 
