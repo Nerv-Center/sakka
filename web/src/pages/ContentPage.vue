@@ -25,6 +25,7 @@ const search = ref('')
 const filterSpace = ref('')
 const filterCategory = ref('')
 const filterStatus = ref<'' | 'published' | 'draft'>('')
+const filterType = ref('')
 const includeTags = ref<string[]>([])
 const excludeTags = ref<string[]>([])
 const showTagFilter = ref(false)
@@ -112,6 +113,7 @@ const filteredPosts = computed(() => {
     if (filterCategory.value && post.category !== filterCategory.value) return false
     if (filterStatus.value === 'published' && post.draft) return false
     if (filterStatus.value === 'draft' && !post.draft) return false
+    if (filterType.value && spaceTypeMap.value[post.space] !== filterType.value) return false
     if (includeTags.value.length > 0 && !post.tags.some(t => includeTags.value.includes(t))) return false
     if (excludeTags.value.length > 0 && post.tags.some(t => excludeTags.value.includes(t))) return false
     return true
@@ -119,7 +121,7 @@ const filteredPosts = computed(() => {
 })
 
 const hasActiveFilters = computed(() =>
-  search.value || filterSpace.value || filterCategory.value || filterStatus.value
+  search.value || filterSpace.value || filterCategory.value || filterStatus.value || filterType.value
   || includeTags.value.length > 0 || excludeTags.value.length > 0
 )
 
@@ -251,6 +253,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       v-model:filter-space="filterSpace"
       v-model:filter-category="filterCategory"
       v-model:filter-status="filterStatus"
+      v-model:filter-type="filterType"
       v-model:include-tags="includeTags"
       v-model:exclude-tags="excludeTags"
       :space-options="spaceOptions"

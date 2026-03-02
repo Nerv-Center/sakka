@@ -16,21 +16,23 @@ const search = defineModel<string>('search', { required: true })
 const filterSpace = defineModel<string>('filterSpace', { required: true })
 const filterCategory = defineModel<string>('filterCategory', { required: true })
 const filterStatus = defineModel<string>('filterStatus', { required: true })
+const filterType = defineModel<string>('filterType', { required: true })
 const includeTags = defineModel<string[]>('includeTags', { required: true })
 const excludeTags = defineModel<string[]>('excludeTags', { required: true })
 
 const tagFilterCount = computed(() => includeTags.value.length + excludeTags.value.length)
 
 const hasActiveFilters = computed(() =>
-  search.value || filterSpace.value || filterCategory.value || filterStatus.value
+  search.value || filterSpace.value || filterCategory.value || filterStatus.value || filterType.value
   || includeTags.value.length > 0 || excludeTags.value.length > 0
 )
 
-function clearFilter(key: 'search' | 'space' | 'category' | 'status') {
+function clearFilter(key: 'search' | 'space' | 'category' | 'status' | 'type') {
   if (key === 'search') search.value = ''
   else if (key === 'space') { filterSpace.value = ''; filterCategory.value = '' }
   else if (key === 'category') filterCategory.value = ''
   else if (key === 'status') filterStatus.value = ''
+  else if (key === 'type') filterType.value = ''
 }
 
 function removeIncludeTag(tag: string) {
@@ -41,11 +43,18 @@ function removeExcludeTag(tag: string) {
   excludeTags.value = excludeTags.value.filter(t => t !== tag)
 }
 
+const typeOptions = [
+  { label: 'Blog', value: 'blog', color: 'bg-gray-50 text-gray-700' },
+  { label: 'Wiki', value: 'wiki', color: 'bg-blue-50 text-blue-700' },
+  { label: 'Notes', value: 'notes', color: 'bg-amber-50 text-amber-700' },
+]
+
 function clearAllFilters() {
   search.value = ''
   filterSpace.value = ''
   filterCategory.value = ''
   filterStatus.value = ''
+  filterType.value = ''
   includeTags.value = []
   excludeTags.value = []
 }
@@ -73,6 +82,13 @@ function clearAllFilters() {
       <div class="i-carbon-filter text-xs text-gray-400"></div>
     </button>
     <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="All status" />
+    <select
+      v-model="filterType"
+      class="input-base w-auto cursor-pointer"
+    >
+      <option value="">All types</option>
+      <option v-for="t in typeOptions" :key="t.value" :value="t.value">{{ t.label }}</option>
+    </select>
   </div>
 
   <!-- Active filter pills -->
@@ -125,6 +141,14 @@ function clearAllFilters() {
         :class="filterStatus === 'draft' ? 'text-amber-400 hover:text-amber-700' : 'text-emerald-400 hover:text-emerald-700'"
         @click="clearFilter('status')"
       >&times;</button>
+    </span>
+    <span
+      v-if="filterType"
+      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
+      :class="typeOptions.find(t => t.value === filterType)?.color ?? 'bg-gray-50 text-gray-700'"
+    >
+      {{ filterType }}
+      <button class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none opacity-60 hover:opacity-100" @click="clearFilter('type')">&times;</button>
     </span>
     <button
       class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer underline"
