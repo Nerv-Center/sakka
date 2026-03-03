@@ -2,6 +2,28 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.13.0 - 2026-03-03
+#### Features
+- Tinymist LSP + wasm_preview cleanup (Phase 7 B) - (1e90ff3) - 0xdev
+
+- - -
+
+## web-0.14.0 - 2026-03-03
+#### Features
+- Tinymist LSP + wasm_preview cleanup (Phase 7 B) - (1e90ff3) - 0xdev
+
+- - -
+
+## 0.12.0 - 2026-03-03
+### Package updates
+- web bumped to web-0.14.0
+- engine bumped to engine-0.13.0
+### Global changes
+#### Features
+- Tinymist LSP + wasm_preview cleanup (Phase 7 B) - (1e90ff3) - 0xdev
+
+- - -
+
 ## engine-0.12.0 - 2026-03-02
 #### Features
 - Lezer grammar + editor settings tab (Phase 7 C1) - (2106efd) - 0xdev
