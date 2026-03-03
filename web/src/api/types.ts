@@ -132,7 +132,6 @@ export interface MediaEntry {
 // --- Settings ---
 
 export interface EditorConfig {
-  wasm_preview: boolean
   tinymist_lsp: boolean
   tinymist_path?: string | null
 }
@@ -151,6 +150,7 @@ export interface SiteConfig {
 export interface SettingsResponse {
   config: SiteConfig
   themes: string[]
+  project_root_uri: string
 }
 
 export interface UpdateSettings {
@@ -161,7 +161,6 @@ export interface UpdateSettings {
   posts_per_page?: number
   locale?: string
   date_format?: string
-  editor_wasm_preview?: boolean
   editor_tinymist_lsp?: boolean
   editor_tinymist_path?: string
 }

@@ -95,17 +95,10 @@ impl Default for MediaConfig {
 }
 
 /// Editor feature flags — stored in `[editor]` in sakka.toml.
-/// Both flags default to `true`; users can opt out via the Editor
-/// settings tab (e.g. on low-memory machines or if they prefer the
-/// simpler server-side experience).
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct EditorConfig {
-    /// Enable typst.ts WASM preview in the editor (Part A, Phase 7).
-    /// When false the editor falls back to server-side preview.
-    #[serde(default = "default_true")]
-    pub wasm_preview: bool,
     /// Enable Tinymist LSP for real-time diagnostics and smart
-    /// autocomplete (Part B, Phase 7). Requires tinymist in PATH.
+    /// autocomplete. Requires tinymist in PATH.
     #[serde(default = "default_true")]
     pub tinymist_lsp: bool,
     /// Override the path to the tinymist binary. Auto-detected from
@@ -120,7 +113,6 @@ fn default_true() -> bool {
 impl Default for EditorConfig {
     fn default() -> Self {
         Self {
-            wasm_preview: true,
             tinymist_lsp: true,
             tinymist_path: None,
         }

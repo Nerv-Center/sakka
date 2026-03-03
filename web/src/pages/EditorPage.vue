@@ -12,11 +12,13 @@ import { MergeView } from '@codemirror/merge'
 import { gutterDiffExtension, setBaseline } from '../editor/gutterDiff'
 import { typstLanguage } from '../editor/typstHighlight'
 import { typstAutocomplete, setLibCompletions } from '../editor/typstAutocomplete'
+import { lintGutter } from '@codemirror/lint'
+import { typstLspExtension } from '../editor/lspClient'
 import {
   getPost, createPost, updatePost, deletePost,
   listSpaces, listCategories, listTags, listLibModules, preview as apiPreview,
   getPostHistory, getPostVersion,
-  listMedia,
+  listMedia, getSettings,
 } from '../api/client'
 import type { VersionEntry, VersionContent, MediaEntry } from '../api/types'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
@@ -155,6 +157,8 @@ const editorView = shallowRef<EditorView | null>(null)
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 let draftTimer: ReturnType<typeof setTimeout> | null = null
 let ready = false
+let lspEnabled = false
+let projectRootUri = ''
 
 // --- MergeView ---
 const mergeRef = ref<HTMLElement | null>(null)
@@ -300,6 +304,10 @@ onMounted(async () => {
   listTags().then(t => { allTags.value = t }).catch(() => {})
   listLibModules().then(mods => { setLibCompletions(mods) }).catch(() => {})
 
+  // Fetch editor settings in parallel with the rest of the data loading so
+  // we know whether to add the LSP extension before initEditor() is called
+  const settingsPromise = getSettings().catch(() => null)
+
   try {
     allSpaces.value = await listSpaces()
 
@@ -324,6 +332,9 @@ onMounted(async () => {
   } catch (e: any) {
     error.value = e.message || 'Failed to load'
   } finally {
+    const settings = await settingsPromise
+    lspEnabled = settings?.config.editor?.tinymist_lsp ?? false
+    projectRootUri = settings?.project_root_uri ?? ''
     loading.value = false
     await nextTick()
     initEditor()
@@ -369,7 +380,9 @@ function initEditor() {
       bracketMatching(),
       closeBrackets(),
       keymap.of(closeBracketsKeymap),
-      typstAutocomplete(),
+      ...(lspEnabled && paramSpace && paramCategory && paramSlug
+        ? [lintGutter(), typstLspExtension(projectRootUri, paramSpace, paramCategory, paramSlug)]
+        : [typstAutocomplete()]),
       oneDark,
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {

@@ -59,6 +59,37 @@ def find_binary():
     return os.path.join(target_dir, "release", f"sakka{ext}")
 
 
+def ensure_tinymist():
+    """Install tinymist if not already on PATH (one-time, skipped once found)."""
+    try:
+        result = subprocess.run(["tinymist", "--version"], capture_output=True)
+        if result.returncode == 0:
+            return  # already installed
+    except FileNotFoundError:
+        pass  # not on PATH — install it
+
+    print("tinymist not found — installing (one-time setup)...")
+    # tinymist distributes pre-built binaries via installer scripts, not crates.io
+    installer_url_base = (
+        "https://github.com/Myriad-Dreamin/tinymist/releases/latest/download"
+    )
+    if sys.platform == "win32":
+        result = subprocess.run([
+            "powershell", "-ExecutionPolicy", "Bypass", "-Command",
+            f"irm {installer_url_base}/tinymist-installer.ps1 | iex",
+        ])
+    else:
+        result = subprocess.run(
+            f"curl --proto '=https' --tlsv1.2 -LsSf "
+            f"{installer_url_base}/tinymist-installer.sh | sh",
+            shell=True,
+        )
+    if result.returncode != 0:
+        print("Warning: tinymist install failed — LSP features will be unavailable")
+    else:
+        print("tinymist installed")
+
+
 def build():
     """Build release binary (triggers CMS vite build via build.rs)."""
     print("Building...")
@@ -116,6 +147,7 @@ def main():
             PORT = arg
 
     kill_sakka()
+    ensure_tinymist()
     build()
 
     binary = find_binary()

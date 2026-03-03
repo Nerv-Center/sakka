@@ -13,6 +13,10 @@ use super::ApiError;
 pub struct SettingsResponse {
     pub config: SiteConfigPublic,
     pub themes: Vec<String>,
+    /// Absolute `file://` URI for the project root, formatted correctly for
+    /// the host OS (drive letter on Windows). Used by the LSP client to
+    /// construct valid `documentUri` values for tinymist.
+    pub project_root_uri: String,
 }
 
 #[derive(Deserialize)]
@@ -24,7 +28,6 @@ pub struct UpdateSettings {
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
-    pub editor_wasm_preview: Option<bool>,
     pub editor_tinymist_lsp: Option<bool>,
     pub editor_tinymist_path: Option<String>,
 }
@@ -38,6 +41,7 @@ pub async fn get_settings(
     Ok(Json(SettingsResponse {
         config: SiteConfigPublic::from(&config),
         themes,
+        project_root_uri: path_to_file_uri(&state.project_dir),
     }))
 }
 
@@ -68,9 +72,6 @@ pub async fn update_settings(
     if let Some(date_format) = payload.date_format {
         config.date_format = if date_format.is_empty() { None } else { Some(date_format) };
     }
-    if let Some(v) = payload.editor_wasm_preview {
-        config.editor.wasm_preview = v;
-    }
     if let Some(v) = payload.editor_tinymist_lsp {
         config.editor.tinymist_lsp = v;
     }
@@ -85,7 +86,23 @@ pub async fn update_settings(
     Ok(Json(SettingsResponse {
         config: SiteConfigPublic::from(&config),
         themes,
+        project_root_uri: path_to_file_uri(&state.project_dir),
     }))
+}
+
+/// Convert a filesystem path to a `file://` URI, handling Windows drive letters.
+fn path_to_file_uri(path: &std::path::Path) -> String {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let s = canonical.to_string_lossy();
+    #[cfg(windows)]
+    {
+        // canonicalize() on Windows prepends `\\?\` (extended-length path prefix).
+        // Strip it before building the URI — it is not valid in a file:// URL.
+        let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        return format!("file:///{}", s.replace('\\', "/"));
+    }
+    #[cfg(not(windows))]
+    return format!("file://{}", s);
 }
 
 fn list_themes(project_dir: &std::path::Path) -> Vec<String> {

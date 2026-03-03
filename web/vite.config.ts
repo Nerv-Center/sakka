@@ -8,6 +8,12 @@ export default defineConfig({
     vue(),
     UnoCSS(),
   ],
+  resolve: {
+    alias: {
+      // Browser polyfill for Node's EventEmitter, required by codemirror-languageserver
+      events: 'events',
+    },
+  },
   server: {
     proxy: {
       '/api': 'http://localhost:4444',

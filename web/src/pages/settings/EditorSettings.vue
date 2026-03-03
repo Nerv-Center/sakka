@@ -7,14 +7,12 @@ import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
 import FormField from '../../components/ui/FormField.vue'
 
-const wasmPreview = ref(true)
 const tinymistLsp = ref(true)
 const tinymistPath = ref('')
 
 const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  wasmPreview.value,
   tinymistLsp.value,
   tinymistPath.value,
 ])
@@ -22,7 +20,6 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
 onMounted(async () => {
   try {
     const settings = await getSettings()
-    wasmPreview.value = settings.config.editor?.wasm_preview ?? true
     tinymistLsp.value = settings.config.editor?.tinymist_lsp ?? true
     tinymistPath.value = settings.config.editor?.tinymist_path ?? ''
     takeSnapshot()
@@ -36,7 +33,6 @@ onMounted(async () => {
 function saveSettings() {
   save(async () => {
     await updateSettings({
-      editor_wasm_preview: wasmPreview.value,
       editor_tinymist_lsp: tinymistLsp.value,
       editor_tinymist_path: tinymistPath.value || undefined,
     })
@@ -54,21 +50,6 @@ function saveSettings() {
 
       <SectionCard title="Editor Features">
         <div class="space-y-4">
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input
-              v-model="wasmPreview"
-              type="checkbox"
-              class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
-            >
-            <div>
-              <span class="text-sm text-gray-900">WASM Preview</span>
-              <p class="text-xs text-gray-400 mt-0.5">
-                Compile Typst in the browser for instant visual preview (~5 MB download on first use,
-                cached permanently after that)
-              </p>
-            </div>
-          </label>
-
           <label class="flex items-center gap-3 cursor-pointer">
             <input
               v-model="tinymistLsp"

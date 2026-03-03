@@ -14,6 +14,7 @@ pub mod bundles;
 pub mod categories;
 pub mod git_handler;
 pub mod lib_handler;
+pub mod lsp;
 pub mod media;
 pub mod media_config;
 pub mod packages;
@@ -108,7 +109,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/lib", get(lib_handler::list))
         .route("/lib/{name}", get(lib_handler::get_one))
         .route("/bundles", get(bundles::list_bundles))
-        .route("/packages", get(packages::search_packages));
+        .route("/packages", get(packages::search_packages))
+        // LSP WebSocket proxy — inline auth via ?token= query param because
+        // WebSocket connections cannot carry the Authorization header
+        .route("/lsp", get(lsp::lsp_ws_handler));
 
     // Write routes require auth
     let protected = Router::new()

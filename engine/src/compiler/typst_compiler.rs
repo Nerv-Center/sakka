@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{anyhow, Result};
-use typst_as_lib::TypstEngine;
+use typst_as_lib::{TypstAsLibError, TypstEngine};
 
 /// Sakka's built-in Typst helper library, injected as a virtual file.
 /// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table, wikilink
@@ -88,17 +88,38 @@ pub fn compile_typst(typst_body: &str, lib_sources: &[(String, String)]) -> Resu
         }
     }
 
-    let doc = result
-        .output
-        .map_err(|e| anyhow!("Typst compilation failed: {e:?}"))?;
+    let doc = result.output.map_err(format_typst_error)?;
 
     let html = typst_html::html(&doc)
         .map_err(|errs| {
-            let msgs: Vec<String> = errs.iter().map(|e| format!("{e:?}")).collect();
-            anyhow!("HTML generation failed:\n{}", msgs.join("\n"))
+            let msgs: Vec<String> = errs.iter().map(|d| format_diagnostic(d)).collect();
+            anyhow!("{}", msgs.join("\n"))
         })?;
 
     Ok(extract_body(&html))
+}
+
+/// Format a `TypstAsLibError` into a human-readable error message.
+/// Extracts the `message` and optional `hints` from each `SourceDiagnostic`
+/// rather than dumping the raw Rust debug representation.
+fn format_typst_error(e: TypstAsLibError) -> anyhow::Error {
+    match e {
+        TypstAsLibError::TypstSource(diags) => {
+            let msgs: Vec<String> = diags.iter().map(|d| format_diagnostic(d)).collect();
+            anyhow!("{}", msgs.join("\n"))
+        }
+        TypstAsLibError::HintedString(s) => anyhow!("{}", s.message()),
+        other => anyhow!("{other:?}"),
+    }
+}
+
+fn format_diagnostic(d: &typst::diag::SourceDiagnostic) -> String {
+    if d.hints.is_empty() {
+        d.message.to_string()
+    } else {
+        let hints: Vec<&str> = d.hints.iter().map(|h| h.as_str()).collect();
+        format!("{} (hint: {})", d.message, hints.join("; "))
+    }
 }
 
 /// Extract the content between <body> and </body> tags.
