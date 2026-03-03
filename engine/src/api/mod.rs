@@ -136,9 +136,27 @@ async fn auth_middleware(
         }
     }
 
-    // 2. Slow path: global bcrypt API token (backwards compat for CLI/scripting)
+    // 2. Slow path: global bcrypt API token (backwards compat for CLI/scripting).
+    //    spawn_blocking: bcrypt::verify is ~300ms CPU-bound; blocking the async
+    //    executor here would starve every other in-flight request.
     if let Some(ref hash) = state.api_token_hash {
-        if bcrypt::verify(token, hash).unwrap_or(false) {
+        let token_owned = token.to_string();
+        let hash_owned = hash.clone();
+        let ok = tokio::task::spawn_blocking(move || {
+            bcrypt::verify(&token_owned, &hash_owned).unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false);
+
+        if ok {
+            // Inject a machine AuthUser so RBAC checks and Extension<AuthUser>
+            // extractors work consistently regardless of auth method. The global
+            // token grants admin-level access (it is the owner's master key).
+            req.extensions_mut().insert(auth::AuthUser {
+                id:       0,
+                username: "__machine__".to_string(),
+                role:     "admin".to_string(),
+            });
             return next.run(req).await;
         }
     }
@@ -316,6 +334,19 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
             StatusCode::INTERNAL_SERVER_ERROR,
             "Internal server error".to_string(),
         )
+    }
+}
+
+/// Require the caller to have the `admin` role.
+///
+/// Call this at the top of any handler that should be restricted to admins
+/// (site settings, theme management, user management, etc.).  Returns
+/// `403 Forbidden` for non-admins; the caller propagates it with `?`.
+pub(crate) fn require_admin(user: &auth::AuthUser) -> Result<(), ApiError> {
+    if user.role == "admin" {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden("requires admin role"))
     }
 }
 

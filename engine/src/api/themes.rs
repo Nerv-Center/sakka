@@ -2,14 +2,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::commands::copy_dir_recursive;
 use crate::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::{validate_slug, ApiError};
+use super::{require_admin, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct ThemeInfo {
@@ -50,8 +52,10 @@ pub async fn list(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<CreateTheme>,
 ) -> Result<Json<ThemeInfo>, ApiError> {
+    require_admin(&auth_user)?;
     let slug = slug::slugify(&payload.name);
     validate_slug(&slug)?;
 
@@ -84,8 +88,10 @@ pub async fn create(
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     if name == "default" {
@@ -173,9 +179,11 @@ pub async fn get_file(
 
 pub async fn update_file(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((name, file_path)): Path<(String, String)>,
     Json(payload): Json<UpdateFilePayload>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     if name == "default" {

@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::State;
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{require_admin, ApiError};
 
 #[derive(Serialize)]
 pub struct SettingsResponse {
@@ -47,8 +49,10 @@ pub async fn get_settings(
 
 pub async fn update_settings(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<UpdateSettings>,
 ) -> Result<Json<SettingsResponse>, ApiError> {
+    require_admin(&auth_user)?;
     let mut config = SiteConfig::load(&state.project_dir)?;
 
     if let Some(title) = payload.title {

@@ -159,7 +159,15 @@ pub async fn login(
         None => (None, DUMMY_HASH.clone()),
     };
 
-    let password_ok = bcrypt::verify(&body.password, &hash).unwrap_or(false);
+    // bcrypt::verify is a CPU-bound ~300ms operation. Running it on the async
+    // executor would block the thread and starve other tasks. spawn_blocking
+    // offloads it to tokio's dedicated blocking thread pool.
+    let password = body.password.clone();
+    let password_ok = tokio::task::spawn_blocking(move || {
+        bcrypt::verify(&password, &hash).unwrap_or(false)
+    })
+    .await
+    .unwrap_or(false);
 
     let user = match (user, password_ok) {
         (Some(u), true) => u,
@@ -274,8 +282,13 @@ pub async fn register(
     };
 
     // --- Create user ---
-    let password_hash = bcrypt::hash(&body.password, bcrypt::DEFAULT_COST)
-        .map_err(|e| anyhow::anyhow!("bcrypt error: {e}"))?;
+    let password_for_hash = body.password.clone();
+    let password_hash = tokio::task::spawn_blocking(move || {
+        bcrypt::hash(&password_for_hash, bcrypt::DEFAULT_COST)
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
+    .map_err(|e| anyhow::anyhow!("bcrypt error: {e}"))?;
 
     let role_enum = match role.as_str() {
         "admin"  => crate::db::users::Role::Admin,
