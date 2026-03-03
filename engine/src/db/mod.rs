@@ -6,6 +6,7 @@ use sqlx::SqlitePool;
 
 pub mod posts;
 pub mod sessions;
+pub mod users;
 
 pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
     let db_path = project_dir.join("sakka.db");
