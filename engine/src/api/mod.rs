@@ -9,6 +9,7 @@ use axum::Router;
 
 use crate::serve::AppState;
 
+pub mod auth;
 pub mod build_handler;
 pub mod bundles;
 pub mod categories;
@@ -54,37 +55,74 @@ async fn rate_limit_middleware(
     next.run(req).await
 }
 
-async fn auth_middleware(
-    State(state): State<ApiState>,
-    req: Request<axum::body::Body>,
-    next: Next,
-) -> impl IntoResponse {
-    let Some(ref hash) = state.api_token_hash else {
-        // No token configured — allow all requests
-        return next.run(req).await;
-    };
-
-    let authorized = req
-        .headers()
+fn bearer_token<'a>(req: &'a axum::http::Request<axum::body::Body>) -> Option<&'a str> {
+    req.headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|token| bcrypt::verify(token, hash).unwrap_or(false));
+}
 
-    if authorized {
-        next.run(req).await
-    } else {
-        (
-            StatusCode::UNAUTHORIZED,
-            serde_json::json!({ "error": "invalid or missing api token" }).to_string(),
-        )
-            .into_response()
+fn unauthorized_response() -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        serde_json::json!({ "error": "invalid or missing token" }).to_string(),
+    )
+        .into_response()
+}
+
+async fn auth_middleware(
+    State(state): State<ApiState>,
+    mut req: Request<axum::body::Body>,
+    next: Next,
+) -> impl IntoResponse {
+    // Dev mode: no global token configured → pass all requests through,
+    // but still try session lookup to inject AuthUser for any wired handlers.
+    if state.api_token_hash.is_none() {
+        if let Some(token) = bearer_token(&req) {
+            if let Ok(Some(uid)) = crate::db::sessions::find_for_user(&state.pool, token).await {
+                if let Ok(Some(user)) = crate::db::users::find_by_id(&state.pool, uid).await {
+                    req.extensions_mut().insert(auth::AuthUser {
+                        id:       user.id,
+                        username: user.username,
+                        role:     user.role,
+                    });
+                }
+            }
+        }
+        return next.run(req).await;
     }
+
+    let Some(token) = bearer_token(&req) else {
+        return unauthorized_response();
+    };
+
+    // 1. Fast path: session token → sha256 DB lookup → inject AuthUser
+    if let Ok(Some(uid)) = crate::db::sessions::find_for_user(&state.pool, token).await {
+        if let Ok(Some(user)) = crate::db::users::find_by_id(&state.pool, uid).await {
+            req.extensions_mut().insert(auth::AuthUser {
+                id:       user.id,
+                username: user.username,
+                role:     user.role,
+            });
+            return next.run(req).await;
+        }
+    }
+
+    // 2. Slow path: global bcrypt API token (backwards compat for CLI/scripting)
+    if let Some(ref hash) = state.api_token_hash {
+        if bcrypt::verify(token, hash).unwrap_or(false) {
+            return next.run(req).await;
+        }
+    }
+
+    unauthorized_response()
 }
 
 pub fn router(state: ApiState) -> Router {
     // Read-only routes don't require auth
     let public = Router::new()
+        .route("/auth/login", post(auth::login))
+        .route("/auth/register", post(auth::register))
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
         .route("/spaces/{space}", get(spaces::get_one))
@@ -176,6 +214,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/lib/{name}", axum::routing::put(lib_handler::update).delete(lib_handler::delete))
         .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/me", get(auth::me))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     public

@@ -1,6 +1,3 @@
-// User CRUD not yet wired to auth middleware; reserved for Phase 8 multi-user.
-#![allow(dead_code)]
-
 use anyhow::Result;
 use sqlx::SqlitePool;
 
@@ -12,6 +9,9 @@ pub struct UserRow {
     pub role:          String,
     pub created_at:    i64,
     pub updated_at:    i64,
+    // Added by migration 0006
+    pub display_name:  Option<String>,
+    pub email:         Option<String>,
 }
 
 /// Valid role values for the `role` column.
