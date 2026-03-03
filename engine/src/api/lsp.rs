@@ -45,21 +45,43 @@ pub async fn lsp_ws_handler(
             }
         };
 
-        // 1. Session token (fast path)
-        let session_ok = crate::db::sessions::find_for_user(&state.pool, token)
-            .await
-            .ok()
-            .flatten()
-            .is_some();
+        // 1. LSP ticket (preferred path for browser users).
+        //    A short-lived (60s) single-use token obtained via POST /api/auth/lsp-ticket.
+        //    Redeemed and discarded here so it cannot be replayed even if the URL is logged.
+        let ticket_ok = {
+            let hash = crate::api::auth::sha256_hex(token);
+            let mut tickets = state.lsp_tickets.lock().unwrap();
+            let now = std::time::Instant::now();
+            match tickets.get(&hash).copied() {
+                Some(exp) if exp > now => {
+                    tickets.remove(&hash); // single-use
+                    true
+                }
+                Some(_) => {
+                    tickets.remove(&hash); // expired — clean up
+                    false
+                }
+                None => false,
+            }
+        };
 
-        // 2. Global bcrypt API token (backwards compat)
-        let api_ok = !session_ok
+        // 2. Session token fast path (covers clients that pass the session token directly).
+        let session_ok = !ticket_ok
+            && crate::db::sessions::find_for_user(&state.pool, token)
+                .await
+                .ok()
+                .flatten()
+                .is_some();
+
+        // 3. Global bcrypt API token (backwards compat for CLI/scripts).
+        let api_ok = !ticket_ok
+            && !session_ok
             && state
                 .api_token_hash
                 .as_deref()
                 .is_some_and(|hash| bcrypt::verify(token, hash).unwrap_or(false));
 
-        if !session_ok && !api_ok {
+        if !ticket_ok && !session_ok && !api_ok {
             return (
                 StatusCode::UNAUTHORIZED,
                 serde_json::json!({ "error": "invalid or missing token" }).to_string(),

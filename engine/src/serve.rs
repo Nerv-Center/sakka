@@ -34,11 +34,24 @@ pub struct AppState {
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
     pub media_backend: Arc<dyn MediaBackend>,
+    /// General per-IP rate limiter (600 req/min) applied to all routes.
     pub rate_limiter: RateLimiter,
+    /// Strict per-IP rate limiter for auth endpoints (10 req/15 min).
+    /// Does NOT exempt loopback — auth endpoints are the primary attack surface.
+    pub auth_rate_limiter: RateLimiter,
     pub package_cache: Arc<PackageCache>,
     pub pool: sqlx::SqlitePool,
     /// Bounds the number of concurrent tinymist LSP child processes.
     pub lsp_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Short-lived single-use tickets for LSP WebSocket auth.
+    ///
+    /// Storing the raw session token in the WebSocket URL is unsafe (it appears
+    /// in proxy logs, browser history, Referer headers). Instead the CMS
+    /// requests a ticket via POST /api/auth/lsp-ticket, which issues a 60-second
+    /// single-use token. The LSP endpoint redeems it and then discards it.
+    ///
+    /// Map key: sha256(raw_ticket); value: expiry instant.
+    pub lsp_tickets: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -59,15 +72,22 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let content_dir = project_dir.join("content");
         db::posts::sync_from_dir(&pool, &content_dir).await?;
 
+        // Pre-warm the dummy bcrypt hash used for timing-safe login. This
+        // triggers the LazyLock computation now (~300ms) rather than on the
+        // first login request for a non-existent user.
+        let _ = &*crate::api::auth::DUMMY_HASH;
+
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
             media_backend,
             rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
+            auth_rate_limiter: RateLimiter::new(10, std::time::Duration::from_secs(15 * 60)),
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
+            lsp_tickets: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
 
         // Set up file watcher
@@ -109,6 +129,21 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             }
                             Err(e) => eprintln!("Scheduled rebuild failed: {}", e),
                         }
+                    }
+                }
+            });
+        }
+
+        // Hourly cleanup of expired sessions.
+        {
+            let cleanup_pool = pool.clone();
+            tokio::spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_secs(3600));
+                interval.tick().await; // skip immediate first tick
+                loop {
+                    interval.tick().await;
+                    if let Err(e) = crate::db::sessions::delete_expired(&cleanup_pool).await {
+                        eprintln!("Session cleanup error: {e}");
                     }
                 }
             });

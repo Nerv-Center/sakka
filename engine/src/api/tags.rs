@@ -64,14 +64,16 @@ mod tests {
             tmp,
         ).unwrap();
         let state = Arc::new(AppState {
-            project_dir: tmp.to_path_buf(),
-            output_dir: tmp.join("public"),
-            api_token_hash: None,
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
             media_backend,
-            rate_limiter: crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
-            package_cache: Arc::new(crate::api::packages::PackageCache::new()),
+            rate_limiter:      crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
+            auth_rate_limiter: crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
-            lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(5)),
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
+            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

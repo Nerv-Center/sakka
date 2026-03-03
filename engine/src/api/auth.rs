@@ -1,9 +1,9 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use rand::RngExt;
 
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::Extension;
 use axum::Json;
@@ -15,6 +15,22 @@ use super::ApiError;
 
 /// 7-day session lifetime.
 const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
+
+/// A pre-computed bcrypt hash used when the requested username does not exist.
+///
+/// bcrypt::verify is run against this hash so that the response time for a
+/// non-existent username is indistinguishable from a wrong-password response,
+/// preventing user enumeration via timing. The hash is computed once at first
+/// access and cached; the startup warm-up in serve.rs ensures it is ready
+/// before the first request arrives.
+///
+/// IMPORTANT: the dummy hash MUST be a syntactically valid bcrypt hash so that
+/// bcrypt::verify runs the full computation rather than failing fast on a parse
+/// error (which would reveal that the user does not exist via timing).
+pub(crate) static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
+    bcrypt::hash("__sakka_dummy_timing_password__", bcrypt::DEFAULT_COST)
+        .expect("bcrypt failed to compute dummy hash")
+});
 
 // ---------------------------------------------------------------------------
 // AuthUser — injected into request extensions by the auth middleware
@@ -70,14 +86,53 @@ fn generate_token() -> String {
         .collect()
 }
 
-/// Sha256 hex of the invitation token (for invitation lookup).
-fn sha256_hex(input: &str) -> String {
+/// Sha256 hex of an input string.
+pub(crate) fn sha256_hex(input: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(input.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+
+/// Validate a username: 3–64 ASCII alphanumeric chars, underscores, or hyphens.
+///
+/// Restrictions prevent unicode lookalike attacks (e.g. Cyrillic `а` vs Latin
+/// `a`) and ensure usernames are safe in URLs and log files.
+fn validate_username(username: &str) -> Result<(), ApiError> {
+    let len = username.len();
+    if len < 3 {
+        return Err(ApiError::bad_request("username must be at least 3 characters"));
+    }
+    if len > 64 {
+        return Err(ApiError::bad_request("username must be at most 64 characters"));
+    }
+    if !username.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err(ApiError::bad_request(
+            "username may only contain letters, digits, underscores, and hyphens",
+        ));
+    }
+    Ok(())
+}
+
+/// Validate a password length.
+///
+/// Minimum 8 characters. Maximum 72 characters — bcrypt silently truncates
+/// inputs beyond 72 bytes, so two passwords differing only after byte 72 would
+/// produce the same hash. We reject over-long passwords rather than silently
+/// truncating them.
+fn validate_password(password: &str) -> Result<(), ApiError> {
+    if password.len() < 8 {
+        return Err(ApiError::bad_request("password must be at least 8 characters"));
+    }
+    if password.len() > 72 {
+        return Err(ApiError::bad_request(
+            "password must be at most 72 characters (bcrypt limit)",
+        ));
+    }
+    Ok(())
+}
+
 
 // ---------------------------------------------------------------------------
 // Handlers
@@ -92,10 +147,6 @@ pub async fn login(
     State(state): State<Arc<AppState>>,
     Json(body): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
-    // Constant-time helper: do a dummy bcrypt verify so timing is consistent
-    // whether the user exists or not.
-    const DUMMY_HASH: &str = "$2b$12$invalidhashfortimingequalisation000000000000000000000";
-
     let user_opt = crate::db::users::find_by_username(&state.pool, &body.username).await?;
 
     let (user, hash) = match user_opt {
@@ -103,7 +154,9 @@ pub async fn login(
             let h = u.password_hash.clone();
             (Some(u), h)
         }
-        None => (None, DUMMY_HASH.to_string()),
+        // Use the pre-computed valid dummy hash so bcrypt runs the full cost
+        // regardless — prevents user enumeration via response-time measurement.
+        None => (None, DUMMY_HASH.clone()),
     };
 
     let password_ok = bcrypt::verify(&body.password, &hash).unwrap_or(false);
@@ -199,12 +252,8 @@ pub async fn register(
 
     // --- Input validation ---
     let username = body.username.trim();
-    if username.is_empty() {
-        return Err(ApiError::bad_request("username must not be empty"));
-    }
-    if body.password.len() < 8 {
-        return Err(ApiError::bad_request("password must be at least 8 characters"));
-    }
+    validate_username(username)?;
+    validate_password(&body.password)?;
 
     // --- Uniqueness check ---
     if crate::db::users::find_by_username(pool, username).await?.is_some() {
@@ -257,6 +306,41 @@ pub async fn register(
     }))
 }
 
+/// `POST /auth/lsp-ticket`
+///
+/// Issues a short-lived (60-second), single-use ticket for the LSP WebSocket.
+///
+/// Storing the session token directly in the WebSocket URL (`?token=`) is
+/// unsafe: the URL appears in proxy access logs, browser history, and Referer
+/// headers. Instead the CMS calls this endpoint to get a ticket, then passes
+/// the ticket in the WebSocket URL. The LSP handler redeems and discards the
+/// ticket on first use, so even if the URL is logged it cannot be replayed.
+pub async fn lsp_ticket(
+    State(state): State<Arc<AppState>>,
+    // Presence of AuthUser proves the caller has a valid session.
+    Extension(_auth_user): Extension<AuthUser>,
+) -> impl IntoResponse {
+    let raw = generate_token();
+    let hash = sha256_hex(&raw);
+    let expiry = std::time::Instant::now() + std::time::Duration::from_secs(60);
+
+    {
+        let mut tickets = state.lsp_tickets.lock().unwrap();
+        // Lazy cleanup: sweep expired tickets while we have the lock.
+        let now = std::time::Instant::now();
+        tickets.retain(|_, exp| *exp > now);
+        tickets.insert(hash, expiry);
+    }
+
+    (
+        [(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+        )],
+        Json(serde_json::json!({ "ticket": raw })),
+    )
+}
+
 /// `GET /auth/me`
 ///
 /// Returns current user info from the injected `AuthUser` extension.
@@ -297,14 +381,16 @@ mod tests {
         )
         .unwrap();
         Arc::new(AppState {
-            project_dir:      tmp.to_path_buf(),
-            output_dir:       tmp.join("public"),
-            api_token_hash:   None,
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
             media_backend,
-            rate_limiter:     RateLimiter::new(100, Duration::from_secs(60)),
-            package_cache:    Arc::new(crate::api::packages::PackageCache::new()),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
-            lsp_semaphore:    Arc::new(tokio::sync::Semaphore::new(5)),
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
+            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         })
     }
 
@@ -552,6 +638,122 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    // --- input validation ---
+
+    #[tokio::test]
+    async fn test_register_username_too_short() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let err = register(
+            State(state),
+            Json(RegisterRequest {
+                username:         "ab".to_string(),
+                password:         "password12345".to_string(),
+                invitation_token: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_register_username_too_long() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let err = register(
+            State(state),
+            Json(RegisterRequest {
+                username:         "a".repeat(65),
+                password:         "password12345".to_string(),
+                invitation_token: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_register_username_invalid_chars() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // Unicode lookalike (Cyrillic 'а') must be rejected.
+        for bad in &["us er", "us@er", "us/er", "аdmin", "us\0er"] {
+            let err = register(
+                State(state.clone()),
+                Json(RegisterRequest {
+                    username:         bad.to_string(),
+                    password:         "password12345".to_string(),
+                    invitation_token: None,
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.0, StatusCode::BAD_REQUEST, "expected rejection of '{bad}'");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_register_password_too_long() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // 73 chars — one over bcrypt's 72-byte truncation limit.
+        let err = register(
+            State(state),
+            Json(RegisterRequest {
+                username:         "newuser".to_string(),
+                password:         "p".repeat(73),
+                invitation_token: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    // --- lsp_ticket ---
+
+    #[tokio::test]
+    async fn test_lsp_ticket_issued_and_single_use() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let auth = register_user(state.clone(), "tick-user", "password12345").await;
+
+        let auth_user = AuthUser {
+            id:       auth.user.id,
+            username: auth.user.username.clone(),
+            role:     auth.user.role.clone(),
+        };
+
+        // Issue a ticket
+        let resp = lsp_ticket(State(state.clone()), Extension(auth_user)).await;
+        let resp = resp.into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let ticket = json["ticket"].as_str().unwrap().to_string();
+        assert!(!ticket.is_empty());
+
+        // Ticket must be in the store
+        let hash = sha256_hex(&ticket);
+        assert!(state.lsp_tickets.lock().unwrap().contains_key(&hash));
+
+        // Simulate ticket redemption (as lsp_ws_handler does it)
+        let redeemed = {
+            let mut tickets = state.lsp_tickets.lock().unwrap();
+            let now = std::time::Instant::now();
+            match tickets.get(&hash).copied() {
+                Some(exp) if exp > now => { tickets.remove(&hash); true }
+                _ => false,
+            }
+        };
+        assert!(redeemed, "ticket must be redeemable");
+
+        // After redemption the ticket must be gone (single-use)
+        assert!(!state.lsp_tickets.lock().unwrap().contains_key(&hash));
     }
 
     // --- me ---

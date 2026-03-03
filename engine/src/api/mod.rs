@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{Request, StatusCode};
+use axum::http::{header, HeaderValue, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -48,6 +48,34 @@ async fn rate_limit_middleware(
         return (
             StatusCode::TOO_MANY_REQUESTS,
             serde_json::json!({ "error": "too many requests, slow down" }).to_string(),
+        )
+            .into_response();
+    }
+
+    next.run(req).await
+}
+
+/// Strict rate limiter applied only to login and register.
+///
+/// Limit: 10 requests per IP per 15 minutes. Loopback is NOT exempt — auth
+/// endpoints are the primary brute-force target and an SSRF from localhost
+/// must not bypass the limit.
+async fn auth_rate_limit_middleware(
+    State(state): State<ApiState>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> impl IntoResponse {
+    let ip = req
+        .extensions()
+        .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
+        .map(|ci| ci.0.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+
+    if !state.auth_rate_limiter.check(ip) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            serde_json::json!({ "error": "too many authentication attempts, try again later" })
+                .to_string(),
         )
             .into_response();
     }
@@ -119,10 +147,27 @@ async fn auth_middleware(
 }
 
 pub fn router(state: ApiState) -> Router {
-    // Read-only routes don't require auth
-    let public = Router::new()
+    // Login and register: strict per-IP rate limit + Cache-Control: no-store
+    // to prevent session tokens from being cached by proxies or browsers.
+    let auth_limited = Router::new()
         .route("/auth/login", post(auth::login))
         .route("/auth/register", post(auth::register))
+        .layer(middleware::from_fn(|req: Request<axum::body::Body>, next: Next| async move {
+            let mut res = next.run(req).await;
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+            );
+            res
+        }))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_rate_limit_middleware,
+        ));
+
+    // Read-only routes don't require auth
+    let public = Router::new()
+        .merge(auth_limited)
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
         .route("/spaces/{space}", get(spaces::get_one))
@@ -216,6 +261,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
+        // Issues a short-lived single-use ticket for the LSP WebSocket URL.
+        // Prevents the session token from appearing in proxy logs / browser history.
+        .route("/auth/lsp-ticket", post(auth::lsp_ticket))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     public
