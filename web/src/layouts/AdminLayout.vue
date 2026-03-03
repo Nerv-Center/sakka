@@ -1,7 +1,37 @@
 <script setup lang="ts">
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { listAllPosts, listSpaces } from '../api/client'
+import type { PostEntry, SpaceInfo } from '../api/types'
+import CommandPalette from '../components/CommandPalette.vue'
 
 const route = useRoute()
+
+// ── Command palette ────────────────────────────────────────────────────────
+const paletteOpen = ref(false)
+const palettePosts = ref<PostEntry[]>([])
+const paletteSpaces = ref<SpaceInfo[]>([])
+let paletteLoaded = false
+
+async function openPalette() {
+  if (!paletteLoaded) {
+    const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
+    palettePosts.value = p
+    paletteSpaces.value = s
+    paletteLoaded = true
+  }
+  paletteOpen.value = true
+}
+
+function handleGlobalKey(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    e.preventDefault()
+    paletteOpen.value ? (paletteOpen.value = false) : openPalette()
+  }
+}
+
+onMounted(() => document.addEventListener('keydown', handleGlobalKey))
+onUnmounted(() => document.removeEventListener('keydown', handleGlobalKey))
 
 const navSections = [
   { items: [
@@ -34,6 +64,18 @@ function isActive(path: string): boolean {
       <div class="px-5 pt-5 pb-4 text-lg font-bold text-white tracking-wide flex items-center gap-2">
         <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
         Sakka
+      </div>
+
+      <!-- Search / command palette trigger -->
+      <div class="px-3 pb-2">
+        <button
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-[#a0a3b1] bg-transparent border-none cursor-pointer hover:bg-white/8 hover:text-gray-300 transition-colors"
+          @click="openPalette"
+        >
+          <div class="i-carbon-search text-lg op-70"></div>
+          <span class="flex-1 text-left">Search</span>
+          <kbd class="text-[0.6rem] bg-white/10 text-white/40 px-1.5 py-0.5 rounded font-mono leading-none">Ctrl K</kbd>
+        </button>
       </div>
 
       <nav class="px-3 flex-1">
@@ -77,5 +119,12 @@ function isActive(path: string): boolean {
     <main class="flex-1 flex flex-col overflow-hidden min-w-0 bg-[#f4f5f7]">
       <RouterView />
     </main>
+
+    <CommandPalette
+      v-if="paletteOpen"
+      :posts="palettePosts"
+      :spaces="paletteSpaces"
+      @close="paletteOpen = false"
+    />
   </div>
 </template>
