@@ -1,0 +1,244 @@
+// Audit log CRUD not yet wired to API handlers; reserved for Phase 8 multi-user.
+#![allow(dead_code)]
+
+use anyhow::Result;
+use sqlx::SqlitePool;
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AuditRow {
+    pub id:            i64,
+    pub user_id:       Option<i64>,
+    pub action:        String,
+    pub resource_type: Option<String>,
+    pub resource_id:   Option<String>,
+    pub detail:        Option<String>,
+    pub ip_addr:       Option<String>,
+    pub created_at:    i64,
+}
+
+/// Well-known action strings. Use these constants to avoid typos in callers.
+pub mod actions {
+    pub const POST_CREATE:     &str = "post.create";
+    pub const POST_UPDATE:     &str = "post.update";
+    pub const POST_DELETE:     &str = "post.delete";
+    pub const POST_PUBLISH:    &str = "post.publish";
+    pub const MEDIA_UPLOAD:    &str = "media.upload";
+    pub const MEDIA_DELETE:    &str = "media.delete";
+    pub const USER_LOGIN:      &str = "user.login";
+    pub const USER_LOGOUT:     &str = "user.logout";
+    pub const USER_CREATE:     &str = "user.create";
+    pub const USER_DELETE:     &str = "user.delete";
+    pub const SETTINGS_UPDATE: &str = "settings.update";
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn log(
+    pool:          &SqlitePool,
+    user_id:       Option<i64>,
+    action:        &str,
+    resource_type: Option<&str>,
+    resource_id:   Option<&str>,
+    detail:        Option<&str>,
+    ip_addr:       Option<&str>,
+) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(
+        "INSERT INTO audit_log
+         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(user_id)
+    .bind(action)
+    .bind(resource_type)
+    .bind(resource_id)
+    .bind(detail)
+    .bind(ip_addr)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// List all events, newest first. Use `limit`/`offset` for pagination.
+pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<AuditRow>> {
+    let rows = sqlx::query_as::<_, AuditRow>(
+        "SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn list_for_user(
+    pool:    &SqlitePool,
+    user_id: i64,
+    limit:   i64,
+    offset:  i64,
+) -> Result<Vec<AuditRow>> {
+    let rows = sqlx::query_as::<_, AuditRow>(
+        "SELECT * FROM audit_log
+         WHERE user_id = ?
+         ORDER BY created_at DESC, id DESC
+         LIMIT ? OFFSET ?",
+    )
+    .bind(user_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn list_for_resource(
+    pool:          &SqlitePool,
+    resource_type: &str,
+    resource_id:   &str,
+) -> Result<Vec<AuditRow>> {
+    let rows = sqlx::query_as::<_, AuditRow>(
+        "SELECT * FROM audit_log
+         WHERE resource_type = ? AND resource_id = ?
+         ORDER BY created_at DESC, id DESC",
+    )
+    .bind(resource_type)
+    .bind(resource_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::init_in_memory;
+
+    async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
+        crate::db::users::create(pool, username, "$2b$hash", crate::db::users::Role::Author)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_log_and_list() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("tech/linux/wayland"), None, Some("127.0.0.1")).await.unwrap();
+
+        let entries = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].user_id, Some(uid));
+        assert_eq!(entries[0].action, actions::POST_CREATE);
+        assert_eq!(entries[0].resource_type.as_deref(), Some("post"));
+        assert_eq!(entries[0].resource_id.as_deref(), Some("tech/linux/wayland"));
+        assert_eq!(entries[0].ip_addr.as_deref(), Some("127.0.0.1"));
+    }
+
+    #[tokio::test]
+    async fn test_multiple_entries_ordered_desc() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "bob").await;
+        log(&pool, Some(uid), actions::POST_CREATE, None, None, None, None).await.unwrap();
+        log(&pool, Some(uid), actions::POST_UPDATE, None, None, None, None).await.unwrap();
+        log(&pool, Some(uid), actions::POST_DELETE, None, None, None, None).await.unwrap();
+
+        let entries = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries.len(), 3);
+        // Newest first
+        assert_eq!(entries[0].action, actions::POST_DELETE);
+        assert_eq!(entries[2].action, actions::POST_CREATE);
+    }
+
+    #[tokio::test]
+    async fn test_list_pagination() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "carol").await;
+        for i in 0..5 {
+            log(&pool, Some(uid), actions::MEDIA_UPLOAD, Some("media"), Some(&i.to_string()), None, None).await.unwrap();
+        }
+
+        let page1 = list(&pool, 2, 0).await.unwrap();
+        let page2 = list(&pool, 2, 2).await.unwrap();
+        assert_eq!(page1.len(), 2);
+        assert_eq!(page2.len(), 2);
+        assert_ne!(page1[0].id, page2[0].id);
+    }
+
+    #[tokio::test]
+    async fn test_list_for_user_filters_correctly() {
+        let pool = init_in_memory().await.unwrap();
+        let u1 = make_user(&pool, "u1").await;
+        let u2 = make_user(&pool, "u2").await;
+        log(&pool, Some(u1), actions::USER_LOGIN, None, None, None, None).await.unwrap();
+        log(&pool, Some(u1), actions::POST_CREATE, None, None, None, None).await.unwrap();
+        log(&pool, Some(u2), actions::USER_LOGIN, None, None, None, None).await.unwrap();
+
+        let u1_log = list_for_user(&pool, u1, 10, 0).await.unwrap();
+        assert_eq!(u1_log.len(), 2);
+        assert!(u1_log.iter().all(|e| e.user_id == Some(u1)));
+    }
+
+    #[tokio::test]
+    async fn test_list_for_resource_filters_correctly() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "dave").await;
+        log(&pool, Some(uid), actions::POST_UPDATE, Some("post"), Some("slug-a"), None, None).await.unwrap();
+        log(&pool, Some(uid), actions::POST_DELETE, Some("post"), Some("slug-a"), None, None).await.unwrap();
+        log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("slug-b"), None, None).await.unwrap();
+
+        let slug_a = list_for_resource(&pool, "post", "slug-a").await.unwrap();
+        assert_eq!(slug_a.len(), 2);
+        assert!(slug_a.iter().all(|e| e.resource_id.as_deref() == Some("slug-a")));
+    }
+
+    #[tokio::test]
+    async fn test_null_user_id_for_system_action() {
+        let pool = init_in_memory().await.unwrap();
+        log(&pool, None, actions::POST_PUBLISH, Some("post"), Some("slug"), None, None).await.unwrap();
+
+        let entries = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].user_id.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_detail_json_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "eve").await;
+        let detail = r#"{"old_title":"foo","new_title":"bar"}"#;
+        log(&pool, Some(uid), actions::POST_UPDATE, Some("post"), Some("slug"), Some(detail), None).await.unwrap();
+
+        let entry = list(&pool, 1, 0).await.unwrap().into_iter().next().unwrap();
+        assert_eq!(entry.detail.as_deref(), Some(detail));
+    }
+
+    #[tokio::test]
+    async fn test_sql_injection_in_action() {
+        let pool = init_in_memory().await.unwrap();
+        let injection = "'; DROP TABLE audit_log; --";
+        log(&pool, None, injection, None, None, None, None).await.unwrap();
+        // Table must survive.
+        let entries = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].action, injection);
+    }
+
+    #[tokio::test]
+    async fn test_sql_injection_in_resource_id() {
+        let pool = init_in_memory().await.unwrap();
+        let injection = "'; DELETE FROM audit_log; --";
+        log(&pool, None, actions::POST_DELETE, Some("post"), Some(injection), None, None).await.unwrap();
+        let entries = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].resource_id.as_deref(), Some(injection));
+    }
+
+    #[tokio::test]
+    async fn test_sql_injection_in_ip_addr() {
+        let pool = init_in_memory().await.unwrap();
+        let injection = "1.2.3.4'; DROP TABLE audit_log; --";
+        log(&pool, None, actions::USER_LOGIN, None, None, None, Some(injection)).await.unwrap();
+        let entries = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries[0].ip_addr.as_deref(), Some(injection));
+    }
+}

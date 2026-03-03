@@ -4,8 +4,14 @@ use anyhow::Result;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
+pub mod api_tokens;
+pub mod audit;
+pub mod invitations;
+pub mod media;
+pub mod permissions;
 pub mod posts;
 pub mod sessions;
+pub mod settings;
 pub mod users;
 
 pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
