@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
 import { useLocale } from '../../composables/useLocale'
+import { useSelection } from '../../composables/useSelection'
+import BulkActionBar from '../ui/BulkActionBar.vue'
+import Badge from '../ui/Badge.vue'
 import QuickEditRow from './QuickEditRow.vue'
 
 const { formatDate } = useLocale()
@@ -59,36 +62,8 @@ function postKey(p: PostEntry) {
   return `${p.space}/${p.category}/${p.slug}`
 }
 
-const selected = ref(new Set<string>())
-
-const allSelected = computed(() =>
-  sortedPosts.value.length > 0 && sortedPosts.value.every(p => selected.value.has(postKey(p)))
-)
-
-// Clean up selection when posts change (e.g. after delete/move)
-watch(() => props.posts, (newPosts) => {
-  const validKeys = new Set(newPosts.map(postKey))
-  const cleaned = new Set([...selected.value].filter(k => validKeys.has(k)))
-  if (cleaned.size !== selected.value.size) {
-    selected.value = cleaned
-  }
-})
-
-function toggleSelectAll() {
-  if (allSelected.value) {
-    selected.value = new Set()
-  } else {
-    selected.value = new Set(sortedPosts.value.map(postKey))
-  }
-}
-
-function toggleSelect(post: PostEntry) {
-  const key = postKey(post)
-  const next = new Set(selected.value)
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  selected.value = next
-}
+const { selected, allSelected, toggleSelectAll, toggleSelect, clearSelection } =
+  useSelection(() => sortedPosts.value, postKey)
 
 function emitMoveSelected() {
   const toMove = sortedPosts.value.filter(p => selected.value.has(postKey(p)))
@@ -116,11 +91,7 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
 
 <template>
   <!-- Bulk action bar -->
-  <div
-    v-if="selected.size > 0"
-    class="flex items-center gap-3 mb-3 px-3 py-2 bg-indigo-50 rounded-md border border-indigo-200"
-  >
-    <span class="text-sm text-indigo-700 font-medium">{{ selected.size }} selected</span>
+  <BulkActionBar v-if="selected.size > 0" :count="selected.size" @clear="clearSelection">
     <button
       class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 cursor-pointer transition-colors border-none flex items-center gap-1"
       @click="emitMoveSelected"
@@ -135,13 +106,7 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
       <div class="i-carbon-trash-can text-xs"></div>
       Move to Trash
     </button>
-    <button
-      class="px-2.5 py-1 text-xs rounded-md border border-indigo-300 text-indigo-600 bg-white hover:bg-indigo-50 cursor-pointer transition-colors"
-      @click="selected = new Set()"
-    >
-      Clear selection
-    </button>
-  </div>
+  </BulkActionBar>
 
   <!-- Table -->
   <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
@@ -212,43 +177,21 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
           </td>
           <td class="py-2.5 px-4">
             <div class="font-mono text-xs text-gray-500">{{ post.space }}/{{ post.category }}</div>
-            <span
+            <Badge
               v-if="spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
-              class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium mt-0.5"
-              :class="spaceTypeMap[post.space] === 'wiki'
-                ? 'bg-blue-50 text-blue-600'
-                : 'bg-amber-50 text-amber-600'"
-            >
-              {{ spaceTypeMap[post.space] }}
-            </span>
+              :variant="spaceTypeMap[post.space]"
+              size="xs"
+              class="mt-0.5"
+            >{{ spaceTypeMap[post.space] }}</Badge>
           </td>
           <td class="py-2.5 px-4 text-gray-500">{{ formatDate(post.date) }}</td>
           <td class="py-2.5 px-4">
             <div class="flex items-center gap-1 flex-wrap">
-              <span
-                class="inline-block px-2 py-0.5 rounded-full text-xs font-medium"
-                :class="post.draft
-                  ? 'bg-amber-50 text-amber-700'
-                  : post.publish_at && new Date(post.publish_at) > new Date()
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'bg-emerald-50 text-emerald-700'"
-              >
-                {{ post.draft ? 'Draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'Scheduled' : 'Published' }}
-              </span>
-              <span
-                v-if="post.sticky"
-                class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 text-indigo-600"
-                title="Pinned"
-              >
-                Pinned
-              </span>
-              <span
-                v-if="post.visibility === 'unlisted'"
-                class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-gray-100 text-gray-500"
-                title="Unlisted"
-              >
-                Unlisted
-              </span>
+              <Badge
+                :variant="post.draft ? 'draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'scheduled' : 'published'"
+              >{{ post.draft ? 'Draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'Scheduled' : 'Published' }}</Badge>
+              <Badge v-if="post.sticky" variant="pinned" size="xs" title="Pinned">Pinned</Badge>
+              <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs" title="Unlisted">Unlisted</Badge>
             </div>
           </td>
           <td class="py-2.5 px-4">

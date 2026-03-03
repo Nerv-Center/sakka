@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
+import EmptyState from '../ui/EmptyState.vue'
+import Badge from '../ui/Badge.vue'
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -50,9 +52,7 @@ const rows = computed((): FlatRow[] => {
 
 <template>
   <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
-    <div v-if="rows.length === 0" class="text-sm text-gray-400 py-12 text-center">
-      No pages yet.
-    </div>
+    <EmptyState v-if="rows.length === 0" compact>No pages yet.</EmptyState>
     <div v-else class="divide-y divide-gray-100">
       <div
         v-for="{ post, depth } in rows"
@@ -72,10 +72,7 @@ const rows = computed((): FlatRow[] => {
             {{ post.summary }}
           </div>
         </button>
-        <span
-          v-if="post.draft"
-          class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium shrink-0"
-        >Draft</span>
+        <Badge v-if="post.draft" variant="draft" size="xs" class="shrink-0">Draft</Badge>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button
             class="text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"

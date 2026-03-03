@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { getMediaConfig, updateMediaConfig } from '../../api/client'
 import type { MediaConfigResponse } from '../../api/types'
 import { useSaveState } from '../../composables/useSaveState'
+import { usePageLoad } from '../../composables/usePageLoad'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '../../components/ui/LoadingPlaceholder.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
 import SearchSelect from '../../components/SearchSelect.vue'
@@ -20,7 +22,6 @@ const accessKey = ref('')
 const secretKey = ref('')
 const pathStyle = ref(false)
 
-const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
 const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
   backend.value, endpoint.value, bucket.value, region.value,
@@ -28,23 +29,17 @@ const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
 ])
 const isDirty = computed(() => formDirty.value || accessKey.value !== '' || secretKey.value !== '')
 
-onMounted(async () => {
-  try {
-    const c = await getMediaConfig()
-    config.value = c
-    backend.value = c.backend
-    endpoint.value = c.endpoint ?? ''
-    bucket.value = c.bucket ?? ''
-    region.value = c.region ?? ''
-    publicUrl.value = c.public_url ?? ''
-    pathStyle.value = c.path_style
-    takeSnapshot()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load media settings'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const c = await getMediaConfig()
+  config.value = c
+  backend.value = c.backend
+  endpoint.value = c.endpoint ?? ''
+  bucket.value = c.bucket ?? ''
+  region.value = c.region ?? ''
+  publicUrl.value = c.public_url ?? ''
+  pathStyle.value = c.path_style
+  takeSnapshot()
+}, error)
 
 const backendOptions = computed(() => [
   { name: 'Local filesystem', slug: 'local' },
@@ -71,7 +66,7 @@ function saveConfig() {
 </script>
 
 <template>
-  <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading...</div>
+  <LoadingPlaceholder v-if="loading" text="Loading media settings..." />
 
   <template v-else>
     <div class="max-w-xl space-y-4">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAllPosts, listSpaces, listTags, deletePost, movePost, updatePost } from '../api/client'
 import type { PostEntry, SpaceInfo, TagInfo, UpdatePost } from '../api/types'
@@ -13,13 +13,15 @@ import ContentFilterBar from '../components/content/ContentFilterBar.vue'
 import PostTable from '../components/content/PostTable.vue'
 import WikiTree from '../components/content/WikiTree.vue'
 import NotesList from '../components/content/NotesList.vue'
+import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import { usePageLoad } from '../composables/usePageLoad'
 
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
 const spaces = ref<SpaceInfo[]>([])
 const allTags = ref<TagInfo[]>([])
-const loading = ref(true)
 const error = ref('')
 
 // Filters
@@ -32,18 +34,12 @@ const includeTags = ref<string[]>([])
 const excludeTags = ref<string[]>([])
 const showTagFilter = ref(false)
 
-onMounted(async () => {
-  try {
-    const [p, s, t] = await Promise.all([listAllPosts(), listSpaces(), listTags()])
-    posts.value = p
-    spaces.value = s
-    allTags.value = t
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load posts'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const [p, s, t] = await Promise.all([listAllPosts(), listSpaces(), listTags()])
+  posts.value = p
+  spaces.value = s
+  allTags.value = t
+}, error)
 
 // Reset category when space changes
 watch(filterSpace, () => {
@@ -270,19 +266,13 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
     />
 
     <!-- Loading -->
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">
-      Loading posts...
-    </div>
+    <LoadingPlaceholder v-if="loading" text="Loading posts..." />
 
     <!-- Empty -->
-    <div v-else-if="filteredPosts.length === 0 && !error" class="text-sm text-gray-400 py-12 text-center">
-      <template v-if="posts.length === 0">
-        No posts yet. Create your first one!
-      </template>
-      <template v-else>
-        No posts match your filters.
-      </template>
-    </div>
+    <EmptyState v-else-if="filteredPosts.length === 0 && !error">
+      <template v-if="posts.length === 0">No posts yet. Create your first one!</template>
+      <template v-else>No posts match your filters.</template>
+    </EmptyState>
 
     <!-- Wiki tree view -->
     <WikiTree

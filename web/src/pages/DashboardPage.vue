@@ -1,29 +1,26 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAllPosts, listSpaces } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
-import SectionCard from '../components/ui/SectionCard.vue'
 import NewPostModal from '../components/ui/NewPostModal.vue'
+import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import StatCard from '../components/ui/StatCard.vue'
+import Badge from '../components/ui/Badge.vue'
+import { usePageLoad } from '../composables/usePageLoad'
 import { useLocale } from '../composables/useLocale'
 
 const { formatDate } = useLocale()
-
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
 const spaces = ref<SpaceInfo[]>([])
-const loading = ref(true)
 
-onMounted(async () => {
-  try {
-    const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
-    posts.value = p
-    spaces.value = s
-  } finally {
-    loading.value = false
-  }
+const { loading } = usePageLoad(async () => {
+  const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
+  posts.value = p
+  spaces.value = s
 })
 
 const totalPosts = computed(() => posts.value.length)
@@ -59,27 +56,15 @@ function handleNewPostConfirm(space: string, category: string) {
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading...</div>
+    <LoadingPlaceholder v-if="loading" text="Loading..." />
 
     <template v-else>
       <!-- Stats -->
       <div class="grid grid-cols-4 gap-4 mb-8">
-        <SectionCard>
-          <div class="text-sm text-gray-500 mb-1">Total Posts</div>
-          <div class="text-2xl font-semibold text-gray-900">{{ totalPosts }}</div>
-        </SectionCard>
-        <SectionCard>
-          <div class="text-sm text-gray-500 mb-1">Published</div>
-          <div class="text-2xl font-semibold text-emerald-600">{{ publishedCount }}</div>
-        </SectionCard>
-        <SectionCard>
-          <div class="text-sm text-gray-500 mb-1">Drafts</div>
-          <div class="text-2xl font-semibold text-amber-600">{{ draftCount }}</div>
-        </SectionCard>
-        <SectionCard>
-          <div class="text-sm text-gray-500 mb-1">Spaces</div>
-          <div class="text-2xl font-semibold text-gray-900">{{ spaceCount }}</div>
-        </SectionCard>
+        <StatCard label="Total Posts" :value="totalPosts" />
+        <StatCard label="Published" :value="publishedCount" value-class="text-emerald-600" />
+        <StatCard label="Drafts" :value="draftCount" value-class="text-amber-600" />
+        <StatCard label="Spaces" :value="spaceCount" />
       </div>
 
       <!-- Recent posts -->
@@ -108,14 +93,9 @@ function handleNewPostConfirm(space: string, category: string) {
               <div class="text-sm font-medium text-gray-900 truncate">{{ post.title }}</div>
               <div class="text-xs text-gray-400">{{ post.space }}/{{ post.category }}</div>
             </div>
-            <span
-              class="inline-block px-2 py-0.5 rounded-full text-xs font-medium shrink-0"
-              :class="post.draft
-                ? 'bg-amber-50 text-amber-700'
-                : 'bg-emerald-50 text-emerald-700'"
-            >
+            <Badge :variant="post.draft ? 'draft' : 'published'" class="shrink-0">
               {{ post.draft ? 'Draft' : 'Published' }}
-            </span>
+            </Badge>
             <div class="text-xs text-gray-400 shrink-0">{{ formatDate(post.date) }}</div>
           </div>
         </div>

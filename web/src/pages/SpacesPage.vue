@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   getSettings, listSpaces, listCategories,
@@ -11,6 +11,9 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import FormField from '../components/ui/FormField.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
 import SearchSelect from '../components/SearchSelect.vue'
+import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import { usePageLoad } from '../composables/usePageLoad'
 
 const router = useRouter()
 
@@ -23,27 +26,20 @@ const newSpaceName = ref('')
 const newSpaceTheme = ref('')
 const creatingSpace = ref(false)
 
-const loading = ref(true)
 const error = ref('')
 
-onMounted(async () => {
-  try {
-    const [settings, sbs] = await Promise.all([getSettings(), listSpaces()])
-    themes.value = settings.themes
-    spaces.value = sbs
+const { loading } = usePageLoad(async () => {
+  const [settings, sbs] = await Promise.all([getSettings(), listSpaces()])
+  themes.value = settings.themes
+  spaces.value = sbs
 
-    const catResults = await Promise.all(
-      sbs.map(sb => listCategories(sb.slug).then(cats => [sb.slug, cats] as const))
-    )
-    for (const [slug, cats] of catResults) {
-      spaceCategories.value[slug] = cats
-    }
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load spaces'
-  } finally {
-    loading.value = false
+  const catResults = await Promise.all(
+    sbs.map(sb => listCategories(sb.slug).then(cats => [sb.slug, cats] as const))
+  )
+  for (const [slug, cats] of catResults) {
+    spaceCategories.value[slug] = cats
   }
-})
+}, error)
 
 async function handleSpaceThemeChange(slug: string, theme: string) {
   try {
@@ -96,7 +92,7 @@ const themeOptions = computed(() => [
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading spaces...</div>
+    <LoadingPlaceholder v-if="loading" text="Loading spaces..." />
 
     <template v-else>
       <div class="max-w-xl">
@@ -133,9 +129,7 @@ const themeOptions = computed(() => [
 
         <!-- Space list -->
         <SectionCard>
-          <div v-if="spaces.length === 0" class="text-sm text-gray-400 py-4 text-center">
-            No spaces yet.
-          </div>
+          <EmptyState v-if="spaces.length === 0" compact>No spaces yet.</EmptyState>
           <div v-else class="divide-y divide-gray-100">
             <div
               v-for="sb in spaces"

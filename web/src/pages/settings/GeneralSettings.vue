@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
+import { usePageLoad } from '../../composables/usePageLoad'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import { useLocale, LOCALE_OPTIONS, DATE_FORMAT_OPTIONS } from '../../composables/useLocale'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '../../components/ui/LoadingPlaceholder.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
 import SearchSelect from '../../components/SearchSelect.vue'
@@ -18,7 +20,6 @@ const siteLocale = ref('')
 const siteDateFormat = ref('short')
 const themes = ref<string[]>([])
 
-const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
 const { setLocale, setDateFormat } = useLocale()
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
@@ -26,26 +27,20 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   postsPerPage.value, siteLocale.value, siteDateFormat.value,
 ])
 
-onMounted(async () => {
-  try {
-    const settings = await getSettings()
-    title.value = settings.config.title
-    baseUrl.value = settings.config.base_url
-    description.value = settings.config.description ?? ''
-    defaultTheme.value = settings.config.default_theme ?? ''
-    postsPerPage.value = settings.config.posts_per_page ?? 10
-    siteLocale.value = settings.config.locale ?? ''
-    siteDateFormat.value = settings.config.date_format ?? 'short'
-    themes.value = settings.themes
-    setLocale(siteLocale.value)
-    setDateFormat(siteDateFormat.value)
-    takeSnapshot()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load settings'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const settings = await getSettings()
+  title.value = settings.config.title
+  baseUrl.value = settings.config.base_url
+  description.value = settings.config.description ?? ''
+  defaultTheme.value = settings.config.default_theme ?? ''
+  postsPerPage.value = settings.config.posts_per_page ?? 10
+  siteLocale.value = settings.config.locale ?? ''
+  siteDateFormat.value = settings.config.date_format ?? 'short'
+  themes.value = settings.themes
+  setLocale(siteLocale.value)
+  setDateFormat(siteDateFormat.value)
+  takeSnapshot()
+}, error)
 
 const themeOptions = computed(() => [
   { name: 'Default', slug: '' },
@@ -73,7 +68,7 @@ function saveSettings() {
 </script>
 
 <template>
-  <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading settings...</div>
+  <LoadingPlaceholder v-if="loading" text="Loading settings..." />
 
   <template v-else>
     <div class="max-w-xl">

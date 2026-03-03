@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import {
   listLibModules, updateLibModule, deleteLibModule,
   listBundles, searchPackages, freezeBundle,
@@ -11,6 +11,10 @@ import SectionCard from '../components/ui/SectionCard.vue'
 import SearchSelect from '../components/SearchSelect.vue'
 import BundleCard from '../components/library/BundleCard.vue'
 import PackageCard from '../components/library/PackageCard.vue'
+import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import StatCard from '../components/ui/StatCard.vue'
+import { usePageLoad } from '../composables/usePageLoad'
 
 // --- State ---
 const tab = ref<'modules' | 'browse'>('modules')
@@ -19,7 +23,6 @@ const showNewModule = ref(false)
 const newModuleName = ref('')
 const creating = ref(false)
 const deleting = ref('')
-const loading = ref(true)
 const error = ref('')
 
 // Browse tab state
@@ -43,15 +46,9 @@ const totalPages = computed(() => Math.max(1, Math.ceil(packageTotal.value / pac
 const totalExports = computed(() => modules.value.reduce((sum, m) => sum + m.exports.length, 0))
 
 // --- Load modules ---
-onMounted(async () => {
-  try {
-    modules.value = await listLibModules()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load library'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  modules.value = await listLibModules()
+}, error)
 
 // --- My Modules logic ---
 
@@ -262,7 +259,7 @@ const categoryOptions = computed(() =>
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading library...</div>
+    <LoadingPlaceholder v-if="loading" text="Loading library..." />
 
     <template v-else>
       <!-- Tabs -->
@@ -285,14 +282,8 @@ const categoryOptions = computed(() =>
 
         <!-- Stats -->
         <div class="grid grid-cols-2 gap-4 mb-6">
-          <SectionCard>
-            <div class="text-sm text-gray-500 mb-1">Modules</div>
-            <div class="text-2xl font-semibold text-gray-900">{{ modules.length }}</div>
-          </SectionCard>
-          <SectionCard>
-            <div class="text-sm text-gray-500 mb-1">Total Exports</div>
-            <div class="text-2xl font-semibold text-indigo-600">{{ totalExports }}</div>
-          </SectionCard>
+          <StatCard label="Modules" :value="modules.length" />
+          <StatCard label="Total Exports" :value="totalExports" value-class="text-indigo-600" />
         </div>
 
         <!-- New module form -->
@@ -320,9 +311,9 @@ const categoryOptions = computed(() =>
 
         <!-- Module list -->
         <SectionCard>
-          <div v-if="modules.length === 0" class="text-sm text-gray-400 py-4 text-center">
+          <EmptyState v-if="modules.length === 0" compact>
             No library modules yet. Create one to share reusable Typst functions across posts.
-          </div>
+          </EmptyState>
           <div v-else class="divide-y divide-gray-100">
             <div
               v-for="m in modules"
@@ -387,10 +378,7 @@ const categoryOptions = computed(() =>
       <div v-if="tab === 'browse'">
         <ErrorBanner v-if="browseError" :message="browseError" @dismiss="browseError = ''" />
 
-        <div v-if="browseLoading && !browseLoaded" class="text-sm text-gray-400 py-12 text-center flex flex-col items-center gap-2">
-          <div class="i-carbon-renew text-xl text-gray-300 animate-spin"></div>
-          Loading packages...
-        </div>
+        <LoadingPlaceholder v-if="browseLoading && !browseLoaded" text="Loading packages..." spinner />
 
         <template v-if="browseLoaded">
           <!-- Recommended for Blogs -->

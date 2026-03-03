@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import {
   getSettings, listThemes, listSpaces,
   createTheme, deleteTheme,
@@ -9,6 +9,9 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
 import SearchSelect from '../components/SearchSelect.vue'
+import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import { usePageLoad } from '../composables/usePageLoad'
 
 const themeList = ref<ThemeInfo[]>([])
 const defaultTheme = ref('')
@@ -20,23 +23,16 @@ const newThemeFrom = ref('')
 const creatingTheme = ref(false)
 const deletingTheme = ref('')
 
-const loading = ref(true)
 const error = ref('')
 
-onMounted(async () => {
-  try {
-    const [settings, thms, sbs] = await Promise.all([
-      getSettings(), listThemes(), listSpaces(),
-    ])
-    defaultTheme.value = settings.config.default_theme ?? ''
-    themeList.value = thms
-    spaces.value = sbs
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load themes'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const [settings, thms, sbs] = await Promise.all([
+    getSettings(), listThemes(), listSpaces(),
+  ])
+  defaultTheme.value = settings.config.default_theme ?? ''
+  themeList.value = thms
+  spaces.value = sbs
+}, error)
 
 function isThemeInUse(slug: string): boolean {
   const siteTheme = defaultTheme.value || 'default'
@@ -98,7 +94,7 @@ const themeFromOptions = computed(() => [
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading themes...</div>
+    <LoadingPlaceholder v-if="loading" text="Loading themes..." />
 
     <template v-else>
       <div class="max-w-xl">
@@ -133,9 +129,7 @@ const themeFromOptions = computed(() => [
 
         <!-- Theme list -->
         <SectionCard>
-          <div v-if="themeList.length === 0" class="text-sm text-gray-400 py-4 text-center">
-            No themes found.
-          </div>
+          <EmptyState v-if="themeList.length === 0" compact>No themes found.</EmptyState>
           <div v-else class="divide-y divide-gray-100">
             <div
               v-for="t in themeList"

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '../../api/client'
 import type { GitStatus, GitConfigResponse } from '../../api/types'
 import { useSaveState } from '../../composables/useSaveState'
+import { usePageLoad } from '../../composables/usePageLoad'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '../../components/ui/LoadingPlaceholder.vue'
 import FormField from '../../components/ui/FormField.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
 import SearchSelect from '../../components/SearchSelect.vue'
@@ -18,7 +20,6 @@ const authMethod = ref('none')
 const username = ref('')
 const token = ref('')
 
-const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
 const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
   enabled.value, remoteUrl.value, authMethod.value, username.value,
@@ -33,22 +34,16 @@ const authOptions = [
   { name: 'Personal Access Token', slug: 'token' },
 ]
 
-onMounted(async () => {
-  try {
-    const [s, c] = await Promise.all([getGitStatus(), getGitConfig()])
-    status.value = s
-    config.value = c
-    enabled.value = c.enabled
-    remoteUrl.value = c.remote_url ?? ''
-    authMethod.value = c.auth_method ?? 'none'
-    username.value = c.username ?? ''
-    takeSnapshot()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load version settings'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const [s, c] = await Promise.all([getGitStatus(), getGitConfig()])
+  status.value = s
+  config.value = c
+  enabled.value = c.enabled
+  remoteUrl.value = c.remote_url ?? ''
+  authMethod.value = c.auth_method ?? 'none'
+  username.value = c.username ?? ''
+  takeSnapshot()
+}, error)
 
 function saveConfig() {
   save(async () => {
@@ -83,7 +78,7 @@ async function handleSync() {
 </script>
 
 <template>
-  <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading...</div>
+  <LoadingPlaceholder v-if="loading" text="Loading version settings..." />
 
   <template v-else>
     <div class="max-w-xl space-y-4">

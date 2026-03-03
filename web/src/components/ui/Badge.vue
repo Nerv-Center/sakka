@@ -1,0 +1,31 @@
+<script setup lang="ts">
+const props = defineProps<{
+  variant: string
+  size?: 'sm' | 'xs'
+}>()
+
+const variantClasses: Record<string, string> = {
+  draft:     'bg-amber-50 text-amber-700',
+  published: 'bg-emerald-50 text-emerald-700',
+  scheduled: 'bg-indigo-50 text-indigo-700',
+  pinned:    'bg-indigo-50 text-indigo-600',
+  unlisted:  'bg-gray-100 text-gray-500',
+  wiki:      'bg-blue-50 text-blue-600',
+  notes:     'bg-amber-50 text-amber-600',
+  gray:      'bg-gray-100 text-gray-500',
+  indigo:    'bg-indigo-50 text-indigo-600',
+  emerald:   'bg-emerald-50 text-emerald-700',
+}
+</script>
+
+<template>
+  <span
+    class="inline-block rounded-full font-medium"
+    :class="[
+      size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs',
+      variantClasses[variant] ?? 'bg-gray-100 text-gray-500',
+    ]"
+  >
+    <slot />
+  </span>
+</template>

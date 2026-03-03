@@ -1,27 +1,25 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { listTrash, restorePost, permanentlyDelete } from '../api/client'
 import type { TrashedPost } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
+import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import BulkActionBar from '../components/ui/BulkActionBar.vue'
 import { useLocale } from '../composables/useLocale'
+import { usePageLoad } from '../composables/usePageLoad'
+import { useSelection } from '../composables/useSelection'
 
 const { formatRelative } = useLocale()
 
 const items = ref<TrashedPost[]>([])
-const loading = ref(true)
 const error = ref('')
 
-onMounted(async () => {
-  try {
-    items.value = await listTrash()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load trash'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  items.value = await listTrash()
+}, error)
 
 const headerCount = computed(() => `${items.value.length} items`)
 
@@ -30,26 +28,8 @@ function itemKey(p: TrashedPost) {
   return `${p.space}/${p.category}/${p.slug}`
 }
 
-const selected = ref(new Set<string>())
-const allSelected = computed(() =>
-  items.value.length > 0 && items.value.every(p => selected.value.has(itemKey(p)))
-)
-
-function toggleSelectAll() {
-  if (allSelected.value) {
-    selected.value = new Set()
-  } else {
-    selected.value = new Set(items.value.map(itemKey))
-  }
-}
-
-function toggleSelect(post: TrashedPost) {
-  const key = itemKey(post)
-  const next = new Set(selected.value)
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  selected.value = next
-}
+const { selected, allSelected, toggleSelectAll, toggleSelect, clearSelection } =
+  useSelection(() => items.value, itemKey)
 
 // --- Restore ---
 const restoring = ref(false)
@@ -59,7 +39,6 @@ async function restoreOne(post: TrashedPost) {
   try {
     await restorePost(post.space, post.category, post.slug)
     items.value = items.value.filter(p => itemKey(p) !== itemKey(post))
-    selected.value = new Set([...selected.value].filter(k => k !== itemKey(post)))
   } catch (e: any) {
     error.value = e.message || 'Restore failed'
   } finally {
@@ -76,7 +55,6 @@ async function restoreSelected() {
     }
     const restoredKeys = new Set(toRestore.map(itemKey))
     items.value = items.value.filter(p => !restoredKeys.has(itemKey(p)))
-    selected.value = new Set()
   } catch (e: any) {
     error.value = e.message || 'Restore failed'
   } finally {
@@ -106,7 +84,6 @@ async function executeDestroy() {
     }
     const destroyedKeys = new Set(confirmDestroy.value.map(itemKey))
     items.value = items.value.filter(p => !destroyedKeys.has(itemKey(p)))
-    selected.value = new Set([...selected.value].filter(k => !destroyedKeys.has(k)))
     confirmDestroy.value = null
   } catch (e: any) {
     error.value = e.message || 'Delete failed'
@@ -124,11 +101,7 @@ async function executeDestroy() {
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
 
     <!-- Bulk action bar -->
-    <div
-      v-if="selected.size > 0"
-      class="flex items-center gap-3 mb-3 px-3 py-2 bg-indigo-50 rounded-md border border-indigo-200"
-    >
-      <span class="text-sm text-indigo-700 font-medium">{{ selected.size }} selected</span>
+    <BulkActionBar v-if="selected.size > 0" :count="selected.size" @clear="clearSelection">
       <button
         class="px-2.5 py-1 text-xs rounded-md bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer transition-colors border-none flex items-center gap-1"
         :disabled="restoring"
@@ -144,24 +117,15 @@ async function executeDestroy() {
         <div class="i-carbon-trash-can text-xs"></div>
         Delete permanently
       </button>
-      <button
-        class="px-2.5 py-1 text-xs rounded-md border border-indigo-300 text-indigo-600 bg-white hover:bg-indigo-50 cursor-pointer transition-colors"
-        @click="selected = new Set()"
-      >
-        Clear selection
-      </button>
-    </div>
+    </BulkActionBar>
 
     <!-- Loading -->
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">
-      Loading trash...
-    </div>
+    <LoadingPlaceholder v-if="loading" text="Loading trash..." />
 
     <!-- Empty -->
-    <div v-else-if="items.length === 0 && !error" class="text-sm text-gray-400 py-12 text-center">
-      <div class="i-carbon-trash-can text-3xl mx-auto mb-3 text-gray-300"></div>
+    <EmptyState v-else-if="items.length === 0 && !error" icon="i-carbon-trash-can">
       Trash is empty.
-    </div>
+    </EmptyState>
 
     <!-- Table -->
     <div v-else class="bg-white rounded-lg border border-gray-200 overflow-hidden">

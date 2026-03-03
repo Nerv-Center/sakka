@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { listMedia, uploadMedia, deleteMedia } from '../api/client'
 import type { MediaEntry } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
+import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import { usePageLoad } from '../composables/usePageLoad'
 
 const files = ref<MediaEntry[]>([])
-const loading = ref(true)
 const error = ref('')
 
 // Filters
@@ -26,15 +28,9 @@ let dragCounter = 0
 const selected = ref<MediaEntry | null>(null)
 const copied = ref(false)
 
-onMounted(async () => {
-  try {
-    files.value = await listMedia()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  files.value = await listMedia()
+}, error)
 
 function onDragEnter(e: DragEvent) {
   e.preventDefault()
@@ -228,13 +224,13 @@ async function executeDelete() {
     </div>
 
     <!-- Loading -->
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading media...</div>
+    <LoadingPlaceholder v-if="loading" text="Loading media..." />
 
     <!-- Empty -->
-    <div v-else-if="filteredFiles.length === 0 && !error" class="text-sm text-gray-400 py-12 text-center">
+    <EmptyState v-else-if="filteredFiles.length === 0 && !error">
       <template v-if="files.length === 0">No media files yet. Upload your first one!</template>
       <template v-else>No files match your search.</template>
-    </div>
+    </EmptyState>
 
     <!-- Grid + Detail -->
     <div v-else class="flex gap-6">
