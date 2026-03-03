@@ -32,5 +32,7 @@ export function typstLspExtension(
     rootUri: projectRootUri,
     documentUri,
     languageId: 'typst',
+    // Render tinymist's Markdown hover docs as HTML (uses marked internally)
+    allowHTMLContent: true,
   })
 }

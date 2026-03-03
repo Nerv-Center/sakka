@@ -1016,4 +1016,40 @@ async function handleDelete() {
 .cm-mergeView .cm-scroller {
   overflow: auto;
 }
+
+/* LSP hover tooltip from tinymist (rendered as HTML via marked) */
+.cm-tooltip.documentation {
+  max-width: 420px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  border: 1px solid #45475a;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.cm-tooltip.documentation p { margin: 0 0 6px; }
+.cm-tooltip.documentation p:last-child { margin-bottom: 0; }
+.cm-tooltip.documentation code {
+  font-family: ui-monospace, 'SF Mono', monospace;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.cm-tooltip.documentation pre {
+  margin: 4px 0;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.cm-tooltip.documentation pre code {
+  background: transparent;
+  padding: 0;
+}
 </style>

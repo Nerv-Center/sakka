@@ -12,6 +12,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::config::SiteConfig;
 use crate::serve::AppState;
 
+/// The Sakka helper library, embedded at compile time.
+/// Injected into tinymist's workspace via `textDocument/didOpen` so that
+/// `#import "sakka.typ": …` resolves without errors.
+const SAKKA_HELPERS: &str = include_str!("../compiler/sakka_helpers.typ");
+
 pub async fn lsp_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
@@ -141,12 +146,21 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBu
 
     // Main loop: forward WS messages to stdin, forward stdout frames to WS.
     // select! here is safe because the stdout task always drains the pipe.
+    let mut sakka_injected = false;
     loop {
         tokio::select! {
             // Direction A: WebSocket → tinymist stdin (add Content-Length framing)
             msg = socket.recv() => {
                 match msg {
                     Some(Ok(Message::Text(t))) => {
+                        // Before the first textDocument/didOpen, inject sakka.typ
+                        // so that `#import "sakka.typ": …` resolves correctly.
+                        if !sakka_injected {
+                            if let Some(inject) = maybe_inject_sakka(t.as_bytes()) {
+                                if stdin.write_all(&inject).await.is_err() { break; }
+                                sakka_injected = true;
+                            }
+                        }
                         let framed = lsp_frame(t.as_bytes());
                         if stdin.write_all(&framed).await.is_err() { break; }
                     }
@@ -171,6 +185,42 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBu
     }
 
     let _ = child.kill().await;
+}
+
+/// If `json` is a `textDocument/didOpen` notification, return a framed
+/// `textDocument/didOpen` for the sibling `sakka.typ` virtual file.
+///
+/// tinymist resolves `#import "sakka.typ"` relative to the opened document,
+/// so we derive the URI by replacing the filename in the document URI with
+/// `sakka.typ` and provide the content from the embedded helper library.
+fn maybe_inject_sakka(json: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(json).ok()?;
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v.get("method")?.as_str()? != "textDocument/didOpen" {
+        return None;
+    }
+    let doc_uri = v["params"]["textDocument"]["uri"].as_str()?;
+    let sakka_uri = derive_sakka_uri(doc_uri)?;
+    let notification = serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": {
+            "textDocument": {
+                "uri": sakka_uri,
+                "languageId": "typst",
+                "version": 1,
+                "text": SAKKA_HELPERS,
+            }
+        }
+    });
+    let body = notification.to_string();
+    Some(lsp_frame(body.as_bytes()))
+}
+
+/// Replace the filename component of a `file://` URI with `sakka.typ`.
+fn derive_sakka_uri(doc_uri: &str) -> Option<String> {
+    let slash = doc_uri.rfind('/')?;
+    Some(format!("{}/sakka.typ", &doc_uri[..slash]))
 }
 
 /// Wrap a raw JSON payload in LSP Content-Length framing for stdin.
@@ -244,6 +294,68 @@ mod tests {
     fn test_parse_content_length_missing() {
         assert_eq!(parse_content_length(b"Content-Type: text/plain\r\n"), None);
         assert_eq!(parse_content_length(b""), None);
+    }
+
+    #[test]
+    fn test_derive_sakka_uri_unix() {
+        let uri = "file:///home/user/site/blog/posts/general/my-post.typ";
+        assert_eq!(
+            derive_sakka_uri(uri).unwrap(),
+            "file:///home/user/site/blog/posts/general/sakka.typ"
+        );
+    }
+
+    #[test]
+    fn test_derive_sakka_uri_windows() {
+        let uri = "file:///D:/mysite/blog/posts/general/my-post.typ";
+        assert_eq!(
+            derive_sakka_uri(uri).unwrap(),
+            "file:///D:/mysite/blog/posts/general/sakka.typ"
+        );
+    }
+
+    #[test]
+    fn test_maybe_inject_sakka_on_did_open() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": "file:///D:/site/blog/posts/general/my-post.typ",
+                    "languageId": "typst",
+                    "version": 1,
+                    "text": "#import \"sakka.typ\": youtube",
+                }
+            }
+        })
+        .to_string();
+        let result = maybe_inject_sakka(msg.as_bytes());
+        assert!(result.is_some(), "should produce injection frame");
+        let frame = result.unwrap();
+        let header_end = find_header_end(&frame).unwrap();
+        let _len = parse_content_length(&frame[..header_end]).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&frame[header_end..]).unwrap();
+        assert_eq!(body["method"].as_str().unwrap(), "textDocument/didOpen");
+        assert_eq!(
+            body["params"]["textDocument"]["uri"].as_str().unwrap(),
+            "file:///D:/site/blog/posts/general/sakka.typ"
+        );
+        assert!(body["params"]["textDocument"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("youtube"));
+    }
+
+    #[test]
+    fn test_maybe_inject_sakka_skips_other_methods() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": {}
+        })
+        .to_string();
+        assert!(maybe_inject_sakka(msg.as_bytes()).is_none());
     }
 
     #[test]
