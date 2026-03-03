@@ -17,6 +17,7 @@ use crate::api;
 use crate::api::packages::PackageCache;
 use crate::builder;
 use crate::config::{HeadersConfig, SiteConfig};
+use crate::db;
 use crate::media::{self, MediaBackend};
 use crate::rate_limit::RateLimiter;
 
@@ -31,6 +32,7 @@ pub struct AppState {
     pub media_backend: Arc<dyn MediaBackend>,
     pub rate_limiter: RateLimiter,
     pub package_cache: Arc<PackageCache>,
+    pub pool: sqlx::SqlitePool,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -46,6 +48,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         let media_backend = media::create_backend(&config.media, &project_dir)?;
 
+        // Initialise SQLite index. Runs migrations on first start; no-op on subsequent starts.
+        let pool = db::init(&project_dir).await?;
+        let content_dir = project_dir.join("content");
+        db::posts::sync_from_dir(&pool, &content_dir).await?;
+
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
@@ -53,14 +60,17 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             media_backend,
             rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
             package_cache: Arc::new(PackageCache::new()),
+            pool: pool.clone(),
         });
 
         // Set up file watcher
         if watch {
             let proj = project_dir.clone();
             let out = output_dir.clone();
+            let watcher_pool = pool.clone();
+            let handle = tokio::runtime::Handle::current();
             std::thread::spawn(move || {
-                if let Err(e) = watch_and_rebuild(&proj, &out) {
+                if let Err(e) = watch_and_rebuild(&proj, &out, watcher_pool, handle) {
                     eprintln!("File watcher error: {}", e);
                 }
             });
@@ -70,6 +80,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         {
             let proj = project_dir.clone();
             let out = output_dir.clone();
+            let sched_pool = pool.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(60));
                 interval.tick().await; // skip immediate first tick
@@ -82,7 +93,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         ).await;
                         println!("Published {} scheduled post(s), rebuilding...", count);
                         match builder::build_async(proj.clone(), out.clone(), false).await {
-                            Ok(()) => println!("Scheduled rebuild complete."),
+                            Ok(()) => {
+                                println!("Scheduled rebuild complete.");
+                                let content_dir = proj.join("content");
+                                if let Err(e) = crate::db::posts::sync_from_dir(&sched_pool, &content_dir).await {
+                                    eprintln!("DB sync after scheduled rebuild failed: {}", e);
+                                }
+                            }
                             Err(e) => eprintln!("Scheduled rebuild failed: {}", e),
                         }
                     }
@@ -261,7 +278,12 @@ async fn serve_cms(uri: Uri) -> impl IntoResponse {
     }
 }
 
-fn watch_and_rebuild(project_dir: &std::path::Path, output_dir: &std::path::Path) -> Result<()> {
+fn watch_and_rebuild(
+    project_dir: &std::path::Path,
+    output_dir: &std::path::Path,
+    pool: sqlx::SqlitePool,
+    handle: tokio::runtime::Handle,
+) -> Result<()> {
     use notify::{Event, EventKind, RecursiveMode, Watcher};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -307,7 +329,13 @@ fn watch_and_rebuild(project_dir: &std::path::Path, output_dir: &std::path::Path
 
             println!("\nChange detected, rebuilding...");
             match builder::build(project_dir, output_dir, false) {
-                Ok(()) => println!("Rebuild complete."),
+                Ok(()) => {
+                    println!("Rebuild complete.");
+                    let content_dir = project_dir.join("content");
+                    if let Err(e) = handle.block_on(crate::db::posts::sync_from_dir(&pool, &content_dir)) {
+                        eprintln!("DB sync after rebuild failed: {}", e);
+                    }
+                }
                 Err(e) => eprintln!("Rebuild failed: {}", e),
             }
             last_build = Instant::now();

@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::State;
 use axum::Json;
 use serde::Serialize;
 
-use crate::content::frontmatter::parse_frontmatter;
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -19,64 +17,14 @@ pub struct TagInfo {
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<TagInfo>>, ApiError> {
-    let content_dir = state.project_dir.join("content");
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let tags = crate::db::posts::list_tags(&state.pool).await?;
 
-    if !content_dir.exists() {
-        return Ok(Json(vec![]));
-    }
-
-    for sp_entry in std::fs::read_dir(&content_dir)? {
-        let sp_entry = sp_entry?;
-        let sp_path = sp_entry.path();
-        if !sp_path.is_dir() {
-            continue;
-        }
-        let space = sp_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("");
-        if space.starts_with('.') {
-            continue;
-        }
-
-        for cat_entry in std::fs::read_dir(&sp_path)? {
-            let cat_entry = cat_entry?;
-            let cat_path = cat_entry.path();
-            if !cat_path.is_dir() {
-                continue;
-            }
-            let category = cat_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            if category.starts_with('.') || category.starts_with('_') {
-                continue;
-            }
-
-            for file_entry in std::fs::read_dir(&cat_path)? {
-                let file_entry = file_entry?;
-                let path = file_entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("typ") {
-                    continue;
-                }
-
-                let raw = std::fs::read_to_string(&path)?;
-                if let Ok((fm, _)) = parse_frontmatter(&raw) {
-                    for tag in fm.tags {
-                        *counts.entry(tag).or_insert(0) += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    let tags: Vec<TagInfo> = counts
+    let result = tags
         .into_iter()
-        .map(|(name, count)| TagInfo { name, count })
+        .map(|(name, count)| TagInfo { name, count: count as usize })
         .collect();
 
-    Ok(Json(tags))
+    Ok(Json(result))
 }
 
 #[cfg(test)]
@@ -105,6 +53,12 @@ mod tests {
     }
 
     async fn call_list(tmp: &std::path::Path) -> Vec<TagInfo> {
+        let pool = crate::db::init_in_memory().await.expect("in-memory DB");
+        let content_dir = tmp.join("content");
+        crate::db::posts::sync_from_dir(&pool, &content_dir)
+            .await
+            .expect("sync");
+
         let media_backend = media::create_backend(
             &crate::config::MediaConfig::default(),
             tmp,
@@ -116,6 +70,7 @@ mod tests {
             media_backend,
             rate_limiter: crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
             package_cache: Arc::new(crate::api::packages::PackageCache::new()),
+            pool,
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,
@@ -145,7 +100,7 @@ mod tests {
         let tags = call_list(tmp.path()).await;
 
         assert_eq!(tags.len(), 5);
-        // BTreeMap sorts alphabetically
+        // SQL ORDER BY value sorts alphabetically
         assert_eq!(tags[0].name, "init");
         assert_eq!(tags[0].count, 1);
         assert_eq!(tags[1].name, "japanese");

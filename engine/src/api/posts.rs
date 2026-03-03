@@ -90,72 +90,33 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
     }
 }
 
+impl From<crate::db::posts::PostRow> for PostEntry {
+    fn from(row: crate::db::posts::PostRow) -> Self {
+        let tags: Vec<String> = serde_json::from_str(&row.tags).unwrap_or_default();
+        PostEntry {
+            info: PostInfo {
+                slug: row.slug,
+                title: row.title,
+                date: row.date,
+                tags,
+                summary: row.summary,
+                draft: row.draft,
+                publish_at: row.publish_at,
+                visibility: row.visibility,
+                sticky: row.sticky,
+                parent: row.parent,
+            },
+            space: row.space,
+            category: row.category,
+        }
+    }
+}
+
 pub async fn list_all(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
-    let content_dir = state.project_dir.join("content");
-    let mut entries = Vec::new();
-
-    if !content_dir.exists() {
-        return Ok(Json(entries));
-    }
-
-    for sp_entry in std::fs::read_dir(&content_dir)? {
-        let sp_entry = sp_entry?;
-        let sp_path = sp_entry.path();
-        if !sp_path.is_dir() {
-            continue;
-        }
-        let space = sp_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
-        if space.starts_with('.') {
-            continue;
-        }
-
-        for cat_entry in std::fs::read_dir(&sp_path)? {
-            let cat_entry = cat_entry?;
-            let cat_path = cat_entry.path();
-            if !cat_path.is_dir() {
-                continue;
-            }
-            let category = cat_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-            if category.starts_with('.') || category.starts_with('_') {
-                continue;
-            }
-
-            for file_entry in std::fs::read_dir(&cat_path)? {
-                let file_entry = file_entry?;
-                let path = file_entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("typ") {
-                    continue;
-                }
-
-                let raw = std::fs::read_to_string(&path)?;
-                if let Ok((fm, _)) = parse_frontmatter(&raw) {
-                    let slug = path
-                        .file_stem()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .to_string();
-                    entries.push(PostEntry {
-                        info: post_info(slug, &fm),
-                        space: space.clone(),
-                        category: category.clone(),
-                    });
-                }
-            }
-        }
-    }
-
-    entries.sort_by(|a, b| b.info.date.cmp(&a.info.date));
-    Ok(Json(entries))
+    let rows = crate::db::posts::list_all(&state.pool).await?;
+    Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
 pub async fn list(
@@ -297,6 +258,13 @@ pub async fn create(
     };
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
+
+    if let Err(e) = crate::db::posts::upsert(
+        &state.pool,
+        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path),
+    ).await {
+        eprintln!("DB upsert after create failed: {}", e);
+    }
 
     crate::git::try_commit_async(state.project_dir.clone(), format!("Create {}/{}/{}", space, category, slug)).await;
 
@@ -444,8 +412,24 @@ pub async fn update(
         std::fs::write(&new_path, &content)?;
         std::fs::remove_file(&path)?;
         changes.push("slug");
+
+        // Remove old DB row, insert under new slug.
+        let _ = crate::db::posts::delete(&state.pool, &space, &category, &slug).await;
+        if let Err(e) = crate::db::posts::upsert(
+            &state.pool,
+            &crate::db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path),
+        ).await {
+            eprintln!("DB upsert after slug rename failed: {}", e);
+        }
     } else {
         std::fs::write(&path, &content)?;
+
+        if let Err(e) = crate::db::posts::upsert(
+            &state.pool,
+            &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path),
+        ).await {
+            eprintln!("DB upsert after update failed: {}", e);
+        }
     }
 
     let is_publishing = changes.contains(&"publish");
@@ -533,6 +517,20 @@ pub async fn move_post(
 
     std::fs::rename(&src_path, &dest_path)?;
 
+    let _ = crate::db::posts::delete(&state.pool, &space, &category, &slug).await;
+    if let Err(e) = crate::db::posts::upsert(
+        &state.pool,
+        &crate::db::posts::row_from_fm(
+            &payload.target_space,
+            &payload.target_category,
+            &slug,
+            &fm,
+            &dest_path,
+        ),
+    ).await {
+        eprintln!("DB upsert after move failed: {}", e);
+    }
+
     crate::git::try_commit_async(
         state.project_dir.clone(),
         format!(
@@ -589,6 +587,10 @@ pub async fn delete(
     let trash_path = trash_dir.join(format!("{}.typ", slug));
     std::fs::write(&trash_path, serialize_post(&fm, &body)?)?;
     std::fs::remove_file(&path)?;
+
+    if let Err(e) = crate::db::posts::delete(&state.pool, &space, &category, &slug).await {
+        eprintln!("DB delete after trash failed: {}", e);
+    }
 
     crate::git::try_commit_async(
         state.project_dir.clone(),

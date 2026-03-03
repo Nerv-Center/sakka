@@ -1,0 +1,899 @@
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::SystemTime;
+
+use anyhow::Result;
+use sqlx::SqlitePool;
+
+use crate::content::frontmatter::parse_frontmatter;
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct PostRow {
+    pub space: String,
+    pub category: String,
+    pub slug: String,
+    pub title: String,
+    pub date: String,
+    pub summary: Option<String>,
+    pub draft: bool,
+    pub sticky: bool,
+    pub visibility: String,
+    pub publish_at: Option<String>,
+    pub content_type: String,
+    pub parent: Option<String>,
+    /// JSON-encoded `Vec<String>`.
+    pub tags: String,
+    pub file_mtime: i64,
+}
+
+pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
+    // Use ON CONFLICT DO UPDATE (not INSERT OR REPLACE) so that the AFTER UPDATE
+    // trigger fires on existing rows, keeping the FTS5 index in sync.
+    // INSERT OR REPLACE fires a DELETE + INSERT internally, but SQLite suppresses
+    // AFTER DELETE triggers during REPLACE conflict resolution unless
+    // recursive_triggers is enabled — causing stale FTS entries.
+    sqlx::query(
+        "INSERT INTO posts
+         (space, category, slug, title, date, summary, draft, sticky,
+          visibility, publish_at, content_type, parent, tags, file_mtime)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(space, category, slug) DO UPDATE SET
+           title        = excluded.title,
+           date         = excluded.date,
+           summary      = excluded.summary,
+           draft        = excluded.draft,
+           sticky       = excluded.sticky,
+           visibility   = excluded.visibility,
+           publish_at   = excluded.publish_at,
+           content_type = excluded.content_type,
+           parent       = excluded.parent,
+           tags         = excluded.tags,
+           file_mtime   = excluded.file_mtime",
+    )
+    .bind(&row.space)
+    .bind(&row.category)
+    .bind(&row.slug)
+    .bind(&row.title)
+    .bind(&row.date)
+    .bind(&row.summary)
+    .bind(row.draft as i64)
+    .bind(row.sticky as i64)
+    .bind(&row.visibility)
+    .bind(&row.publish_at)
+    .bind(&row.content_type)
+    .bind(&row.parent)
+    .bind(&row.tags)
+    .bind(row.file_mtime)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn delete(pool: &SqlitePool, space: &str, category: &str, slug: &str) -> Result<()> {
+    sqlx::query("DELETE FROM posts WHERE space = ? AND category = ? AND slug = ?")
+        .bind(space)
+        .bind(category)
+        .bind(slug)
+        .execute(pool)
+        .await?;
+
+    Ok(())
+}
+
+pub async fn list_all(pool: &SqlitePool) -> Result<Vec<PostRow>> {
+    let rows = sqlx::query_as::<_, PostRow>("SELECT * FROM posts ORDER BY date DESC")
+        .fetch_all(pool)
+        .await?;
+
+    Ok(rows)
+}
+
+/// Returns `(tag, count)` pairs sorted alphabetically by tag name.
+pub async fn list_tags(pool: &SqlitePool) -> Result<Vec<(String, i64)>> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT value, COUNT(*) as cnt \
+         FROM posts, json_each(posts.tags) \
+         GROUP BY value \
+         ORDER BY value",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows)
+}
+
+/// Walk `content_dir`, upsert changed posts, delete removed posts.
+///
+/// Files unchanged since the last sync (same `file_mtime`) are skipped.
+pub async fn sync_from_dir(pool: &SqlitePool, content_dir: &Path) -> Result<()> {
+    if !content_dir.exists() {
+        return Ok(());
+    }
+
+    // Collect (space, category, slug, path) for all .typ files on disk.
+    let mut on_disk: Vec<(String, String, String, std::path::PathBuf)> = Vec::new();
+
+    for sp_entry in std::fs::read_dir(content_dir)? {
+        let sp_entry = sp_entry?;
+        let sp_path = sp_entry.path();
+        if !sp_path.is_dir() {
+            continue;
+        }
+        let space = match sp_path.file_name().and_then(|n| n.to_str()) {
+            Some(s) if !s.starts_with('.') => s.to_string(),
+            _ => continue,
+        };
+
+        for cat_entry in std::fs::read_dir(&sp_path)? {
+            let cat_entry = cat_entry?;
+            let cat_path = cat_entry.path();
+            if !cat_path.is_dir() {
+                continue;
+            }
+            let category = match cat_path.file_name().and_then(|n| n.to_str()) {
+                Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
+                _ => continue,
+            };
+
+            for file_entry in std::fs::read_dir(&cat_path)? {
+                let file_entry = file_entry?;
+                let path = file_entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                    continue;
+                }
+                let slug = match path.file_stem().and_then(|n| n.to_str()) {
+                    Some(s) => s.to_string(),
+                    None => continue,
+                };
+                on_disk.push((space.clone(), category.clone(), slug, path));
+            }
+        }
+    }
+
+    // Fetch all current DB mtimes in a single query.
+    let db_mtimes: HashMap<(String, String, String), i64> = {
+        let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+            "SELECT space, category, slug, file_mtime FROM posts",
+        )
+        .fetch_all(pool)
+        .await?;
+
+        rows.into_iter()
+            .map(|(sp, cat, sl, mt)| ((sp, cat, sl), mt))
+            .collect()
+    };
+
+    // Upsert any file whose mtime differs from the DB.
+    for (space, category, slug, path) in &on_disk {
+        let mtime = file_mtime_ms(path)?;
+        let key = (space.clone(), category.clone(), slug.clone());
+
+        if db_mtimes.get(&key) == Some(&mtime) {
+            continue; // unchanged, skip
+        }
+
+        let raw = match std::fs::read_to_string(path) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        let (fm, _) = match parse_frontmatter(&raw) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+
+        let row = PostRow {
+            space: space.clone(),
+            category: category.clone(),
+            slug: slug.clone(),
+            title: fm.title,
+            date: fm.date,
+            summary: fm.summary,
+            draft: fm.draft,
+            sticky: fm.sticky,
+            visibility: fm.visibility,
+            publish_at: fm.publish_at,
+            content_type: fm.content_type,
+            parent: fm.parent,
+            tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
+            file_mtime: mtime,
+        };
+
+        upsert(pool, &row).await?;
+    }
+
+    // Delete DB rows for slugs no longer on disk.
+    let on_disk_keys: HashSet<(String, String, String)> = on_disk
+        .iter()
+        .map(|(sp, cat, sl, _)| (sp.clone(), cat.clone(), sl.clone()))
+        .collect();
+
+    for (key, _) in &db_mtimes {
+        if !on_disk_keys.contains(key) {
+            delete(pool, &key.0, &key.1, &key.2).await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Return the file's last-modified time as Unix milliseconds.
+pub fn file_mtime_ms(path: &Path) -> Result<i64> {
+    let meta = std::fs::metadata(path)?;
+    let mtime = meta.modified()?;
+    let ms = mtime
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    Ok(ms)
+}
+
+/// Build a `PostRow` from a `Frontmatter` and the path it was written to.
+pub fn row_from_fm(
+    space: &str,
+    category: &str,
+    slug: &str,
+    fm: &crate::content::frontmatter::Frontmatter,
+    path: &Path,
+) -> PostRow {
+    PostRow {
+        space: space.to_string(),
+        category: category.to_string(),
+        slug: slug.to_string(),
+        title: fm.title.clone(),
+        date: fm.date.clone(),
+        summary: fm.summary.clone(),
+        draft: fm.draft,
+        sticky: fm.sticky,
+        visibility: fm.visibility.clone(),
+        publish_at: fm.publish_at.clone(),
+        content_type: fm.content_type.clone(),
+        parent: fm.parent.clone(),
+        tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
+        file_mtime: file_mtime_ms(path).unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::init_in_memory;
+    use tempfile::TempDir;
+
+    fn write_post(dir: &std::path::Path, space: &str, category: &str, slug: &str, title: &str) {
+        let cat_dir = dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&cat_dir).unwrap();
+        let content = format!(
+            "---\ntitle = \"{}\"\ndate = \"2026-01-01\"\n---\n\nBody.\n",
+            title
+        );
+        std::fs::write(cat_dir.join(format!("{}.typ", slug)), content).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_upsert_and_list() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row_a = PostRow {
+            space: "blog".to_string(),
+            category: "general".to_string(),
+            slug: "hello".to_string(),
+            title: "Hello".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1000,
+        };
+        let row_b = PostRow {
+            slug: "world".to_string(),
+            title: "World".to_string(),
+            date: "2026-02-01".to_string(),
+            file_mtime: 2000,
+            ..row_a.clone()
+        };
+
+        upsert(&pool, &row_a).await.unwrap();
+        upsert(&pool, &row_b).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 2);
+        // Ordered by date DESC
+        assert_eq!(rows[0].slug, "world");
+        assert_eq!(rows[1].slug, "hello");
+    }
+
+    #[tokio::test]
+    async fn test_delete_removes_row() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "x".to_string(),
+            title: "X".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+        };
+
+        upsert(&pool, &row).await.unwrap();
+        assert_eq!(list_all(&pool).await.unwrap().len(), 1);
+
+        delete(&pool, "s", "c", "x").await.unwrap();
+        assert!(list_all(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_sync_from_dir() {
+        let tmp = TempDir::new().unwrap();
+        let pool = init_in_memory().await.unwrap();
+
+        write_post(tmp.path(), "blog", "posts", "alpha", "Alpha Post");
+        write_post(tmp.path(), "blog", "posts", "beta", "Beta Post");
+
+        let content_dir = tmp.path().join("content");
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 2);
+        let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
+        assert!(titles.contains(&"Alpha Post"));
+        assert!(titles.contains(&"Beta Post"));
+    }
+
+    #[tokio::test]
+    async fn test_sync_deletes_removed_files() {
+        let tmp = TempDir::new().unwrap();
+        let pool = init_in_memory().await.unwrap();
+
+        write_post(tmp.path(), "blog", "posts", "keep", "Keep");
+        write_post(tmp.path(), "blog", "posts", "gone", "Gone");
+
+        let content_dir = tmp.path().join("content");
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+        assert_eq!(list_all(&pool).await.unwrap().len(), 2);
+
+        // Remove one file
+        std::fs::remove_file(
+            tmp.path().join("content/blog/posts/gone.typ"),
+        )
+        .unwrap();
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].slug, "keep");
+    }
+
+    #[tokio::test]
+    async fn test_list_tags() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "p".to_string(),
+            title: "P".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: r#"["rust","wasm","rust"]"#.to_string(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let tags = list_tags(&pool).await.unwrap();
+        // "rust" appears twice (deduped by GROUP BY on json_each values)
+        // json_each returns one row per array element so "rust" appears twice
+        // COUNT(*) counts rows, so rust=2, wasm=1
+        assert_eq!(tags.len(), 2);
+        let rust = tags.iter().find(|(t, _)| t == "rust").unwrap();
+        let wasm = tags.iter().find(|(t, _)| t == "wasm").unwrap();
+        assert_eq!(rust.1, 2);
+        assert_eq!(wasm.1, 1);
+    }
+
+    // ── Field-value edge cases ─────────────────────────────────────────────────
+
+    /// SQL metacharacters in every text field must be stored and retrieved as-is.
+    /// Verifies parameterized queries prevent SQL injection attempts.
+    #[tokio::test]
+    async fn test_sql_injection_in_fields() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "'; DROP TABLE posts; --".to_string(),
+            category: "c".to_string(),
+            slug: "p".to_string(),
+            title: "'; DROP TABLE posts; SELECT '1'='1".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: Some("UNION SELECT * FROM posts WHERE '1'='1".to_string()),
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post'.to_string(); DROP TABLE posts; --".to_string(),
+            parent: None,
+            tags: r#"["tag'; DELETE FROM posts;--","normal"]"#.to_string(),
+            file_mtime: 1,
+        };
+
+        upsert(&pool, &row).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1, "table must survive injection attempts");
+        assert_eq!(rows[0].title, "'; DROP TABLE posts; SELECT '1'='1");
+        assert_eq!(rows[0].summary.as_deref(), Some("UNION SELECT * FROM posts WHERE '1'='1"));
+    }
+
+    /// Unicode including CJK, emoji, RTL, and combining characters must
+    /// round-trip through the DB without corruption.
+    #[tokio::test]
+    async fn test_unicode_in_fields() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "unicode".to_string(),
+            title: "日本語 🦀 العربية Ünïcödë".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: Some("한국어 \u{200f}RTL\u{200e} mixed".to_string()),
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: r#"["rust🦀","日本語","한국어"]"#.to_string(),
+            file_mtime: 1,
+        };
+
+        upsert(&pool, &row).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "日本語 🦀 العربية Ünïcödë");
+        assert_eq!(rows[0].summary.as_deref(), Some("한국어 \u{200f}RTL\u{200e} mixed"));
+    }
+
+    /// Optional fields (summary, publish_at, parent) must round-trip as None,
+    /// not as empty strings or the text "NULL".
+    #[tokio::test]
+    async fn test_none_fields_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "x".to_string(),
+            title: "T".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert!(rows[0].summary.is_none(), "summary must be None, not an empty string");
+        assert!(rows[0].publish_at.is_none());
+        assert!(rows[0].parent.is_none());
+    }
+
+    // ── Upsert / conflict behaviour ────────────────────────────────────────────
+
+    /// INSERT OR REPLACE must update all columns, not create a duplicate row.
+    #[tokio::test]
+    async fn test_upsert_replaces_on_pk_conflict() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "x".to_string(),
+            title: "Original".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let updated = PostRow {
+            title: "Updated".to_string(),
+            draft: true,
+            file_mtime: 2,
+            ..row
+        };
+        upsert(&pool, &updated).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1, "must not create duplicate row on conflict");
+        assert_eq!(rows[0].title, "Updated");
+        assert!(rows[0].draft);
+        assert_eq!(rows[0].file_mtime, 2);
+    }
+
+    /// Deleting a row that doesn't exist must succeed silently.
+    #[tokio::test]
+    async fn test_delete_nonexistent_is_noop() {
+        let pool = init_in_memory().await.unwrap();
+        delete(&pool, "ghost", "phantom", "missing").await.unwrap();
+        assert!(list_all(&pool).await.unwrap().is_empty());
+    }
+
+    // ── list_all ordering ──────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_list_all_ordered_by_date_desc() {
+        let pool = init_in_memory().await.unwrap();
+
+        for (slug, date) in [
+            ("oldest", "2026-01-01"),
+            ("newest", "2026-03-01"),
+            ("middle", "2026-02-01"),
+        ] {
+            let row = PostRow {
+                space: "s".to_string(),
+                category: "c".to_string(),
+                slug: slug.to_string(),
+                title: slug.to_uppercase(),
+                date: date.to_string(),
+                summary: None,
+                draft: false,
+                sticky: false,
+                visibility: "public".to_string(),
+                publish_at: None,
+                content_type: "post".to_string(),
+                parent: None,
+                tags: "[]".to_string(),
+                file_mtime: 1,
+            };
+            upsert(&pool, &row).await.unwrap();
+        }
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows[0].slug, "newest");
+        assert_eq!(rows[1].slug, "middle");
+        assert_eq!(rows[2].slug, "oldest");
+    }
+
+    // ── list_tags edge cases ───────────────────────────────────────────────────
+
+    /// Posts with an empty tags array must not contribute any entries.
+    #[tokio::test]
+    async fn test_list_tags_empty_array_contributes_nothing() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "untagged".to_string(),
+            title: "T".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        assert!(list_tags(&pool).await.unwrap().is_empty());
+    }
+
+    /// Tags containing unicode, quotes, and special characters must be
+    /// serialized as valid JSON and round-trip correctly through list_tags.
+    /// This verifies the invariant maintained by `serde_json::to_string`.
+    #[tokio::test]
+    async fn test_list_tags_special_chars_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+
+        let special_tags = vec![
+            "rust🦀".to_string(),
+            "c++".to_string(),
+            "tag with spaces".to_string(),
+            "日本語".to_string(),
+            r#"tag"with"quotes"#.to_string(),
+        ];
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "special".to_string(),
+            title: "T".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: serde_json::to_string(&special_tags).unwrap(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let tags = list_tags(&pool).await.unwrap();
+        assert_eq!(tags.len(), 5);
+        let names: Vec<&str> = tags.iter().map(|(t, _)| t.as_str()).collect();
+        // ORDER BY value — alphabetical
+        assert!(names.contains(&"c++"));
+        assert!(names.contains(&"rust🦀"));
+        assert!(names.contains(&"日本語"));
+        assert!(names.contains(&"tag with spaces"));
+        assert!(names.contains(&r#"tag"with"quotes"#));
+    }
+
+    // ── Sync behaviour ─────────────────────────────────────────────────────────
+
+    /// Running sync twice on an unchanged directory must not duplicate rows.
+    #[tokio::test]
+    async fn test_sync_is_idempotent() {
+        let tmp = TempDir::new().unwrap();
+        let pool = init_in_memory().await.unwrap();
+
+        write_post(tmp.path(), "blog", "posts", "alpha", "Alpha");
+        let content_dir = tmp.path().join("content");
+
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1, "idempotent sync must not duplicate rows");
+    }
+
+    /// Files whose mtime hasn't changed since the last sync must NOT be
+    /// re-parsed.  We verify this by corrupting the DB row and checking it
+    /// is not restored by the second sync.
+    #[tokio::test]
+    async fn test_sync_skips_unchanged_files() {
+        let tmp = TempDir::new().unwrap();
+        let pool = init_in_memory().await.unwrap();
+
+        write_post(tmp.path(), "blog", "posts", "stable", "Stable");
+        let content_dir = tmp.path().join("content");
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        // Corrupt the DB row without touching the file.
+        sqlx::query("UPDATE posts SET title = 'Corrupted' WHERE slug = 'stable'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Second sync — file mtime is identical, row must NOT be re-parsed.
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(
+            rows[0].title, "Corrupted",
+            "unchanged file must be skipped (mtime-based optimization)"
+        );
+    }
+
+    /// A file that is rewritten after the last sync must be re-parsed and the
+    /// DB row updated.
+    #[tokio::test]
+    async fn test_sync_reparsed_after_file_change() {
+        let tmp = TempDir::new().unwrap();
+        let pool = init_in_memory().await.unwrap();
+
+        write_post(tmp.path(), "blog", "posts", "article", "Original Title");
+        let content_dir = tmp.path().join("content");
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        // Give the OS enough time to record a distinct mtime.
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        write_post(tmp.path(), "blog", "posts", "article", "Updated Title");
+
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows[0].title, "Updated Title", "modified file must be re-synced");
+    }
+
+    /// SQL metacharacters in frontmatter values must be stored correctly after
+    /// going through the full sync → TOML-parse → upsert pipeline.
+    #[tokio::test]
+    async fn test_sync_sql_injection_in_file_content() {
+        let tmp = TempDir::new().unwrap();
+        let pool = init_in_memory().await.unwrap();
+
+        // Use the Frontmatter serializer — it uses TOML serialization which
+        // properly escapes all special characters before writing to disk.
+        let dangerous_title = "'; DROP TABLE posts; SELECT '1'='1";
+        let fm = crate::content::frontmatter::Frontmatter {
+            title: dangerous_title.to_string(),
+            date: "2026-01-01".to_string(),
+            tags: vec!["tag'; DELETE FROM posts;--".to_string()],
+            summary: None,
+            draft: false,
+            content_type: "post".to_string(),
+            refs: vec![],
+            series: None,
+            episode: None,
+            deleted_at: None,
+            publish_at: None,
+            visibility: "public".to_string(),
+            sticky: false,
+            parent: None,
+        };
+
+        let cat_dir = tmp.path().join("content/blog/posts");
+        std::fs::create_dir_all(&cat_dir).unwrap();
+        std::fs::write(
+            cat_dir.join("dangerous.typ"),
+            fm.serialize_with_body("Body.").unwrap(),
+        )
+        .unwrap();
+
+        let content_dir = tmp.path().join("content");
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = list_all(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1, "table must survive injection via file content");
+        assert_eq!(rows[0].title, dangerous_title);
+
+        let tags = list_tags(&pool).await.unwrap();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].0, "tag'; DELETE FROM posts;--");
+    }
+
+    // ── FTS trigger correctness ────────────────────────────────────────────────
+
+    /// After INSERT, the FTS virtual table must contain the title and summary.
+    #[tokio::test]
+    async fn test_fts_populated_on_insert() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "searchable".to_string(),
+            title: "UniqueTitleWord".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: Some("UniqueSummaryWord content".to_string()),
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let title_hits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'UniqueTitleWord'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let summary_hits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'UniqueSummaryWord'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(title_hits, 1, "FTS must index title on insert");
+        assert_eq!(summary_hits, 1, "FTS must index summary on insert");
+    }
+
+    /// After upsert (INSERT OR REPLACE), the old title must be removed from FTS
+    /// and the new title must be added (tests posts_ad + posts_ai triggers).
+    #[tokio::test]
+    async fn test_fts_updated_on_upsert() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "x".to_string(),
+            title: "OldTitleXyz".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let updated = PostRow { title: "NewTitleXyz".to_string(), file_mtime: 2, ..row };
+        upsert(&pool, &updated).await.unwrap();
+
+        let old_hits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'OldTitleXyz'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let new_hits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'NewTitleXyz'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(old_hits, 0, "old title must be removed from FTS after upsert");
+        assert_eq!(new_hits, 1, "new title must appear in FTS after upsert");
+    }
+
+    /// After delete, FTS must not return the deleted post (tests posts_ad trigger).
+    #[tokio::test]
+    async fn test_fts_cleaned_on_delete() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "x".to_string(),
+            title: "DeletedTitleAbc".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+        };
+        upsert(&pool, &row).await.unwrap();
+        delete(&pool, "s", "c", "x").await.unwrap();
+
+        let hits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM posts_fts WHERE posts_fts MATCH 'DeletedTitleAbc'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(hits, 0, "FTS must be cleaned after delete");
+    }
+}
