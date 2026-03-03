@@ -115,6 +115,18 @@ pub async fn update(
     )
     .await;
 
+    // Fire-and-forget audit event
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let name_audit = name.clone();
+    tokio::spawn(async move {
+        let _ = crate::db::audit::log(
+            &pool, Some(uid),
+            crate::db::audit::actions::LIB_UPDATE,
+            Some("lib"), Some(&name_audit), None, None,
+        ).await;
+    });
+
     let exports = parse_exports(&payload.content);
 
     Ok(Json(LibModuleContent {
@@ -147,6 +159,18 @@ pub async fn delete(
         format!("Delete lib module: {}", name),
     )
     .await;
+
+    // Fire-and-forget audit event
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let name_audit = name.clone();
+    tokio::spawn(async move {
+        let _ = crate::db::audit::log(
+            &pool, Some(uid),
+            crate::db::audit::actions::LIB_DELETE,
+            Some("lib"), Some(&name_audit), None, None,
+        ).await;
+    });
 
     Ok(Json(serde_json::json!({ "deleted": name })))
 }

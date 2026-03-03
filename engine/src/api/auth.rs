@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{ApiError, ClientIp};
 
 /// 7-day session lifetime.
 const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
@@ -145,6 +145,7 @@ fn validate_password(password: &str) -> Result<(), ApiError> {
 /// "user not found" and "wrong password" to prevent user enumeration.
 pub async fn login(
     State(state): State<Arc<AppState>>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let user_opt = crate::db::users::find_by_username(&state.pool, &body.username).await?;
@@ -172,15 +173,38 @@ pub async fn login(
     let user = match (user, password_ok) {
         (Some(u), true) => u,
         _ => {
+            // Fire-and-forget audit event: failed login (user_id unknown)
+            let pool = state.pool.clone();
+            let ip_clone = ip.clone();
+            let username = body.username.clone();
+            tokio::spawn(async move {
+                let _ = crate::db::audit::log(
+                    &pool, None,
+                    crate::db::audit::actions::USER_LOGIN_FAIL,
+                    Some("auth"), Some(&username), None, ip_clone.as_deref(),
+                ).await;
+            });
+
             return Err(ApiError(
                 StatusCode::UNAUTHORIZED,
                 "invalid username or password".to_string(),
-            ))
+            ));
         }
     };
 
     let token = generate_token();
     crate::db::sessions::create(&state.pool, &token, user.id, SESSION_TTL_SECS).await?;
+
+    // Fire-and-forget audit event: successful login
+    let pool = state.pool.clone();
+    let uid = user.id;
+    tokio::spawn(async move {
+        let _ = crate::db::audit::log(
+            &pool, Some(uid),
+            crate::db::audit::actions::USER_LOGIN,
+            None, None, None, ip.as_deref(),
+        ).await;
+    });
 
     Ok(Json(AuthResponse {
         token,
@@ -220,6 +244,7 @@ pub async fn logout(
 /// - A valid invitation token is provided
 pub async fn register(
     State(state): State<Arc<AppState>>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<RegisterRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let pool = &state.pool;
@@ -307,6 +332,17 @@ pub async fn register(
     // --- Create session ---
     let token = generate_token();
     crate::db::sessions::create(pool, &token, user_id, SESSION_TTL_SECS).await?;
+
+    // Fire-and-forget audit event: new user created
+    let pool_clone = state.pool.clone();
+    let username_owned = username.to_string();
+    tokio::spawn(async move {
+        let _ = crate::db::audit::log(
+            &pool_clone, Some(user_id),
+            crate::db::audit::actions::USER_CREATE,
+            Some("user"), Some(&username_owned), None, ip.as_deref(),
+        ).await;
+    });
 
     Ok(Json(AuthResponse {
         token,
@@ -419,6 +455,7 @@ mod tests {
 
         let resp = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         username.to_string(),
                 password:         password.to_string(),
@@ -440,6 +477,7 @@ mod tests {
 
         let resp = login(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(LoginRequest {
                 username: "alice".to_string(),
                 password: "hunter2hunter2".to_string(),
@@ -460,6 +498,7 @@ mod tests {
 
         let err = login(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(LoginRequest {
                 username: "bob".to_string(),
                 password: "wrongpassword".to_string(),
@@ -477,6 +516,7 @@ mod tests {
 
         let err = login(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(LoginRequest {
                 username: "nobody".to_string(),
                 password: "somepassword".to_string(),
@@ -521,6 +561,7 @@ mod tests {
 
         let resp = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "first_admin".to_string(),
                 password:         "password12345".to_string(),
@@ -543,6 +584,7 @@ mod tests {
 
         let resp = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "newuser".to_string(),
                 password:         "password12345".to_string(),
@@ -567,6 +609,7 @@ mod tests {
 
         let err = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "hacker".to_string(),
                 password:         "password12345".to_string(),
@@ -599,6 +642,7 @@ mod tests {
 
         let resp = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "invited".to_string(),
                 password:         "password12345".to_string(),
@@ -624,6 +668,7 @@ mod tests {
 
         let err = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "taken".to_string(),
                 password:         "anotherpassword".to_string(),
@@ -642,6 +687,7 @@ mod tests {
 
         let err = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "newuser".to_string(),
                 password:         "short".to_string(),
@@ -661,6 +707,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let err = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "ab".to_string(),
                 password:         "password12345".to_string(),
@@ -678,6 +725,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let err = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "a".repeat(65),
                 password:         "password12345".to_string(),
@@ -697,6 +745,7 @@ mod tests {
         for bad in &["us er", "us@er", "us/er", "аdmin", "us\0er"] {
             let err = register(
                 State(state.clone()),
+                Extension(crate::api::ClientIp(None)),
                 Json(RegisterRequest {
                     username:         bad.to_string(),
                     password:         "password12345".to_string(),
@@ -716,6 +765,7 @@ mod tests {
         // 73 chars — one over bcrypt's 72-byte truncation limit.
         let err = register(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(RegisterRequest {
                 username:         "newuser".to_string(),
                 password:         "p".repeat(73),

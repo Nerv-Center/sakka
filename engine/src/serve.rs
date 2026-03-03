@@ -12,6 +12,7 @@ use rust_embed::Embed;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
 
 use crate::api;
 use crate::api::packages::PackageCache;
@@ -55,12 +56,22 @@ pub struct AppState {
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
+    // Initialise structured logging. RUST_LOG controls verbosity (e.g.
+    // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
+    // Defaults to INFO when RUST_LOG is unset.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
         // Run initial build
-        println!("Building site...");
+        tracing::info!("Building site...");
         if let Err(e) = builder::build(&project_dir, &output_dir, false) {
-            eprintln!("Build failed: {}", e);
+            tracing::error!("Build failed: {}", e);
         }
 
         let config = SiteConfig::load(&project_dir)?;
@@ -98,7 +109,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let handle = tokio::runtime::Handle::current();
             std::thread::spawn(move || {
                 if let Err(e) = watch_and_rebuild(&proj, &out, watcher_pool, handle) {
-                    eprintln!("File watcher error: {}", e);
+                    tracing::error!("File watcher error: {}", e);
                 }
             });
         }
@@ -118,16 +129,16 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             proj.clone(),
                             format!("Publish {} scheduled post(s)", count),
                         ).await;
-                        println!("Published {} scheduled post(s), rebuilding...", count);
+                        tracing::info!("Published {} scheduled post(s), rebuilding...", count);
                         match builder::build_async(proj.clone(), out.clone(), false).await {
                             Ok(()) => {
-                                println!("Scheduled rebuild complete.");
+                                tracing::info!("Scheduled rebuild complete.");
                                 let content_dir = proj.join("content");
                                 if let Err(e) = crate::db::posts::sync_from_dir(&sched_pool, &content_dir).await {
-                                    eprintln!("DB sync after scheduled rebuild failed: {}", e);
+                                    tracing::warn!("DB sync after scheduled rebuild failed: {}", e);
                                 }
                             }
-                            Err(e) => eprintln!("Scheduled rebuild failed: {}", e),
+                            Err(e) => tracing::error!("Scheduled rebuild failed: {}", e),
                         }
                     }
                 }
@@ -143,7 +154,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 loop {
                     interval.tick().await;
                     if let Err(e) = crate::db::sessions::delete_expired(&cleanup_pool).await {
-                        eprintln!("Session cleanup error: {e}");
+                        tracing::warn!("Session cleanup error: {e}");
                     }
                 }
             });
@@ -201,18 +212,19 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     res
                 }
             }))
-            .layer(CompressionLayer::new());
+            .layer(CompressionLayer::new())
+            .layer(TraceLayer::new_for_http());
 
         let addr = format!("{}:{}", bind, port);
-        println!("\nServing at http://{}:{}/", bind, port);
-        println!("CMS at http://{}:{}/_kanri/", bind, port);
-        println!("API at http://{}:{}/api/", bind, port);
+        tracing::info!("Serving at http://{}:{}/", bind, port);
+        tracing::info!("CMS at http://{}:{}/_kanri/", bind, port);
+        tracing::info!("API at http://{}:{}/api/", bind, port);
         if !has_token {
-            eprintln!("\nWARNING: No API token configured. All write endpoints are open.");
-            eprintln!("Run `sakka token generate` to secure your instance.");
+            tracing::warn!("No API token configured. All write endpoints are open.");
+            tracing::warn!("Run `sakka token generate` to secure your instance.");
         }
         if watch {
-            println!("Watching for changes...");
+            tracing::info!("Watching for changes...");
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -369,16 +381,16 @@ fn watch_and_rebuild(
                 continue;
             }
 
-            println!("\nChange detected, rebuilding...");
+            tracing::info!("Change detected, rebuilding...");
             match builder::build(project_dir, output_dir, false) {
                 Ok(()) => {
-                    println!("Rebuild complete.");
+                    tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");
                     if let Err(e) = handle.block_on(crate::db::posts::sync_from_dir(&pool, &content_dir)) {
-                        eprintln!("DB sync after rebuild failed: {}", e);
+                        tracing::warn!("DB sync after rebuild failed: {}", e);
                     }
                 }
-                Err(e) => eprintln!("Rebuild failed: {}", e),
+                Err(e) => tracing::error!("Rebuild failed: {}", e),
             }
             last_build = Instant::now();
         }

@@ -1,5 +1,3 @@
-// Audit log CRUD not yet wired to API handlers; reserved for Phase 8 multi-user.
-#![allow(dead_code)]
 
 use anyhow::Result;
 use sqlx::SqlitePool;
@@ -29,6 +27,9 @@ pub mod actions {
     pub const USER_CREATE:     &str = "user.create";
     pub const USER_DELETE:     &str = "user.delete";
     pub const SETTINGS_UPDATE: &str = "settings.update";
+    pub const LIB_UPDATE:      &str = "lib.update";
+    pub const LIB_DELETE:      &str = "lib.delete";
+    pub const USER_LOGIN_FAIL: &str = "user.login_fail";
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -9,6 +9,7 @@ use axum::Router;
 
 use crate::serve::AppState;
 
+pub mod audit_handler;
 pub mod auth;
 pub mod build_handler;
 pub mod bundles;
@@ -28,9 +29,18 @@ pub mod trash;
 
 type ApiState = Arc<AppState>;
 
+/// Client IP extracted from the TCP connection by `rate_limit_middleware`.
+///
+/// Injected as a request extension so any handler that needs the caller's IP
+/// (primarily audit logging) can extract it without duplicating the
+/// ConnectInfo boilerplate.  `None` when ConnectInfo is unavailable
+/// (e.g. in unit tests that call handlers directly).
+#[derive(Clone)]
+pub struct ClientIp(pub Option<String>);
+
 async fn rate_limit_middleware(
     State(state): State<ApiState>,
-    req: Request<axum::body::Body>,
+    mut req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
     let ip = req
@@ -38,6 +48,15 @@ async fn rate_limit_middleware(
         .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
         .map(|ci| ci.0.ip())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+
+    // Inject ClientIp for handlers that need it (e.g. audit logging).
+    // Store None for the unspecified sentinel so handlers don't log a
+    // meaningless "0.0.0.0" address.
+    req.extensions_mut().insert(ClientIp(if ip.is_unspecified() {
+        None
+    } else {
+        Some(ip.to_string())
+    }));
 
     // Skip rate limiting for loopback — local admin traffic is trusted
     if ip.is_loopback() {
@@ -277,6 +296,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/lib/{name}", axum::routing::put(lib_handler::update).delete(lib_handler::delete))
         .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
+        .route("/admin/audit", get(audit_handler::list))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
@@ -328,7 +348,7 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
     fn from(err: E) -> Self {
         let err = err.into();
         // Log full error (with paths) server-side for debugging
-        eprintln!("API error: {:#}", err);
+        tracing::error!("API error: {:#}", err);
         // Return generic message — never leak internal paths to clients
         ApiError(
             StatusCode::INTERNAL_SERVER_ERROR,
