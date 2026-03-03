@@ -1,15 +1,17 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::config::SiteConfig;
 use crate::content::frontmatter::parse_frontmatter;
 use crate::git::{self, AuthMethod};
 use crate::serve::AppState;
 
-use super::{validate_slug, ApiError};
+use super::{require_admin, require_editor_or_admin, validate_slug, ApiError};
 
 // --- Response types ---
 
@@ -170,8 +172,10 @@ pub async fn get_diff(
 
 pub async fn restore(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<RestoreRequest>,
 ) -> Result<Json<RestoreResponse>, ApiError> {
+    require_editor_or_admin(&auth_user)?;
     validate_slug(&payload.space)?;
     validate_slug(&payload.category)?;
     validate_slug(&payload.slug)?;
@@ -201,7 +205,9 @@ pub async fn restore(
 
 pub async fn trigger_sync(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<SyncResponse>, ApiError> {
+    require_admin(&auth_user)?;
     let config = SiteConfig::load(&state.project_dir)?;
     let git_config = &config.git;
 
@@ -240,8 +246,10 @@ pub async fn get_config(
 
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
+    require_admin(&auth_user)?;
     let mut config = SiteConfig::load(&state.project_dir)?;
 
     if let Some(enabled) = payload.enabled {

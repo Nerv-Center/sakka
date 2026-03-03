@@ -74,10 +74,12 @@ pub fn compile_typst(typst_body: &str, lib_sources: &[(String, String)]) -> Resu
         sources.push((name.as_str(), content.as_str()));
     }
 
+    // External package imports (@preview/...) are intentionally disabled.
+    // Only virtual files (sakka.typ, lib/*.typ) are available to documents.
+    // This prevents untrusted code execution via the Typst package registry.
     let engine = TypstEngine::builder()
         .main_file(preprocessed.as_str())
         .with_static_source_file_resolver(sources)
-        .with_package_file_resolver()
         .build();
 
     let result = engine.compile();
@@ -523,16 +525,14 @@ Some body text
         assert_eq!(exports, vec!["my-func", "my_other_func"]);
     }
 
-    /// Test that @preview package imports work (requires network access).
-    /// Run explicitly: `cargo test test_preview_package_import -- --ignored`
+    /// External @preview package imports must fail with a compile error —
+    /// the package resolver is intentionally disabled to prevent untrusted
+    /// code execution via the Typst registry.
     #[test]
-    #[ignore]
-    fn test_preview_package_import() {
+    fn test_external_package_import_blocked() {
         let source = r#"#import "@preview/note-me:0.6.0": note
 #note[Hello from a package!]"#;
         let result = compile_typst(source, &[]);
-        assert!(result.is_ok(), "Package import failed: {:?}", result.err());
-        let html = result.unwrap();
-        assert!(html.contains("Hello from a package"), "Package content missing from output");
+        assert!(result.is_err(), "External package import should have been blocked");
     }
 }

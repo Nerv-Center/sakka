@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{validate_slug, ApiError};
+use super::{require_editor_or_admin, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct CategoryInfo {
@@ -108,9 +110,11 @@ pub async fn list(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
+    require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
 
     let slug = slug::slugify(&payload.name);
@@ -153,9 +157,11 @@ pub async fn create(
 
 pub async fn update(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, slug)): Path<(String, String)>,
     Json(payload): Json<UpdateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
+    require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&slug)?;
 
@@ -325,9 +331,11 @@ fn move_all_remaining_posts(
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, slug)): Path<(String, String)>,
     Json(payload): Json<DeleteCategoryPayload>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&slug)?;
 

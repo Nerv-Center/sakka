@@ -1,17 +1,21 @@
 use std::sync::Arc;
 
 use axum::extract::State;
+use axum::Extension;
 use axum::Json;
 use serde::Deserialize;
 
+use crate::api::auth::AuthUser;
 use crate::compiler::typst_compiler::{compile_typst, load_lib_files};
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{require_editor_or_admin, ApiError};
 
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    require_editor_or_admin(&auth_user)?;
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false).await?;
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }

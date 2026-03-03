@@ -1,12 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path, State};
+use axum::Extension;
 use axum::Json;
+use sha2::{Digest, Sha256};
 
+use crate::api::auth::AuthUser;
 use crate::media::MediaEntry;
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{require_owner_or_editor, ApiError};
 
 /// Maximum upload size per file: 50 MB
 const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
@@ -91,6 +94,7 @@ pub async fn list(
 
 pub async fn upload(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
     let mut uploaded = Vec::new();
@@ -125,10 +129,29 @@ pub async fn upload(
 
         validate_magic_bytes(&data, &file_name)?;
 
+        let sha256 = Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect::<String>();
+        let size = data.len() as i64;
+
         let entry = state
             .media_backend
             .upload(&file_name, &data, &content_type)
             .await?;
+
+        // Record in the media DB so ownership and metadata are queryable.
+        let now = chrono::Utc::now().timestamp();
+        if let Err(e) = crate::db::media::upsert(&state.pool, &crate::db::media::MediaRow {
+            filename:     file_name.clone(),
+            content_type: content_type.clone(),
+            size,
+            sha256,
+            uploaded_at:  now,
+            uploaded_by:  Some(auth_user.id),
+        }).await {
+            eprintln!("DB media upsert failed: {}", e);
+        }
 
         uploaded.push(entry);
     }
@@ -138,9 +161,22 @@ pub async fn upload(
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    // RBAC: admin or editor can delete anything; authors can only delete their
+    // own uploads. Files not in the DB (legacy) have uploaded_by = None, which
+    // require_owner_or_editor treats as admin/editor-only.
+    let uploaded_by = crate::db::media::find(&state.pool, &filename)
+        .await?
+        .and_then(|row| row.uploaded_by);
+    require_owner_or_editor(&auth_user, uploaded_by)?;
+
     state.media_backend.delete(&filename).await?;
+
+    if let Err(e) = crate::db::media::delete(&state.pool, &filename).await {
+        eprintln!("DB media delete failed: {}", e);
+    }
 
     Ok(Json(serde_json::json!({ "deleted": filename })))
 }

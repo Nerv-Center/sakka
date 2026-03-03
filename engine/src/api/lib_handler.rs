@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::compiler::typst_compiler::parse_exports;
 use crate::serve::AppState;
 
-use super::{validate_slug, ApiError};
+use super::{require_admin, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct LibModule {
@@ -89,12 +91,14 @@ pub async fn get_one(
     }))
 }
 
-/// PUT /api/lib/:name — create or update a library module.
+/// PUT /api/lib/:name — create or update a library module. Requires admin role.
 pub async fn update(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
     Json(payload): Json<UpdateLibPayload>,
 ) -> Result<Json<LibModuleContent>, ApiError> {
+    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     let lib_dir = state.project_dir.join("lib");
@@ -121,11 +125,13 @@ pub async fn update(
     }))
 }
 
-/// DELETE /api/lib/:name — delete a library module.
+/// DELETE /api/lib/:name — delete a library module. Requires admin role.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     let path = state.project_dir.join("lib").join(format!("{}.typ", name));

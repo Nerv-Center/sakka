@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{validate_slug, ApiError};
+use super::{require_admin, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct SpaceInfo {
@@ -111,9 +113,11 @@ pub struct UpdateSpace {
 
 pub async fn update(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
     Json(payload): Json<UpdateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
+    require_admin(&auth_user)?;
     validate_slug(&space)?;
 
     let dir = state.project_dir.join("content").join(&space);
@@ -150,8 +154,10 @@ pub async fn update(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<CreateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
+    require_admin(&auth_user)?;
     let slug = slug::slugify(&payload.name);
     if slug.is_empty() {
         return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));

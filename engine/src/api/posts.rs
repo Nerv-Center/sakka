@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::content::frontmatter::{parse_frontmatter, Frontmatter};
 use crate::serve::AppState;
 
-use super::{validate_slug, ApiError};
+use super::{require_owner_or_editor, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct PostInfo {
@@ -194,6 +196,7 @@ pub async fn get_one(
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, category)): Path<(String, String)>,
     Json(payload): Json<CreatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
@@ -261,7 +264,7 @@ pub async fn create(
 
     if let Err(e) = crate::db::posts::upsert(
         &state.pool,
-        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path),
+        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path, Some(auth_user.id)),
     ).await {
         eprintln!("DB upsert after create failed: {}", e);
     }
@@ -278,12 +281,16 @@ pub async fn create(
 
 pub async fn update(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(payload): Json<UpdatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+
+    let author_id = crate::db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    require_owner_or_editor(&auth_user, author_id)?;
 
     let path = state
         .project_dir
@@ -417,7 +424,7 @@ pub async fn update(
         let _ = crate::db::posts::delete(&state.pool, &space, &category, &slug).await;
         if let Err(e) = crate::db::posts::upsert(
             &state.pool,
-            &crate::db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path),
+            &crate::db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, None),
         ).await {
             eprintln!("DB upsert after slug rename failed: {}", e);
         }
@@ -426,7 +433,7 @@ pub async fn update(
 
         if let Err(e) = crate::db::posts::upsert(
             &state.pool,
-            &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path),
+            &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path, None),
         ).await {
             eprintln!("DB upsert after update failed: {}", e);
         }
@@ -471,6 +478,7 @@ pub struct MovePost {
 
 pub async fn move_post(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(payload): Json<MovePost>,
 ) -> Result<Json<PostEntry>, ApiError> {
@@ -479,6 +487,9 @@ pub async fn move_post(
     validate_slug(&slug)?;
     validate_slug(&payload.target_space)?;
     validate_slug(&payload.target_category)?;
+
+    let author_id = crate::db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    require_owner_or_editor(&auth_user, author_id)?;
 
     let content_dir = state.project_dir.join("content");
     let src_path = content_dir
@@ -526,6 +537,7 @@ pub async fn move_post(
             &slug,
             &fm,
             &dest_path,
+            None,
         ),
     ).await {
         eprintln!("DB upsert after move failed: {}", e);
@@ -552,11 +564,15 @@ pub async fn move_post(
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+
+    let author_id = crate::db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    require_owner_or_editor(&auth_user, author_id)?;
 
     let path = state
         .project_dir

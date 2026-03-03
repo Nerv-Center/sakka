@@ -24,6 +24,9 @@ pub struct PostRow {
     /// JSON-encoded `Vec<String>`.
     pub tags: String,
     pub file_mtime: i64,
+    /// The user_id of the account that first created this post via the API.
+    /// `None` for posts created before auth was wired or synced from disk.
+    pub author_id: Option<i64>,
 }
 
 pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
@@ -32,11 +35,14 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     // INSERT OR REPLACE fires a DELETE + INSERT internally, but SQLite suppresses
     // AFTER DELETE triggers during REPLACE conflict resolution unless
     // recursive_triggers is enabled — causing stale FTS entries.
+    //
+    // author_id is included in INSERT but intentionally excluded from the
+    // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
     sqlx::query(
         "INSERT INTO posts
          (space, category, slug, title, date, summary, draft, sticky,
-          visibility, publish_at, content_type, parent, tags, file_mtime)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          visibility, publish_at, content_type, parent, tags, file_mtime, author_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(space, category, slug) DO UPDATE SET
            title        = excluded.title,
            date         = excluded.date,
@@ -64,6 +70,7 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     .bind(&row.parent)
     .bind(&row.tags)
     .bind(row.file_mtime)
+    .bind(row.author_id)
     .execute(pool)
     .await?;
 
@@ -87,6 +94,27 @@ pub async fn list_all(pool: &SqlitePool) -> Result<Vec<PostRow>> {
         .await?;
 
     Ok(rows)
+}
+
+/// Returns the `author_id` stored for a post (the user who first created it).
+/// Returns `None` either when the post doesn't exist or when no author was
+/// recorded (legacy content created before auth was wired).
+pub async fn find_author_id(
+    pool: &SqlitePool,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<i64>> {
+    let row: Option<(Option<i64>,)> = sqlx::query_as(
+        "SELECT author_id FROM posts WHERE space = ? AND category = ? AND slug = ?",
+    )
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|(id,)| id).flatten())
 }
 
 /// Returns `(tag, count)` pairs sorted alphabetically by tag name.
@@ -197,6 +225,7 @@ pub async fn sync_from_dir(pool: &SqlitePool, content_dir: &Path) -> Result<()> 
             parent: fm.parent,
             tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
             file_mtime: mtime,
+            author_id: None, // filesystem sync has no user context
         };
 
         upsert(pool, &row).await?;
@@ -229,12 +258,17 @@ pub fn file_mtime_ms(path: &Path) -> Result<i64> {
 }
 
 /// Build a `PostRow` from a `Frontmatter` and the path it was written to.
+///
+/// `author_id` should be `Some(user.id)` when called from a post-create
+/// handler so that ownership is recorded.  Pass `None` for filesystem syncs
+/// and post-update paths (the upsert preserves the original author on update).
 pub fn row_from_fm(
     space: &str,
     category: &str,
     slug: &str,
     fm: &crate::content::frontmatter::Frontmatter,
     path: &Path,
+    author_id: Option<i64>,
 ) -> PostRow {
     PostRow {
         space: space.to_string(),
@@ -251,6 +285,7 @@ pub fn row_from_fm(
         parent: fm.parent.clone(),
         tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
         file_mtime: file_mtime_ms(path).unwrap_or(0),
+        author_id,
     }
 }
 
@@ -289,6 +324,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1000,
+            author_id: None,
         };
         let row_b = PostRow {
             slug: "world".to_string(),
@@ -327,6 +363,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1,
+            author_id: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -397,6 +434,7 @@ mod tests {
             parent: None,
             tags: r#"["rust","wasm","rust"]"#.to_string(),
             file_mtime: 1,
+            author_id: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -434,6 +472,7 @@ mod tests {
             parent: None,
             tags: r#"["tag'; DELETE FROM posts;--","normal"]"#.to_string(),
             file_mtime: 1,
+            author_id: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -465,6 +504,7 @@ mod tests {
             parent: None,
             tags: r#"["rust🦀","日本語","한국어"]"#.to_string(),
             file_mtime: 1,
+            author_id: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -496,6 +536,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1,
+            author_id: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -512,6 +553,14 @@ mod tests {
     async fn test_upsert_replaces_on_pk_conflict() {
         let pool = init_in_memory().await.unwrap();
 
+        // Create real users — author_id is a FK to users(id).
+        let original_uid = crate::db::users::create(
+            &pool, "original_author", "$2b$hash", crate::db::users::Role::Author,
+        ).await.unwrap();
+        let other_uid = crate::db::users::create(
+            &pool, "other_author", "$2b$hash", crate::db::users::Role::Author,
+        ).await.unwrap();
+
         let row = PostRow {
             space: "s".to_string(),
             category: "c".to_string(),
@@ -527,6 +576,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1,
+            author_id: Some(original_uid),
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -534,6 +584,7 @@ mod tests {
             title: "Updated".to_string(),
             draft: true,
             file_mtime: 2,
+            author_id: Some(other_uid), // should be ignored — original author preserved
             ..row
         };
         upsert(&pool, &updated).await.unwrap();
@@ -543,6 +594,8 @@ mod tests {
         assert_eq!(rows[0].title, "Updated");
         assert!(rows[0].draft);
         assert_eq!(rows[0].file_mtime, 2);
+        // author_id must not be overwritten on update
+        assert_eq!(rows[0].author_id, Some(original_uid), "original author must be preserved on upsert");
     }
 
     /// Deleting a row that doesn't exist must succeed silently.
@@ -579,6 +632,7 @@ mod tests {
                 parent: None,
                 tags: "[]".to_string(),
                 file_mtime: 1,
+                author_id: None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -611,6 +665,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1,
+            author_id: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -647,6 +702,7 @@ mod tests {
             parent: None,
             tags: serde_json::to_string(&special_tags).unwrap(),
             file_mtime: 1,
+            author_id: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -775,6 +831,74 @@ mod tests {
         assert_eq!(tags[0].0, "tag'; DELETE FROM posts;--");
     }
 
+    // ── find_author_id ─────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_find_author_id_returns_stored_value() {
+        let pool = init_in_memory().await.unwrap();
+
+        // Create a real user — author_id is a FK to users(id).
+        let uid = crate::db::users::create(
+            &pool, "post_author", "$2b$hash", crate::db::users::Role::Author,
+        ).await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "authored".to_string(),
+            title: "T".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+            author_id: Some(uid),
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let id = find_author_id(&pool, "s", "c", "authored").await.unwrap();
+        assert_eq!(id, Some(uid));
+    }
+
+    #[tokio::test]
+    async fn test_find_author_id_returns_none_for_anonymous() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "anon".to_string(),
+            title: "T".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+            author_id: None,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let id = find_author_id(&pool, "s", "c", "anon").await.unwrap();
+        assert_eq!(id, None);
+    }
+
+    #[tokio::test]
+    async fn test_find_author_id_missing_post_returns_none() {
+        let pool = init_in_memory().await.unwrap();
+        let id = find_author_id(&pool, "s", "c", "nonexistent").await.unwrap();
+        assert_eq!(id, None);
+    }
+
     // ── FTS trigger correctness ────────────────────────────────────────────────
 
     /// After INSERT, the FTS virtual table must contain the title and summary.
@@ -797,6 +921,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1,
+            author_id: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -839,6 +964,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1,
+            author_id: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -883,6 +1009,7 @@ mod tests {
             parent: None,
             tags: "[]".to_string(),
             file_mtime: 1,
+            author_id: None,
         };
         upsert(&pool, &row).await.unwrap();
         delete(&pool, "s", "c", "x").await.unwrap();

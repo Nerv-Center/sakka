@@ -350,6 +350,39 @@ pub(crate) fn require_admin(user: &auth::AuthUser) -> Result<(), ApiError> {
     }
 }
 
+/// Require the caller to have `editor` or `admin` role.
+///
+/// Use for structural operations that editors should be able to perform
+/// (category management, triggering builds, restoring files, etc.) but
+/// authors should not.  Returns `403 Forbidden` otherwise.
+pub(crate) fn require_editor_or_admin(user: &auth::AuthUser) -> Result<(), ApiError> {
+    if user.role == "admin" || user.role == "editor" {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden("requires editor or admin role"))
+    }
+}
+
+/// Require the caller to be the resource owner, an editor, or an admin.
+///
+/// Use for post update/delete operations: admins and editors can touch
+/// any content; authors can only touch content they created.
+/// `author_id` is the `user_id` recorded when the resource was created
+/// (may be `None` for legacy content created before auth was wired, in
+/// which case only editors/admins are permitted).
+pub(crate) fn require_owner_or_editor(
+    user: &auth::AuthUser,
+    author_id: Option<i64>,
+) -> Result<(), ApiError> {
+    if user.role == "admin" || user.role == "editor" {
+        return Ok(());
+    }
+    if user.role == "author" && author_id == Some(user.id) {
+        return Ok(());
+    }
+    Err(ApiError::forbidden("requires ownership or editor role"))
+}
+
 /// Reject path segments that could escape the content directory.
 pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
     if s.is_empty()
