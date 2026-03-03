@@ -71,6 +71,7 @@ mod tests {
             rate_limiter: crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
             package_cache: Arc::new(crate::api::packages::PackageCache::new()),
             pool,
+            lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(5)),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

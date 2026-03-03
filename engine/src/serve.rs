@@ -25,6 +25,10 @@ use crate::rate_limit::RateLimiter;
 #[folder = "../web/dist/"]
 struct CmsAssets;
 
+/// Maximum number of simultaneously active LSP WebSocket connections.
+/// Each connection spawns a tinymist child process, so this caps resource usage.
+const MAX_LSP_CONNECTIONS: usize = 5;
+
 pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
@@ -33,6 +37,8 @@ pub struct AppState {
     pub rate_limiter: RateLimiter,
     pub package_cache: Arc<PackageCache>,
     pub pool: sqlx::SqlitePool,
+    /// Bounds the number of concurrent tinymist LSP child processes.
+    pub lsp_semaphore: Arc<tokio::sync::Semaphore>,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -61,6 +67,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
+            lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
         });
 
         // Set up file watcher

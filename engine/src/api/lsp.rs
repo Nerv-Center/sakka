@@ -17,25 +17,68 @@ use crate::serve::AppState;
 /// `#import "sakka.typ": …` resolves without errors.
 const SAKKA_HELPERS: &str = include_str!("../compiler/sakka_helpers.typ");
 
+/// Maximum LSP message size forwarded from WebSocket to tinymist stdin.
+/// Legitimate LSP messages (completions, hover, diagnostics) are well under
+/// 1 MB; 4 MB gives ample headroom for large document syncs.
+const MAX_LSP_MSG_BYTES: usize = 4 * 1024 * 1024;
+
 pub async fn lsp_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    // Validate token (same logic as auth_middleware, via query param because
-    // WebSocket connections cannot set the Authorization header)
-    if let Some(ref hash) = state.api_token_hash {
-        let authorized = params
-            .get("token")
-            .is_some_and(|token| bcrypt::verify(token, hash).unwrap_or(false));
-        if !authorized {
+    // WebSocket connections cannot carry the Authorization header, so we
+    // accept the token as a `?token=` query parameter and apply the same
+    // dual-path check as auth_middleware:
+    //   1. sha256 session-token lookup (fast path, covers UI users)
+    //   2. global bcrypt API token (slow path, covers CLI / scripts)
+    // Dev mode (no api_token_hash) skips auth — consistent with auth_middleware.
+    if state.api_token_hash.is_some() {
+        let token = match params.get("token").map(String::as_str) {
+            Some(t) => t,
+            None => {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    serde_json::json!({ "error": "missing token" }).to_string(),
+                )
+                    .into_response();
+            }
+        };
+
+        // 1. Session token (fast path)
+        let session_ok = crate::db::sessions::find_for_user(&state.pool, token)
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+
+        // 2. Global bcrypt API token (backwards compat)
+        let api_ok = !session_ok
+            && state
+                .api_token_hash
+                .as_deref()
+                .is_some_and(|hash| bcrypt::verify(token, hash).unwrap_or(false));
+
+        if !session_ok && !api_ok {
             return (
                 StatusCode::UNAUTHORIZED,
-                serde_json::json!({ "error": "invalid or missing api token" }).to_string(),
+                serde_json::json!({ "error": "invalid or missing token" }).to_string(),
             )
                 .into_response();
         }
     }
+
+    // Reject if no permits are available (too many concurrent LSP connections).
+    let permit = match state.lsp_semaphore.clone().try_acquire_owned() {
+        Ok(p) => p,
+        Err(_) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                serde_json::json!({ "error": "too many concurrent LSP connections" }).to_string(),
+            )
+                .into_response();
+        }
+    };
 
     let config = match SiteConfig::load(&state.project_dir) {
         Ok(c) => c,
@@ -69,7 +112,12 @@ pub async fn lsp_ws_handler(
     };
 
     let project_dir = state.project_dir.clone();
-    ws.on_upgrade(move |socket| proxy_lsp(socket, tinymist_path, project_dir))
+    ws.on_upgrade(move |socket| async move {
+        // `permit` is held here and dropped when the connection ends,
+        // releasing the slot for the next caller.
+        let _permit = permit;
+        proxy_lsp(socket, tinymist_path, project_dir).await;
+    })
 }
 
 fn resolve_tinymist(configured: &Option<String>) -> Option<PathBuf> {
@@ -153,6 +201,7 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBu
             msg = socket.recv() => {
                 match msg {
                     Some(Ok(Message::Text(t))) => {
+                        if t.len() > MAX_LSP_MSG_BYTES { break; }
                         // Before the first textDocument/didOpen, inject sakka.typ
                         // so that `#import "sakka.typ": …` resolves correctly.
                         if !sakka_injected {
@@ -165,6 +214,7 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBu
                         if stdin.write_all(&framed).await.is_err() { break; }
                     }
                     Some(Ok(Message::Binary(b))) => {
+                        if b.len() > MAX_LSP_MSG_BYTES { break; }
                         let framed = lsp_frame(&b);
                         if stdin.write_all(&framed).await.is_err() { break; }
                     }
