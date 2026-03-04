@@ -2,6 +2,17 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.15.0 - 2026-03-04
+#### Features
+- (**web**) passkey login, profile page, and E2E auth coverage - (29a2279) - 0xdev
+- (**web**) command palette (Ctrl+K) - (75ff67e) - 0xdev
+#### Bug Fixes
+- LSP hover flicker and sakka.typ import error - (6b0a361) - 0xdev
+#### Refactoring
+- (**web**) extract shared UI components and composables - (361eb7b) - 0xdev
+
+- - -
+
 ## engine-0.14.0 - 2026-03-04
 #### Features
 - (**engine**) WebAuthn passkey authentication - (7c32550) - 0xdev
