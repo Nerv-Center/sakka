@@ -6,7 +6,7 @@ use axum::Json;
 use serde::Serialize;
 
 use crate::api::auth::AuthUser;
-use crate::content::frontmatter::parse_frontmatter;
+use sakka_content::content::frontmatter::parse_frontmatter;
 use crate::serve::AppState;
 
 use super::{require_admin, require_editor_or_admin, validate_slug, ApiError};
@@ -162,14 +162,14 @@ pub async fn restore(
 
     // Sync the restored post back into the DB index.
     // author_id is not recovered on restore (was cleared when trashed).
-    if let Err(e) = crate::db::posts::upsert(
+    if let Err(e) = sakka_db::posts::upsert(
         &state.pool,
-        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &target_path, None),
+        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &target_path, None),
     ).await {
         eprintln!("DB upsert after restore failed: {}", e);
     }
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!("Restore {}/{}/{}", space, category, slug),
     ).await;
@@ -219,7 +219,7 @@ pub async fn destroy(
     std::fs::remove_file(&trash_path)?;
     clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!("Permanently delete {}/{}/{}", space, category, slug),
     ).await;

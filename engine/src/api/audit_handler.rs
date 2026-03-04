@@ -28,8 +28,8 @@ pub struct AuditEntry {
     pub created_at:    i64,
 }
 
-impl From<crate::db::audit::AuditRow> for AuditEntry {
-    fn from(r: crate::db::audit::AuditRow) -> Self {
+impl From<sakka_db::audit::AuditRow> for AuditEntry {
+    fn from(r: sakka_db::audit::AuditRow) -> Self {
         AuditEntry {
             id:            r.id,
             user_id:       r.user_id,
@@ -57,7 +57,7 @@ pub async fn list(
     let limit  = query.limit.unwrap_or(50).min(200).max(1);
     let offset = query.offset.unwrap_or(0).max(0);
 
-    let rows = crate::db::audit::list(&state.pool, limit, offset).await?;
+    let rows = sakka_db::audit::list(&state.pool, limit, offset).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }
 
@@ -73,7 +73,7 @@ pub async fn list_for_user(
     let limit  = query.limit.unwrap_or(50).min(200).max(1);
     let offset = query.offset.unwrap_or(0).max(0);
 
-    let rows = crate::db::audit::list_for_user(&state.pool, user_id, limit, offset).await?;
+    let rows = sakka_db::audit::list_for_user(&state.pool, user_id, limit, offset).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }
 
@@ -91,6 +91,6 @@ pub async fn list_for_resource(
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
     require_admin(&auth_user)?;
 
-    let rows = crate::db::audit::list_for_resource(&state.pool, &query.r#type, &query.id).await?;
+    let rows = sakka_db::audit::list_for_resource(&state.pool, &query.r#type, &query.id).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }

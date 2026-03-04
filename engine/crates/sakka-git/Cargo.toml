@@ -1,0 +1,22 @@
+[package]
+name    = "sakka-git"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "sakka_git"
+path = "src/lib.rs"
+
+[dependencies]
+sakka-content = { path = "../sakka-content" }
+
+git2   = { version = "0.20", default-features = false, features = ["vendored-libgit2", "https"] }
+chrono = "0.4"
+anyhow = "1"
+serde  = { version = "1", features = ["derive"] }
+tokio  = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+tokio    = { version = "1", features = ["rt", "macros"] }
+tempfile = "3"

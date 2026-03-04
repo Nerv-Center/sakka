@@ -42,7 +42,7 @@ pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
 }
 
 /// In-memory pool for unit tests (migrations still applied).
-#[cfg(test)]
+/// Public so external test crates can use it.
 pub async fn init_in_memory() -> Result<SqlitePool> {
     let pool = SqlitePoolOptions::new()
         .max_connections(1)

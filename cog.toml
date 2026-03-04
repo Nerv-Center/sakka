@@ -2,9 +2,23 @@
 path = "CHANGELOG.md"
 authors = []
 
-# Monorepo packages
-# Commit convention: "feat(engine): ..." or "fix(web): ..."
-# Bare scope-less commits are treated as global
+# ─── VERSIONING RULES ────────────────────────────────────────────────────────
+# NEVER run bare `cog bump` — it creates a spurious global tag and skips
+# package hooks. Always target a specific package:
+#
+#   cog bump --package engine --auto
+#   cog bump --package web    --auto
+#
+# Commit scopes for engine changes (binary OR any workspace crate):
+#   feat(engine): ...   fix(engine): ...   refactor(engine): ...
+#
+# The engine package version is the Cargo workspace version.
+# engine/Cargo.toml [workspace.package].version is the single source of truth.
+# All workspace crates inherit it via `version.workspace = true`:
+#   sakka-db, sakka-content, sakka-git, sakka-media
+# These crates have NO independent cog packages — they version in lockstep
+# with the binary.
+# ─────────────────────────────────────────────────────────────────────────────
 
 [packages.engine]
 path = "engine"

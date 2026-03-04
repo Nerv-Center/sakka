@@ -138,11 +138,11 @@ pub async fn sync_from_manifest(pool: &SqlitePool, manifest_path: &Path) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::init_in_memory;
+    use crate::init_in_memory;
     use tempfile::TempDir;
 
     async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
-        crate::db::users::create(pool, username, "$2b$hash", crate::db::users::Role::Author)
+        crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()
     }

@@ -17,8 +17,8 @@ pub struct PermissionEntry {
     pub role:       String,
 }
 
-impl From<crate::db::permissions::SpacePermission> for PermissionEntry {
-    fn from(p: crate::db::permissions::SpacePermission) -> Self {
+impl From<sakka_db::permissions::SpacePermission> for PermissionEntry {
+    fn from(p: sakka_db::permissions::SpacePermission) -> Self {
         PermissionEntry {
             user_id:    p.user_id,
             space_slug: p.space_slug,
@@ -41,7 +41,7 @@ pub async fn list_for_space(
     Path(space): Path<String>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
     require_admin(&auth_user)?;
-    let rows = crate::db::permissions::list_for_space(&state.pool, &space).await?;
+    let rows = sakka_db::permissions::list_for_space(&state.pool, &space).await?;
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
 }
 
@@ -62,9 +62,9 @@ pub async fn set(
         ));
     }
 
-    crate::db::permissions::set(&state.pool, user_id, &space, &payload.role).await?;
+    sakka_db::permissions::set(&state.pool, user_id, &space, &payload.role).await?;
 
-    let perm = crate::db::permissions::get(&state.pool, user_id, &space)
+    let perm = sakka_db::permissions::get(&state.pool, user_id, &space)
         .await?
         .ok_or_else(|| ApiError::not_found("permission not found after set"))?;
 
@@ -80,7 +80,7 @@ pub async fn delete(
     Path((space, user_id)): Path<(String, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth_user)?;
-    crate::db::permissions::delete(&state.pool, user_id, &space).await?;
+    sakka_db::permissions::delete(&state.pool, user_id, &space).await?;
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
 
@@ -93,6 +93,6 @@ pub async fn list_for_user(
     Path(user_id): Path<i64>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
     require_admin(&auth_user)?;
-    let rows = crate::db::permissions::list_for_user(&state.pool, user_id).await?;
+    let rows = sakka_db::permissions::list_for_user(&state.pool, user_id).await?;
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
 }

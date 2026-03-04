@@ -9,13 +9,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::config::SiteConfig;
+use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
 /// The Sakka helper library, embedded at compile time.
 /// Injected into tinymist's workspace via `textDocument/didOpen` so that
 /// `#import "sakka.typ": …` resolves without errors.
-const SAKKA_HELPERS: &str = include_str!("../compiler/sakka_helpers.typ");
+use sakka_content::compiler::typst_compiler::SAKKA_HELPERS;
 
 /// Maximum LSP message size forwarded from WebSocket to tinymist stdin.
 /// Legitimate LSP messages (completions, hover, diagnostics) are well under
@@ -67,7 +67,7 @@ pub async fn lsp_ws_handler(
 
         // 2. Session token fast path (covers clients that pass the session token directly).
         let session_ok = !ticket_ok
-            && crate::db::sessions::find_for_user(&state.pool, token)
+            && sakka_db::sessions::find_for_user(&state.pool, token)
                 .await
                 .ok()
                 .flatten()

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
-use crate::media::MediaEntry;
+use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
 use super::{require_admin, require_owner_or_editor, ApiError};
@@ -103,8 +103,8 @@ pub struct AdminMediaEntry {
     pub uploaded_by:  Option<i64>,
 }
 
-impl From<crate::db::media::MediaRow> for AdminMediaEntry {
-    fn from(r: crate::db::media::MediaRow) -> Self {
+impl From<sakka_db::media::MediaRow> for AdminMediaEntry {
+    fn from(r: sakka_db::media::MediaRow) -> Self {
         AdminMediaEntry {
             filename:     r.filename,
             content_type: r.content_type,
@@ -134,8 +134,8 @@ pub async fn list_admin(
     require_admin(&auth_user)?;
 
     let rows = match query.uploader {
-        Some(uid) => crate::db::media::list_by_uploader(&state.pool, uid).await?,
-        None      => crate::db::media::list(&state.pool).await?,
+        Some(uid) => sakka_db::media::list_by_uploader(&state.pool, uid).await?,
+        None      => sakka_db::media::list(&state.pool).await?,
     };
 
     Ok(Json(rows.into_iter().map(AdminMediaEntry::from).collect()))
@@ -191,7 +191,7 @@ pub async fn upload(
 
         // Record in the media DB so ownership and metadata are queryable.
         let now = chrono::Utc::now().timestamp();
-        if let Err(e) = crate::db::media::upsert(&state.pool, &crate::db::media::MediaRow {
+        if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
             filename:     file_name.clone(),
             content_type: content_type.clone(),
             size,
@@ -202,9 +202,9 @@ pub async fn upload(
             eprintln!("DB media upsert failed: {}", e);
         }
 
-        let _ = crate::db::audit::log(
+        let _ = sakka_db::audit::log(
             &state.pool, Some(auth_user.id).filter(|&id| id != 0),
-            crate::db::audit::actions::MEDIA_UPLOAD,
+            sakka_db::audit::actions::MEDIA_UPLOAD,
             Some("media"), Some(&file_name), None, None,
         ).await;
 
@@ -222,20 +222,20 @@ pub async fn delete(
     // RBAC: admin or editor can delete anything; authors can only delete their
     // own uploads. Files not in the DB (legacy) have uploaded_by = None, which
     // require_owner_or_editor treats as admin/editor-only.
-    let uploaded_by = crate::db::media::find(&state.pool, &filename)
+    let uploaded_by = sakka_db::media::find(&state.pool, &filename)
         .await?
         .and_then(|row| row.uploaded_by);
     require_owner_or_editor(&auth_user, uploaded_by)?;
 
     state.media_backend.delete(&filename).await?;
 
-    if let Err(e) = crate::db::media::delete(&state.pool, &filename).await {
+    if let Err(e) = sakka_db::media::delete(&state.pool, &filename).await {
         eprintln!("DB media delete failed: {}", e);
     }
 
-    let _ = crate::db::audit::log(
+    let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
-        crate::db::audit::actions::MEDIA_DELETE,
+        sakka_db::audit::actions::MEDIA_DELETE,
         Some("media"), Some(&filename), None, None,
     ).await;
 

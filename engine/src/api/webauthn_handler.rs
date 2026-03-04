@@ -92,7 +92,7 @@ pub async fn register_start(
 ) -> Result<Json<RegisterStartResponse>, ApiError> {
     // Exclude already-registered credentials so the browser won't offer to
     // re-register a key that is already stored.
-    let existing = crate::db::passkeys::load_passkeys(&state.pool, auth_user.id).await?;
+    let existing = sakka_db::passkeys::load_passkeys(&state.pool, auth_user.id).await?;
     let exclude: Vec<webauthn_rs::prelude::CredentialID> =
         existing.iter().map(|pk| pk.cred_id().clone()).collect();
     let exclude = if exclude.is_empty() { None } else { Some(exclude) };
@@ -157,16 +157,16 @@ pub async fn register_finish(
         .map_err(|e| anyhow::anyhow!("failed to serialize passkey: {e}"))?;
 
     let now    = chrono::Utc::now().timestamp();
-    let row_id = crate::db::passkeys::insert(&state.pool, auth_user.id, &json, &name).await?;
+    let row_id = sakka_db::passkeys::insert(&state.pool, auth_user.id, &json, &name).await?;
 
     // Fire-and-forget audit event
     let pool       = state.pool.clone();
     let uid        = auth_user.id;
     let name_audit = name.clone();
     tokio::spawn(async move {
-        let _ = crate::db::audit::log(
+        let _ = sakka_db::audit::log(
             &pool, Some(uid),
-            crate::db::audit::actions::PASSKEY_ADD,
+            sakka_db::audit::actions::PASSKEY_ADD,
             Some("passkey"), Some(&name_audit), None, None,
         ).await;
     });
@@ -235,12 +235,12 @@ pub async fn authenticate_finish(
 
     let user_id = user_id_from_handle(user_uuid);
 
-    let user = crate::db::users::find_by_id(&state.pool, user_id)
+    let user = sakka_db::users::find_by_id(&state.pool, user_id)
         .await?
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "passkey user not found".to_string()))?;
 
     // Load the user's passkeys and verify the assertion.
-    let discoverable = crate::db::passkeys::load_discoverable(&state.pool, user.id).await?;
+    let discoverable = sakka_db::passkeys::load_discoverable(&state.pool, user.id).await?;
 
     let auth_result = state
         .webauthn
@@ -250,14 +250,14 @@ pub async fn authenticate_finish(
     // Record last_used_at for the credential that was used.
     let cred_id_bytes = auth_result.cred_id().as_ref();
     if let Ok(Some(row_id)) =
-        crate::db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
+        sakka_db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
     {
-        let _ = crate::db::passkeys::update_last_used(&state.pool, row_id).await;
+        let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id).await;
     }
 
     // Issue a session token — identical flow to password login.
     let token = crate::api::auth::generate_token();
-    crate::db::sessions::create(
+    sakka_db::sessions::create(
         &state.pool,
         &token,
         user.id,
@@ -287,7 +287,7 @@ pub async fn list_passkeys(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<PasskeyInfo>>, ApiError> {
-    let rows = crate::db::passkeys::list_for_user(&state.pool, auth_user.id).await?;
+    let rows = sakka_db::passkeys::list_for_user(&state.pool, auth_user.id).await?;
     Ok(Json(
         rows.into_iter()
             .map(|r| PasskeyInfo {
@@ -310,7 +310,7 @@ pub async fn delete_passkey(
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let deleted = crate::db::passkeys::delete(&state.pool, id, auth_user.id).await?;
+    let deleted = sakka_db::passkeys::delete(&state.pool, id, auth_user.id).await?;
     if !deleted {
         return Err(ApiError::not_found("passkey not found"));
     }
@@ -320,9 +320,9 @@ pub async fn delete_passkey(
     let uid    = auth_user.id;
     let id_str = id.to_string();
     tokio::spawn(async move {
-        let _ = crate::db::audit::log(
+        let _ = sakka_db::audit::log(
             &pool, Some(uid),
-            crate::db::audit::actions::PASSKEY_DELETE,
+            sakka_db::audit::actions::PASSKEY_DELETE,
             Some("passkey"), Some(&id_str), None, None,
         ).await;
     });
@@ -337,15 +337,15 @@ pub async fn delete_passkey(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media;
+    use sakka_media as media;
     use crate::rate_limit::RateLimiter;
     use std::time::Duration;
     use tempfile::TempDir;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
-        let pool = crate::db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
         let media_backend = media::create_backend(
-            &crate::config::MediaConfig::default(),
+            &sakka_content::config::MediaConfig::default(),
             tmp,
         )
         .unwrap();

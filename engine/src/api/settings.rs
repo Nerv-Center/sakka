@@ -6,7 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::config::{SiteConfig, SiteConfigPublic};
+use sakka_content::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
 
 use super::{require_admin, ApiError};
@@ -45,7 +45,7 @@ pub async fn get_settings(
 ) -> Result<Json<SettingsResponse>, ApiError> {
     let config = SiteConfig::load(&state.project_dir)?;
     let themes = list_themes(&state.project_dir);
-    let runtime_settings = crate::db::settings::get_all(&state.pool).await
+    let runtime_settings = sakka_db::settings::get_all(&state.pool).await
         .unwrap_or_default();
 
     Ok(Json(SettingsResponse {
@@ -94,39 +94,39 @@ pub async fn update_settings(
 
     // Runtime settings (stored in DB, not sakka.toml)
     if let Some(open) = payload.registration_open {
-        let _ = crate::db::settings::set(
+        let _ = sakka_db::settings::set(
             &state.pool,
-            crate::db::settings::REGISTRATION_OPEN,
+            sakka_db::settings::REGISTRATION_OPEN,
             if open { "true" } else { "false" },
         ).await;
     }
     if let Some(role) = payload.default_role {
         if matches!(role.as_str(), "admin" | "editor" | "author") {
-            let _ = crate::db::settings::set(
+            let _ = sakka_db::settings::set(
                 &state.pool,
-                crate::db::settings::DEFAULT_ROLE,
+                sakka_db::settings::DEFAULT_ROLE,
                 &role,
             ).await;
         }
     }
     if let Some(ttl) = payload.invite_ttl_hours {
-        let _ = crate::db::settings::set(
+        let _ = sakka_db::settings::set(
             &state.pool,
-            crate::db::settings::INVITE_TTL_HOURS,
+            sakka_db::settings::INVITE_TTL_HOURS,
             &ttl.to_string(),
         ).await;
     }
 
     config.save(&state.project_dir)?;
 
-    let _ = crate::db::audit::log(
+    let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
-        crate::db::audit::actions::SETTINGS_UPDATE,
+        sakka_db::audit::actions::SETTINGS_UPDATE,
         None, None, None, None,
     ).await;
 
     let themes = list_themes(&state.project_dir);
-    let runtime_settings = crate::db::settings::get_all(&state.pool).await
+    let runtime_settings = sakka_db::settings::get_all(&state.pool).await
         .unwrap_or_default();
 
     Ok(Json(SettingsResponse {

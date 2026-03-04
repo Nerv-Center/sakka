@@ -3,13 +3,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::cache::{BuildCache, content_hash};
-use crate::compiler::typst_compiler::{compile_typst, load_lib_files};
-use crate::config::SiteConfig;
-use crate::content::graph::ContentGraph;
-use crate::render::feed;
-use crate::render::pages;
-use crate::render::sitemap;
-use crate::render::templates::TemplateEngine;
+use sakka_content::compiler::typst_compiler::{compile_typst, load_lib_files};
+use sakka_content::config::SiteConfig;
+use sakka_content::content::graph::ContentGraph;
+use sakka_content::render::feed;
+use sakka_content::render::pages;
+use sakka_content::render::sitemap;
+use sakka_content::render::templates::TemplateEngine;
 
 pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Result<()> {
     let config = SiteConfig::load(project_dir)?;

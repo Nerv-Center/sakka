@@ -9,7 +9,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use serde::Serialize;
 
-use crate::config::MediaConfig;
+use sakka_content::config::MediaConfig;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MediaEntry {

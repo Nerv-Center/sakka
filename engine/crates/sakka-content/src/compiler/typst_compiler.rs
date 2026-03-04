@@ -5,7 +5,7 @@ use typst_as_lib::{TypstAsLibError, TypstEngine};
 
 /// Sakka's built-in Typst helper library, injected as a virtual file.
 /// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table, wikilink
-const SAKKA_HELPERS: &str = include_str!("sakka_helpers.typ");
+pub const SAKKA_HELPERS: &str = include_str!("sakka_helpers.typ");
 
 /// Convert `[[slug]]` and `[[slug|Display Text]]` wikilink syntax into
 /// Typst `html.elem` calls with a placeholder href. The builder resolves

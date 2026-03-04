@@ -6,9 +6,10 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::config::SiteConfig;
-use crate::content::frontmatter::parse_frontmatter;
-use crate::git::{self, AuthMethod};
+use sakka_content::config::SiteConfig;
+use sakka_content::content::frontmatter::parse_frontmatter;
+use sakka_git as git;
+use sakka_git::AuthMethod;
 use crate::serve::AppState;
 
 use super::{require_admin, require_editor_or_admin, validate_slug, ApiError};
@@ -321,7 +322,7 @@ fn validate_commit_id(id: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn build_auth_method(config: &crate::config::GitConfig) -> AuthMethod {
+fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
     match config.auth_method.as_deref() {
         Some("token") => AuthMethod::Token {
             username: config.username.clone().unwrap_or_default(),

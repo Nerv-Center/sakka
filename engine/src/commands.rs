@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{anyhow, Result};
 
 use crate::cli::{NewKind, TokenAction};
-use crate::config::SiteConfig;
+use sakka_content::config::SiteConfig;
 
 // Embedded scaffold files
 const SCAFFOLD_SAKKA_TOML: &str = include_str!("../scaffold/sakka.toml");

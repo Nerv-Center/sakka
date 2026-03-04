@@ -17,9 +17,10 @@ use tower_http::trace::TraceLayer;
 use crate::api;
 use crate::api::packages::PackageCache;
 use crate::builder;
-use crate::config::{HeadersConfig, SiteConfig};
-use crate::db;
-use crate::media::{self, MediaBackend};
+use sakka_content::config::{HeadersConfig, SiteConfig};
+use sakka_db as db;
+use sakka_media as media;
+use sakka_media::MediaBackend;
 use crate::rate_limit::RateLimiter;
 
 #[derive(Embed)]
@@ -176,7 +177,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 loop {
                     interval.tick().await;
                     if let Some(count) = clear_due_publish_at(&proj) {
-                        crate::git::try_commit_async(
+                        sakka_git::try_commit_async(
                             proj.clone(),
                             format!("Publish {} scheduled post(s)", count),
                         ).await;
@@ -185,7 +186,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             Ok(()) => {
                                 tracing::info!("Scheduled rebuild complete.");
                                 let content_dir = proj.join("content");
-                                if let Err(e) = crate::db::posts::sync_from_dir(&sched_pool, &content_dir).await {
+                                if let Err(e) = db::posts::sync_from_dir(&sched_pool, &content_dir).await {
                                     tracing::warn!("DB sync after scheduled rebuild failed: {}", e);
                                 }
                             }
@@ -204,13 +205,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 interval.tick().await; // skip immediate first tick
                 loop {
                     interval.tick().await;
-                    if let Err(e) = crate::db::sessions::delete_expired(&cleanup_pool).await {
+                    if let Err(e) = db::sessions::delete_expired(&cleanup_pool).await {
                         tracing::warn!("Session cleanup error: {e}");
                     }
-                    if let Err(e) = crate::db::invitations::delete_expired(&cleanup_pool).await {
+                    if let Err(e) = db::invitations::delete_expired(&cleanup_pool).await {
                         tracing::warn!("Invitation cleanup error: {e}");
                     }
-                    if let Err(e) = crate::db::api_tokens::delete_expired(&cleanup_pool).await {
+                    if let Err(e) = db::api_tokens::delete_expired(&cleanup_pool).await {
                         tracing::warn!("API token cleanup error: {e}");
                     }
                 }
@@ -466,7 +467,7 @@ fn watch_and_rebuild(
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");
-                    if let Err(e) = handle.block_on(crate::db::posts::sync_from_dir(&pool, &content_dir)) {
+                    if let Err(e) = handle.block_on(db::posts::sync_from_dir(&pool, &content_dir)) {
                         tracing::warn!("DB sync after rebuild failed: {}", e);
                     }
                 }
@@ -481,7 +482,7 @@ fn watch_and_rebuild(
 /// and return the number of posts updated, or `None` if no changes were made.
 fn clear_due_publish_at(project_dir: &Path) -> Option<usize> {
     use chrono::Utc;
-    use crate::content::frontmatter::parse_frontmatter;
+    use sakka_content::content::frontmatter::parse_frontmatter;
 
     let content_dir = project_dir.join("content");
     if !content_dir.exists() {

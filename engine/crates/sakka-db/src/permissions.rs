@@ -108,10 +108,10 @@ pub fn can_write_to_space(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::init_in_memory;
+    use crate::init_in_memory;
 
     async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
-        crate::db::users::create(pool, username, "$2b$hash", crate::db::users::Role::Author)
+        crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()
     }

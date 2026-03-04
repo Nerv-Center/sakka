@@ -1,48 +1,78 @@
-[package]
-name = "sakka"
+[workspace]
+members = [
+    "crates/sakka-db",
+    "crates/sakka-content",
+    "crates/sakka-git",
+    "crates/sakka-media",
+]
+
+[workspace.package]
 version = "0.15.0"
 edition = "2024"
+
+[package]
+name    = "sakka"
+version.workspace = true
+edition.workspace = true
 publish = false
 
 [dependencies]
-typst = "0.14"
-typst-html = "0.14"
-typst-as-lib = { version = "0.15", features = ["typst-kit-fonts", "typst-html", "packages", "ureq"] }
-clap = { version = "4", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-toml = "0.9.8"
-walkdir = "2"
-petgraph = "0.8.3"
-tera = "1"
-chrono = "0.4"
-slug = "0.1"
-anyhow = "1"
-bcrypt = "0.18.0"
-rand = "0.10.0"
-git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2", "https"] }
-async-trait = "0.1"
-sha2 = "0.10"
+# Always present — needed by CLI commands and build pipeline
+sakka-content = { path = "crates/sakka-content" }
+sakka-git     = { path = "crates/sakka-git" }
 
-ureq = { version = "3", optional = true }
-axum = { version = "0.8", features = ["multipart", "ws"], optional = true }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "io-util", "sync"], optional = true }
-notify = { version = "8.2.0", optional = true }
-tower-http = { version = "0.6", features = ["fs", "cors", "compression-gzip", "trace"], optional = true }
-tracing = { version = "0.1", optional = true }
+# Serve-only — gated by the serve feature (mirrors current #[cfg] pattern)
+sakka-db    = { path = "crates/sakka-db",    optional = true }
+sakka-media = { path = "crates/sakka-media", optional = true }
+
+# Binary-layer deps: CLI, auth handlers, API middleware
+clap               = { version = "4", features = ["derive"] }
+serde              = { version = "1", features = ["derive"] }
+serde_json         = "1"
+toml               = "0.9.8"
+walkdir            = "2"
+slug               = "0.1"
+chrono             = "0.4"
+anyhow             = "1"
+bcrypt             = "0.18.0"
+rand               = "0.10.0"
+sha2               = "0.10"
+sqlx               = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite"], optional = true }
+
+# Serve-only binary deps
+axum               = { version = "0.8", features = ["multipart", "ws"], optional = true }
+tokio              = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "io-util", "sync"], optional = true }
+notify             = { version = "8.2.0", optional = true }
+tower-http         = { version = "0.6", features = ["fs", "cors", "compression-gzip", "trace"], optional = true }
+tracing            = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
-rust-embed = { version = "8", optional = true }
-mime_guess = { version = "2", optional = true }
-rust-s3    = { version = "0.37", optional = true, default-features = false, features = ["tokio-rustls-tls"] }
-sqlx       = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "migrate"], optional = true }
-webauthn-rs = { version = "0.5", features = ["resident-key-support", "conditional-ui"], optional = true }
-uuid        = { version = "1", features = ["v4"], optional = true }
-url         = { version = "2", optional = true }
+rust-embed         = { version = "8", optional = true }
+mime_guess         = { version = "2", optional = true }
+webauthn-rs        = { version = "0.5", features = ["resident-key-support", "conditional-ui"], optional = true }
+uuid               = { version = "1", features = ["v4"], optional = true }
+url                = { version = "2", optional = true }
+ureq               = { version = "3", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
 
 [features]
 default = ["serve"]
-serve = ["dep:axum", "dep:tokio", "dep:notify", "dep:tower-http", "dep:rust-embed", "dep:mime_guess", "dep:ureq", "dep:sqlx", "dep:tracing", "dep:tracing-subscriber", "dep:webauthn-rs", "dep:uuid", "dep:url"]
-s3 = ["dep:rust-s3"]
+serve = [
+    "dep:sakka-db",
+    "dep:sqlx",
+    "dep:sakka-media",
+    "dep:axum",
+    "dep:tokio",
+    "dep:notify",
+    "dep:tower-http",
+    "dep:rust-embed",
+    "dep:mime_guess",
+    "dep:tracing",
+    "dep:tracing-subscriber",
+    "dep:webauthn-rs",
+    "dep:uuid",
+    "dep:url",
+    "dep:ureq",
+]
+s3 = ["sakka-media/s3"]

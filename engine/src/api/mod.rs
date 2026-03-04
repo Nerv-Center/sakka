@@ -136,8 +136,8 @@ async fn auth_middleware(
     if state.api_token_hash.is_none() {
         let mut identified = false;
         if let Some(token) = bearer_token(&req) {
-            if let Ok(Some(uid)) = crate::db::sessions::find_for_user(&state.pool, token).await {
-                if let Ok(Some(user)) = crate::db::users::find_by_id(&state.pool, uid).await {
+            if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await {
+                if let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
                     req.extensions_mut().insert(auth::AuthUser {
                         id:       user.id,
                         username: user.username,
@@ -162,8 +162,8 @@ async fn auth_middleware(
     };
 
     // 1. Fast path: session token → sha256 DB lookup → inject AuthUser
-    if let Ok(Some(uid)) = crate::db::sessions::find_for_user(&state.pool, token).await {
-        if let Ok(Some(user)) = crate::db::users::find_by_id(&state.pool, uid).await {
+    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await {
+        if let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
             req.extensions_mut().insert(auth::AuthUser {
                 id:       user.id,
                 username: user.username,
@@ -180,11 +180,11 @@ async fn auth_middleware(
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        if let Ok(Some(tok)) = crate::db::api_tokens::find_by_hash(&state.pool, &hash).await {
-            if let Ok(Some(user)) = crate::db::users::find_by_id(&state.pool, tok.user_id).await {
+        if let Ok(Some(tok)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await {
+            if let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await {
                 let pool = state.pool.clone();
                 tokio::spawn(async move {
-                    let _ = crate::db::api_tokens::touch_last_used(&pool, tok.id).await;
+                    let _ = sakka_db::api_tokens::touch_last_used(&pool, tok.id).await;
                 });
                 req.extensions_mut().insert(auth::AuthUser {
                     id:       user.id,
@@ -493,8 +493,8 @@ pub(crate) async fn require_space_write(
     user:       &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
-    let perms = crate::db::permissions::list_for_user(pool, user.id).await?;
-    if crate::db::permissions::can_write_to_space(&user.role, &perms, space_slug) {
+    let perms = sakka_db::permissions::list_for_user(pool, user.id).await?;
+    if sakka_db::permissions::can_write_to_space(&user.role, &perms, space_slug) {
         Ok(())
     } else {
         Err(ApiError::forbidden(format!(

@@ -89,7 +89,7 @@ pub async fn list(
         let config_path = path.join("_category.toml");
         let (name, description) = if config_path.exists() {
             let content = std::fs::read_to_string(&config_path)?;
-            let config: crate::content::category::CategoryConfig = toml::from_str(&content)?;
+            let config: sakka_content::content::category::CategoryConfig = toml::from_str(&content)?;
             (config.name, config.description)
         } else {
             (slug.clone(), None)
@@ -138,14 +138,14 @@ pub async fn create(
     std::fs::create_dir_all(&cat_dir)?;
 
     // Use proper TOML serialization (prevents injection)
-    let config = crate::content::category::CategoryConfig {
+    let config = sakka_content::content::category::CategoryConfig {
         name: payload.name.clone(),
         description: payload.description.clone(),
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(cat_dir.join("_category.toml"), toml_str)?;
 
-    crate::git::try_commit_async(state.project_dir.clone(), format!("Create category {}/{}", space, slug)).await;
+    sakka_git::try_commit_async(state.project_dir.clone(), format!("Create category {}/{}", space, slug)).await;
 
     Ok(Json(CategoryInfo {
         slug,
@@ -182,7 +182,7 @@ pub async fn update(
     let config_path = cat_dir.join("_category.toml");
     let (mut name, mut description) = if config_path.exists() {
         let content = std::fs::read_to_string(&config_path)?;
-        let config: crate::content::category::CategoryConfig = toml::from_str(&content)?;
+        let config: sakka_content::content::category::CategoryConfig = toml::from_str(&content)?;
         (config.name, config.description)
     } else {
         (slug.clone(), None)
@@ -228,7 +228,7 @@ pub async fn update(
     };
 
     // Write updated config
-    let config = crate::content::category::CategoryConfig {
+    let config = sakka_content::content::category::CategoryConfig {
         name: name.clone(),
         description: description.clone(),
     };
@@ -238,12 +238,12 @@ pub async fn update(
     let post_count = count_posts(&final_dir);
 
     if final_slug != slug {
-        crate::git::try_commit_async(
+        sakka_git::try_commit_async(
             state.project_dir.clone(),
             format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug),
         ).await;
     } else {
-        crate::git::try_commit_async(
+        sakka_git::try_commit_async(
             state.project_dir.clone(),
             format!("Update category {}/{}", space, slug),
         ).await;
@@ -263,7 +263,7 @@ fn ensure_general(space_dir: &std::path::Path) -> Result<std::path::PathBuf, Api
     let general_dir = space_dir.join("general");
     if !general_dir.exists() {
         std::fs::create_dir_all(&general_dir)?;
-        let config = crate::content::category::CategoryConfig {
+        let config = sakka_content::content::category::CategoryConfig {
             name: "General".to_string(),
             description: None,
         };
@@ -394,7 +394,7 @@ pub async fn delete(
     // 3. Remove the now-empty category directory
     std::fs::remove_dir_all(&cat_dir)?;
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!(
             "Delete category {}/{} ({} to target, {} to general)",

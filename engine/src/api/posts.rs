@@ -6,7 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::content::frontmatter::{parse_frontmatter, Frontmatter};
+use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
 use crate::serve::AppState;
 
 use super::{require_owner_or_editor, require_space_write, validate_slug, ApiError};
@@ -94,8 +94,8 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
     }
 }
 
-impl From<crate::db::posts::PostRow> for PostEntry {
-    fn from(row: crate::db::posts::PostRow) -> Self {
+impl From<sakka_db::posts::PostRow> for PostEntry {
+    fn from(row: sakka_db::posts::PostRow) -> Self {
         let tags: Vec<String> = serde_json::from_str(&row.tags).unwrap_or_default();
         PostEntry {
             info: PostInfo {
@@ -120,7 +120,7 @@ impl From<crate::db::posts::PostRow> for PostEntry {
 pub async fn list_all(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
-    let rows = crate::db::posts::list_all(&state.pool).await?;
+    let rows = sakka_db::posts::list_all(&state.pool).await?;
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
@@ -268,20 +268,20 @@ pub async fn create(
 
     // author_id: treat id=0 as "no real author" (machine/dev admin, no DB record).
     let author_id = if auth_user.id != 0 { Some(auth_user.id) } else { None };
-    if let Err(e) = crate::db::posts::upsert(
+    if let Err(e) = sakka_db::posts::upsert(
         &state.pool,
-        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
     ).await {
         eprintln!("DB upsert after create failed: {}", e);
     }
 
-    let _ = crate::db::audit::log(
+    let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
-        crate::db::audit::actions::POST_CREATE,
+        sakka_db::audit::actions::POST_CREATE,
         Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
     ).await;
 
-    crate::git::try_commit_async(state.project_dir.clone(), format!("Create {}/{}/{}", space, category, slug)).await;
+    sakka_git::try_commit_async(state.project_dir.clone(), format!("Create {}/{}/{}", space, category, slug)).await;
 
     // Rebuild so the post is immediately live
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
@@ -301,7 +301,7 @@ pub async fn update(
     validate_slug(&category)?;
     validate_slug(&slug)?;
 
-    let author_id = crate::db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_editor(&auth_user, author_id)?;
 
     let path = state
@@ -433,19 +433,19 @@ pub async fn update(
         changes.push("slug");
 
         // Remove old DB row, insert under new slug.
-        let _ = crate::db::posts::delete(&state.pool, &space, &category, &slug).await;
-        if let Err(e) = crate::db::posts::upsert(
+        let _ = sakka_db::posts::delete(&state.pool, &space, &category, &slug).await;
+        if let Err(e) = sakka_db::posts::upsert(
             &state.pool,
-            &crate::db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, None),
+            &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, None),
         ).await {
             eprintln!("DB upsert after slug rename failed: {}", e);
         }
     } else {
         std::fs::write(&path, &content)?;
 
-        if let Err(e) = crate::db::posts::upsert(
+        if let Err(e) = sakka_db::posts::upsert(
             &state.pool,
-            &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path, None),
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, None),
         ).await {
             eprintln!("DB upsert after update failed: {}", e);
         }
@@ -454,12 +454,12 @@ pub async fn update(
     let is_publishing = changes.contains(&"publish");
 
     let audit_action = if is_publishing {
-        crate::db::audit::actions::POST_PUBLISH
+        sakka_db::audit::actions::POST_PUBLISH
     } else {
-        crate::db::audit::actions::POST_UPDATE
+        sakka_db::audit::actions::POST_UPDATE
     };
     let audit_id = format!("{}/{}/{}", space, category, new_slug);
-    let _ = crate::db::audit::log(
+    let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
         audit_action, Some("post"), Some(&audit_id), None, None,
     ).await;
@@ -475,14 +475,14 @@ pub async fn update(
     if is_publishing {
         let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
         let msg = append_note(format!("Publish {}", new_slug));
-        crate::git::try_squash_async(state.project_dir.clone(), rel_path, msg).await;
+        sakka_git::try_squash_async(state.project_dir.clone(), rel_path, msg).await;
     } else {
         let subject = if changes.is_empty() {
             format!("Touch {}", new_slug)
         } else {
             format!("Update {}: {}", new_slug, changes.join(", "))
         };
-        crate::git::try_commit_async(state.project_dir.clone(), append_note(subject)).await;
+        sakka_git::try_commit_async(state.project_dir.clone(), append_note(subject)).await;
     }
 
     // Rebuild so the changes are immediately live
@@ -511,7 +511,7 @@ pub async fn move_post(
     validate_slug(&payload.target_space)?;
     validate_slug(&payload.target_category)?;
 
-    let author_id = crate::db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_editor(&auth_user, author_id)?;
 
     let content_dir = state.project_dir.join("content");
@@ -551,10 +551,10 @@ pub async fn move_post(
 
     std::fs::rename(&src_path, &dest_path)?;
 
-    let _ = crate::db::posts::delete(&state.pool, &space, &category, &slug).await;
-    if let Err(e) = crate::db::posts::upsert(
+    let _ = sakka_db::posts::delete(&state.pool, &space, &category, &slug).await;
+    if let Err(e) = sakka_db::posts::upsert(
         &state.pool,
-        &crate::db::posts::row_from_fm(
+        &sakka_db::posts::row_from_fm(
             &payload.target_space,
             &payload.target_category,
             &slug,
@@ -566,7 +566,7 @@ pub async fn move_post(
         eprintln!("DB upsert after move failed: {}", e);
     }
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!(
             "Move {}/{}/{} to {}/{}/{}",
@@ -594,7 +594,7 @@ pub async fn delete(
     validate_slug(&category)?;
     validate_slug(&slug)?;
 
-    let author_id = crate::db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_editor(&auth_user, author_id)?;
 
     let path = state
@@ -613,7 +613,7 @@ pub async fn delete(
 
     // Soft delete: move to .trash/ with deleted_at timestamp
     let raw = std::fs::read_to_string(&path)?;
-    let (mut fm, body) = crate::content::frontmatter::parse_frontmatter(&raw)?;
+    let (mut fm, body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
     fm.deleted_at = Some(chrono::Utc::now().to_rfc3339());
 
     let trash_dir = state
@@ -627,17 +627,17 @@ pub async fn delete(
     std::fs::write(&trash_path, serialize_post(&fm, &body)?)?;
     std::fs::remove_file(&path)?;
 
-    if let Err(e) = crate::db::posts::delete(&state.pool, &space, &category, &slug).await {
+    if let Err(e) = sakka_db::posts::delete(&state.pool, &space, &category, &slug).await {
         eprintln!("DB delete after trash failed: {}", e);
     }
 
-    let _ = crate::db::audit::log(
+    let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
-        crate::db::audit::actions::POST_DELETE,
+        sakka_db::audit::actions::POST_DELETE,
         Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
     ).await;
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!("Trash {}/{}/{}", space, category, slug),
     ).await;

@@ -21,8 +21,8 @@ pub struct UserEntry {
     pub updated_at:   i64,
 }
 
-impl From<crate::db::users::UserRow> for UserEntry {
-    fn from(r: crate::db::users::UserRow) -> Self {
+impl From<sakka_db::users::UserRow> for UserEntry {
+    fn from(r: sakka_db::users::UserRow) -> Self {
         UserEntry {
             id:           r.id,
             username:     r.username,
@@ -41,7 +41,7 @@ pub async fn list(
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<UserEntry>>, ApiError> {
     require_admin(&auth_user)?;
-    let rows = crate::db::users::list(&state.pool).await?;
+    let rows = sakka_db::users::list(&state.pool).await?;
     Ok(Json(rows.into_iter().map(UserEntry::from).collect()))
 }
 
@@ -60,15 +60,15 @@ pub async fn update_role(
     require_admin(&auth_user)?;
 
     let role = match payload.role.as_str() {
-        "admin"  => crate::db::users::Role::Admin,
-        "editor" => crate::db::users::Role::Editor,
-        "author" => crate::db::users::Role::Author,
+        "admin"  => sakka_db::users::Role::Admin,
+        "editor" => sakka_db::users::Role::Editor,
+        "author" => sakka_db::users::Role::Author,
         other    => return Err(ApiError::bad_request(format!("Invalid role: '{}'", other))),
     };
 
-    crate::db::users::update_role(&state.pool, id, role).await?;
+    sakka_db::users::update_role(&state.pool, id, role).await?;
 
-    let user = crate::db::users::find_by_id(&state.pool, id)
+    let user = sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
 
@@ -87,17 +87,17 @@ pub async fn delete(
         return Err(ApiError::bad_request("Cannot delete your own account"));
     }
 
-    crate::db::users::find_by_id(&state.pool, id)
+    sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
 
-    crate::db::users::delete(&state.pool, id).await?;
+    sakka_db::users::delete(&state.pool, id).await?;
     // Cascade: remove any space-level permissions for the deleted user.
-    let _ = crate::db::permissions::delete_all_for_user(&state.pool, id).await;
+    let _ = sakka_db::permissions::delete_all_for_user(&state.pool, id).await;
 
-    let _ = crate::db::audit::log(
+    let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&i| i != 0),
-        crate::db::audit::actions::USER_DELETE,
+        sakka_db::audit::actions::USER_DELETE,
         Some("user"), Some(&id.to_string()), None, None,
     ).await;
 

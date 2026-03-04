@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use anyhow::Result;
 use sqlx::SqlitePool;
 
-use crate::content::frontmatter::parse_frontmatter;
+use sakka_content::content::frontmatter::parse_frontmatter;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PostRow {
@@ -266,7 +266,7 @@ pub fn row_from_fm(
     space: &str,
     category: &str,
     slug: &str,
-    fm: &crate::content::frontmatter::Frontmatter,
+    fm: &sakka_content::content::frontmatter::Frontmatter,
     path: &Path,
     author_id: Option<i64>,
 ) -> PostRow {
@@ -292,7 +292,7 @@ pub fn row_from_fm(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::init_in_memory;
+    use crate::init_in_memory;
     use tempfile::TempDir;
 
     fn write_post(dir: &std::path::Path, space: &str, category: &str, slug: &str, title: &str) {
@@ -554,11 +554,11 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         // Create real users — author_id is a FK to users(id).
-        let original_uid = crate::db::users::create(
-            &pool, "original_author", "$2b$hash", crate::db::users::Role::Author,
+        let original_uid = crate::users::create(
+            &pool, "original_author", "$2b$hash", crate::users::Role::Author,
         ).await.unwrap();
-        let other_uid = crate::db::users::create(
-            &pool, "other_author", "$2b$hash", crate::db::users::Role::Author,
+        let other_uid = crate::users::create(
+            &pool, "other_author", "$2b$hash", crate::users::Role::Author,
         ).await.unwrap();
 
         let row = PostRow {
@@ -794,7 +794,7 @@ mod tests {
         // Use the Frontmatter serializer — it uses TOML serialization which
         // properly escapes all special characters before writing to disk.
         let dangerous_title = "'; DROP TABLE posts; SELECT '1'='1";
-        let fm = crate::content::frontmatter::Frontmatter {
+        let fm = sakka_content::content::frontmatter::Frontmatter {
             title: dangerous_title.to_string(),
             date: "2026-01-01".to_string(),
             tags: vec!["tag'; DELETE FROM posts;--".to_string()],
@@ -838,8 +838,8 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         // Create a real user — author_id is a FK to users(id).
-        let uid = crate::db::users::create(
-            &pool, "post_author", "$2b$hash", crate::db::users::Role::Author,
+        let uid = crate::users::create(
+            &pool, "post_author", "$2b$hash", crate::users::Role::Author,
         ).await.unwrap();
 
         let row = PostRow {

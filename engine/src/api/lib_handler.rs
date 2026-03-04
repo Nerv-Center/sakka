@@ -6,7 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::compiler::typst_compiler::parse_exports;
+use sakka_content::compiler::typst_compiler::parse_exports;
 use crate::serve::AppState;
 
 use super::{require_admin, validate_slug, ApiError};
@@ -109,7 +109,7 @@ pub async fn update(
     std::fs::write(&path, &payload.content)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to write module: {}", e)))?;
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!("Update lib module: {}", name),
     )
@@ -120,9 +120,9 @@ pub async fn update(
     let uid = auth_user.id;
     let name_audit = name.clone();
     tokio::spawn(async move {
-        let _ = crate::db::audit::log(
+        let _ = sakka_db::audit::log(
             &pool, Some(uid),
-            crate::db::audit::actions::LIB_UPDATE,
+            sakka_db::audit::actions::LIB_UPDATE,
             Some("lib"), Some(&name_audit), None, None,
         ).await;
     });
@@ -154,7 +154,7 @@ pub async fn delete(
     std::fs::remove_file(&path)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!("Delete lib module: {}", name),
     )
@@ -165,9 +165,9 @@ pub async fn delete(
     let uid = auth_user.id;
     let name_audit = name.clone();
     tokio::spawn(async move {
-        let _ = crate::db::audit::log(
+        let _ = sakka_db::audit::log(
             &pool, Some(uid),
-            crate::db::audit::actions::LIB_DELETE,
+            sakka_db::audit::actions::LIB_DELETE,
             Some("lib"), Some(&name_audit), None, None,
         ).await;
     });

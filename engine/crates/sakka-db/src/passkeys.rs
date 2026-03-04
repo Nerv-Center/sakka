@@ -108,12 +108,12 @@ mod tests {
     use super::*;
 
     async fn pool() -> SqlitePool {
-        crate::db::init_in_memory().await.unwrap()
+        crate::init_in_memory().await.unwrap()
     }
 
     async fn create_user(pool: &SqlitePool) -> i64 {
         let ph = bcrypt::hash("password123", 4).unwrap();
-        crate::db::users::create(pool, "alice", &ph, crate::db::users::Role::Author)
+        crate::users::create(pool, "alice", &ph, crate::users::Role::Author)
             .await
             .unwrap()
     }
@@ -143,7 +143,7 @@ mod tests {
         let uid_a = create_user(&pool).await;
         // Create a second user
         let ph = bcrypt::hash("password123", 4).unwrap();
-        let uid_b = crate::db::users::create(&pool, "bob", &ph, crate::db::users::Role::Author)
+        let uid_b = crate::users::create(&pool, "bob", &ph, crate::users::Role::Author)
             .await
             .unwrap();
 

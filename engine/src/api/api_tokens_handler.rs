@@ -28,8 +28,8 @@ pub struct ApiTokenEntry {
     pub expires_at:   Option<i64>,
 }
 
-impl From<crate::db::api_tokens::ApiTokenRow> for ApiTokenEntry {
-    fn from(r: crate::db::api_tokens::ApiTokenRow) -> Self {
+impl From<sakka_db::api_tokens::ApiTokenRow> for ApiTokenEntry {
+    fn from(r: sakka_db::api_tokens::ApiTokenRow) -> Self {
         ApiTokenEntry {
             id:           r.id,
             name:         r.name,
@@ -63,7 +63,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<ApiTokenEntry>>, ApiError> {
-    let rows = crate::db::api_tokens::list_for_user(&state.pool, auth_user.id).await?;
+    let rows = sakka_db::api_tokens::list_for_user(&state.pool, auth_user.id).await?;
     Ok(Json(rows.into_iter().map(ApiTokenEntry::from).collect()))
 }
 
@@ -90,7 +90,7 @@ pub async fn create(
     let expires_at = payload.expires_in_days
         .map(|days| now + (days as i64) * 86400);
 
-    let id = crate::db::api_tokens::create(
+    let id = sakka_db::api_tokens::create(
         &state.pool,
         auth_user.id,
         &name,
@@ -117,7 +117,7 @@ pub async fn delete(
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     // Verify ownership before deletion.
-    let owned = crate::db::api_tokens::list_for_user(&state.pool, auth_user.id)
+    let owned = sakka_db::api_tokens::list_for_user(&state.pool, auth_user.id)
         .await?
         .into_iter()
         .any(|t| t.id == id);
@@ -126,6 +126,6 @@ pub async fn delete(
         return Err(ApiError::not_found("token not found"));
     }
 
-    crate::db::api_tokens::delete(&state.pool, id).await?;
+    sakka_db::api_tokens::delete(&state.pool, id).await?;
     Ok(Json(serde_json::json!({ "deleted": id })))
 }

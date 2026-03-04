@@ -4,7 +4,7 @@ use s3::bucket::Bucket;
 use s3::creds::Credentials;
 use s3::Region;
 
-use crate::config::MediaConfig;
+use sakka_content::config::MediaConfig;
 
 use super::{MediaBackend, MediaEntry};
 
@@ -145,7 +145,7 @@ impl MediaBackend for S3Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::MediaConfig;
+    use sakka_content::config::MediaConfig;
 
     fn valid_config() -> MediaConfig {
         MediaConfig {

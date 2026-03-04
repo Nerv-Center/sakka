@@ -6,7 +6,7 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::api::auth::AuthUser;
-use crate::compiler::typst_compiler::{compile_typst, load_lib_files};
+use sakka_content::compiler::typst_compiler::{compile_typst, load_lib_files};
 use crate::serve::AppState;
 
 use super::{require_editor_or_admin, ApiError};

@@ -65,7 +65,7 @@ pub async fn invite_ttl_hours(pool: &SqlitePool) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::init_in_memory;
+    use crate::init_in_memory;
 
     #[tokio::test]
     async fn test_get_unknown_key_returns_none() {

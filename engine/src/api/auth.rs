@@ -148,7 +148,7 @@ pub async fn login(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
-    let user_opt = crate::db::users::find_by_username(&state.pool, &body.username).await?;
+    let user_opt = sakka_db::users::find_by_username(&state.pool, &body.username).await?;
 
     let (user, hash) = match user_opt {
         Some(u) => {
@@ -178,9 +178,9 @@ pub async fn login(
             let ip_clone = ip.clone();
             let username = body.username.clone();
             tokio::spawn(async move {
-                let _ = crate::db::audit::log(
+                let _ = sakka_db::audit::log(
                     &pool, None,
-                    crate::db::audit::actions::USER_LOGIN_FAIL,
+                    sakka_db::audit::actions::USER_LOGIN_FAIL,
                     Some("auth"), Some(&username), None, ip_clone.as_deref(),
                 ).await;
             });
@@ -193,15 +193,15 @@ pub async fn login(
     };
 
     let token = generate_token();
-    crate::db::sessions::create(&state.pool, &token, user.id, SESSION_TTL_SECS).await?;
+    sakka_db::sessions::create(&state.pool, &token, user.id, SESSION_TTL_SECS).await?;
 
     // Fire-and-forget audit event: successful login
     let pool = state.pool.clone();
     let uid = user.id;
     tokio::spawn(async move {
-        let _ = crate::db::audit::log(
+        let _ = sakka_db::audit::log(
             &pool, Some(uid),
-            crate::db::audit::actions::USER_LOGIN,
+            sakka_db::audit::actions::USER_LOGIN,
             None, None, None, ip.as_deref(),
         ).await;
     });
@@ -232,10 +232,10 @@ pub async fn logout(
         .and_then(|v| v.strip_prefix("Bearer "))
     {
         // Look up user before deleting the session so the audit entry has a user_id.
-        let user_id = crate::db::sessions::find_for_user(&state.pool, token).await.ok().flatten();
-        let _ = crate::db::sessions::delete(&state.pool, token).await;
-        let _ = crate::db::audit::log(
-            &state.pool, user_id, crate::db::audit::actions::USER_LOGOUT,
+        let user_id = sakka_db::sessions::find_for_user(&state.pool, token).await.ok().flatten();
+        let _ = sakka_db::sessions::delete(&state.pool, token).await;
+        let _ = sakka_db::audit::log(
+            &state.pool, user_id, sakka_db::audit::actions::USER_LOGOUT,
             None, None, None, None,
         ).await;
     }
@@ -266,7 +266,7 @@ pub async fn register(
     // --- Invitation check (before the registration_open gate) ---
     let invitation = if let Some(ref inv_token) = body.invitation_token {
         let hash = sha256_hex(inv_token);
-        let inv = crate::db::invitations::find_valid(pool, &hash).await?;
+        let inv = sakka_db::invitations::find_valid(pool, &hash).await?;
         if inv.is_none() {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -280,7 +280,7 @@ pub async fn register(
 
     // --- Registration gate ---
     if !is_bootstrap && invitation.is_none() {
-        let open = crate::db::settings::registration_open(pool).await.unwrap_or(false);
+        let open = sakka_db::settings::registration_open(pool).await.unwrap_or(false);
         if !open {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -295,7 +295,7 @@ pub async fn register(
     validate_password(&body.password)?;
 
     // --- Uniqueness check ---
-    if crate::db::users::find_by_username(pool, username).await?.is_some() {
+    if sakka_db::users::find_by_username(pool, username).await?.is_some() {
         return Err(ApiError(
             StatusCode::CONFLICT,
             "username already taken".to_string(),
@@ -309,7 +309,7 @@ pub async fn register(
     } else if let Some(ref inv) = invitation {
         inv.role.clone()
     } else {
-        crate::db::settings::default_role(pool).await.unwrap_or_else(|_| "author".to_string())
+        sakka_db::settings::default_role(pool).await.unwrap_or_else(|_| "author".to_string())
     };
 
     // --- Create user ---
@@ -322,30 +322,30 @@ pub async fn register(
     .map_err(|e| anyhow::anyhow!("bcrypt error: {e}"))?;
 
     let role_enum = match role.as_str() {
-        "admin"  => crate::db::users::Role::Admin,
-        "editor" => crate::db::users::Role::Editor,
-        _        => crate::db::users::Role::Author,
+        "admin"  => sakka_db::users::Role::Admin,
+        "editor" => sakka_db::users::Role::Editor,
+        _        => sakka_db::users::Role::Author,
     };
 
-    let user_id = crate::db::users::create(pool, username, &password_hash, role_enum).await?;
+    let user_id = sakka_db::users::create(pool, username, &password_hash, role_enum).await?;
 
     // --- Consume invitation if used ---
     if let Some(ref inv_token) = body.invitation_token {
         let hash = sha256_hex(inv_token);
-        let _ = crate::db::invitations::mark_used(pool, &hash).await;
+        let _ = sakka_db::invitations::mark_used(pool, &hash).await;
     }
 
     // --- Create session ---
     let token = generate_token();
-    crate::db::sessions::create(pool, &token, user_id, SESSION_TTL_SECS).await?;
+    sakka_db::sessions::create(pool, &token, user_id, SESSION_TTL_SECS).await?;
 
     // Fire-and-forget audit event: new user created
     let pool_clone = state.pool.clone();
     let username_owned = username.to_string();
     tokio::spawn(async move {
-        let _ = crate::db::audit::log(
+        let _ = sakka_db::audit::log(
             &pool_clone, Some(user_id),
-            crate::db::audit::actions::USER_CREATE,
+            sakka_db::audit::actions::USER_CREATE,
             Some("user"), Some(&username_owned), None, ip.as_deref(),
         ).await;
     });
@@ -404,7 +404,7 @@ pub async fn me(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<UserInfo>, ApiError> {
-    let user = crate::db::users::find_by_id(&state.pool, auth_user.id)
+    let user = sakka_db::users::find_by_id(&state.pool, auth_user.id)
         .await?
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "session user not found".to_string()))?;
 
@@ -423,15 +423,15 @@ pub async fn me(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media;
+    use sakka_media as media;
     use crate::rate_limit::RateLimiter;
     use std::time::Duration;
     use tempfile::TempDir;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-        let pool = crate::db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
         let media_backend = media::create_backend(
-            &crate::config::MediaConfig::default(),
+            &sakka_content::config::MediaConfig::default(),
             tmp,
         )
         .unwrap();
@@ -467,7 +467,7 @@ mod tests {
         password: &str,
     ) -> AuthResponse {
         // Enable open registration in settings
-        crate::db::settings::set(&state.pool, crate::db::settings::REGISTRATION_OPEN, "true")
+        sakka_db::settings::set(&state.pool, sakka_db::settings::REGISTRATION_OPEN, "true")
             .await
             .unwrap();
 
@@ -556,7 +556,7 @@ mod tests {
         let token = auth.token.clone();
 
         // Session must be valid before logout
-        assert!(crate::db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_some());
+        assert!(sakka_db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_some());
 
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -566,7 +566,7 @@ mod tests {
         logout(State(state.clone()), headers).await;
 
         // Session must be gone after logout
-        assert!(crate::db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_none());
+        assert!(sakka_db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_none());
     }
 
     // --- register ---
@@ -621,7 +621,7 @@ mod tests {
         // Create admin to exit bootstrap mode (registration_open stays false)
         let pool = state.pool.clone();
         let ph = bcrypt::hash("adminpass12345", bcrypt::DEFAULT_COST).unwrap();
-        crate::db::users::create(&pool, "admin", &ph, crate::db::users::Role::Admin)
+        sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
             .await
             .unwrap();
 
@@ -647,14 +647,14 @@ mod tests {
 
         // Create admin to exit bootstrap
         let ph = bcrypt::hash("adminpass12345", bcrypt::DEFAULT_COST).unwrap();
-        let admin_id = crate::db::users::create(&pool, "admin", &ph, crate::db::users::Role::Admin)
+        let admin_id = sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
             .await
             .unwrap();
 
         // Create invitation
         let raw_token = "invitation-raw-token-12345";
         let hash = sha256_hex(raw_token);
-        crate::db::invitations::create(&pool, &hash, None, "editor", Some(admin_id), 3600)
+        sakka_db::invitations::create(&pool, &hash, None, "editor", Some(admin_id), 3600)
             .await
             .unwrap();
 
@@ -673,7 +673,7 @@ mod tests {
 
         // Invitation must be consumed
         assert!(
-            crate::db::invitations::find_valid(&pool, &hash).await.unwrap().is_none(),
+            sakka_db::invitations::find_valid(&pool, &hash).await.unwrap().is_none(),
             "invitation must be marked used"
         );
     }

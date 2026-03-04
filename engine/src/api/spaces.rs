@@ -27,7 +27,7 @@ pub struct CreateSpace {
     space_type: Option<String>,
 }
 
-fn space_info_from_config(slug: String, config: crate::content::space::SpaceConfig) -> SpaceInfo {
+fn space_info_from_config(slug: String, config: sakka_content::content::space::SpaceConfig) -> SpaceInfo {
     SpaceInfo {
         slug,
         name: config.name,
@@ -40,13 +40,13 @@ fn space_info_from_config(slug: String, config: crate::content::space::SpaceConf
 fn load_config(
     dir: &std::path::Path,
     fallback_name: &str,
-) -> Result<crate::content::space::SpaceConfig, ApiError> {
+) -> Result<sakka_content::content::space::SpaceConfig, ApiError> {
     let config_path = dir.join("_space.toml");
     if config_path.exists() {
         let content = std::fs::read_to_string(&config_path)?;
         Ok(toml::from_str(&content)?)
     } else {
-        Ok(crate::content::space::SpaceConfig {
+        Ok(sakka_content::content::space::SpaceConfig {
             name: fallback_name.to_string(),
             description: None,
             theme: None,
@@ -147,7 +147,7 @@ pub async fn update(
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(&config_path, toml_str)?;
 
-    crate::git::try_commit_async(state.project_dir.clone(), format!("Update space {}", space)).await;
+    sakka_git::try_commit_async(state.project_dir.clone(), format!("Update space {}", space)).await;
 
     Ok(Json(space_info_from_config(space, config)))
 }
@@ -175,7 +175,7 @@ pub async fn create(
     std::fs::create_dir_all(&dir)?;
 
     // Use proper TOML serialization (prevents injection)
-    let config = crate::content::space::SpaceConfig {
+    let config = sakka_content::content::space::SpaceConfig {
         name: payload.name,
         description: payload.description,
         theme: payload.theme,
@@ -187,7 +187,7 @@ pub async fn create(
     // Auto-create default "general" category
     let general_dir = dir.join("general");
     std::fs::create_dir_all(&general_dir)?;
-    let general_config = crate::content::category::CategoryConfig {
+    let general_config = sakka_content::content::category::CategoryConfig {
         name: "General".to_string(),
         description: None,
     };
@@ -196,7 +196,7 @@ pub async fn create(
         toml::to_string_pretty(&general_config)?,
     )?;
 
-    crate::git::try_commit_async(state.project_dir.clone(), format!("Create space {}", slug)).await;
+    sakka_git::try_commit_async(state.project_dir.clone(), format!("Create space {}", slug)).await;
 
     Ok(Json(space_info_from_config(slug, config)))
 }

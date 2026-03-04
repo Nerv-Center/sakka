@@ -17,7 +17,7 @@ pub struct TagInfo {
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<TagInfo>>, ApiError> {
-    let tags = crate::db::posts::list_tags(&state.pool).await?;
+    let tags = sakka_db::posts::list_tags(&state.pool).await?;
 
     let result = tags
         .into_iter()
@@ -30,7 +30,7 @@ pub async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media;
+    use sakka_media as media;
     use tempfile::TempDir;
 
     fn setup_content(tmp: &std::path::Path, space: &str, category: &str, posts: &[(&str, &[&str])]) {
@@ -53,14 +53,14 @@ mod tests {
     }
 
     async fn call_list(tmp: &std::path::Path) -> Vec<TagInfo> {
-        let pool = crate::db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
         let content_dir = tmp.join("content");
-        crate::db::posts::sync_from_dir(&pool, &content_dir)
+        sakka_db::posts::sync_from_dir(&pool, &content_dir)
             .await
             .expect("sync");
 
         let media_backend = media::create_backend(
-            &crate::config::MediaConfig::default(),
+            &sakka_content::config::MediaConfig::default(),
             tmp,
         ).unwrap();
         let state = Arc::new(AppState {

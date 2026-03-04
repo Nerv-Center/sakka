@@ -1,18 +1,10 @@
 mod cache;
 mod cli;
 mod commands;
-mod compiler;
-mod config;
-mod content;
 mod builder;
-mod git;
-mod media;
-mod render;
 
 #[cfg(feature = "serve")]
 mod api;
-#[cfg(feature = "serve")]
-mod db;
 #[cfg(feature = "serve")]
 mod rate_limit;
 #[cfg(feature = "serve")]

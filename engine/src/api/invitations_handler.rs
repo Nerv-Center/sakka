@@ -29,8 +29,8 @@ pub struct InvitationEntry {
     pub used_at:    Option<i64>,
 }
 
-impl From<crate::db::invitations::InvitationRow> for InvitationEntry {
-    fn from(r: crate::db::invitations::InvitationRow) -> Self {
+impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
+    fn from(r: sakka_db::invitations::InvitationRow) -> Self {
         InvitationEntry {
             token_hash: r.token_hash,
             email:      r.email,
@@ -51,7 +51,7 @@ pub async fn list(
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<InvitationEntry>>, ApiError> {
     require_admin(&auth_user)?;
-    let rows = crate::db::invitations::list(&state.pool).await?;
+    let rows = sakka_db::invitations::list(&state.pool).await?;
     Ok(Json(rows.into_iter().map(InvitationEntry::from).collect()))
 }
 
@@ -84,7 +84,7 @@ pub async fn create(
         return Err(ApiError::bad_request(format!("Invalid role: '{role}'")));
     }
 
-    let ttl_hours = crate::db::settings::invite_ttl_hours(&state.pool)
+    let ttl_hours = sakka_db::settings::invite_ttl_hours(&state.pool)
         .await
         .unwrap_or(72);
     let ttl_secs = (ttl_hours as i64) * 3600;
@@ -94,7 +94,7 @@ pub async fn create(
 
     let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
 
-    crate::db::invitations::create(
+    sakka_db::invitations::create(
         &state.pool,
         &token_hash,
         payload.email.as_deref(),
@@ -118,6 +118,6 @@ pub async fn purge_expired(
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth_user)?;
-    crate::db::invitations::delete_expired(&state.pool).await?;
+    sakka_db::invitations::delete_expired(&state.pool).await?;
     Ok(Json(serde_json::json!({ "purged": true })))
 }

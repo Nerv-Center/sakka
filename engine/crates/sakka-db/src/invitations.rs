@@ -95,10 +95,10 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<InvitationRow>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::init_in_memory;
+    use crate::init_in_memory;
 
     async fn make_user(pool: &SqlitePool) -> i64 {
-        crate::db::users::create(pool, "inviter", "$2b$hash", crate::db::users::Role::Admin)
+        crate::users::create(pool, "inviter", "$2b$hash", crate::users::Role::Admin)
             .await
             .unwrap()
     }

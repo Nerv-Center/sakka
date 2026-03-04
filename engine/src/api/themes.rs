@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::commands::copy_dir_recursive;
-use crate::config::SiteConfig;
+use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
 use super::{require_admin, validate_slug, ApiError};
@@ -125,7 +125,7 @@ pub async fn delete(
             let config_path = entry.path().join("_space.toml");
             if config_path.exists() {
                 let content = std::fs::read_to_string(&config_path)?;
-                let space_config: crate::content::space::SpaceConfig =
+                let space_config: sakka_content::content::space::SpaceConfig =
                     toml::from_str(&content)?;
                 if space_config.theme.as_deref() == Some(&name) {
                     return Err(ApiError::conflict(format!(
@@ -199,7 +199,7 @@ pub async fn update_file(
 
     std::fs::write(&resolved, &payload.content)?;
 
-    crate::git::try_commit_async(
+    sakka_git::try_commit_async(
         state.project_dir.clone(),
         format!("Update theme {}: {}", name, file_path),
     ).await;

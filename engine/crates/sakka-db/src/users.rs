@@ -111,7 +111,7 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::init_in_memory;
+    use crate::init_in_memory;
 
     async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
         create(pool, username, "$2b$hash", Role::Author).await.unwrap()

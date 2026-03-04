@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::config::SiteConfig;
+use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
 use super::ApiError;

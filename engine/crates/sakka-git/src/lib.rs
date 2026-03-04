@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use git2::{Commit, Cred, Oid, Repository, Signature};
 use serde::{Deserialize, Serialize};
 
-use crate::config::SiteConfig;
+use sakka_content::config::SiteConfig;
 
 /// Serializes all git write operations (commit, squash) to prevent race
 /// conditions where concurrent API requests could attribute file changes
