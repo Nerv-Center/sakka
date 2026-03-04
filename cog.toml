@@ -3,11 +3,12 @@ path = "CHANGELOG.md"
 authors = []
 
 # ─── VERSIONING RULES ────────────────────────────────────────────────────────
-# NEVER run bare `cog bump` — it creates a spurious global tag and skips
-# package hooks. Always target a specific package:
+# Use: cog bump --auto
 #
-#   cog bump --package engine --auto
-#   cog bump --package web    --auto
+# This bumps all packages that have relevant commits since their last tag
+# (engine if there are engine-scoped commits, web if there are web-scoped
+# commits) and also creates a global monorepo snapshot tag — that is
+# intentional and harmless.
 #
 # Commit scopes for engine changes (binary OR any workspace crate):
 #   feat(engine): ...   fix(engine): ...   refactor(engine): ...
