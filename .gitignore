@@ -10,6 +10,11 @@ Cargo.lock
 /public
 .sakka-cache
 
+# Runtime DB (created in project root by `sakka serve`)
+sakka.sqlite
+sakka.sqlite-shm
+sakka.sqlite-wal
+
 # Frontend (when added)
 web/node_modules
 web/dist
