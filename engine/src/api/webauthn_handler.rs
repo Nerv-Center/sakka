@@ -1,0 +1,574 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::Extension;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+
+use crate::api::auth::{AuthResponse, AuthUser, UserInfo};
+use crate::serve::AppState;
+
+use super::ApiError;
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+/// Passkey metadata returned to the client (no credential bytes).
+#[derive(Debug, Serialize)]
+pub struct PasskeyInfo {
+    pub id:           i64,
+    pub name:         String,
+    pub created_at:   i64,
+    pub last_used_at: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct RegisterStartResponse {
+    pub state_id: String,
+    pub options:  webauthn_rs::prelude::CreationChallengeResponse,
+}
+
+#[derive(Deserialize)]
+pub struct RegisterFinishPayload {
+    pub state_id:   String,
+    pub name:       String,
+    pub credential: webauthn_rs::prelude::RegisterPublicKeyCredential,
+}
+
+#[derive(Serialize)]
+pub struct AuthenticateStartResponse {
+    pub state_id: String,
+    pub options:  webauthn_rs::prelude::RequestChallengeResponse,
+}
+
+#[derive(Deserialize)]
+pub struct AuthenticateFinishPayload {
+    pub state_id:   String,
+    pub credential: webauthn_rs::prelude::PublicKeyCredential,
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+fn new_state_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Encode a DB user id as a UUID for the WebAuthn user handle.
+/// Deterministic and reversible — no extra DB column needed.
+fn user_handle(user_id: i64) -> uuid::Uuid {
+    uuid::Uuid::from_u128(user_id as u128)
+}
+
+/// Recover a DB user id from a WebAuthn user handle UUID.
+fn user_id_from_handle(handle: uuid::Uuid) -> i64 {
+    handle.as_u128() as i64
+}
+
+/// Maximum age for an in-flight challenge state (5 minutes).
+const CHALLENGE_TTL_SECS: u64 = 300;
+
+fn is_expired(created: Instant) -> bool {
+    created.elapsed().as_secs() >= CHALLENGE_TTL_SECS
+}
+
+// ---------------------------------------------------------------------------
+// Registration (protected — caller must be logged in)
+// ---------------------------------------------------------------------------
+
+/// `POST /api/auth/passkey/register/start`
+///
+/// Begins a passkey registration ceremony for the authenticated user.
+/// Returns a WebAuthn challenge that the browser passes to
+/// `navigator.credentials.create()`.
+pub async fn register_start(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<RegisterStartResponse>, ApiError> {
+    // Exclude already-registered credentials so the browser won't offer to
+    // re-register a key that is already stored.
+    let existing = crate::db::passkeys::load_passkeys(&state.pool, auth_user.id).await?;
+    let exclude: Vec<webauthn_rs::prelude::CredentialID> =
+        existing.iter().map(|pk| pk.cred_id().clone()).collect();
+    let exclude = if exclude.is_empty() { None } else { Some(exclude) };
+
+    let user_uuid     = user_handle(auth_user.id);
+    let display_name  = auth_user.username.clone();
+
+    let (options, reg_state) = state
+        .webauthn
+        .start_passkey_registration(
+            user_uuid,
+            &auth_user.username,
+            &display_name,
+            exclude,
+        )
+        .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn registration start failed: {e}")))?;
+
+    let state_id = new_state_id();
+    state
+        .webauthn_reg_states
+        .lock()
+        .unwrap()
+        .insert(state_id.clone(), (reg_state, Instant::now()));
+
+    Ok(Json(RegisterStartResponse { state_id, options }))
+}
+
+/// `POST /api/auth/passkey/register/finish`
+///
+/// Completes the registration ceremony. The browser sends back the new
+/// credential; we verify it and store it in the database.
+pub async fn register_finish(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<RegisterFinishPayload>,
+) -> Result<Json<PasskeyInfo>, ApiError> {
+    let name = body.name.trim().to_string();
+    if name.is_empty() {
+        return Err(ApiError::bad_request("passkey name must not be empty"));
+    }
+    if name.len() > 64 {
+        return Err(ApiError::bad_request("passkey name must be at most 64 characters"));
+    }
+
+    let (reg_state, created) = state
+        .webauthn_reg_states
+        .lock()
+        .unwrap()
+        .remove(&body.state_id)
+        .ok_or_else(|| ApiError::bad_request("registration state not found or already used"))?;
+
+    if is_expired(created) {
+        return Err(ApiError::bad_request("registration challenge expired (5-minute limit)"));
+    }
+
+    let passkey = state
+        .webauthn
+        .finish_passkey_registration(&body.credential, &reg_state)
+        .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn registration verification failed: {e}")))?;
+
+    let json = serde_json::to_string(&passkey)
+        .map_err(|e| anyhow::anyhow!("failed to serialize passkey: {e}"))?;
+
+    let now    = chrono::Utc::now().timestamp();
+    let row_id = crate::db::passkeys::insert(&state.pool, auth_user.id, &json, &name).await?;
+
+    // Fire-and-forget audit event
+    let pool       = state.pool.clone();
+    let uid        = auth_user.id;
+    let name_audit = name.clone();
+    tokio::spawn(async move {
+        let _ = crate::db::audit::log(
+            &pool, Some(uid),
+            crate::db::audit::actions::PASSKEY_ADD,
+            Some("passkey"), Some(&name_audit), None, None,
+        ).await;
+    });
+
+    Ok(Json(PasskeyInfo {
+        id:           row_id,
+        name,
+        created_at:   now,
+        last_used_at: None,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Authentication (public — no session required)
+// ---------------------------------------------------------------------------
+
+/// `POST /api/auth/passkey/authenticate/start`
+///
+/// Begins a discoverable-credential authentication ceremony.
+/// No username is required — the browser will offer all matching passkeys.
+pub async fn authenticate_start(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<AuthenticateStartResponse>, ApiError> {
+    let (options, auth_state) = state
+        .webauthn
+        .start_discoverable_authentication()
+        .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn authentication start failed: {e}")))?;
+
+    let state_id = new_state_id();
+    state
+        .webauthn_auth_states
+        .lock()
+        .unwrap()
+        .insert(state_id.clone(), (auth_state, Instant::now()));
+
+    Ok(Json(AuthenticateStartResponse { state_id, options }))
+}
+
+/// `POST /api/auth/passkey/authenticate/finish`
+///
+/// Completes the authentication ceremony.
+/// Returns an `AuthResponse` with a session token — same shape as
+/// `POST /auth/login` — so the frontend can reuse the same token handler.
+pub async fn authenticate_finish(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<AuthenticateFinishPayload>,
+) -> Result<Json<AuthResponse>, ApiError> {
+    let (auth_state, created) = state
+        .webauthn_auth_states
+        .lock()
+        .unwrap()
+        .remove(&body.state_id)
+        .ok_or_else(|| ApiError::bad_request("authentication state not found or already used"))?;
+
+    if is_expired(created) {
+        return Err(ApiError::bad_request("authentication challenge expired (5-minute limit)"));
+    }
+
+    // Discover which user this credential belongs to via the user handle
+    // embedded in the credential response.
+    let (user_uuid, _) = state
+        .webauthn
+        .identify_discoverable_authentication(&body.credential)
+        .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn identify failed: {e}")))?;
+
+    let user_id = user_id_from_handle(user_uuid);
+
+    let user = crate::db::users::find_by_id(&state.pool, user_id)
+        .await?
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "passkey user not found".to_string()))?;
+
+    // Load the user's passkeys and verify the assertion.
+    let discoverable = crate::db::passkeys::load_discoverable(&state.pool, user.id).await?;
+
+    let auth_result = state
+        .webauthn
+        .finish_discoverable_authentication(&body.credential, auth_state, &discoverable)
+        .map_err(|_| ApiError(StatusCode::UNAUTHORIZED, "passkey authentication failed".to_string()))?;
+
+    // Record last_used_at for the credential that was used.
+    let cred_id_bytes = auth_result.cred_id().as_ref();
+    if let Ok(Some(row_id)) =
+        crate::db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
+    {
+        let _ = crate::db::passkeys::update_last_used(&state.pool, row_id).await;
+    }
+
+    // Issue a session token — identical flow to password login.
+    let token = crate::api::auth::generate_token();
+    crate::db::sessions::create(
+        &state.pool,
+        &token,
+        user.id,
+        crate::api::auth::SESSION_TTL_SECS,
+    )
+    .await?;
+
+    Ok(Json(AuthResponse {
+        token,
+        user: UserInfo {
+            id:           user.id,
+            username:     user.username,
+            role:         user.role,
+            display_name: user.display_name,
+        },
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Passkey management (protected)
+// ---------------------------------------------------------------------------
+
+/// `GET /api/auth/passkeys`
+///
+/// Lists the current user's registered passkeys (metadata only — no keys).
+pub async fn list_passkeys(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<Vec<PasskeyInfo>>, ApiError> {
+    let rows = crate::db::passkeys::list_for_user(&state.pool, auth_user.id).await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| PasskeyInfo {
+                id:           r.id,
+                name:         r.name,
+                created_at:   r.created_at,
+                last_used_at: r.last_used_at,
+            })
+            .collect(),
+    ))
+}
+
+/// `DELETE /api/auth/passkeys/:id`
+///
+/// Deletes one of the current user's passkeys.
+/// Returns 404 if the passkey doesn't exist or belongs to a different user.
+pub async fn delete_passkey(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(id): Path<i64>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let deleted = crate::db::passkeys::delete(&state.pool, id, auth_user.id).await?;
+    if !deleted {
+        return Err(ApiError::not_found("passkey not found"));
+    }
+
+    // Fire-and-forget audit event
+    let pool   = state.pool.clone();
+    let uid    = auth_user.id;
+    let id_str = id.to_string();
+    tokio::spawn(async move {
+        let _ = crate::db::audit::log(
+            &pool, Some(uid),
+            crate::db::audit::actions::PASSKEY_DELETE,
+            Some("passkey"), Some(&id_str), None, None,
+        ).await;
+    });
+
+    Ok(Json(serde_json::json!({ "deleted": id })))
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media;
+    use crate::rate_limit::RateLimiter;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
+        let pool = crate::db::init_in_memory().await.expect("in-memory DB");
+        let media_backend = media::create_backend(
+            &crate::config::MediaConfig::default(),
+            tmp,
+        )
+        .unwrap();
+        let origin = url::Url::parse("http://localhost:8080").unwrap();
+        Arc::new(crate::serve::AppState {
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
+            media_backend,
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
+            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: Arc::new(
+                webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                    .unwrap()
+                    .rp_name("Sakka Test")
+                    .build()
+                    .unwrap(),
+            ),
+            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        })
+    }
+
+    fn make_auth_user(id: i64, username: &str) -> AuthUser {
+        AuthUser { id, username: username.to_string(), role: "admin".to_string() }
+    }
+
+    /// Minimal base64url-decodable dummy bytes. These satisfy the
+    /// `Base64UrlSafeData` deserializer without being a real credential.
+    fn dummy_register_cred() -> webauthn_rs::prelude::RegisterPublicKeyCredential {
+        serde_json::from_str(r#"{
+            "id": "AAAA",
+            "rawId": "AAAA",
+            "type": "public-key",
+            "response": {
+                "attestationObject": "AAAA",
+                "clientDataJSON": "AAAA"
+            }
+        }"#)
+        .expect("dummy RegisterPublicKeyCredential should parse")
+    }
+
+    fn dummy_auth_cred() -> webauthn_rs::prelude::PublicKeyCredential {
+        serde_json::from_str(r#"{
+            "id": "AAAA",
+            "rawId": "AAAA",
+            "type": "public-key",
+            "response": {
+                "authenticatorData": "AAAA",
+                "clientDataJSON": "AAAA",
+                "signature": "AAAA"
+            }
+        }"#)
+        .expect("dummy PublicKeyCredential should parse")
+    }
+
+    // --- authenticate_start ---
+
+    #[tokio::test]
+    async fn test_authenticate_start_returns_challenge() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let result = authenticate_start(State(state)).await;
+        assert!(result.is_ok());
+        let json = result.unwrap().0;
+        assert!(!json.state_id.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_authenticate_start_challenge_stored() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let result = authenticate_start(State(state.clone())).await.unwrap();
+        let state_id = result.0.state_id.clone();
+
+        let map = state.webauthn_auth_states.lock().unwrap();
+        assert!(map.contains_key(&state_id));
+    }
+
+    // --- register_start ---
+
+    #[tokio::test]
+    async fn test_register_start_returns_challenge() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let result = register_start(
+            State(state),
+            Extension(make_auth_user(1, "alice")),
+        )
+        .await;
+        assert!(result.is_ok());
+        assert!(!result.unwrap().0.state_id.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_register_start_challenge_stored() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let result = register_start(
+            State(state.clone()),
+            Extension(make_auth_user(1, "alice")),
+        )
+        .await
+        .unwrap();
+        let state_id = result.0.state_id.clone();
+
+        let map = state.webauthn_reg_states.lock().unwrap();
+        assert!(map.contains_key(&state_id));
+    }
+
+    // --- register_finish validation (fires before credential is touched) ---
+
+    #[tokio::test]
+    async fn test_register_finish_empty_name() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = register_finish(
+            State(state),
+            Extension(make_auth_user(1, "alice")),
+            Json(RegisterFinishPayload {
+                state_id:   "irrelevant".to_string(),
+                name:       "   ".to_string(),
+                credential: dummy_register_cred(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_register_finish_name_too_long() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = register_finish(
+            State(state),
+            Extension(make_auth_user(1, "alice")),
+            Json(RegisterFinishPayload {
+                state_id:   "irrelevant".to_string(),
+                name:       "x".repeat(65),
+                credential: dummy_register_cred(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_register_finish_invalid_state_id() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = register_finish(
+            State(state),
+            Extension(make_auth_user(1, "alice")),
+            Json(RegisterFinishPayload {
+                state_id:   "no-such-state".to_string(),
+                name:       "My Key".to_string(),
+                credential: dummy_register_cred(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    // --- authenticate_finish validation ---
+
+    #[tokio::test]
+    async fn test_authenticate_finish_invalid_state_id() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = authenticate_finish(
+            State(state),
+            Json(AuthenticateFinishPayload {
+                state_id:   "no-such-state".to_string(),
+                credential: dummy_auth_cred(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    // --- list_passkeys ---
+
+    #[tokio::test]
+    async fn test_list_passkeys_empty_for_new_user() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let result = list_passkeys(
+            State(state),
+            Extension(make_auth_user(99, "bob")),
+        )
+        .await;
+        assert!(result.is_ok());
+        assert!(result.unwrap().0.is_empty());
+    }
+
+    // --- delete_passkey ---
+
+    #[tokio::test]
+    async fn test_delete_nonexistent_passkey() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = delete_passkey(
+            State(state),
+            Extension(make_auth_user(1, "alice")),
+            Path(999_i64),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+}

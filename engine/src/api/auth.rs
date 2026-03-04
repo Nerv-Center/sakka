@@ -14,7 +14,7 @@ use crate::serve::AppState;
 use super::{ApiError, ClientIp};
 
 /// 7-day session lifetime.
-const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
+pub(crate) const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
 
 /// A pre-computed bcrypt hash used when the requested username does not exist.
 ///
@@ -78,7 +78,7 @@ pub struct UserInfo {
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn generate_token() -> String {
+pub(crate) fn generate_token() -> String {
     rand::rng()
         .sample_iter(rand::distr::Alphanumeric)
         .take(48)
@@ -440,6 +440,18 @@ mod tests {
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
             lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap()
+                        .rp_name("Sakka Test")
+                        .build()
+                        .unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         })
     }
 

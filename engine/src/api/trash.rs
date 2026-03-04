@@ -160,6 +160,15 @@ pub async fn restore(
     std::fs::remove_file(&trash_path)?;
     clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
+    // Sync the restored post back into the DB index.
+    // author_id is not recovered on restore (was cleared when trashed).
+    if let Err(e) = crate::db::posts::upsert(
+        &state.pool,
+        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &target_path, None),
+    ).await {
+        eprintln!("DB upsert after restore failed: {}", e);
+    }
+
     crate::git::try_commit_async(
         state.project_dir.clone(),
         format!("Restore {}/{}/{}", space, category, slug),

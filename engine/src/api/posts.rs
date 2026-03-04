@@ -262,9 +262,11 @@ pub async fn create(
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
 
+    // author_id: treat id=0 as "no real author" (machine/dev admin, no DB record).
+    let author_id = if auth_user.id != 0 { Some(auth_user.id) } else { None };
     if let Err(e) = crate::db::posts::upsert(
         &state.pool,
-        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path, Some(auth_user.id)),
+        &crate::db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
     ).await {
         eprintln!("DB upsert after create failed: {}", e);
     }

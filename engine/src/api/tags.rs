@@ -74,6 +74,18 @@ mod tests {
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
             lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap()
+                        .rp_name("Sakka Test")
+                        .build()
+                        .unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

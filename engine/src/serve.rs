@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use axum::extract::Request;
 use axum::http::{header, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
@@ -53,6 +53,16 @@ pub struct AppState {
     ///
     /// Map key: sha256(raw_ticket); value: expiry instant.
     pub lsp_tickets: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    /// WebAuthn relying-party instance (RP ID + origin derived from `base_url`).
+    pub webauthn: Arc<webauthn_rs::prelude::Webauthn>,
+    /// In-flight passkey registration ceremonies.
+    /// Key = random state_id; value = (PasskeyRegistration, creation Instant).
+    /// Evicted after 5 minutes by the periodic cleanup task.
+    pub webauthn_reg_states:  Arc<std::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::PasskeyRegistration, std::time::Instant)>>>,
+    /// In-flight passkey authentication ceremonies.
+    /// Key = random state_id; value = (DiscoverableAuthentication, creation Instant).
+    /// Evicted after 5 minutes by the periodic cleanup task.
+    pub webauthn_auth_states: Arc<std::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::DiscoverableAuthentication, std::time::Instant)>>>,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -88,6 +98,37 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // first login request for a non-existent user.
         let _ = &*crate::api::auth::DUMMY_HASH;
 
+        // Build the WebAuthn instance. RP ID and origin are derived from
+        // `base_url` in sakka.toml — no extra config field required.
+        // Falls back to localhost when base_url is empty or lacks a hostname
+        // (typical for development / CI environments).
+        let webauthn = Arc::new({
+            let maybe = url::Url::parse(&config.base_url).ok().and_then(|u| {
+                let host = u.host_str()?.to_string();
+                webauthn_rs::prelude::WebauthnBuilder::new(&host, &u)
+                    .ok()?
+                    .rp_name(&config.title)
+                    .build()
+                    .ok()
+            });
+            match maybe {
+                Some(wa) => wa,
+                None => {
+                    tracing::warn!(
+                        "base_url '{}' is not a valid URL with a hostname; \
+                         passkey registration will use localhost as RP (development mode)",
+                        config.base_url
+                    );
+                    let origin = url::Url::parse("http://localhost").unwrap();
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap()
+                        .rp_name(&config.title)
+                        .build()
+                        .unwrap()
+                }
+            }
+        });
+
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
@@ -99,6 +140,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             pool: pool.clone(),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
             lsp_tickets: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn,
+            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
 
         // Set up file watcher
@@ -155,6 +199,29 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     interval.tick().await;
                     if let Err(e) = crate::db::sessions::delete_expired(&cleanup_pool).await {
                         tracing::warn!("Session cleanup error: {e}");
+                    }
+                }
+            });
+        }
+
+        // Every 10 minutes: evict WebAuthn challenge state entries older than 5 minutes.
+        // In-memory only — no persistence needed; stale challenges are simply dropped.
+        {
+            let reg_states  = state.webauthn_reg_states.clone();
+            let auth_states = state.webauthn_auth_states.clone();
+            tokio::spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_secs(600));
+                interval.tick().await; // skip immediate first tick
+                loop {
+                    interval.tick().await;
+                    let cutoff = std::time::Instant::now()
+                        .checked_sub(Duration::from_secs(300))
+                        .unwrap_or(std::time::Instant::now());
+                    if let Ok(mut map) = reg_states.lock() {
+                        map.retain(|_, (_, ts)| *ts > cutoff);
+                    }
+                    if let Ok(mut map) = auth_states.lock() {
+                        map.retain(|_, (_, ts)| *ts > cutoff);
                     }
                 }
             });

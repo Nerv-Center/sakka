@@ -30,6 +30,8 @@ pub mod actions {
     pub const LIB_UPDATE:      &str = "lib.update";
     pub const LIB_DELETE:      &str = "lib.delete";
     pub const USER_LOGIN_FAIL: &str = "user.login_fail";
+    pub const PASSKEY_ADD:     &str = "passkey.add";
+    pub const PASSKEY_DELETE:  &str = "passkey.delete";
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -11,6 +11,7 @@ use crate::serve::AppState;
 
 pub mod audit_handler;
 pub mod auth;
+pub mod webauthn_handler;
 pub mod build_handler;
 pub mod bundles;
 pub mod categories;
@@ -122,9 +123,14 @@ async fn auth_middleware(
     mut req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
-    // Dev mode: no global token configured → pass all requests through,
-    // but still try session lookup to inject AuthUser for any wired handlers.
+    // Dev mode: no global token configured → pass all requests through.
+    // Try to inject the real AuthUser from the session so handlers that
+    // extract Extension<AuthUser> work correctly.  If no valid token is
+    // present, fall back to a machine admin so those same extractors don't
+    // panic with a "Missing extension" 500 — consistent with how the global
+    // bcrypt API token (lines below) injects __machine__ on success.
     if state.api_token_hash.is_none() {
+        let mut identified = false;
         if let Some(token) = bearer_token(&req) {
             if let Ok(Some(uid)) = crate::db::sessions::find_for_user(&state.pool, token).await {
                 if let Ok(Some(user)) = crate::db::users::find_by_id(&state.pool, uid).await {
@@ -133,8 +139,16 @@ async fn auth_middleware(
                         username: user.username,
                         role:     user.role,
                     });
+                    identified = true;
                 }
             }
+        }
+        if !identified {
+            req.extensions_mut().insert(auth::AuthUser {
+                id:       0,
+                username: "__dev__".to_string(),
+                role:     "admin".to_string(),
+            });
         }
         return next.run(req).await;
     }
@@ -202,9 +216,27 @@ pub fn router(state: ApiState) -> Router {
             auth_rate_limit_middleware,
         ));
 
+    // Passkey authentication: strict rate limit + no-store cache, but no auth required
+    let passkey_auth = Router::new()
+        .route("/auth/passkey/authenticate/start",  post(webauthn_handler::authenticate_start))
+        .route("/auth/passkey/authenticate/finish", post(webauthn_handler::authenticate_finish))
+        .layer(middleware::from_fn(|req: Request<axum::body::Body>, next: Next| async move {
+            let mut res = next.run(req).await;
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+            );
+            res
+        }))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_rate_limit_middleware,
+        ));
+
     // Read-only routes don't require auth
     let public = Router::new()
         .merge(auth_limited)
+        .merge(passkey_auth)
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
         .route("/spaces/{space}", get(spaces::get_one))
@@ -299,6 +331,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/audit", get(audit_handler::list))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
+        .route("/auth/passkey/register/start",  post(webauthn_handler::register_start))
+        .route("/auth/passkey/register/finish", post(webauthn_handler::register_finish))
+        .route("/auth/passkeys",                get(webauthn_handler::list_passkeys))
+        .route("/auth/passkeys/{id}",           axum::routing::delete(webauthn_handler::delete_passkey))
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
         // Prevents the session token from appearing in proxy logs / browser history.
         .route("/auth/lsp-ticket", post(auth::lsp_ticket))

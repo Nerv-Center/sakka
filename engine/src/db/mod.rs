@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::Result;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -8,6 +9,7 @@ pub mod api_tokens;
 pub mod audit;
 pub mod invitations;
 pub mod media;
+pub mod passkeys;
 pub mod permissions;
 pub mod posts;
 pub mod sessions;
@@ -18,7 +20,11 @@ pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
     let db_path = project_dir.join("sakka.db");
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
-        .create_if_missing(true);
+        .create_if_missing(true)
+        // Retry for up to 5 s when another writer holds the lock.
+        // Without this, concurrent API requests (e.g. during E2E tests with
+        // multiple parallel workers) silently fail with SQLITE_BUSY.
+        .busy_timeout(Duration::from_secs(5));
 
     let pool = SqlitePoolOptions::new()
         .max_connections(8)

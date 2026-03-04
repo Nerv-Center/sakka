@@ -148,7 +148,7 @@ pub async fn upload(
             size,
             sha256,
             uploaded_at:  now,
-            uploaded_by:  Some(auth_user.id),
+            uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
         }).await {
             eprintln!("DB media upsert failed: {}", e);
         }
