@@ -2,6 +2,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.14.0 - 2026-03-04
+#### Features
+- (**engine**) WebAuthn passkey authentication - (7c32550) - 0xdev
+- (**engine**) audit logging + tracing infrastructure - (a372cfe) - 0xdev
+- (**engine**) critical security hardening — RBAC, sandboxing, author tracking - (a4d091b) - 0xdev
+- (**engine**) session-based auth middleware (Phase 8 Step 3) - (4aa8b51) - 0xdev
+- (**engine**) feature-complete DB schema (Phase 8 Step 2) - (602bd00) - 0xdev
+- (**engine**) users table + multi-user schema foundation - (f42af4b) - 0xdev
+- (**engine**) Phase 8 — SQLite post index - (06d129d) - 0xdev
+#### Bug Fixes
+- (**engine**) architectural security fixes — bcrypt, RBAC, AuthUser consistency - (56d695d) - 0xdev
+- (**engine**) security hardening — auth, rate limiting, LSP tickets - (1bbd090) - 0xdev
+- (**engine**) harden LSP WebSocket endpoint - (c700712) - 0xdev
+- LSP hover flicker and sakka.typ import error - (6b0a361) - 0xdev
+#### Miscellaneous Chores
+- rename sakka.db → sakka.sqlite; gitignore engine/ DB artifacts - (901c34b) - 0xdev
+
+- - -
+
 ## engine-0.13.0 - 2026-03-03
 #### Features
 - Tinymist LSP + wasm_preview cleanup (Phase 7 B) - (1e90ff3) - 0xdev
