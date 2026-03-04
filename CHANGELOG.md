@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.15.0 - 2026-03-04
+#### Features
+- (**engine**) wire all dead-code items, add admin API endpoints - (e0faf28) - 0xdev
+
+- - -
+
+## 0.13.0 - 2026-03-04
+### Package updates
+- engine bumped to engine-0.15.0
+### Global changes
+#### Features
+- (**engine**) critical security hardening — RBAC, sandboxing, author tracking - (a4d091b) - 0xdev
+#### Miscellaneous Chores
+- (**version**) web-0.15.0 - (6784ac6) - 0xdev
+- (**version**) engine-0.14.0 - (231534b) - 0xdev
+- gitignore runtime sakka.sqlite at project root - (16b44b1) - 0xdev
+- rename sakka.db → sakka.sqlite; gitignore engine/ DB artifacts - (901c34b) - 0xdev
+
+- - -
+
 ## web-0.15.0 - 2026-03-04
 #### Features
 - (**web**) passkey login, profile page, and E2E auth coverage - (29a2279) - 0xdev
