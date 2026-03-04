@@ -44,11 +44,8 @@ async function request<T>(
   if (!res.ok) {
     if (res.status === 401) {
       localStorage.removeItem('sakka_token')
-      const token = prompt('API token required:')
-      if (token) {
-        localStorage.setItem('sakka_token', token)
-        return request(path, options)
-      }
+      // Redirect to login page rather than using prompt()
+      import('../router').then(m => m.router.push('/login')).catch(() => {})
       throw new Error('Authentication required')
     }
 
@@ -450,4 +447,68 @@ export function preview(data: PreviewRequest): Promise<PreviewResult> {
     method: 'POST',
     body: JSON.stringify(data),
   })
+}
+
+// --- Auth ---
+
+export async function login(
+  username: string,
+  password: string,
+): Promise<import('./types').AuthResponse> {
+  return request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
+
+export async function logout(): Promise<void> {
+  const token = localStorage.getItem('sakka_token')
+  if (!token) return
+  await fetch(`${API_BASE}/auth/logout`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => {})
+}
+
+export function getMe(): Promise<import('./types').UserInfo> {
+  return request('/auth/me')
+}
+
+// --- Passkeys ---
+
+export function startPasskeyRegistration(): Promise<{ state_id: string; options: unknown }> {
+  return request('/auth/passkey/register/start', { method: 'POST' })
+}
+
+export function finishPasskeyRegistration(
+  state_id: string,
+  name: string,
+  credential: unknown,
+): Promise<import('./types').PasskeyInfo> {
+  return request('/auth/passkey/register/finish', {
+    method: 'POST',
+    body: JSON.stringify({ state_id, name, credential }),
+  })
+}
+
+export function startPasskeyAuthentication(): Promise<{ state_id: string; options: unknown }> {
+  return request('/auth/passkey/authenticate/start', { method: 'POST' })
+}
+
+export function finishPasskeyAuthentication(
+  state_id: string,
+  credential: unknown,
+): Promise<import('./types').AuthResponse> {
+  return request('/auth/passkey/authenticate/finish', {
+    method: 'POST',
+    body: JSON.stringify({ state_id, credential }),
+  })
+}
+
+export function listPasskeys(): Promise<import('./types').PasskeyInfo[]> {
+  return request('/auth/passkeys')
+}
+
+export function deletePasskey(id: number): Promise<{ deleted: number }> {
+  return request(`/auth/passkeys/${id}`, { method: 'DELETE' })
 }

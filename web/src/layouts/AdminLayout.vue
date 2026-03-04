@@ -4,8 +4,10 @@ import { useRoute } from 'vue-router'
 import { listAllPosts, listSpaces } from '../api/client'
 import type { PostEntry, SpaceInfo } from '../api/types'
 import CommandPalette from '../components/CommandPalette.vue'
+import { useAuth } from '../composables/useAuth'
 
 const route = useRoute()
+const { user, logout } = useAuth()
 
 // ── Command palette ────────────────────────────────────────────────────────
 const paletteOpen = ref(false)
@@ -103,7 +105,8 @@ function isActive(path: string): boolean {
         </div>
       </nav>
 
-      <div class="p-3 border-t border-white/8">
+      <!-- Bottom: view site + user info + logout -->
+      <div class="p-3 border-t border-white/8 space-y-1">
         <a
           href="/"
           target="_blank"
@@ -112,6 +115,27 @@ function isActive(path: string): boolean {
           <div class="i-carbon-launch text-lg op-70"></div>
           View Site
         </a>
+
+        <RouterLink
+          v-if="user"
+          to="/profile"
+          class="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm no-underline transition-colors"
+          :class="isActive('/profile') ? 'bg-indigo-500/15 text-white' : 'text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300'"
+        >
+          <div class="i-carbon-user text-lg op-70"></div>
+          <span class="flex-1 truncate">{{ user.display_name ?? user.username }}</span>
+          <span class="text-[0.6rem] bg-white/10 text-white/40 px-1.5 py-0.5 rounded font-mono">
+            {{ user.role }}
+          </span>
+        </RouterLink>
+
+        <button
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-[#a0a3b1] bg-transparent border-none cursor-pointer hover:bg-white/8 hover:text-red-400 transition-colors"
+          @click="logout"
+        >
+          <div class="i-carbon-logout text-lg op-70"></div>
+          Sign out
+        </button>
       </div>
     </aside>
 

@@ -7,6 +7,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${process.env.TEST_PORT || 4445}`,
     headless: true,
+    storageState: './e2e/.auth/state.json',
   },
   globalSetup: './e2e/global-setup.ts',
   globalTeardown: './e2e/global-teardown.ts',

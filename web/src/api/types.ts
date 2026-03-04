@@ -328,3 +328,24 @@ export interface PackageQuery {
 export interface ApiError {
   error: string
 }
+
+// --- Auth ---
+
+export interface UserInfo {
+  id: number
+  username: string
+  role: string
+  display_name: string | null
+}
+
+export interface AuthResponse {
+  token: string
+  user: UserInfo
+}
+
+export interface PasskeyInfo {
+  id: number
+  name: string
+  created_at: number
+  last_used_at: number | null
+}

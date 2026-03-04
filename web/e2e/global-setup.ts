@@ -19,10 +19,11 @@ export default async function globalSetup() {
   const scaffoldDir = join(ROOT, 'engine', 'scaffold')
   cpSync(scaffoldDir, tempDir, { recursive: true })
 
-  // Write a concrete sakka.toml (scaffold has template placeholder)
+  // Write a concrete sakka.toml with a proper base_url so WebAuthn RP
+  // initialisation succeeds (hostname is required for the RP ID).
   writeFileSync(
     join(tempDir, 'sakka.toml'),
-    `title = "Test Blog"\nbase_url = ""\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n`,
+    `title = "Test Blog"\nbase_url = "http://localhost:${PORT}"\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n`,
   )
 
   // 2. Copy web/dist into the temp project so CMS is served
@@ -48,6 +49,42 @@ export default async function globalSetup() {
 
   // 5. Wait for server to be ready
   await waitForServer(`http://localhost:${PORT}/api/settings`, 15_000)
+
+  // 6. Bootstrap an admin user and store the session token in Playwright's
+  //    storage state so every test context starts already logged in.
+  //    The first registration is always allowed (bootstrap) and becomes admin.
+  const BASE = `http://localhost:${PORT}/api`
+  const CREDS = { username: 'e2e_admin', password: 'e2e_password_123' }
+
+  await fetch(`${BASE}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(CREDS),
+  })
+
+  const loginRes = await fetch(`${BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(CREDS),
+  })
+  const { token } = await loginRes.json() as { token: string }
+
+  // Playwright storage state: inject sakka_token into localStorage for the
+  // test origin so all test pages start authenticated.
+  const authDir = join(__dirname, '.auth')
+  mkdirSync(authDir, { recursive: true })
+  writeFileSync(
+    join(authDir, 'state.json'),
+    JSON.stringify({
+      cookies: [],
+      origins: [
+        {
+          origin: `http://localhost:${PORT}`,
+          localStorage: [{ name: 'sakka_token', value: token }],
+        },
+      ],
+    }),
+  )
 }
 
 function findBinary(): string {
@@ -69,7 +106,7 @@ function findBinary(): string {
   }
 
   // Check for ephemeral target dir (Windows with ramdisk)
-  const ephemeralTarget = 'R:\\Temp\\Rust_Ephemeral_Environment\\target'
+  const ephemeralTarget = 'R:\Temp\Rust_Ephemeral_Environment\target'
   candidates.unshift(
     join(ephemeralTarget, 'release', 'sakka.exe'),
     join(ephemeralTarget, 'release', 'sakka'),

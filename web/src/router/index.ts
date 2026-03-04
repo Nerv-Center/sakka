@@ -4,6 +4,15 @@ import { settingsSections } from '../pages/settings/sections'
 const router = createRouter({
   history: createWebHistory('/_kanri/'),
   routes: [
+    // Public — no auth required
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('../pages/LoginPage.vue'),
+      meta: { public: true },
+    },
+
+    // Authenticated routes
     {
       path: '/',
       redirect: '/dashboard',
@@ -77,7 +86,19 @@ const router = createRouter({
         component: s.component,
       })),
     },
+    {
+      path: '/profile',
+      name: 'profile',
+      component: () => import('../pages/ProfilePage.vue'),
+    },
   ],
+})
+
+// Global navigation guard — redirect unauthenticated visitors to /login.
+router.beforeEach((to) => {
+  if (to.meta.public) return // allow public routes through
+  const token = localStorage.getItem('sakka_token')
+  if (!token) return '/login'
 })
 
 export { router }
