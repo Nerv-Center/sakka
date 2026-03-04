@@ -17,7 +17,7 @@ pub mod settings;
 pub mod users;
 
 pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
-    let db_path = project_dir.join("sakka.db");
+    let db_path = project_dir.join("sakka.sqlite");
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(true)

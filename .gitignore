@@ -30,4 +30,10 @@ engine/themes/
 engine/public/
 engine/media/
 engine/sakka.toml
+engine/sakka.db
+engine/sakka.db-shm
+engine/sakka.db-wal
+engine/sakka.sqlite
+engine/sakka.sqlite-shm
+engine/sakka.sqlite-wal
 mockups/
