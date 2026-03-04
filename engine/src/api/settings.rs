@@ -19,6 +19,8 @@ pub struct SettingsResponse {
     /// the host OS (drive letter on Windows). Used by the LSP client to
     /// construct valid `documentUri` values for tinymist.
     pub project_root_uri: String,
+    /// Runtime settings stored in the DB (e.g. `registration_open`, `default_role`).
+    pub runtime_settings: std::collections::HashMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +34,10 @@ pub struct UpdateSettings {
     pub date_format: Option<String>,
     pub editor_tinymist_lsp: Option<bool>,
     pub editor_tinymist_path: Option<String>,
+    // Runtime settings (stored in DB)
+    pub registration_open: Option<bool>,
+    pub default_role: Option<String>,
+    pub invite_ttl_hours: Option<u64>,
 }
 
 pub async fn get_settings(
@@ -39,11 +45,14 @@ pub async fn get_settings(
 ) -> Result<Json<SettingsResponse>, ApiError> {
     let config = SiteConfig::load(&state.project_dir)?;
     let themes = list_themes(&state.project_dir);
+    let runtime_settings = crate::db::settings::get_all(&state.pool).await
+        .unwrap_or_default();
 
     Ok(Json(SettingsResponse {
         config: SiteConfigPublic::from(&config),
         themes,
         project_root_uri: path_to_file_uri(&state.project_dir),
+        runtime_settings,
     }))
 }
 
@@ -83,14 +92,48 @@ pub async fn update_settings(
         config.editor.tinymist_path = if path.is_empty() { None } else { Some(path) };
     }
 
+    // Runtime settings (stored in DB, not sakka.toml)
+    if let Some(open) = payload.registration_open {
+        let _ = crate::db::settings::set(
+            &state.pool,
+            crate::db::settings::REGISTRATION_OPEN,
+            if open { "true" } else { "false" },
+        ).await;
+    }
+    if let Some(role) = payload.default_role {
+        if matches!(role.as_str(), "admin" | "editor" | "author") {
+            let _ = crate::db::settings::set(
+                &state.pool,
+                crate::db::settings::DEFAULT_ROLE,
+                &role,
+            ).await;
+        }
+    }
+    if let Some(ttl) = payload.invite_ttl_hours {
+        let _ = crate::db::settings::set(
+            &state.pool,
+            crate::db::settings::INVITE_TTL_HOURS,
+            &ttl.to_string(),
+        ).await;
+    }
+
     config.save(&state.project_dir)?;
 
+    let _ = crate::db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        crate::db::audit::actions::SETTINGS_UPDATE,
+        None, None, None, None,
+    ).await;
+
     let themes = list_themes(&state.project_dir);
+    let runtime_settings = crate::db::settings::get_all(&state.pool).await
+        .unwrap_or_default();
 
     Ok(Json(SettingsResponse {
         config: SiteConfigPublic::from(&config),
         themes,
         project_root_uri: path_to_file_uri(&state.project_dir),
+        runtime_settings,
     }))
 }
 

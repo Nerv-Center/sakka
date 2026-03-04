@@ -1,0 +1,105 @@
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::Extension;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+
+use crate::api::auth::AuthUser;
+use crate::serve::AppState;
+
+use super::{require_admin, ApiError};
+
+#[derive(Serialize)]
+pub struct UserEntry {
+    pub id:           i64,
+    pub username:     String,
+    pub role:         String,
+    pub display_name: Option<String>,
+    pub email:        Option<String>,
+    pub created_at:   i64,
+    pub updated_at:   i64,
+}
+
+impl From<crate::db::users::UserRow> for UserEntry {
+    fn from(r: crate::db::users::UserRow) -> Self {
+        UserEntry {
+            id:           r.id,
+            username:     r.username,
+            role:         r.role,
+            display_name: r.display_name,
+            email:        r.email,
+            created_at:   r.created_at,
+            updated_at:   r.updated_at,
+        }
+    }
+}
+
+/// `GET /api/admin/users`
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<Vec<UserEntry>>, ApiError> {
+    require_admin(&auth_user)?;
+    let rows = crate::db::users::list(&state.pool).await?;
+    Ok(Json(rows.into_iter().map(UserEntry::from).collect()))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateRole {
+    pub role: String,
+}
+
+/// `PATCH /api/admin/users/:id/role`
+pub async fn update_role(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(id): Path<i64>,
+    Json(payload): Json<UpdateRole>,
+) -> Result<Json<UserEntry>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let role = match payload.role.as_str() {
+        "admin"  => crate::db::users::Role::Admin,
+        "editor" => crate::db::users::Role::Editor,
+        "author" => crate::db::users::Role::Author,
+        other    => return Err(ApiError::bad_request(format!("Invalid role: '{}'", other))),
+    };
+
+    crate::db::users::update_role(&state.pool, id, role).await?;
+
+    let user = crate::db::users::find_by_id(&state.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+
+    Ok(Json(UserEntry::from(user)))
+}
+
+/// `DELETE /api/admin/users/:id`
+pub async fn delete(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(id): Path<i64>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if id == auth_user.id {
+        return Err(ApiError::bad_request("Cannot delete your own account"));
+    }
+
+    crate::db::users::find_by_id(&state.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+
+    crate::db::users::delete(&state.pool, id).await?;
+    // Cascade: remove any space-level permissions for the deleted user.
+    let _ = crate::db::permissions::delete_all_for_user(&state.pool, id).await;
+
+    let _ = crate::db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&i| i != 0),
+        crate::db::audit::actions::USER_DELETE,
+        Some("user"), Some(&id.to_string()), None, None,
+    ).await;
+
+    Ok(Json(serde_json::json!({ "deleted": id })))
+}

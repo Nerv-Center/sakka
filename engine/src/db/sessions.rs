@@ -36,23 +36,6 @@ pub async fn create(
     Ok(())
 }
 
-/// Return true if the session is valid (not expired), regardless of user.
-/// Used for backwards-compat checks; prefer `find_for_user` for auth flows.
-pub async fn find(pool: &SqlitePool, token: &str) -> Result<bool> {
-    let hash = sha256_hex(token);
-    let now = chrono::Utc::now().timestamp();
-
-    let row: Option<(String,)> = sqlx::query_as(
-        "SELECT token FROM sessions WHERE token = ? AND expires_at > ?",
-    )
-    .bind(&hash)
-    .bind(now)
-    .fetch_optional(pool)
-    .await?;
-
-    Ok(row.is_some())
-}
-
 /// Return the user_id for a valid, non-expired, user-bound session.
 /// Returns None if the token is invalid, expired, or not tied to a user.
 pub async fn find_for_user(pool: &SqlitePool, token: &str) -> Result<Option<i64>> {
@@ -106,13 +89,13 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool).await;
         create(&pool, "tok-abc", uid, 3600).await.unwrap();
-        assert!(find(&pool, "tok-abc").await.unwrap());
+        assert!(find_for_user(&pool, "tok-abc").await.unwrap().is_some());
     }
 
     #[tokio::test]
     async fn test_find_nonexistent() {
         let pool = init_in_memory().await.unwrap();
-        assert!(!find(&pool, "ghost-token").await.unwrap());
+        assert!(find_for_user(&pool, "ghost-token").await.unwrap().is_none());
     }
 
     /// A session with a TTL of -1 second was expired at creation time.
@@ -122,7 +105,7 @@ mod tests {
         let uid = make_user(&pool).await;
         create(&pool, "old-token", uid, -1).await.unwrap();
         assert!(
-            !find(&pool, "old-token").await.unwrap(),
+            find_for_user(&pool, "old-token").await.unwrap().is_none(),
             "expired token must not be accepted"
         );
     }
@@ -137,8 +120,8 @@ mod tests {
 
         delete_expired(&pool).await.unwrap();
 
-        assert!(find(&pool, "valid-tok").await.unwrap(), "valid session must survive cleanup");
-        assert!(!find(&pool, "expired-tok").await.unwrap(), "expired session must be removed");
+        assert!(find_for_user(&pool, "valid-tok").await.unwrap().is_some(), "valid session must survive cleanup");
+        assert!(find_for_user(&pool, "expired-tok").await.unwrap().is_none(), "expired session must be removed");
     }
 
     /// Multiple sessions must be independent — one does not leak into another.
@@ -149,9 +132,9 @@ mod tests {
         create(&pool, "alice", uid, 3600).await.unwrap();
         create(&pool, "bob", uid, 3600).await.unwrap();
 
-        assert!(find(&pool, "alice").await.unwrap());
-        assert!(find(&pool, "bob").await.unwrap());
-        assert!(!find(&pool, "charlie").await.unwrap());
+        assert!(find_for_user(&pool, "alice").await.unwrap().is_some());
+        assert!(find_for_user(&pool, "bob").await.unwrap().is_some());
+        assert!(find_for_user(&pool, "charlie").await.unwrap().is_none());
     }
 
     /// SQL metacharacters in the token value must be handled by sha256 hashing.
@@ -165,11 +148,11 @@ mod tests {
 
         // Table must still exist and the injected token must be a valid session.
         assert!(
-            find(&pool, injection).await.unwrap(),
+            find_for_user(&pool, injection).await.unwrap().is_some(),
             "table must survive injection attempt"
         );
         // A legitimately different token must not match.
-        assert!(!find(&pool, "legit-token").await.unwrap());
+        assert!(find_for_user(&pool, "legit-token").await.unwrap().is_none());
     }
 
     /// Unicode in token values must round-trip correctly through sha256.
@@ -179,8 +162,8 @@ mod tests {
         let uid = make_user(&pool).await;
         let token = "tok-🦀-日本語-العربية";
         create(&pool, token, uid, 3600).await.unwrap();
-        assert!(find(&pool, token).await.unwrap());
-        assert!(!find(&pool, "tok-🦀").await.unwrap(), "partial match must not succeed");
+        assert!(find_for_user(&pool, token).await.unwrap().is_some());
+        assert!(find_for_user(&pool, "tok-🦀").await.unwrap().is_none(), "partial match must not succeed");
     }
 
     /// find_for_user returns the user_id for a valid session.
@@ -210,16 +193,16 @@ mod tests {
         assert!(find_for_user(&pool, "ghost").await.unwrap().is_none());
     }
 
-    /// delete removes the session; subsequent find returns false.
+    /// delete removes the session; subsequent find returns None.
     #[tokio::test]
     async fn test_delete_removes_session() {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool).await;
         create(&pool, "del-token", uid, 3600).await.unwrap();
-        assert!(find(&pool, "del-token").await.unwrap());
+        assert!(find_for_user(&pool, "del-token").await.unwrap().is_some());
 
         delete(&pool, "del-token").await.unwrap();
-        assert!(!find(&pool, "del-token").await.unwrap());
+        assert!(find_for_user(&pool, "del-token").await.unwrap().is_none());
     }
 
     /// delete on a nonexistent token must not error.
@@ -237,10 +220,10 @@ mod tests {
         create(&pool, "token-A", uid, 3600).await.unwrap();
         create(&pool, "token-B", uid, 3600).await.unwrap();
 
-        assert!(find(&pool, "token-A").await.unwrap());
-        assert!(find(&pool, "token-B").await.unwrap());
+        assert!(find_for_user(&pool, "token-A").await.unwrap().is_some());
+        assert!(find_for_user(&pool, "token-B").await.unwrap().is_some());
         // Neither "token-" nor "token" should match
-        assert!(!find(&pool, "token-").await.unwrap());
-        assert!(!find(&pool, "token").await.unwrap());
+        assert!(find_for_user(&pool, "token-").await.unwrap().is_none());
+        assert!(find_for_user(&pool, "token").await.unwrap().is_none());
     }
 }

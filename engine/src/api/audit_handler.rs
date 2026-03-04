@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -58,5 +58,39 @@ pub async fn list(
     let offset = query.offset.unwrap_or(0).max(0);
 
     let rows = crate::db::audit::list(&state.pool, limit, offset).await?;
+    Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
+}
+
+/// `GET /api/admin/audit/user/:id?limit=50&offset=0`
+pub async fn list_for_user(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(user_id): Path<i64>,
+    Query(query): Query<AuditQuery>,
+) -> Result<Json<Vec<AuditEntry>>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let limit  = query.limit.unwrap_or(50).min(200).max(1);
+    let offset = query.offset.unwrap_or(0).max(0);
+
+    let rows = crate::db::audit::list_for_user(&state.pool, user_id, limit, offset).await?;
+    Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
+}
+
+#[derive(Deserialize)]
+pub struct AuditResourceQuery {
+    pub r#type:  String,
+    pub id:      String,
+}
+
+/// `GET /api/admin/audit/resource?type=post&id=space/category/slug`
+pub async fn list_for_resource(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Query(query): Query<AuditResourceQuery>,
+) -> Result<Json<Vec<AuditEntry>>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let rows = crate::db::audit::list_for_resource(&state.pool, &query.r#type, &query.id).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }

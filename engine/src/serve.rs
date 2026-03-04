@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use axum::extract::Request;
 use axum::http::{header, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::middleware::Next;
@@ -92,6 +92,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let pool = db::init(&project_dir).await?;
         let content_dir = project_dir.join("content");
         db::posts::sync_from_dir(&pool, &content_dir).await?;
+
+        // One-time migration: import legacy .manifest.json into the media table.
+        // Idempotent — skips when the table already contains rows.
+        let manifest_path = project_dir.join("media").join(".manifest.json");
+        if let Err(e) = db::media::sync_from_manifest(&pool, &manifest_path).await {
+            tracing::warn!("media manifest migration failed (non-fatal): {}", e);
+        }
 
         // Pre-warm the dummy bcrypt hash used for timing-safe login. This
         // triggers the LazyLock computation now (~300ms) rather than on the
@@ -189,7 +196,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             });
         }
 
-        // Hourly cleanup of expired sessions.
+        // Hourly cleanup of expired sessions and invitations.
         {
             let cleanup_pool = pool.clone();
             tokio::spawn(async move {
@@ -199,6 +206,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     interval.tick().await;
                     if let Err(e) = crate::db::sessions::delete_expired(&cleanup_pool).await {
                         tracing::warn!("Session cleanup error: {e}");
+                    }
+                    if let Err(e) = crate::db::invitations::delete_expired(&cleanup_pool).await {
+                        tracing::warn!("Invitation cleanup error: {e}");
+                    }
+                    if let Err(e) = crate::db::api_tokens::delete_expired(&cleanup_pool).await {
+                        tracing::warn!("API token cleanup error: {e}");
                     }
                 }
             });

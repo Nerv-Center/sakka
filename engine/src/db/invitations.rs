@@ -1,6 +1,3 @@
-// Invitation CRUD not yet wired to auth middleware; reserved for Phase 8 multi-user.
-#![allow(dead_code)]
-
 use anyhow::Result;
 use sqlx::SqlitePool;
 

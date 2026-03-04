@@ -231,7 +231,13 @@ pub async fn logout(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
     {
+        // Look up user before deleting the session so the audit entry has a user_id.
+        let user_id = crate::db::sessions::find_for_user(&state.pool, token).await.ok().flatten();
         let _ = crate::db::sessions::delete(&state.pool, token).await;
+        let _ = crate::db::audit::log(
+            &state.pool, user_id, crate::db::audit::actions::USER_LOGOUT,
+            None, None, None, None,
+        ).await;
     }
     StatusCode::NO_CONTENT
 }
@@ -550,7 +556,7 @@ mod tests {
         let token = auth.token.clone();
 
         // Session must be valid before logout
-        assert!(crate::db::sessions::find(&state.pool, &token).await.unwrap());
+        assert!(crate::db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_some());
 
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -560,7 +566,7 @@ mod tests {
         logout(State(state.clone()), headers).await;
 
         // Session must be gone after logout
-        assert!(!crate::db::sessions::find(&state.pool, &token).await.unwrap());
+        assert!(crate::db::sessions::find_for_user(&state.pool, &token).await.unwrap().is_none());
     }
 
     // --- register ---

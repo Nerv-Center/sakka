@@ -1,6 +1,3 @@
-// Runtime settings CRUD not yet wired to API handlers; reserved for Phase 8 multi-user.
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};

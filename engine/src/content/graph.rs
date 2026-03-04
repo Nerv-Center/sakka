@@ -57,26 +57,12 @@ pub struct CategoryData {
     pub config: CategoryConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ContentType {
-    Post,
-    Page,
-}
-
 #[derive(Debug, Clone)]
 pub struct ContentData {
     pub slug: String,
-    #[allow(dead_code)]
-    pub content_type: ContentType,
     pub frontmatter: Frontmatter,
     pub typst_body: String,
     pub compiled_html: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct TagData {
-    #[allow(dead_code)]
-    pub name: String,
 }
 
 #[derive(Debug, Clone)]
@@ -92,15 +78,12 @@ pub enum NodeKind {
     Space(SpaceData),
     Category(CategoryData),
     Content(ContentData),
-    #[allow(dead_code)]
-    Tag(TagData),
     Series(SeriesData),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EdgeKind {
     Contains,
-    TaggedWith,
     References,
     InSeries { episode: u32 },
 }
@@ -122,8 +105,6 @@ impl ContentGraph {
 
         // Path → NodeIndex for ref resolution
         let mut by_path: HashMap<String, NodeIndex> = HashMap::new();
-        // Tag name → NodeIndex for deduplication
-        let mut tag_nodes: HashMap<String, NodeIndex> = HashMap::new();
         // Series slug → NodeIndex for deduplication
         let mut series_nodes: HashMap<String, NodeIndex> = HashMap::new();
 
@@ -248,14 +229,8 @@ impl ContentGraph {
                         continue;
                     }
 
-                    let content_type = match frontmatter.content_type.as_str() {
-                        "page" => ContentType::Page,
-                        _ => ContentType::Post,
-                    };
-
                     let content_idx = graph.add_node(NodeKind::Content(ContentData {
                         slug: post_slug.clone(),
-                        content_type,
                         frontmatter: frontmatter.clone(),
                         typst_body,
                         compiled_html: None,
@@ -265,14 +240,6 @@ impl ContentGraph {
                     // Register path for ref resolution
                     let content_path = format!("{}/{}/{}", slug, cat_slug, post_slug);
                     by_path.insert(content_path, content_idx);
-
-                    // Tags → Tag nodes
-                    for tag in &frontmatter.tags {
-                        let tag_idx = *tag_nodes.entry(tag.clone()).or_insert_with(|| {
-                            graph.add_node(NodeKind::Tag(TagData { name: tag.clone() }))
-                        });
-                        graph.add_edge(content_idx, tag_idx, EdgeKind::TaggedWith);
-                    }
 
                     // Series → Series node
                     if let Some(ref series_slug) = frontmatter.series {
@@ -575,18 +542,6 @@ impl ContentGraph {
             .collect()
     }
 
-    #[allow(dead_code)]
-    pub fn references_from(&self, content: ContentId) -> Vec<(ContentId, &ContentData)> {
-        self.graph
-            .edges_directed(content.0, Direction::Outgoing)
-            .filter(|e| *e.weight() == EdgeKind::References)
-            .filter_map(|e| match &self.graph[e.target()] {
-                NodeKind::Content(data) => Some((ContentId(e.target()), data)),
-                _ => None,
-            })
-            .collect()
-    }
-
     pub fn series_of(&self, content: ContentId) -> Option<(SeriesId, &SeriesData, u32)> {
         for e in self.graph.edges_directed(content.0, Direction::Outgoing) {
             if let EdgeKind::InSeries { episode } = e.weight() {
@@ -691,7 +646,6 @@ mod tests {
 
         let ep1 = graph.add_node(NodeKind::Content(ContentData {
             slug: "ep-001".to_string(),
-            content_type: ContentType::Post,
             frontmatter: fm1,
             typst_body: "= Episode 1".to_string(),
             compiled_html: None,
@@ -706,7 +660,6 @@ mod tests {
 
         let ep2 = graph.add_node(NodeKind::Content(ContentData {
             slug: "ep-002".to_string(),
-            content_type: ContentType::Post,
             frontmatter: fm2,
             typst_body: "= Episode 2".to_string(),
             compiled_html: None,
@@ -733,24 +686,11 @@ mod tests {
 
         let goku = graph.add_node(NodeKind::Content(ContentData {
             slug: "goku".to_string(),
-            content_type: ContentType::Page,
             frontmatter: fm_goku,
             typst_body: "= Goku".to_string(),
             compiled_html: None,
         }));
         graph.add_edge(dbz, goku, EdgeKind::Contains);
-
-        // Tags
-        let tag_dbz = graph.add_node(NodeKind::Tag(TagData {
-            name: "dbz".to_string(),
-        }));
-        let tag_saiyan = graph.add_node(NodeKind::Tag(TagData {
-            name: "saiyan".to_string(),
-        }));
-        graph.add_edge(ep1, tag_dbz, EdgeKind::TaggedWith);
-        graph.add_edge(ep1, tag_saiyan, EdgeKind::TaggedWith);
-        graph.add_edge(ep2, tag_dbz, EdgeKind::TaggedWith);
-        graph.add_edge(goku, tag_saiyan, EdgeKind::TaggedWith);
 
         // Series
         let series = graph.add_node(NodeKind::Series(SeriesData {
@@ -876,7 +816,6 @@ mod tests {
 
         let zebra = g.graph.add_node(NodeKind::Content(ContentData {
             slug: "zebra".to_string(),
-            content_type: ContentType::Post,
             frontmatter: fm_zebra,
             typst_body: "= Zebra".to_string(),
             compiled_html: None,
@@ -888,7 +827,6 @@ mod tests {
 
         let child = g.graph.add_node(NodeKind::Content(ContentData {
             slug: "goku-child".to_string(),
-            content_type: ContentType::Post,
             frontmatter: fm_child,
             typst_body: "= Child".to_string(),
             compiled_html: None,
@@ -911,7 +849,6 @@ mod tests {
             fm.parent = Some("goku".to_string());
             let idx = g.graph.add_node(NodeKind::Content(ContentData {
                 slug: "alpha".to_string(),
-                content_type: ContentType::Post,
                 frontmatter: fm,
                 typst_body: String::new(),
                 compiled_html: None,

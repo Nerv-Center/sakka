@@ -9,8 +9,12 @@ use axum::Router;
 
 use crate::serve::AppState;
 
+pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
+pub mod invitations_handler;
+pub mod permissions_handler;
+pub mod users_handler;
 pub mod webauthn_handler;
 pub mod build_handler;
 pub mod bundles;
@@ -169,7 +173,30 @@ async fn auth_middleware(
         }
     }
 
-    // 2. Slow path: global bcrypt API token (backwards compat for CLI/scripting).
+    // 2. Personal API token: sha256 DB lookup → inject AuthUser + touch last_used.
+    {
+        use sha2::{Digest, Sha256};
+        let hash: String = Sha256::digest(token.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if let Ok(Some(tok)) = crate::db::api_tokens::find_by_hash(&state.pool, &hash).await {
+            if let Ok(Some(user)) = crate::db::users::find_by_id(&state.pool, tok.user_id).await {
+                let pool = state.pool.clone();
+                tokio::spawn(async move {
+                    let _ = crate::db::api_tokens::touch_last_used(&pool, tok.id).await;
+                });
+                req.extensions_mut().insert(auth::AuthUser {
+                    id:       user.id,
+                    username: user.username,
+                    role:     user.role,
+                });
+                return next.run(req).await;
+            }
+        }
+    }
+
+    // 3. Slow path: global bcrypt API token (backwards compat for CLI/scripting).
     //    spawn_blocking: bcrypt::verify is ~300ms CPU-bound; blocking the async
     //    executor here would starve every other in-flight request.
     if let Some(ref hash) = state.api_token_hash {
@@ -328,13 +355,29 @@ pub fn router(state: ApiState) -> Router {
         .route("/lib/{name}", axum::routing::put(lib_handler::update).delete(lib_handler::delete))
         .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
-        .route("/admin/audit", get(audit_handler::list))
+        .route("/admin/audit",                  get(audit_handler::list))
+        .route("/admin/audit/user/{id}",        get(audit_handler::list_for_user))
+        .route("/admin/audit/resource",         get(audit_handler::list_for_resource))
+        .route("/admin/invitations",            get(invitations_handler::list).post(invitations_handler::create))
+        .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
+        .route("/admin/media",                  get(media::list_admin))
+        .route("/admin/users",                  get(users_handler::list))
+        .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
+        .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))
+        .route("/admin/users/{id}",             axum::routing::delete(users_handler::delete))
+        .route("/admin/spaces/{space}/permissions",
+               get(permissions_handler::list_for_space))
+        .route("/admin/spaces/{space}/permissions/{user_id}",
+               axum::routing::put(permissions_handler::set)
+               .delete(permissions_handler::delete))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         .route("/auth/passkey/register/start",  post(webauthn_handler::register_start))
         .route("/auth/passkey/register/finish", post(webauthn_handler::register_finish))
         .route("/auth/passkeys",                get(webauthn_handler::list_passkeys))
         .route("/auth/passkeys/{id}",           axum::routing::delete(webauthn_handler::delete_passkey))
+        .route("/auth/tokens",                  get(api_tokens_handler::list).post(api_tokens_handler::create))
+        .route("/auth/tokens/{id}",             axum::routing::delete(api_tokens_handler::delete))
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
         // Prevents the session token from appearing in proxy logs / browser history.
         .route("/auth/lsp-ticket", post(auth::lsp_ticket))
@@ -437,6 +480,27 @@ pub(crate) fn require_owner_or_editor(
         return Ok(());
     }
     Err(ApiError::forbidden("requires ownership or editor role"))
+}
+
+/// Enforce space-level write permission for the calling user.
+///
+/// Loads the user's `space_permissions` rows from the DB and delegates to
+/// `db::permissions::can_write_to_space`.  Admins always pass; non-admins with
+/// no permission rows also pass (open mode); non-admins with rows must have an
+/// entry for the requested space.
+pub(crate) async fn require_space_write(
+    pool:       &sqlx::SqlitePool,
+    user:       &auth::AuthUser,
+    space_slug: &str,
+) -> Result<(), ApiError> {
+    let perms = crate::db::permissions::list_for_user(pool, user.id).await?;
+    if crate::db::permissions::can_write_to_space(&user.role, &perms, space_slug) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(format!(
+            "no write access to space '{space_slug}'"
+        )))
+    }
 }
 
 /// Reject path segments that could escape the content directory.

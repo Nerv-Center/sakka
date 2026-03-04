@@ -9,7 +9,7 @@ use crate::api::auth::AuthUser;
 use crate::content::frontmatter::{parse_frontmatter, Frontmatter};
 use crate::serve::AppState;
 
-use super::{require_owner_or_editor, validate_slug, ApiError};
+use super::{require_owner_or_editor, require_space_write, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct PostInfo {
@@ -19,6 +19,7 @@ pub struct PostInfo {
     tags: Vec<String>,
     summary: Option<String>,
     draft: bool,
+    content_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     publish_at: Option<String>,
     visibility: String,
@@ -85,6 +86,7 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         tags: fm.tags.clone(),
         summary: fm.summary.clone(),
         draft: fm.draft,
+        content_type: fm.content_type.clone(),
         publish_at: fm.publish_at.clone(),
         visibility: fm.visibility.clone(),
         sticky: fm.sticky,
@@ -103,6 +105,7 @@ impl From<crate::db::posts::PostRow> for PostEntry {
                 tags,
                 summary: row.summary,
                 draft: row.draft,
+                content_type: row.content_type,
                 publish_at: row.publish_at,
                 visibility: row.visibility,
                 sticky: row.sticky,
@@ -202,6 +205,7 @@ pub async fn create(
 ) -> Result<Json<PostInfo>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
 
     let slug = match &payload.slug {
         Some(s) if !s.is_empty() => {
@@ -270,6 +274,12 @@ pub async fn create(
     ).await {
         eprintln!("DB upsert after create failed: {}", e);
     }
+
+    let _ = crate::db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        crate::db::audit::actions::POST_CREATE,
+        Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
+    ).await;
 
     crate::git::try_commit_async(state.project_dir.clone(), format!("Create {}/{}/{}", space, category, slug)).await;
 
@@ -443,6 +453,17 @@ pub async fn update(
 
     let is_publishing = changes.contains(&"publish");
 
+    let audit_action = if is_publishing {
+        crate::db::audit::actions::POST_PUBLISH
+    } else {
+        crate::db::audit::actions::POST_UPDATE
+    };
+    let audit_id = format!("{}/{}/{}", space, category, new_slug);
+    let _ = crate::db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        audit_action, Some("post"), Some(&audit_id), None, None,
+    ).await;
+
     // Helper: append user note as commit body if present
     let append_note = |subject: String| -> String {
         match &payload.note {
@@ -609,6 +630,12 @@ pub async fn delete(
     if let Err(e) = crate::db::posts::delete(&state.pool, &space, &category, &slug).await {
         eprintln!("DB delete after trash failed: {}", e);
     }
+
+    let _ = crate::db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        crate::db::audit::actions::POST_DELETE,
+        Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
+    ).await;
 
     crate::git::try_commit_async(
         state.project_dir.clone(),

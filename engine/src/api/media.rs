@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
-use axum::extract::{Multipart, Path, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::Extension;
 use axum::Json;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
 use crate::media::MediaEntry;
 use crate::serve::AppState;
 
-use super::{require_owner_or_editor, ApiError};
+use super::{require_admin, require_owner_or_editor, ApiError};
 
 /// Maximum upload size per file: 50 MB
 const MAX_FILE_SIZE: usize = 50 * 1024 * 1024;
@@ -92,6 +93,54 @@ pub async fn list(
     Ok(Json(entries))
 }
 
+#[derive(Serialize)]
+pub struct AdminMediaEntry {
+    pub filename:     String,
+    pub content_type: String,
+    pub size:         i64,
+    pub sha256:       String,
+    pub uploaded_at:  i64,
+    pub uploaded_by:  Option<i64>,
+}
+
+impl From<crate::db::media::MediaRow> for AdminMediaEntry {
+    fn from(r: crate::db::media::MediaRow) -> Self {
+        AdminMediaEntry {
+            filename:     r.filename,
+            content_type: r.content_type,
+            size:         r.size,
+            sha256:       r.sha256,
+            uploaded_at:  r.uploaded_at,
+            uploaded_by:  r.uploaded_by,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct AdminMediaQuery {
+    pub uploader: Option<i64>,
+}
+
+/// `GET /api/admin/media[?uploader=<user_id>]`
+///
+/// Returns media metadata from the DB index, optionally filtered by uploader.
+/// Unlike the public `GET /api/media` endpoint (which reads from the filesystem),
+/// this returns richer metadata including uploader and sha256.
+pub async fn list_admin(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Query(query): Query<AdminMediaQuery>,
+) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let rows = match query.uploader {
+        Some(uid) => crate::db::media::list_by_uploader(&state.pool, uid).await?,
+        None      => crate::db::media::list(&state.pool).await?,
+    };
+
+    Ok(Json(rows.into_iter().map(AdminMediaEntry::from).collect()))
+}
+
 pub async fn upload(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -153,6 +202,12 @@ pub async fn upload(
             eprintln!("DB media upsert failed: {}", e);
         }
 
+        let _ = crate::db::audit::log(
+            &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+            crate::db::audit::actions::MEDIA_UPLOAD,
+            Some("media"), Some(&file_name), None, None,
+        ).await;
+
         uploaded.push(entry);
     }
 
@@ -177,6 +232,12 @@ pub async fn delete(
     if let Err(e) = crate::db::media::delete(&state.pool, &filename).await {
         eprintln!("DB media delete failed: {}", e);
     }
+
+    let _ = crate::db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        crate::db::audit::actions::MEDIA_DELETE,
+        Some("media"), Some(&filename), None, None,
+    ).await;
 
     Ok(Json(serde_json::json!({ "deleted": filename })))
 }

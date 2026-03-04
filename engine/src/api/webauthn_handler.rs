@@ -20,6 +20,7 @@ use super::ApiError;
 #[derive(Debug, Serialize)]
 pub struct PasskeyInfo {
     pub id:           i64,
+    pub user_id:      i64,
     pub name:         String,
     pub created_at:   i64,
     pub last_used_at: Option<i64>,
@@ -172,6 +173,7 @@ pub async fn register_finish(
 
     Ok(Json(PasskeyInfo {
         id:           row_id,
+        user_id:      auth_user.id,
         name,
         created_at:   now,
         last_used_at: None,
@@ -290,6 +292,7 @@ pub async fn list_passkeys(
         rows.into_iter()
             .map(|r| PasskeyInfo {
                 id:           r.id,
+                user_id:      r.user_id,
                 name:         r.name,
                 created_at:   r.created_at,
                 last_used_at: r.last_used_at,
