@@ -2,6 +2,23 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.16.0 - 2026-03-04
+#### Features
+- (**engine**) extract Cargo workspace crates - (31af8e8) - 0xdev
+
+- - -
+
+## 0.14.0 - 2026-03-04
+### Package updates
+- engine bumped to engine-0.16.0
+### Global changes
+#### Features
+- (**engine**) extract Cargo workspace crates - (31af8e8) - 0xdev
+#### Miscellaneous Chores
+- correct cog bump guidance: use --auto, global tag is harmless - (d24aac3) - 0xdev
+
+- - -
+
 ## engine-0.15.0 - 2026-03-04
 #### Features
 - (**engine**) wire all dead-code items, add admin API endpoints - (e0faf28) - 0xdev
