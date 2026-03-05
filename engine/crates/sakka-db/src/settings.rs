@@ -2,10 +2,75 @@ use std::collections::HashMap;
 
 use anyhow::{Context, Result};
 use sqlx::SqlitePool;
+pub use sakka_content::config::SiteOverrides;
 
 pub const REGISTRATION_OPEN: &str = "registration_open";
 pub const DEFAULT_ROLE:       &str = "default_role";
 pub const INVITE_TTL_HOURS:   &str = "invite_ttl_hours";
+
+// Mutable site settings (DB-primary, seeded from sakka.toml on first boot)
+pub const SITE_TITLE:          &str = "site.title";
+pub const SITE_DESCRIPTION:    &str = "site.description";
+pub const SITE_DEFAULT_THEME:  &str = "site.default_theme";
+pub const SITE_LOCALE:         &str = "site.locale";
+pub const SITE_DATE_FORMAT:    &str = "site.date_format";
+pub const SITE_POSTS_PER_PAGE: &str = "site.posts_per_page";
+
+// Component config keys
+pub const SP_BLUR_AMOUNT:    &str = "component.spoiler.blur_amount";
+pub const SP_PLACEHOLDER_BG: &str = "component.spoiler.placeholder_bg";
+pub const SP_PLACEHOLDER_FG: &str = "component.spoiler.placeholder_fg";
+
+/// Load current mutable site settings from the DB.
+pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
+    let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
+    Ok(SiteOverrides {
+        title:          non_empty(get(pool, SITE_TITLE).await?),
+        description:    non_empty(get(pool, SITE_DESCRIPTION).await?),
+        default_theme:  non_empty(get(pool, SITE_DEFAULT_THEME).await?),
+        locale:         non_empty(get(pool, SITE_LOCALE).await?),
+        date_format:    non_empty(get(pool, SITE_DATE_FORMAT).await?),
+        posts_per_page: get(pool, SITE_POSTS_PER_PAGE).await?
+            .as_deref()
+            .and_then(|v| v.parse().ok()),
+    })
+}
+
+/// Seed mutable site settings from TOML config on first startup.
+///
+/// Only updates rows where `updated_at = 0` (migration placeholder sentinel).
+/// Subsequent startups are no-ops because user edits set a real timestamp.
+pub async fn seed_site_settings(
+    pool: &SqlitePool,
+    title: &str,
+    description: Option<&str>,
+    default_theme: Option<&str>,
+    locale: Option<&str>,
+    date_format: Option<&str>,
+    posts_per_page: Option<usize>,
+) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    let ppp = posts_per_page.map(|n| n.to_string()).unwrap_or_default();
+    let str_entries: &[(&str, &str)] = &[
+        (SITE_TITLE,          title),
+        (SITE_DESCRIPTION,    description.unwrap_or("")),
+        (SITE_DEFAULT_THEME,  default_theme.unwrap_or("")),
+        (SITE_LOCALE,         locale.unwrap_or("")),
+        (SITE_DATE_FORMAT,    date_format.unwrap_or("")),
+        (SITE_POSTS_PER_PAGE, &ppp),
+    ];
+    for (key, val) in str_entries {
+        sqlx::query(
+            "UPDATE settings SET value = ?, updated_at = ? WHERE key = ? AND updated_at = 0",
+        )
+        .bind(*val)
+        .bind(now)
+        .bind(*key)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
 
 pub async fn get(pool: &SqlitePool, key: &str) -> Result<Option<String>> {
     let row: Option<(String,)> =
@@ -144,5 +209,39 @@ mod tests {
         set(&pool, "test_key", injection).await.unwrap();
         let val = get(&pool, "test_key").await.unwrap().expect("must exist");
         assert_eq!(val, injection);
+    }
+
+    #[tokio::test]
+    async fn test_seed_site_settings_seeds_on_first_run() {
+        let pool = init_in_memory().await.unwrap();
+        seed_site_settings(&pool, "My Blog", Some("A blog"), None, None, None, Some(10))
+            .await
+            .unwrap();
+        let overrides = get_site_overrides(&pool).await.unwrap();
+        assert_eq!(overrides.title.as_deref(), Some("My Blog"));
+        assert_eq!(overrides.description.as_deref(), Some("A blog"));
+        assert_eq!(overrides.posts_per_page, Some(10));
+    }
+
+    #[tokio::test]
+    async fn test_seed_site_settings_does_not_overwrite_user_changes() {
+        let pool = init_in_memory().await.unwrap();
+        // Simulate user setting the title via PUT /settings
+        set(&pool, SITE_TITLE, "User Title").await.unwrap();
+        // Seed should NOT overwrite because updated_at is now > 0
+        seed_site_settings(&pool, "TOML Title", None, None, None, None, None)
+            .await
+            .unwrap();
+        let overrides = get_site_overrides(&pool).await.unwrap();
+        assert_eq!(overrides.title.as_deref(), Some("User Title"));
+    }
+
+    #[tokio::test]
+    async fn test_get_site_overrides_returns_none_for_empty_values() {
+        let pool = init_in_memory().await.unwrap();
+        // All site.* keys start as empty strings in migration
+        let overrides = get_site_overrides(&pool).await.unwrap();
+        assert!(overrides.title.is_none());
+        assert!(overrides.default_theme.is_none());
     }
 }

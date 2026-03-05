@@ -194,7 +194,7 @@ pub async fn restore(
     git::try_commit_async(state.project_dir.clone(), msg).await;
 
     // Rebuild
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Restored but rebuild failed: {}", e))?;
 

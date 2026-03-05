@@ -156,6 +156,19 @@ impl Default for EditorConfig {
     }
 }
 
+/// DB-sourced overrides for mutable site settings.
+/// Used by the build pipeline to overlay DB values onto TOML config.
+/// Fields are `None` when no DB value is set (empty string stored in DB).
+#[derive(Debug, Clone, Default)]
+pub struct SiteOverrides {
+    pub title:          Option<String>,
+    pub description:    Option<String>,
+    pub default_theme:  Option<String>,
+    pub locale:         Option<String>,
+    pub date_format:    Option<String>,
+    pub posts_per_page: Option<usize>,
+}
+
 /// API-safe projection of SiteConfig. Has no token field at all —
 /// the compiler prevents accidental token leakage.
 #[derive(Debug, Serialize, Clone)]
@@ -335,5 +348,16 @@ impl SiteConfig {
 
     pub fn per_page(&self) -> usize {
         self.posts_per_page.unwrap_or(10)
+    }
+
+    /// Overlay mutable site settings from the DB onto this config.
+    /// Only applies `Some` values; `None` means "keep TOML value".
+    pub fn apply_overrides(&mut self, o: &SiteOverrides) {
+        if let Some(v) = &o.title         { self.title         = v.clone(); }
+        if let Some(v) = &o.description   { self.description   = Some(v.clone()); }
+        if let Some(v) = &o.default_theme { self.default_theme = Some(v.clone()); }
+        if let Some(v) = &o.locale        { self.locale        = Some(v.clone()); }
+        if let Some(v) = &o.date_format   { self.date_format   = Some(v.clone()); }
+        if let Some(v) = o.posts_per_page { self.posts_per_page = Some(v); }
     }
 }

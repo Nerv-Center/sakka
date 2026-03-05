@@ -174,7 +174,7 @@ pub async fn restore(
         format!("Restore {}/{}/{}", space, category, slug),
     ).await;
 
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Post restored but rebuild failed: {}", e))?;
 

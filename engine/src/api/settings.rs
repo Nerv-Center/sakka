@@ -25,13 +25,15 @@ pub struct SettingsResponse {
 
 #[derive(Deserialize)]
 pub struct UpdateSettings {
+    // Mutable site settings (stored in DB)
     pub title: Option<String>,
-    pub base_url: Option<String>,
     pub description: Option<String>,
     pub default_theme: Option<String>,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
+    // Infrastructure settings (stored in sakka.toml — require restart)
+    pub base_url: Option<String>,
     pub editor_tinymist_lsp: Option<bool>,
     pub editor_tinymist_path: Option<String>,
     // Runtime settings (stored in DB)
@@ -43,13 +45,28 @@ pub struct UpdateSettings {
 pub async fn get_settings(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<SettingsResponse>, ApiError> {
+    // Infra config (base_url, editor, git, media, oidc) from TOML
     let config = SiteConfig::load(&state.project_dir)?;
+    // Mutable site settings from DB (override TOML values)
+    let overrides = sakka_db::settings::get_site_overrides(&state.pool).await?;
+
+    let public_config = SiteConfigPublic {
+        title:          overrides.title.unwrap_or_else(|| config.title.clone()),
+        base_url:       config.base_url.clone(),
+        description:    overrides.description.or_else(|| config.description.clone()),
+        default_theme:  overrides.default_theme.or_else(|| config.default_theme.clone()),
+        posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
+        locale:         overrides.locale.or_else(|| config.locale.clone()),
+        date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
+        editor:         config.editor.clone(),
+    };
+
     let themes = list_themes(&state.project_dir);
     let runtime_settings = sakka_db::settings::get_all(&state.pool).await
         .unwrap_or_default();
 
     Ok(Json(SettingsResponse {
-        config: SiteConfigPublic::from(&config),
+        config: public_config,
         themes,
         project_root_uri: path_to_file_uri(&state.project_dir),
         runtime_settings,
@@ -62,62 +79,66 @@ pub async fn update_settings(
     Json(payload): Json<UpdateSettings>,
 ) -> Result<Json<SettingsResponse>, ApiError> {
     require_admin(&auth_user)?;
-    let mut config = SiteConfig::load(&state.project_dir)?;
 
+    use sakka_db::settings as s;
+
+    // --- Mutable site settings → DB ---
     if let Some(title) = payload.title {
-        config.title = title;
+        s::set(&state.pool, s::SITE_TITLE, &title).await?;
     }
-    if let Some(base_url) = payload.base_url {
-        config.base_url = base_url;
-    }
-    if let Some(description) = payload.description {
-        config.description = Some(description);
+    if let Some(desc) = payload.description {
+        s::set(&state.pool, s::SITE_DESCRIPTION, &desc).await?;
     }
     if let Some(theme) = payload.default_theme {
-        config.default_theme = Some(theme);
+        s::set(&state.pool, s::SITE_DEFAULT_THEME, &theme).await?;
     }
     if let Some(per_page) = payload.posts_per_page {
-        config.posts_per_page = Some(per_page);
+        s::set(&state.pool, s::SITE_POSTS_PER_PAGE, &per_page.to_string()).await?;
     }
     if let Some(locale) = payload.locale {
-        config.locale = if locale.is_empty() { None } else { Some(locale) };
+        let val = if locale.is_empty() { "" } else { &locale };
+        s::set(&state.pool, s::SITE_LOCALE, val).await?;
     }
     if let Some(date_format) = payload.date_format {
-        config.date_format = if date_format.is_empty() { None } else { Some(date_format) };
-    }
-    if let Some(v) = payload.editor_tinymist_lsp {
-        config.editor.tinymist_lsp = v;
-    }
-    if let Some(path) = payload.editor_tinymist_path {
-        config.editor.tinymist_path = if path.is_empty() { None } else { Some(path) };
+        let val = if date_format.is_empty() { "" } else { &date_format };
+        s::set(&state.pool, s::SITE_DATE_FORMAT, val).await?;
     }
 
-    // Runtime settings (stored in DB, not sakka.toml)
+    // --- Infrastructure settings → TOML (require restart to take full effect) ---
+    let needs_toml_save = payload.base_url.is_some()
+        || payload.editor_tinymist_lsp.is_some()
+        || payload.editor_tinymist_path.is_some();
+
+    if needs_toml_save {
+        let mut config = SiteConfig::load(&state.project_dir)?;
+        if let Some(base_url) = payload.base_url {
+            config.base_url = base_url;
+        }
+        if let Some(v) = payload.editor_tinymist_lsp {
+            config.editor.tinymist_lsp = v;
+        }
+        if let Some(path) = payload.editor_tinymist_path {
+            config.editor.tinymist_path = if path.is_empty() { None } else { Some(path) };
+        }
+        config.save(&state.project_dir)?;
+    }
+
+    // --- Runtime settings → DB ---
     if let Some(open) = payload.registration_open {
-        let _ = sakka_db::settings::set(
+        let _ = s::set(
             &state.pool,
-            sakka_db::settings::REGISTRATION_OPEN,
+            s::REGISTRATION_OPEN,
             if open { "true" } else { "false" },
         ).await;
     }
     if let Some(role) = payload.default_role {
         if matches!(role.as_str(), "admin" | "editor" | "author") {
-            let _ = sakka_db::settings::set(
-                &state.pool,
-                sakka_db::settings::DEFAULT_ROLE,
-                &role,
-            ).await;
+            let _ = s::set(&state.pool, s::DEFAULT_ROLE, &role).await;
         }
     }
     if let Some(ttl) = payload.invite_ttl_hours {
-        let _ = sakka_db::settings::set(
-            &state.pool,
-            sakka_db::settings::INVITE_TTL_HOURS,
-            &ttl.to_string(),
-        ).await;
+        let _ = s::set(&state.pool, s::INVITE_TTL_HOURS, &ttl.to_string()).await;
     }
-
-    config.save(&state.project_dir)?;
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
@@ -125,12 +146,25 @@ pub async fn update_settings(
         None, None, None, None,
     ).await;
 
+    // Re-read to return current state
+    let config = SiteConfig::load(&state.project_dir)?;
+    let overrides = s::get_site_overrides(&state.pool).await?;
+    let public_config = SiteConfigPublic {
+        title:          overrides.title.unwrap_or_else(|| config.title.clone()),
+        base_url:       config.base_url.clone(),
+        description:    overrides.description.or_else(|| config.description.clone()),
+        default_theme:  overrides.default_theme.or_else(|| config.default_theme.clone()),
+        posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
+        locale:         overrides.locale.or_else(|| config.locale.clone()),
+        date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
+        editor:         config.editor.clone(),
+    };
+
     let themes = list_themes(&state.project_dir);
-    let runtime_settings = sakka_db::settings::get_all(&state.pool).await
-        .unwrap_or_default();
+    let runtime_settings = s::get_all(&state.pool).await.unwrap_or_default();
 
     Ok(Json(SettingsResponse {
-        config: SiteConfigPublic::from(&config),
+        config: public_config,
         themes,
         project_root_uri: path_to_file_uri(&state.project_dir),
         runtime_settings,

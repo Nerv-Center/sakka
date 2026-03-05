@@ -20,6 +20,7 @@ pub mod users_handler;
 pub mod webauthn_handler;
 pub mod build_handler;
 pub mod bundles;
+pub mod components;
 pub mod categories;
 pub mod git_handler;
 pub mod lib_handler;
@@ -313,6 +314,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/lib", get(lib_handler::list))
         .route("/lib/{name}", get(lib_handler::get_one))
         .route("/bundles", get(bundles::list_bundles))
+        .route("/components", get(components::list_components))
+        .route("/components/{name}/config", get(components::get_config))
+        .route("/components/{name}/fixture", get(components::fixture))
+
         .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
         // WebSocket connections cannot carry the Authorization header
@@ -380,6 +385,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/lib/{name}", axum::routing::put(lib_handler::update).delete(lib_handler::delete))
         .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
+        .route("/components/{name}/config", axum::routing::put(components::update_config))
         .route("/admin/audit",                  get(audit_handler::list))
         .route("/admin/audit/user/{id}",        get(audit_handler::list_for_user))
         .route("/admin/audit/resource",         get(audit_handler::list_for_resource))

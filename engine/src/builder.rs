@@ -11,8 +11,14 @@ use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
 
-pub fn build(project_dir: &Path, output_dir: &Path, include_drafts: bool) -> Result<()> {
-    let config = SiteConfig::load(project_dir)?;
+pub fn build(
+    project_dir: &Path,
+    output_dir: &Path,
+    include_drafts: bool,
+    overrides: &sakka_db::settings::SiteOverrides,
+) -> Result<()> {
+    let mut config = SiteConfig::load(project_dir)?;
+    config.apply_overrides(overrides);
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
     let lib_sources = load_lib_files(project_dir);
@@ -402,14 +408,58 @@ fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> String {
     out
 }
 
-/// Async version: runs the full build on the blocking thread pool so it
-/// doesn't starve Tokio's async worker threads.
+/// Async version: loads DB overrides, runs the full build on the blocking
+/// thread pool, then appends component CSS vars to the output style.css.
 pub async fn build_async(
     project_dir: PathBuf,
     output_dir: PathBuf,
     include_drafts: bool,
+    pool: sqlx::SqlitePool,
 ) -> Result<()> {
-    tokio::task::spawn_blocking(move || build(&project_dir, &output_dir, include_drafts))
+    let overrides = sakka_db::settings::get_site_overrides(&pool).await?;
+    let out = output_dir.clone();
+    tokio::task::spawn_blocking(move || build(&project_dir, &out, include_drafts, &overrides))
         .await
-        .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))?
+        .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
+
+    // Append component CSS vars to output/static/style.css so they override
+    // any hardcoded vars without requiring a template change.
+    append_component_vars(&output_dir, &pool).await?;
+    Ok(())
+}
+
+/// Read component config from DB and append CSS custom properties to the
+/// built static/style.css. Idempotent — safe to call on every build.
+pub async fn append_component_vars_pub(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    append_component_vars(output_dir, pool).await
+}
+
+async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    use sakka_db::settings as s;
+    let blur   = s::get(pool, s::SP_BLUR_AMOUNT).await?
+        .unwrap_or_else(|| "10".to_string());
+    let bg     = s::get(pool, s::SP_PLACEHOLDER_BG).await?
+        .unwrap_or_else(|| "#111111".to_string());
+    let fg     = s::get(pool, s::SP_PLACEHOLDER_FG).await?
+        .unwrap_or_else(|| "#ffffff".to_string());
+
+    let css = format!(
+        "\n/* component vars — auto-generated, do not edit manually */\n\
+         :root {{\n\
+         \t--spoiler-blur: {blur}px;\n\
+         \t--spoiler-placeholder-bg: {bg};\n\
+         \t--spoiler-placeholder-fg: {fg};\n\
+         }}\n"
+    );
+
+    let style_path = output_dir.join("static").join("style.css");
+    if style_path.exists() {
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&style_path)
+            .await?;
+        file.write_all(css.as_bytes()).await?;
+    }
+    Ok(())
 }

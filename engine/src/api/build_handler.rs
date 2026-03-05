@@ -16,7 +16,12 @@ pub async fn trigger_build(
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_editor_or_admin(&auth_user)?;
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false).await?;
+    crate::builder::build_async(
+        state.project_dir.clone(),
+        state.output_dir.clone(),
+        false,
+        state.pool.clone(),
+    ).await?;
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }
 

@@ -402,7 +402,7 @@ pub async fn delete(
         ),
     ).await;
 
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Category deleted but rebuild failed: {}", e))?;
 

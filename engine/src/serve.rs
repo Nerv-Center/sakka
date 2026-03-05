@@ -119,20 +119,36 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
-        // Run initial build
-        tracing::info!("Building site...");
-        if let Err(e) = builder::build(&project_dir, &output_dir, false) {
-            tracing::error!("Build failed: {}", e);
-        }
-
         let config = SiteConfig::load(&project_dir)?;
 
         let media_backend = media::create_backend(&config.media, &project_dir)?;
 
         // Initialise SQLite index. Runs migrations on first start; no-op on subsequent starts.
         let pool = db::init(&project_dir).await?;
+
+        // Seed mutable site settings into DB on first startup (idempotent).
+        if let Err(e) = db::settings::seed_site_settings(
+            &pool,
+            &config.title,
+            config.description.as_deref(),
+            config.default_theme.as_deref(),
+            config.locale.as_deref(),
+            config.date_format.as_deref(),
+            config.posts_per_page,
+        ).await {
+            tracing::warn!("Failed to seed site settings into DB (non-fatal): {}", e);
+        }
+
         let content_dir = project_dir.join("content");
         db::posts::sync_from_dir(&pool, &content_dir).await?;
+
+        // Run initial build (uses DB overrides after seeding above).
+        tracing::info!("Building site...");
+        if let Err(e) = builder::build_async(
+            project_dir.clone(), output_dir.clone(), false, pool.clone(),
+        ).await {
+            tracing::error!("Build failed: {}", e);
+        }
 
         // One-time migration: import legacy .manifest.json into the media table.
         // Idempotent — skips when the table already contains rows.
@@ -358,7 +374,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             format!("Publish {} scheduled post(s)", count),
                         ).await;
                         tracing::info!("Published {} scheduled post(s), rebuilding...", count);
-                        match builder::build_async(proj.clone(), out.clone(), false).await {
+                        match builder::build_async(proj.clone(), out.clone(), false, sched_pool.clone()).await {
                             Ok(()) => {
                                 tracing::info!("Scheduled rebuild complete.");
                                 let content_dir = proj.join("content");
@@ -660,12 +676,20 @@ fn watch_and_rebuild(
             }
 
             tracing::info!("Change detected, rebuilding...");
-            match builder::build(project_dir, output_dir, false) {
+            let overrides = handle.block_on(
+                sakka_db::settings::get_site_overrides(&pool)
+            ).unwrap_or_default();
+            match builder::build(project_dir, output_dir, false, &overrides) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");
                     if let Err(e) = handle.block_on(db::posts::sync_from_dir(&pool, &content_dir)) {
                         tracing::warn!("DB sync after rebuild failed: {}", e);
+                    }
+                    if let Err(e) = handle.block_on(
+                        builder::append_component_vars_pub(output_dir, &pool)
+                    ) {
+                        tracing::warn!("Component CSS generation failed: {}", e);
                     }
                 }
                 Err(e) => tracing::error!("Rebuild failed: {}", e),

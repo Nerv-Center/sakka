@@ -22,7 +22,10 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Init { name } => commands::init(&project_dir, name),
         Command::New { kind } => commands::new(&project_dir, kind),
-        Command::Build { drafts, output } => builder::build(&project_dir, &output, drafts),
+        Command::Build { drafts, output } => builder::build(
+            &project_dir, &output, drafts,
+            &sakka_db::settings::SiteOverrides::default(),
+        ),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {
             let output = project_dir.join("public");

@@ -284,7 +284,7 @@ pub async fn create(
     sakka_git::try_commit_async(state.project_dir.clone(), format!("Create {}/{}/{}", space, category, slug)).await;
 
     // Rebuild so the post is immediately live
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
 
@@ -486,7 +486,7 @@ pub async fn update(
     }
 
     // Rebuild so the changes are immediately live
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Post saved but rebuild failed: {}", e))?;
 
@@ -574,7 +574,7 @@ pub async fn move_post(
         ),
     ).await;
 
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Post moved but rebuild failed: {}", e))?;
 
@@ -643,7 +643,7 @@ pub async fn delete(
     ).await;
 
     // Rebuild so the deletion is reflected immediately
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false)
+    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Post trashed but rebuild failed: {}", e))?;
 
