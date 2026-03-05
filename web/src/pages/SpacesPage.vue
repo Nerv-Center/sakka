@@ -13,6 +13,7 @@ import SectionCard from '../components/ui/SectionCard.vue'
 import SearchSelect from '../components/SearchSelect.vue'
 import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import ItemRow from '../components/ui/ItemRow.vue'
 import { usePageLoad } from '../composables/usePageLoad'
 
 const router = useRouter()
@@ -20,6 +21,7 @@ const router = useRouter()
 const spaces = ref<SpaceInfo[]>([])
 const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
 const themes = ref<string[]>([])
+const defaultTheme = ref('default')
 
 const showNewSpace = ref(false)
 const newSpaceName = ref('')
@@ -31,6 +33,7 @@ const error = ref('')
 const { loading } = usePageLoad(async () => {
   const [settings, sbs] = await Promise.all([getSettings(), listSpaces()])
   themes.value = settings.themes
+  defaultTheme.value = settings.config.default_theme ?? 'default'
   spaces.value = sbs
 
   const catResults = await Promise.all(
@@ -73,8 +76,8 @@ async function handleCreateSpace() {
 }
 
 const themeOptions = computed(() => [
-  { name: 'Site default', slug: '' },
-  ...themes.value.map(t => ({ name: t, slug: t })),
+  { name: `Site default (${defaultTheme.value})`, slug: '' },
+  ...themes.value.filter(t => t !== defaultTheme.value).map(t => ({ name: t, slug: t })),
 ])
 </script>
 
@@ -130,27 +133,31 @@ const themeOptions = computed(() => [
         <!-- Space list -->
         <SectionCard>
           <EmptyState v-if="spaces.length === 0" compact>No spaces yet.</EmptyState>
-          <div v-else class="divide-y divide-gray-100">
-            <div
-              v-for="sb in spaces"
-              :key="sb.slug"
-              class="py-2.5 flex items-center gap-3"
-            >
-              <div class="flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
-                <div class="text-sm font-medium text-gray-900 hover:text-indigo-600 transition-colors">{{ sb.name }}</div>
-                <div class="text-xs text-gray-400 font-mono">{{ sb.slug }}</div>
-              </div>
-              <SearchSelect
-                :model-value="sb.theme ?? ''"
-                :options="themeOptions"
-                placeholder="Site default"
-                @update:model-value="(val: string) => handleSpaceThemeChange(sb.slug, val)"
-              />
-              <div class="text-xs text-gray-400">
-                {{ spaceCategories[sb.slug]?.length ?? 0 }} categories
-              </div>
+          <template v-else>
+            <!-- Column headers -->
+            <div class="flex items-center gap-3 pb-2 border-b border-gray-100 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">
+              <div class="flex-1">Space</div>
+              <div>Theme</div>
+              <div class="w-20 text-right">Categories</div>
             </div>
-          </div>
+            <div class="divide-y divide-gray-100">
+              <ItemRow v-for="sb in spaces" :key="sb.slug">
+                <div class="flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
+                  <div class="text-sm font-medium text-gray-900 hover:text-indigo-600 transition-colors">{{ sb.name }}</div>
+                  <div class="text-xs text-gray-400 font-mono">{{ sb.slug }}</div>
+                </div>
+                <SearchSelect
+                  :model-value="sb.theme ?? ''"
+                  :options="themeOptions"
+                  placeholder="Site default"
+                  @update:model-value="(val: string) => handleSpaceThemeChange(sb.slug, val)"
+                />
+                <div class="w-20 text-right text-xs text-gray-400">
+                  {{ (spaceCategories[sb.slug]?.length ?? 0) === 1 ? '1 category' : `${spaceCategories[sb.slug]?.length ?? 0} categories` }}
+                </div>
+              </ItemRow>
+            </div>
+          </template>
         </SectionCard>
       </div>
     </template>

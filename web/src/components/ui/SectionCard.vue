@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   title?: string
+  divided?: boolean
 }>()
 </script>
 
@@ -10,6 +11,9 @@ defineProps<{
       <slot name="header" />
     </template>
     <h2 v-else-if="title" class="text-sm font-semibold text-gray-900 mb-4">{{ title }}</h2>
-    <slot />
+    <div v-if="divided" class="divide-y divide-gray-100">
+      <slot />
+    </div>
+    <slot v-else />
   </div>
 </template>

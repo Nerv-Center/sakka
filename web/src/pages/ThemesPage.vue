@@ -11,6 +11,7 @@ import SectionCard from '../components/ui/SectionCard.vue'
 import SearchSelect from '../components/SearchSelect.vue'
 import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import ItemRow from '../components/ui/ItemRow.vue'
 import { usePageLoad } from '../composables/usePageLoad'
 
 const themeList = ref<ThemeInfo[]>([])
@@ -128,14 +129,10 @@ const themeFromOptions = computed(() => [
         </div>
 
         <!-- Theme list -->
-        <SectionCard>
+        <SectionCard divided>
           <EmptyState v-if="themeList.length === 0" compact>No themes found.</EmptyState>
-          <div v-else class="divide-y divide-gray-100">
-            <div
-              v-for="t in themeList"
-              :key="t.slug"
-              class="py-2.5 flex items-center gap-3"
-            >
+          <template v-else>
+            <ItemRow v-for="t in themeList" :key="t.slug">
               <router-link
                 :to="`/themes/${t.slug}`"
                 class="flex-1 min-w-0 cursor-pointer hover:text-indigo-600 transition-colors"
@@ -150,15 +147,15 @@ const themeFromOptions = computed(() => [
               </router-link>
               <button
                 v-if="t.slug !== 'default'"
-                class="text-xs text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                class="btn-danger"
                 :disabled="isThemeInUse(t.slug) || deletingTheme === t.slug"
                 :title="isThemeInUse(t.slug) ? 'Theme is in use' : 'Delete theme'"
                 @click.stop="handleDeleteTheme(t.slug)"
               >
                 {{ deletingTheme === t.slug ? 'Deleting...' : 'Delete' }}
               </button>
-            </div>
-          </div>
+            </ItemRow>
+          </template>
         </SectionCard>
       </div>
     </template>

@@ -13,6 +13,7 @@ import {
 import { startRegistration } from '@simplewebauthn/browser'
 import { useAuth } from '../composables/useAuth'
 import type { PasskeyInfo } from '../api/types'
+import ItemRow from '../components/ui/ItemRow.vue'
 
 const { user } = useAuth()
 
@@ -176,7 +177,7 @@ async function onDelete(id: number) {
       <div class="flex items-center justify-between mb-4">
         <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide">Passkeys</h2>
         <button
-          class="flex items-center gap-1.5 text-sm text-indigo-600 hover:text-indigo-800 transition-colors"
+          class="btn-secondary flex items-center gap-1.5"
           :disabled="actionBusy"
           @click="showNameForm = !showNameForm"
         >
@@ -228,12 +229,8 @@ async function onDelete(id: number) {
       <div v-if="passkeys.length === 0 && !loadError" class="text-sm text-gray-400 py-4 text-center">
         No passkeys registered yet.
       </div>
-      <ul class="divide-y divide-gray-100">
-        <li
-          v-for="pk in passkeys"
-          :key="pk.id"
-          class="flex items-center gap-3 py-3"
-        >
+      <div class="divide-y divide-gray-100">
+        <ItemRow v-for="pk in passkeys" :key="pk.id">
           <div class="i-carbon-fingerprint text-xl text-gray-400 shrink-0"></div>
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium text-gray-800 truncate">{{ pk.name }}</div>
@@ -245,14 +242,14 @@ async function onDelete(id: number) {
             </div>
           </div>
           <button
-            class="text-sm text-red-500 hover:text-red-700 transition-colors disabled:opacity-50"
+            class="btn-danger"
             :disabled="actionBusy"
             @click="onDelete(pk.id)"
           >
             Remove
           </button>
-        </li>
-      </ul>
+        </ItemRow>
+      </div>
     </section>
 
     <!-- Two-factor authentication -->
@@ -275,7 +272,7 @@ async function onDelete(id: number) {
           <span class="text-sm text-gray-700">Authenticator app is set up.</span>
         </div>
         <button
-          class="text-sm text-red-500 hover:text-red-700 transition-colors disabled:opacity-50"
+          class="btn-danger"
           :disabled="totpBusy"
           @click="onDeleteTotp"
         >
