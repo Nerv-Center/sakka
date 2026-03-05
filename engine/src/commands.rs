@@ -315,3 +315,38 @@ fn token_remove(project_dir: &Path) -> Result<()> {
     println!("API token removed. All write endpoints are now unprotected.");
     Ok(())
 }
+
+#[cfg(feature = "serve")]
+pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
+    eprint!("New password for '{}': ", username);
+    io::stderr().flush()?;
+    let mut password = String::new();
+    io::stdin().lock().read_line(&mut password)?;
+    let password = password.trim();
+
+    if password.is_empty() {
+        return Err(anyhow!("Password cannot be empty"));
+    }
+    if password.len() < 8 {
+        return Err(anyhow!("Password must be at least 8 characters"));
+    }
+    if password.len() > 72 {
+        return Err(anyhow!("Password must be at most 72 characters"));
+    }
+
+    let new_hash = bcrypt::hash(password, bcrypt::DEFAULT_COST)?;
+
+    let rt = tokio::runtime::Runtime::new()?;
+    let found = rt.block_on(async {
+        let pool = sakka_db::init(project_dir).await?;
+        sakka_db::users::update_password(&pool, username, &new_hash).await
+    })?;
+
+    if found {
+        println!("Password updated for '{}'.", username);
+    } else {
+        println!("User '{}' not found.", username);
+    }
+
+    Ok(())
+}

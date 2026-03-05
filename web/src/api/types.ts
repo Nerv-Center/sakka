@@ -349,3 +349,43 @@ export interface PasskeyInfo {
   created_at: number
   last_used_at: number | null
 }
+
+export interface InvitationEntry {
+  token_hash: string
+  email: string | null
+  role: string
+  invited_by: number | null
+  created_at: number
+  expires_at: number
+  used_at: number | null
+}
+
+export interface CreateInvitationResponse {
+  token: string
+  token_hash: string
+  expires_at: number
+}
+
+export interface OidcProvider {
+  name: string
+  display_name: string
+}
+
+// --- TOTP / MFA ---
+
+export interface TotpStatusResponse {
+  enabled: boolean
+}
+
+export interface TotpSetupResponse {
+  secret:      string
+  otpauth_uri: string
+}
+
+export interface MfaRequiredResponse {
+  needs_totp: true
+  mfa_token:  string
+}
+
+/** Discriminated union returned by login(). */
+export type LoginResult = AuthResponse | MfaRequiredResponse

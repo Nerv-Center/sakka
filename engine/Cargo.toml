@@ -52,6 +52,7 @@ webauthn-rs        = { version = "0.5", features = ["resident-key-support", "con
 uuid               = { version = "1", features = ["v4"], optional = true }
 url                = { version = "2", optional = true }
 ureq               = { version = "3", optional = true }
+totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
@@ -74,5 +75,6 @@ serve = [
     "dep:uuid",
     "dep:url",
     "dep:ureq",
+    "dep:totp-rs",
 ]
 s3 = ["sakka-media/s3"]

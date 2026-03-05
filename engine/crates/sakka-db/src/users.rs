@@ -108,6 +108,26 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Update the password hash for a user by username.
+/// Returns `true` if the user was found and updated, `false` if no such user exists.
+/// `new_hash` must be a bcrypt hash — never pass plaintext.
+pub async fn update_password(
+    pool:     &SqlitePool,
+    username: &str,
+    new_hash: &str,
+) -> Result<bool> {
+    let now = chrono::Utc::now().timestamp();
+    let rows = sqlx::query(
+        "UPDATE users SET password_hash = ?, updated_at = ? WHERE username = ?",
+    )
+    .bind(new_hash)
+    .bind(now)
+    .bind(username)
+    .execute(pool)
+    .await?;
+    Ok(rows.rows_affected() > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +235,21 @@ mod tests {
 
         // Partial match must not succeed.
         assert!(find_by_username(&pool, "用户").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_update_password() {
+        let pool = init_in_memory().await.unwrap();
+        let id = make_user(&pool, "grace").await;
+
+        let updated = update_password(&pool, "grace", "$2b$newhash").await.unwrap();
+        assert!(updated);
+        let user = find_by_id(&pool, id).await.unwrap().unwrap();
+        assert_eq!(user.password_hash, "$2b$newhash");
+
+        // Non-existent user returns false
+        let not_found = update_password(&pool, "nobody", "$2b$x").await.unwrap();
+        assert!(!not_found);
     }
 
     /// Role enum Display must produce the column string exactly.

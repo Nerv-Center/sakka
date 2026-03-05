@@ -9,11 +9,13 @@ pub mod api_tokens;
 pub mod audit;
 pub mod invitations;
 pub mod media;
+pub mod oidc;
 pub mod passkeys;
 pub mod permissions;
 pub mod posts;
 pub mod sessions;
 pub mod settings;
+pub mod totp;
 pub mod users;
 
 pub async fn init(project_dir: &Path) -> Result<SqlitePool> {

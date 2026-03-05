@@ -73,6 +73,15 @@ pub async fn mark_used(pool: &SqlitePool, token_hash: &str) -> Result<()> {
     Ok(())
 }
 
+/// Delete a single invitation by its token hash (revoke). Returns true if it existed.
+pub async fn delete_one(pool: &SqlitePool, token_hash: &str) -> Result<bool> {
+    let result = sqlx::query("DELETE FROM invitations WHERE token_hash = ?")
+        .bind(token_hash)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
 pub async fn delete_expired(pool: &SqlitePool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query("DELETE FROM invitations WHERE expires_at <= ?")

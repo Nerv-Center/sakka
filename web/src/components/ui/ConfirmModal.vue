@@ -30,8 +30,8 @@ const emit = defineEmits<{
         Cancel
       </button>
       <button
-        class="px-3 py-1.5 text-sm rounded-md text-white cursor-pointer transition-colors disabled:opacity-60"
-        :class="confirmClass || 'bg-red-500 hover:bg-red-600'"
+        class="btn-danger"
+        :class="confirmClass"
         :disabled="loading"
         @click="emit('confirm')"
       >

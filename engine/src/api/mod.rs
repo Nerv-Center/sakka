@@ -13,7 +13,9 @@ pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
 pub mod invitations_handler;
+pub mod oidc;
 pub mod permissions_handler;
+pub mod totp_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
 pub mod build_handler;
@@ -230,6 +232,7 @@ pub fn router(state: ApiState) -> Router {
     let auth_limited = Router::new()
         .route("/auth/login", post(auth::login))
         .route("/auth/register", post(auth::register))
+        .route("/auth/totp/verify", post(totp_handler::verify))
         .layer(middleware::from_fn(|req: Request<axum::body::Body>, next: Next| async move {
             let mut res = next.run(req).await;
             res.headers_mut().insert(
@@ -260,10 +263,32 @@ pub fn router(state: ApiState) -> Router {
             auth_rate_limit_middleware,
         ));
 
+    // OIDC routes: start + callback redirect through the browser so they
+    // can't carry Cache-Control; exchange is JSON and must not be cached.
+    let oidc_routes = Router::new()
+        .route("/auth/oidc/start/{name}", get(oidc::start))
+        .route("/auth/oidc/callback",     get(oidc::callback))
+        .route("/auth/oidc/exchange",     post(oidc::exchange))
+        .layer(middleware::from_fn(|req: Request<axum::body::Body>, next: Next| async move {
+            let mut res = next.run(req).await;
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+            );
+            res
+        }))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_rate_limit_middleware,
+        ));
+
     // Read-only routes don't require auth
     let public = Router::new()
         .merge(auth_limited)
         .merge(passkey_auth)
+        .merge(oidc_routes)
+        .route("/auth/oidc/providers", get(oidc::list_providers))
+        .route("/auth/bootstrap", get(auth::bootstrap_status))
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
         .route("/spaces/{space}", get(spaces::get_one))
@@ -360,6 +385,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/audit/resource",         get(audit_handler::list_for_resource))
         .route("/admin/invitations",            get(invitations_handler::list).post(invitations_handler::create))
         .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
+        .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
@@ -381,6 +407,10 @@ pub fn router(state: ApiState) -> Router {
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
         // Prevents the session token from appearing in proxy logs / browser history.
         .route("/auth/lsp-ticket", post(auth::lsp_ticket))
+        .route("/auth/totp/status",        get(totp_handler::status))
+        .route("/auth/totp/setup/start",   post(totp_handler::setup_start))
+        .route("/auth/totp/setup/confirm", post(totp_handler::setup_confirm))
+        .route("/auth/totp",               axum::routing::delete(totp_handler::delete_totp))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     public

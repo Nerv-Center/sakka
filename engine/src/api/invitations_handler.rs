@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -120,4 +121,21 @@ pub async fn purge_expired(
     require_admin(&auth_user)?;
     sakka_db::invitations::delete_expired(&state.pool).await?;
     Ok(Json(serde_json::json!({ "purged": true })))
+}
+
+/// `DELETE /api/admin/invitations/:token_hash`
+///
+/// Revokes (deletes) a single invitation by its token hash. Admin only.
+pub async fn revoke(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(token_hash): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    require_admin(&auth_user)?;
+    let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
+    if found {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found("invitation not found"))
+    }
 }

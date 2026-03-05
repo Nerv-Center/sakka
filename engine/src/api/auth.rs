@@ -147,7 +147,7 @@ pub async fn login(
     State(state): State<Arc<AppState>>,
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<LoginRequest>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
     let user_opt = sakka_db::users::find_by_username(&state.pool, &body.username).await?;
 
     let (user, hash) = match user_opt {
@@ -192,6 +192,23 @@ pub async fn login(
         }
     };
 
+    // --- TOTP check ---
+    // If the user has TOTP enrolled, don't issue a session yet. Instead,
+    // return a short-lived `mfa_token` the client exchanges for a session
+    // after providing a valid TOTP code (via POST /auth/totp/verify).
+    let has_totp = sakka_db::totp::has_totp(&state.pool, user.id).await?;
+    if has_totp {
+        let mfa_token = generate_token();
+        if let Ok(mut map) = state.mfa_pending.lock() {
+            map.insert(mfa_token.clone(), (user.id, std::time::Instant::now()));
+        }
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({ "needs_totp": true, "mfa_token": mfa_token })),
+        )
+            .into_response());
+    }
+
     let token = generate_token();
     sakka_db::sessions::create(&state.pool, &token, user.id, SESSION_TTL_SECS).await?;
 
@@ -214,7 +231,8 @@ pub async fn login(
             role:         user.role,
             display_name: user.display_name,
         },
-    }))
+    })
+    .into_response())
 }
 
 /// `POST /auth/logout`
@@ -262,6 +280,24 @@ pub async fn register(
         .unwrap_or(0);
 
     let is_bootstrap = user_count == 0;
+
+    // --- Bootstrap locality guard ---
+    // First-user setup is only allowed from localhost to prevent a remote
+    // attacker from claiming admin before the operator completes setup.
+    // Operators on remote servers must use an SSH tunnel.
+    if is_bootstrap {
+        let is_local = ip.as_deref()
+            .and_then(|s| s.parse::<std::net::IpAddr>().ok())
+            .map(|addr| addr.is_loopback())
+            .unwrap_or(false);
+        if !is_local {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "initial setup must be completed from localhost — \
+                 use an SSH tunnel if accessing remotely".to_string(),
+            ));
+        }
+    }
 
     // --- Invitation check (before the registration_open gate) ---
     let invitation = if let Some(ref inv_token) = body.invitation_token {
@@ -361,6 +397,31 @@ pub async fn register(
     }))
 }
 
+/// `GET /auth/bootstrap`
+///
+/// Returns whether first-time setup is still needed (no users in DB).
+/// Only truthful for loopback callers — remote callers always receive
+/// `needs_setup: false` to avoid leaking server state.
+pub async fn bootstrap_status(
+    State(state): State<Arc<AppState>>,
+    Extension(ip): Extension<ClientIp>,
+) -> Json<serde_json::Value> {
+    let is_local = ip.0.as_deref()
+        .and_then(|s| s.parse::<std::net::IpAddr>().ok())
+        .map(|addr| addr.is_loopback())
+        .unwrap_or(false);
+
+    if !is_local {
+        return Json(serde_json::json!({ "needs_setup": false }));
+    }
+
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+    Json(serde_json::json!({ "needs_setup": count == 0 }))
+}
+
 /// `POST /auth/lsp-ticket`
 ///
 /// Issues a short-lived (60-second), single-use ticket for the LSP WebSocket.
@@ -458,6 +519,11 @@ mod tests {
             },
             webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         })
     }
 
@@ -471,9 +537,11 @@ mod tests {
             .await
             .unwrap();
 
+        // Use loopback IP — bootstrap requires localhost, and subsequent
+        // calls go through the registration_open path (also fine with loopback).
         let resp = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         username.to_string(),
                 password:         password.to_string(),
@@ -503,9 +571,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(resp.0.user.username, "alice");
-        assert!(!resp.0.token.is_empty());
-        drop(auth);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["user"]["username"], "alice");
+        assert!(!v["token"].as_str().unwrap_or("").is_empty());
     }
 
     #[tokio::test]
@@ -546,6 +615,46 @@ mod tests {
         assert_eq!(err.0, StatusCode::UNAUTHORIZED);
     }
 
+    #[tokio::test]
+    async fn test_login_totp_user_returns_202() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let auth = register_user(state.clone(), "mfauser", "hunter2hunter2").await;
+
+        // Enrol TOTP for this user
+        sakka_db::totp::set_secret(&state.pool, auth.user.id, "JBSWY3DPEHPK3PXP")
+            .await
+            .unwrap();
+
+        let resp = login(
+            State(state.clone()),
+            Extension(crate::api::ClientIp(None)),
+            Json(LoginRequest {
+                username: "mfauser".to_string(),
+                password: "hunter2hunter2".to_string(),
+            }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+        let body = axum::body::to_bytes(resp.into_body(), 512).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["needs_totp"], serde_json::json!(true));
+        let mfa_token = json["mfa_token"].as_str().unwrap();
+        assert!(!mfa_token.is_empty());
+
+        // The MFA token must be stored in state
+        assert!(state.mfa_pending.lock().unwrap().contains_key(mfa_token));
+
+        // No session must have been created yet
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, mfa_token).await.unwrap().is_none(),
+            "session must not be created before TOTP verification"
+        );
+    }
+
     // --- logout ---
 
     #[tokio::test]
@@ -579,7 +688,7 @@ mod tests {
 
         let resp = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "first_admin".to_string(),
                 password:         "password12345".to_string(),
@@ -590,6 +699,61 @@ mod tests {
         .unwrap();
         assert_eq!(resp.0.user.username, "first_admin");
         assert_eq!(resp.0.user.role, "admin");
+    }
+
+    #[tokio::test]
+    async fn test_register_bootstrap_rejects_non_localhost() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // No users yet — bootstrap mode. Non-loopback IP must be rejected.
+        let err = register(
+            State(state),
+            Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+            Json(RegisterRequest {
+                username:         "remote_attacker".to_string(),
+                password:         "password12345".to_string(),
+                invitation_token: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_bootstrap_status_localhost_sees_truth() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // No users — localhost should see needs_setup: true
+        let Json(body) = bootstrap_status(
+            State(state.clone()),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        )
+        .await;
+        assert_eq!(body["needs_setup"], serde_json::json!(true));
+
+        // After creating a user — localhost should see needs_setup: false
+        register_user(state.clone(), "admin", "adminpass12345").await;
+        let Json(body2) = bootstrap_status(
+            State(state),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+        )
+        .await;
+        assert_eq!(body2["needs_setup"], serde_json::json!(false));
+    }
+
+    #[tokio::test]
+    async fn test_bootstrap_status_remote_always_false() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // No users — but remote callers must not learn this
+        let Json(body) = bootstrap_status(
+            State(state),
+            Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+        )
+        .await;
+        assert_eq!(body["needs_setup"], serde_json::json!(false));
     }
 
     #[tokio::test]
@@ -705,7 +869,7 @@ mod tests {
 
         let err = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "newuser".to_string(),
                 password:         "short".to_string(),
@@ -725,7 +889,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let err = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "ab".to_string(),
                 password:         "password12345".to_string(),
@@ -743,7 +907,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let err = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "a".repeat(65),
                 password:         "password12345".to_string(),
@@ -763,7 +927,7 @@ mod tests {
         for bad in &["us er", "us@er", "us/er", "аdmin", "us\0er"] {
             let err = register(
                 State(state.clone()),
-                Extension(crate::api::ClientIp(None)),
+                Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
                 Json(RegisterRequest {
                     username:         bad.to_string(),
                     password:         "password12345".to_string(),
@@ -783,7 +947,7 @@ mod tests {
         // 73 chars — one over bcrypt's 72-byte truncation limit.
         let err = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "newuser".to_string(),
                 password:         "p".repeat(73),

@@ -23,6 +23,43 @@ pub struct SiteConfig {
     pub hooks: HooksConfig,
     #[serde(default)]
     pub editor: EditorConfig,
+    /// OIDC / OAuth2 providers. Each entry becomes a "Sign in with X" button.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub oidc: Vec<OidcProviderConfig>,
+}
+
+/// Configuration for a single OIDC / OAuth2 provider.
+///
+/// For standard OIDC providers (Google, Keycloak, Gitea, Authentik…):
+/// set `issuer_url` and the endpoints are auto-discovered via the
+/// `/.well-known/openid-configuration` document.
+///
+/// For non-OIDC OAuth2 providers (GitHub):
+/// set `auth_url`, `token_url`, `userinfo_url` manually.
+///
+/// `client_secret` is stripped from `sakka.toml` and stored in `.secrets.toml`.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct OidcProviderConfig {
+    /// Slug used in URLs, e.g. `"github"` → `GET /api/auth/oidc/start/github`.
+    pub name: String,
+    /// Human-readable label for the login button, e.g. `"GitHub"`.
+    pub display_name: String,
+    /// OIDC discovery URL, e.g. `"https://accounts.google.com"`.
+    /// Endpoints are fetched from `{issuer_url}/.well-known/openid-configuration`.
+    pub issuer_url: Option<String>,
+    /// Authorization endpoint (required if `issuer_url` is absent).
+    pub auth_url: Option<String>,
+    /// Token endpoint (required if `issuer_url` is absent).
+    pub token_url: Option<String>,
+    /// Userinfo endpoint (required if `issuer_url` is absent).
+    pub userinfo_url: Option<String>,
+    /// OAuth2 scopes. Defaults to `["openid", "profile", "email"]`.
+    pub scopes: Option<Vec<String>>,
+    /// OAuth2 client ID (public, stays in `sakka.toml`).
+    pub client_id: String,
+    /// OAuth2 client secret (sensitive — stored in `.secrets.toml`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -157,6 +194,15 @@ pub struct SecretsConfig {
     pub git: GitSecrets,
     #[serde(default, skip_serializing_if = "MediaSecrets::is_empty")]
     pub media: MediaSecrets,
+    /// Per-provider client secrets. Matched by `name` when loading.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub oidc: Vec<OidcSecretsEntry>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct OidcSecretsEntry {
+    pub name: String,
+    pub client_secret: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -190,6 +236,7 @@ impl SecretsConfig {
         self.api_token_hash.is_none()
             && self.git.is_empty()
             && self.media.is_empty()
+            && self.oidc.is_empty()
     }
 
     fn apply_to(&self, config: &mut SiteConfig) {
@@ -205,9 +252,21 @@ impl SecretsConfig {
         if self.media.secret_key.is_some() {
             config.media.secret_key = self.media.secret_key.clone();
         }
+        // Merge OIDC client_secret by provider name
+        for entry in &self.oidc {
+            if let Some(provider) = config.oidc.iter_mut().find(|p| p.name == entry.name) {
+                provider.client_secret = Some(entry.client_secret.clone());
+            }
+        }
     }
 
     fn from_config(config: &SiteConfig) -> Self {
+        let oidc = config.oidc.iter()
+            .filter_map(|p| p.client_secret.as_ref().map(|s| OidcSecretsEntry {
+                name: p.name.clone(),
+                client_secret: s.clone(),
+            }))
+            .collect();
         SecretsConfig {
             api_token_hash: config.api_token_hash.clone(),
             git: GitSecrets {
@@ -217,6 +276,7 @@ impl SecretsConfig {
                 access_key: config.media.access_key.clone(),
                 secret_key: config.media.secret_key.clone(),
             },
+            oidc,
         }
     }
 }
@@ -250,6 +310,9 @@ impl SiteConfig {
         public_config.git.token = None;
         public_config.media.access_key = None;
         public_config.media.secret_key = None;
+        for provider in &mut public_config.oidc {
+            provider.client_secret = None;
+        }
 
         let toml_str = toml::to_string_pretty(&public_config)?;
         std::fs::write(project_dir.join("sakka.toml"), toml_str)?;

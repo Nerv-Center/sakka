@@ -1,6 +1,6 @@
 // sakka.typ — Sakka helper library for web-enriched Typst content.
 //
-// Usage: #import "sakka.typ": youtube, web-img, accordion, sort-table
+// Usage: #import "sakka.typ": youtube, web-img, accordion, sort-table, spoiler
 //
 // These helpers emit HTML via html.elem() for elements that have no
 // native Typst equivalent. Theme CSS/JS handles styling and interactivity.
@@ -148,4 +148,57 @@
   }
 
   html.elem("table", attrs: (class: "sortable"), table-content)
+}
+
+#let _sp-counter = counter("sakka-spoiler")
+
+/// Hide content behind a spoiler overlay. Click to reveal, re-hideable.
+///
+/// ```typst
+/// #import "sakka.typ": spoiler
+///
+/// #spoiler[Snape kills Dumbledore.]
+/// #spoiler(style: "mosaic")[#image("reveal.png")]
+/// #spoiler(style: "censored")[#image("sensitive.png")]
+/// #spoiler(style: "black")[Trigger warning content.]
+/// #spoiler(style: "black",
+///          bg: "radial-gradient(circle, rgba(255,255,255,.25) 2px, transparent 2px) center/18px 18px, #111",
+///          label: "⚠ NSFW")[#image("nsfw.png")]
+/// ```
+///
+/// Styles: "blur" (default) | "mosaic" | "censored" | "black"
+/// bg:    CSS background value for the black-box overlay (e.g. gradient or
+///        pattern). Only used when style is "black". Defaults to
+///        --spoiler-placeholder-bg.
+#let spoiler(body, style: "blur", label: "⚠ Spoiler — click to reveal", bg: "") = {
+  _sp-counter.step()
+  context {
+    let id = "sp-" + str(_sp-counter.at(here()).first())
+
+    let checkbox = html.elem("input", attrs: (
+      type: "checkbox", id: id, class: "sp-toggle",
+    ))
+
+    let content-body = html.elem("div", attrs: (class: "sp-body"), body)
+    let inner = if style == "black" {
+      content-body
+    } else {
+      html.elem("div", attrs: (class: "sp-" + style), content-body)
+    }
+
+    let btn-class = if style == "black" { "sp-btn sp-btn-dark" } else { "sp-btn" }
+    let btn-attrs = if bg != "" {
+      ("for": id, class: btn-class, style: "background:" + bg)
+    } else {
+      ("for": id, class: btn-class)
+    }
+    let btn = html.elem("label", attrs: btn-attrs,
+      html.elem("span", attrs: (class: "sp-btn-label"), [#label])
+    )
+
+    let wrap   = html.elem("div", attrs: (class: "sp-wrap"), inner + btn)
+    let rehide = html.elem("label", attrs: ("for": id, class: "sp-rehide"), [↩ Re-hide])
+
+    checkbox + wrap + rehide
+  }
 }

@@ -14,6 +14,9 @@ import type {
   BundleInfo,
   PackageListResponse, PackageQuery,
   ApiError,
+  InvitationEntry, CreateInvitationResponse,
+  OidcProvider,
+  LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
 } from './types'
 
 const API_BASE = '/api'
@@ -451,10 +454,7 @@ export function preview(data: PreviewRequest): Promise<PreviewResult> {
 
 // --- Auth ---
 
-export async function login(
-  username: string,
-  password: string,
-): Promise<import('./types').AuthResponse> {
+export async function login(username: string, password: string): Promise<LoginResult> {
   return request('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
@@ -511,4 +511,90 @@ export function listPasskeys(): Promise<import('./types').PasskeyInfo[]> {
 
 export function deletePasskey(id: number): Promise<{ deleted: number }> {
   return request(`/auth/passkeys/${id}`, { method: 'DELETE' })
+}
+
+export function checkBootstrapStatus(): Promise<{ needs_setup: boolean }> {
+  return request('/auth/bootstrap')
+}
+
+export function registerAdmin(
+  username: string,
+  password: string,
+): Promise<import('./types').AuthResponse> {
+  return request('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
+
+export function register(
+  username: string,
+  password: string,
+  invitationToken: string,
+): Promise<import('./types').AuthResponse> {
+  return request('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ username, password, invitation_token: invitationToken }),
+  })
+}
+
+// --- Invitations ---
+
+export function listInvitations(): Promise<InvitationEntry[]> {
+  return request('/admin/invitations')
+}
+
+export function createInvitation(
+  email?: string,
+  role?: string,
+): Promise<CreateInvitationResponse> {
+  return request('/admin/invitations', {
+    method: 'POST',
+    body: JSON.stringify({ email: email || null, role: role || 'author' }),
+  })
+}
+
+export function revokeInvitation(tokenHash: string): Promise<void> {
+  return request(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' })
+}
+
+// --- OIDC ---
+
+export function getOidcProviders(): Promise<OidcProvider[]> {
+  return request('/auth/oidc/providers')
+}
+
+export function exchangeOidcCode(code: string): Promise<AuthResponse> {
+  return request('/auth/oidc/exchange', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  })
+}
+
+// --- TOTP ---
+
+export function verifyTotp(mfaToken: string, code: string): Promise<AuthResponse> {
+  return request('/auth/totp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ mfa_token: mfaToken, code }),
+  })
+}
+
+export function getTotpStatus(): Promise<TotpStatusResponse> {
+  return request('/auth/totp/status')
+}
+
+export function startTotpSetup(): Promise<TotpSetupResponse> {
+  return request('/auth/totp/setup/start', { method: 'POST' })
+}
+
+export function confirmTotpSetup(code: string): Promise<void> {
+  return request('/auth/totp/setup/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  })
+}
+
+export function deleteTotp(): Promise<void> {
+  return request('/auth/totp', { method: 'DELETE' })
 }

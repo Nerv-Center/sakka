@@ -86,6 +86,11 @@ mod tests {
             },
             webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

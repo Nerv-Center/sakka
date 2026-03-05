@@ -32,4 +32,10 @@ export const settingsSections: SettingsSection[] = [
     icon: 'i-carbon-code',
     component: () => import('./EditorSettings.vue'),
   },
+  {
+    id: 'invitations',
+    label: 'Invitations',
+    icon: 'i-carbon-send-alt',
+    component: () => import('./InvitationsSettings.vue'),
+  },
 ]

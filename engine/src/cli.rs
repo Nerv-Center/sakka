@@ -48,6 +48,12 @@ pub enum Command {
         #[command(subcommand)]
         action: TokenAction,
     },
+    /// Reset a user's password (emergency recovery when locked out)
+    #[cfg(feature = "serve")]
+    ResetPassword {
+        /// Username of the account to reset
+        username: String,
+    },
 }
 
 #[derive(Subcommand)]

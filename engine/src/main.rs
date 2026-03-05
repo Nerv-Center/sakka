@@ -29,5 +29,7 @@ fn main() -> Result<()> {
             serve::run(project_dir, output, port, &bind, watch)
         }
         Command::Token { action } => commands::token(&project_dir, action),
+        #[cfg(feature = "serve")]
+        Command::ResetPassword { username } => commands::reset_password(&project_dir, &username),
     }
 }

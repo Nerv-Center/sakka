@@ -5,6 +5,10 @@ import {
   startPasskeyRegistration,
   finishPasskeyRegistration,
   deletePasskey,
+  getTotpStatus,
+  startTotpSetup,
+  confirmTotpSetup,
+  deleteTotp,
 } from '../api/client'
 import { startRegistration } from '@simplewebauthn/browser'
 import { useAuth } from '../composables/useAuth'
@@ -19,6 +23,15 @@ const actionBusy   = ref(false)
 const newKeyName   = ref('')
 const showNameForm = ref(false)
 
+// --- TOTP state ---
+const totpEnabled   = ref(false)
+const totpError     = ref('')
+const totpBusy      = ref(false)
+const totpSecret    = ref('')
+const totpUri       = ref('')
+const totpCode      = ref('')
+const totpSetupStep = ref<'idle' | 'confirm'>('idle')
+
 async function fetchPasskeys() {
   try {
     passkeys.value = await listPasskeys()
@@ -27,7 +40,68 @@ async function fetchPasskeys() {
   }
 }
 
-onMounted(fetchPasskeys)
+async function fetchTotpStatus() {
+  try {
+    const { enabled } = await getTotpStatus()
+    totpEnabled.value = enabled
+  } catch {
+    // Non-fatal: leave as false
+  }
+}
+
+onMounted(() => {
+  fetchPasskeys()
+  fetchTotpStatus()
+})
+
+async function onStartTotpSetup() {
+  totpError.value = ''
+  totpBusy.value  = true
+  try {
+    const { secret, otpauth_uri } = await startTotpSetup()
+    totpSecret.value    = secret
+    totpUri.value       = otpauth_uri
+    totpSetupStep.value = 'confirm'
+  } catch (e: unknown) {
+    totpError.value = e instanceof Error ? e.message : 'Failed to start setup'
+  } finally {
+    totpBusy.value = false
+  }
+}
+
+async function onConfirmTotp() {
+  totpError.value = ''
+  totpBusy.value  = true
+  try {
+    await confirmTotpSetup(totpCode.value.trim())
+    totpEnabled.value   = true
+    totpSetupStep.value = 'idle'
+    totpCode.value      = ''
+    totpSecret.value    = ''
+  } catch (e: unknown) {
+    totpError.value = e instanceof Error ? e.message : 'Invalid code'
+  } finally {
+    totpBusy.value = false
+  }
+}
+
+async function onDeleteTotp() {
+  if (!confirm('Remove your authenticator app? You will only be able to sign in with password or passkey.')) return
+  totpError.value = ''
+  totpBusy.value  = true
+  try {
+    await deleteTotp()
+    totpEnabled.value = false
+  } catch (e: unknown) {
+    totpError.value = e instanceof Error ? e.message : 'Failed to remove TOTP'
+  } finally {
+    totpBusy.value = false
+  }
+}
+
+function copySecret() {
+  navigator.clipboard.writeText(totpSecret.value).catch(() => {})
+}
 
 function formatDate(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString(undefined, {
@@ -42,8 +116,10 @@ async function onAddPasskey() {
   actionBusy.value  = true
   try {
     const { state_id, options } = await startPasskeyRegistration()
+    // webauthn-rs wraps options in { publicKey: ... }; @simplewebauthn/browser v13
+    // expects the inner object directly.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const credential = await startRegistration({ optionsJSON: options as any })
+    const credential = await startRegistration({ optionsJSON: (options as any).publicKey })
     const info = await finishPasskeyRegistration(state_id, name, credential)
     passkeys.value.push(info)
     newKeyName.value   = ''
@@ -129,19 +205,19 @@ async function onDelete(id: number) {
           placeholder="Passkey name (e.g. MacBook Touch ID)"
           maxlength="64"
           required
-          class="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          class="input-base flex-1"
           :disabled="actionBusy"
         />
         <button
           type="submit"
-          class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
+          class="btn-primary"
           :disabled="actionBusy || !newKeyName.trim()"
         >
           Register
         </button>
         <button
           type="button"
-          class="px-4 py-2 text-sm text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          class="btn-secondary"
           @click="showNameForm = false; newKeyName = ''"
         >
           Cancel
@@ -177,6 +253,96 @@ async function onDelete(id: number) {
           </button>
         </li>
       </ul>
+    </section>
+
+    <!-- Two-factor authentication -->
+    <section class="bg-white rounded-xl border border-gray-200 p-5 mt-6">
+      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">
+        Two-factor authentication
+      </h2>
+
+      <div
+        v-if="totpError"
+        class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
+      >
+        {{ totpError }}
+      </div>
+
+      <!-- Enrolled state -->
+      <template v-if="totpEnabled">
+        <div class="flex items-center gap-3 mb-3">
+          <div class="i-carbon-checkmark-filled text-green-500 text-lg shrink-0"></div>
+          <span class="text-sm text-gray-700">Authenticator app is set up.</span>
+        </div>
+        <button
+          class="text-sm text-red-500 hover:text-red-700 transition-colors disabled:opacity-50"
+          :disabled="totpBusy"
+          @click="onDeleteTotp"
+        >
+          Remove authenticator app
+        </button>
+      </template>
+
+      <!-- Not enrolled: idle -->
+      <template v-else-if="totpSetupStep === 'idle'">
+        <p class="text-sm text-gray-500 mb-3">
+          No authenticator app configured. Add one to require a time-based code on sign-in.
+        </p>
+        <button
+          class="btn-secondary"
+          :disabled="totpBusy"
+          @click="onStartTotpSetup"
+        >
+          {{ totpBusy ? 'Generating…' : 'Set up authenticator app' }}
+        </button>
+      </template>
+
+      <!-- Setup: confirm step -->
+      <template v-else>
+        <div class="space-y-3">
+          <p class="text-sm text-gray-600">
+            Add this key to your authenticator app (Google Authenticator, Aegis, etc.),
+            then enter the 6-digit code to confirm.
+          </p>
+          <div class="flex items-center gap-2">
+            <code class="flex-1 text-xs font-mono bg-gray-100 rounded px-3 py-2 tracking-widest select-all break-all">
+              {{ totpSecret }}
+            </code>
+            <button class="text-xs text-indigo-600 hover:text-indigo-800 shrink-0" @click="copySecret">
+              Copy
+            </button>
+          </div>
+
+          <form class="flex gap-2" @submit.prevent="onConfirmTotp">
+            <input
+              v-model="totpCode"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              placeholder="000000"
+              required
+              class="input-base flex-1 text-center tracking-widest"
+              :disabled="totpBusy"
+            />
+            <button
+              type="submit"
+              class="btn-primary"
+              :disabled="totpBusy || totpCode.length !== 6"
+            >
+              Confirm
+            </button>
+          </form>
+
+          <button
+            class="text-xs text-gray-400 hover:text-gray-600"
+            @click="totpSetupStep = 'idle'; totpCode = ''; totpSecret = ''"
+          >
+            Cancel
+          </button>
+        </div>
+      </template>
     </section>
   </div>
 </template>

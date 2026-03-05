@@ -11,6 +11,12 @@ const router = createRouter({
       component: () => import('../pages/LoginPage.vue'),
       meta: { public: true },
     },
+    {
+      path: '/register',
+      name: 'register',
+      component: () => import('../pages/RegisterPage.vue'),
+      meta: { public: true },
+    },
 
     // Authenticated routes
     {
@@ -90,6 +96,11 @@ const router = createRouter({
       path: '/profile',
       name: 'profile',
       component: () => import('../pages/ProfilePage.vue'),
+    },
+    {
+      path: '/setup-mfa',
+      name: 'setup-mfa',
+      component: () => import('../pages/MfaSetupPage.vue'),
     },
   ],
 })

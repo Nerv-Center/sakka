@@ -31,6 +31,29 @@ struct CmsAssets;
 /// Each connection spawns a tinymist child process, so this caps resource usage.
 const MAX_LSP_CONNECTIONS: usize = 5;
 
+/// Resolved OIDC / OAuth2 provider ready for use in request handlers.
+/// Computed once at startup from `sakka.toml` and cached for the server lifetime.
+#[derive(Clone)]
+pub struct OidcProviderMeta {
+    pub name:         String,
+    pub display_name: String,
+    pub client_id:    String,
+    pub client_secret: String,
+    pub auth_url:     String,
+    pub token_url:    String,
+    pub userinfo_url: String,
+    pub scopes:       Vec<String>,
+}
+
+/// State stored per in-flight OIDC authorization request.
+pub struct OidcFlowState {
+    pub provider_name: String,
+    /// PKCE code verifier (random bytes, base64url-encoded, no padding).
+    pub pkce_verifier: String,
+    /// Absolute redirect_uri used in the authorization request.
+    pub redirect_uri:  String,
+}
+
 pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
@@ -64,6 +87,23 @@ pub struct AppState {
     /// Key = random state_id; value = (DiscoverableAuthentication, creation Instant).
     /// Evicted after 5 minutes by the periodic cleanup task.
     pub webauthn_auth_states: Arc<std::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::DiscoverableAuthentication, std::time::Instant)>>>,
+    /// Resolved OIDC provider metadata. Empty when no providers are configured.
+    pub oidc_providers: Vec<OidcProviderMeta>,
+    /// In-flight OIDC authorization state entries.
+    /// Key = `state` parameter; value = (OidcFlowState, creation Instant).
+    /// Evicted after 5 minutes by the periodic cleanup task.
+    pub oidc_states: Arc<std::sync::Mutex<std::collections::HashMap<String, (OidcFlowState, std::time::Instant)>>>,
+    /// Short-lived exchange codes after OIDC callback.
+    /// Key = 64-char code; value = (raw_session_token, user_id, creation Instant).
+    /// Single-use: removed on first successful exchange. Evicted after 60 s.
+    pub oidc_exchange_codes: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, i64, std::time::Instant)>>>,
+    /// In-flight MFA verification states after a successful password login for TOTP-enrolled users.
+    /// Key = random 48-char token; value = (user_id, creation Instant). TTL: 5 minutes.
+    /// The frontend redeems this token alongside a TOTP code to obtain a full session.
+    pub mfa_pending: Arc<std::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>>,
+    /// Pending TOTP secrets during the setup wizard (not yet confirmed by the user).
+    /// Key = user_id; value = (base32_secret, creation Instant). TTL: 10 minutes.
+    pub totp_pending: Arc<std::sync::Mutex<std::collections::HashMap<i64, (String, std::time::Instant)>>>,
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -137,6 +177,137 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             }
         });
 
+        // Resolve OIDC provider metadata at startup. For providers with
+        // `issuer_url`, fetch the discovery document via ureq (sync HTTP,
+        // wrapped in spawn_blocking). Providers that fail to resolve are
+        // logged and skipped — the server starts normally regardless.
+        let oidc_providers: Vec<OidcProviderMeta> = {
+            let mut resolved = Vec::new();
+            for p in &config.oidc {
+                let client_secret = match &p.client_secret {
+                    Some(s) => s.clone(),
+                    None => {
+                        tracing::warn!(
+                            "OIDC provider '{}': no client_secret configured, skipping",
+                            p.name
+                        );
+                        continue;
+                    }
+                };
+                let scopes = p.scopes.clone().unwrap_or_else(|| {
+                    vec![
+                        "openid".to_string(),
+                        "profile".to_string(),
+                        "email".to_string(),
+                    ]
+                });
+
+                let meta = if let Some(ref issuer) = p.issuer_url {
+                    let discovery_url = format!(
+                        "{}/.well-known/openid-configuration",
+                        issuer.trim_end_matches('/')
+                    );
+                    let result = tokio::task::spawn_blocking({
+                        let url = discovery_url.clone();
+                        move || {
+                            ureq::get(&url)
+                                .call()
+                                .map_err(|e| e.to_string())
+                                .and_then(|r| {
+                                    r.into_body()
+                                        .read_to_string()
+                                        .map_err(|e| e.to_string())
+                                })
+                        }
+                    })
+                    .await;
+
+                    match result {
+                        Ok(Ok(body)) => {
+                            match serde_json::from_str::<serde_json::Value>(&body) {
+                                Ok(doc) => {
+                                    let get =
+                                        |key: &str| doc[key].as_str().map(str::to_string);
+                                    match (
+                                        get("authorization_endpoint"),
+                                        get("token_endpoint"),
+                                        get("userinfo_endpoint"),
+                                    ) {
+                                        (Some(a), Some(t), Some(u)) => {
+                                            tracing::info!(
+                                                "OIDC provider '{}' loaded via discovery",
+                                                p.name
+                                            );
+                                            Some(OidcProviderMeta {
+                                                name: p.name.clone(),
+                                                display_name: p.display_name.clone(),
+                                                client_id: p.client_id.clone(),
+                                                client_secret,
+                                                auth_url: a,
+                                                token_url: t,
+                                                userinfo_url: u,
+                                                scopes,
+                                            })
+                                        }
+                                        _ => {
+                                            tracing::warn!(
+                                                "OIDC provider '{}': discovery doc missing required endpoints",
+                                                p.name
+                                            );
+                                            None
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    tracing::warn!(
+                                        "OIDC provider '{}': failed to parse discovery doc: {}",
+                                        p.name,
+                                        e
+                                    );
+                                    None
+                                }
+                            }
+                        }
+                        _ => {
+                            tracing::warn!(
+                                "OIDC provider '{}': discovery request failed",
+                                p.name
+                            );
+                            None
+                        }
+                    }
+                } else if let (Some(a), Some(t), Some(u)) = (
+                    p.auth_url.clone(),
+                    p.token_url.clone(),
+                    p.userinfo_url.clone(),
+                ) {
+                    tracing::info!("OIDC provider '{}' loaded from config", p.name);
+                    Some(OidcProviderMeta {
+                        name: p.name.clone(),
+                        display_name: p.display_name.clone(),
+                        client_id: p.client_id.clone(),
+                        client_secret,
+                        auth_url: a,
+                        token_url: t,
+                        userinfo_url: u,
+                        scopes,
+                    })
+                } else {
+                    tracing::warn!(
+                        "OIDC provider '{}': needs issuer_url or all of \
+                         auth_url/token_url/userinfo_url, skipping",
+                        p.name
+                    );
+                    None
+                };
+
+                if let Some(m) = meta {
+                    resolved.push(m);
+                }
+            }
+            resolved
+        };
+
         let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
@@ -151,6 +322,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             webauthn,
             webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers,
+            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
 
         // Set up file watcher
@@ -218,24 +394,45 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             });
         }
 
-        // Every 10 minutes: evict WebAuthn challenge state entries older than 5 minutes.
-        // In-memory only — no persistence needed; stale challenges are simply dropped.
+        // Every 10 minutes: evict stale in-memory state entries.
+        // - WebAuthn challenges: 5-minute TTL
+        // - OIDC flow states: 5-minute TTL
+        // - OIDC exchange codes: 60-second TTL
+        // - MFA pending states: 5-minute TTL
+        // - TOTP setup pending: 10-minute TTL
         {
-            let reg_states  = state.webauthn_reg_states.clone();
-            let auth_states = state.webauthn_auth_states.clone();
+            let reg_states     = state.webauthn_reg_states.clone();
+            let auth_states    = state.webauthn_auth_states.clone();
+            let oidc_states    = state.oidc_states.clone();
+            let exchange_codes = state.oidc_exchange_codes.clone();
+            let mfa_pending    = state.mfa_pending.clone();
+            let totp_pending   = state.totp_pending.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(600));
                 interval.tick().await; // skip immediate first tick
                 loop {
                     interval.tick().await;
-                    let cutoff = std::time::Instant::now()
-                        .checked_sub(Duration::from_secs(300))
-                        .unwrap_or(std::time::Instant::now());
+                    let now = std::time::Instant::now();
+                    let cutoff_5m  = now.checked_sub(Duration::from_secs(300)).unwrap_or(now);
+                    let cutoff_10m = now.checked_sub(Duration::from_secs(600)).unwrap_or(now);
+                    let cutoff_60s = now.checked_sub(Duration::from_secs(60)).unwrap_or(now);
                     if let Ok(mut map) = reg_states.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff);
+                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
                     }
                     if let Ok(mut map) = auth_states.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff);
+                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
+                    }
+                    if let Ok(mut map) = oidc_states.lock() {
+                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
+                    }
+                    if let Ok(mut map) = exchange_codes.lock() {
+                        map.retain(|_, (_, _, ts)| *ts > cutoff_60s);
+                    }
+                    if let Ok(mut map) = mfa_pending.lock() {
+                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
+                    }
+                    if let Ok(mut map) = totp_pending.lock() {
+                        map.retain(|_, (_, ts)| *ts > cutoff_10m);
                     }
                 }
             });
