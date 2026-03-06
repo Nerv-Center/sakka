@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.17.0 - 2026-03-06
+#### Features
+- (**engine**) site settings DB migration + typed component registry - (40a9404) - 0xdev
+- UiEditor + Components gallery + Spoiler editor (Phase 7 C2) - (88572b1) - 0xdev
+- OIDC login, invitation UI, CLI auth, TOTP 2FA - (ebbe67c) - 0xdev
+
+- - -
+
+## web-0.16.0 - 2026-03-06
+#### Features
+- UiEditor + Components gallery + Spoiler editor (Phase 7 C2) - (88572b1) - 0xdev
+- OIDC login, invitation UI, CLI auth, TOTP 2FA - (ebbe67c) - 0xdev
+#### Refactoring
+- (**web**) standardize list UI with ItemRow + SectionCard divided prop - (25dcae3) - 0xdev
+
+- - -
+
+## 0.15.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.16.0
+- engine bumped to engine-0.17.0
+### Global changes
+
+- - -
+
 ## engine-0.16.0 - 2026-03-04
 #### Features
 - (**engine**) extract Cargo workspace crates - (31af8e8) - 0xdev
