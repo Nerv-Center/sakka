@@ -241,6 +241,37 @@ pub async fn fixture(
     }
 }
 
+// ── Preview asset helpers ────────────────────────────────────────────────────
+
+/// Base directory for preview assets (relative to server working directory).
+const PREVIEW_DIR: &str = "public/static/preview";
+
+/// Returns an `<img>` tag if the file exists, otherwise a gradient placeholder.
+fn preview_img(filename: &str, alt: &str, gradient: &str, label: &str) -> String {
+    let path = std::path::Path::new(PREVIEW_DIR).join(filename);
+    if path.exists() {
+        format!(r#"<img src="/static/preview/{filename}" alt="{alt}">"#)
+    } else {
+        format!(
+            r#"<div style="width:100%;aspect-ratio:16/9;background:{gradient};display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">{label}</div>"#
+        )
+    }
+}
+
+/// Returns a `<video>` tag if the file exists, otherwise a placeholder div.
+fn preview_video(filename: &str) -> String {
+    let path = std::path::Path::new(PREVIEW_DIR).join(filename);
+    if path.exists() {
+        format!(
+            r#"<video src="/static/preview/{filename}" muted playsinline controls></video>"#
+        )
+    } else {
+        format!(
+            r#"<div style="width:100%;aspect-ratio:16/9;background:#1a1a2e;display:flex;align-items:center;justify-content:center;color:#555;font-size:0.85rem;border-radius:6px;">&#9654; {filename} not found</div>"#
+        )
+    }
+}
+
 /// Map `placeholder_pattern` + optional data URL to a CSS `background-image` value.
 pub(crate) fn pattern_to_css(pattern: &str, image: &str) -> String {
     match pattern {
@@ -294,6 +325,12 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
     let mosaic_half = (mosaic_v / 2).max(1);
     let mosaic_xy   = mosaic_half - 1;
     let censor_blur = cfg.get("censor_blur").map(|s| s.as_str()).unwrap_or("1.5");
+
+    let img_venus = preview_img(
+        "venus.jpg", "The Birth of Venus (Botticelli)",
+        "linear-gradient(135deg,#667eea,#764ba2)", "Image preview",
+    );
+    let vid_bbb = preview_video("bbb.mp4");
 
     let html = format!(r#"<!DOCTYPE html>
 <html lang="en">
@@ -371,7 +408,7 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
   <div class="sp-wrap">
     <div class="sp-blur">
       <div class="sp-body">
-        <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
+        {img_venus}
       </div>
     </div>
     <label for="s2" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
@@ -384,7 +421,7 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
   <div class="sp-wrap">
     <div class="sp-blur">
       <div class="sp-body">
-        <video src="/static/preview/bbb.mp4" muted playsinline controls></video>
+        {vid_bbb}
       </div>
     </div>
     <label for="s3" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
@@ -420,7 +457,7 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
   <div class="sp-wrap">
     <div class="sp-censored">
       <div class="sp-body">
-        <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
+        {img_venus}
       </div>
     </div>
     <label for="s6" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
@@ -433,7 +470,7 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
   <div class="sp-wrap">
     <div class="sp-censored">
       <div class="sp-body">
-        <video src="/static/preview/bbb.mp4" muted playsinline controls></video>
+        {vid_bbb}
       </div>
     </div>
     <label for="s7" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
@@ -468,6 +505,15 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
     let dots       = cfg.get("show_dots").map(|s| s.as_str()).unwrap_or("true");
     let max_height = cfg.get("max_height").map(|s| s.as_str()).unwrap_or("500");
 
+    let slide1 = preview_img(
+        "venus.jpg", "Slide 1",
+        "linear-gradient(135deg,#43e97b,#38f9d7)", "Slide 1",
+    );
+    let slide2 = preview_img(
+        "goyo.jpg", "Slide 2",
+        "linear-gradient(135deg,#667eea,#764ba2)", "Slide 2",
+    );
+
     let html = format!(r#"<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -494,20 +540,18 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
 <div class="sakka-carousel" data-autoplay="false" data-interval="5000" data-loop="true">
   <div class="carousel-track">
     <div class="carousel-slide">
-      <img src="/static/preview/venus.jpg" alt="Slide 1">
+      {slide1}
+    </div>
+    <div class="carousel-slide">
+      {slide2}
     </div>
     <div class="carousel-slide">
       <div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#667eea,#764ba2);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">
-        Slide 2
-      </div>
-    </div>
-    <div class="carousel-slide">
-      <div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#f093fb,#f5576c);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">
         Slide 3
       </div>
     </div>
     <div class="carousel-slide">
-      <div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#4facfe,#00f2fe);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">
+      <div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#f093fb,#f5576c);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">
         Slide 4
       </div>
     </div>
