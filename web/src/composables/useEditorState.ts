@@ -19,6 +19,7 @@ const versionNote = ref('')
 const publishAt = ref<string | null>(null)
 const visibility = ref('public')
 const sticky = ref(false)
+const license = ref<string | null>(null)
 
 // Reference data (loaded by EditorPage, consumed by blocks)
 const allSpaces = ref<SpaceInfo[]>([])
@@ -78,6 +79,7 @@ export function useEditorState() {
     publishAt.value = post.publish_at ?? null
     visibility.value = post.visibility ?? 'public'
     sticky.value = post.sticky ?? false
+    license.value = post.license ?? null
   }
 
   /** Clear all state. Call on unmount or before re-init. */
@@ -98,6 +100,7 @@ export function useEditorState() {
     publishAt.value = null
     visibility.value = 'public'
     sticky.value = false
+    license.value = null
     allSpaces.value = []
     categories.value = []
     allTags.value = []
@@ -108,7 +111,7 @@ export function useEditorState() {
     // Form state
     title, summary, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, visibility, sticky,
+    draft, body, versionNote, publishAt, visibility, sticky, license,
     // Reference data
     allSpaces, categories, allTags,
     // Editor instance (for blocks that need to manipulate the document)
