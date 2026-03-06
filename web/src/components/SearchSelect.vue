@@ -197,7 +197,8 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
       <!-- Dropdown -->
       <div
         v-if="open"
-        class="absolute left-0 top-full mt-1 w-52 bg-white border border-gray-200 rounded-lg shadow-lg z-50 flex flex-col overflow-hidden"
+        class="absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 flex flex-col overflow-hidden"
+        :class="secondaryKey ? 'w-72' : 'w-52'"
       >
         <!-- Search input -->
         <div class="p-1.5 border-b border-gray-100">
@@ -217,16 +218,19 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
           <div
             v-for="(opt, i) in filtered"
             :key="opt[valueKey]"
-            class="px-3 py-1.5 text-xs cursor-pointer flex items-center justify-between"
+            class="px-3 cursor-pointer"
             :class="[
+              secondaryKey ? 'py-2' : 'py-1.5',
               i === highlightIndex ? 'bg-indigo-50 text-indigo-700' : 'text-gray-700 hover:bg-gray-50',
               opt[valueKey] === modelValue ? 'font-medium' : '',
             ]"
             @mousedown.prevent="selectOption(opt)"
           >
-            <span>{{ opt[labelKey] }}</span>
-            <span v-if="secondaryKey && opt[secondaryKey] != null" class="text-xs text-gray-400">{{ opt[secondaryKey] }}</span>
-            <div v-else-if="opt[valueKey] === modelValue" class="i-carbon-checkmark text-[10px] text-indigo-500"></div>
+            <div class="flex items-center justify-between text-xs">
+              <span>{{ opt[labelKey] }}</span>
+              <div v-if="!secondaryKey && opt[valueKey] === modelValue" class="i-carbon-checkmark text-[10px] text-indigo-500"></div>
+            </div>
+            <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-gray-400 mt-0.5">{{ opt[secondaryKey] }}</div>
           </div>
           <div v-if="!filtered.length" class="px-3 py-2 text-xs text-gray-400 text-center">
             No results
@@ -269,17 +273,23 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
           <!-- Autocomplete dropdown -->
           <div
             v-if="open && filtered.length > 0"
-            class="absolute left-0 top-full mt-1 w-52 bg-white border border-gray-200 rounded-lg shadow-lg z-40 py-1 max-h-48 overflow-y-auto"
+            class="absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-40 py-1 max-h-48 overflow-y-auto"
+            :class="secondaryKey ? 'w-72' : 'w-52'"
           >
             <div
               v-for="(opt, i) in filtered"
               :key="opt[valueKey]"
-              class="px-3 py-1.5 text-sm cursor-pointer flex items-center justify-between"
-              :class="i === highlightIndex ? 'bg-indigo-50 text-indigo-700' : 'text-gray-700 hover:bg-gray-50'"
+              class="px-3 cursor-pointer"
+              :class="[
+                secondaryKey ? 'py-2' : 'py-1.5 text-sm',
+                i === highlightIndex ? 'bg-indigo-50 text-indigo-700' : 'text-gray-700 hover:bg-gray-50',
+              ]"
               @mousedown.prevent="selectOption(opt)"
             >
-              <span>{{ opt[labelKey] }}</span>
-              <span v-if="secondaryKey && opt[secondaryKey] != null" class="text-xs text-gray-400">{{ opt[secondaryKey] }}</span>
+              <div class="flex items-center justify-between text-xs">
+                <span>{{ opt[labelKey] }}</span>
+              </div>
+              <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-gray-400 mt-0.5">{{ opt[secondaryKey] }}</div>
             </div>
           </div>
         </div>
