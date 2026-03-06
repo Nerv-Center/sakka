@@ -2,6 +2,33 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.17.0 - 2026-03-06
+#### Features
+- (**engine**) content license system with site default and per-post override - (93e5f97) - 0xdev
+- (**web**) move spoiler reveal label into dedicated Text tab - (697bf4c) - 0xdev
+- (**web**) license badge and quick-edit dropdown in posts table - (7f6022f) - 0xdev
+- (**web**) license picker in post editor - (7aa9dc7) - 0xdev
+#### Bug Fixes
+- (**web**) widen SearchSelect dropdown for secondary descriptions - (e0d05f6) - 0xdev
+#### Refactoring
+- (**web**) extract shared license options into data module - (86eddd8) - 0xdev
+
+- - -
+
+## engine-0.18.0 - 2026-03-06
+#### Features
+- (**engine**) content license system with site default and per-post override - (93e5f97) - 0xdev
+
+- - -
+
+## 0.16.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.18.0
+- web bumped to web-0.17.0
+### Global changes
+
+- - -
+
 ## engine-0.17.0 - 2026-03-06
 #### Features
 - (**engine**) site settings DB migration + typed component registry - (40a9404) - 0xdev
