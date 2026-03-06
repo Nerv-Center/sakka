@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -12,6 +12,7 @@ import { useSaveState } from '../composables/useSaveState'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 import VarFieldList from '../components/theme/VarFieldList.vue'
+import UiEditor from '../components/ui/UiEditor.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -84,20 +85,12 @@ onMounted(async () => {
     originalContent.value = styleFile.content
     cssVars.value = parseCssVars(styleFile.content)
 
-    // Preview the home page — always exists after a build and shows
-    // the most theme elements (header, nav, post cards, footer).
     previewUrl.value = '/'
   } catch (e: any) {
     error.value = e.message || 'Failed to load theme'
   } finally {
     loading.value = false
   }
-
-  window.addEventListener('keydown', handleKeydown)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown)
 })
 
 // --- Update CSS var in file content ---
@@ -162,15 +155,6 @@ function refreshPreview() {
     }
   }, { once: true })
 }
-
-// --- Keyboard ---
-function handleKeydown(e: KeyboardEvent) {
-  const mod = e.ctrlKey || e.metaKey
-  if (mod && !e.shiftKey && e.key === 's') {
-    e.preventDefault()
-    save()
-  }
-}
 </script>
 
 <template>
@@ -185,69 +169,6 @@ function handleKeydown(e: KeyboardEvent) {
   </template>
 
   <template v-else>
-    <!-- Toolbar -->
-    <div class="px-4 py-2 bg-white border-b border-gray-200 flex items-center gap-3 shrink-0">
-      <button
-        class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
-        @click="router.push('/themes')"
-      >
-        <div class="i-carbon-arrow-left text-base"></div>
-        Themes
-      </button>
-
-      <span class="text-sm font-semibold text-gray-900">{{ themeSlug }}</span>
-
-      <span v-if="isReadOnly" class="text-xs text-gray-400 flex items-center gap-1">
-        <div class="i-carbon-locked text-sm"></div>
-        Built-in
-      </span>
-
-      <div class="flex-1"></div>
-
-      <!-- Save status -->
-      <span class="text-xs text-gray-400" v-if="saveStatus === 'saved' && !isDirty">
-        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
-      </span>
-      <span class="text-xs text-amber-500" v-else-if="!isReadOnly && isDirty">
-        Unsaved changes
-      </span>
-
-      <!-- Building indicator -->
-      <span v-if="building" class="text-xs text-indigo-500 flex items-center gap-1">
-        <div class="i-carbon-renew text-sm animate-spin"></div>
-        Building...
-      </span>
-
-      <!-- Refresh preview -->
-      <button
-        class="text-xs px-2.5 py-1 rounded-md border border-gray-300 text-gray-500 bg-white hover:bg-gray-50 cursor-pointer transition-colors flex items-center gap-1"
-        @click="refreshPreview"
-      >
-        <div class="i-carbon-renew text-sm"></div>
-        Refresh
-      </button>
-
-      <!-- Reset -->
-      <button
-        v-if="!isReadOnly && isDirty"
-        class="text-xs px-2.5 py-1 rounded-md border border-gray-300 text-gray-500 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
-        @click="resetAll"
-      >
-        Reset
-      </button>
-
-      <!-- Save -->
-      <button
-        v-if="!isReadOnly"
-        class="btn-primary flex items-center gap-1.5"
-        :disabled="!isDirty || saving"
-        @click="save"
-      >
-        <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
-        {{ saving ? 'Saving...' : 'Save' }}
-      </button>
-    </div>
-
     <!-- Read-only banner -->
     <div v-if="isReadOnly" class="px-6 py-2 bg-amber-50 text-amber-700 text-sm border-b border-amber-200 flex items-center gap-2 shrink-0">
       <div class="i-carbon-information text-base"></div>
@@ -260,56 +181,55 @@ function handleKeydown(e: KeyboardEvent) {
       <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">dismiss</button>
     </div>
 
-    <!-- Main layout: Settings nav | Preview + Detail -->
-    <div class="flex-1 flex overflow-hidden">
-      <!-- Left: group nav -->
-      <div class="w-14 border-r border-gray-200 bg-white shrink-0 flex flex-col items-center py-2 gap-1" data-group-tabs>
+    <UiEditor
+      :groups="VAR_GROUPS"
+      v-model:activeGroup="activeGroup"
+      :read-only="isReadOnly"
+      :is-dirty="isDirty"
+      :saving="saving"
+      :save-status="saveStatus"
+      :building="building"
+      @save="save"
+      @reset="resetAll"
+      @refresh-preview="refreshPreview"
+    >
+      <template #toolbar-start>
         <button
-          v-for="group in VAR_GROUPS"
-          :key="group.key"
-          class="w-10 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors border-none"
-          :class="activeGroup === group.key
-            ? 'bg-indigo-50 text-indigo-700'
-            : 'bg-transparent text-gray-400 hover:bg-gray-50 hover:text-gray-600 cursor-pointer'"
-          :title="group.label"
-          @click="activeGroup = group.key"
+          class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
+          @click="router.push('/themes')"
         >
-          <div :class="group.icon" class="text-base"></div>
-          <span class="text-[9px] leading-none">{{ group.label }}</span>
+          <div class="i-carbon-arrow-left text-base"></div>
+          Themes
         </button>
-      </div>
 
-      <!-- Right: Preview + Settings detail -->
-      <div class="flex-1 flex flex-col overflow-hidden">
-        <!-- Preview pane -->
-        <div class="flex-1 flex flex-col min-h-0">
-          <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
-            Preview
-            <span v-if="building" class="text-amber-500">Rebuilding...</span>
-          </div>
-          <iframe
-            ref="previewRef"
-            :src="previewUrl"
-            sandbox="allow-same-origin allow-scripts"
-            class="flex-1 w-full border-none bg-white"
-          ></iframe>
-        </div>
+        <span class="text-sm font-semibold text-gray-900">{{ themeSlug }}</span>
 
-        <!-- Settings detail panel -->
-        <div class="h-48 shrink-0 border-t border-gray-200 bg-white overflow-y-auto" data-settings-detail>
-          <div class="px-4 py-3">
-            <VarFieldList
-              :vars="activeGroupVars"
-              :read-only="isReadOnly"
-              :has-deco-image="hasDecoImage"
-              @update="updateCssVar"
-              @pick-color="openPickerAt"
-              @pick-image="mediaPickerVar = $event"
-            />
-          </div>
-        </div>
-      </div>
-    </div>
+        <span v-if="isReadOnly" class="text-xs text-gray-400 flex items-center gap-1">
+          <div class="i-carbon-locked text-sm"></div>
+          Built-in
+        </span>
+      </template>
+
+      <template #preview>
+        <iframe
+          ref="previewRef"
+          :src="previewUrl"
+          sandbox="allow-same-origin allow-scripts"
+          class="flex-1 w-full border-none bg-white"
+        ></iframe>
+      </template>
+
+      <template #config>
+        <VarFieldList
+          :vars="activeGroupVars"
+          :read-only="isReadOnly"
+          :has-deco-image="hasDecoImage"
+          @update="updateCssVar"
+          @pick-color="openPickerAt"
+          @pick-image="mediaPickerVar = $event"
+        />
+      </template>
+    </UiEditor>
 
     <!-- Color picker popover (teleported to body to avoid overflow clipping) -->
     <Teleport to="body">

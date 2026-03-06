@@ -323,6 +323,15 @@ export interface PackageQuery {
   per_page?: number
 }
 
+// --- Components ---
+
+export interface ComponentInfo {
+  name: string
+  label: string
+  icon: string
+  description: string
+}
+
 // --- Error ---
 
 export interface ApiError {

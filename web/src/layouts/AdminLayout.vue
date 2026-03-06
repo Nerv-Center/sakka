@@ -47,7 +47,8 @@ const navSections = [
     { to: '/trash',   label: 'Trash',   icon: 'i-carbon-trash-can' },
   ]},
   { label: 'Appearance', items: [
-    { to: '/themes', label: 'Themes', icon: 'i-carbon-paint-brush' },
+    { to: '/themes',     label: 'Themes',     icon: 'i-carbon-paint-brush' },
+    { to: '/components', label: 'Components', icon: 'i-carbon-settings-adjust' },
   ]},
   { label: 'Configure', items: [
     { to: '/settings', label: 'Settings', icon: 'i-carbon-settings' },

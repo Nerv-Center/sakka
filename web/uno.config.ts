@@ -13,13 +13,38 @@ export default defineConfig({
     'i-carbon-text-short-paragraph',
     'i-carbon-tag',
     'i-carbon-send',
+    // Custom sakka icons (applied via dynamic :class in GROUPS)
+    'i-sakka-blur-lines',
   ],
   presets: [
     presetWind(),
     presetAttributify(),
     presetIcons({
       scale: 1.2,
-      collections: { carbon: () => carbonIcons },
+      collections: {
+        carbon: () => carbonIcons,
+        // Diagonal parallel lines — used for the Blur spoiler mode icon.
+        // Fill-based rects (not strokes) so UnoCSS mask-image rendering works.
+        // Wrapped in a function so UnoCSS recognises it as an IconifyJSON resolver.
+        sakka: () => ({
+          prefix: 'sakka',
+          icons: {
+            'blur-lines': {
+              body: [
+                '<rect x="-5.66" y="-1.25" width="11.31" height="2.5" rx="1.25" fill="currentColor" transform="translate(4,4) rotate(-45)"/>',
+                '<rect x="-11.31" y="-1.25" width="22.63" height="2.5" rx="1.25" fill="currentColor" transform="translate(8,8) rotate(-45)"/>',
+                '<rect x="-16.97" y="-1.25" width="33.94" height="2.5" rx="1.25" fill="currentColor" transform="translate(12,12) rotate(-45)"/>',
+                '<rect x="-22.63" y="-1.25" width="45.25" height="2.5" rx="1.25" fill="currentColor" transform="translate(16,16) rotate(-45)"/>',
+                '<rect x="-16.97" y="-1.25" width="33.94" height="2.5" rx="1.25" fill="currentColor" transform="translate(20,20) rotate(-45)"/>',
+                '<rect x="-11.31" y="-1.25" width="22.63" height="2.5" rx="1.25" fill="currentColor" transform="translate(24,24) rotate(-45)"/>',
+                '<rect x="-5.66" y="-1.25" width="11.31" height="2.5" rx="1.25" fill="currentColor" transform="translate(28,28) rotate(-45)"/>',
+              ].join(''),
+            },
+          },
+          width: 32,
+          height: 32,
+        }),
+      },
     }),
   ],
   shortcuts: {

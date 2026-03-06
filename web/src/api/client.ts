@@ -13,6 +13,7 @@ import type {
   LibModule, LibModuleContent,
   BundleInfo,
   PackageListResponse, PackageQuery,
+  ComponentInfo,
   ApiError,
   InvitationEntry, CreateInvitationResponse,
   OidcProvider,
@@ -597,4 +598,24 @@ export function confirmTotpSetup(code: string): Promise<void> {
 
 export function deleteTotp(): Promise<void> {
   return request('/auth/totp', { method: 'DELETE' })
+}
+
+// --- Components ---
+
+export function listComponents(): Promise<ComponentInfo[]> {
+  return request('/components')
+}
+
+export function getComponentConfig(name: string): Promise<Record<string, string>> {
+  return request(`/components/${e(name)}/config`)
+}
+
+export function updateComponentConfig(
+  name: string,
+  data: Record<string, string>,
+): Promise<Record<string, string>> {
+  return request(`/components/${e(name)}/config`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
 }

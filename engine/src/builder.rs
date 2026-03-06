@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::cache::{BuildCache, content_hash};
-use sakka_content::compiler::typst_compiler::{compile_typst, load_lib_files};
+use sakka_content::compiler::typst_compiler::{
+    compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
+};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::render::feed;
@@ -16,6 +18,7 @@ pub fn build(
     output_dir: &Path,
     include_drafts: bool,
     overrides: &sakka_db::settings::SiteOverrides,
+    reveal_label: &str,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -40,7 +43,9 @@ pub fn build(
         .into_iter()
         .map(|(cid, _, _)| {
             let cache_key = graph.cache_key(cid);
-            let hash = content_hash(&graph.content(cid).typst_body);
+            // Include reveal_label in the hash so a label change invalidates
+            // cached posts and forces recompilation with the new default.
+            let hash = content_hash(&format!("{reveal_label}\0{}", graph.content(cid).typst_body));
             (cid, cache_key, hash)
         })
         .collect();
@@ -58,7 +63,7 @@ pub fn build(
 
         let body = graph.content(*cid).typst_body.clone();
         print!("  Compiling {}...", cache_key);
-        match compile_typst(&body, &lib_sources) {
+        match compile_typst(&body, &lib_sources, reveal_label) {
             Ok(html) => {
                 cache.insert(cache_key.clone(), *hash, html.clone());
                 graph.set_compiled_html(*cid, html);
@@ -417,8 +422,14 @@ pub async fn build_async(
     pool: sqlx::SqlitePool,
 ) -> Result<()> {
     let overrides = sakka_db::settings::get_site_overrides(&pool).await?;
+    let reveal_label = sakka_db::settings::get(&pool, sakka_db::settings::SP_REVEAL_LABEL)
+        .await?
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_SPOILER_REVEAL_LABEL.to_string());
     let out = output_dir.clone();
-    tokio::task::spawn_blocking(move || build(&project_dir, &out, include_drafts, &overrides))
+    tokio::task::spawn_blocking(move || {
+        build(&project_dir, &out, include_drafts, &overrides, &reveal_label)
+    })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
 
@@ -436,12 +447,19 @@ pub async fn append_component_vars_pub(output_dir: &Path, pool: &sqlx::SqlitePoo
 
 async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
     use sakka_db::settings as s;
-    let blur   = s::get(pool, s::SP_BLUR_AMOUNT).await?
+    use crate::api::components::pattern_to_css;
+
+    let blur    = s::get(pool, s::SP_BLUR_AMOUNT).await?
         .unwrap_or_else(|| "10".to_string());
-    let bg     = s::get(pool, s::SP_PLACEHOLDER_BG).await?
+    let bg      = s::get(pool, s::SP_PLACEHOLDER_BG).await?
         .unwrap_or_else(|| "#111111".to_string());
-    let fg     = s::get(pool, s::SP_PLACEHOLDER_FG).await?
+    let fg      = s::get(pool, s::SP_PLACEHOLDER_FG).await?
         .unwrap_or_else(|| "#ffffff".to_string());
+    let pattern = s::get(pool, s::SP_PLACEHOLDER_PATTERN).await?
+        .unwrap_or_else(|| "none".to_string());
+    let image   = s::get(pool, s::SP_PLACEHOLDER_IMAGE).await?
+        .unwrap_or_default();
+    let placeholder_image = pattern_to_css(&pattern, &image);
 
     let css = format!(
         "\n/* component vars — auto-generated, do not edit manually */\n\
@@ -449,6 +467,7 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
          \t--spoiler-blur: {blur}px;\n\
          \t--spoiler-placeholder-bg: {bg};\n\
          \t--spoiler-placeholder-fg: {fg};\n\
+         \t--spoiler-placeholder-image: {placeholder_image};\n\
          }}\n"
     );
 

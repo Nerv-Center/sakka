@@ -62,14 +62,31 @@ pub fn preprocess_wikilinks(source: &str) -> String {
     out
 }
 
+/// The default label for the spoiler reveal button (used when no DB config is set).
+pub const DEFAULT_SPOILER_REVEAL_LABEL: &str = "⚠ Spoiler — click to reveal";
+
 /// Compile a Typst document to HTML.
 ///
 /// `lib_sources` provides additional virtual files (from `lib/`) that the
 /// document can `#import`. Each entry is `(filename, content)`.
-pub fn compile_typst(typst_body: &str, lib_sources: &[(String, String)]) -> Result<String> {
+///
+/// `reveal_label` is substituted into the `spoiler()` function's default
+/// label parameter so the configured text appears without per-call overrides.
+pub fn compile_typst(
+    typst_body: &str,
+    lib_sources: &[(String, String)],
+    reveal_label: &str,
+) -> Result<String> {
     let preprocessed = preprocess_wikilinks(typst_body);
 
-    let mut sources: Vec<(&str, &str)> = vec![("sakka.typ", SAKKA_HELPERS)];
+    // Escape backslash and double-quote so the label is safe inside
+    // the Typst string literal that `SAKKA_HELPERS` uses for the default.
+    let escaped_label = reveal_label
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let helpers = SAKKA_HELPERS.replace("__SPOILER_REVEAL_LABEL__", &escaped_label);
+
+    let mut sources: Vec<(&str, &str)> = vec![("sakka.typ", helpers.as_str())];
     for (name, content) in lib_sources {
         sources.push((name.as_str(), content.as_str()));
     }

@@ -17,9 +17,12 @@ pub const SITE_DATE_FORMAT:    &str = "site.date_format";
 pub const SITE_POSTS_PER_PAGE: &str = "site.posts_per_page";
 
 // Component config keys
-pub const SP_BLUR_AMOUNT:    &str = "component.spoiler.blur_amount";
-pub const SP_PLACEHOLDER_BG: &str = "component.spoiler.placeholder_bg";
-pub const SP_PLACEHOLDER_FG: &str = "component.spoiler.placeholder_fg";
+pub const SP_BLUR_AMOUNT:           &str = "component.spoiler.blur_amount";
+pub const SP_PLACEHOLDER_BG:        &str = "component.spoiler.placeholder_bg";
+pub const SP_PLACEHOLDER_FG:        &str = "component.spoiler.placeholder_fg";
+pub const SP_REVEAL_LABEL:          &str = "component.spoiler.reveal_label";
+pub const SP_PLACEHOLDER_PATTERN:   &str = "component.spoiler.placeholder_pattern";
+pub const SP_PLACEHOLDER_IMAGE:     &str = "component.spoiler.placeholder_image";
 
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {

@@ -170,7 +170,7 @@
 /// bg:    CSS background value for the black-box overlay (e.g. gradient or
 ///        pattern). Only used when style is "black". Defaults to
 ///        --spoiler-placeholder-bg.
-#let spoiler(body, style: "blur", label: "⚠ Spoiler — click to reveal", bg: "") = {
+#let spoiler(body, style: "blur", label: "__SPOILER_REVEAL_LABEL__", bg: "") = {
   _sp-counter.step()
   context {
     let id = "sp-" + str(_sp-counter.at(here()).first())

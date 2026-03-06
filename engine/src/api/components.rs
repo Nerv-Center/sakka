@@ -17,8 +17,17 @@ use super::{require_admin, ApiError};
 enum ValueKind {
     /// Whole number within an inclusive range.
     Integer { min: i32, max: i32 },
+    /// Decimal number within an inclusive range (e.g. blur stdDeviation).
+    Float { min: f64, max: f64 },
     /// CSS hex color: `#rgb` or `#rrggbb`, case-insensitive.
     HexColor,
+    /// Arbitrary UTF-8 text up to `max_len` bytes.
+    Text { max_len: usize },
+    /// One of a fixed set of string variants.
+    Enum { variants: &'static [&'static str] },
+    /// Either empty string or a `data:image/...;base64,...` URL.
+    /// Validated to prevent CSS injection via the placeholder-image var.
+    DataUrlOrEmpty,
 }
 
 impl ValueKind {
@@ -28,12 +37,27 @@ impl ValueKind {
                 .trim()
                 .parse::<i32>()
                 .map_or(false, |n| n >= min && n <= max),
+            ValueKind::Float { min, max } => value
+                .trim()
+                .parse::<f64>()
+                .map_or(false, |n| n >= min && n <= max),
             ValueKind::HexColor => {
                 let v = value.trim();
                 v.starts_with('#') && {
                     let hex = &v[1..];
                     (hex.len() == 3 || hex.len() == 6)
                         && hex.chars().all(|c| c.is_ascii_hexdigit())
+                }
+            }
+            ValueKind::Text { max_len } => value.len() <= max_len,
+            ValueKind::Enum { variants } => variants.contains(&value.trim()),
+            ValueKind::DataUrlOrEmpty => {
+                value.is_empty() || {
+                    // Must be data:image/...;base64,<base64chars> — no CSS injection possible.
+                    value.starts_with("data:image/")
+                        && value.contains(";base64,")
+                        && value.split(";base64,").nth(1)
+                            .map_or(false, |b64| b64.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='))
                 }
             }
         }
@@ -43,8 +67,16 @@ impl ValueKind {
         match self {
             ValueKind::Integer { min, max } =>
                 format!("'{key}' must be an integer between {min} and {max}"),
+            ValueKind::Float { min, max } =>
+                format!("'{key}' must be a number between {min} and {max}"),
             ValueKind::HexColor =>
                 format!("'{key}' must be a hex color (#rgb or #rrggbb)"),
+            ValueKind::Text { max_len } =>
+                format!("'{key}' must be at most {max_len} bytes"),
+            ValueKind::Enum { variants } =>
+                format!("'{key}' must be one of: {}", variants.join(", ")),
+            ValueKind::DataUrlOrEmpty =>
+                format!("'{key}' must be empty or a base64 data:image/... URL"),
         }
     }
 }
@@ -78,9 +110,14 @@ static COMPONENTS: &[ComponentDef] = &[
         description: "Hides content behind a blur or black-box overlay until the reader reveals it.",
         db_prefix:   "component.spoiler.",
         keys: &[
-            KeyDef { key: "blur_amount",    kind: ValueKind::Integer { min: 1, max: 30 }, default: "10"      },
-            KeyDef { key: "placeholder_bg", kind: ValueKind::HexColor,                   default: "#111111"  },
-            KeyDef { key: "placeholder_fg", kind: ValueKind::HexColor,                   default: "#ffffff"  },
+            KeyDef { key: "blur_amount",          kind: ValueKind::Integer { min: 1,  max: 30 }, default: "10"      },
+            KeyDef { key: "mosaic_block_size",    kind: ValueKind::Integer { min: 4,  max: 40 }, default: "10"      },
+            KeyDef { key: "censor_blur",          kind: ValueKind::Float   { min: 0.0, max: 8.0 }, default: "1.5"   },
+            KeyDef { key: "placeholder_bg",       kind: ValueKind::HexColor,                     default: "#111111"  },
+            KeyDef { key: "placeholder_fg",       kind: ValueKind::HexColor,                     default: "#ffffff"  },
+            KeyDef { key: "reveal_label",         kind: ValueKind::Text { max_len: 200 },        default: "⚠ Spoiler — click to reveal" },
+            KeyDef { key: "placeholder_pattern",  kind: ValueKind::Enum { variants: &["none", "stripes", "crosshatch", "dots", "image"] }, default: "none" },
+            KeyDef { key: "placeholder_image",    kind: ValueKind::DataUrlOrEmpty,               default: ""         },
         ],
     },
 ];
@@ -190,6 +227,33 @@ pub async fn fixture(
     }
 }
 
+/// Map `placeholder_pattern` + optional data URL to a CSS `background-image` value.
+pub(crate) fn pattern_to_css(pattern: &str, image: &str) -> String {
+    match pattern {
+        "stripes" => concat!(
+            "repeating-linear-gradient(-45deg,",
+            " transparent 0, transparent 6px,",
+            " rgba(255,255,255,.2) 6px, rgba(255,255,255,.2) 8px)"
+        ).to_string(),
+        "crosshatch" => concat!(
+            "repeating-linear-gradient(0deg,",
+            " transparent 0, transparent 8px,",
+            " rgba(255,255,255,.15) 8px, rgba(255,255,255,.15) 9px),",
+            " repeating-linear-gradient(90deg,",
+            " transparent 0, transparent 8px,",
+            " rgba(255,255,255,.15) 8px, rgba(255,255,255,.15) 9px)"
+        ).to_string(),
+        "dots" => concat!(
+            "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'",
+            " width='12' height='12'%3E",
+            "%3Ccircle cx='6' cy='6' r='2.5' fill='rgba(255,255,255,.25)'/%3E",
+            "%3C/svg%3E\")"
+        ).to_string(),
+        "image" if !image.is_empty() => format!("url(\"{}\")", image),
+        _ => "none".to_string(),
+    }
+}
+
 async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
     let def = find_component("spoiler").expect("spoiler is always in COMPONENTS");
 
@@ -201,11 +265,21 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
         cfg.insert(kd.key, val);
     }
 
-    // Values are validated on write (integer range + hex color only),
-    // so direct interpolation into CSS here is safe.
-    let blur = cfg.get("blur_amount").map(|s| s.as_str()).unwrap_or("10");
-    let bg   = cfg.get("placeholder_bg").map(|s| s.as_str()).unwrap_or("#111111");
-    let fg   = cfg.get("placeholder_fg").map(|s| s.as_str()).unwrap_or("#ffffff");
+    // Values are validated on write, so direct interpolation into
+    // CSS/SVG attributes and HTML text is safe.
+    let blur         = cfg.get("blur_amount").map(|s| s.as_str()).unwrap_or("10");
+    let bg           = cfg.get("placeholder_bg").map(|s| s.as_str()).unwrap_or("#111111");
+    let fg           = cfg.get("placeholder_fg").map(|s| s.as_str()).unwrap_or("#ffffff");
+    let reveal_label = cfg.get("reveal_label").map(|s| s.as_str()).unwrap_or("⚠ Spoiler — click to reveal");
+    let pattern      = cfg.get("placeholder_pattern").map(|s| s.as_str()).unwrap_or("none");
+    let image        = cfg.get("placeholder_image").map(|s| s.as_str()).unwrap_or("");
+    let placeholder_image_css = pattern_to_css(pattern, image);
+
+    let mosaic_v: i32 = cfg.get("mosaic_block_size")
+        .and_then(|s| s.parse().ok()).unwrap_or(10);
+    let mosaic_half = (mosaic_v / 2).max(1);
+    let mosaic_xy   = mosaic_half - 1;
+    let censor_blur = cfg.get("censor_blur").map(|s| s.as_str()).unwrap_or("1.5");
 
     let html = format!(r#"<!DOCTYPE html>
 <html lang="en">
@@ -219,6 +293,7 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
       --spoiler-blur: {blur}px;
       --spoiler-placeholder-bg: {bg};
       --spoiler-placeholder-fg: {fg};
+      --spoiler-placeholder-image: {placeholder_image_css};
     }}
     body {{ padding: 2rem; font-family: system-ui, sans-serif; }}
     .preview-section {{ margin-bottom: 2rem; }}
@@ -230,11 +305,13 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
       padding: 1rem; border: 1px solid #e0e0e0; border-radius: 6px;
       font-size: 0.95rem; line-height: 1.6; background: #fff;
     }}
-    .demo-image {{
-      width: 100%; height: 180px; border-radius: 6px;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      display: block;
+    .sp-body img, .sp-body video {{
+      width: 100%; display: block; border-radius: 6px;
     }}
+    /* Revealed body is clickable — cursor signals re-hide affordance.
+       Video elements are excluded (their controls should work normally). */
+    .sp-toggle:checked ~ .sp-wrap .sp-body {{ cursor: pointer; }}
+    .sp-toggle:checked ~ .sp-wrap .sp-body video {{ cursor: auto; }}
   </style>
 </head>
 <body>
@@ -243,24 +320,24 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
      style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
   <filter id="sp-pixelate" x="0%" y="0%" width="100%" height="100%"
           color-interpolation-filters="sRGB">
-    <feFlood x="4" y="4" height="2" width="2"/>
-    <feComposite width="10" height="10"/>
+    <feFlood id="pf-flood" x="{mosaic_xy}" y="{mosaic_xy}" height="2" width="2"/>
+    <feComposite id="pf-tile" width="{mosaic_v}" height="{mosaic_v}"/>
     <feTile result="a"/>
     <feComposite in="SourceGraphic" in2="a" operator="in"/>
-    <feMorphology operator="dilate" radius="5"/>
+    <feMorphology id="pf-dilate" operator="dilate" radius="{mosaic_half}"/>
   </filter>
   <filter id="sp-pixelate-censored" x="0%" y="0%" width="100%" height="100%"
           color-interpolation-filters="sRGB">
-    <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blurred"/>
-    <feFlood x="4" y="4" height="2" width="2"/>
-    <feComposite width="10" height="10"/>
+    <feGaussianBlur id="pfc-blur" in="SourceGraphic" stdDeviation="{censor_blur}" result="blurred"/>
+    <feFlood id="pfc-flood" x="{mosaic_xy}" y="{mosaic_xy}" height="2" width="2"/>
+    <feComposite id="pfc-tile" width="{mosaic_v}" height="{mosaic_v}"/>
     <feTile result="a"/>
     <feComposite in="blurred" in2="a" operator="in"/>
-    <feMorphology operator="dilate" radius="5"/>
+    <feMorphology id="pfc-dilate" operator="dilate" radius="{mosaic_half}"/>
   </filter>
 </svg>
 
-<div class="preview-section">
+<div class="preview-section" data-mode="blur">
   <h2>Blur — text</h2>
   <input type="checkbox" id="s1" class="sp-toggle">
   <div class="sp-wrap">
@@ -270,61 +347,86 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
         Darth Vader is Luke's father.
       </div>
     </div>
-    <label for="s1" class="sp-btn"><span class="sp-btn-label">&#9888; Spoiler — click to reveal</span></label>
+    <label for="s1" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
-  <label for="s1" class="sp-rehide">&#8617; Re-hide</label>
 </div>
 
-<div class="preview-section">
-  <h2>Black box — text</h2>
+<div class="preview-section" data-mode="blur">
+  <h2>Blur — image</h2>
   <input type="checkbox" id="s2" class="sp-toggle">
+  <div class="sp-wrap">
+    <div class="sp-blur">
+      <div class="sp-body">
+        <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
+      </div>
+    </div>
+    <label for="s2" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
+  </div>
+</div>
+
+<div class="preview-section" data-mode="blur">
+  <h2>Blur — video</h2>
+  <input type="checkbox" id="s3" class="sp-toggle">
+  <div class="sp-wrap">
+    <div class="sp-blur">
+      <div class="sp-body">
+        <video src="/static/preview/bbb.mp4" muted playsinline controls></video>
+      </div>
+    </div>
+    <label for="s3" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
+  </div>
+</div>
+
+<div class="preview-section" data-mode="box">
+  <h2>Box — text</h2>
+  <input type="checkbox" id="s4" class="sp-toggle">
   <div class="sp-wrap">
     <div class="sp-body demo-text">
       Snape kills Dumbledore. The Red Wedding happens in season 3.
       Darth Vader is Luke's father.
     </div>
-    <label for="s2" class="sp-btn sp-btn-dark"><span class="sp-btn-label">&#9888; Spoiler — click to reveal</span></label>
+    <label for="s4" class="sp-btn sp-btn-dark"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
-  <label for="s2" class="sp-rehide">&#8617; Re-hide</label>
 </div>
 
-<div class="preview-section">
-  <h2>Blur — image</h2>
-  <input type="checkbox" id="s3" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-blur">
-      <div class="sp-body"><div class="demo-image"></div></div>
-    </div>
-    <label for="s3" class="sp-btn"><span class="sp-btn-label">&#9888; Spoiler — click to reveal</span></label>
-  </div>
-  <label for="s3" class="sp-rehide">&#8617; Re-hide</label>
-</div>
-
-<div class="preview-section">
-  <h2>Mosaic — image</h2>
-  <input type="checkbox" id="s4" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-mosaic">
-      <div class="sp-body"><div class="demo-image"></div></div>
-    </div>
-    <label for="s4" class="sp-btn"><span class="sp-btn-label">&#9888; Spoiler — click to reveal</span></label>
-  </div>
-  <label for="s4" class="sp-rehide">&#8617; Re-hide</label>
-</div>
-
-<div class="preview-section">
-  <h2>Censored (mosaic + blur) — image</h2>
+<div class="preview-section" data-mode="box">
+  <h2>Box — image</h2>
   <input type="checkbox" id="s5" class="sp-toggle">
   <div class="sp-wrap">
-    <div class="sp-censored">
-      <div class="sp-body"><div class="demo-image"></div></div>
+    <div class="sp-body">
+      <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
     </div>
-    <label for="s5" class="sp-btn"><span class="sp-btn-label">&#9888; Spoiler — click to reveal</span></label>
+    <label for="s5" class="sp-btn sp-btn-dark"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
-  <label for="s5" class="sp-rehide">&#8617; Re-hide</label>
 </div>
 
-<script src="/static/components.js" defer></script>
+<div class="preview-section" data-mode="mosaic">
+  <h2>Mosaic — image</h2>
+  <input type="checkbox" id="s6" class="sp-toggle">
+  <div class="sp-wrap">
+    <div class="sp-censored">
+      <div class="sp-body">
+        <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
+      </div>
+    </div>
+    <label for="s6" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
+  </div>
+</div>
+
+<div class="preview-section" data-mode="mosaic">
+  <h2>Mosaic — video</h2>
+  <input type="checkbox" id="s7" class="sp-toggle">
+  <div class="sp-wrap">
+    <div class="sp-censored">
+      <div class="sp-body">
+        <video src="/static/preview/bbb.mp4" muted playsinline controls></video>
+      </div>
+    </div>
+    <label for="s7" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
+  </div>
+</div>
+
+<script src="/static/components.js?v=4" defer></script>
 </body>
 </html>"#);
 
@@ -357,8 +459,59 @@ mod tests {
         let def = find_component("spoiler").unwrap();
         let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
         assert!(keys.contains(&"blur_amount"));
+        assert!(keys.contains(&"mosaic_block_size"));
+        assert!(keys.contains(&"censor_blur"));
         assert!(keys.contains(&"placeholder_bg"));
         assert!(keys.contains(&"placeholder_fg"));
+        assert!(keys.contains(&"reveal_label"));
+        assert!(keys.contains(&"placeholder_pattern"));
+        assert!(keys.contains(&"placeholder_image"));
+    }
+
+    #[test]
+    fn test_text_validation() {
+        let kind = ValueKind::Text { max_len: 200 };
+        assert!(kind.validate("⚠ Spoiler — click to reveal"));
+        assert!(kind.validate(""));
+        assert!(kind.validate(&"x".repeat(200)));
+        assert!(!kind.validate(&"x".repeat(201)));
+    }
+
+    #[test]
+    fn test_enum_validation() {
+        let kind = ValueKind::Enum { variants: &["none", "stripes", "crosshatch", "dots", "image"] };
+        assert!(kind.validate("none"));
+        assert!(kind.validate("stripes"));
+        assert!(kind.validate("image"));
+        assert!(!kind.validate("invalid"));
+        assert!(!kind.validate(""));
+        assert!(!kind.validate("NONE"));
+    }
+
+    #[test]
+    fn test_data_url_or_empty_validation() {
+        let kind = ValueKind::DataUrlOrEmpty;
+        assert!(kind.validate(""));
+        assert!(kind.validate("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
+        assert!(!kind.validate("data:text/plain;base64,aGVsbG8="));  // not image
+        assert!(!kind.validate("javascript:alert(1)"));
+        assert!(!kind.validate("url(evil)"));
+    }
+
+    #[test]
+    fn test_pattern_to_css_none() {
+        assert_eq!(pattern_to_css("none", ""), "none");
+    }
+
+    #[test]
+    fn test_pattern_to_css_stripes() {
+        let css = pattern_to_css("stripes", "");
+        assert!(css.contains("repeating-linear-gradient"));
+    }
+
+    #[test]
+    fn test_pattern_to_css_image_empty_falls_back_to_none() {
+        assert_eq!(pattern_to_css("image", ""), "none");
     }
 
     #[test]

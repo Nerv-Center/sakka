@@ -6,7 +6,9 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::api::auth::AuthUser;
-use sakka_content::compiler::typst_compiler::{compile_typst, load_lib_files};
+use sakka_content::compiler::typst_compiler::{
+    compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
+};
 use crate::serve::AppState;
 
 use super::{require_editor_or_admin, ApiError};
@@ -35,7 +37,13 @@ pub async fn preview(
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let lib_sources = load_lib_files(&state.project_dir);
-    match compile_typst(&payload.body, &lib_sources) {
+    let reveal_label = sakka_db::settings::get(&state.pool, sakka_db::settings::SP_REVEAL_LABEL)
+        .await
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_SPOILER_REVEAL_LABEL.to_string());
+    match compile_typst(&payload.body, &lib_sources, &reveal_label) {
         Ok(html) => Ok(Json(serde_json::json!({ "html": html }))),
         Err(e) => Err(ApiError::bad_request(format!("{}", e))),
     }
