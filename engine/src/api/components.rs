@@ -120,6 +120,19 @@ static COMPONENTS: &[ComponentDef] = &[
             KeyDef { key: "placeholder_image",    kind: ValueKind::DataUrlOrEmpty,               default: ""         },
         ],
     },
+    ComponentDef {
+        name:        "carousel",
+        label:       "Carousel",
+        icon:        "i-carbon-carousel-horizontal",
+        description: "Swipeable image carousel with navigation arrows, dots, and optional autoplay.",
+        db_prefix:   "component.carousel.",
+        keys: &[
+            KeyDef { key: "transition_speed", kind: ValueKind::Integer { min: 100, max: 1000 }, default: "300"   },
+            KeyDef { key: "show_arrows",      kind: ValueKind::Enum { variants: &["true", "false"] }, default: "true" },
+            KeyDef { key: "show_dots",        kind: ValueKind::Enum { variants: &["true", "false"] }, default: "true" },
+            KeyDef { key: "max_height",       kind: ValueKind::Integer { min: 200, max: 1000 }, default: "500"   },
+        ],
+    },
 ];
 
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
@@ -222,7 +235,8 @@ pub async fn fixture(
     Path(name): Path<String>,
 ) -> Result<Response, ApiError> {
     match name.as_str() {
-        "spoiler" => spoiler_fixture(&state).await,
+        "spoiler"  => spoiler_fixture(&state).await,
+        "carousel" => carousel_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -438,6 +452,86 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
         .into_response())
 }
 
+async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
+    let def = find_component("carousel").expect("carousel is always in COMPONENTS");
+
+    let mut cfg: HashMap<&str, String> = HashMap::new();
+    for kd in def.keys {
+        let db_key = format!("{}{}", def.db_prefix, kd.key);
+        let val = sakka_db::settings::get(&state.pool, &db_key).await?
+            .unwrap_or_else(|| kd.default.to_string());
+        cfg.insert(kd.key, val);
+    }
+
+    let speed      = cfg.get("transition_speed").map(|s| s.as_str()).unwrap_or("300");
+    let arrows     = cfg.get("show_arrows").map(|s| s.as_str()).unwrap_or("true");
+    let dots       = cfg.get("show_dots").map(|s| s.as_str()).unwrap_or("true");
+    let max_height = cfg.get("max_height").map(|s| s.as_str()).unwrap_or("500");
+
+    let html = format!(r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carousel preview</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    :root {{
+      --carousel-transition: {speed}ms;
+      --carousel-max-height: {max_height}px;
+    }}
+    body {{ padding: 2rem; font-family: system-ui, sans-serif; }}
+    .preview-label {{
+      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: #999; margin-bottom: 0.75rem;
+    }}
+  </style>
+</head>
+<body>
+
+<p class="preview-label">Carousel — images</p>
+
+<div class="sakka-carousel" data-autoplay="false" data-interval="5000" data-loop="true">
+  <div class="carousel-track">
+    <div class="carousel-slide">
+      <img src="/static/preview/venus.jpg" alt="Slide 1">
+    </div>
+    <div class="carousel-slide">
+      <div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#667eea,#764ba2);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">
+        Slide 2
+      </div>
+    </div>
+    <div class="carousel-slide">
+      <div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#f093fb,#f5576c);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">
+        Slide 3
+      </div>
+    </div>
+    <div class="carousel-slide">
+      <div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#4facfe,#00f2fe);display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.5rem;border-radius:6px;">
+        Slide 4
+      </div>
+    </div>
+  </div>
+  <button class="carousel-prev {arrows_hide}" aria-label="Previous slide">&#8249;</button>
+  <button class="carousel-next {arrows_hide}" aria-label="Next slide">&#8250;</button>
+  <div class="carousel-dots {dots_hide}"></div>
+</div>
+
+<script src="/static/components.js?v=5" defer></script>
+</body>
+</html>"#,
+        arrows_hide = if arrows == "false" { "carousel-hidden" } else { "" },
+        dots_hide   = if dots == "false" { "carousel-hidden" } else { "" },
+    );
+
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    )
+        .into_response())
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -447,6 +541,11 @@ mod tests {
     #[test]
     fn test_registry_contains_spoiler() {
         assert!(find_component("spoiler").is_some());
+    }
+
+    #[test]
+    fn test_registry_contains_carousel() {
+        assert!(find_component("carousel").is_some());
     }
 
     #[test]

@@ -25,6 +25,12 @@ pub const SP_REVEAL_LABEL:          &str = "component.spoiler.reveal_label";
 pub const SP_PLACEHOLDER_PATTERN:   &str = "component.spoiler.placeholder_pattern";
 pub const SP_PLACEHOLDER_IMAGE:     &str = "component.spoiler.placeholder_image";
 
+// Carousel component config keys
+pub const CR_TRANSITION_SPEED:  &str = "component.carousel.transition_speed";
+pub const CR_SHOW_ARROWS:       &str = "component.carousel.show_arrows";
+pub const CR_SHOW_DOTS:         &str = "component.carousel.show_dots";
+pub const CR_MAX_HEIGHT:        &str = "component.carousel.max_height";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
