@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
 import { useLocale } from '../../composables/useLocale'
 import { useSelection } from '../../composables/useSelection'
+import { licenseName } from '../../data/licenses'
 import BulkActionBar from '../ui/BulkActionBar.vue'
 import Badge from '../ui/Badge.vue'
 import QuickEditRow from './QuickEditRow.vue'
@@ -192,6 +193,10 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
               >{{ post.draft ? 'Draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'Scheduled' : 'Published' }}</Badge>
               <Badge v-if="post.sticky" variant="pinned" size="xs" title="Pinned">Pinned</Badge>
               <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs" title="Unlisted">Unlisted</Badge>
+              <span v-if="post.license" class="inline-flex items-center gap-0.5 text-[10px] text-gray-400" :title="post.license">
+                <div class="i-carbon-license text-[10px]"></div>
+                {{ licenseName(post.license) }}
+              </span>
             </div>
           </td>
           <td class="py-2.5 px-4">

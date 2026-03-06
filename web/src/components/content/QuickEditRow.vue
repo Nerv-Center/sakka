@@ -4,6 +4,7 @@ import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
 import SearchSelect from '../SearchSelect.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import DateInput from '../ui/DateInput.vue'
+import { LICENSE_OPTIONS } from '../../data/licenses'
 
 const props = defineProps<{
   post: PostEntry
@@ -23,6 +24,7 @@ const editTags = ref<string[]>([...props.post.tags])
 const editDraft = ref(props.post.draft)
 const editSticky = ref(props.post.sticky)
 const editDate = ref(props.post.date)
+const editLicense = ref(props.post.license ?? '')
 
 const canSave = computed(() => editTitle.value.trim().length > 0 && !props.saving)
 
@@ -54,6 +56,12 @@ function buildPayload(): UpdatePost | null {
   }
   if (editDate.value !== props.post.date) {
     data.date = editDate.value
+    changed = true
+  }
+  const newLicense = editLicense.value || ''
+  const oldLicense = props.post.license ?? ''
+  if (newLicense !== oldLicense) {
+    data.license = newLicense
     changed = true
   }
 
@@ -137,6 +145,11 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
           <div class="flex items-center gap-2">
             <label class="text-xs font-medium text-gray-500">Sticky</label>
             <ToggleSwitch v-model="editSticky" />
+          </div>
+
+          <div class="flex flex-col gap-1 w-48">
+            <label class="text-xs font-medium text-gray-500">License</label>
+            <SearchSelect v-model="editLicense" :options="LICENSE_OPTIONS" secondary-key="desc" placeholder="Site default" />
           </div>
 
           <div class="flex-1"></div>
