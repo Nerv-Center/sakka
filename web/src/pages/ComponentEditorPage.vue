@@ -46,6 +46,7 @@ const GROUPS: UiEditorGroup[] = [
   { key: 'blur',   label: 'Blur',   icon: 'i-sakka-blur-lines' },
   { key: 'box',    label: 'Box',    icon: 'i-carbon-stop-filled' },
   { key: 'mosaic', label: 'Mosaic', icon: 'i-carbon-opacity' },
+  { key: 'text',   label: 'Text',   icon: 'i-carbon-text-font' },
 ]
 const activeGroup = ref('blur')
 
@@ -305,19 +306,6 @@ const componentLabel = computed(() =>
       <template #config>
         <template v-if="componentName === 'spoiler'">
 
-          <!-- Reveal label — applies to all spoiler styles -->
-          <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-            <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Reveal label</label>
-            <input
-              type="text"
-              :value="config.reveal_label ?? '⚠ Spoiler — click to reveal'"
-              class="flex-1 text-xs px-2 py-1 rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              placeholder="⚠ Spoiler — click to reveal"
-              maxlength="200"
-              @input="updateConfig('reveal_label', ($event.target as HTMLInputElement).value)"
-            />
-          </div>
-
           <!-- Blur mode -->
           <template v-if="activeGroup === 'blur'">
             <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
@@ -399,6 +387,21 @@ const componentLabel = computed(() =>
                   @click="clearPatternImage"
                 >Clear</button>
               </div>
+            </div>
+          </template>
+
+          <!-- Text settings -->
+          <template v-if="activeGroup === 'text'">
+            <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
+              <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Reveal label</label>
+              <input
+                type="text"
+                :value="config.reveal_label ?? '⚠ Spoiler — click to reveal'"
+                class="flex-1 text-xs px-2 py-1 rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+                placeholder="⚠ Spoiler — click to reveal"
+                maxlength="200"
+                @input="updateConfig('reveal_label', ($event.target as HTMLInputElement).value)"
+              />
             </div>
           </template>
 
