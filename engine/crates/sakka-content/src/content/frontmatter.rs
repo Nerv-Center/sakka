@@ -57,6 +57,9 @@ pub struct Frontmatter {
     /// Wiki hierarchy: slug of the parent page within this space.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// Content license (e.g. "CC-BY-4.0"). None = use site default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
 }
 
 impl Frontmatter {
@@ -263,12 +266,14 @@ Content"#;
             visibility: "public".to_string(),
             sticky: false,
             parent: None,
+            license: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(!serialized.contains("publish_at"), "publish_at=None should not appear");
         assert!(!serialized.contains("visibility"), "visibility=public should not appear");
         assert!(!serialized.contains("sticky"), "sticky=false should not appear");
         assert!(!serialized.contains("parent"), "parent=None should not appear");
+        assert!(!serialized.contains("license"), "license=None should not appear");
     }
 
     #[test]
@@ -306,6 +311,7 @@ Content"#;
             visibility: "unlisted".to_string(),
             sticky: true,
             parent: None,
+            license: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(serialized.contains("publish_at"), "publish_at should appear");

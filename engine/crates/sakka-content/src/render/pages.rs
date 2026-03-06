@@ -13,6 +13,7 @@ struct SiteView {
     title: String,
     base_url: String,
     description: String,
+    default_license: String,
 }
 
 #[derive(Serialize)]
@@ -49,6 +50,7 @@ struct PostView {
     sticky: bool,
     visibility: String,
     parent: String,
+    license: String,
 }
 
 #[derive(Serialize)]
@@ -94,6 +96,7 @@ impl SiteView {
             title: config.title.clone(),
             base_url: config.base_url.clone(),
             description: config.description.clone().unwrap_or_default(),
+            default_license: config.default_license.clone().unwrap_or_default(),
         }
     }
 }
@@ -112,6 +115,12 @@ fn space_nav(graph: &ContentGraph) -> Vec<SpaceNav> {
 fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostView {
     let data = graph.content(content_id);
     let url = graph.url_path(content_id, &graph.config().base_url);
+    let effective_license = data
+        .frontmatter
+        .license
+        .clone()
+        .or_else(|| graph.config().default_license.clone())
+        .unwrap_or_default();
     PostView {
         title: data.frontmatter.title.clone(),
         date: data.frontmatter.date.clone(),
@@ -123,6 +132,7 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         sticky: data.frontmatter.sticky,
         visibility: data.frontmatter.visibility.clone(),
         parent: data.frontmatter.parent.clone().unwrap_or_default(),
+        license: effective_license,
     }
 }
 

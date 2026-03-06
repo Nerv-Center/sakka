@@ -14,7 +14,8 @@ pub const SITE_DESCRIPTION:    &str = "site.description";
 pub const SITE_DEFAULT_THEME:  &str = "site.default_theme";
 pub const SITE_LOCALE:         &str = "site.locale";
 pub const SITE_DATE_FORMAT:    &str = "site.date_format";
-pub const SITE_POSTS_PER_PAGE: &str = "site.posts_per_page";
+pub const SITE_POSTS_PER_PAGE:   &str = "site.posts_per_page";
+pub const SITE_DEFAULT_LICENSE:  &str = "site.default_license";
 
 // Component config keys
 pub const SP_BLUR_AMOUNT:           &str = "component.spoiler.blur_amount";
@@ -36,6 +37,7 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
         posts_per_page: get(pool, SITE_POSTS_PER_PAGE).await?
             .as_deref()
             .and_then(|v| v.parse().ok()),
+        default_license: non_empty(get(pool, SITE_DEFAULT_LICENSE).await?),
     })
 }
 

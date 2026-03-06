@@ -591,6 +591,7 @@ mod tests {
             visibility: "public".to_string(),
             sticky: false,
             parent: None,
+            license: None,
         }
     }
 
@@ -610,6 +611,8 @@ mod tests {
             media: Default::default(),
             hooks: Default::default(),
             editor: Default::default(),
+            default_license: None,
+            oidc: vec![],
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),
@@ -682,6 +685,7 @@ mod tests {
             visibility: "public".to_string(),
             sticky: false,
             parent: None,
+            license: None,
         };
 
         let goku = graph.add_node(NodeKind::Content(ContentData {

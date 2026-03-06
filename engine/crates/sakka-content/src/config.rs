@@ -23,6 +23,9 @@ pub struct SiteConfig {
     pub hooks: HooksConfig,
     #[serde(default)]
     pub editor: EditorConfig,
+    /// Default content license for posts (e.g. "CC-BY-4.0"). `None` = no license.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_license: Option<String>,
     /// OIDC / OAuth2 providers. Each entry becomes a "Sign in with X" button.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub oidc: Vec<OidcProviderConfig>,
@@ -166,7 +169,8 @@ pub struct SiteOverrides {
     pub default_theme:  Option<String>,
     pub locale:         Option<String>,
     pub date_format:    Option<String>,
-    pub posts_per_page: Option<usize>,
+    pub posts_per_page:  Option<usize>,
+    pub default_license: Option<String>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -180,6 +184,7 @@ pub struct SiteConfigPublic {
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
+    pub default_license: Option<String>,
     pub editor: EditorConfig,
 }
 
@@ -193,6 +198,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             posts_per_page: c.posts_per_page,
             locale: c.locale.clone(),
             date_format: c.date_format.clone(),
+            default_license: c.default_license.clone(),
             editor: c.editor.clone(),
         }
     }
@@ -358,6 +364,7 @@ impl SiteConfig {
         if let Some(v) = &o.default_theme { self.default_theme = Some(v.clone()); }
         if let Some(v) = &o.locale        { self.locale        = Some(v.clone()); }
         if let Some(v) = &o.date_format   { self.date_format   = Some(v.clone()); }
-        if let Some(v) = o.posts_per_page { self.posts_per_page = Some(v); }
+        if let Some(v) = o.posts_per_page  { self.posts_per_page  = Some(v); }
+        if let Some(v) = &o.default_license { self.default_license = Some(v.clone()); }
     }
 }

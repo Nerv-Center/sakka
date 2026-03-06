@@ -32,6 +32,7 @@ pub struct UpdateSettings {
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
+    pub default_license: Option<String>,
     // Infrastructure settings (stored in sakka.toml — require restart)
     pub base_url: Option<String>,
     pub editor_tinymist_lsp: Option<bool>,
@@ -58,6 +59,7 @@ pub async fn get_settings(
         posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
         locale:         overrides.locale.or_else(|| config.locale.clone()),
         date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
+        default_license: overrides.default_license,
         editor:         config.editor.clone(),
     };
 
@@ -102,6 +104,10 @@ pub async fn update_settings(
     if let Some(date_format) = payload.date_format {
         let val = if date_format.is_empty() { "" } else { &date_format };
         s::set(&state.pool, s::SITE_DATE_FORMAT, val).await?;
+    }
+    if let Some(license) = payload.default_license {
+        let val = if license.is_empty() { "" } else { &license };
+        s::set(&state.pool, s::SITE_DEFAULT_LICENSE, val).await?;
     }
 
     // --- Infrastructure settings → TOML (require restart to take full effect) ---
@@ -157,6 +163,7 @@ pub async fn update_settings(
         posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
         locale:         overrides.locale.or_else(|| config.locale.clone()),
         date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
+        default_license: overrides.default_license,
         editor:         config.editor.clone(),
     };
 

@@ -26,6 +26,8 @@ pub struct PostInfo {
     sticky: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    license: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -55,6 +57,7 @@ pub struct CreatePost {
     visibility: Option<String>,
     sticky: Option<bool>,
     parent: Option<String>,
+    license: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +74,7 @@ pub struct UpdatePost {
     visibility: Option<String>,
     sticky: Option<bool>,
     parent: Option<String>,
+    license: Option<String>,
 }
 
 /// Wrapper around `Frontmatter::serialize_with_body` for convenience.
@@ -91,6 +95,7 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         visibility: fm.visibility.clone(),
         sticky: fm.sticky,
         parent: fm.parent.clone(),
+        license: fm.license.clone(),
     }
 }
 
@@ -110,6 +115,7 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
                 visibility: row.visibility,
                 sticky: row.sticky,
                 parent: row.parent,
+                license: row.license,
             },
             space: row.space,
             category: row.category,
@@ -262,6 +268,7 @@ pub async fn create(
         visibility: payload.visibility.unwrap_or_else(|| "public".to_string()),
         sticky: payload.sticky.unwrap_or(false),
         parent: payload.parent.filter(|s| !s.is_empty()),
+        license: payload.license.filter(|s| !s.is_empty()),
     };
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
@@ -384,6 +391,13 @@ pub async fn update(
             changes.push("parent");
         }
         fm.parent = new_val;
+    }
+    if let Some(ref license) = payload.license {
+        let new_val = if license.is_empty() { None } else { Some(license.clone()) };
+        if new_val != fm.license {
+            changes.push("license");
+        }
+        fm.license = new_val;
     }
 
     // Publishing clears stale publish_at — but not if a new schedule was

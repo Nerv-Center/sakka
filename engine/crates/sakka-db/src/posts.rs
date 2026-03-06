@@ -27,6 +27,8 @@ pub struct PostRow {
     /// The user_id of the account that first created this post via the API.
     /// `None` for posts created before auth was wired or synced from disk.
     pub author_id: Option<i64>,
+    /// Content license (e.g. "CC-BY-4.0"). `None` = use site default.
+    pub license: Option<String>,
 }
 
 pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
@@ -41,8 +43,8 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO posts
          (space, category, slug, title, date, summary, draft, sticky,
-          visibility, publish_at, content_type, parent, tags, file_mtime, author_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          visibility, publish_at, content_type, parent, tags, file_mtime, author_id, license)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(space, category, slug) DO UPDATE SET
            title        = excluded.title,
            date         = excluded.date,
@@ -54,7 +56,8 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
            content_type = excluded.content_type,
            parent       = excluded.parent,
            tags         = excluded.tags,
-           file_mtime   = excluded.file_mtime",
+           file_mtime   = excluded.file_mtime,
+           license      = excluded.license",
     )
     .bind(&row.space)
     .bind(&row.category)
@@ -71,6 +74,7 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     .bind(&row.tags)
     .bind(row.file_mtime)
     .bind(row.author_id)
+    .bind(&row.license)
     .execute(pool)
     .await?;
 
@@ -224,6 +228,7 @@ pub async fn sync_from_dir(pool: &SqlitePool, content_dir: &Path) -> Result<()> 
             content_type: fm.content_type,
             parent: fm.parent,
             tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
+            license: fm.license,
             file_mtime: mtime,
             author_id: None, // filesystem sync has no user context
         };
@@ -284,6 +289,7 @@ pub fn row_from_fm(
         content_type: fm.content_type.clone(),
         parent: fm.parent.clone(),
         tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
+        license: fm.license.clone(),
         file_mtime: file_mtime_ms(path).unwrap_or(0),
         author_id,
     }
@@ -325,6 +331,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1000,
             author_id: None,
+            license: None,
         };
         let row_b = PostRow {
             slug: "world".to_string(),
@@ -364,6 +371,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -435,6 +443,7 @@ mod tests {
             tags: r#"["rust","wasm","rust"]"#.to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -473,6 +482,7 @@ mod tests {
             tags: r#"["tag'; DELETE FROM posts;--","normal"]"#.to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -505,6 +515,7 @@ mod tests {
             tags: r#"["rust🦀","日本語","한국어"]"#.to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -537,6 +548,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -577,6 +589,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: Some(original_uid),
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -633,6 +646,7 @@ mod tests {
                 tags: "[]".to_string(),
                 file_mtime: 1,
                 author_id: None,
+                license: None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -666,6 +680,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -703,6 +718,7 @@ mod tests {
             tags: serde_json::to_string(&special_tags).unwrap(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -809,6 +825,7 @@ mod tests {
             visibility: "public".to_string(),
             sticky: false,
             parent: None,
+            license: None,
         };
 
         let cat_dir = tmp.path().join("content/blog/posts");
@@ -858,6 +875,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: Some(uid),
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -885,6 +903,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -922,6 +941,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -965,6 +985,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -1010,6 +1031,7 @@ mod tests {
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
+            license: None,
         };
         upsert(&pool, &row).await.unwrap();
         delete(&pool, "s", "c", "x").await.unwrap();

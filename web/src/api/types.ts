@@ -61,6 +61,7 @@ export interface PostInfo {
   visibility: string
   sticky: boolean
   parent?: string | null
+  license?: string | null
 }
 
 export interface PostEntry extends PostInfo {
@@ -83,6 +84,7 @@ export interface CreatePost {
   visibility?: string
   sticky?: boolean
   parent?: string
+  license?: string
 }
 
 export interface UpdatePost {
@@ -98,6 +100,7 @@ export interface UpdatePost {
   visibility?: string
   sticky?: boolean
   parent?: string
+  license?: string
 }
 
 // --- Trash ---
@@ -144,6 +147,7 @@ export interface SiteConfig {
   posts_per_page: number | null
   locale: string | null
   date_format: string | null
+  default_license: string | null
   editor?: EditorConfig
 }
 
@@ -161,6 +165,7 @@ export interface UpdateSettings {
   posts_per_page?: number
   locale?: string
   date_format?: string
+  default_license?: string
   editor_tinymist_lsp?: boolean
   editor_tinymist_path?: string
 }
