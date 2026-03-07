@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.19.1 - 2026-03-07
+#### Bug Fixes
+- (**engine**) DB hardening — 8 audit findings - (386e822) - 0xdev
+#### Refactoring
+- (**engine**) replace include_str! scaffold with include_dir! - (977dfbf) - 0xdev
+
+- - -
+
+## 0.17.1 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.19.1
+### Global changes
+
+- - -
+
 ## engine-0.19.0 - 2026-03-07
 #### Features
 - (**engine**) #media() Typst helper for images and video - (5ee4e84) - 0xdev
