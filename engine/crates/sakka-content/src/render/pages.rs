@@ -51,6 +51,9 @@ struct PostView {
     visibility: String,
     parent: String,
     license: String,
+    license_name: String,
+    license_badge: String,
+    license_url: String,
 }
 
 #[derive(Serialize)]
@@ -112,6 +115,21 @@ fn space_nav(graph: &ContentGraph) -> Vec<SpaceNav> {
         .collect()
 }
 
+/// Returns `(display_name, badge_filename, deed_url)` for a license slug.
+fn license_meta(slug: &str) -> (&'static str, &'static str, &'static str) {
+    match slug {
+        "CC-BY-4.0"       => ("CC BY 4.0",       "by.svg",       "https://creativecommons.org/licenses/by/4.0/"),
+        "CC-BY-SA-4.0"    => ("CC BY-SA 4.0",    "by-sa.svg",    "https://creativecommons.org/licenses/by-sa/4.0/"),
+        "CC-BY-NC-4.0"    => ("CC BY-NC 4.0",    "by-nc.svg",    "https://creativecommons.org/licenses/by-nc/4.0/"),
+        "CC-BY-NC-SA-4.0" => ("CC BY-NC-SA 4.0", "by-nc-sa.svg", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
+        "CC-BY-ND-4.0"    => ("CC BY-ND 4.0",    "by-nd.svg",    "https://creativecommons.org/licenses/by-nd/4.0/"),
+        "CC-BY-NC-ND-4.0" => ("CC BY-NC-ND 4.0", "by-nc-nd.svg", "https://creativecommons.org/licenses/by-nc-nd/4.0/"),
+        "CC0-1.0"         => ("CC0 1.0",          "cc-zero.svg",  "https://creativecommons.org/publicdomain/zero/1.0/"),
+        "GFDL-1.3"        => ("GFDL 1.3",         "gfdl.svg",     "https://www.gnu.org/licenses/fdl-1.3.html"),
+        _                 => ("", "", ""),
+    }
+}
+
 fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostView {
     let data = graph.content(content_id);
     let url = graph.url_path(content_id, &graph.config().base_url);
@@ -121,6 +139,7 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         .clone()
         .or_else(|| graph.config().default_license.clone())
         .unwrap_or_default();
+    let (lic_name, lic_badge, lic_url) = license_meta(&effective_license);
     PostView {
         title: data.frontmatter.title.clone(),
         date: data.frontmatter.date.clone(),
@@ -133,6 +152,9 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         visibility: data.frontmatter.visibility.clone(),
         parent: data.frontmatter.parent.clone().unwrap_or_default(),
         license: effective_license,
+        license_name: lic_name.to_string(),
+        license_badge: lic_badge.to_string(),
+        license_url: lic_url.to_string(),
     }
 }
 
@@ -605,6 +627,45 @@ fn render_wiki_page(
     ctx.insert("backlinks", &backlinks);
 
     engine.render(theme, "wiki_page.html", &ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn license_meta_known_slugs() {
+        let (name, badge, url) = license_meta("CC-BY-4.0");
+        assert_eq!(name, "CC BY 4.0");
+        assert_eq!(badge, "by.svg");
+        assert!(url.contains("creativecommons.org"));
+
+        let (name, badge, url) = license_meta("CC0-1.0");
+        assert_eq!(name, "CC0 1.0");
+        assert_eq!(badge, "cc-zero.svg");
+        assert!(url.contains("publicdomain"));
+
+        let (name, badge, url) = license_meta("GFDL-1.3");
+        assert_eq!(name, "GFDL 1.3");
+        assert_eq!(badge, "gfdl.svg");
+        assert!(url.contains("gnu.org"));
+    }
+
+    #[test]
+    fn license_meta_unknown_returns_empty() {
+        let (name, badge, url) = license_meta("MIT");
+        assert_eq!(name, "");
+        assert_eq!(badge, "");
+        assert_eq!(url, "");
+    }
+
+    #[test]
+    fn license_meta_all_rights_reserved_returns_empty() {
+        let (name, badge, url) = license_meta("All Rights Reserved");
+        assert_eq!(name, "");
+        assert_eq!(badge, "");
+        assert_eq!(url, "");
+    }
 }
 
 pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {

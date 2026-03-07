@@ -43,6 +43,20 @@
         {{ post.body | safe }}
     </div>
 
+    {% if post.license_badge %}
+    <footer class="post-license">
+        <a href="{{ post.license_url }}" rel="license">
+            <img src="{{ site.base_url }}/static/licenses/{{ post.license_badge }}"
+                 alt="{{ post.license_name }}" width="88" height="31" loading="lazy">
+        </a>
+        <span>Licensed under <a href="{{ post.license_url }}" rel="license">{{ post.license_name }}</a></span>
+    </footer>
+    {% elif post.license %}
+    <footer class="post-license">
+        <span>{{ post.license }}</span>
+    </footer>
+    {% endif %}
+
     {% if children | length > 0 %}
     <aside class="subpages">
         <h2>Subpages</h2>
