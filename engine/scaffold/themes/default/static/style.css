@@ -385,3 +385,172 @@ table.sortable th:hover { background: #e0e0e0; }
     color: var(--muted);
     margin-bottom: 2rem;
 }
+
+/* License badge footer */
+.post-license {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+.post-license img { flex-shrink: 0; }
+.post-license a { color: var(--muted); }
+.post-license a:hover { color: var(--accent); }
+
+/* ── Spoiler component ──────────────────────────────────────────────────────── */
+
+.sp-toggle { display: none; }
+
+.sp-wrap { position: relative; overflow: hidden; border-radius: 6px; }
+
+.sp-blur, .sp-mosaic, .sp-censored { position: relative; z-index: 0; }
+
+.sp-blur > .sp-body {
+    filter: blur(var(--spoiler-blur));
+    transition: filter 0.35s ease;
+    user-select: none;
+    pointer-events: none;
+}
+.sp-toggle:checked ~ .sp-wrap .sp-blur > .sp-body {
+    filter: none; user-select: auto; pointer-events: auto;
+}
+
+.sp-mosaic > .sp-body {
+    filter: url(#sp-pixelate);
+    user-select: none;
+    pointer-events: none;
+}
+.sp-toggle:checked ~ .sp-wrap .sp-mosaic > .sp-body {
+    filter: none; user-select: auto; pointer-events: auto;
+}
+
+.sp-censored > .sp-body {
+    filter: url(#sp-pixelate-censored);
+    user-select: none;
+    pointer-events: none;
+}
+.sp-toggle:checked ~ .sp-wrap .sp-censored > .sp-body {
+    filter: none; user-select: auto; pointer-events: auto;
+}
+
+.sp-btn {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    background: rgba(0, 0, 0, 0.08);
+    z-index: 1;
+    transition: background 0.2s, opacity 0.35s ease;
+}
+.sp-btn:hover { background: rgba(0, 0, 0, 0.18); }
+
+.sp-btn-dark,
+.sp-btn-dark:hover {
+    background: var(--spoiler-placeholder-bg);
+    color: var(--spoiler-placeholder-fg);
+}
+
+.sp-btn-label {
+    background: rgba(0, 0, 0, 0.7); color: #fff;
+    padding: 0.45rem 1rem; border-radius: 5px;
+    font-size: 0.85rem; pointer-events: none; white-space: nowrap;
+}
+.sp-btn-dark .sp-btn-label {
+    background: rgba(255, 255, 255, 0.15);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.sp-toggle:checked ~ .sp-wrap .sp-btn { opacity: 0; pointer-events: none; }
+
+.sp-rehide {
+    display: none; margin-top: 0.4rem;
+    padding: 0.3rem 0.75rem; background: transparent;
+    border: 1px solid var(--border); border-radius: 4px;
+    cursor: pointer; font-size: 0.78rem; color: var(--muted);
+}
+.sp-rehide:hover { color: var(--fg); border-color: var(--muted); }
+.sp-toggle:checked ~ .sp-rehide { display: inline-block; }
+
+.sp-body img, .sp-body video { width: 100%; display: block; border-radius: 6px; }
+
+/* ── Carousel component ─────────────────────────────────────────────────────── */
+
+.sakka-carousel {
+    position: relative;
+    overflow: hidden;
+    border-radius: 6px;
+    margin: 1.5rem 0;
+}
+
+.carousel-track {
+    display: flex;
+    transition: transform var(--carousel-transition, 300ms) ease;
+}
+
+.carousel-slide {
+    min-width: 100%;
+    max-height: var(--carousel-max-height, 500px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.carousel-slide img,
+.carousel-slide video {
+    width: 100%;
+    max-height: var(--carousel-max-height, 500px);
+    object-fit: var(--carousel-object-fit, contain);
+    display: block;
+}
+
+.carousel-prev,
+.carousel-next {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    border: none;
+    border-radius: 50%;
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 1.25rem;
+    cursor: pointer;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+.sakka-carousel:hover .carousel-prev,
+.sakka-carousel:hover .carousel-next,
+.sakka-carousel:focus-within .carousel-prev,
+.sakka-carousel:focus-within .carousel-next {
+    opacity: 1;
+}
+.carousel-prev:hover, .carousel-next:hover { background: rgba(0, 0, 0, 0.7); }
+.carousel-prev { left: 0.5rem; }
+.carousel-next { right: 0.5rem; }
+
+.carousel-dots {
+    display: flex;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 0;
+}
+.carousel-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    border: none;
+    background: var(--muted);
+    opacity: 0.4;
+    cursor: pointer;
+    transition: opacity 0.2s;
+    padding: 0;
+}
+.carousel-dot:hover { opacity: 0.7; }
+.carousel-dot-active { opacity: 1; background: var(--accent); }
+
+.carousel-hidden { display: none !important; }

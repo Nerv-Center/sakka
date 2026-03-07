@@ -472,8 +472,12 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
         .unwrap_or_else(|| "500".to_string());
     let cr_fit    = s::get(pool, s::CR_OBJECT_FIT).await?
         .unwrap_or_else(|| "contain".to_string());
+    let cr_arrows = s::get(pool, s::CR_SHOW_ARROWS).await?
+        .unwrap_or_else(|| "true".to_string());
+    let cr_dots   = s::get(pool, s::CR_SHOW_DOTS).await?
+        .unwrap_or_else(|| "true".to_string());
 
-    let css = format!(
+    let mut css = format!(
         "\n/* component vars — auto-generated, do not edit manually */\n\
          :root {{\n\
          \t--spoiler-blur: {blur}px;\n\
@@ -485,6 +489,12 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
          \t--carousel-object-fit: {cr_fit};\n\
          }}\n"
     );
+    if cr_arrows == "false" {
+        css.push_str(".carousel-prev, .carousel-next { display: none !important; }\n");
+    }
+    if cr_dots == "false" {
+        css.push_str(".carousel-dots { display: none !important; }\n");
+    }
 
     let style_path = output_dir.join("static").join("style.css");
     if style_path.exists() {
