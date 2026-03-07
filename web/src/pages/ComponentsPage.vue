@@ -65,14 +65,6 @@ const filtered = computed(() => {
               </div>
             </div>
             <p class="text-sm text-gray-500 leading-relaxed">{{ c.description }}</p>
-            <div class="mt-auto">
-              <button
-                class="text-xs px-3 py-1.5 rounded-md border border-indigo-200 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors"
-                @click.stop="router.push(`/components/${c.name}`)"
-              >
-                Configure
-              </button>
-            </div>
           </div>
         </div>
 

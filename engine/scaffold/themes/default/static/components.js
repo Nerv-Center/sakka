@@ -1,35 +1,3 @@
-// Theme switcher — dark / light toggle with localStorage persistence.
-// The initial theme is applied synchronously in <head> (see base.html) to
-// prevent flash. This module handles the toggle button and icon state.
-(function () {
-    function getTheme() {
-        var saved = localStorage.getItem('theme');
-        if (saved) return saved;
-        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-
-    function applyTheme(theme) {
-        document.documentElement.setAttribute('data-theme', theme);
-        localStorage.setItem('theme', theme);
-        var sun  = document.getElementById('theme-icon-sun');
-        var moon = document.getElementById('theme-icon-moon');
-        if (sun && moon) {
-            sun.style.display  = theme === 'dark'  ? 'none'  : '';
-            moon.style.display = theme === 'light' ? 'none'  : '';
-        }
-    }
-
-    // Sync icon state on load
-    applyTheme(getTheme());
-
-    var btn = document.getElementById('theme-toggle');
-    if (btn) {
-        btn.addEventListener('click', function () {
-            applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
-        });
-    }
-}());
-
 // Sortable tables — hooks into <table class="sortable"> with <thead>/<th>.
 // Uses data-enhanced to skip already-wired tables on re-render.
 document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(function(table) {
@@ -48,7 +16,6 @@ document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(functio
             var rows = Array.from(tbody.querySelectorAll('tr'));
             var asc = th.dataset.sort !== 'asc';
 
-            // Reset all headers to original text
             ths.forEach(function(h, i) { h.dataset.sort = ''; h.textContent = baseText[i]; });
             th.dataset.sort = asc ? 'asc' : 'desc';
             th.textContent = baseText[colIdx] + (asc ? ' \u25B2' : ' \u25BC');
@@ -58,7 +25,6 @@ document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(functio
                 var bText = b.children[colIdx] ? b.children[colIdx].textContent.trim() : '';
                 var aNum = parseFloat(aText);
                 var bNum = parseFloat(bText);
-
                 if (!isNaN(aNum) && !isNaN(bNum)) {
                     return asc ? aNum - bNum : bNum - aNum;
                 }
@@ -68,4 +34,206 @@ document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(functio
             rows.forEach(function(row) { tbody.appendChild(row); });
         });
     });
+});
+
+// Spoiler — progressive enhancement.
+// CSS checkbox hack handles show/hide; JS adds ARIA + click-to-rehide.
+document.querySelectorAll('.sp-toggle:not([data-enhanced])').forEach(function(checkbox) {
+    checkbox.dataset.enhanced = '1';
+    var wrap = checkbox.nextElementSibling;
+    var btn  = wrap ? wrap.querySelector('.sp-btn') : null;
+    var body = wrap ? wrap.querySelector('.sp-body') : null;
+
+    // Keyboard access for the reveal button.
+    if (btn) {
+        btn.setAttribute('role', 'button');
+        btn.setAttribute('tabindex', '0');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                checkbox.checked = true;
+                checkbox.dispatchEvent(new Event('change'));
+            }
+        });
+        checkbox.addEventListener('change', function() {
+            btn.setAttribute('aria-expanded', checkbox.checked ? 'true' : 'false');
+        });
+    }
+
+    // Click revealed content to re-hide.
+    // Bodies that contain a <video> are excluded entirely — video interaction
+    // (play, seek, volume) must work normally when the spoiler is revealed.
+    // pointer-events:none (CSS) makes the listener unreachable while hidden.
+    if (body && !body.querySelector('video')) {
+        body.addEventListener('click', function() {
+            if (!checkbox.checked) return;
+            checkbox.checked = false;
+            checkbox.dispatchEvent(new Event('change'));
+        });
+    }
+});
+
+// ── Carousel — progressive enhancement ─────────────────────────────────────
+// Without JS slides stack vertically (graceful degradation via CSS).
+// JS adds sliding, dots, arrows, swipe, keyboard, and optional autoplay.
+
+document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(function(carousel) {
+    carousel.dataset.enhanced = '1';
+    var track  = carousel.querySelector('.carousel-track');
+    var slides = Array.from(carousel.querySelectorAll('.carousel-slide'));
+    var prev   = carousel.querySelector('.carousel-prev');
+    var next   = carousel.querySelector('.carousel-next');
+    var dotsEl = carousel.querySelector('.carousel-dots');
+    if (!track || slides.length < 2) return;
+
+    var current  = 0;
+    var total    = slides.length;
+    var loop     = carousel.dataset.loop !== 'false';
+    var autoplay = carousel.dataset.autoplay === 'true';
+    var interval = parseInt(carousel.dataset.interval) || 5000;
+    var timer    = null;
+
+    // Build dots
+    var dots = [];
+    if (dotsEl) {
+        slides.forEach(function(_, i) {
+            var dot = document.createElement('button');
+            dot.className = 'carousel-dot' + (i === 0 ? ' carousel-dot-active' : '');
+            dot.setAttribute('aria-label', 'Go to slide ' + (i + 1));
+            dot.addEventListener('click', function() { goTo(i); });
+            dotsEl.appendChild(dot);
+            dots.push(dot);
+        });
+    }
+
+    function goTo(idx) {
+        if (loop) {
+            current = ((idx % total) + total) % total;
+        } else {
+            current = Math.max(0, Math.min(total - 1, idx));
+        }
+        track.style.transform = 'translateX(-' + (current * 100) + '%)';
+        dots.forEach(function(d, i) {
+            d.classList.toggle('carousel-dot-active', i === current);
+        });
+        resetAutoplay();
+    }
+
+    if (prev) prev.addEventListener('click', function() { goTo(current - 1); });
+    if (next) next.addEventListener('click', function() { goTo(current + 1); });
+
+    // Keyboard
+    carousel.setAttribute('tabindex', '0');
+    carousel.addEventListener('keydown', function(e) {
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); goTo(current - 1); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); goTo(current + 1); }
+    });
+
+    // Swipe
+    var startX = 0;
+    carousel.addEventListener('touchstart', function(e) {
+        startX = e.touches[0].clientX;
+    }, { passive: true });
+    carousel.addEventListener('touchend', function(e) {
+        var dx = e.changedTouches[0].clientX - startX;
+        if (Math.abs(dx) > 40) goTo(current + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+
+    // Autoplay
+    function resetAutoplay() {
+        if (timer) clearInterval(timer);
+        if (autoplay) timer = setInterval(function() { goTo(current + 1); }, interval);
+    }
+    resetAutoplay();
+});
+
+// ── Fixture preview messages (sent by the admin component editor) ──────────
+
+window.addEventListener('message', function(e) {
+    if (!e.data) return;
+
+    // Filter visible sections by spoiler mode when the editor tab changes.
+    if (e.data.type === 'highlight') {
+        var mode = e.data.mode;
+        document.querySelectorAll('.preview-section').forEach(function(el) {
+            el.style.display = el.dataset.mode === mode ? '' : 'none';
+        });
+        var first = document.querySelector('[data-mode="' + mode + '"]');
+        if (first) first.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+    }
+
+    // Swap all preview images with a custom source (DataURL or blob URL).
+    if (e.data.type === 'set-image') {
+        document.querySelectorAll('.sp-body img').forEach(function(img) {
+            img.src = e.data.src;
+        });
+        return;
+    }
+
+    // Swap all preview videos with a custom blob URL.
+    if (e.data.type === 'set-video') {
+        document.querySelectorAll('.sp-body video').forEach(function(video) {
+            video.src = e.data.src;
+            video.load();
+        });
+        return;
+    }
+
+    // Update all spoiler reveal button labels.
+    if (e.data.type === 'set-label-text') {
+        document.querySelectorAll('.sp-btn-label').forEach(function(el) {
+            el.textContent = e.data.text;
+        });
+        return;
+    }
+
+    // Set a CSS custom property on the document root (replaces direct contentDocument access).
+    if (e.data.type === 'set-css-var') {
+        document.documentElement.style.setProperty(e.data.name, e.data.value);
+        return;
+    }
+
+    // Update censored pre-blur stdDeviation (0 = disabled).
+    if (e.data.type === 'set-censor-blur') {
+        var el = document.getElementById('pfc-blur');
+        if (el) el.setAttribute('stdDeviation', Math.max(0, Math.min(8, parseFloat(e.data.value) || 0)));
+        return;
+    }
+
+    // Show/hide carousel arrows.
+    if (e.data.type === 'set-carousel-arrows') {
+        document.querySelectorAll('.carousel-prev, .carousel-next').forEach(function(el) {
+            el.classList.toggle('carousel-hidden', e.data.value === 'false');
+        });
+        return;
+    }
+
+    // Show/hide carousel dots.
+    if (e.data.type === 'set-carousel-dots') {
+        document.querySelectorAll('.carousel-dots').forEach(function(el) {
+            el.classList.toggle('carousel-hidden', e.data.value === 'false');
+        });
+        return;
+    }
+
+    // Update mosaic SVG filter block size.
+    if (e.data.type === 'set-mosaic') {
+        var v    = Math.max(4, Math.min(40, parseInt(e.data.size) || 10));
+        var half = Math.max(1, Math.floor(v / 2));
+        var xy   = half - 1;
+        ['pf-flood', 'pfc-flood'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) { el.setAttribute('x', xy); el.setAttribute('y', xy); }
+        });
+        ['pf-tile', 'pfc-tile'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) { el.setAttribute('width', v); el.setAttribute('height', v); }
+        });
+        ['pf-dilate', 'pfc-dilate'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) el.setAttribute('radius', half);
+        });
+    }
 });

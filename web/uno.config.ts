@@ -13,8 +13,16 @@ export default defineConfig({
     'i-carbon-text-short-paragraph',
     'i-carbon-tag',
     'i-carbon-send',
-    // Custom sakka icons (applied via dynamic :class in GROUPS)
+    // Component registry icons (applied via dynamic :class from API)
+    'i-carbon-view-off',
+    'i-carbon-carousel-horizontal',
+    // Component editor group icons (applied via dynamic :class)
     'i-sakka-blur-lines',
+    'i-carbon-stop-filled',
+    'i-carbon-opacity',
+    'i-carbon-fit-to-screen',
+    'i-carbon-touch-interaction',
+    'i-carbon-movement',
   ],
   presets: [
     presetWind(),
