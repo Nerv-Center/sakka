@@ -2,35 +2,14 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use anyhow::{anyhow, Result};
+use include_dir::{include_dir, Dir};
 
 use crate::cli::{NewKind, TokenAction};
 use sakka_content::config::SiteConfig;
 
-// Embedded scaffold files
-const SCAFFOLD_SAKKA_TOML: &str = include_str!("../scaffold/sakka.toml");
-const SCAFFOLD_BASE_HTML: &str = include_str!("../scaffold/themes/default/base.html");
-const SCAFFOLD_POST_HTML: &str = include_str!("../scaffold/themes/default/post.html");
-const SCAFFOLD_SPACE_INDEX_HTML: &str =
-    include_str!("../scaffold/themes/default/space_index.html");
-const SCAFFOLD_CATEGORY_INDEX_HTML: &str =
-    include_str!("../scaffold/themes/default/category_index.html");
-const SCAFFOLD_TAG_INDEX_HTML: &str = include_str!("../scaffold/themes/default/tag_index.html");
-const SCAFFOLD_HOME_HTML: &str = include_str!("../scaffold/themes/default/home.html");
-const SCAFFOLD_404_HTML: &str = include_str!("../scaffold/themes/default/404.html");
-const SCAFFOLD_STYLE_CSS: &str = include_str!("../scaffold/themes/default/static/style.css");
-const SCAFFOLD_COMPONENTS_JS: &str =
-    include_str!("../scaffold/themes/default/static/components.js");
-const SCAFFOLD_HIGHLIGHT_JS: &str =
-    include_str!("../scaffold/themes/default/static/highlight.min.js");
-const SCAFFOLD_HIGHLIGHT_CSS: &str =
-    include_str!("../scaffold/themes/default/static/highlight.min.css");
-const SCAFFOLD_HIGHLIGHT_INIT_JS: &str =
-    include_str!("../scaffold/themes/default/static/highlight-init.js");
-const SCAFFOLD_SPACE_TOML: &str = include_str!("../scaffold/content/example/_space.toml");
-const SCAFFOLD_CATEGORY_TOML: &str =
-    include_str!("../scaffold/content/example/general/_category.toml");
-const SCAFFOLD_HELLO_WORLD: &str =
-    include_str!("../scaffold/content/example/general/hello-world.typ");
+/// All scaffold files embedded at compile time. Adding files to the
+/// `scaffold/` directory automatically includes them — no Rust code changes.
+static SCAFFOLD: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/scaffold");
 
 pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     let site_name = name.unwrap_or_else(|| {
@@ -41,46 +20,15 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
             .to_string()
     });
 
-    // Write sakka.toml
-    let config = SCAFFOLD_SAKKA_TOML.replace("{{site_name}}", &site_name);
-    std::fs::write(project_dir.join("sakka.toml"), config)?;
+    // Extract the entire scaffold tree to the project directory
+    SCAFFOLD
+        .extract(project_dir)
+        .map_err(|e| anyhow!("Failed to extract scaffold: {}", e))?;
 
-    // Write theme files
-    let theme_dir = project_dir.join("themes/default");
-    let static_dir = theme_dir.join("static");
-    std::fs::create_dir_all(&static_dir)?;
-
-    std::fs::write(theme_dir.join("base.html"), SCAFFOLD_BASE_HTML)?;
-    std::fs::write(theme_dir.join("post.html"), SCAFFOLD_POST_HTML)?;
-    std::fs::write(
-        theme_dir.join("space_index.html"),
-        SCAFFOLD_SPACE_INDEX_HTML,
-    )?;
-    std::fs::write(
-        theme_dir.join("category_index.html"),
-        SCAFFOLD_CATEGORY_INDEX_HTML,
-    )?;
-    std::fs::write(theme_dir.join("tag_index.html"), SCAFFOLD_TAG_INDEX_HTML)?;
-    std::fs::write(theme_dir.join("home.html"), SCAFFOLD_HOME_HTML)?;
-    std::fs::write(theme_dir.join("404.html"), SCAFFOLD_404_HTML)?;
-    std::fs::write(static_dir.join("style.css"), SCAFFOLD_STYLE_CSS)?;
-    std::fs::write(static_dir.join("components.js"), SCAFFOLD_COMPONENTS_JS)?;
-    std::fs::write(static_dir.join("highlight.min.js"), SCAFFOLD_HIGHLIGHT_JS)?;
-    std::fs::write(static_dir.join("highlight.min.css"), SCAFFOLD_HIGHLIGHT_CSS)?;
-    std::fs::write(
-        static_dir.join("highlight-init.js"),
-        SCAFFOLD_HIGHLIGHT_INIT_JS,
-    )?;
-
-    // Write example content
-    let example_dir = project_dir.join("content/example/general");
-    std::fs::create_dir_all(&example_dir)?;
-    std::fs::write(
-        project_dir.join("content/example/_space.toml"),
-        SCAFFOLD_SPACE_TOML,
-    )?;
-    std::fs::write(example_dir.join("_category.toml"), SCAFFOLD_CATEGORY_TOML)?;
-    std::fs::write(example_dir.join("hello-world.typ"), SCAFFOLD_HELLO_WORLD)?;
+    // Apply template substitutions to sakka.toml
+    let toml_path = project_dir.join("sakka.toml");
+    let toml_content = std::fs::read_to_string(&toml_path)?;
+    std::fs::write(&toml_path, toml_content.replace("{{site_name}}", &site_name))?;
 
     println!("Initialized Sakka site: {}", site_name);
     println!("\nNext steps:");
