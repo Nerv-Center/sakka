@@ -11,6 +11,7 @@
     <meta property="og:site_name" content="{{ site.title }}">
     <meta name="base-url" content="{{ site.base_url }}">
     {% if site.description %}<meta name="description" content="{{ site.description }}">{% endif %}
+    {% block og_image %}<meta property="og:image" content="{{ site.base_url }}/og-image.png">{% endblock %}
     {% block head %}{% endblock %}
 </head>
 <body>

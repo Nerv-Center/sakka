@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { useEditorState } from '../../composables/useEditorState'
+import MediaPickerModal from '../MediaPickerModal.vue'
+
+defineProps<{ zone: 'header' | 'panel' }>()
+
+const { cover } = useEditorState()
+const showPicker = ref(false)
+
+const coverUrl = computed(() => {
+  if (!cover.value) return null
+  return `/media/${cover.value}`
+})
+
+function handleSelect(url: string) {
+  // Extract filename from URL like "/media/photo.jpg" → "photo.jpg"
+  const parts = url.split('/')
+  cover.value = parts[parts.length - 1]
+  showPicker.value = false
+}
+
+function clear() {
+  cover.value = null
+}
+</script>
+
+<template>
+  <!-- Header mode: compact inline -->
+  <template v-if="zone === 'header'">
+    <div class="flex items-center gap-2">
+      <div class="i-carbon-image text-sm text-gray-400 shrink-0"></div>
+      <span class="text-xs text-gray-500">{{ cover ? cover : 'No cover' }}</span>
+    </div>
+  </template>
+
+  <!-- Panel mode: full picker -->
+  <template v-else>
+    <div class="p-3 space-y-3">
+      <label class="text-xs font-medium text-gray-500 mb-1.5 block">Cover Image</label>
+
+      <!-- Thumbnail preview -->
+      <div v-if="cover" class="space-y-2">
+        <div class="rounded-md overflow-hidden border border-gray-200 bg-gray-50">
+          <img
+            :src="coverUrl!"
+            :alt="cover"
+            class="w-full h-32 object-cover"
+          />
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-gray-500 truncate">{{ cover }}</span>
+          <button
+            class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
+            @click="clear"
+          >
+            Remove
+          </button>
+        </div>
+      </div>
+
+      <!-- No cover placeholder -->
+      <div v-else class="text-center py-4 rounded-md border border-dashed border-gray-300 bg-gray-50">
+        <div class="i-carbon-image text-2xl text-gray-300 mx-auto mb-1"></div>
+        <p class="text-xs text-gray-400">No cover image set</p>
+      </div>
+
+      <button
+        class="w-full text-xs px-3 py-1.5 rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 cursor-pointer"
+        @click="showPicker = true"
+      >
+        {{ cover ? 'Change cover' : 'Choose from media' }}
+      </button>
+
+      <p class="text-xs text-gray-400 leading-relaxed">
+        Used as the background for social card previews (og:image).
+      </p>
+    </div>
+
+    <MediaPickerModal
+      v-if="showPicker"
+      @select="handleSelect"
+      @close="showPicker = false"
+    />
+  </template>
+</template>

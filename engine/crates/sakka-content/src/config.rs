@@ -26,6 +26,9 @@ pub struct SiteConfig {
     /// Default content license for posts (e.g. "CC-BY-4.0"). `None` = no license.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_license: Option<String>,
+    /// Site icon filename (in media/). Used in og:image social cards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// OIDC / OAuth2 providers. Each entry becomes a "Sign in with X" button.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub oidc: Vec<OidcProviderConfig>,

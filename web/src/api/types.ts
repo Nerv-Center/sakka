@@ -62,6 +62,7 @@ export interface PostInfo {
   sticky: boolean
   parent?: string | null
   license?: string | null
+  cover?: string | null
 }
 
 export interface PostEntry extends PostInfo {
@@ -85,6 +86,7 @@ export interface CreatePost {
   sticky?: boolean
   parent?: string
   license?: string
+  cover?: string
 }
 
 export interface UpdatePost {
@@ -101,6 +103,7 @@ export interface UpdatePost {
   sticky?: boolean
   parent?: string
   license?: string
+  cover?: string
 }
 
 // --- Trash ---

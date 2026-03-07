@@ -54,6 +54,8 @@ struct PostView {
     license_name: String,
     license_badge: String,
     license_url: String,
+    cover: String,
+    og_image: String,
 }
 
 #[derive(Serialize)]
@@ -140,6 +142,10 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         .or_else(|| graph.config().default_license.clone())
         .unwrap_or_default();
     let (lic_name, lic_badge, lic_url) = license_meta(&effective_license);
+    let (cat_id, cat) = graph.parent_category(content_id);
+    let (_, sub) = graph.parent_space_of_category(cat_id);
+    let og_image = format!("{}/{}/{}/og-image.png", sub.slug, cat.slug, data.slug);
+
     PostView {
         title: data.frontmatter.title.clone(),
         date: data.frontmatter.date.clone(),
@@ -155,6 +161,8 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         license_name: lic_name.to_string(),
         license_badge: lic_badge.to_string(),
         license_url: lic_url.to_string(),
+        cover: data.frontmatter.cover.clone().unwrap_or_default(),
+        og_image,
     }
 }
 

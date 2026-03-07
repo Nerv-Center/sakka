@@ -592,6 +592,7 @@ mod tests {
             sticky: false,
             parent: None,
             license: None,
+            cover: None,
         }
     }
 
@@ -612,6 +613,7 @@ mod tests {
             hooks: Default::default(),
             editor: Default::default(),
             default_license: None,
+            icon: None,
             oidc: vec![],
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
@@ -686,6 +688,7 @@ mod tests {
             sticky: false,
             parent: None,
             license: None,
+            cover: None,
         };
 
         let goku = graph.add_node(NodeKind::Content(ContentData {

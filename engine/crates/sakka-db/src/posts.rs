@@ -29,6 +29,8 @@ pub struct PostRow {
     pub author_id: Option<i64>,
     /// Content license (e.g. "CC-BY-4.0"). `None` = use site default.
     pub license: Option<String>,
+    /// Cover image filename from media library (for og:image background).
+    pub cover: Option<String>,
 }
 
 pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
@@ -43,8 +45,8 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     sqlx::query(
         "INSERT INTO posts
          (space, category, slug, title, date, summary, draft, sticky,
-          visibility, publish_at, content_type, parent, tags, file_mtime, author_id, license)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          visibility, publish_at, content_type, parent, tags, file_mtime, author_id, license, cover)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(space, category, slug) DO UPDATE SET
            title        = excluded.title,
            date         = excluded.date,
@@ -57,7 +59,8 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
            parent       = excluded.parent,
            tags         = excluded.tags,
            file_mtime   = excluded.file_mtime,
-           license      = excluded.license",
+           license      = excluded.license,
+           cover        = excluded.cover",
     )
     .bind(&row.space)
     .bind(&row.category)
@@ -75,6 +78,7 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     .bind(row.file_mtime)
     .bind(row.author_id)
     .bind(&row.license)
+    .bind(&row.cover)
     .execute(pool)
     .await?;
 
@@ -233,6 +237,7 @@ pub async fn sync_from_dir(pool: &SqlitePool, content_dir: &Path) -> Result<()> 
             parent: fm.parent,
             tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
             license: fm.license,
+            cover: fm.cover,
             file_mtime: mtime,
             author_id: None, // filesystem sync has no user context
         };
@@ -294,6 +299,7 @@ pub fn row_from_fm(
         parent: fm.parent.clone(),
         tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
         license: fm.license.clone(),
+        cover: fm.cover.clone(),
         file_mtime: file_mtime_ms(path).unwrap_or(0),
         author_id,
     }
@@ -336,6 +342,7 @@ mod tests {
             file_mtime: 1000,
             author_id: None,
             license: None,
+            cover: None,
         };
         let row_b = PostRow {
             slug: "world".to_string(),
@@ -376,6 +383,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -448,6 +456,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -487,6 +496,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -520,6 +530,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
 
         upsert(&pool, &row).await.unwrap();
@@ -553,6 +564,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -594,6 +606,7 @@ mod tests {
             file_mtime: 1,
             author_id: Some(original_uid),
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -651,6 +664,7 @@ mod tests {
                 file_mtime: 1,
                 author_id: None,
                 license: None,
+                cover: None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -685,6 +699,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -723,6 +738,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -830,6 +846,7 @@ mod tests {
             sticky: false,
             parent: None,
             license: None,
+            cover: None,
         };
 
         let cat_dir = tmp.path().join("content/blog/posts");
@@ -880,6 +897,7 @@ mod tests {
             file_mtime: 1,
             author_id: Some(uid),
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -908,6 +926,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -946,6 +965,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -990,6 +1010,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
 
@@ -1036,6 +1057,7 @@ mod tests {
             file_mtime: 1,
             author_id: None,
             license: None,
+            cover: None,
         };
         upsert(&pool, &row).await.unwrap();
         delete(&pool, "s", "c", "x").await.unwrap();
@@ -1074,6 +1096,7 @@ mod tests {
                 file_mtime: i,
                 author_id: None,
                 license: None,
+                cover: None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -1089,5 +1112,101 @@ mod tests {
 
         let beyond = list_all(&pool, 10, 100).await.unwrap();
         assert!(beyond.is_empty());
+    }
+
+    // ── Cover field ──────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_cover_field_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "covered".to_string(),
+            title: "Covered".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+            author_id: None,
+            license: None,
+            cover: Some("hero.jpg".to_string()),
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(rows[0].cover.as_deref(), Some("hero.jpg"));
+    }
+
+    #[tokio::test]
+    async fn test_cover_field_none_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "nocov".to_string(),
+            title: "No Cover".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+            author_id: None,
+            license: None,
+            cover: None,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert!(rows[0].cover.is_none(), "cover must be None, not empty string");
+    }
+
+    #[tokio::test]
+    async fn test_cover_field_updated_on_upsert() {
+        let pool = init_in_memory().await.unwrap();
+
+        let row = PostRow {
+            space: "s".to_string(),
+            category: "c".to_string(),
+            slug: "x".to_string(),
+            title: "T".to_string(),
+            date: "2026-01-01".to_string(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".to_string(),
+            publish_at: None,
+            content_type: "post".to_string(),
+            parent: None,
+            tags: "[]".to_string(),
+            file_mtime: 1,
+            author_id: None,
+            license: None,
+            cover: None,
+        };
+        upsert(&pool, &row).await.unwrap();
+
+        let updated = PostRow {
+            cover: Some("new-cover.png".to_string()),
+            file_mtime: 2,
+            ..row
+        };
+        upsert(&pool, &updated).await.unwrap();
+
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(rows[0].cover.as_deref(), Some("new-cover.png"));
     }
 }

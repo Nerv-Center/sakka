@@ -7,6 +7,7 @@ import TagsBlock from '../components/editor/TagsBlock.vue'
 import PublishingBlock from '../components/editor/PublishingBlock.vue'
 import LibraryBlock from '../components/editor/LibraryBlock.vue'
 import LicenseBlock from '../components/editor/LicenseBlock.vue'
+import CoverBlock from '../components/editor/CoverBlock.vue'
 
 export type BlockZone = 'header' | 'panel'
 
@@ -83,13 +84,23 @@ export const EDITOR_BLOCKS: EditorBlockDef[] = [
     hideable: true,
   },
   {
+    key: 'cover',
+    label: 'Cover',
+    icon: 'i-carbon-image',
+    component: CoverBlock,
+    allowedZones: ['header', 'panel'],
+    defaultZone: 'panel',
+    defaultOrder: 2,
+    hideable: true,
+  },
+  {
     key: 'library',
     label: 'Library',
     icon: 'i-carbon-code',
     component: LibraryBlock,
     allowedZones: ['panel'],
     defaultZone: 'panel',
-    defaultOrder: 2,
+    defaultOrder: 3,
     hideable: true,
   },
 ]

@@ -60,6 +60,9 @@ pub struct Frontmatter {
     /// Content license (e.g. "CC-BY-4.0"). None = use site default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// Cover image filename from media library (for og:image background).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
 }
 
 impl Frontmatter {
@@ -267,6 +270,7 @@ Content"#;
             sticky: false,
             parent: None,
             license: None,
+            cover: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(!serialized.contains("publish_at"), "publish_at=None should not appear");
@@ -274,6 +278,7 @@ Content"#;
         assert!(!serialized.contains("sticky"), "sticky=false should not appear");
         assert!(!serialized.contains("parent"), "parent=None should not appear");
         assert!(!serialized.contains("license"), "license=None should not appear");
+        assert!(!serialized.contains("cover"), "cover=None should not appear");
     }
 
     #[test]
@@ -312,10 +317,36 @@ Content"#;
             sticky: true,
             parent: None,
             license: None,
+            cover: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(serialized.contains("publish_at"), "publish_at should appear");
         assert!(serialized.contains("visibility"), "visibility should appear");
         assert!(serialized.contains("sticky"), "sticky should appear");
+    }
+
+    #[test]
+    fn test_cover_round_trip() {
+        let raw = r#"---
+title = "With Cover"
+date = "2026-01-01"
+cover = "hero.jpg"
+---
+
+Content"#;
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.cover.as_deref(), Some("hero.jpg"));
+
+        let serialized = fm.serialize_with_body("Content").unwrap();
+        assert!(serialized.contains("cover"), "cover should appear in TOML");
+        let (fm2, _) = parse_frontmatter(&serialized).unwrap();
+        assert_eq!(fm2.cover, fm.cover);
+    }
+
+    #[test]
+    fn test_cover_defaults_to_none() {
+        let raw = "---\ntitle = \"Basic\"\ndate = \"2026-01-01\"\n---\nContent";
+        let (fm, _) = parse_frontmatter(raw).unwrap();
+        assert!(fm.cover.is_none());
     }
 }

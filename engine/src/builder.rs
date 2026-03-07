@@ -10,6 +10,7 @@ use sakka_content::compiler::typst_compiler::{
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
 use sakka_content::render::feed;
+use sakka_content::render::og;
 use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
@@ -252,6 +253,10 @@ pub fn build(
     let search_json = generate_search_index(&graph);
     std::fs::write(output_dir.join("search-index.json"), search_json)?;
 
+    // Generate og:image social cards
+    println!("Generating social cards...");
+    generate_og_images(&graph, &themes_dir, project_dir, output_dir)?;
+
     // Copy theme static assets
     for theme_name in &theme_names {
         let static_dir = themes_dir.join(theme_name).join("static");
@@ -317,6 +322,123 @@ fn copy_content_assets(content_dir: &Path, output_dir: &Path) -> Result<()> {
         }
         std::fs::copy(path, dest)?;
     }
+    Ok(())
+}
+
+fn generate_og_images(
+    graph: &ContentGraph,
+    themes_dir: &Path,
+    project_dir: &Path,
+    output_dir: &Path,
+) -> Result<()> {
+    let config = graph.config();
+
+    // Extract theme colors from the active theme's style.css
+    let theme_name = config.default_theme.as_deref().unwrap_or("default");
+    let style_path = themes_dir.join(theme_name).join("static").join("style.css");
+    let style_css = std::fs::read_to_string(&style_path).unwrap_or_default();
+    let colors = og::extract_theme_colors(&style_css);
+
+    // Load site icon if configured
+    let media_dir = project_dir.join("media");
+    let icon_data = config.icon.as_ref().and_then(|name| {
+        std::fs::read(media_dir.join(name)).ok()
+    });
+    let icon_ref = icon_data.as_deref();
+
+    // Collect post data for parallel generation
+    struct PostOgData {
+        title: String,
+        summary: String,
+        space_slug: String,
+        space_name: String,
+        category_slug: String,
+        category_name: String,
+        date: String,
+        tags: Vec<String>,
+        cover_bytes: Option<Vec<u8>>,
+    }
+
+    let posts: Vec<PostOgData> = graph
+        .all_content()
+        .into_iter()
+        .map(|(cid, _, _)| {
+            let data = graph.content(cid);
+            let (cat_id, cat) = graph.parent_category(cid);
+            let (_, space) = graph.parent_space_of_category(cat_id);
+
+            let cover_bytes = data.frontmatter.cover.as_ref().and_then(|name| {
+                std::fs::read(media_dir.join(name)).ok()
+            });
+
+            PostOgData {
+                title: data.frontmatter.title.clone(),
+                summary: data.frontmatter.summary.clone().unwrap_or_default(),
+                space_slug: space.slug.clone(),
+                space_name: space.config.name.clone(),
+                category_slug: cat.slug.clone(),
+                category_name: cat.config.name.clone(),
+                date: data.frontmatter.date.clone(),
+                tags: data.frontmatter.tags.clone(),
+                cover_bytes,
+            }
+        })
+        .collect();
+
+    let site_title = &config.title;
+    let results: Vec<_> = posts
+        .par_iter()
+        .map(|post| {
+            let params = og::OgParams {
+                site_title,
+                title: &post.title,
+                summary: &post.summary,
+                space_name: &post.space_name,
+                category_name: &post.category_name,
+                date: &post.date,
+                tags: &post.tags,
+                colors: &colors,
+                icon_png: icon_ref,
+                cover_bytes: post.cover_bytes.as_deref(),
+            };
+            let png = og::generate_og_image(&params);
+            let out_path = output_dir
+                .join(&post.space_slug)
+                .join(&post.category_slug);
+            (out_path, png)
+        })
+        .collect();
+
+    for (i, (out_dir, png_result)) in results.into_iter().enumerate() {
+        match png_result {
+            Ok(png) => {
+                // Post slug is needed for the directory name — get it from the graph
+                let (cid, _, _) = graph.all_content()[i];
+                let data = graph.content(cid);
+                let post_dir = out_dir.join(&data.slug);
+                std::fs::create_dir_all(&post_dir)?;
+                std::fs::write(post_dir.join("og-image.png"), png)?;
+            }
+            Err(e) => {
+                eprintln!("  Warning: og:image generation failed: {}", e);
+            }
+        }
+    }
+
+    // Site-level default card
+    let site_desc = config.description.as_deref().unwrap_or("");
+    match og::generate_site_card(site_title, site_desc, &colors, icon_ref) {
+        Ok(png) => {
+            std::fs::write(output_dir.join("og-image.png"), png)?;
+        }
+        Err(e) => {
+            eprintln!("  Warning: site og:image generation failed: {}", e);
+        }
+    }
+
+    let count = posts.len();
+    println!("  Generated {} social card{}", count + 1, if count == 0 { "" } else { "s" });
+
     Ok(())
 }
 
@@ -470,6 +592,7 @@ mod tests {
             hooks: Default::default(),
             editor: Default::default(),
             default_license: None,
+            icon: None,
             oidc: vec![],
         }
     }

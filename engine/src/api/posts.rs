@@ -28,6 +28,8 @@ pub struct PostInfo {
     parent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     license: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -58,6 +60,7 @@ pub struct CreatePost {
     sticky: Option<bool>,
     parent: Option<String>,
     license: Option<String>,
+    cover: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +78,7 @@ pub struct UpdatePost {
     sticky: Option<bool>,
     parent: Option<String>,
     license: Option<String>,
+    cover: Option<String>,
 }
 
 /// Wrapper around `Frontmatter::serialize_with_body` for convenience.
@@ -96,6 +100,7 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         sticky: fm.sticky,
         parent: fm.parent.clone(),
         license: fm.license.clone(),
+        cover: fm.cover.clone(),
     }
 }
 
@@ -116,6 +121,7 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
                 sticky: row.sticky,
                 parent: row.parent,
                 license: row.license,
+                cover: row.cover,
             },
             space: row.space,
             category: row.category,
@@ -281,6 +287,7 @@ pub async fn create(
         sticky: payload.sticky.unwrap_or(false),
         parent: payload.parent.filter(|s| !s.is_empty()),
         license: payload.license.filter(|s| !s.is_empty()),
+        cover: payload.cover.filter(|s| !s.is_empty()),
     };
     let content = serialize_post(&fm, &payload.body)?;
     std::fs::write(&path, content)?;
@@ -410,6 +417,13 @@ pub async fn update(
             changes.push("license");
         }
         fm.license = new_val;
+    }
+    if let Some(ref cover) = payload.cover {
+        let new_val = if cover.is_empty() { None } else { Some(cover.clone()) };
+        if new_val != fm.cover {
+            changes.push("cover");
+        }
+        fm.cover = new_val;
     }
 
     // Publishing clears stale publish_at — but not if a new schedule was

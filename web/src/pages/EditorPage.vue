@@ -41,7 +41,7 @@ const es = useEditorState()
 const {
   title, summary, tags, selectedSpace, selectedCategory,
   customSlug, slugManuallyEdited, slugEditing, slug, date,
-  draft, body, versionNote, publishAt, visibility, sticky, license,
+  draft, body, versionNote, publishAt, visibility, sticky, license, cover,
   allSpaces, categories, allTags,
   isNew, isEditing, effectiveSlug, postStatus, init: initState, loadPost, reset: resetState,
 } = es
@@ -50,7 +50,7 @@ const {
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   title.value, body.value, tags.value, summary.value,
   draft.value, date.value, publishAt.value, visibility.value,
-  sticky.value, customSlug.value, license.value,
+  sticky.value, customSlug.value, license.value, cover.value,
   selectedSpace.value, selectedCategory.value,
 ])
 
@@ -418,7 +418,7 @@ onBeforeUnmount(() => {
 })
 
 // Autosave on frontmatter changes (ready is set after init to avoid false triggers)
-watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license], () => {
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover], () => {
   if (ready) scheduleAutosave()
 }, { deep: true })
 
@@ -701,6 +701,7 @@ async function doSave() {
         visibility: visibility.value,
         sticky: sticky.value,
         license: license.value ?? undefined,
+        cover: cover.value ?? undefined,
       })
       if (result.slug !== slug.value) {
         localStorage.removeItem(oldDraftKey)
@@ -721,6 +722,7 @@ async function doSave() {
         visibility: visibility.value,
         sticky: sticky.value,
         license: license.value ?? undefined,
+        cover: cover.value ?? undefined,
       })
       // Post created — switch to edit mode
       slug.value = result.slug

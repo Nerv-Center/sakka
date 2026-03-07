@@ -1,0 +1,526 @@
+use anyhow::{Context, Result};
+
+const WIDTH: u32 = 1200;
+const HEIGHT: u32 = 630;
+
+static INTER_VARIABLE: &[u8] = include_bytes!("../../fonts/InterVariable.ttf");
+
+pub struct ThemeColors {
+    pub bg: String,
+    pub fg: String,
+    pub accent: String,
+}
+
+impl Default for ThemeColors {
+    fn default() -> Self {
+        Self {
+            bg: "#1a1a2e".to_string(),
+            fg: "#ffffff".to_string(),
+            accent: "#e94560".to_string(),
+        }
+    }
+}
+
+/// Extract `--bg`, `--fg`, `--accent` CSS custom properties from a theme's
+/// style.css `:root { ... }` block.  Falls back to dark defaults.
+pub fn extract_theme_colors(style_css: &str) -> ThemeColors {
+    let mut colors = ThemeColors::default();
+
+    // Find `:root { ... }` block — simple brace-depth scan.
+    let Some(root_start) = style_css.find(":root") else {
+        return colors;
+    };
+    let after_root = &style_css[root_start..];
+    let Some(open) = after_root.find('{') else {
+        return colors;
+    };
+    let block = &after_root[open..];
+    let mut depth = 0;
+    let mut end = block.len();
+    for (i, ch) in block.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = i;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let root_block = &block[1..end];
+
+    fn extract_var(block: &str, name: &str) -> Option<String> {
+        let needle = format!("--{name}");
+        for line in block.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix(&needle) {
+                let rest = rest.trim_start();
+                if let Some(rest) = rest.strip_prefix(':') {
+                    let val = rest.trim().trim_end_matches(';').trim();
+                    if !val.is_empty() {
+                        return Some(val.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    if let Some(v) = extract_var(root_block, "bg") {
+        colors.bg = v;
+    }
+    if let Some(v) = extract_var(root_block, "fg") {
+        colors.fg = v;
+    }
+    if let Some(v) = extract_var(root_block, "accent") {
+        colors.accent = v;
+    }
+
+    colors
+}
+
+pub struct OgParams<'a> {
+    pub site_title: &'a str,
+    pub title: &'a str,
+    pub summary: &'a str,
+    pub space_name: &'a str,
+    pub category_name: &'a str,
+    pub date: &'a str,
+    pub tags: &'a [String],
+    pub colors: &'a ThemeColors,
+    pub icon_png: Option<&'a [u8]>,
+    pub cover_bytes: Option<&'a [u8]>,
+}
+
+/// Generate a 1200x630 PNG social card.
+pub fn generate_og_image(params: &OgParams) -> Result<Vec<u8>> {
+    let svg = build_svg(params);
+
+    let mut fontdb = fontdb::Database::new();
+    fontdb.load_font_data(INTER_VARIABLE.to_vec());
+
+    let opt = resvg::usvg::Options {
+        font_size: 16.0,
+        fontdb: std::sync::Arc::new(fontdb),
+        ..Default::default()
+    };
+
+    let tree = resvg::usvg::Tree::from_str(&svg, &opt)
+        .context("failed to parse og:image SVG")?;
+
+    let mut pixmap = if let Some(cover_bytes) = params.cover_bytes {
+        build_cover_pixmap(cover_bytes)?
+    } else {
+        let mut pm = resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT)
+            .context("failed to create pixmap")?;
+        // Fill with background color
+        let bg = parse_hex_color(&params.colors.bg);
+        pm.fill(resvg::tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
+        pm
+    };
+
+    resvg::render(&tree, resvg::tiny_skia::Transform::default(), &mut pixmap.as_mut());
+
+    pixmap.encode_png().context("failed to encode og:image PNG")
+}
+
+/// Build the SVG template string with text content.
+fn build_svg(params: &OgParams) -> String {
+    let fg = &params.colors.fg;
+    let accent = &params.colors.accent;
+
+    // Determine if we have a cover (use transparent bg so cover shows through)
+    let bg_fill = if params.cover_bytes.is_some() {
+        "transparent".to_string()
+    } else {
+        params.colors.bg.clone()
+    };
+
+    let title_lines = wrap_text(params.title, 32, 3);
+    let summary_lines = wrap_text(params.summary, 52, 2);
+
+    // Icon embedding
+    let icon_element = if let Some(icon_data) = params.icon_png {
+        let b64 = base64_encode(icon_data);
+        let mime = if icon_data.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+            "image/png"
+        } else {
+            "image/jpeg"
+        };
+        format!(
+            r#"<image href="data:{mime};base64,{b64}" x="48" y="36" width="48" height="48" />"#
+        )
+    } else {
+        String::new()
+    };
+
+    // Site title position (shifts right if icon is present)
+    let site_title_x = if params.icon_png.is_some() { 108 } else { 48 };
+
+    // Build title <text> with <tspan> lines
+    let title_y_start = 220;
+    let title_line_height = 52;
+    let title_tspans: String = title_lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let y = title_y_start + (i as i32) * title_line_height;
+            format!(r#"<tspan x="48" y="{y}">{}</tspan>"#, xml_escape(line))
+        })
+        .collect::<Vec<_>>()
+        .join("\n    ");
+
+    // Summary below title
+    let summary_y_start =
+        title_y_start + (title_lines.len() as i32) * title_line_height + 24;
+    let summary_line_height = 32;
+    let summary_tspans: String = summary_lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let y = summary_y_start + (i as i32) * summary_line_height;
+            format!(r#"<tspan x="48" y="{y}">{}</tspan>"#, xml_escape(line))
+        })
+        .collect::<Vec<_>>()
+        .join("\n    ");
+
+    // Tags
+    let tags_y = 580;
+    let tag_elements: String = if !params.tags.is_empty() {
+        let visible_tags: Vec<&String> = params.tags.iter().take(4).collect();
+        let mut x = 48;
+        let mut els = Vec::new();
+        for tag in &visible_tags {
+            let tag_text = xml_escape(tag);
+            let text_width = tag.len() as i32 * 10 + 24;
+            els.push(format!(
+                r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{accent}" opacity="0.25" />
+    <text x="{}" y="{tags_y}" font-family="Inter" font-size="14" fill="{accent}">{tag_text}</text>"#,
+                tags_y - 22,
+                x + 12,
+            ));
+            x += text_width + 8;
+        }
+        els.join("\n    ")
+    } else {
+        String::new()
+    };
+
+    // Date (bottom right)
+    let date_element = if !params.date.is_empty() {
+        format!(
+            r#"<text x="1152" y="{tags_y}" font-family="Inter" font-size="16" fill="{fg}" opacity="0.6" text-anchor="end">{}</text>"#,
+            xml_escape(params.date)
+        )
+    } else {
+        String::new()
+    };
+
+    // Space / category breadcrumb (top right)
+    let breadcrumb = if !params.category_name.is_empty() {
+        format!("{} / {}", params.space_name, params.category_name)
+    } else {
+        params.space_name.to_string()
+    };
+    let breadcrumb_element = format!(
+        r#"<text x="1152" y="64" font-family="Inter" font-size="16" fill="{fg}" opacity="0.5" text-anchor="end">{}</text>"#,
+        xml_escape(&breadcrumb)
+    );
+
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}">
+  <rect width="{WIDTH}" height="{HEIGHT}" fill="{bg_fill}" />
+  {icon_element}
+  <text x="{site_title_x}" y="68" font-family="Inter" font-weight="600" font-size="22" fill="{fg}" opacity="0.8">{site_title}</text>
+  {breadcrumb_element}
+  <text font-family="Inter" font-weight="700" font-size="42" fill="{fg}">
+    {title_tspans}
+  </text>
+  <text font-family="Inter" font-weight="400" font-size="22" fill="{fg}" opacity="0.7">
+    {summary_tspans}
+  </text>
+  {tag_elements}
+  {date_element}
+</svg>"#,
+        site_title = xml_escape(params.site_title),
+    )
+}
+
+/// Build a pixmap from cover image bytes with a dark overlay.
+fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
+    let img = image::load_from_memory(cover_bytes)
+        .context("failed to decode cover image")?;
+
+    let resized = img.resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3);
+    let rgba = resized.to_rgba8();
+
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(WIDTH, HEIGHT)
+        .context("failed to create cover pixmap")?;
+
+    // Copy image pixels
+    let src = rgba.as_raw();
+    let dst = pixmap.data_mut();
+    // tiny_skia stores premultiplied RGBA
+    for i in (0..src.len()).step_by(4) {
+        if i + 3 >= dst.len() {
+            break;
+        }
+        let r = src[i];
+        let g = src[i + 1];
+        let b = src[i + 2];
+        let a = src[i + 3];
+        // Premultiply
+        dst[i] = premultiply(r, a);
+        dst[i + 1] = premultiply(g, a);
+        dst[i + 2] = premultiply(b, a);
+        dst[i + 3] = a;
+    }
+
+    // Dark overlay (rgba 0,0,0, 0.55) — blend over each pixel
+    let overlay_a = (0.55 * 255.0) as u8;
+    let data = pixmap.data_mut();
+    for i in (0..data.len()).step_by(4) {
+        // src_over blend: overlay (0,0,0,overlay_a) over existing pixel
+        let da = data[i + 3];
+        let inv = 255 - overlay_a;
+        data[i] = (data[i] as u16 * inv as u16 / 255) as u8;
+        data[i + 1] = (data[i + 1] as u16 * inv as u16 / 255) as u8;
+        data[i + 2] = (data[i + 2] as u16 * inv as u16 / 255) as u8;
+        data[i + 3] = overlay_a + (da as u16 * inv as u16 / 255) as u8;
+    }
+
+    Ok(pixmap)
+}
+
+fn premultiply(c: u8, a: u8) -> u8 {
+    ((c as u16 * a as u16 + 127) / 255) as u8
+}
+
+/// Word-wrap text to `max_chars` per line, up to `max_lines` lines.
+/// Last line gets ellipsis if truncated.
+fn wrap_text(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+    if text.is_empty() {
+        return vec![];
+    }
+
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut lines = Vec::new();
+    let mut current_line = String::new();
+
+    for word in &words {
+        if current_line.is_empty() {
+            current_line = word.to_string();
+        } else if current_line.len() + 1 + word.len() <= max_chars {
+            current_line.push(' ');
+            current_line.push_str(word);
+        } else {
+            lines.push(current_line);
+            current_line = word.to_string();
+            if lines.len() >= max_lines {
+                break;
+            }
+        }
+    }
+
+    if !current_line.is_empty() && lines.len() < max_lines {
+        lines.push(current_line);
+    }
+
+    // If there are remaining words, add ellipsis to last line
+    let total_words_used: usize = lines.iter().map(|l| l.split_whitespace().count()).sum();
+    if total_words_used < words.len() {
+        if let Some(last) = lines.last_mut() {
+            if last.len() + 1 > max_chars.saturating_sub(1) {
+                // Truncate last line and add ellipsis
+                let truncated: String = last.chars().take(max_chars - 1).collect();
+                *last = format!("{}...", truncated.trim_end());
+            } else {
+                last.push_str("...");
+            }
+        }
+    }
+
+    lines
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn parse_hex_color(hex: &str) -> (u8, u8, u8) {
+    let hex = hex.trim_start_matches('#');
+    if hex.len() >= 6 {
+        let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(26);
+        let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(26);
+        let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(46);
+        (r, g, b)
+    } else {
+        (26, 26, 46) // dark default
+    }
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut result = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        result.push(CHARS[((triple >> 18) & 0x3F) as usize] as char);
+        result.push(CHARS[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            result.push(CHARS[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            result.push('=');
+        }
+        if chunk.len() > 2 {
+            result.push(CHARS[(triple & 0x3F) as usize] as char);
+        } else {
+            result.push('=');
+        }
+    }
+    result
+}
+
+/// Generate a default site-level og:image card (no post-specific content).
+pub fn generate_site_card(
+    site_title: &str,
+    site_description: &str,
+    colors: &ThemeColors,
+    icon_png: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    let params = OgParams {
+        site_title,
+        title: site_title,
+        summary: site_description,
+        space_name: "",
+        category_name: "",
+        date: "",
+        tags: &[],
+        colors,
+        icon_png,
+        cover_bytes: None,
+    };
+    generate_og_image(&params)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_theme_colors_parses_root() {
+        let css = r#"
+:root {
+  --bg: #1e1e2e;
+  --fg: #cdd6f4;
+  --accent: #f38ba8;
+  --other: something;
+}
+body { color: var(--fg); }
+"#;
+        let colors = extract_theme_colors(css);
+        assert_eq!(colors.bg, "#1e1e2e");
+        assert_eq!(colors.fg, "#cdd6f4");
+        assert_eq!(colors.accent, "#f38ba8");
+    }
+
+    #[test]
+    fn test_extract_theme_colors_fallback() {
+        let colors = extract_theme_colors("");
+        assert_eq!(colors.bg, "#1a1a2e");
+        assert_eq!(colors.fg, "#ffffff");
+        assert_eq!(colors.accent, "#e94560");
+    }
+
+    #[test]
+    fn test_extract_theme_colors_partial() {
+        let css = ":root { --bg: #000; }";
+        let colors = extract_theme_colors(css);
+        assert_eq!(colors.bg, "#000");
+        assert_eq!(colors.fg, "#ffffff"); // default
+        assert_eq!(colors.accent, "#e94560"); // default
+    }
+
+    #[test]
+    fn test_wrap_text_short() {
+        let lines = wrap_text("Hello world", 40, 3);
+        assert_eq!(lines, vec!["Hello world"]);
+    }
+
+    #[test]
+    fn test_wrap_text_wraps() {
+        let lines = wrap_text("This is a longer title that should wrap", 20, 3);
+        assert!(lines.len() >= 2, "should wrap into multiple lines");
+        assert!(lines[0].len() <= 20, "first line should respect max_chars");
+    }
+
+    #[test]
+    fn test_wrap_text_truncates_with_ellipsis() {
+        let text = "word ".repeat(30);
+        let lines = wrap_text(text.trim(), 20, 2);
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].ends_with("..."), "last line should end with ellipsis: {:?}", lines[1]);
+    }
+
+    #[test]
+    fn test_wrap_text_empty() {
+        let lines = wrap_text("", 40, 3);
+        assert!(lines.is_empty());
+    }
+
+    #[test]
+    fn test_xml_escape() {
+        assert_eq!(xml_escape("<b>Hello & \"world\"</b>"), "&lt;b&gt;Hello &amp; &quot;world&quot;&lt;/b&gt;");
+    }
+
+    #[test]
+    fn test_parse_hex_color() {
+        assert_eq!(parse_hex_color("#ff0000"), (255, 0, 0));
+        assert_eq!(parse_hex_color("#1a1a2e"), (26, 26, 46));
+        assert_eq!(parse_hex_color("ffffff"), (255, 255, 255));
+    }
+
+    #[test]
+    fn test_generate_og_image_produces_png() {
+        let colors = ThemeColors::default();
+        let params = OgParams {
+            site_title: "My Blog",
+            title: "Hello World",
+            summary: "A test post about things",
+            space_name: "Blog",
+            category_name: "General",
+            date: "2026-03-07",
+            tags: &["rust".to_string(), "blog".to_string()],
+            colors: &colors,
+            icon_png: None,
+            cover_bytes: None,
+        };
+        let png = generate_og_image(&params).unwrap();
+        // PNG magic bytes
+        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "output must be PNG");
+        assert!(png.len() > 1000, "PNG should be non-trivial size");
+    }
+
+    #[test]
+    fn test_generate_site_card() {
+        let colors = ThemeColors::default();
+        let png = generate_site_card("My Site", "A description", &colors, None).unwrap();
+        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47]);
+    }
+
+    #[test]
+    fn test_base64_encode() {
+        assert_eq!(base64_encode(b"Hello"), "SGVsbG8=");
+        assert_eq!(base64_encode(b"Hi"), "SGk=");
+        assert_eq!(base64_encode(b"Hey"), "SGV5");
+    }
+}
