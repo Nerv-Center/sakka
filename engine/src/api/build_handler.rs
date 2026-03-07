@@ -9,6 +9,7 @@ use crate::api::auth::AuthUser;
 use sakka_content::compiler::typst_compiler::{
     compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
 };
+use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
 use super::{require_editor_or_admin, ApiError};
@@ -43,7 +44,10 @@ pub async fn preview(
         .flatten()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| DEFAULT_SPOILER_REVEAL_LABEL.to_string());
-    match compile_typst(&payload.body, &lib_sources, &reveal_label) {
+    let media_base = SiteConfig::load(&state.project_dir)
+        .map(|c| c.media.base_url())
+        .unwrap_or_else(|_| "/media".to_string());
+    match compile_typst(&payload.body, &lib_sources, &reveal_label, &media_base) {
         Ok(html) => Ok(Json(serde_json::json!({ "html": html }))),
         Err(e) => Err(ApiError::bad_request(format!("{}", e))),
     }

@@ -1,6 +1,6 @@
 // sakka.typ — Sakka helper library for web-enriched Typst content.
 //
-// Usage: #import "sakka.typ": youtube, web-img, accordion, sort-table, spoiler
+// Usage: #import "sakka.typ": youtube, web-img, accordion, sort-table, spoiler, media
 //
 // These helpers emit HTML via html.elem() for elements that have no
 // native Typst equivalent. Theme CSS/JS handles styling and interactivity.
@@ -40,32 +40,70 @@
   )
 }
 
-/// Display an image from a URL, with optional caption.
+// ── Media ────────────────────────────────────────────────────────────────────
+
+#let _video-exts = (".mp4", ".webm", ".mov", ".ogg", ".ogv")
+
+#let _is-video(src) = {
+  let lower = lower(src)
+  _video-exts.any(ext => lower.ends-with(ext))
+}
+
+/// Include an image or video from the media library or an external URL.
 ///
-/// For local images, use Typst's native `#image()` instead.
+/// Accepts a media filename *or* a full URL. Filenames are resolved to the
+/// configured media URL — `/media/{name}` for local storage or the S3 CDN.
+/// Full URLs (`http://` / `https://`) are used as-is.
+///
+/// Video files (`.mp4`, `.webm`, `.mov`, `.ogg`, `.ogv`) automatically
+/// render as `<video>` with playback controls. Everything else renders
+/// as `<img>`.
+///
+/// Unlike Typst's native `#image()`, this outputs HTML tags directly
+/// with no base64 embedding — much better for web performance.
 ///
 /// ```typst
-/// #web-img("https://example.com/photo.jpg", alt: "A photo")
-/// #web-img("https://example.com/photo.jpg",
-///     alt: "A photo",
-///     caption: [Photo by Someone],
-///     width: "60%",
-/// )
+/// #import "sakka.typ": media
+///
+/// #media("photo.jpg")                                    // image
+/// #media("clip.mp4")                                     // video
+/// #media("https://example.com/photo.jpg", alt: "A photo") // external URL
+/// #media("photo.jpg", alt: "A scenic view", caption: [Photo by Someone])
+/// #media("banner.png", width: "60%")
 /// ```
-#let web-img(url, alt: "", caption: none, width: "80%") = {
-  let img = html.elem("img", attrs: (
-    src: url,
-    alt: alt,
-    style: "width:" + width + "; border-radius:8px",
-    loading: "lazy",
-  ))
+#let media(src, alt: "", caption: none, width: "100%") = {
+  let url = if src.starts-with("http://") or src.starts-with("https://") {
+    src
+  } else {
+    "__MEDIA_BASE__/" + src
+  }
+  let elem = if _is-video(src) {
+    html.elem("video", attrs: (
+      src: url,
+      controls: "",
+      preload: "metadata",
+      style: "width:" + width + "; border-radius:8px",
+    ))
+  } else {
+    html.elem("img", attrs: (
+      src: url,
+      alt: alt,
+      style: "width:" + width + "; border-radius:8px",
+      loading: "lazy",
+    ))
+  }
   if caption != none {
     html.elem("figure",
-      img + html.elem("figcaption", caption)
+      elem + html.elem("figcaption", caption)
     )
   } else {
-    img
+    elem
   }
+}
+
+/// Deprecated — use #media() instead, which handles both URLs and filenames.
+#let web-img(url, alt: "", caption: none, width: "80%") = {
+  media(url, alt: alt, caption: caption, width: width)
 }
 
 /// Create a collapsible accordion section using native <details>/<summary>.
@@ -158,12 +196,12 @@
 /// #import "sakka.typ": spoiler
 ///
 /// #spoiler[Snape kills Dumbledore.]
-/// #spoiler(style: "mosaic")[#image("reveal.png")]
-/// #spoiler(style: "censored")[#image("sensitive.png")]
+/// #spoiler(style: "mosaic")[#media("reveal.png")]
+/// #spoiler(style: "censored")[#media("sensitive.png")]
 /// #spoiler(style: "black")[Trigger warning content.]
 /// #spoiler(style: "black",
 ///          bg: "radial-gradient(circle, rgba(255,255,255,.25) 2px, transparent 2px) center/18px 18px, #111",
-///          label: "⚠ NSFW")[#image("nsfw.png")]
+///          label: "⚠ NSFW")[#media("nsfw.png")]
 /// ```
 ///
 /// Styles: "blur" (default) | "mosaic" | "censored" | "black"
@@ -212,8 +250,8 @@
 /// ```typst
 /// #import "sakka.typ": carousel
 ///
-/// #carousel(image("photo1.jpg"), image("photo2.jpg"), image("photo3.jpg"))
-/// #carousel(image("a.jpg"), image("b.jpg"), autoplay: true, interval: 3)
+/// #carousel(media("photo1.jpg"), media("photo2.jpg"), media("photo3.jpg"))
+/// #carousel(media("a.jpg"), media("b.jpg"), autoplay: true, interval: 3)
 /// ```
 ///
 /// Each positional argument is one slide (any content — images, text, mixed).

@@ -119,6 +119,24 @@ fn default_media_backend() -> String {
     "local".into()
 }
 
+impl MediaConfig {
+    /// Return the base URL prefix for media files.
+    ///
+    /// - Local backend → `/media`
+    /// - S3 backend → the configured `public_url` (falls back to `/media`)
+    pub fn base_url(&self) -> String {
+        if self.backend == "s3" {
+            self.public_url
+                .as_deref()
+                .unwrap_or("/media")
+                .trim_end_matches('/')
+                .to_string()
+        } else {
+            "/media".to_string()
+        }
+    }
+}
+
 impl Default for MediaConfig {
     fn default() -> Self {
         Self {

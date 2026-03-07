@@ -27,6 +27,7 @@ pub fn build(
     let lib_sources = load_lib_files(project_dir);
     let per_page = config.per_page();
     let hooks = config.hooks.clone();
+    let media_base = config.media.base_url();
 
     // Pre-build hooks
     run_hooks(&hooks.pre_build, "pre_build", project_dir)?;
@@ -43,9 +44,12 @@ pub fn build(
         .into_iter()
         .map(|(cid, _, _)| {
             let cache_key = graph.cache_key(cid);
-            // Include reveal_label in the hash so a label change invalidates
-            // cached posts and forces recompilation with the new default.
-            let hash = content_hash(&format!("{reveal_label}\0{}", graph.content(cid).typst_body));
+            // Include reveal_label and media_base in the hash so config
+            // changes invalidate cached posts and force recompilation.
+            let hash = content_hash(&format!(
+                "{reveal_label}\0{media_base}\0{}",
+                graph.content(cid).typst_body
+            ));
             (cid, cache_key, hash)
         })
         .collect();
@@ -63,7 +67,7 @@ pub fn build(
 
         let body = graph.content(*cid).typst_body.clone();
         print!("  Compiling {}...", cache_key);
-        match compile_typst(&body, &lib_sources, reveal_label) {
+        match compile_typst(&body, &lib_sources, reveal_label, &media_base) {
             Ok(html) => {
                 cache.insert(cache_key.clone(), *hash, html.clone());
                 graph.set_compiled_html(*cid, html);

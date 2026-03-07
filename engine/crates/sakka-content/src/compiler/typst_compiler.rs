@@ -72,10 +72,14 @@ pub const DEFAULT_SPOILER_REVEAL_LABEL: &str = "⚠ Spoiler — click to reveal"
 ///
 /// `reveal_label` is substituted into the `spoiler()` function's default
 /// label parameter so the configured text appears without per-call overrides.
+///
+/// `media_base` is the URL prefix for media files (e.g. `/media` or an S3
+/// CDN URL). It is substituted into the `media()` helper's src attribute.
 pub fn compile_typst(
     typst_body: &str,
     lib_sources: &[(String, String)],
     reveal_label: &str,
+    media_base: &str,
 ) -> Result<String> {
     let preprocessed = preprocess_wikilinks(typst_body);
 
@@ -84,7 +88,9 @@ pub fn compile_typst(
     let escaped_label = reveal_label
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
-    let helpers = SAKKA_HELPERS.replace("__SPOILER_REVEAL_LABEL__", &escaped_label);
+    let helpers = SAKKA_HELPERS
+        .replace("__SPOILER_REVEAL_LABEL__", &escaped_label)
+        .replace("__MEDIA_BASE__", media_base.trim_end_matches('/'));
 
     let mut sources: Vec<(&str, &str)> = vec![("sakka.typ", helpers.as_str())];
     for (name, content) in lib_sources {
@@ -115,7 +121,23 @@ pub fn compile_typst(
             anyhow!("{}", msgs.join("\n"))
         })?;
 
-    Ok(extract_body(&html))
+    let body = extract_body(&html);
+    postprocess_warnings(&body);
+    Ok(body)
+}
+
+/// Post-compilation warnings for patterns that indicate suboptimal output.
+///
+/// Separated from `compile_typst` so these checks are easy to remove or
+/// adjust as typst-html matures (e.g. once native `#image()` no longer
+/// emits base64, the warning below becomes obsolete and can be deleted).
+fn postprocess_warnings(html: &str) {
+    if html.contains("data:image/") {
+        eprintln!(
+            "  warning: #image() embeds images as base64, which hurts web performance. \
+             Use #media() from sakka.typ instead."
+        );
+    }
 }
 
 /// Format a `TypstAsLibError` into a human-readable error message.
@@ -258,7 +280,7 @@ mod tests {
         // Preprocessed wikilinks should produce valid Typst that compiles
         let src = "See [[goku]] for the character.";
         let preprocessed = preprocess_wikilinks(src);
-        let result = compile_typst(&preprocessed, &[]);
+        let result = compile_typst(&preprocessed, &[], "", "/media");
         assert!(result.is_ok(), "Preprocessed wikilink failed to compile: {:?}", result.err());
         let html = result.unwrap();
         assert!(html.contains("__wikilink:goku"), "placeholder href should survive compilation");
@@ -267,7 +289,7 @@ mod tests {
 
     #[test]
     fn test_basic_compilation() {
-        let html = compile_typst("= Hello\nSome text", &[]).unwrap();
+        let html = compile_typst("= Hello\nSome text", &[], "", "/media").unwrap();
         assert!(html.contains("Hello"));
         assert!(html.contains("Some text"));
     }
@@ -293,7 +315,7 @@ mod tests {
   ),
 )
 "#;
-        let html = compile_typst(source, &[]).unwrap();
+        let html = compile_typst(source, &[], "", "/media").unwrap();
         assert!(html.contains("youtube.com/embed/dQw4w9WgXcQ"), "youtube iframe missing");
         assert!(html.contains("example.com/img.jpg"), "web-img missing");
         assert!(html.contains("<details"), "accordion missing");
@@ -318,7 +340,7 @@ mod tests {
   ),
 )
 "#;
-        let html = compile_typst(source, &[]).unwrap();
+        let html = compile_typst(source, &[], "", "/media").unwrap();
         assert!(html.contains("<tfoot"), "tfoot missing");
     }
 
@@ -328,7 +350,7 @@ mod tests {
 #import "sakka.typ": youtube
 #youtube("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 "#;
-        let html = compile_typst(source, &[]).unwrap();
+        let html = compile_typst(source, &[], "", "/media").unwrap();
         assert!(html.contains("youtube.com/embed/dQw4w9WgXcQ"), "ID not extracted from full URL");
     }
 
@@ -338,7 +360,7 @@ mod tests {
 #import "sakka.typ": web-img
 #web-img("https://example.com/photo.jpg", alt: "A photo", caption: [Photo credit])
 "#;
-        let html = compile_typst(source, &[]).unwrap();
+        let html = compile_typst(source, &[], "", "/media").unwrap();
         assert!(html.contains("<figure"), "figure wrapper missing");
         assert!(html.contains("<figcaption"), "figcaption missing");
         assert!(html.contains("Photo credit"), "caption text missing");
@@ -359,7 +381,7 @@ mod tests {
             source.push(']');
         }
 
-        let result = compile_typst(&source, &[]);
+        let result = compile_typst(&source, &[], "", "/media");
         // We only care that it terminates — success or error is fine
         let _ = result;
     }
@@ -371,7 +393,7 @@ mod tests {
         let count = 1_000_000 / line.len();
         let source = line.repeat(count);
 
-        let result = compile_typst(&source, &[]);
+        let result = compile_typst(&source, &[], "", "/media");
         // Must terminate — success or error is acceptable
         let _ = result;
     }
@@ -379,7 +401,7 @@ mod tests {
     #[test]
     fn adversarial_invalid_syntax() {
         let source = "#let x = #let y = #let z = ))))[[[{{{}}}";
-        let result = compile_typst(source, &[]);
+        let result = compile_typst(source, &[], "", "/media");
         assert!(result.is_err(), "Garbage input should produce an error");
     }
 
@@ -394,7 +416,7 @@ mod tests {
 
 = Start
 "#;
-        let result = compile_typst(source, &[]);
+        let result = compile_typst(source, &[], "", "/media");
         // Typst has its own recursion depth limits — should error, not hang
         let _ = result;
     }
@@ -408,7 +430,7 @@ mod tests {
         }
         source.push(')');
 
-        let result = compile_typst(&source, &[]);
+        let result = compile_typst(&source, &[], "", "/media");
         // Must terminate
         let _ = result;
     }
@@ -417,7 +439,7 @@ mod tests {
     fn adversarial_long_single_line() {
         // Single line with 100K characters
         let source = "a".repeat(100_000);
-        let result = compile_typst(&source, &[]);
+        let result = compile_typst(&source, &[], "", "/media");
         let _ = result;
     }
 
@@ -431,14 +453,14 @@ mod tests {
 }
 Done: #i
 "#;
-        let result = compile_typst(source, &[]);
+        let result = compile_typst(source, &[], "", "/media");
         // Should terminate (bounded loop)
         assert!(result.is_ok(), "Bounded while loop should succeed");
     }
 
     #[test]
     fn adversarial_empty_input() {
-        let result = compile_typst("", &[]);
+        let result = compile_typst("", &[], "", "/media");
         // Empty input should succeed (produces empty HTML)
         assert!(result.is_ok(), "Empty input should compile");
     }
@@ -446,7 +468,7 @@ Done: #i
     #[test]
     fn adversarial_null_bytes() {
         let source = "Hello\0World\0\0\0";
-        let result = compile_typst(source, &[]);
+        let result = compile_typst(source, &[], "", "/media");
         // Should not panic — error or success are both fine
         let _ = result;
     }
@@ -463,7 +485,7 @@ Done: #i
 #import "greetings.typ": greet
 #greet("World")
 "#;
-        let html = compile_typst(source, &lib).unwrap();
+        let html = compile_typst(source, &lib, "", "/media").unwrap();
         assert!(html.contains("Hello,"), "lib function output missing");
         assert!(html.contains("World"), "lib function arg missing");
     }
@@ -486,7 +508,7 @@ Done: #i
 #shout("hey")
 #bold-text("important")
 "#;
-        let html = compile_typst(source, &libs).unwrap();
+        let html = compile_typst(source, &libs, "", "/media").unwrap();
         assert!(html.contains("HEY"), "shout function didn't uppercase");
         assert!(html.contains("important"), "bold-text content missing");
     }
@@ -503,7 +525,7 @@ Done: #i
 #greeting()
 #youtube("abc123")
 "#;
-        let html = compile_typst(source, &lib).unwrap();
+        let html = compile_typst(source, &lib, "", "/media").unwrap();
         assert!(html.contains("Custom hello"), "custom lib missing");
         assert!(html.contains("youtube.com/embed/abc123"), "sakka helper missing");
     }
@@ -542,6 +564,145 @@ Some body text
         assert_eq!(exports, vec!["my-func", "my_other_func"]);
     }
 
+    // --- #media() helper tests ---
+
+    #[test]
+    fn test_media_basic() {
+        let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("src=\"/media/photo.jpg\""), "media src missing");
+        assert!(html.contains("loading=\"lazy\""), "lazy loading missing");
+    }
+
+    #[test]
+    fn test_media_with_alt_and_caption() {
+        let source = r#"
+#import "sakka.typ": media
+#media("scenic.png", alt: "A scenic view", caption: [Photo by Someone])
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("src=\"/media/scenic.png\""), "media src missing");
+        assert!(html.contains("alt=\"A scenic view\""), "alt text missing");
+        assert!(html.contains("<figure"), "figure wrapper missing");
+        assert!(html.contains("<figcaption"), "figcaption missing");
+        assert!(html.contains("Photo by Someone"), "caption text missing");
+    }
+
+    #[test]
+    fn test_media_s3_base_url() {
+        let source = r#"
+#import "sakka.typ": media
+#media("banner.jpg")
+"#;
+        let html = compile_typst(source, &[], "", "https://cdn.example.com").unwrap();
+        assert!(
+            html.contains("src=\"https://cdn.example.com/banner.jpg\""),
+            "S3 CDN URL missing, got: {}",
+            html
+        );
+    }
+
+    #[test]
+    fn test_media_trailing_slash_stripped() {
+        let source = r#"
+#import "sakka.typ": media
+#media("img.png")
+"#;
+        // Trailing slash on media_base should not produce double slash
+        let html = compile_typst(source, &[], "", "https://cdn.example.com/").unwrap();
+        assert!(
+            html.contains("src=\"https://cdn.example.com/img.png\""),
+            "trailing slash should be stripped, got: {}",
+            html
+        );
+    }
+
+    #[test]
+    fn test_media_url_passthrough() {
+        let source = r#"
+#import "sakka.typ": media
+#media("https://example.com/photo.jpg", alt: "External")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(
+            html.contains("src=\"https://example.com/photo.jpg\""),
+            "full URL should be used as-is, got: {}",
+            html
+        );
+        assert!(!html.contains("/media/https"), "URL should not be prefixed with media base");
+    }
+
+    #[test]
+    fn test_web_img_delegates_to_media() {
+        let source = r#"
+#import "sakka.typ": web-img
+#web-img("https://example.com/photo.jpg", alt: "A photo")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(
+            html.contains("src=\"https://example.com/photo.jpg\""),
+            "web-img should delegate to media, got: {}",
+            html
+        );
+    }
+
+    // --- #media() video tests ---
+
+    #[test]
+    fn test_media_video_mp4() {
+        let source = r#"
+#import "sakka.typ": media
+#media("clip.mp4")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("<video"), "should emit <video> tag");
+        assert!(html.contains("src=\"/media/clip.mp4\""), "video src missing");
+        assert!(html.contains("controls"), "controls attr missing");
+        assert!(html.contains("preload=\"metadata\""), "preload missing");
+        assert!(!html.contains("<img"), "should NOT emit <img> for video");
+    }
+
+    #[test]
+    fn test_media_video_webm_with_caption() {
+        let source = r#"
+#import "sakka.typ": media
+#media("intro.webm", caption: [Opening scene])
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("<video"), "should emit <video> tag");
+        assert!(html.contains("<figure"), "figure wrapper missing");
+        assert!(html.contains("<figcaption"), "figcaption missing");
+        assert!(html.contains("Opening scene"), "caption text missing");
+    }
+
+    #[test]
+    fn test_media_video_url_passthrough() {
+        let source = r#"
+#import "sakka.typ": media
+#media("https://cdn.example.com/video.mp4")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("<video"), "should emit <video> for .mp4 URL");
+        assert!(
+            html.contains("src=\"https://cdn.example.com/video.mp4\""),
+            "full video URL should be used as-is"
+        );
+    }
+
+    #[test]
+    fn test_media_image_not_confused_with_video() {
+        let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("<img"), "jpg should emit <img>");
+        assert!(!html.contains("<video"), "jpg should NOT emit <video>");
+    }
+
     /// External @preview package imports must fail with a compile error —
     /// the package resolver is intentionally disabled to prevent untrusted
     /// code execution via the Typst registry.
@@ -549,7 +710,7 @@ Some body text
     fn test_external_package_import_blocked() {
         let source = r#"#import "@preview/note-me:0.6.0": note
 #note[Hello from a package!]"#;
-        let result = compile_typst(source, &[]);
+        let result = compile_typst(source, &[], "", "/media");
         assert!(result.is_err(), "External package import should have been blocked");
     }
 }
