@@ -20,6 +20,7 @@ web/node_modules
 web/dist
 web/test-results
 web/playwright-report
+web/e2e/.auth/
 
 # Secrets (tokens, keys — never commit)
 .secrets.toml
