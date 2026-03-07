@@ -62,15 +62,31 @@ pub async fn find_valid(
     Ok(row)
 }
 
-/// Mark an invitation as consumed. Called at registration time.
-pub async fn mark_used(pool: &SqlitePool, token_hash: &str) -> Result<()> {
+/// Atomically find a valid invitation and mark it as used in a single
+/// UPDATE … RETURNING statement. Eliminates the TOCTOU race between
+/// `find_valid()` and a separate `mark_used()` call — two concurrent
+/// requests with the same token cannot both succeed.
+///
+/// Returns `Some(row)` if the invitation was valid and is now consumed,
+/// or `None` if it was already used, expired, or doesn't exist.
+pub async fn claim(pool: &SqlitePool, token_hash: &str) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE invitations SET used_at = ? WHERE token_hash = ?")
-        .bind(now)
-        .bind(token_hash)
-        .execute(pool)
-        .await?;
-    Ok(())
+
+    let row = sqlx::query_as::<_, InvitationRow>(
+        "UPDATE invitations
+         SET used_at = ?
+         WHERE token_hash = ?
+           AND used_at IS NULL
+           AND expires_at > ?
+         RETURNING *",
+    )
+    .bind(now)
+    .bind(token_hash)
+    .bind(now)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row)
 }
 
 /// Delete a single invitation by its token hash (revoke). Returns true if it existed.
@@ -91,11 +107,13 @@ pub async fn delete_expired(pool: &SqlitePool) -> Result<()> {
     Ok(())
 }
 
-/// List all invitations (for the admin UI).
-pub async fn list(pool: &SqlitePool) -> Result<Vec<InvitationRow>> {
+/// List invitations (for the admin UI) with pagination.
+pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<InvitationRow>> {
     let rows = sqlx::query_as::<_, InvitationRow>(
-        "SELECT * FROM invitations ORDER BY created_at DESC",
+        "SELECT * FROM invitations ORDER BY created_at DESC LIMIT ? OFFSET ?",
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -136,16 +154,18 @@ mod tests {
     async fn test_used_invitation_not_found() {
         let pool = init_in_memory().await.unwrap();
         create(&pool, "usedhash", None, "author", None, 3600).await.unwrap();
-        mark_used(&pool, "usedhash").await.unwrap();
+        claim(&pool, "usedhash").await.unwrap();
         assert!(find_valid(&pool, "usedhash").await.unwrap().is_none());
     }
 
     #[tokio::test]
-    async fn test_mark_used_then_find_valid_returns_none() {
+    async fn test_claim_then_find_valid_returns_none() {
         let pool = init_in_memory().await.unwrap();
         create(&pool, "markhash", Some("a@b.com"), "editor", None, 3600).await.unwrap();
         assert!(find_valid(&pool, "markhash").await.unwrap().is_some());
-        mark_used(&pool, "markhash").await.unwrap();
+        let claimed = claim(&pool, "markhash").await.unwrap();
+        assert!(claimed.is_some(), "claim must return the invitation");
+        assert!(claimed.unwrap().used_at.is_some(), "claimed invitation must have used_at set");
         assert!(find_valid(&pool, "markhash").await.unwrap().is_none());
     }
 
@@ -167,7 +187,7 @@ mod tests {
         create(&pool, "h1", None, "author", None, 9999).await.unwrap();
         create(&pool, "h2", None, "editor", None, 9999).await.unwrap();
 
-        let invs = list(&pool).await.unwrap();
+        let invs = list(&pool, 1000, 0).await.unwrap();
         assert_eq!(invs.len(), 2);
     }
 
@@ -196,5 +216,56 @@ mod tests {
         create(&pool, "unihash", Some(email), "author", None, 3600).await.unwrap();
         let inv = find_valid(&pool, "unihash").await.unwrap().unwrap();
         assert_eq!(inv.email.as_deref(), Some(email));
+    }
+
+    /// Double-claim must fail: the second claim must return None because the
+    /// atomic UPDATE…RETURNING only matches rows where used_at IS NULL.
+    #[tokio::test]
+    async fn test_claim_is_atomic_no_double_use() {
+        let pool = init_in_memory().await.unwrap();
+        create(&pool, "atomichash", None, "author", None, 3600).await.unwrap();
+
+        let first = claim(&pool, "atomichash").await.unwrap();
+        assert!(first.is_some(), "first claim must succeed");
+
+        let second = claim(&pool, "atomichash").await.unwrap();
+        assert!(second.is_none(), "second claim must fail — invitation already consumed");
+    }
+
+    /// claim on expired invitation must return None.
+    #[tokio::test]
+    async fn test_claim_expired_returns_none() {
+        let pool = init_in_memory().await.unwrap();
+        create(&pool, "expclaimhash", None, "author", None, -1).await.unwrap();
+        assert!(claim(&pool, "expclaimhash").await.unwrap().is_none());
+    }
+
+    /// claim on nonexistent token must return None.
+    #[tokio::test]
+    async fn test_claim_nonexistent_returns_none() {
+        let pool = init_in_memory().await.unwrap();
+        assert!(claim(&pool, "ghost").await.unwrap().is_none());
+    }
+
+    /// Pagination: limit and offset must work correctly.
+    #[tokio::test]
+    async fn test_list_pagination() {
+        let pool = init_in_memory().await.unwrap();
+        for i in 0..5 {
+            create(&pool, &format!("page{i}"), None, "author", None, 9999).await.unwrap();
+        }
+
+        let page1 = list(&pool, 2, 0).await.unwrap();
+        assert_eq!(page1.len(), 2);
+
+        let page2 = list(&pool, 2, 2).await.unwrap();
+        assert_eq!(page2.len(), 2);
+
+        let page3 = list(&pool, 2, 4).await.unwrap();
+        assert_eq!(page3.len(), 1);
+
+        // Beyond end
+        let empty = list(&pool, 10, 100).await.unwrap();
+        assert!(empty.is_empty());
     }
 }

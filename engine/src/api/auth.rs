@@ -300,9 +300,11 @@ pub async fn register(
     }
 
     // --- Invitation check (before the registration_open gate) ---
-    let invitation = if let Some(ref inv_token) = body.invitation_token {
-        let hash = sha256_hex(inv_token);
-        let inv = sakka_db::invitations::find_valid(pool, &hash).await?;
+    // Validate the invitation exists and is valid, but don't consume it yet.
+    // The actual claim happens after user creation succeeds.
+    let inv_hash = body.invitation_token.as_ref().map(|t| sha256_hex(t));
+    let invitation = if let Some(ref hash) = inv_hash {
+        let inv = sakka_db::invitations::find_valid(pool, hash).await?;
         if inv.is_none() {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -365,10 +367,11 @@ pub async fn register(
 
     let user_id = sakka_db::users::create(pool, username, &password_hash, role_enum).await?;
 
-    // --- Consume invitation if used ---
-    if let Some(ref inv_token) = body.invitation_token {
-        let hash = sha256_hex(inv_token);
-        let _ = sakka_db::invitations::mark_used(pool, &hash).await;
+    // --- Atomically consume invitation if used ---
+    // Uses `claim()` — a single UPDATE...RETURNING — to eliminate the
+    // TOCTOU race between find_valid and a separate mark_used call.
+    if let Some(ref hash) = inv_hash {
+        let _ = sakka_db::invitations::claim(pool, hash).await;
     }
 
     // --- Create session ---

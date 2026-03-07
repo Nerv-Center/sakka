@@ -44,20 +44,29 @@ pub async fn find(pool: &SqlitePool, filename: &str) -> Result<Option<MediaRow>>
     Ok(row)
 }
 
-pub async fn list(pool: &SqlitePool) -> Result<Vec<MediaRow>> {
+pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        "SELECT * FROM media ORDER BY uploaded_at DESC",
+        "SELECT * FROM media ORDER BY uploaded_at DESC LIMIT ? OFFSET ?",
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
 }
 
-pub async fn list_by_uploader(pool: &SqlitePool, user_id: i64) -> Result<Vec<MediaRow>> {
+pub async fn list_by_uploader(
+    pool: &SqlitePool,
+    user_id: i64,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        "SELECT * FROM media WHERE uploaded_by = ? ORDER BY uploaded_at DESC",
+        "SELECT * FROM media WHERE uploaded_by = ? ORDER BY uploaded_at DESC LIMIT ? OFFSET ?",
     )
     .bind(user_id)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -175,7 +184,7 @@ mod tests {
         let row = make_row("img.png");
         upsert(&pool, &row).await.unwrap();
         upsert(&pool, &row).await.unwrap();
-        let all = list(&pool).await.unwrap();
+        let all = list(&pool, 1000, 0).await.unwrap();
         assert_eq!(all.len(), 1);
     }
 
@@ -231,7 +240,7 @@ mod tests {
             };
             upsert(&pool, &row).await.unwrap();
         }
-        let rows = list(&pool).await.unwrap();
+        let rows = list(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 3);
         assert!(rows[0].uploaded_at >= rows[1].uploaded_at);
         assert!(rows[1].uploaded_at >= rows[2].uploaded_at);
@@ -247,7 +256,7 @@ mod tests {
         upsert(&pool, &r1).await.unwrap();
         upsert(&pool, &r2).await.unwrap();
 
-        let alice_files = list_by_uploader(&pool, uid).await.unwrap();
+        let alice_files = list_by_uploader(&pool, uid, 1000, 0).await.unwrap();
         assert_eq!(alice_files.len(), 1);
         assert_eq!(alice_files[0].filename, "a.png");
     }
@@ -278,7 +287,7 @@ mod tests {
 
         sync_from_manifest(&pool, &manifest_path).await.unwrap();
 
-        let all = list(&pool).await.unwrap();
+        let all = list(&pool, 1000, 0).await.unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].filename, "photo.jpg");
         assert_eq!(all[0].sha256, "abcdef0123456789");
@@ -304,7 +313,7 @@ mod tests {
         sync_from_manifest(&pool, &manifest_path).await.unwrap();
 
         // Only the pre-existing row must remain.
-        let all = list(&pool).await.unwrap();
+        let all = list(&pool, 1000, 0).await.unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].filename, "existing.png");
     }
@@ -316,7 +325,7 @@ mod tests {
         let manifest_path = tmp.path().join(".manifest.json");
         // Manifest doesn't exist — must not error.
         sync_from_manifest(&pool, &manifest_path).await.unwrap();
-        assert!(list(&pool).await.unwrap().is_empty());
+        assert!(list(&pool, 1000, 0).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -329,7 +338,7 @@ mod tests {
         std::fs::write(&manifest_path, manifest.to_string()).unwrap();
 
         sync_from_manifest(&pool, &manifest_path).await.unwrap();
-        assert!(list(&pool).await.unwrap().is_empty());
+        assert!(list(&pool, 1000, 0).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -365,5 +374,53 @@ mod tests {
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, filename).await.unwrap().unwrap();
         assert_eq!(found.filename, filename);
+    }
+
+    /// Pagination: limit and offset must work correctly.
+    #[tokio::test]
+    async fn test_list_pagination() {
+        let pool = init_in_memory().await.unwrap();
+        let now = chrono::Utc::now().timestamp();
+        for i in 0..5_u32 {
+            let row = MediaRow {
+                filename:     format!("page{i}.png"),
+                content_type: "image/png".to_string(),
+                size:         100,
+                sha256:       format!("sha{i}"),
+                uploaded_at:  now + i as i64,
+                uploaded_by:  None,
+            };
+            upsert(&pool, &row).await.unwrap();
+        }
+
+        let page1 = list(&pool, 2, 0).await.unwrap();
+        assert_eq!(page1.len(), 2);
+
+        let page2 = list(&pool, 2, 2).await.unwrap();
+        assert_eq!(page2.len(), 2);
+
+        let page3 = list(&pool, 2, 4).await.unwrap();
+        assert_eq!(page3.len(), 1);
+
+        let beyond = list(&pool, 10, 100).await.unwrap();
+        assert!(beyond.is_empty());
+    }
+
+    /// Deleting a user must SET NULL on uploaded_by (ON DELETE SET NULL).
+    #[tokio::test]
+    async fn test_user_delete_sets_null_on_media() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "uploader").await;
+        let mut row = make_row("owned.png");
+        row.uploaded_by = Some(uid);
+        upsert(&pool, &row).await.unwrap();
+
+        crate::users::delete(&pool, uid).await.unwrap();
+
+        let found = find(&pool, "owned.png").await.unwrap().unwrap();
+        assert!(
+            found.uploaded_by.is_none(),
+            "uploaded_by must be SET NULL after user deletion"
+        );
     }
 }

@@ -156,8 +156,12 @@ pub async fn register_finish(
     let json = serde_json::to_string(&passkey)
         .map_err(|e| anyhow::anyhow!("failed to serialize passkey: {e}"))?;
 
+    let cred_id_hex = sakka_db::passkeys::cred_id_to_hex(passkey.cred_id().as_ref());
+
     let now    = chrono::Utc::now().timestamp();
-    let row_id = sakka_db::passkeys::insert(&state.pool, auth_user.id, &json, &name).await?;
+    let row_id = sakka_db::passkeys::insert(
+        &state.pool, auth_user.id, &json, &name, &cred_id_hex,
+    ).await?;
 
     // Fire-and-forget audit event
     let pool       = state.pool.clone();
@@ -252,7 +256,7 @@ pub async fn authenticate_finish(
     if let Ok(Some(row_id)) =
         sakka_db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
     {
-        let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id).await;
+        let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
     }
 
     // Issue a session token — identical flow to password login.

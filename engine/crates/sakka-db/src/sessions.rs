@@ -226,4 +226,40 @@ mod tests {
         assert!(find_for_user(&pool, "token-").await.unwrap().is_none());
         assert!(find_for_user(&pool, "token").await.unwrap().is_none());
     }
+
+    /// Deleting a user must cascade-delete their sessions (ON DELETE CASCADE).
+    #[tokio::test]
+    async fn test_cascade_delete_removes_sessions() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await;
+        create(&pool, "cascade-tok", uid, 3600).await.unwrap();
+        assert!(find_for_user(&pool, "cascade-tok").await.unwrap().is_some());
+
+        // Delete the user
+        crate::users::delete(&pool, uid).await.unwrap();
+
+        // Session must be gone due to ON DELETE CASCADE
+        assert!(
+            find_for_user(&pool, "cascade-tok").await.unwrap().is_none(),
+            "session must be cascade-deleted when user is removed"
+        );
+    }
+
+    /// PRAGMA foreign_keys must be ON — inserting a session with a
+    /// nonexistent user_id must fail with an FK violation.
+    #[tokio::test]
+    async fn test_foreign_key_enforcement() {
+        let pool = init_in_memory().await.unwrap();
+
+        // Verify FK pragma is active
+        let fk_on: (i64,) = sqlx::query_as("PRAGMA foreign_keys")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(fk_on.0, 1, "PRAGMA foreign_keys must be ON");
+
+        // Insert a session referencing a nonexistent user
+        let result = create(&pool, "fk-test-token", 99999, 3600).await;
+        assert!(result.is_err(), "FK violation must prevent inserting session for nonexistent user");
+    }
 }

@@ -24,21 +24,26 @@ pub async fn list_for_user(pool: &SqlitePool, user_id: i64) -> Result<Vec<Passke
 }
 
 /// Insert a newly registered passkey.  Returns the new row id.
+///
+/// `cred_id_hex` is the hex-encoded credential ID extracted from the
+/// credential JSON — stored in its own indexed column for O(1) lookup.
 pub async fn insert(
     pool:            &SqlitePool,
     user_id:         i64,
     credential_json: &str,
     name:            &str,
+    cred_id_hex:     &str,
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO passkeys (user_id, credential_json, name, created_at)
-         VALUES (?, ?, ?, ?) RETURNING id",
+        "INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
+         VALUES (?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user_id)
     .bind(credential_json)
     .bind(name)
     .bind(now)
+    .bind(cred_id_hex)
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -56,11 +61,13 @@ pub async fn delete(pool: &SqlitePool, id: i64, user_id: i64) -> Result<bool> {
 }
 
 /// Update `last_used_at` for a credential after a successful authentication.
-pub async fn update_last_used(pool: &SqlitePool, id: i64) -> Result<()> {
+/// Enforces ownership: the passkey must belong to `user_id`.
+pub async fn update_last_used(pool: &SqlitePool, id: i64, user_id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE passkeys SET last_used_at = ? WHERE id = ?")
+    sqlx::query("UPDATE passkeys SET last_used_at = ? WHERE id = ? AND user_id = ?")
         .bind(now)
         .bind(id)
+        .bind(user_id)
         .execute(pool)
         .await?;
     Ok(())
@@ -85,22 +92,30 @@ pub async fn load_discoverable(pool: &SqlitePool, user_id: i64) -> Result<Vec<Di
     Ok(passkeys.into_iter().map(DiscoverableKey::from).collect())
 }
 
+/// Encode credential ID bytes as a hex string for DB storage/lookup.
+pub fn cred_id_to_hex(cred_id: &[u8]) -> String {
+    cred_id.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Find the DB row id matching the credential id bytes returned by
 /// `AuthenticationResult::cred_id()` (used to update `last_used_at`).
+///
+/// Uses the indexed `cred_id` column for O(1) lookup instead of
+/// deserializing every credential JSON blob.
 pub async fn find_row_id_by_cred_id(
     pool:    &SqlitePool,
     user_id: i64,
     cred_id: &[u8],
 ) -> Result<Option<i64>> {
-    let rows = list_for_user(pool, user_id).await?;
-    for row in rows {
-        if let Ok(pk) = serde_json::from_str::<Passkey>(&row.credential_json) {
-            if pk.cred_id().as_ref() == cred_id {
-                return Ok(Some(row.id));
-            }
-        }
-    }
-    Ok(None)
+    let hex = cred_id_to_hex(cred_id);
+    let row: Option<(i64,)> = sqlx::query_as(
+        "SELECT id FROM passkeys WHERE cred_id = ? AND user_id = ?",
+    )
+    .bind(&hex)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|(id,)| id))
 }
 
 #[cfg(test)]
@@ -130,7 +145,7 @@ mod tests {
     async fn test_passkey_insert_and_list() {
         let pool = pool().await;
         let uid = create_user(&pool).await;
-        insert(&pool, uid, r#"{"fake":"json"}"#, "My Key").await.unwrap();
+        insert(&pool, uid, r#"{"fake":"json"}"#, "My Key", "aabb01").await.unwrap();
         let rows = list_for_user(&pool, uid).await.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "My Key");
@@ -147,7 +162,7 @@ mod tests {
             .await
             .unwrap();
 
-        let row_id = insert(&pool, uid_a, r#"{"fake":"json"}"#, "Alice Key").await.unwrap();
+        let row_id = insert(&pool, uid_a, r#"{"fake":"json"}"#, "Alice Key", "cc01").await.unwrap();
 
         // Bob cannot delete Alice's passkey
         let deleted = delete(&pool, row_id, uid_b).await.unwrap();
@@ -162,11 +177,64 @@ mod tests {
     async fn test_passkey_update_last_used() {
         let pool = pool().await;
         let uid = create_user(&pool).await;
-        let row_id = insert(&pool, uid, r#"{"fake":"json"}"#, "Key").await.unwrap();
+        let row_id = insert(&pool, uid, r#"{"fake":"json"}"#, "Key", "dd01").await.unwrap();
         let before = list_for_user(&pool, uid).await.unwrap()[0].last_used_at;
         assert!(before.is_none());
-        update_last_used(&pool, row_id).await.unwrap();
+        update_last_used(&pool, row_id, uid).await.unwrap();
         let after = list_for_user(&pool, uid).await.unwrap()[0].last_used_at;
         assert!(after.is_some());
+    }
+
+    /// update_last_used must enforce ownership — another user cannot update
+    /// someone else's passkey timestamp.
+    #[tokio::test]
+    async fn test_update_last_used_ownership() {
+        let pool = pool().await;
+        let uid_a = create_user(&pool).await;
+        let ph = bcrypt::hash("password123", 4).unwrap();
+        let uid_b = crate::users::create(&pool, "bob", &ph, crate::users::Role::Author)
+            .await
+            .unwrap();
+
+        let row_id = insert(&pool, uid_a, r#"{"fake":"json"}"#, "Key", "ee01").await.unwrap();
+
+        // Bob tries to update Alice's passkey — must be a no-op
+        update_last_used(&pool, row_id, uid_b).await.unwrap();
+        let row = list_for_user(&pool, uid_a).await.unwrap();
+        assert!(row[0].last_used_at.is_none(), "Bob must not be able to update Alice's passkey");
+
+        // Alice updates her own — must succeed
+        update_last_used(&pool, row_id, uid_a).await.unwrap();
+        let row = list_for_user(&pool, uid_a).await.unwrap();
+        assert!(row[0].last_used_at.is_some());
+    }
+
+    /// claim on an already-claimed invitation must return None (TOCTOU-safe).
+    #[tokio::test]
+    async fn test_cred_id_indexed_lookup() {
+        let pool = pool().await;
+        let uid = create_user(&pool).await;
+        let cred_bytes: &[u8] = &[0xaa, 0xbb, 0xcc];
+        let hex = cred_id_to_hex(cred_bytes);
+        insert(&pool, uid, r#"{"fake":"json"}"#, "Key", &hex).await.unwrap();
+
+        // Lookup by hex should find the row
+        let found = find_row_id_by_cred_id(&pool, uid, cred_bytes).await.unwrap();
+        assert!(found.is_some());
+
+        // Different cred_id should not find anything
+        let not_found = find_row_id_by_cred_id(&pool, uid, &[0xff]).await.unwrap();
+        assert!(not_found.is_none());
+    }
+
+    /// Duplicate cred_id (same passkey registered twice) must be rejected
+    /// by the UNIQUE index on cred_id.
+    #[tokio::test]
+    async fn test_duplicate_cred_id_rejected() {
+        let pool = pool().await;
+        let uid = create_user(&pool).await;
+        insert(&pool, uid, r#"{"fake":"json1"}"#, "Key1", "dupe01").await.unwrap();
+        let result = insert(&pool, uid, r#"{"fake":"json2"}"#, "Key2", "dupe01").await;
+        assert!(result.is_err(), "duplicate cred_id must be rejected by UNIQUE index");
     }
 }

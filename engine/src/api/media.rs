@@ -116,12 +116,17 @@ impl From<sakka_db::media::MediaRow> for AdminMediaEntry {
     }
 }
 
+/// Default page size for paginated list endpoints.
+const DEFAULT_PAGE_SIZE: i64 = 100;
+
 #[derive(Deserialize)]
 pub struct AdminMediaQuery {
     pub uploader: Option<i64>,
+    pub limit:    Option<i64>,
+    pub offset:   Option<i64>,
 }
 
-/// `GET /api/admin/media[?uploader=<user_id>]`
+/// `GET /api/admin/media[?uploader=<user_id>&limit=100&offset=0]`
 ///
 /// Returns media metadata from the DB index, optionally filtered by uploader.
 /// Unlike the public `GET /api/media` endpoint (which reads from the filesystem),
@@ -133,9 +138,12 @@ pub async fn list_admin(
 ) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
     require_admin(&auth_user)?;
 
+    let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let offset = query.offset.unwrap_or(0);
+
     let rows = match query.uploader {
-        Some(uid) => sakka_db::media::list_by_uploader(&state.pool, uid).await?,
-        None      => sakka_db::media::list(&state.pool).await?,
+        Some(uid) => sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?,
+        None      => sakka_db::media::list(&state.pool, limit, offset).await?,
     };
 
     Ok(Json(rows.into_iter().map(AdminMediaEntry::from).collect()))

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
@@ -11,6 +11,9 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
 use super::{require_admin, ApiError};
+
+/// Default page size for paginated list endpoints.
+const DEFAULT_PAGE_SIZE: i64 = 100;
 
 fn sha256_hex(input: &str) -> String {
     Sha256::digest(input.as_bytes())
@@ -44,16 +47,25 @@ impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
     }
 }
 
-/// `GET /api/admin/invitations`
+/// `GET /api/admin/invitations[?limit=100&offset=0]`
 ///
 /// Returns all invitations (pending and used), newest first. Requires admin.
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<InvitationEntry>>, ApiError> {
     require_admin(&auth_user)?;
-    let rows = sakka_db::invitations::list(&state.pool).await?;
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let offset = params.offset.unwrap_or(0);
+    let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
     Ok(Json(rows.into_iter().map(InvitationEntry::from).collect()))
+}
+
+#[derive(Deserialize)]
+pub struct PaginationParams {
+    pub limit:  Option<i64>,
+    pub offset: Option<i64>,
 }
 
 #[derive(Deserialize)]

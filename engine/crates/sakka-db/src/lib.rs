@@ -26,7 +26,11 @@ pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
         // Retry for up to 5 s when another writer holds the lock.
         // Without this, concurrent API requests (e.g. during E2E tests with
         // multiple parallel workers) silently fail with SQLITE_BUSY.
-        .busy_timeout(Duration::from_secs(5));
+        .busy_timeout(Duration::from_secs(5))
+        // Enforce foreign key constraints. SQLx 0.8 may enable this by
+        // default, but being explicit guarantees correctness regardless of
+        // library version.
+        .pragma("foreign_keys", "ON");
 
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
@@ -46,9 +50,12 @@ pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
 /// In-memory pool for unit tests (migrations still applied).
 /// Public so external test crates can use it.
 pub async fn init_in_memory() -> Result<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .pragma("foreign_keys", "ON");
+
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
-        .connect("sqlite::memory:")
+        .connect_with(options)
         .await?;
 
     sqlx::migrate!("./migrations").run(&pool).await?;

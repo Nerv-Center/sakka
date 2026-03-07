@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -123,10 +123,22 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
     }
 }
 
+/// Default page size for paginated list endpoints.
+const DEFAULT_PAGE_SIZE: i64 = 100;
+
+#[derive(Deserialize)]
+pub struct PaginationParams {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
 pub async fn list_all(
     State(state): State<Arc<AppState>>,
+    Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
-    let rows = sakka_db::posts::list_all(&state.pool).await?;
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let offset = params.offset.unwrap_or(0);
+    let rows = sakka_db::posts::list_all(&state.pool, limit, offset).await?;
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 

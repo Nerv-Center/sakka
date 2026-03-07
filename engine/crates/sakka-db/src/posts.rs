@@ -92,10 +92,14 @@ pub async fn delete(pool: &SqlitePool, space: &str, category: &str, slug: &str) 
     Ok(())
 }
 
-pub async fn list_all(pool: &SqlitePool) -> Result<Vec<PostRow>> {
-    let rows = sqlx::query_as::<_, PostRow>("SELECT * FROM posts ORDER BY date DESC")
-        .fetch_all(pool)
-        .await?;
+pub async fn list_all(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
+    let rows = sqlx::query_as::<_, PostRow>(
+        "SELECT * FROM posts ORDER BY date DESC LIMIT ? OFFSET ?",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
 
     Ok(rows)
 }
@@ -344,7 +348,7 @@ mod tests {
         upsert(&pool, &row_a).await.unwrap();
         upsert(&pool, &row_b).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 2);
         // Ordered by date DESC
         assert_eq!(rows[0].slug, "world");
@@ -375,10 +379,10 @@ mod tests {
         };
 
         upsert(&pool, &row).await.unwrap();
-        assert_eq!(list_all(&pool).await.unwrap().len(), 1);
+        assert_eq!(list_all(&pool, 1000, 0).await.unwrap().len(), 1);
 
         delete(&pool, "s", "c", "x").await.unwrap();
-        assert!(list_all(&pool).await.unwrap().is_empty());
+        assert!(list_all(&pool, 1000, 0).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -392,7 +396,7 @@ mod tests {
         let content_dir = tmp.path().join("content");
         sync_from_dir(&pool, &content_dir).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 2);
         let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
         assert!(titles.contains(&"Alpha Post"));
@@ -409,7 +413,7 @@ mod tests {
 
         let content_dir = tmp.path().join("content");
         sync_from_dir(&pool, &content_dir).await.unwrap();
-        assert_eq!(list_all(&pool).await.unwrap().len(), 2);
+        assert_eq!(list_all(&pool, 1000, 0).await.unwrap().len(), 2);
 
         // Remove one file
         std::fs::remove_file(
@@ -418,7 +422,7 @@ mod tests {
         .unwrap();
         sync_from_dir(&pool, &content_dir).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].slug, "keep");
     }
@@ -487,7 +491,7 @@ mod tests {
 
         upsert(&pool, &row).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 1, "table must survive injection attempts");
         assert_eq!(rows[0].title, "'; DROP TABLE posts; SELECT '1'='1");
         assert_eq!(rows[0].summary.as_deref(), Some("UNION SELECT * FROM posts WHERE '1'='1"));
@@ -520,7 +524,7 @@ mod tests {
 
         upsert(&pool, &row).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "日本語 🦀 العربية Ünïcödë");
         assert_eq!(rows[0].summary.as_deref(), Some("한국어 \u{200f}RTL\u{200e} mixed"));
@@ -552,7 +556,7 @@ mod tests {
         };
         upsert(&pool, &row).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert!(rows[0].summary.is_none(), "summary must be None, not an empty string");
         assert!(rows[0].publish_at.is_none());
         assert!(rows[0].parent.is_none());
@@ -602,7 +606,7 @@ mod tests {
         };
         upsert(&pool, &updated).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 1, "must not create duplicate row on conflict");
         assert_eq!(rows[0].title, "Updated");
         assert!(rows[0].draft);
@@ -616,7 +620,7 @@ mod tests {
     async fn test_delete_nonexistent_is_noop() {
         let pool = init_in_memory().await.unwrap();
         delete(&pool, "ghost", "phantom", "missing").await.unwrap();
-        assert!(list_all(&pool).await.unwrap().is_empty());
+        assert!(list_all(&pool, 1000, 0).await.unwrap().is_empty());
     }
 
     // ── list_all ordering ──────────────────────────────────────────────────────
@@ -651,7 +655,7 @@ mod tests {
             upsert(&pool, &row).await.unwrap();
         }
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows[0].slug, "newest");
         assert_eq!(rows[1].slug, "middle");
         assert_eq!(rows[2].slug, "oldest");
@@ -747,7 +751,7 @@ mod tests {
         sync_from_dir(&pool, &content_dir).await.unwrap();
         sync_from_dir(&pool, &content_dir).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 1, "idempotent sync must not duplicate rows");
     }
 
@@ -772,7 +776,7 @@ mod tests {
         // Second sync — file mtime is identical, row must NOT be re-parsed.
         sync_from_dir(&pool, &content_dir).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(
             rows[0].title, "Corrupted",
             "unchanged file must be skipped (mtime-based optimization)"
@@ -796,7 +800,7 @@ mod tests {
 
         sync_from_dir(&pool, &content_dir).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows[0].title, "Updated Title", "modified file must be re-synced");
     }
 
@@ -839,7 +843,7 @@ mod tests {
         let content_dir = tmp.path().join("content");
         sync_from_dir(&pool, &content_dir).await.unwrap();
 
-        let rows = list_all(&pool).await.unwrap();
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows.len(), 1, "table must survive injection via file content");
         assert_eq!(rows[0].title, dangerous_title);
 
@@ -1044,5 +1048,46 @@ mod tests {
         .unwrap();
 
         assert_eq!(hits, 0, "FTS must be cleaned after delete");
+    }
+
+    // ── Pagination ───────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_list_all_pagination() {
+        let pool = init_in_memory().await.unwrap();
+
+        for i in 0..5 {
+            let row = PostRow {
+                space: "s".to_string(),
+                category: "c".to_string(),
+                slug: format!("p{i}"),
+                title: format!("Post {i}"),
+                date: format!("2026-01-0{}", i + 1),
+                summary: None,
+                draft: false,
+                sticky: false,
+                visibility: "public".to_string(),
+                publish_at: None,
+                content_type: "post".to_string(),
+                parent: None,
+                tags: "[]".to_string(),
+                file_mtime: i,
+                author_id: None,
+                license: None,
+            };
+            upsert(&pool, &row).await.unwrap();
+        }
+
+        let page1 = list_all(&pool, 2, 0).await.unwrap();
+        assert_eq!(page1.len(), 2);
+
+        let page2 = list_all(&pool, 2, 2).await.unwrap();
+        assert_eq!(page2.len(), 2);
+
+        let page3 = list_all(&pool, 2, 4).await.unwrap();
+        assert_eq!(page3.len(), 1);
+
+        let beyond = list_all(&pool, 10, 100).await.unwrap();
+        assert!(beyond.is_empty());
     }
 }
