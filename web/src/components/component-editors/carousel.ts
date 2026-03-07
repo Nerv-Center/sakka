@@ -15,6 +15,7 @@ export function onConfigChange(
   if (key === 'max_height') inject('--carousel-max-height', `${value}px`)
   if (key === 'show_arrows') post({ type: 'set-carousel-arrows', value })
   if (key === 'show_dots') post({ type: 'set-carousel-dots', value })
+  if (key === 'object_fit') inject('--carousel-object-fit', value)
 }
 
 export function syncPreview(
@@ -28,4 +29,6 @@ export function syncPreview(
   if (arrows !== undefined) post({ type: 'set-carousel-arrows', value: arrows })
   const dots = config.show_dots
   if (dots !== undefined) post({ type: 'set-carousel-dots', value: dots })
+  const fit = config.object_fit
+  if (fit !== undefined) inject('--carousel-object-fit', fit)
 }

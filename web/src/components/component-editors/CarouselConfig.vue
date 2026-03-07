@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import iconFill from '../../assets/icons/fit-fill.svg?raw'
+import iconContain from '../../assets/icons/fit-contain.svg?raw'
+import iconCover from '../../assets/icons/fit-cover.svg?raw'
+
 defineProps<{
   config: Record<string, string>
   activeGroup: string
@@ -7,6 +11,12 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'update', key: string, value: string): void
 }>()
+
+const fitOptions = [
+  { value: 'fill',    label: 'Fill',  title: 'Stretch to fill — may distort',    icon: iconFill },
+  { value: 'contain', label: 'Fit',   title: 'Show full image — may letterbox',  icon: iconContain },
+  { value: 'cover',   label: 'Cover', title: 'Fill and crop — no empty space',   icon: iconCover },
+]
 </script>
 
 <template>
@@ -24,6 +34,24 @@ const emit = defineEmits<{
       <span class="text-xs text-gray-500 w-12 text-right tabular-nums">
         {{ config.max_height ?? '500' }}px
       </span>
+    </div>
+    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
+      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Image fit</label>
+      <div class="flex gap-1.5">
+        <button
+          v-for="opt in fitOptions"
+          :key="opt.value"
+          :title="opt.title"
+          class="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
+          :class="(config.object_fit ?? 'contain') === opt.value
+            ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+            : 'bg-white border-gray-200 text-gray-400 hover:border-gray-300 hover:text-gray-500'"
+          @click="emit('update', 'object_fit', opt.value)"
+        >
+          <span class="w-7 h-7" v-html="opt.icon"></span>
+          <span class="text-[10px] font-medium leading-none">{{ opt.label }}</span>
+        </button>
+      </div>
     </div>
   </template>
 

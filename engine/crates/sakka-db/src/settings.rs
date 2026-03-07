@@ -30,6 +30,7 @@ pub const CR_TRANSITION_SPEED:  &str = "component.carousel.transition_speed";
 pub const CR_SHOW_ARROWS:       &str = "component.carousel.show_arrows";
 pub const CR_SHOW_DOTS:         &str = "component.carousel.show_dots";
 pub const CR_MAX_HEIGHT:        &str = "component.carousel.max_height";
+pub const CR_OBJECT_FIT:        &str = "component.carousel.object_fit";
 
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {

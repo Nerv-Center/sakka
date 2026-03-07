@@ -466,6 +466,8 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
         .unwrap_or_else(|| "300".to_string());
     let cr_height = s::get(pool, s::CR_MAX_HEIGHT).await?
         .unwrap_or_else(|| "500".to_string());
+    let cr_fit    = s::get(pool, s::CR_OBJECT_FIT).await?
+        .unwrap_or_else(|| "contain".to_string());
 
     let css = format!(
         "\n/* component vars — auto-generated, do not edit manually */\n\
@@ -476,6 +478,7 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
          \t--spoiler-placeholder-image: {placeholder_image};\n\
          \t--carousel-transition: {cr_speed}ms;\n\
          \t--carousel-max-height: {cr_height}px;\n\
+         \t--carousel-object-fit: {cr_fit};\n\
          }}\n"
     );
 

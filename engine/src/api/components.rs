@@ -131,6 +131,7 @@ static COMPONENTS: &[ComponentDef] = &[
             KeyDef { key: "show_arrows",      kind: ValueKind::Enum { variants: &["true", "false"] }, default: "true" },
             KeyDef { key: "show_dots",        kind: ValueKind::Enum { variants: &["true", "false"] }, default: "true" },
             KeyDef { key: "max_height",       kind: ValueKind::Integer { min: 200, max: 1000 }, default: "500"   },
+            KeyDef { key: "object_fit",       kind: ValueKind::Enum { variants: &["cover", "contain", "fill"] }, default: "contain" },
         ],
     },
 ];
@@ -504,6 +505,7 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
     let arrows     = cfg.get("show_arrows").map(|s| s.as_str()).unwrap_or("true");
     let dots       = cfg.get("show_dots").map(|s| s.as_str()).unwrap_or("true");
     let max_height = cfg.get("max_height").map(|s| s.as_str()).unwrap_or("500");
+    let object_fit = cfg.get("object_fit").map(|s| s.as_str()).unwrap_or("contain");
 
     let slide1 = preview_img(
         "venus.jpg", "Slide 1",
@@ -525,6 +527,7 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
     :root {{
       --carousel-transition: {speed}ms;
       --carousel-max-height: {max_height}px;
+      --carousel-object-fit: {object_fit};
     }}
     body {{ padding: 2rem; font-family: system-ui, sans-serif; }}
     .preview-label {{
