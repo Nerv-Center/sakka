@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{header, HeaderValue, Request, StatusCode};
+use axum::http::{header, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -103,6 +103,41 @@ async fn auth_rate_limit_middleware(
             StatusCode::TOO_MANY_REQUESTS,
             serde_json::json!({ "error": "too many authentication attempts, try again later" })
                 .to_string(),
+        )
+            .into_response();
+    }
+
+    next.run(req).await
+}
+
+/// Rate limiter for write/mutation endpoints (POST/PUT/PATCH/DELETE).
+/// Only counts mutation methods — GET/HEAD/OPTIONS pass through uncounted.
+/// Tighter than the general 600 req/min but looser than auth 10 req/15min.
+async fn write_rate_limit_middleware(
+    State(state): State<ApiState>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> impl IntoResponse {
+    // Only rate-limit mutation methods; reads pass through.
+    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        return next.run(req).await;
+    }
+
+    let ip = req
+        .extensions()
+        .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
+        .map(|ci| ci.0.ip())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+
+    // Exempt loopback — local admin/CLI traffic is trusted.
+    if ip.is_loopback() {
+        return next.run(req).await;
+    }
+
+    if !state.write_rate_limiter.check(ip) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            serde_json::json!({ "error": "too many write requests, slow down" }).to_string(),
         )
             .into_response();
     }
@@ -417,7 +452,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/totp/setup/start",   post(totp_handler::setup_start))
         .route("/auth/totp/setup/confirm", post(totp_handler::setup_confirm))
         .route("/auth/totp",               axum::routing::delete(totp_handler::delete_totp))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        .layer(middleware::from_fn_with_state(state.clone(), write_rate_limit_middleware));
 
     public
         .merge(protected)

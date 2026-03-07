@@ -64,6 +64,8 @@ pub struct AppState {
     /// Strict per-IP rate limiter for auth endpoints (10 req/15 min).
     /// Does NOT exempt loopback — auth endpoints are the primary attack surface.
     pub auth_rate_limiter: RateLimiter,
+    /// Rate limiter for write/mutation endpoints (60 req/min).
+    pub write_rate_limiter: RateLimiter,
     pub package_cache: Arc<PackageCache>,
     pub pool: sqlx::SqlitePool,
     /// Bounds the number of concurrent tinymist LSP child processes.
@@ -331,6 +333,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             media_backend,
             rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
             auth_rate_limiter: RateLimiter::new(10, std::time::Duration::from_secs(15 * 60)),
+            write_rate_limiter: RateLimiter::new(60, std::time::Duration::from_secs(60)),
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
