@@ -134,6 +134,18 @@ static COMPONENTS: &[ComponentDef] = &[
             KeyDef { key: "object_fit",       kind: ValueKind::Enum { variants: &["cover", "contain", "fill"] }, default: "contain" },
         ],
     },
+    ComponentDef {
+        name:        "compare",
+        label:       "Compare",
+        icon:        "i-carbon-compare",
+        description: "Before/after image comparison slider with a draggable handle.",
+        db_prefix:   "component.compare.",
+        keys: &[
+            KeyDef { key: "handle_color", kind: ValueKind::HexColor,                                   default: "#ffffff" },
+            KeyDef { key: "handle_width", kind: ValueKind::Integer { min: 1, max: 6 },                 default: "3"       },
+            KeyDef { key: "show_labels",  kind: ValueKind::Enum { variants: &["true", "false"] },      default: "true"    },
+        ],
+    },
 ];
 
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
@@ -238,6 +250,7 @@ pub async fn fixture(
     match name.as_str() {
         "spoiler"  => spoiler_fixture(&state).await,
         "carousel" => carousel_fixture(&state).await,
+        "compare"  => compare_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -579,6 +592,88 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
         .into_response())
 }
 
+async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
+    let def = find_component("compare").expect("compare is always in COMPONENTS");
+
+    let mut cfg: HashMap<&str, String> = HashMap::new();
+    for kd in def.keys {
+        let db_key = format!("{}{}", def.db_prefix, kd.key);
+        let val = sakka_db::settings::get(&state.pool, &db_key).await?
+            .unwrap_or_else(|| kd.default.to_string());
+        cfg.insert(kd.key, val);
+    }
+
+    let color  = cfg.get("handle_color").map(|s| s.as_str()).unwrap_or("#ffffff");
+    let width  = cfg.get("handle_width").map(|s| s.as_str()).unwrap_or("3");
+    let labels = cfg.get("show_labels").map(|s| s.as_str()).unwrap_or("true");
+
+    let before = preview_img(
+        "venus.jpg", "Before",
+        "linear-gradient(135deg,#667eea,#764ba2)", "Before",
+    );
+    let after = preview_img(
+        "goyo.jpg", "After",
+        "linear-gradient(135deg,#43e97b,#38f9d7)", "After",
+    );
+
+    let label_display = if labels == "false" { "none" } else { "" };
+
+    let html = format!(r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare preview</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    :root {{
+      --compare-handle-color: {color};
+      --compare-handle-width: {width}px;
+    }}
+    body {{ padding: 2rem; font-family: system-ui, sans-serif; }}
+    .preview-label {{
+      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: #999; margin-bottom: 0.75rem;
+    }}
+  </style>
+</head>
+<body>
+
+<p class="preview-label">Compare — images</p>
+
+<div class="sakka-compare" data-position="50">
+  {before_tag}
+  <div class="compare-after">
+    {after_tag}
+  </div>
+  <span class="compare-label compare-label-before" style="display:{label_display}">Before</span>
+  <span class="compare-label compare-label-after" style="display:{label_display}">After</span>
+  <div class="compare-handle" role="slider" tabindex="0"
+       aria-label="Image comparison" aria-valuenow="50"
+       aria-valuemin="0" aria-valuemax="100">
+    <div class="compare-handle-line"></div>
+    <div class="compare-handle-thumb">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" width="20" height="20"><polyline points="9,6 3,12 9,18"/><polyline points="15,6 21,12 15,18"/></svg>
+    </div>
+    <div class="compare-handle-line"></div>
+  </div>
+</div>
+
+<script src="/static/components.js?v=6" defer></script>
+</body>
+</html>"#,
+        before_tag = before.replace(">", " class=\"compare-before\">"),
+        after_tag = after,
+    );
+
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    )
+        .into_response())
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -593,6 +688,20 @@ mod tests {
     #[test]
     fn test_registry_contains_carousel() {
         assert!(find_component("carousel").is_some());
+    }
+
+    #[test]
+    fn test_registry_contains_compare() {
+        assert!(find_component("compare").is_some());
+    }
+
+    #[test]
+    fn test_compare_keys_complete() {
+        let def = find_component("compare").unwrap();
+        let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+        assert!(keys.contains(&"handle_color"));
+        assert!(keys.contains(&"handle_width"));
+        assert!(keys.contains(&"show_labels"));
     }
 
     #[test]

@@ -32,6 +32,11 @@ pub const CR_SHOW_DOTS:         &str = "component.carousel.show_dots";
 pub const CR_MAX_HEIGHT:        &str = "component.carousel.max_height";
 pub const CR_OBJECT_FIT:        &str = "component.carousel.object_fit";
 
+// Compare slider component config keys
+pub const CM_HANDLE_COLOR:  &str = "component.compare.handle_color";
+pub const CM_HANDLE_WIDTH:  &str = "component.compare.handle_width";
+pub const CM_SHOW_LABELS:   &str = "component.compare.show_labels";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());

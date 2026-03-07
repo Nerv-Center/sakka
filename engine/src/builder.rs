@@ -641,6 +641,14 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
     let cr_dots   = s::get(pool, s::CR_SHOW_DOTS).await?
         .unwrap_or_else(|| "true".to_string());
 
+    // Compare vars
+    let cm_color  = s::get(pool, s::CM_HANDLE_COLOR).await?
+        .unwrap_or_else(|| "#ffffff".to_string());
+    let cm_width  = s::get(pool, s::CM_HANDLE_WIDTH).await?
+        .unwrap_or_else(|| "3".to_string());
+    let cm_labels = s::get(pool, s::CM_SHOW_LABELS).await?
+        .unwrap_or_else(|| "true".to_string());
+
     let mut css = format!(
         "\n/* component vars — auto-generated, do not edit manually */\n\
          :root {{\n\
@@ -651,6 +659,8 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
          \t--carousel-transition: {cr_speed}ms;\n\
          \t--carousel-max-height: {cr_height}px;\n\
          \t--carousel-object-fit: {cr_fit};\n\
+         \t--compare-handle-color: {cm_color};\n\
+         \t--compare-handle-width: {cm_width}px;\n\
          }}\n"
     );
     if cr_arrows == "false" {
@@ -658,6 +668,9 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
     }
     if cr_dots == "false" {
         css.push_str(".carousel-dots { display: none !important; }\n");
+    }
+    if cm_labels == "false" {
+        css.push_str(".compare-label { display: none !important; }\n");
     }
 
     let style_path = output_dir.join("static").join("style.css");

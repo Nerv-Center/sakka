@@ -4,6 +4,8 @@ import SpoilerConfig from './SpoilerConfig.vue'
 import * as spoiler from './spoiler'
 import CarouselConfig from './CarouselConfig.vue'
 import * as carousel from './carousel'
+import CompareConfig from './CompareConfig.vue'
+import * as compare from './compare'
 
 export type { ComponentEditor } from './types'
 
@@ -20,5 +22,11 @@ export const EDITORS: Record<string, ComponentEditor> = {
     component: markRaw(CarouselConfig),
     syncPreview: carousel.syncPreview,
     onConfigChange: carousel.onConfigChange,
+  },
+  compare: {
+    groups: compare.groups,
+    component: markRaw(CompareConfig),
+    syncPreview: compare.syncPreview,
+    onConfigChange: compare.onConfigChange,
   },
 }

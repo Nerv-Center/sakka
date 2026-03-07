@@ -1,6 +1,6 @@
 // sakka.typ — Sakka helper library for web-enriched Typst content.
 //
-// Usage: #import "sakka.typ": youtube, web-img, accordion, sort-table, spoiler, media
+// Usage: #import "sakka.typ": youtube, web-img, accordion, sort-table, spoiler, carousel, compare, media
 //
 // These helpers emit HTML via html.elem() for elements that have no
 // native Typst equivalent. Theme CSS/JS handles styling and interactivity.
@@ -290,5 +290,131 @@
       "data-loop": str(loop),
     )
     html.elem("div", attrs: attrs, track + prev + next + dots)
+  }
+}
+
+// ── Compare slider ───────────────────────────────────────────────────────────
+
+#let _cm-counter = counter("sakka-compare")
+
+/// Before/after image (or video) comparison slider with a drag handle.
+///
+/// ```typst
+/// #import "sakka.typ": compare, media
+///
+/// #compare("before.jpg", "after.jpg")
+/// #compare("old.jpg", "new.jpg", label-before: "2020", label-after: "2024")
+/// #compare("raw.mp4", "graded.mp4")
+/// #compare("https://example.com/a.jpg", "https://example.com/b.jpg",
+///          alt-before: "Original", alt-after: "Edited", position: 30)
+/// ```
+///
+/// Both positional args accept a media filename or full URL. Video files
+/// are auto-detected by extension (.mp4, .webm, .mov, .ogg, .ogv).
+///
+/// position: initial handle position, 0–100 (default 50)
+/// label-before / label-after: optional overlay text badges
+/// alt-before / alt-after: alt text for images (ignored for video)
+#let compare(before, after, position: 50, label-before: none, label-after: none, alt-before: "", alt-after: "") = {
+  _cm-counter.step()
+  context {
+    let id = "cm-" + str(_cm-counter.at(here()).first())
+
+    // Resolve URLs via media base
+    let before-url = if before.starts-with("http://") or before.starts-with("https://") {
+      before
+    } else {
+      "__MEDIA_BASE__/" + before
+    }
+    let after-url = if after.starts-with("http://") or after.starts-with("https://") {
+      after
+    } else {
+      "__MEDIA_BASE__/" + after
+    }
+
+    // Build before element (base layer, sets aspect ratio)
+    let before-elem = if _is-video(before) {
+      html.elem("video", attrs: (
+        class: "compare-before", src: before-url,
+        muted: "", playsinline: "", loop: "", preload: "metadata",
+      ))
+    } else {
+      html.elem("img", attrs: (
+        class: "compare-before", src: before-url,
+        alt: alt-before, loading: "lazy",
+      ))
+    }
+
+    // Build after element (inside clipped overlay)
+    let after-inner = if _is-video(after) {
+      html.elem("video", attrs: (
+        src: after-url, muted: "", playsinline: "", loop: "", preload: "metadata",
+      ))
+    } else {
+      html.elem("img", attrs: (
+        src: after-url, alt: alt-after, loading: "lazy",
+      ))
+    }
+    let after-elem = html.elem("div", attrs: (class: "compare-after"), after-inner)
+
+    // Optional labels
+    let labels = {
+      let l = []
+      if label-before != none {
+        l = l + html.elem("span", attrs: (class: "compare-label compare-label-before"), [#label-before])
+      }
+      if label-after != none {
+        l = l + html.elem("span", attrs: (class: "compare-label compare-label-after"), [#label-after])
+      }
+      l
+    }
+
+    // Play button for video comparisons
+    let play-btn = if _is-video(before) or _is-video(after) {
+      html.elem("button", attrs: (
+        class: "compare-play", "aria-label": "Play both videos",
+      ),
+        html.elem("svg", attrs: (viewBox: "0 0 24 24", fill: "currentColor", width: "24", height: "24"),
+          html.elem("polygon", attrs: (points: "6,3 20,12 6,21"))
+        )
+      )
+    }
+
+    // Handle: line + thumb + line
+    let thumb-svg = html.elem("svg", attrs: (
+      viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+      "stroke-width": "2.5", "stroke-linecap": "round",
+      width: "20", height: "20",
+    ),
+      html.elem("polyline", attrs: (points: "9,6 3,12 9,18"))
+      + html.elem("polyline", attrs: (points: "15,6 21,12 15,18"))
+    )
+    let handle = html.elem("div", attrs: (
+      class: "compare-handle",
+      role: "slider",
+      tabindex: "0",
+      "aria-label": "Image comparison slider",
+      "aria-valuenow": str(position),
+      "aria-valuemin": "0",
+      "aria-valuemax": "100",
+    ),
+      html.elem("div", attrs: (class: "compare-handle-line"))
+      + html.elem("div", attrs: (class: "compare-handle-thumb"), thumb-svg)
+      + html.elem("div", attrs: (class: "compare-handle-line"))
+    )
+
+    let attrs = (
+      class: "sakka-compare",
+      id: id,
+      "data-position": str(position),
+    )
+
+    let children = before-elem + after-elem + labels
+    if _is-video(before) or _is-video(after) {
+      children = children + play-btn
+    }
+    children = children + handle
+
+    html.elem("div", attrs: attrs, children)
   }
 }

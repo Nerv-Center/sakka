@@ -148,6 +148,107 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
     resetAutoplay();
 });
 
+// ── Compare slider — progressive enhancement ────────────────────────────────
+// CSS-only shows a 50% split. JS adds drag, keyboard, touch, and video sync.
+
+document.querySelectorAll('.sakka-compare:not([data-enhanced])').forEach(function(compare) {
+    compare.dataset.enhanced = '1';
+    var afterEl = compare.querySelector('.compare-after');
+    var handle  = compare.querySelector('.compare-handle');
+    if (!afterEl || !handle) return;
+
+    var beforeMedia = compare.querySelector('.compare-before');
+    var afterMedia  = afterEl.querySelector('video, img');
+    var playBtn     = compare.querySelector('.compare-play');
+    var isVideo     = beforeMedia && beforeMedia.tagName === 'VIDEO';
+    var dragging    = false;
+
+    function updatePosition(pct) {
+        pct = Math.max(0, Math.min(100, pct));
+        afterEl.style.width = pct + '%';
+        handle.style.left = pct + '%';
+        handle.setAttribute('aria-valuenow', Math.round(pct));
+    }
+
+    function pctFromEvent(e) {
+        var x = e.type.indexOf('touch') !== -1 ? e.touches[0].clientX : e.clientX;
+        var rect = compare.getBoundingClientRect();
+        return ((x - rect.left) / rect.width) * 100;
+    }
+
+    // Initial position from data attribute
+    updatePosition(parseFloat(compare.dataset.position) || 50);
+
+    // Keep after-media width in sync with container
+    function syncWidth() {
+        if (afterMedia) afterMedia.style.width = compare.offsetWidth + 'px';
+    }
+    syncWidth();
+    window.addEventListener('resize', syncWidth);
+
+    // Mouse drag
+    compare.addEventListener('mousedown', function(e) {
+        if (playBtn && playBtn.contains(e.target)) return;
+        dragging = true;
+        updatePosition(pctFromEvent(e));
+    });
+    document.addEventListener('mousemove', function(e) {
+        if (dragging) updatePosition(pctFromEvent(e));
+    });
+    document.addEventListener('mouseup', function() { dragging = false; });
+
+    // Touch drag
+    compare.addEventListener('touchstart', function(e) {
+        if (playBtn && playBtn.contains(e.target)) return;
+        dragging = true;
+        updatePosition(pctFromEvent(e));
+    }, { passive: true });
+    document.addEventListener('touchmove', function(e) {
+        if (dragging) updatePosition(pctFromEvent(e));
+    }, { passive: true });
+    document.addEventListener('touchend', function() { dragging = false; });
+
+    // Keyboard (ArrowLeft/Right ±5%)
+    handle.addEventListener('keydown', function(e) {
+        var cur = parseFloat(handle.getAttribute('aria-valuenow')) || 50;
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); updatePosition(cur - 5); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); updatePosition(cur + 5); }
+    });
+
+    // Video sync: play/pause both sides together
+    if (isVideo && playBtn) {
+        var afterVideo = afterEl.querySelector('video');
+        var playing = false;
+
+        function togglePlay() {
+            if (playing) {
+                beforeMedia.pause();
+                if (afterVideo) afterVideo.pause();
+                playBtn.classList.remove('is-playing');
+            } else {
+                beforeMedia.play();
+                if (afterVideo) afterVideo.play();
+                playBtn.classList.add('is-playing');
+            }
+            playing = !playing;
+        }
+
+        playBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            togglePlay();
+        });
+
+        // Drift correction every 500ms
+        setInterval(function() {
+            if (playing && afterVideo && Math.abs(beforeMedia.currentTime - afterVideo.currentTime) > 0.1) {
+                afterVideo.currentTime = beforeMedia.currentTime;
+            }
+        }, 500);
+    } else if (playBtn) {
+        playBtn.style.display = 'none';
+    }
+});
+
 // ── Fixture preview messages (sent by the admin component editor) ──────────
 
 window.addEventListener('message', function(e) {
@@ -214,6 +315,14 @@ window.addEventListener('message', function(e) {
     if (e.data.type === 'set-carousel-dots') {
         document.querySelectorAll('.carousel-dots').forEach(function(el) {
             el.classList.toggle('carousel-hidden', e.data.value === 'false');
+        });
+        return;
+    }
+
+    // Show/hide compare labels.
+    if (e.data.type === 'set-compare-labels') {
+        document.querySelectorAll('.compare-label').forEach(function(el) {
+            el.style.display = e.data.value === 'false' ? 'none' : '';
         });
         return;
     }
