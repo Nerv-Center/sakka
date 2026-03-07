@@ -2,6 +2,35 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.19.0 - 2026-03-07
+#### Features
+- (**engine**) #media() Typst helper for images and video - (5ee4e84) - 0xdev
+- (**engine**) carousel Typst component, DB migration, and config registry - (4a6e03c) - 0xdev
+- carousel image fit setting (Fill / Fit / Cover) - (13c1ceb) - 0xdev
+#### Bug Fixes
+- (**engine**) graceful fallback for missing preview assets in fixtures - (28705fe) - 0xdev
+- (**web**) carousel JS, UnoCSS safelist, and gallery cleanup - (84fd90b) - 0xdev
+
+- - -
+
+## web-0.18.0 - 2026-03-07
+#### Features
+- carousel image fit setting (Fill / Fit / Cover) - (13c1ceb) - 0xdev
+#### Bug Fixes
+- (**web**) carousel JS, UnoCSS safelist, and gallery cleanup - (84fd90b) - 0xdev
+#### Refactoring
+- (**web**) modularize component editor into per-component modules - (67287a3) - 0xdev
+
+- - -
+
+## 0.17.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.18.0
+- engine bumped to engine-0.19.0
+### Global changes
+
+- - -
+
 ## web-0.17.0 - 2026-03-06
 #### Features
 - (**engine**) content license system with site default and per-post override - (93e5f97) - 0xdev
