@@ -49,3 +49,65 @@ pub fn content_hash(content: &str) -> u64 {
     content.hash(&mut hasher);
     hasher.finish()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_insert_and_get() {
+        let mut cache = BuildCache::default();
+        cache.insert("blog/hello".into(), 42, "<p>hi</p>".into());
+        assert_eq!(cache.get("blog/hello", 42), Some("<p>hi</p>"));
+    }
+
+    #[test]
+    fn cache_get_wrong_hash_returns_none() {
+        let mut cache = BuildCache::default();
+        cache.insert("blog/hello".into(), 42, "<p>hi</p>".into());
+        assert_eq!(cache.get("blog/hello", 99), None);
+    }
+
+    #[test]
+    fn cache_get_missing_key_returns_none() {
+        let cache = BuildCache::default();
+        assert_eq!(cache.get("nonexistent", 1), None);
+    }
+
+    #[test]
+    fn cache_insert_overwrites() {
+        let mut cache = BuildCache::default();
+        cache.insert("k".into(), 1, "old".into());
+        cache.insert("k".into(), 2, "new".into());
+        assert_eq!(cache.get("k", 1), None);
+        assert_eq!(cache.get("k", 2), Some("new"));
+    }
+
+    #[test]
+    fn content_hash_deterministic() {
+        let a = content_hash("hello world");
+        let b = content_hash("hello world");
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn content_hash_differs_for_different_input() {
+        let a = content_hash("hello");
+        let b = content_hash("world");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn cache_roundtrip_json() {
+        let mut cache = BuildCache::default();
+        cache.insert("a".into(), 1, "<p>a</p>".into());
+        cache.insert("b".into(), 2, "<p>b</p>".into());
+
+        let json = serde_json::to_string(&cache).unwrap();
+        let loaded: BuildCache = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(loaded.get("a", 1), Some("<p>a</p>"));
+        assert_eq!(loaded.get("b", 2), Some("<p>b</p>"));
+        assert_eq!(loaded.get("a", 99), None);
+    }
+}

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 
 use crate::cache::{BuildCache, content_hash};
 use sakka_content::compiler::typst_compiler::{
@@ -54,29 +55,55 @@ pub fn build(
         })
         .collect();
 
-    let mut compiled = 0;
+    // Phase 1: resolve cache hits serially (fast HashMap lookups).
+    let mut to_compile = Vec::new();
     let mut cached_hits = 0;
-    let mut errors = 0;
 
     for (cid, cache_key, hash) in &work {
         if let Some(html) = cache.get(cache_key, *hash) {
             graph.set_compiled_html(*cid, html.to_string());
             cached_hits += 1;
-            continue;
+        } else {
+            let body = graph.content(*cid).typst_body.clone();
+            to_compile.push((*cid, cache_key.clone(), *hash, body));
         }
+    }
 
-        let body = graph.content(*cid).typst_body.clone();
-        print!("  Compiling {}...", cache_key);
-        match compile_typst(&body, &lib_sources, reveal_label, &media_base) {
+    // Phase 2: compile cache misses in parallel.
+    if !to_compile.is_empty() {
+        println!(
+            "Compiling {} post{} ({} cached)...",
+            to_compile.len(),
+            if to_compile.len() == 1 { "" } else { "s" },
+            cached_hits,
+        );
+    } else {
+        println!("All {} posts cached, nothing to compile.", cached_hits);
+    }
+    let results: Vec<_> = to_compile
+        .par_iter()
+        .map(|(cid, cache_key, _hash, body)| {
+            let result = compile_typst(body, &lib_sources, reveal_label, &media_base);
+            (*cid, cache_key.clone(), result)
+        })
+        .collect();
+
+    // Phase 3: apply results serially (graph + cache mutations).
+    let mut compiled = 0;
+    let mut errors = 0;
+
+    for (i, (cid, cache_key, result)) in results.into_iter().enumerate() {
+        let hash = to_compile[i].2;
+        match result {
             Ok(html) => {
-                cache.insert(cache_key.clone(), *hash, html.clone());
-                graph.set_compiled_html(*cid, html);
+                cache.insert(cache_key.clone(), hash, html.clone());
+                graph.set_compiled_html(cid, html);
                 compiled += 1;
-                println!(" ok");
+                println!("  Compiled {cache_key}");
             }
             Err(e) => {
                 errors += 1;
-                println!(" ERROR: {}", e);
+                println!("  ERROR {cache_key}: {e}");
             }
         }
     }
@@ -92,13 +119,16 @@ pub fn build(
     // a slug rename or new page is always reflected without invalidating the cache.
     println!("Resolving wikilinks...");
     let wl_ids: Vec<_> = graph.all_content().into_iter().map(|(cid, _, _)| cid).collect();
-    for cid in wl_ids {
-        if let Some(html) = graph.content(cid).compiled_html.clone() {
-            let resolved = resolve_wikilinks_in_html(&html, &graph);
-            if resolved != html {
-                graph.set_compiled_html(cid, resolved);
-            }
-        }
+    let wl_resolved: Vec<_> = wl_ids
+        .par_iter()
+        .filter_map(|&cid| {
+            let html = graph.content(cid).compiled_html.as_ref()?;
+            let resolved = resolve_wikilinks_in_html(html, &graph);
+            if resolved != *html { Some((cid, resolved)) } else { None }
+        })
+        .collect();
+    for (cid, html) in wl_resolved {
+        graph.set_compiled_html(cid, html);
     }
 
     println!("Loading templates...");
@@ -415,6 +445,140 @@ fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> String {
 
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sakka_content::config::SiteConfig;
+    use std::fs;
+    use tempfile::TempDir;
+
+    fn minimal_config() -> SiteConfig {
+        SiteConfig {
+            title: "Test".into(),
+            base_url: "https://example.com".into(),
+            description: None,
+            default_theme: None,
+            api_token_hash: None,
+            posts_per_page: None,
+            locale: None,
+            date_format: None,
+            headers: Default::default(),
+            git: Default::default(),
+            media: Default::default(),
+            hooks: Default::default(),
+            editor: Default::default(),
+            default_license: None,
+            oidc: vec![],
+        }
+    }
+
+    /// Build a ContentGraph from a temp directory with the given posts.
+    /// Each post is (space_slug, category_slug, file_stem, title, body).
+    fn graph_with_posts(
+        posts: &[(&str, &str, &str, &str, &str)],
+    ) -> (TempDir, ContentGraph) {
+        let tmp = TempDir::new().unwrap();
+        for (space, cat, stem, title, body) in posts {
+            let dir = tmp.path().join(space).join(cat);
+            fs::create_dir_all(&dir).unwrap();
+            let content = format!(
+                "---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\n---\n{body}"
+            );
+            fs::write(dir.join(format!("{stem}.typ")), content).unwrap();
+        }
+        let graph = ContentGraph::load(tmp.path(), minimal_config(), false).unwrap();
+        (tmp, graph)
+    }
+
+    #[test]
+    fn wikilinks_no_markers_returns_unchanged() {
+        let (_tmp, graph) = graph_with_posts(&[
+            ("blog", "misc", "hello", "Hello", "= Hello"),
+        ]);
+        let html = "<p>No wikilinks here</p>";
+        assert_eq!(resolve_wikilinks_in_html(html, &graph), html);
+    }
+
+    #[test]
+    fn wikilinks_resolves_known_slug() {
+        let (_tmp, graph) = graph_with_posts(&[
+            ("blog", "misc", "hello", "Hello World", "= Hello"),
+            ("blog", "misc", "other", "Other Post", "= Other"),
+        ]);
+        let html = r#"<a href="__wikilink:hello">hello</a>"#;
+        let resolved = resolve_wikilinks_in_html(html, &graph);
+        assert!(resolved.contains("href=\"https://example.com/blog/misc/hello/\""));
+        // Slug text should be replaced with the page title
+        assert!(resolved.contains("Hello World</a>"));
+    }
+
+    #[test]
+    fn wikilinks_preserves_custom_label() {
+        let (_tmp, graph) = graph_with_posts(&[
+            ("blog", "misc", "hello", "Hello World", "= Hello"),
+        ]);
+        let html = r#"<a href="__wikilink:hello">Custom Label</a>"#;
+        let resolved = resolve_wikilinks_in_html(html, &graph);
+        assert!(resolved.contains("href=\"https://example.com/blog/misc/hello/\""));
+        assert!(resolved.contains("Custom Label</a>"));
+    }
+
+    #[test]
+    fn wikilinks_broken_link_gets_hash_url() {
+        let (_tmp, graph) = graph_with_posts(&[
+            ("blog", "misc", "hello", "Hello", "= Hello"),
+        ]);
+        let html = r#"<a href="__wikilink:nonexistent">nonexistent</a>"#;
+        let resolved = resolve_wikilinks_in_html(html, &graph);
+        assert!(resolved.contains("#broken-wikilink-nonexistent"));
+    }
+
+    #[test]
+    fn wikilinks_multiple_in_one_html() {
+        let (_tmp, graph) = graph_with_posts(&[
+            ("blog", "misc", "alpha", "Alpha Page", "= A"),
+            ("blog", "misc", "beta", "Beta Page", "= B"),
+        ]);
+        let html = r#"<a href="__wikilink:alpha">alpha</a> and <a href="__wikilink:beta">beta</a>"#;
+        let resolved = resolve_wikilinks_in_html(html, &graph);
+        assert!(resolved.contains("Alpha Page</a>"));
+        assert!(resolved.contains("Beta Page</a>"));
+        assert!(resolved.contains(" and "));
+    }
+
+    #[test]
+    fn parallel_compile_matches_sequential() {
+        use rayon::prelude::*;
+        use sakka_content::compiler::typst_compiler::compile_typst;
+
+        let bodies = vec![
+            "= Hello\nParagraph one.".to_string(),
+            "= World\nParagraph two.".to_string(),
+            "= Third\n- item a\n- item b".to_string(),
+        ];
+        let lib_sources = vec![];
+        let label = "Reveal";
+        let media = "/media/".to_string();
+
+        let sequential: Vec<_> = bodies
+            .iter()
+            .map(|b| compile_typst(b, &lib_sources, label, &media))
+            .collect();
+
+        let parallel: Vec<_> = bodies
+            .par_iter()
+            .map(|b| compile_typst(b, &lib_sources, label, &media))
+            .collect();
+
+        assert_eq!(sequential.len(), parallel.len());
+        for (s, p) in sequential.iter().zip(parallel.iter()) {
+            assert!(s.is_ok(), "sequential compile failed");
+            assert!(p.is_ok(), "parallel compile failed");
+            assert_eq!(s.as_ref().unwrap(), p.as_ref().unwrap());
+        }
+    }
 }
 
 /// Async version: loads DB overrides, runs the full build on the blocking
