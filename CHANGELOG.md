@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.20.0 - 2026-03-07
+#### Features
+- (**engine**) parallel compilation with rayon - (352b9ac) - 0xdev
+- (**engine**) write rate limiter for mutation endpoints - (6d54a5d) - 0xdev
+- (**engine**) JSON-LD structured data + license badges in post footer - (774124e) - 0xdev
+- (**engine**) component CSS for carousel + spoiler in default theme - (0ae21fb) - 0xdev
+
+- - -
+
+## 0.18.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.20.0
+### Global changes
+
+- - -
+
 ## engine-0.19.1 - 2026-03-07
 #### Bug Fixes
 - (**engine**) DB hardening — 8 audit findings - (386e822) - 0xdev
