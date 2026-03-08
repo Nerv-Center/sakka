@@ -6,6 +6,7 @@ Usage:
     python reload.py --kill         # just kill the running server
 """
 
+import datetime
 import json
 import os
 import subprocess
@@ -107,6 +108,8 @@ def start_server(binary):
     """Start the server as a detached process, logging to sakka.log."""
     log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sakka.log")
     log_file = open(log_path, "w")
+    log_file.write(f"=== sakka started at {datetime.datetime.now().isoformat()} ===\n")
+    log_file.flush()
 
     env = os.environ.copy()
     # Default to info-level logging; user can override with RUST_LOG env var
