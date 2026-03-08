@@ -1,0 +1,32 @@
+# VCS
+.git
+.claude
+
+# Build artifacts
+**/target
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+web/e2e/.auth
+
+# Runtime / local
+public
+.sakka-cache
+sakka.sqlite*
+engine/sakka.sqlite*
+engine/sakka.db*
+engine/content
+engine/themes
+engine/public
+engine/media
+engine/sakka.toml
+
+# Local-only docs
+plans
+mockups
+mockup
+spikes
+
+# Secrets
+.secrets.toml
