@@ -1,4 +1,5 @@
 use anyhow::Result;
+use regex::Regex;
 use serde::Serialize;
 use tera::Context;
 
@@ -39,6 +40,19 @@ struct CategoryView {
 }
 
 #[derive(Serialize)]
+struct TocEntry {
+    level: usize,
+    id: String,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct PostLink {
+    title: String,
+    url: String,
+}
+
+#[derive(Serialize)]
 struct PostView {
     title: String,
     date: String,
@@ -56,6 +70,8 @@ struct PostView {
     license_url: String,
     cover: String,
     og_image: String,
+    read_time: usize,
+    toc: Vec<TocEntry>,
 }
 
 #[derive(Serialize)]
@@ -132,6 +148,65 @@ fn license_meta(slug: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// Strip HTML tags and count words, then divide by 200 WPM (ceil).
+fn read_time(html: &str) -> usize {
+    let tag_re = Regex::new(r"<[^>]+>").unwrap();
+    let text = tag_re.replace_all(html, " ");
+    let words = text.split_whitespace().count();
+    if words == 0 {
+        return 0;
+    }
+    (words + 199) / 200
+}
+
+/// Slugify a heading string into a URL-friendly anchor ID.
+fn slugify(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Extract headings (h2–h4) from HTML, inject `id` attributes, return
+/// the modified HTML and a list of TOC entries.
+fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
+    let heading_re = Regex::new(r"<(h[2-4])([^>]*)>(.*?)</h[2-4]>").unwrap();
+    let inner_tag_re = Regex::new(r"<[^>]+>").unwrap();
+    let mut toc = Vec::new();
+    let mut seen_ids: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+
+    let result = heading_re.replace_all(html, |caps: &regex::Captures| {
+        let tag = &caps[1];
+        let attrs = &caps[2];
+        let inner_html = &caps[3];
+        let text = inner_tag_re.replace_all(inner_html, "").trim().to_string();
+        let level: usize = tag[1..].parse().unwrap();
+
+        let base_id = slugify(&text);
+        let count = seen_ids.entry(base_id.clone()).or_insert(0);
+        let id = if *count == 0 {
+            base_id.clone()
+        } else {
+            format!("{}-{}", base_id, count)
+        };
+        *seen_ids.get_mut(&base_id).unwrap() += 1;
+
+        toc.push(TocEntry {
+            level,
+            id: id.clone(),
+            text,
+        });
+
+        format!("<{tag} id=\"{id}\"{attrs}>{inner_html}</{tag}>")
+    });
+
+    (result.into_owned(), toc)
+}
+
 fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostView {
     let data = graph.content(content_id);
     let url = graph.url_path(content_id, &graph.config().base_url);
@@ -145,6 +220,9 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
     let (cat_id, cat) = graph.parent_category(content_id);
     let (_, sub) = graph.parent_space_of_category(cat_id);
     let og_image = format!("{}/{}/{}/og-image.png", sub.slug, cat.slug, data.slug);
+    let raw_html = data.compiled_html.clone().unwrap_or_default();
+    let rt = read_time(&raw_html);
+    let (body, toc) = extract_toc(&raw_html);
 
     PostView {
         title: data.frontmatter.title.clone(),
@@ -152,7 +230,7 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         tags: data.frontmatter.tags.clone(),
         summary: data.frontmatter.summary.clone().unwrap_or_default(),
         slug: data.slug.clone(),
-        body: data.compiled_html.clone().unwrap_or_default(),
+        body,
         url,
         sticky: data.frontmatter.sticky,
         visibility: data.frontmatter.visibility.clone(),
@@ -163,6 +241,8 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         license_url: lic_url.to_string(),
         cover: data.frontmatter.cover.clone().unwrap_or_default(),
         og_image,
+        read_time: rt,
+        toc,
     }
 }
 
@@ -530,6 +610,32 @@ fn render_blog_post_page(
     );
     ctx.insert("post", &post_view_from_content(graph, content));
 
+    // Prev/next post navigation (by date within the same category)
+    let siblings = graph.contents_of(cat_id);
+    if let Some(pos) = siblings.iter().position(|(cid, _)| *cid == content) {
+        // contents_of returns date-descending, so "next" = newer (pos-1), "prev" = older (pos+1)
+        if pos + 1 < siblings.len() {
+            let (prev_id, prev_data) = &siblings[pos + 1];
+            ctx.insert(
+                "prev_post",
+                &PostLink {
+                    title: prev_data.frontmatter.title.clone(),
+                    url: graph.url_path(*prev_id, &graph.config().base_url),
+                },
+            );
+        }
+        if pos > 0 {
+            let (next_id, next_data) = &siblings[pos - 1];
+            ctx.insert(
+                "next_post",
+                &PostLink {
+                    title: next_data.frontmatter.title.clone(),
+                    url: graph.url_path(*next_id, &graph.config().base_url),
+                },
+            );
+        }
+    }
+
     // Backlinks
     let backlinks: Vec<BacklinkView> = graph
         .backlinks_to(content)
@@ -673,6 +779,76 @@ mod tests {
         assert_eq!(name, "");
         assert_eq!(badge, "");
         assert_eq!(url, "");
+    }
+
+    #[test]
+    fn read_time_empty() {
+        assert_eq!(read_time(""), 0);
+    }
+
+    #[test]
+    fn read_time_short_post() {
+        // 50 words → 1 min
+        let html = "word ".repeat(50);
+        assert_eq!(read_time(&html), 1);
+    }
+
+    #[test]
+    fn read_time_long_post() {
+        // 600 words → 3 min
+        let html = "word ".repeat(600);
+        assert_eq!(read_time(&html), 3);
+    }
+
+    #[test]
+    fn read_time_strips_html_tags() {
+        let html = "<p>one <strong>two</strong> three</p>";
+        assert_eq!(read_time(html), 1);
+    }
+
+    #[test]
+    fn slugify_basic() {
+        assert_eq!(slugify("Hello World"), "hello-world");
+    }
+
+    #[test]
+    fn slugify_special_chars() {
+        assert_eq!(slugify("What's up? (Yes!)"), "what-s-up-yes");
+    }
+
+    #[test]
+    fn extract_toc_no_headings() {
+        let (html, toc) = extract_toc("<p>No headings here</p>");
+        assert_eq!(html, "<p>No headings here</p>");
+        assert!(toc.is_empty());
+    }
+
+    #[test]
+    fn extract_toc_injects_ids() {
+        let (html, toc) = extract_toc("<h2>Introduction</h2><p>text</p><h3>Details</h3>");
+        assert!(html.contains(r#"<h2 id="introduction">"#));
+        assert!(html.contains(r#"<h3 id="details">"#));
+        assert_eq!(toc.len(), 2);
+        assert_eq!(toc[0].level, 2);
+        assert_eq!(toc[0].text, "Introduction");
+        assert_eq!(toc[1].level, 3);
+        assert_eq!(toc[1].text, "Details");
+    }
+
+    #[test]
+    fn extract_toc_deduplicates_ids() {
+        let (html, toc) = extract_toc("<h2>Intro</h2><h2>Intro</h2>");
+        assert!(html.contains(r#"id="intro""#));
+        assert!(html.contains(r#"id="intro-1""#));
+        assert_eq!(toc.len(), 2);
+        assert_eq!(toc[0].id, "intro");
+        assert_eq!(toc[1].id, "intro-1");
+    }
+
+    #[test]
+    fn extract_toc_strips_inner_tags() {
+        let (_, toc) = extract_toc("<h2>Hello <code>world</code></h2>");
+        assert_eq!(toc[0].text, "Hello world");
     }
 }
 

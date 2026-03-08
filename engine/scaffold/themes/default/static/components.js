@@ -346,3 +346,23 @@ window.addEventListener('message', function(e) {
         });
     }
 });
+
+// ── Code copy button — adds a "Copy" button to every <pre> block ─────────
+
+document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
+    pre.dataset.enhanced = '1';
+    pre.style.position = 'relative';
+    var btn = document.createElement('button');
+    btn.className = 'code-copy';
+    btn.textContent = 'Copy';
+    btn.setAttribute('aria-label', 'Copy code to clipboard');
+    btn.addEventListener('click', function() {
+        var code = pre.querySelector('code');
+        var text = (code || pre).textContent;
+        navigator.clipboard.writeText(text).then(function() {
+            btn.textContent = 'Copied!';
+            setTimeout(function() { btn.textContent = 'Copy'; }, 2000);
+        });
+    });
+    pre.appendChild(btn);
+});
