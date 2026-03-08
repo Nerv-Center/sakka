@@ -2,6 +2,36 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.19.0 - 2026-03-08
+#### Features
+- (**engine**) #compare() image comparison slider - (271ff66) - 0xdev
+- global layout settings page - (e3f4d76) - 0xdev
+- og:image social card generation - (d9fe528) - 0xdev
+#### Miscellaneous Chores
+- gitignore Playwright auth state - (dab16b3) - 0xdev
+
+- - -
+
+## engine-0.21.0 - 2026-03-08
+#### Features
+- (**engine**) #compare() image comparison slider - (271ff66) - 0xdev
+- global layout settings page - (e3f4d76) - 0xdev
+- og:image social card generation - (d9fe528) - 0xdev
+
+- - -
+
+## 0.19.0 - 2026-03-08
+### Package updates
+- engine bumped to engine-0.21.0
+- web bumped to web-0.19.0
+### Global changes
+#### Features
+- add Containerfile for Podman/Docker builds - (18b081d) - 0xdev
+#### Miscellaneous Chores
+- gitignore Playwright auth state - (dab16b3) - 0xdev
+
+- - -
+
 ## engine-0.20.0 - 2026-03-07
 #### Features
 - (**engine**) parallel compilation with rayon - (352b9ac) - 0xdev
