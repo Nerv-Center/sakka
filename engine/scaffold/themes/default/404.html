@@ -5,7 +5,19 @@
 {% block content %}
 <div class="error-page">
     <h1>404</h1>
-    <p>The page you're looking for doesn't exist.</p>
-    <a href="{{ site.base_url }}/">Back to home</a>
+    <p>This page doesn't exist — it may have been moved or removed.</p>
+    <div class="error-actions">
+        <a href="{{ site.base_url }}/" class="error-btn">Go home</a>
+        <button id="error-search" class="error-btn error-btn-outline">Search the site</button>
+    </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('error-search').addEventListener('click', function() {
+    var trigger = document.getElementById('search-trigger');
+    if (trigger) trigger.click();
+});
+</script>
 {% endblock %}

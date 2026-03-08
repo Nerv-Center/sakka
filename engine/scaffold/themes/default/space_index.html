@@ -33,15 +33,29 @@
     {% if recent_posts | length > 0 %}
     <section class="recent-posts">
         <h2>Recent Posts</h2>
+        <div class="post-cards">
         {% for post in recent_posts %}
-        <article class="post-summary">
-            <h3><a href="{{ post.url }}">{{ post.title }}</a></h3>
-            <time>{{ post.date }}</time>
-            {% if post.summary %}
-            <p>{{ post.summary }}</p>
-            {% endif %}
-        </article>
+            <article class="post-card">
+                {% if post.cover %}
+                <a href="{{ post.url }}" class="post-card-cover">
+                    <img src="{{ post.cover }}" alt="" loading="lazy">
+                </a>
+                {% endif %}
+                <div class="post-card-body">
+                    <h3><a href="{{ post.url }}">{{ post.title }}</a></h3>
+                    <div class="post-card-meta">
+                        <time>{{ post.date }}</time>
+                        {% if post.read_time > 0 %}
+                        <span class="read-time">{{ post.read_time }} min read</span>
+                        {% endif %}
+                    </div>
+                    {% if post.summary %}
+                    <p>{{ post.summary }}</p>
+                    {% endif %}
+                </div>
+            </article>
         {% endfor %}
+        </div>
     </section>
     {% endif %}
 </div>

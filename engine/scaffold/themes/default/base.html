@@ -58,7 +58,8 @@
         {% block content %}{% endblock %}
     </main>
     <footer>
-        <p>Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
+        <p class="footer-title">{{ site.title }}</p>
+        <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </footer>
     <script src="{{ site.base_url }}/static/theme.js" defer></script>
     <script src="{{ site.base_url }}/static/components.js" defer></script>
