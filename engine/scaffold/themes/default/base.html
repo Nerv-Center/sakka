@@ -6,7 +6,7 @@
     <title>{% block title %}{{ site.title }}{% endblock %}</title>
     <link rel="stylesheet" href="{{ site.base_url }}/static/style.css">
     <!-- Runs synchronously before first paint to prevent flash of wrong theme -->
-    <script>(function(){var t=localStorage.getItem('theme');if(t)document.documentElement.setAttribute('data-theme',t);}());</script>
+    <script src="{{ site.base_url }}/static/theme-init.js"></script>
     <link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.base_url }}/feed.xml">
     <meta property="og:site_name" content="{{ site.title }}">
     <meta name="base-url" content="{{ site.base_url }}">
@@ -15,7 +15,30 @@
     {% block head %}{% endblock %}
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg"
+     style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <filter id="sp-pixelate" x="0%" y="0%" width="100%" height="100%"
+          color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" height="2" width="2"/>
+    <feComposite width="10" height="10"/>
+    <feTile result="a"/>
+    <feComposite in="SourceGraphic" in2="a" operator="in"/>
+    <feMorphology operator="dilate" radius="5"/>
+  </filter>
+  <filter id="sp-pixelate-censored" x="0%" y="0%" width="100%" height="100%"
+          color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blurred"/>
+    <feFlood x="4" y="4" height="2" width="2"/>
+    <feComposite width="10" height="10"/>
+    <feTile result="a"/>
+    <feComposite in="blurred" in2="a" operator="in"/>
+    <feMorphology operator="dilate" radius="5"/>
+  </filter>
+</svg>
     <nav class="site-nav">
+        <button class="nav-toggle" aria-label="Menu" aria-expanded="false">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
         <a href="{{ site.base_url }}/" class="site-title">{{ site.title }}</a>
         <ul>
         {% for sb in spaces_nav %}
@@ -37,6 +60,7 @@
     <footer>
         <p>Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </footer>
+    <script src="{{ site.base_url }}/static/theme.js" defer></script>
     <script src="{{ site.base_url }}/static/components.js" defer></script>
     <script src="{{ site.base_url }}/static/search.js" defer></script>
     {% block scripts %}{% endblock %}
