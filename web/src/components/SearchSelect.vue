@@ -263,6 +263,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
             ref="searchEl"
             v-model="query"
             type="text"
+            name="search"
             :placeholder="placeholder"
             class="border-none outline-none bg-transparent text-sm text-gray-700 placeholder-gray-400 w-28 py-0.5"
             @input="handleInput"

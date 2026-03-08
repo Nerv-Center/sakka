@@ -113,6 +113,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
     // Defaults to INFO when RUST_LOG is unset.
     tracing_subscriber::fmt()
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
@@ -185,7 +186,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                          passkey registration will use localhost as RP (development mode)",
                         config.base_url
                     );
-                    let origin = url::Url::parse("http://localhost").unwrap();
+                    let origin = url::Url::parse(&format!("http://localhost:{port}")).unwrap();
                     webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
                         .unwrap()
                         .rp_name(&config.title)

@@ -25,6 +25,9 @@ web/e2e/.auth/
 # Secrets (tokens, keys — never commit)
 .secrets.toml
 
+# Logs
+*.log
+
 # Local only
 plans/
 mockup/

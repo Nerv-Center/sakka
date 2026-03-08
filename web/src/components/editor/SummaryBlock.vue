@@ -11,6 +11,7 @@ const { summary } = useEditorState()
     <input
       v-model="summary"
       type="text"
+      name="summary"
       placeholder="Add a summary..."
       class="w-full text-sm text-gray-500 italic border-none outline-none bg-transparent p-0 placeholder-gray-300"
     >

@@ -104,7 +104,14 @@ def build():
 
 
 def start_server(binary):
-    """Start the server as a detached process."""
+    """Start the server as a detached process, logging to sakka.log."""
+    log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sakka.log")
+    log_file = open(log_path, "w")
+
+    env = os.environ.copy()
+    # Default to info-level logging; user can override with RUST_LOG env var
+    env.setdefault("RUST_LOG", "info")
+
     if sys.platform == "win32":
         # DETACHED_PROCESS + CREATE_NEW_PROCESS_GROUP so it survives parent exit
         flags = 0x00000008 | 0x00000200
@@ -112,24 +119,32 @@ def start_server(binary):
             [binary, "serve", "--port", PORT],
             cwd=ENGINE_DIR,
             creationflags=flags,
+            stdout=log_file,
+            stderr=log_file,
+            env=env,
         )
     else:
         proc = subprocess.Popen(
             [binary, "serve", "--port", PORT],
             cwd=ENGINE_DIR,
             start_new_session=True,
+            stdout=log_file,
+            stderr=log_file,
+            env=env,
         )
 
     # Give it a moment to start or fail
     time.sleep(1)
     if proc.poll() is not None:
         print(f"ERROR: Server exited with code {proc.returncode}")
+        print(f"Check {log_path} for details")
         sys.exit(1)
 
     print(f"\nsakka running (PID {proc.pid}) on port {PORT}")
     print(f"  CMS:  http://localhost:{PORT}/_kanri/")
     print(f"  Site: http://localhost:{PORT}/")
     print(f"  API:  http://localhost:{PORT}/api/")
+    print(f"  Log:  {log_path}")
     print(f"\nStop with: python reload.py --kill")
 
 
