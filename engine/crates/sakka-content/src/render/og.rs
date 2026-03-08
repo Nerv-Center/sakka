@@ -198,7 +198,7 @@ fn build_svg(params: &OgParams) -> String {
             let text_width = tag.len() as i32 * 10 + 24;
             els.push(format!(
                 r#"<rect x="{x}" y="{}" rx="12" ry="12" width="{text_width}" height="28" fill="{accent}" opacity="0.25" />
-    <text x="{}" y="{tags_y}" font-family="Inter" font-size="14" fill="{accent}">{tag_text}</text>"#,
+    <text x="{}" y="{tags_y}" font-family="Inter Variable" font-size="14" fill="{accent}">{tag_text}</text>"#,
                 tags_y - 22,
                 x + 12,
             ));
@@ -212,7 +212,7 @@ fn build_svg(params: &OgParams) -> String {
     // Date (bottom right)
     let date_element = if !params.date.is_empty() {
         format!(
-            r#"<text x="1152" y="{tags_y}" font-family="Inter" font-size="16" fill="{fg}" opacity="0.6" text-anchor="end">{}</text>"#,
+            r#"<text x="1152" y="{tags_y}" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="0.6" text-anchor="end">{}</text>"#,
             xml_escape(params.date)
         )
     } else {
@@ -226,7 +226,7 @@ fn build_svg(params: &OgParams) -> String {
         params.space_name.to_string()
     };
     let breadcrumb_element = format!(
-        r#"<text x="1152" y="64" font-family="Inter" font-size="16" fill="{fg}" opacity="0.5" text-anchor="end">{}</text>"#,
+        r#"<text x="1152" y="64" font-family="Inter Variable" font-size="16" fill="{fg}" opacity="0.5" text-anchor="end">{}</text>"#,
         xml_escape(&breadcrumb)
     );
 
@@ -234,12 +234,12 @@ fn build_svg(params: &OgParams) -> String {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}">
   <rect width="{WIDTH}" height="{HEIGHT}" fill="{bg_fill}" />
   {icon_element}
-  <text x="{site_title_x}" y="68" font-family="Inter" font-weight="600" font-size="22" fill="{fg}" opacity="0.8">{site_title}</text>
+  <text x="{site_title_x}" y="68" font-family="Inter Variable" font-weight="600" font-size="22" fill="{fg}" opacity="0.8">{site_title}</text>
   {breadcrumb_element}
-  <text font-family="Inter" font-weight="700" font-size="42" fill="{fg}">
+  <text font-family="Inter Variable" font-weight="700" font-size="42" fill="{fg}">
     {title_tspans}
   </text>
-  <text font-family="Inter" font-weight="400" font-size="22" fill="{fg}" opacity="0.7">
+  <text font-family="Inter Variable" font-weight="400" font-size="22" fill="{fg}" opacity="0.7">
     {summary_tspans}
   </text>
   {tag_elements}
