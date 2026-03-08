@@ -14,7 +14,6 @@ export interface RangeMeta {
 }
 
 export const RANGE_META: Record<string, RangeMeta> = {
-  'max-width':    { min: 30,  max: 120, step: 1,    unit: 'rem' },
   'deco-x':       { min: -50, max: 150, step: 1,    unit: '%' },
   'deco-y':       { min: -50, max: 150, step: 1,    unit: '%' },
   'deco-width':   { min: 50,  max: 800, step: 10,   unit: 'px' },
@@ -56,7 +55,6 @@ const VAR_LABELS: Record<string, string> = {
   'muted': 'Muted Text',
   'border': 'Border',
   'card-bg': 'Card Background',
-  'max-width': 'Max Width',
   'font-family': 'Font Family',
   'bg-image': 'Background Image',
   'deco-image': 'Decoration Image',
@@ -108,12 +106,6 @@ export const VAR_GROUPS: VarGroup[] = [
     label: 'Type',
     icon: 'i-carbon-text-font',
     vars: ['font-family'],
-  },
-  {
-    key: 'layout',
-    label: 'Layout',
-    icon: 'i-carbon-grid',
-    vars: ['max-width'],
   },
   {
     key: 'background',

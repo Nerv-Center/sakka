@@ -90,7 +90,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
     <!-- Body: left group nav + right panel -->
     <div class="flex-1 flex overflow-hidden">
       <!-- Left: group nav -->
-      <div class="w-14 border-r border-gray-200 bg-white shrink-0 flex flex-col items-center py-2 gap-1" data-group-tabs>
+      <div v-if="groups.length > 1" class="w-14 border-r border-gray-200 bg-white shrink-0 flex flex-col items-center py-2 gap-1" data-group-tabs>
         <button
           v-for="group in groups"
           :key="group.key"

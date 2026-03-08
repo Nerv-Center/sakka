@@ -772,8 +772,13 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
     let cm_labels = s::get(pool, s::CM_SHOW_LABELS).await?
         .unwrap_or_else(|| "true".to_string());
 
+    // Layout vars
+    let max_width = s::layout_max_width(pool).await;
+    let sticky_nav = s::layout_sticky_nav(pool).await;
+    let grid_min_width = s::layout_grid_min_width(pool).await;
+
     let mut css = format!(
-        "\n/* component vars — auto-generated, do not edit manually */\n\
+        "\n/* component + layout vars — auto-generated, do not edit manually */\n\
          :root {{\n\
          \t--spoiler-blur: {blur}px;\n\
          \t--spoiler-placeholder-bg: {bg};\n\
@@ -784,6 +789,8 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
          \t--carousel-object-fit: {cr_fit};\n\
          \t--compare-handle-color: {cm_color};\n\
          \t--compare-handle-width: {cm_width}px;\n\
+         \t--max-width: {max_width}rem;\n\
+         \t--grid-min-width: {grid_min_width}rem;\n\
          }}\n"
     );
     if cr_arrows == "false" {
@@ -791,6 +798,9 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
     }
     if cr_dots == "false" {
         css.push_str(".carousel-dots { display: none !important; }\n");
+    }
+    if sticky_nav {
+        css.push_str(".site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
     }
     if cm_labels == "false" {
         css.push_str(".compare-label { display: none !important; }\n");

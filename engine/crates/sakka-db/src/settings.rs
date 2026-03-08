@@ -37,6 +37,11 @@ pub const CM_HANDLE_COLOR:  &str = "component.compare.handle_color";
 pub const CM_HANDLE_WIDTH:  &str = "component.compare.handle_width";
 pub const CM_SHOW_LABELS:   &str = "component.compare.show_labels";
 
+// Layout config keys
+pub const LAYOUT_MAX_WIDTH:       &str = "layout.max_width";
+pub const LAYOUT_STICKY_NAV:      &str = "layout.sticky_nav";
+pub const LAYOUT_GRID_MIN_WIDTH:  &str = "layout.grid_min_width";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
@@ -142,6 +147,33 @@ pub async fn invite_ttl_hours(pool: &SqlitePool) -> Result<u64> {
     val.trim()
         .parse::<u64>()
         .with_context(|| format!("invalid invite_ttl_hours value: {val:?}"))
+}
+
+pub async fn layout_max_width(pool: &SqlitePool) -> i64 {
+    get(pool, LAYOUT_MAX_WIDTH)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(48)
+}
+
+pub async fn layout_sticky_nav(pool: &SqlitePool) -> bool {
+    get(pool, LAYOUT_STICKY_NAV)
+        .await
+        .ok()
+        .flatten()
+        .map(|v| v.trim() == "true")
+        .unwrap_or(false)
+}
+
+pub async fn layout_grid_min_width(pool: &SqlitePool) -> i64 {
+    get(pool, LAYOUT_GRID_MIN_WIDTH)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(16)
 }
 
 #[cfg(test)]
@@ -251,6 +283,45 @@ mod tests {
             .unwrap();
         let overrides = get_site_overrides(&pool).await.unwrap();
         assert_eq!(overrides.title.as_deref(), Some("User Title"));
+    }
+
+    #[tokio::test]
+    async fn test_layout_max_width_default() {
+        let pool = init_in_memory().await.unwrap();
+        assert_eq!(layout_max_width(&pool).await, 48);
+    }
+
+    #[tokio::test]
+    async fn test_layout_max_width_custom_value() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, LAYOUT_MAX_WIDTH, "72").await.unwrap();
+        assert_eq!(layout_max_width(&pool).await, 72);
+    }
+
+    #[tokio::test]
+    async fn test_layout_sticky_nav_default() {
+        let pool = init_in_memory().await.unwrap();
+        assert!(!layout_sticky_nav(&pool).await);
+    }
+
+    #[tokio::test]
+    async fn test_layout_sticky_nav_enabled() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, LAYOUT_STICKY_NAV, "true").await.unwrap();
+        assert!(layout_sticky_nav(&pool).await);
+    }
+
+    #[tokio::test]
+    async fn test_layout_grid_min_width_default() {
+        let pool = init_in_memory().await.unwrap();
+        assert_eq!(layout_grid_min_width(&pool).await, 16);
+    }
+
+    #[tokio::test]
+    async fn test_layout_grid_min_width_custom() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, LAYOUT_GRID_MIN_WIDTH, "20").await.unwrap();
+        assert_eq!(layout_grid_min_width(&pool).await, 20);
     }
 
     #[tokio::test]

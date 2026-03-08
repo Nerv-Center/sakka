@@ -48,6 +48,7 @@ const navSections = [
   ]},
   { label: 'Appearance', items: [
     { to: '/themes',     label: 'Themes',     icon: 'i-carbon-paint-brush' },
+    { to: '/layout',     label: 'Layout',     icon: 'i-carbon-grid' },
     { to: '/components', label: 'Components', icon: 'i-carbon-settings-adjust' },
   ]},
   { label: 'Configure', items: [

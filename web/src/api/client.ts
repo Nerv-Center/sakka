@@ -619,3 +619,16 @@ export function updateComponentConfig(
     body: JSON.stringify(data),
   })
 }
+
+// --- Layout ---
+
+export function getLayout(): Promise<{ max_width: number; sticky_nav: boolean; grid_min_width: number }> {
+  return request('/layout')
+}
+
+export function updateLayout(data: { max_width: number; sticky_nav: boolean; grid_min_width: number }): Promise<{ max_width: number; sticky_nav: boolean; grid_min_width: number }> {
+  return request('/layout', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}

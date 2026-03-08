@@ -73,6 +73,11 @@ const router = createRouter({
       component: () => import('../pages/ThemeEditorPage.vue'),
     },
     {
+      path: '/layout',
+      name: 'layout',
+      component: () => import('../pages/LayoutPage.vue'),
+    },
+    {
       path: '/components',
       name: 'components',
       component: () => import('../pages/ComponentsPage.vue'),

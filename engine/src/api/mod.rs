@@ -23,6 +23,7 @@ pub mod bundles;
 pub mod components;
 pub mod categories;
 pub mod git_handler;
+pub mod layout;
 pub mod lib_handler;
 pub mod lsp;
 pub mod media;
@@ -352,6 +353,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/components", get(components::list_components))
         .route("/components/{name}/config", get(components::get_config))
         .route("/components/{name}/fixture", get(components::fixture))
+        .route("/layout", get(layout::get_layout))
 
         .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
@@ -421,6 +423,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
         .route("/components/{name}/config", axum::routing::put(components::update_config))
+        .route("/layout", axum::routing::put(layout::update_layout))
         .route("/admin/audit",                  get(audit_handler::list))
         .route("/admin/audit/user/{id}",        get(audit_handler::list_for_user))
         .route("/admin/audit/resource",         get(audit_handler::list_for_resource))
