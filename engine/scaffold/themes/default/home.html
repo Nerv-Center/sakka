@@ -17,12 +17,36 @@
 
     <div class="space-grid">
     {% for sb in spaces %}
-        <a href="{{ site.base_url }}/{{ sb.slug }}/" class="space-card">
-            <h2>{{ sb.name }}</h2>
+        <a href="{{ site.base_url }}/{{ sb.slug }}/" class="space-card" data-type="{{ sb.space_type }}">
+            <div class="space-card-header">
+                {% if sb.space_type == "wiki" %}
+                <svg class="space-card-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+                {% elif sb.space_type == "notes" %}
+                <svg class="space-card-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                {% else %}
+                <svg class="space-card-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                {% endif %}
+                <h2>{{ sb.name }}</h2>
+            </div>
             {% if sb.description %}
-            <p>{{ sb.description }}</p>
+            <p class="space-card-desc">{{ sb.description }}</p>
             {% endif %}
-            <span class="post-count">{{ sb.post_count }} posts</span>
+            {% if sb.latest_post %}
+            <div class="space-card-latest">
+                <span class="space-card-latest-title">{{ sb.latest_post.title }}</span>
+                <span class="space-card-latest-date">{{ sb.latest_post.date }}</span>
+            </div>
+            {% endif %}
+            <div class="space-card-footer">
+                {% if sb.space_type == "wiki" %}
+                <span class="space-card-count">{{ sb.post_count }} pages</span>
+                {% elif sb.space_type == "notes" %}
+                <span class="space-card-count">{{ sb.post_count }} notes</span>
+                {% else %}
+                <span class="space-card-count">{{ sb.post_count }} posts</span>
+                {% endif %}
+                <span class="space-card-type">{{ sb.space_type }}</span>
+            </div>
         </a>
     {% endfor %}
     </div>

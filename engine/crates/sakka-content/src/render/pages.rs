@@ -29,6 +29,15 @@ struct SpaceView {
     slug: String,
     description: String,
     post_count: usize,
+    space_type: String,
+    latest_post: Option<PostPreview>,
+}
+
+#[derive(Serialize)]
+struct PostPreview {
+    title: String,
+    date: String,
+    url: String,
 }
 
 #[derive(Serialize)]
@@ -81,6 +90,32 @@ struct WikiAncestorView {
 }
 
 #[derive(Serialize)]
+struct WikiSidebarCategory {
+    name: String,
+    slug: String,
+    pages: Vec<WikiSidebarPage>,
+}
+
+#[derive(Serialize)]
+struct WikiSidebarPage {
+    title: String,
+    url: String,
+    slug: String,
+    active: bool,
+    children: Vec<WikiSidebarPage>,
+}
+
+#[derive(Serialize)]
+struct WikiCategoryCardView {
+    name: String,
+    slug: String,
+    description: String,
+    page_count: usize,
+    preview_pages: Vec<PostLink>,
+    extra_count: usize,
+}
+
+#[derive(Serialize)]
 struct PaginationView {
     current_page: usize,
     total_pages: usize,
@@ -122,15 +157,28 @@ impl SiteView {
     }
 }
 
-fn space_nav(graph: &ContentGraph) -> Vec<SpaceNav> {
-    graph
-        .spaces()
-        .iter()
-        .map(|(_, data)| SpaceNav {
-            name: data.config.name.clone(),
-            slug: data.slug.clone(),
-        })
-        .collect()
+/// Insert navigation context: blog spaces get individual links,
+/// wiki/notes get directory links when any exist.
+fn insert_nav(ctx: &mut Context, graph: &ContentGraph) {
+    let spaces = graph.spaces();
+    let mut blogs = Vec::new();
+    let mut has_wikis = false;
+    let mut has_notes = false;
+
+    for (_, data) in spaces {
+        match data.config.space_type.as_str() {
+            "wiki" => has_wikis = true,
+            "notes" => has_notes = true,
+            _ => blogs.push(SpaceNav {
+                name: data.config.name.clone(),
+                slug: data.slug.clone(),
+            }),
+        }
+    }
+
+    ctx.insert("nav_blogs", &blogs);
+    ctx.insert("has_wikis", &has_wikis);
+    ctx.insert("has_notes", &has_notes);
 }
 
 /// Returns `(display_name, badge_filename, deed_url)` for a license slug.
@@ -251,6 +299,120 @@ fn sort_sticky_then_date(posts: &mut [PostView]) {
     posts.sort_by(|a, b| b.sticky.cmp(&a.sticky).then(b.date.cmp(&a.date)));
 }
 
+fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPreview> {
+    let mut posts: Vec<(ContentId, &ContentData)> = graph
+        .categories_of(space)
+        .iter()
+        .flat_map(|(cat_id, _)| {
+            graph
+                .contents_of(*cat_id)
+                .into_iter()
+                .filter(|(_, data)| data.frontmatter.visibility == "public")
+        })
+        .collect();
+    posts.sort_by(|a, b| b.1.frontmatter.date.cmp(&a.1.frontmatter.date));
+    posts.first().map(|(cid, data)| PostPreview {
+        title: data.frontmatter.title.clone(),
+        date: data.frontmatter.date.clone(),
+        url: graph.url_path(*cid, &graph.config().base_url),
+    })
+}
+
+/// Build sidebar tree for wiki navigation.
+/// Groups pages by category, with root pages and their children nested.
+/// If `active_slug` is provided, the matching page gets `active: true`.
+fn wiki_sidebar(
+    graph: &ContentGraph,
+    space: SpaceId,
+    active_slug: Option<&str>,
+) -> Vec<WikiSidebarCategory> {
+    let base_url = &graph.config().base_url;
+    graph
+        .categories_of(space)
+        .iter()
+        .map(|(cat_id, cat_data)| {
+            let all_contents = graph.contents_of(*cat_id);
+            let public: Vec<_> = all_contents
+                .iter()
+                .filter(|(_, d)| d.frontmatter.visibility == "public")
+                .collect();
+
+            // Root pages: no parent
+            let mut root_pages: Vec<WikiSidebarPage> = public
+                .iter()
+                .filter(|(_, d)| d.frontmatter.parent.is_none())
+                .map(|(cid, d)| {
+                    let slug = d.slug.clone();
+                    let children: Vec<WikiSidebarPage> = public
+                        .iter()
+                        .filter(|(_, cd)| cd.frontmatter.parent.as_deref() == Some(&slug))
+                        .map(|(ccid, cd)| WikiSidebarPage {
+                            title: cd.frontmatter.title.clone(),
+                            url: graph.url_path(*ccid, base_url),
+                            slug: cd.slug.clone(),
+                            active: active_slug == Some(cd.slug.as_str()),
+                            children: vec![],
+                        })
+                        .collect();
+                    WikiSidebarPage {
+                        title: d.frontmatter.title.clone(),
+                        url: graph.url_path(*cid, base_url),
+                        slug: slug.clone(),
+                        active: active_slug == Some(slug.as_str()),
+                        children,
+                    }
+                })
+                .collect();
+            root_pages.sort_by(|a, b| a.title.cmp(&b.title));
+
+            WikiSidebarCategory {
+                name: cat_data.config.name.clone(),
+                slug: cat_data.slug.clone(),
+                pages: root_pages,
+            }
+        })
+        .collect()
+}
+
+/// Build category cards for wiki index page.
+/// Each card shows category name, description, page count, and a preview of up to 3 pages.
+fn wiki_category_cards(
+    graph: &ContentGraph,
+    space: SpaceId,
+) -> Vec<WikiCategoryCardView> {
+    let base_url = &graph.config().base_url;
+    graph
+        .categories_of(space)
+        .iter()
+        .map(|(cat_id, cat_data)| {
+            let public: Vec<_> = graph
+                .contents_of(*cat_id)
+                .into_iter()
+                .filter(|(_, d)| d.frontmatter.visibility == "public")
+                .collect();
+            let page_count = public.len();
+            let preview_pages: Vec<PostLink> = public
+                .iter()
+                .filter(|(_, d)| d.frontmatter.parent.is_none())
+                .take(3)
+                .map(|(cid, d)| PostLink {
+                    title: d.frontmatter.title.clone(),
+                    url: graph.url_path(*cid, base_url),
+                })
+                .collect();
+            let extra_count = page_count.saturating_sub(preview_pages.len());
+            WikiCategoryCardView {
+                name: cat_data.config.name.clone(),
+                slug: cat_data.slug.clone(),
+                description: cat_data.config.description.clone().unwrap_or_default(),
+                page_count,
+                preview_pages,
+                extra_count,
+            }
+        })
+        .collect()
+}
+
 fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
     let sub = graph.space(space);
     sub.config
@@ -259,11 +421,67 @@ fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
         .unwrap_or(graph.config().theme())
 }
 
+/// Render the /wikis/ directory page listing all wiki spaces.
+pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+    let theme = graph.config().theme();
+    let spaces: Vec<SpaceView> = graph
+        .spaces()
+        .iter()
+        .filter(|(_, data)| data.config.space_type == "wiki")
+        .map(|(sub_id, data)| SpaceView {
+            name: data.config.name.clone(),
+            slug: data.slug.clone(),
+            description: data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(*sub_id),
+            space_type: "wiki".to_string(),
+            latest_post: latest_post_preview(graph, *sub_id),
+        })
+        .collect();
+
+    if spaces.is_empty() {
+        return Err(anyhow::anyhow!("no wiki spaces"));
+    }
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_nav(&mut ctx, graph);
+    ctx.insert("spaces", &spaces);
+    engine.render(theme, "wikis_directory.html", &ctx)
+}
+
+/// Render the /notes/ directory page listing all notes spaces.
+pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+    let theme = graph.config().theme();
+    let spaces: Vec<SpaceView> = graph
+        .spaces()
+        .iter()
+        .filter(|(_, data)| data.config.space_type == "notes")
+        .map(|(sub_id, data)| SpaceView {
+            name: data.config.name.clone(),
+            slug: data.slug.clone(),
+            description: data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(*sub_id),
+            space_type: "notes".to_string(),
+            latest_post: latest_post_preview(graph, *sub_id),
+        })
+        .collect();
+
+    if spaces.is_empty() {
+        return Err(anyhow::anyhow!("no notes spaces"));
+    }
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_nav(&mut ctx, graph);
+    ctx.insert("spaces", &spaces);
+    engine.render(theme, "notes_directory.html", &ctx)
+}
+
 pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
 
     ctx.insert(
         "spaces",
@@ -275,6 +493,8 @@ pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Stri
                 slug: data.slug.clone(),
                 description: data.config.description.clone().unwrap_or_default(),
                 post_count: graph.post_count_for_space(*sub_id),
+                space_type: data.config.space_type.clone(),
+                latest_post: latest_post_preview(graph, *sub_id),
             })
             .collect::<Vec<_>>(),
     );
@@ -306,9 +526,17 @@ fn render_blog_space_index(
     let theme = theme_for_space(graph, space);
     let space_data = graph.space(space);
 
+    let layout = space_data
+        .config
+        .layout
+        .as_deref()
+        .unwrap_or("cards")
+        .to_string();
+
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
+    ctx.insert("layout", &layout);
     ctx.insert(
         "space",
         &SpaceView {
@@ -316,6 +544,8 @@ fn render_blog_space_index(
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
+            space_type: space_data.config.space_type.clone(),
+            latest_post: latest_post_preview(graph, space),
         },
     );
     ctx.insert(
@@ -332,8 +562,8 @@ fn render_blog_space_index(
             .collect::<Vec<_>>(),
     );
 
-    // Recent posts across all categories (public only, sticky first)
-    let mut recent: Vec<PostView> = graph
+    // All public posts, sticky first then by date (used by layout partials)
+    let mut posts: Vec<PostView> = graph
         .categories_of(space)
         .iter()
         .flat_map(|(cat_id, _)| {
@@ -344,9 +574,8 @@ fn render_blog_space_index(
                 .map(|(cid, _)| post_view_from_content(graph, cid))
         })
         .collect();
-    sort_sticky_then_date(&mut recent);
-    recent.truncate(10);
-    ctx.insert("recent_posts", &recent);
+    sort_sticky_then_date(&mut posts);
+    ctx.insert("posts", &posts);
 
     engine.render(theme, "space_index.html", &ctx)
 }
@@ -359,7 +588,7 @@ fn render_wiki_index(
     let theme = theme_for_space(graph, space);
     let space_data = graph.space(space);
 
-    // All public pages, sorted alphabetically
+    // All public pages, sorted alphabetically (kept for backward compat)
     let mut pages: Vec<PostView> = graph
         .categories_of(space)
         .iter()
@@ -373,9 +602,16 @@ fn render_wiki_index(
         .collect();
     pages.sort_by(|a, b| a.title.cmp(&b.title));
 
+    // Recent pages sorted by date descending (for "Recent changes" feed)
+    let mut recent_pages: Vec<&PostView> = pages.iter().collect();
+    recent_pages.sort_by(|a, b| b.date.cmp(&a.date));
+    let recent_pages: Vec<&PostView> = recent_pages.into_iter().take(5).collect();
+
+    let category_count = graph.categories_of(space).len();
+
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceView {
@@ -383,9 +619,15 @@ fn render_wiki_index(
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
+            space_type: space_data.config.space_type.clone(),
+            latest_post: latest_post_preview(graph, space),
         },
     );
     ctx.insert("pages", &pages);
+    ctx.insert("sidebar", &wiki_sidebar(graph, space, None));
+    ctx.insert("categories", &wiki_category_cards(graph, space));
+    ctx.insert("category_count", &category_count);
+    ctx.insert("recent_pages", &recent_pages);
 
     engine.render(theme, "wiki_index.html", &ctx)
 }
@@ -414,7 +656,7 @@ fn render_notes_index(
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceView {
@@ -422,9 +664,21 @@ fn render_notes_index(
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
+            space_type: space_data.config.space_type.clone(),
+            latest_post: latest_post_preview(graph, space),
         },
     );
     ctx.insert("notes", &notes);
+
+    // Collect unique tags across all notes for the filter bar
+    let mut all_tags: Vec<String> = notes
+        .iter()
+        .flat_map(|n| n.tags.iter().cloned())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect();
+    all_tags.sort();
+    ctx.insert("all_tags", &all_tags);
 
     engine.render(theme, "notes_index.html", &ctx)
 }
@@ -463,7 +717,7 @@ pub fn render_category_index(
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
@@ -534,7 +788,7 @@ pub fn render_tag_index(
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
@@ -591,7 +845,7 @@ fn render_blog_post_page(
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
@@ -687,7 +941,7 @@ fn render_wiki_page(
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
@@ -739,6 +993,9 @@ fn render_wiki_page(
         })
         .collect();
     ctx.insert("backlinks", &backlinks);
+
+    // Sidebar tree with current page highlighted
+    ctx.insert("sidebar", &wiki_sidebar(graph, sub_id, Some(&content_slug)));
 
     engine.render(theme, "wiki_page.html", &ctx)
 }
@@ -856,7 +1113,7 @@ pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Strin
     let theme = graph.config().theme();
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_nav(&mut ctx, graph);
 
     engine.render(theme, "404.html", &ctx)
 }

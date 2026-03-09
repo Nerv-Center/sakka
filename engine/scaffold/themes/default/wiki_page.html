@@ -18,18 +18,45 @@
 {% endblock %}
 
 {% block content %}
-<article class="wiki-page">
-    <header class="wiki-header">
-        <nav class="breadcrumb">
+<div class="wiki-layout">
+    <aside class="wiki-sidebar">
+        <div class="wiki-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" class="wiki-search-input" placeholder="Search wiki..." autocomplete="off" spellcheck="false">
+        </div>
+        {% for cat in sidebar %}
+        <p class="wiki-sidebar-title">{{ cat.name }}</p>
+        <ul class="wiki-tree">
+            {% for page in cat.pages %}
+            <li>
+                <a href="{{ page.url }}"{% if page.active %} class="active"{% endif %}>{{ page.title }}</a>
+                {% if page.children | length > 0 %}
+                <ul class="subtree">
+                    {% for child in page.children %}
+                    <li><a href="{{ child.url }}"{% if child.active %} class="active"{% endif %}>{{ child.title }}</a></li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% endfor %}
+    </aside>
+
+    <div class="wiki-content">
+        <nav class="wiki-breadcrumb">
             <a href="{{ site.base_url }}/{{ space.slug }}/">{{ space.name }}</a>
             {% if parent_page %}
-            <span>/</span>
+            <span class="sep">/</span>
             <a href="{{ parent_page.url }}">{{ parent_page.title }}</a>
             {% endif %}
-            <span>/</span>
+            <span class="sep">/</span>
             <span>{{ post.title }}</span>
         </nav>
-        <h1>{{ post.title }}</h1>
+
+        <h1 class="wiki-page-title">{{ post.title }}</h1>
+        <p class="wiki-updated">Last updated {{ post.date }}</p>
+
         {% if post.tags | length > 0 %}
         <div class="tags">
             {% for tag in post.tags %}
@@ -37,49 +64,46 @@
             {% endfor %}
         </div>
         {% endif %}
-    </header>
 
-    <div class="post-body">
-        {{ post.body | safe }}
+        <div class="post-body">
+            {{ post.body | safe }}
+        </div>
+
+        {% if post.license_badge %}
+        <footer class="post-license">
+            <a href="{{ post.license_url }}" rel="license">
+                <img src="{{ site.base_url }}/static/licenses/{{ post.license_badge }}"
+                     alt="{{ post.license_name }}" width="88" height="31" loading="lazy">
+            </a>
+            <span>Licensed under <a href="{{ post.license_url }}" rel="license">{{ post.license_name }}</a></span>
+        </footer>
+        {% elif post.license %}
+        <footer class="post-license">
+            <span>{{ post.license }}</span>
+        </footer>
+        {% endif %}
+
+        {% if children | length > 0 %}
+        <div class="wiki-children">
+            <h3>Child pages</h3>
+            <ul class="wiki-child-list">
+                {% for child in children %}
+                <li><a href="{{ child.url }}">{{ child.title }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        {% if backlinks | length > 0 %}
+        <div class="wiki-backlinks">
+            <h3>Linked from</h3>
+            <ul>
+                {% for link in backlinks %}
+                <li><a href="{{ link.url }}">{{ link.title }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
     </div>
-
-    {% if post.license_badge %}
-    <footer class="post-license">
-        <a href="{{ post.license_url }}" rel="license">
-            <img src="{{ site.base_url }}/static/licenses/{{ post.license_badge }}"
-                 alt="{{ post.license_name }}" width="88" height="31" loading="lazy">
-        </a>
-        <span>Licensed under <a href="{{ post.license_url }}" rel="license">{{ post.license_name }}</a></span>
-    </footer>
-    {% elif post.license %}
-    <footer class="post-license">
-        <span>{{ post.license }}</span>
-    </footer>
-    {% endif %}
-
-    {% if children | length > 0 %}
-    <aside class="subpages">
-        <h2>Subpages</h2>
-        <ul>
-            {% for child in children %}
-            <li>
-                <a href="{{ child.url }}">{{ child.title }}</a>
-                {% if child.summary %} — {{ child.summary }}{% endif %}
-            </li>
-            {% endfor %}
-        </ul>
-    </aside>
-    {% endif %}
-
-    {% if backlinks | length > 0 %}
-    <aside class="backlinks">
-        <h2>Referenced by</h2>
-        <ul>
-            {% for link in backlinks %}
-            <li><a href="{{ link.url }}">{{ link.title }}</a></li>
-            {% endfor %}
-        </ul>
-    </aside>
-    {% endif %}
-</article>
+</div>
 {% endblock %}

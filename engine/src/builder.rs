@@ -153,6 +153,18 @@ pub fn build(
     let not_found_html = pages::render_404(&templates, &graph)?;
     std::fs::write(output_dir.join("404.html"), not_found_html)?;
 
+    // Directory pages (only if there are wiki/notes spaces and templates exist)
+    if let Ok(html) = pages::render_wikis_directory(&templates, &graph) {
+        let dir = output_dir.join("wikis");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("index.html"), html)?;
+    }
+    if let Ok(html) = pages::render_notes_directory(&templates, &graph) {
+        let dir = output_dir.join("notes");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("index.html"), html)?;
+    }
+
     // Global RSS feed
     let global_feed = feed::render_global_feed(&graph);
     std::fs::write(output_dir.join("feed.xml"), global_feed)?;

@@ -8,6 +8,7 @@ Cargo.lock
 
 # Build output
 /public
+/test-build
 .sakka-cache
 
 # Runtime DB (created in project root by `sakka serve`)

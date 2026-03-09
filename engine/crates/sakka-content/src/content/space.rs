@@ -7,6 +7,10 @@ pub struct SpaceConfig {
     pub theme: Option<String>,
     #[serde(default = "default_space_type")]
     pub space_type: String,
+    /// Blog layout preset: cards, magazine, masonry, list, broadsheet.
+    /// Only used for space_type="blog". Defaults to "cards".
+    #[serde(default)]
+    pub layout: Option<String>,
 }
 
 fn default_space_type() -> String {

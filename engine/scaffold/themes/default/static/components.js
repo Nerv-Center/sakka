@@ -366,3 +366,140 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
     });
     pre.appendChild(btn);
 });
+
+// ── Wiki sidebar search — filters tree items by text match ───────────────
+
+(function() {
+    var input = document.querySelector('.wiki-search-input');
+    if (!input) return;
+
+    var sidebar = input.closest('.wiki-sidebar');
+    var titles  = Array.from(sidebar.querySelectorAll('.wiki-sidebar-title'));
+    var trees   = Array.from(sidebar.querySelectorAll('.wiki-tree'));
+
+    input.addEventListener('input', function() {
+        var q = input.value.trim().toLowerCase();
+
+        titles.forEach(function(title, i) {
+            var tree = trees[i];
+            if (!tree) return;
+            var items = Array.from(tree.querySelectorAll('li'));
+            var anyVisible = false;
+
+            items.forEach(function(li) {
+                var link = li.querySelector('a');
+                if (!link) return;
+                var match = !q || link.textContent.toLowerCase().indexOf(q) !== -1;
+                li.classList.toggle('filter-hidden', !match);
+                if (match) anyVisible = true;
+            });
+
+            title.classList.toggle('filter-hidden', !anyVisible);
+            tree.classList.toggle('filter-hidden', !anyVisible);
+        });
+    });
+}());
+
+// ── Notes filter — search text + tag chip toggles ────────────────────────
+
+(function() {
+    var input = document.querySelector('.notes-search-input');
+    if (!input) return;
+
+    var entries    = Array.from(document.querySelectorAll('.note-entry'));
+    var chips      = Array.from(document.querySelectorAll('.note-tag-chip[data-tag]'));
+    var countEl    = document.querySelector('.notes-count');
+    var activeTags = [];
+
+    // Tag chips: click toggles filter instead of navigating
+    chips.forEach(function(chip) {
+        chip.addEventListener('click', function(e) {
+            e.preventDefault();
+            var tag = chip.dataset.tag;
+            var idx = activeTags.indexOf(tag);
+            if (idx === -1) {
+                activeTags.push(tag);
+                chip.classList.add('active');
+            } else {
+                activeTags.splice(idx, 1);
+                chip.classList.remove('active');
+            }
+            applyFilter();
+        });
+    });
+
+    input.addEventListener('input', applyFilter);
+
+    function applyFilter() {
+        var q = input.value.trim().toLowerCase();
+        var shown = 0;
+
+        entries.forEach(function(entry) {
+            var title   = (entry.querySelector('.note-title') || {}).textContent || '';
+            var excerpt = (entry.querySelector('.note-excerpt') || {}).textContent || '';
+            var tagEls  = Array.from(entry.querySelectorAll('.note-tag'));
+            var tags    = tagEls.map(function(el) { return el.textContent.trim(); });
+
+            // Text match: title + excerpt + tags
+            var textMatch = !q || (title + ' ' + excerpt + ' ' + tags.join(' ')).toLowerCase().indexOf(q) !== -1;
+
+            // Tag match: entry must have ALL active tags
+            var tagMatch = activeTags.every(function(t) { return tags.indexOf(t) !== -1; });
+
+            var visible = textMatch && tagMatch;
+            entry.classList.toggle('filter-hidden', !visible);
+            if (visible) shown++;
+        });
+
+        // Update count display
+        if (countEl) {
+            var total = entries.length;
+            countEl.textContent = (shown < total) ? shown + ' of ' + total + ' notes' : total + ' notes';
+        }
+    }
+}());
+
+// ── Directory search — filters space cards by name + description ─────────
+
+(function() {
+    var input = document.querySelector('.dir-search-input');
+    if (!input) return;
+
+    var grid    = document.querySelector('.dir-grid');
+    var cards   = Array.from(grid.querySelectorAll('.dir-card'));
+    var countEl = document.querySelector('.dir-count');
+    var emptyEl = null;
+
+    input.addEventListener('input', function() {
+        var q = input.value.trim().toLowerCase();
+        var shown = 0;
+
+        cards.forEach(function(card) {
+            var name = (card.querySelector('h2') || {}).textContent || '';
+            var desc = (card.querySelector('.dir-card-desc') || {}).textContent || '';
+            var match = !q || (name + ' ' + desc).toLowerCase().indexOf(q) !== -1;
+            card.classList.toggle('filter-hidden', !match);
+            if (match) shown++;
+        });
+
+        // Empty state
+        if (shown === 0 && q) {
+            if (!emptyEl) {
+                emptyEl = document.createElement('div');
+                emptyEl.className = 'filter-empty';
+                grid.appendChild(emptyEl);
+            }
+            emptyEl.textContent = 'No results for \u201c' + input.value + '\u201d';
+            emptyEl.style.display = '';
+        } else if (emptyEl) {
+            emptyEl.style.display = 'none';
+        }
+
+        // Update count
+        if (countEl) {
+            var total = cards.length;
+            var label = countEl.textContent.replace(/^[\d]+ of [\d]+ /, '').replace(/^[\d]+ /, '');
+            countEl.textContent = (shown < total) ? shown + ' of ' + total + ' ' + label : total + ' ' + label;
+        }
+    });
+}());

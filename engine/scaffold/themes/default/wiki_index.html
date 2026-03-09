@@ -12,28 +12,80 @@
 {% endblock %}
 
 {% block content %}
-<div class="wiki-index">
-    <h1>{{ space.name }}</h1>
-    {% if space.description %}
-    <p class="space-description">{{ space.description }}</p>
-    {% endif %}
+<div class="wiki-layout">
+    <aside class="wiki-sidebar">
+        <div class="wiki-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" class="wiki-search-input" placeholder="Search this wiki..." autocomplete="off" spellcheck="false">
+        </div>
+        {% for cat in sidebar %}
+        <p class="wiki-sidebar-title">{{ cat.name }}</p>
+        <ul class="wiki-tree">
+            {% for page in cat.pages %}
+            <li>
+                <a href="{{ page.url }}">{{ page.title }}</a>
+                {% if page.children | length > 0 %}
+                <ul class="subtree">
+                    {% for child in page.children %}
+                    <li><a href="{{ child.url }}">{{ child.title }}</a></li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% endfor %}
+    </aside>
 
-    <div class="page-list">
-    {% for page in pages %}
-        {% if not page.parent %}
-        <article class="wiki-page-summary">
-            <h2><a href="{{ page.url }}">{{ page.title }}</a></h2>
-            {% if page.summary %}<p>{{ page.summary }}</p>{% endif %}
-            {% if page.tags | length > 0 %}
-            <div class="tags">
-                {% for tag in page.tags %}
-                <a href="{{ site.base_url }}/{{ space.slug }}/tags/{{ tag }}/" class="tag">{{ tag }}</a>
-                {% endfor %}
-            </div>
+    <div class="wiki-content">
+        <div class="wiki-hero">
+            <h1>{{ space.name }}</h1>
+            {% if space.description %}
+            <p class="wiki-hero-desc">{{ space.description }}</p>
             {% endif %}
-        </article>
+            <div class="wiki-stats">
+                <span class="wiki-stat"><strong>{{ space.post_count }}</strong> pages</span>
+                <span class="wiki-stat"><strong>{{ category_count }}</strong> categories</span>
+            </div>
+        </div>
+
+        {% if categories | length > 0 %}
+        <div class="wiki-index-grid">
+            {% for cat in categories %}
+            <a href="{{ site.base_url }}/{{ space.slug }}/{{ cat.slug }}/" class="wiki-category-card">
+                <h3>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+                    {{ cat.name }}
+                </h3>
+                {% if cat.description %}
+                <p>{{ cat.description }}</p>
+                {% endif %}
+                {% if cat.preview_pages | length > 0 %}
+                <ul class="wiki-category-pages">
+                    {% for p in cat.preview_pages %}
+                    <li><span>{{ p.title }}</span></li>
+                    {% endfor %}
+                    {% if cat.extra_count > 0 %}
+                    <li><span class="more">+{{ cat.extra_count }} more</span></li>
+                    {% endif %}
+                </ul>
+                {% endif %}
+            </a>
+            {% endfor %}
+        </div>
         {% endif %}
-    {% endfor %}
+
+        {% if recent_pages | length > 0 %}
+        <div class="wiki-recent-changes">
+            <h3>Recent changes</h3>
+            {% for p in recent_pages %}
+            <div class="wiki-change">
+                <span class="wiki-change-date">{{ p.date }}</span>
+                <a href="{{ p.url }}">{{ p.title }}</a>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

@@ -12,27 +12,49 @@
 {% endblock %}
 
 {% block content %}
-<div class="notes-index">
-    <h1>{{ space.name }}</h1>
+<div class="notes-stream">
+    <div class="notes-header">
+        <h1>{{ space.name }}</h1>
+        <span class="notes-count">{{ space.post_count }} notes</span>
+    </div>
+
     {% if space.description %}
     <p class="space-description">{{ space.description }}</p>
     {% endif %}
 
-    <div class="note-list">
-    {% for note in notes %}
-        <article class="note-summary">
-            <h2><a href="{{ note.url }}">{{ note.title }}</a></h2>
-            <time datetime="{{ note.date }}">{{ note.date }}</time>
-            {% if note.tags | length > 0 %}
-            <div class="tags">
-                {% for tag in note.tags %}
-                <a href="{{ site.base_url }}/{{ space.slug }}/tags/{{ tag }}/" class="tag">{{ tag }}</a>
-                {% endfor %}
+    {% if all_tags | length > 0 %}
+    <div class="notes-filter-bar">
+        <div class="notes-search-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" class="notes-search-input" placeholder="Filter notes..." autocomplete="off" spellcheck="false">
+        </div>
+        <div class="notes-tag-chips">
+            {% for tag in all_tags %}
+            <a href="{{ site.base_url }}/{{ space.slug }}/tags/{{ tag }}/" class="note-tag-chip" data-tag="{{ tag }}">{{ tag }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="notes-entries">
+        {% for note in notes %}
+        <a href="{{ note.url }}" class="note-entry">
+            <span class="note-time">{{ note.date }}</span>
+            <div class="note-body">
+                <div class="note-title">{{ note.title }}</div>
+                {% if note.summary %}
+                <p class="note-excerpt">{{ note.summary }}</p>
+                {% endif %}
+                {% if note.tags | length > 0 %}
+                <div class="note-tags">
+                    {% for tag in note.tags %}
+                    <span class="note-tag">{{ tag }}</span>
+                    {% endfor %}
+                </div>
+                {% endif %}
             </div>
-            {% endif %}
-            {% if note.summary %}<p>{{ note.summary }}</p>{% endif %}
-        </article>
-    {% endfor %}
+        </a>
+        {% endfor %}
     </div>
 </div>
 {% endblock %}

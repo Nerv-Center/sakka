@@ -1,0 +1,21 @@
+<div class="post-cards">
+{% for post in posts %}
+    <a href="{{ post.url }}" class="post-card">
+        {% if post.cover %}
+        <img class="post-card-cover" src="{{ post.cover }}" alt="" loading="lazy">
+        {% endif %}
+        <div class="post-card-body">
+            <h3>{{ post.title }}</h3>
+            {% if post.summary %}
+            <p>{{ post.summary }}</p>
+            {% endif %}
+            <div class="post-card-meta">
+                <time>{{ post.date }}</time>
+                {% if post.read_time > 0 %}
+                <span class="post-card-read-time">{{ post.read_time }} min</span>
+                {% endif %}
+            </div>
+        </div>
+    </a>
+{% endfor %}
+</div>
