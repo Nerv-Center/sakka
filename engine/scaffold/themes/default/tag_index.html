@@ -3,10 +3,10 @@
 {% block title %}#{{ tag }} — {{ space.name }}{% endblock %}
 
 {% block head %}
-<link rel="canonical" href="{{ site.base_url }}/{{ space.slug }}/tags/{{ tag }}/">
+<link rel="canonical" href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag }}/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="#{{ tag }} — {{ space.name }}">
-<meta property="og:url" content="{{ site.base_url }}/{{ space.slug }}/tags/{{ tag }}/">
+<meta property="og:url" content="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag }}/">
 <meta name="description" content="Posts tagged #{{ tag }} in {{ space.name }}">
 <meta property="og:description" content="Posts tagged #{{ tag }} in {{ space.name }}">
 {% endblock %}
@@ -14,7 +14,7 @@
 {% block content %}
 <div class="tag-index">
     <nav class="breadcrumb">
-        <a href="{{ site.base_url }}/{{ space.slug }}/">{{ space.name }}</a>
+        <a href="{{ site.base_url }}{{ space.base_path }}/">{{ space.name }}</a>
         <span>/</span>
         <span>Tag: {{ tag }}</span>
     </nav>

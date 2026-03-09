@@ -3,10 +3,10 @@
 {% block title %}{{ category.name }} — {{ space.name }}{% endblock %}
 
 {% block head %}
-<link rel="canonical" href="{{ site.base_url }}/{{ space.slug }}/{{ category.slug }}/">
+<link rel="canonical" href="{{ site.base_url }}{{ space.base_path }}/{{ category.slug }}/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{{ category.name }} — {{ space.name }}">
-<meta property="og:url" content="{{ site.base_url }}/{{ space.slug }}/{{ category.slug }}/">
+<meta property="og:url" content="{{ site.base_url }}{{ space.base_path }}/{{ category.slug }}/">
 {% if category.description %}<meta property="og:description" content="{{ category.description }}">
 <meta name="description" content="{{ category.description }}">{% endif %}
 {% endblock %}
@@ -14,7 +14,7 @@
 {% block content %}
 <div class="category-index">
     <nav class="breadcrumb">
-        <a href="{{ site.base_url }}/{{ space.slug }}/">{{ space.name }}</a>
+        <a href="{{ site.base_url }}{{ space.base_path }}/">{{ space.name }}</a>
         <span>/</span>
         <span>{{ category.name }}</span>
     </nav>
@@ -43,7 +43,7 @@
                 {% if post.tags | length > 0 %}
                 <div class="tags">
                     {% for tag in post.tags %}
-                    <a href="{{ site.base_url }}/{{ space.slug }}/tags/{{ tag }}/" class="tag">{{ tag }}</a>
+                    <a href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag }}/" class="tag">{{ tag }}</a>
                     {% endfor %}
                 </div>
                 {% endif %}

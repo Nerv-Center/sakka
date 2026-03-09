@@ -1,4 +1,4 @@
-use crate::content::graph::ContentGraph;
+use crate::content::graph::{type_prefix, ContentGraph};
 
 use super::feed::xml_escape;
 
@@ -14,13 +14,14 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
     urls.push_str(&sitemap_url(&format!("{}/", base_url), None, "1.0"));
 
     for (space_id, space_data) in graph.spaces() {
+        let prefix = type_prefix(&space_data.config.space_type);
         // Space index
-        let space_url = format!("{}/{}/", base_url, space_data.slug);
+        let space_url = format!("{}/{}/{}/", base_url, prefix, space_data.slug);
         urls.push_str(&sitemap_url(&space_url, None, "0.8"));
 
         // Category indexes + post pages
         for (cat_id, cat_data) in graph.categories_of(space_id) {
-            let cat_url = format!("{}/{}/{}/", base_url, space_data.slug, cat_data.slug);
+            let cat_url = format!("{}/{}/{}/{}/", base_url, prefix, space_data.slug, cat_data.slug);
             urls.push_str(&sitemap_url(&cat_url, None, "0.6"));
 
             for (content_id, content_data) in graph.contents_of(cat_id) {
@@ -43,7 +44,7 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
         // Tag indexes (page 1 only)
         let tags = graph.tags_for_space(space_id);
         for (tag, _) in &tags {
-            let tag_url = format!("{}/{}/tags/{}/", base_url, space_data.slug, tag);
+            let tag_url = format!("{}/{}/{}/tags/{}/", base_url, prefix, space_data.slug, tag);
             urls.push_str(&sitemap_url(&tag_url, None, "0.4"));
         }
     }

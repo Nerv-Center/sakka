@@ -130,6 +130,12 @@ a.broadsheet-col-article:hover, a.wiki-category-card:hover {
     flex: 1;
 }
 
+.nav-type {
+    color: var(--muted);
+    font-size: 0.85em;
+    font-weight: 400;
+}
+
 /* Theme + search nav buttons */
 .theme-toggle,
 .search-trigger {

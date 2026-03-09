@@ -3,10 +3,10 @@
 {% block title %}{{ space.name }} — {{ site.title }}{% endblock %}
 
 {% block head %}
-<link rel="canonical" href="{{ site.base_url }}/{{ space.slug }}/">
+<link rel="canonical" href="{{ site.base_url }}{{ space.base_path }}/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{{ space.name }} — {{ site.title }}">
-<meta property="og:url" content="{{ site.base_url }}/{{ space.slug }}/">
+<meta property="og:url" content="{{ site.base_url }}{{ space.base_path }}/">
 {% if space.description %}<meta property="og:description" content="{{ space.description }}">
 <meta name="description" content="{{ space.description }}">{% endif %}
 {% endblock %}
@@ -52,7 +52,7 @@
         {% if categories | length > 0 %}
         <div class="wiki-index-grid">
             {% for cat in categories %}
-            <a href="{{ site.base_url }}/{{ space.slug }}/{{ cat.slug }}/" class="wiki-category-card">
+            <a href="{{ site.base_url }}{{ space.base_path }}/{{ cat.slug }}/" class="wiki-category-card">
                 <h3>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
                     {{ cat.name }}

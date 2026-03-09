@@ -4,7 +4,7 @@ use serde::Serialize;
 use tera::Context;
 
 use crate::content::graph::{
-    CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
+    type_prefix, CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
 
 use super::templates::TemplateEngine;
@@ -21,12 +21,14 @@ struct SiteView {
 struct SpaceNav {
     name: String,
     slug: String,
+    base_path: String,
 }
 
 #[derive(Serialize)]
 struct SpaceView {
     name: String,
     slug: String,
+    base_path: String,
     description: String,
     post_count: usize,
     space_type: String,
@@ -157,28 +159,32 @@ impl SiteView {
     }
 }
 
-/// Insert navigation context: blog spaces get individual links,
-/// wiki/notes get directory links when any exist.
+/// Insert navigation context: for each content type, if there is exactly
+/// one space its name and slug are passed directly; if there are two or
+/// more, the template shows a directory link instead.
 fn insert_nav(ctx: &mut Context, graph: &ContentGraph) {
     let spaces = graph.spaces();
     let mut blogs = Vec::new();
-    let mut has_wikis = false;
-    let mut has_notes = false;
+    let mut wikis = Vec::new();
+    let mut notes = Vec::new();
 
     for (_, data) in spaces {
+        let prefix = type_prefix(&data.config.space_type);
+        let nav = SpaceNav {
+            name: data.config.name.clone(),
+            base_path: format!("/{}/{}", prefix, data.slug),
+            slug: data.slug.clone(),
+        };
         match data.config.space_type.as_str() {
-            "wiki" => has_wikis = true,
-            "notes" => has_notes = true,
-            _ => blogs.push(SpaceNav {
-                name: data.config.name.clone(),
-                slug: data.slug.clone(),
-            }),
+            "wiki" => wikis.push(nav),
+            "notes" => notes.push(nav),
+            _ => blogs.push(nav),
         }
     }
 
     ctx.insert("nav_blogs", &blogs);
-    ctx.insert("has_wikis", &has_wikis);
-    ctx.insert("has_notes", &has_notes);
+    ctx.insert("nav_wikis", &wikis);
+    ctx.insert("nav_notes", &notes);
 }
 
 /// Returns `(display_name, badge_filename, deed_url)` for a license slug.
@@ -267,7 +273,8 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
     let (lic_name, lic_badge, lic_url) = license_meta(&effective_license);
     let (cat_id, cat) = graph.parent_category(content_id);
     let (_, sub) = graph.parent_space_of_category(cat_id);
-    let og_image = format!("{}/{}/{}/og-image.png", sub.slug, cat.slug, data.slug);
+    let prefix = type_prefix(&sub.config.space_type);
+    let og_image = format!("{}/{}/{}/{}/og-image.png", prefix, sub.slug, cat.slug, data.slug);
     let raw_html = data.compiled_html.clone().unwrap_or_default();
     let rt = read_time(&raw_html);
     let (body, toc) = extract_toc(&raw_html);
@@ -421,6 +428,35 @@ fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
         .unwrap_or(graph.config().theme())
 }
 
+/// Render the /blogs/ directory page listing all blog spaces.
+pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+    let theme = graph.config().theme();
+    let spaces: Vec<SpaceView> = graph
+        .spaces()
+        .iter()
+        .filter(|(_, data)| data.config.space_type != "wiki" && data.config.space_type != "notes")
+        .map(|(sub_id, data)| SpaceView {
+            name: data.config.name.clone(),
+            base_path: format!("/blogs/{}", data.slug),
+            slug: data.slug.clone(),
+            description: data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(*sub_id),
+            space_type: "blog".to_string(),
+            latest_post: latest_post_preview(graph, *sub_id),
+        })
+        .collect();
+
+    if spaces.is_empty() {
+        return Err(anyhow::anyhow!("no blog spaces"));
+    }
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_nav(&mut ctx, graph);
+    ctx.insert("spaces", &spaces);
+    engine.render(theme, "blogs_directory.html", &ctx)
+}
+
 /// Render the /wikis/ directory page listing all wiki spaces.
 pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
@@ -430,6 +466,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
         .filter(|(_, data)| data.config.space_type == "wiki")
         .map(|(sub_id, data)| SpaceView {
             name: data.config.name.clone(),
+            base_path: format!("/wikis/{}", data.slug),
             slug: data.slug.clone(),
             description: data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(*sub_id),
@@ -458,6 +495,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
         .filter(|(_, data)| data.config.space_type == "notes")
         .map(|(sub_id, data)| SpaceView {
             name: data.config.name.clone(),
+            base_path: format!("/notes/{}", data.slug),
             slug: data.slug.clone(),
             description: data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(*sub_id),
@@ -488,13 +526,17 @@ pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Stri
         &graph
             .spaces()
             .iter()
-            .map(|(sub_id, data)| SpaceView {
-                name: data.config.name.clone(),
-                slug: data.slug.clone(),
-                description: data.config.description.clone().unwrap_or_default(),
-                post_count: graph.post_count_for_space(*sub_id),
-                space_type: data.config.space_type.clone(),
-                latest_post: latest_post_preview(graph, *sub_id),
+            .map(|(sub_id, data)| {
+                let prefix = type_prefix(&data.config.space_type);
+                SpaceView {
+                    name: data.config.name.clone(),
+                    base_path: format!("/{}/{}", prefix, data.slug),
+                    slug: data.slug.clone(),
+                    description: data.config.description.clone().unwrap_or_default(),
+                    post_count: graph.post_count_for_space(*sub_id),
+                    space_type: data.config.space_type.clone(),
+                    latest_post: latest_post_preview(graph, *sub_id),
+                }
             })
             .collect::<Vec<_>>(),
     );
@@ -537,10 +579,12 @@ fn render_blog_space_index(
     ctx.insert("site", &SiteView::from_graph(graph));
     insert_nav(&mut ctx, graph);
     ctx.insert("layout", &layout);
+    let prefix = type_prefix(&space_data.config.space_type);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
+            base_path: format!("/{}/{}", prefix, space_data.slug),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
@@ -616,6 +660,7 @@ fn render_wiki_index(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
+            base_path: format!("/wikis/{}", space_data.slug),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
@@ -661,6 +706,7 @@ fn render_notes_index(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
+            base_path: format!("/notes/{}", space_data.slug),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
@@ -708,10 +754,12 @@ pub fn render_category_index(
     let start = (page - 1) * per_page;
     let posts: Vec<&PostView> = all_posts.iter().skip(start).take(per_page).collect();
 
-    let base_path = format!(
-        "{}/{}/{}/",
+    let prefix = type_prefix(&sub_data.config.space_type);
+    let space_base = format!("/{}/{}", prefix, sub_data.slug);
+    let pagination_base = format!(
+        "{}{}/{}/",
         graph.config().base_url,
-        sub_data.slug,
+        space_base,
         cat_data.slug
     );
 
@@ -722,6 +770,7 @@ pub fn render_category_index(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: space_base,
             slug: sub_data.slug.clone(),
         },
     );
@@ -743,14 +792,13 @@ pub fn render_category_index(
             has_prev: page > 1,
             has_next: page < total_pages,
             prev_url: if page == 2 {
-                base_path.clone()
+                pagination_base.clone()
             } else {
-                format!("{}page/{}/", base_path, page - 1)
+                format!("{}page/{}/", pagination_base, page - 1)
             },
-            next_url: format!("{}page/{}/", base_path, page + 1),
+            next_url: format!("{}page/{}/", pagination_base, page + 1),
         },
     );
-
 
     engine.render(theme, "category_index.html", &ctx)
 }
@@ -779,10 +827,12 @@ pub fn render_tag_index(
     let start = (page - 1) * per_page;
     let page_posts: Vec<&PostView> = all_posts.iter().skip(start).take(per_page).collect();
 
-    let base_path = format!(
-        "{}/{}/tags/{}/",
+    let prefix = type_prefix(&sub_data.config.space_type);
+    let space_base = format!("/{}/{}", prefix, sub_data.slug);
+    let pagination_base = format!(
+        "{}{}/tags/{}/",
         graph.config().base_url,
-        sub_data.slug,
+        space_base,
         tag
     );
 
@@ -793,6 +843,7 @@ pub fn render_tag_index(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: space_base,
             slug: sub_data.slug.clone(),
         },
     );
@@ -806,14 +857,13 @@ pub fn render_tag_index(
             has_prev: page > 1,
             has_next: page < total_pages,
             prev_url: if page == 2 {
-                base_path.clone()
+                pagination_base.clone()
             } else {
-                format!("{}page/{}/", base_path, page - 1)
+                format!("{}page/{}/", pagination_base, page - 1)
             },
-            next_url: format!("{}page/{}/", base_path, page + 1),
+            next_url: format!("{}page/{}/", pagination_base, page + 1),
         },
     );
-
 
     engine.render(theme, "tag_index.html", &ctx)
 }
@@ -843,6 +893,7 @@ fn render_blog_post_page(
     let sub_data = graph.space(sub_id);
     let (cat_id, cat_data) = graph.parent_category(content);
 
+    let prefix = type_prefix(&sub_data.config.space_type);
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
     insert_nav(&mut ctx, graph);
@@ -850,6 +901,7 @@ fn render_blog_post_page(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: format!("/{}/{}", prefix, sub_data.slug),
             slug: sub_data.slug.clone(),
         },
     );
@@ -946,6 +998,7 @@ fn render_wiki_page(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: format!("/wikis/{}", sub_data.slug),
             slug: sub_data.slug.clone(),
         },
     );

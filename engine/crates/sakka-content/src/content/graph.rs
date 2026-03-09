@@ -13,6 +13,17 @@ use crate::config::SiteConfig;
 use super::category::CategoryConfig;
 use super::frontmatter::{parse_frontmatter, Frontmatter};
 
+/// Map a space type to its URL prefix segment.
+///
+/// Blog (default) → `"blogs"`, wiki → `"wikis"`, notes → `"notes"`.
+pub fn type_prefix(space_type: &str) -> &'static str {
+    match space_type {
+        "wiki" => "wikis",
+        "notes" => "notes",
+        _ => "blogs",
+    }
+}
+
 /// Returns true if `publish_at` is set to a future date/time.
 pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
     match &fm.publish_at {
@@ -462,14 +473,16 @@ impl ContentGraph {
         let (cat_id, cat) = self.parent_category(content);
         let (_, sub) = self.parent_space_of_category(cat_id);
         let c = self.content(content);
-        format!("{}/{}/{}", sub.slug, cat.slug, c.slug)
+        let prefix = type_prefix(&sub.config.space_type);
+        format!("{}/{}/{}/{}", prefix, sub.slug, cat.slug, c.slug)
     }
 
     pub fn url_path(&self, content: ContentId, base_url: &str) -> String {
         let (cat_id, cat) = self.parent_category(content);
         let (_, sub) = self.parent_space_of_category(cat_id);
         let c = self.content(content);
-        format!("{}/{}/{}/{}/", base_url, sub.slug, cat.slug, c.slug)
+        let prefix = type_prefix(&sub.config.space_type);
+        format!("{}/{}/{}/{}/{}/", base_url, prefix, sub.slug, cat.slug, c.slug)
     }
 
     // --- Tags ---
@@ -765,7 +778,7 @@ mod tests {
         let contents = g.contents_of(cats[0].0);
         // ep-002 is first (date desc)
         let key = g.cache_key(contents[0].0);
-        assert_eq!(key, "anime/dragonball/ep-002");
+        assert_eq!(key, "blogs/anime/dragonball/ep-002");
     }
 
     #[test]

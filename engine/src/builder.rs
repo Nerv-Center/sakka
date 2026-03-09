@@ -8,7 +8,7 @@ use sakka_content::compiler::typst_compiler::{
     compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
 };
 use sakka_content::config::SiteConfig;
-use sakka_content::content::graph::ContentGraph;
+use sakka_content::content::graph::{type_prefix, ContentGraph};
 use sakka_content::render::feed;
 use sakka_content::render::og;
 use sakka_content::render::pages;
@@ -153,7 +153,12 @@ pub fn build(
     let not_found_html = pages::render_404(&templates, &graph)?;
     std::fs::write(output_dir.join("404.html"), not_found_html)?;
 
-    // Directory pages (only if there are wiki/notes spaces and templates exist)
+    // Directory pages (only rendered when spaces of that type exist)
+    if let Ok(html) = pages::render_blogs_directory(&templates, &graph) {
+        let dir = output_dir.join("blogs");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("index.html"), html)?;
+    }
     if let Ok(html) = pages::render_wikis_directory(&templates, &graph) {
         let dir = output_dir.join("wikis");
         std::fs::create_dir_all(&dir)?;
@@ -181,7 +186,8 @@ pub fn build(
 
     // Space pages
     for (sub_id, space_data) in graph.spaces() {
-        let space_dir = output_dir.join(&space_data.slug);
+        let prefix = type_prefix(&space_data.config.space_type);
+        let space_dir = output_dir.join(prefix).join(&space_data.slug);
         std::fs::create_dir_all(&space_dir)?;
 
         let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
@@ -362,6 +368,7 @@ fn generate_og_images(
     struct PostOgData {
         title: String,
         summary: String,
+        space_type_prefix: String,
         space_slug: String,
         space_name: String,
         category_slug: String,
@@ -386,6 +393,7 @@ fn generate_og_images(
             PostOgData {
                 title: data.frontmatter.title.clone(),
                 summary: data.frontmatter.summary.clone().unwrap_or_default(),
+                space_type_prefix: type_prefix(&space.config.space_type).to_string(),
                 space_slug: space.slug.clone(),
                 space_name: space.config.name.clone(),
                 category_slug: cat.slug.clone(),
@@ -415,6 +423,7 @@ fn generate_og_images(
             };
             let png = og::generate_og_image(&params);
             let out_path = output_dir
+                .join(&post.space_type_prefix)
                 .join(&post.space_slug)
                 .join(&post.category_slug);
             (out_path, png)
@@ -644,7 +653,7 @@ mod tests {
         ]);
         let html = r#"<a href="__wikilink:hello">hello</a>"#;
         let resolved = resolve_wikilinks_in_html(html, &graph);
-        assert!(resolved.contains("href=\"https://example.com/blog/misc/hello/\""));
+        assert!(resolved.contains("href=\"https://example.com/blogs/blog/misc/hello/\""));
         // Slug text should be replaced with the page title
         assert!(resolved.contains("Hello World</a>"));
     }
@@ -656,7 +665,7 @@ mod tests {
         ]);
         let html = r#"<a href="__wikilink:hello">Custom Label</a>"#;
         let resolved = resolve_wikilinks_in_html(html, &graph);
-        assert!(resolved.contains("href=\"https://example.com/blog/misc/hello/\""));
+        assert!(resolved.contains("href=\"https://example.com/blogs/blog/misc/hello/\""));
         assert!(resolved.contains("Custom Label</a>"));
     }
 
