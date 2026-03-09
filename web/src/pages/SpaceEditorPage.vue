@@ -30,8 +30,9 @@ const spaceName = ref('')
 const spaceDescription = ref('')
 const spaceTheme = ref('')
 const spaceType = ref('blog')
+const spaceLayout = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value,
+  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value,
 ])
 
 // Categories
@@ -60,6 +61,7 @@ onMounted(async () => {
     spaceDescription.value = spaceData.description ?? ''
     spaceTheme.value = spaceData.theme ?? ''
     spaceType.value = spaceData.space_type ?? 'blog'
+    spaceLayout.value = spaceData.layout ?? ''
     themes.value = settings.themes
     defaultTheme.value = settings.config.default_theme ?? 'default'
     categories.value = cats
@@ -76,6 +78,14 @@ const spaceTypeOptions = [
   { name: 'Blog', slug: 'blog' },
   { name: 'Wiki', slug: 'wiki' },
   { name: 'Notes', slug: 'notes' },
+]
+
+const layoutOptions = [
+  { name: 'Cards (default)', slug: '' },
+  { name: 'Magazine', slug: 'magazine' },
+  { name: 'Masonry', slug: 'masonry' },
+  { name: 'List', slug: 'list' },
+  { name: 'Broadsheet', slug: 'broadsheet' },
 ]
 
 const themeEditorUrl = computed(() => {
@@ -95,6 +105,7 @@ function saveSpace() {
       description: spaceDescription.value || undefined,
       theme: spaceTheme.value || undefined,
       space_type: spaceType.value,
+      layout: spaceLayout.value || undefined,
     })
     takeSnapshot()
   })
@@ -267,6 +278,10 @@ async function handleDeleteCategory(
             <div>
               <label class="text-xs text-gray-500 block mb-1">Theme</label>
               <SearchSelect v-model="spaceTheme" :options="themeOptions" placeholder="Select theme..." />
+            </div>
+            <div v-if="spaceType === 'blog'">
+              <label class="text-xs text-gray-500 block mb-1">Layout</label>
+              <SearchSelect v-model="spaceLayout" :options="layoutOptions" placeholder="Select layout..." />
             </div>
             <div class="flex items-center gap-2 pt-1">
               <button

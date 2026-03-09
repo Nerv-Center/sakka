@@ -8,6 +8,7 @@ export interface SpaceInfo {
   description: string | null
   theme: string | null
   space_type: string
+  layout: string | null
 }
 
 export interface CreateSpace {
@@ -15,6 +16,7 @@ export interface CreateSpace {
   description?: string
   theme?: string
   space_type?: string
+  layout?: string
 }
 
 export interface UpdateSpace {
@@ -22,6 +24,7 @@ export interface UpdateSpace {
   description?: string
   theme?: string
   space_type?: string
+  layout?: string
 }
 
 // --- Categories ---

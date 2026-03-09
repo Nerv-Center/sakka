@@ -8,6 +8,7 @@ export default defineConfig({
     'i-carbon-grid',
     'i-carbon-image',
     'i-carbon-star',
+    'i-carbon-template',
     // Block registry icons (applied via dynamic :class)
     'i-carbon-folder',
     'i-carbon-text-short-paragraph',
