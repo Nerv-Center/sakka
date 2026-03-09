@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct SpaceConfig {
@@ -11,8 +12,261 @@ pub struct SpaceConfig {
     /// Only used for space_type="blog". Defaults to "cards".
     #[serde(default)]
     pub layout: Option<String>,
+    /// Custom section override. When set, takes priority over `layout` preset.
+    #[serde(default)]
+    pub sections: Option<Vec<Section>>,
 }
 
 fn default_space_type() -> String {
     "blog".to_string()
+}
+
+/// A typed section block with configurable props.
+/// Sections compose a space's index page layout.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct Section {
+    #[serde(rename = "type")]
+    pub section_type: String,
+    #[serde(flatten)]
+    pub props: HashMap<String, toml::Value>,
+}
+
+/// Known section types for validation.
+pub const SECTION_TYPES: &[&str] = &[
+    "post_grid",
+    "post_hero",
+    "post_masonry",
+    "post_list",
+    "post_lead",
+    "post_columns",
+    "masthead",
+];
+
+/// How many posts a section consumes from the shared pool.
+/// Returns None for "all remaining".
+pub fn section_post_demand(section: &Section) -> Option<usize> {
+    match section.section_type.as_str() {
+        "masthead" => Some(0),
+        "post_hero" => {
+            let sidebar = section
+                .props
+                .get("sidebar_count")
+                .and_then(|v| v.as_integer())
+                .unwrap_or(3) as usize;
+            Some(1 + sidebar)
+        }
+        "post_lead" => {
+            let sidebar = section
+                .props
+                .get("sidebar_count")
+                .and_then(|v| v.as_integer())
+                .unwrap_or(4) as usize;
+            Some(1 + sidebar)
+        }
+        // Grid, masonry, list, columns: consume a limit or all remaining
+        _ => section
+            .props
+            .get("limit")
+            .and_then(|v| v.as_integer())
+            .map(|n| n as usize),
+    }
+}
+
+fn section(section_type: &str, props: &[(&str, i64)]) -> Section {
+    Section {
+        section_type: section_type.to_string(),
+        props: props
+            .iter()
+            .map(|(k, v)| (k.to_string(), toml::Value::Integer(*v)))
+            .collect(),
+    }
+}
+
+/// Expand a preset name into its section array.
+pub fn expand_preset(name: &str) -> Vec<Section> {
+    match name {
+        "cards" => vec![section("post_grid", &[])],
+        "magazine" => vec![
+            section("post_hero", &[("sidebar_count", 3)]),
+            section("post_grid", &[]),
+        ],
+        "masonry" => vec![section("post_masonry", &[("columns", 3)])],
+        "list" => vec![section("post_list", &[])],
+        "broadsheet" => vec![
+            section("masthead", &[]),
+            section("post_lead", &[("sidebar_count", 4)]),
+            section("post_columns", &[("columns", 3)]),
+        ],
+        _ => vec![section("post_grid", &[])],
+    }
+}
+
+/// Resolve sections from config: sections > layout preset > "cards".
+pub fn resolve_sections(config: &SpaceConfig) -> Vec<Section> {
+    if let Some(sections) = &config.sections {
+        if !sections.is_empty() {
+            return sections.clone();
+        }
+    }
+    let preset = config.layout.as_deref().unwrap_or("cards");
+    expand_preset(preset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expand_preset_cards() {
+        let sections = expand_preset("cards");
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].section_type, "post_grid");
+    }
+
+    #[test]
+    fn expand_preset_magazine() {
+        let sections = expand_preset("magazine");
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[0].section_type, "post_hero");
+        assert_eq!(sections[1].section_type, "post_grid");
+        assert_eq!(
+            sections[0].props["sidebar_count"].as_integer(),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn expand_preset_broadsheet() {
+        let sections = expand_preset("broadsheet");
+        assert_eq!(sections.len(), 3);
+        assert_eq!(sections[0].section_type, "masthead");
+        assert_eq!(sections[1].section_type, "post_lead");
+        assert_eq!(sections[2].section_type, "post_columns");
+    }
+
+    #[test]
+    fn expand_unknown_falls_back_to_cards() {
+        let sections = expand_preset("nonexistent");
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].section_type, "post_grid");
+    }
+
+    #[test]
+    fn resolve_uses_sections_when_present() {
+        let config = SpaceConfig {
+            name: "Test".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: Some("magazine".into()),
+            sections: Some(vec![section("post_list", &[])]),
+        };
+        let resolved = resolve_sections(&config);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].section_type, "post_list");
+    }
+
+    #[test]
+    fn resolve_uses_layout_when_no_sections() {
+        let config = SpaceConfig {
+            name: "Test".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: Some("broadsheet".into()),
+            sections: None,
+        };
+        let resolved = resolve_sections(&config);
+        assert_eq!(resolved.len(), 3);
+        assert_eq!(resolved[0].section_type, "masthead");
+    }
+
+    #[test]
+    fn resolve_defaults_to_cards() {
+        let config = SpaceConfig {
+            name: "Test".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections: None,
+        };
+        let resolved = resolve_sections(&config);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].section_type, "post_grid");
+    }
+
+    #[test]
+    fn resolve_ignores_empty_sections_vec() {
+        let config = SpaceConfig {
+            name: "Test".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: Some("magazine".into()),
+            sections: Some(vec![]),
+        };
+        let resolved = resolve_sections(&config);
+        assert_eq!(resolved.len(), 2);
+        assert_eq!(resolved[0].section_type, "post_hero");
+    }
+
+    #[test]
+    fn section_demand_masthead_zero() {
+        let s = section("masthead", &[]);
+        assert_eq!(section_post_demand(&s), Some(0));
+    }
+
+    #[test]
+    fn section_demand_hero_default() {
+        let s = section("post_hero", &[]);
+        assert_eq!(section_post_demand(&s), Some(4)); // 1 + 3
+    }
+
+    #[test]
+    fn section_demand_hero_custom_sidebar() {
+        let s = section("post_hero", &[("sidebar_count", 5)]);
+        assert_eq!(section_post_demand(&s), Some(6)); // 1 + 5
+    }
+
+    #[test]
+    fn section_demand_lead_default() {
+        let s = section("post_lead", &[]);
+        assert_eq!(section_post_demand(&s), Some(5)); // 1 + 4
+    }
+
+    #[test]
+    fn section_demand_grid_unlimited() {
+        let s = section("post_grid", &[]);
+        assert_eq!(section_post_demand(&s), None);
+    }
+
+    #[test]
+    fn section_demand_grid_with_limit() {
+        let s = section("post_grid", &[("limit", 6)]);
+        assert_eq!(section_post_demand(&s), Some(6));
+    }
+
+    #[test]
+    fn toml_round_trip_with_sections() {
+        let toml_str = r#"
+name = "Test Blog"
+space_type = "blog"
+
+[[sections]]
+type = "post_hero"
+sidebar_count = 3
+
+[[sections]]
+type = "post_grid"
+columns = 4
+"#;
+        let config: SpaceConfig = toml::from_str(toml_str).unwrap();
+        let sections = config.sections.unwrap();
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[0].section_type, "post_hero");
+        assert_eq!(sections[0].props["sidebar_count"].as_integer(), Some(3));
+        assert_eq!(sections[1].section_type, "post_grid");
+        assert_eq!(sections[1].props["columns"].as_integer(), Some(4));
+    }
 }

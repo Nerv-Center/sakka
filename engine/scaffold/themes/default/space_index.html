@@ -13,7 +13,12 @@
 
 {% block content %}
 <div class="space-index">
-    {% if layout != "broadsheet" %}
+    {% set has_masthead = false %}
+    {% for s in sections %}
+        {% if s.section_type == "masthead" %}{% set_global has_masthead = true %}{% endif %}
+    {% endfor %}
+
+    {% if not has_masthead %}
     <div class="space-header">
         <h1>{{ space.name }}</h1>
         {% if space.description %}
@@ -29,16 +34,22 @@
     </div>
     {% endif %}
 
-    {% if layout == "magazine" %}
-        {% include "partials/layout_magazine.html" %}
-    {% elif layout == "masonry" %}
-        {% include "partials/layout_masonry.html" %}
-    {% elif layout == "list" %}
-        {% include "partials/layout_list.html" %}
-    {% elif layout == "broadsheet" %}
-        {% include "partials/layout_broadsheet.html" %}
-    {% else %}
-        {% include "partials/layout_cards.html" %}
-    {% endif %}
+    {% for section in sections %}
+        {% if section.section_type == "post_grid" %}
+            {% include "partials/section_post_grid.html" %}
+        {% elif section.section_type == "post_hero" %}
+            {% include "partials/section_post_hero.html" %}
+        {% elif section.section_type == "post_masonry" %}
+            {% include "partials/section_post_masonry.html" %}
+        {% elif section.section_type == "post_list" %}
+            {% include "partials/section_post_list.html" %}
+        {% elif section.section_type == "post_lead" %}
+            {% include "partials/section_post_lead.html" %}
+        {% elif section.section_type == "post_columns" %}
+            {% include "partials/section_post_columns.html" %}
+        {% elif section.section_type == "masthead" %}
+            {% include "partials/section_masthead.html" %}
+        {% endif %}
+    {% endfor %}
 </div>
 {% endblock %}

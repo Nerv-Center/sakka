@@ -1,11 +1,13 @@
 use anyhow::Result;
 use regex::Regex;
 use serde::Serialize;
+use std::collections::HashMap;
 use tera::Context;
 
 use crate::content::graph::{
     type_prefix, CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
+use crate::content::space::{resolve_sections, section_post_demand};
 
 use super::templates::TemplateEngine;
 
@@ -83,6 +85,14 @@ struct PostView {
     og_image: String,
     read_time: usize,
     toc: Vec<TocEntry>,
+}
+
+/// A resolved section with pre-allocated posts for template rendering.
+#[derive(Serialize)]
+struct SectionView {
+    section_type: String,
+    posts: Vec<PostView>,
+    props: HashMap<String, serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -560,6 +570,45 @@ pub fn render_space_index(
     }
 }
 
+/// Convert toml::Value props to serde_json::Value for Tera context.
+fn toml_props_to_json(
+    props: &HashMap<String, toml::Value>,
+) -> HashMap<String, serde_json::Value> {
+    props
+        .iter()
+        .filter_map(|(k, v)| {
+            serde_json::to_value(v).ok().map(|jv| (k.clone(), jv))
+        })
+        .collect()
+}
+
+/// Allocate posts across sections from a shared pool.
+/// Each section consumes posts sequentially; earlier sections get first pick.
+fn allocate_posts_to_sections(
+    sections: &[crate::content::space::Section],
+    mut posts: Vec<PostView>,
+) -> Vec<SectionView> {
+    sections
+        .iter()
+        .map(|sec| {
+            let demand = section_post_demand(sec);
+            let allocated = match demand {
+                Some(0) => Vec::new(),
+                Some(n) => {
+                    let take = n.min(posts.len());
+                    posts.drain(..take).collect()
+                }
+                None => posts.drain(..).collect(), // all remaining
+            };
+            SectionView {
+                section_type: sec.section_type.clone(),
+                posts: allocated,
+                props: toml_props_to_json(&sec.props),
+            }
+        })
+        .collect()
+}
+
 fn render_blog_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
@@ -568,17 +617,12 @@ fn render_blog_space_index(
     let theme = theme_for_space(graph, space);
     let space_data = graph.space(space);
 
-    let layout = space_data
-        .config
-        .layout
-        .as_deref()
-        .unwrap_or("cards")
-        .to_string();
+    // Resolve sections from config (sections > layout preset > "cards")
+    let sections = resolve_sections(&space_data.config);
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
     insert_nav(&mut ctx, graph);
-    ctx.insert("layout", &layout);
     let prefix = type_prefix(&space_data.config.space_type);
     ctx.insert(
         "space",
@@ -606,7 +650,7 @@ fn render_blog_space_index(
             .collect::<Vec<_>>(),
     );
 
-    // All public posts, sticky first then by date (used by layout partials)
+    // All public posts, sticky first then by date
     let mut posts: Vec<PostView> = graph
         .categories_of(space)
         .iter()
@@ -619,7 +663,10 @@ fn render_blog_space_index(
         })
         .collect();
     sort_sticky_then_date(&mut posts);
-    ctx.insert("posts", &posts);
+
+    // Allocate posts across sections
+    let section_views = allocate_posts_to_sections(&sections, posts);
+    ctx.insert("sections", &section_views);
 
     engine.render(theme, "space_index.html", &ctx)
 }
@@ -1159,6 +1206,103 @@ mod tests {
     fn extract_toc_strips_inner_tags() {
         let (_, toc) = extract_toc("<h2>Hello <code>world</code></h2>");
         assert_eq!(toc[0].text, "Hello world");
+    }
+
+    fn dummy_post(title: &str) -> PostView {
+        PostView {
+            title: title.to_string(),
+            date: String::new(),
+            tags: Vec::new(),
+            summary: String::new(),
+            slug: String::new(),
+            body: String::new(),
+            url: String::new(),
+            sticky: false,
+            visibility: "public".to_string(),
+            parent: String::new(),
+            license: String::new(),
+            license_name: String::new(),
+            license_badge: String::new(),
+            license_url: String::new(),
+            cover: String::new(),
+            og_image: String::new(),
+            read_time: 0,
+            toc: Vec::new(),
+        }
+    }
+
+    fn make_posts(n: usize) -> Vec<PostView> {
+        (0..n).map(|i| dummy_post(&format!("Post {}", i))).collect()
+    }
+
+    #[test]
+    fn allocate_cards_gets_all_posts() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("cards");
+        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].section_type, "post_grid");
+        assert_eq!(views[0].posts.len(), 10);
+    }
+
+    #[test]
+    fn allocate_magazine_splits_hero_and_grid() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("magazine");
+        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        assert_eq!(views.len(), 2);
+        assert_eq!(views[0].section_type, "post_hero");
+        assert_eq!(views[0].posts.len(), 4); // 1 hero + 3 sidebar
+        assert_eq!(views[1].section_type, "post_grid");
+        assert_eq!(views[1].posts.len(), 6); // remaining
+    }
+
+    #[test]
+    fn allocate_broadsheet_three_sections() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("broadsheet");
+        let views = allocate_posts_to_sections(&sections, make_posts(12));
+        assert_eq!(views.len(), 3);
+        assert_eq!(views[0].section_type, "masthead");
+        assert_eq!(views[0].posts.len(), 0);
+        assert_eq!(views[1].section_type, "post_lead");
+        assert_eq!(views[1].posts.len(), 5); // 1 lead + 4 sidebar
+        assert_eq!(views[2].section_type, "post_columns");
+        assert_eq!(views[2].posts.len(), 7); // remaining
+    }
+
+    #[test]
+    fn allocate_fewer_posts_than_demand() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("magazine");
+        let views = allocate_posts_to_sections(&sections, make_posts(2));
+        // Hero wants 4 but only 2 available
+        assert_eq!(views[0].posts.len(), 2);
+        // Grid gets nothing
+        assert_eq!(views[1].posts.len(), 0);
+    }
+
+    #[test]
+    fn allocate_empty_posts() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("broadsheet");
+        let views = allocate_posts_to_sections(&sections, Vec::new());
+        assert_eq!(views[0].posts.len(), 0);
+        assert_eq!(views[1].posts.len(), 0);
+        assert_eq!(views[2].posts.len(), 0);
+    }
+
+    #[test]
+    fn allocate_preserves_post_order() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("magazine");
+        let posts = make_posts(8);
+        let views = allocate_posts_to_sections(&sections, posts);
+        // Hero gets first 4, grid gets next 4
+        assert_eq!(views[0].posts[0].title, "Post 0");
+        assert_eq!(views[0].posts[3].title, "Post 3");
+        assert_eq!(views[1].posts[0].title, "Post 4");
+        assert_eq!(views[1].posts[3].title, "Post 7");
     }
 }
 
