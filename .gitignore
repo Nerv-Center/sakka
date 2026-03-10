@@ -39,6 +39,7 @@ engine/content/
 engine/themes/
 engine/public/
 engine/media/
+engine/.trash/
 engine/sakka.toml
 engine/sakka.db
 engine/sakka.db-shm
