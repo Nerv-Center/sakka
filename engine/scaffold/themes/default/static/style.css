@@ -71,11 +71,11 @@
 }
 
 /* ── Reader settings — font, size, width overrides ────────────────────────────── */
-[data-font="serif"] { --font-family: var(--font-serif); }
-[data-fontsize="small"] { --font-size-body: 0.92rem; }
-[data-fontsize="large"] { --font-size-body: 1.18rem; }
-[data-width="narrow"] { --max-width: 36rem; }
-[data-width="wide"] { --max-width: 60rem; }
+:root[data-font="serif"] { --font-family: var(--font-serif); }
+:root[data-fontsize="small"] { --font-size-body: 0.92rem; }
+:root[data-fontsize="large"] { --font-size-body: 1.18rem; }
+:root[data-width="narrow"] { --max-width: 36rem; }
+:root[data-width="wide"] { --max-width: 60rem; }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -541,9 +541,9 @@ main {
 /* Hide floating TOC when viewport can't fit the margin */
 @media (max-width: 80rem) { .toc-float { display: none; } }
 /* When width is narrow, more room — lower breakpoint */
-[data-width="narrow"] .toc-float { right: calc((100vw - 36rem) / 2 - 16rem); }
+:root[data-width="narrow"] .toc-float { right: calc((100vw - 36rem) / 2 - 16rem); }
 /* When width is wide, less room — hide earlier */
-@media (max-width: 92rem) { [data-width="wide"] .toc-float { display: none; } }
+@media (max-width: 92rem) { :root[data-width="wide"] .toc-float { display: none; } }
 
 /* ── Reader settings button + popover ─────────────────────────────────────────── */
 .reader-settings-btn {
