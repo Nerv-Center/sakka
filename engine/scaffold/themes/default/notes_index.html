@@ -12,49 +12,88 @@
 {% endblock %}
 
 {% block content %}
-<div class="notes-stream">
-    <div class="notes-header">
-        <h1>{{ space.name }}</h1>
-        <span class="notes-count">{{ space.post_count }} notes</span>
-    </div>
-
-    {% if space.description %}
-    <p class="space-description">{{ space.description }}</p>
-    {% endif %}
-
-    {% if all_tags | length > 0 %}
-    <div class="notes-filter-bar">
-        <div class="notes-search-box">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="search" class="notes-search-input" placeholder="Filter notes..." autocomplete="off" spellcheck="false">
+<div class="notes-layout">
+    <div class="notes-stream">
+        <div class="notes-header">
+            <h1>{{ space.name }}</h1>
+            <span class="notes-count">{{ space.post_count }} notes</span>
         </div>
-        <div class="notes-tag-chips">
-            {% for tag in all_tags %}
-            <a href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag }}/" class="note-tag-chip" data-tag="{{ tag }}">{{ tag }}</a>
+
+        {% if space.description %}
+        <p class="space-description">{{ space.description }}</p>
+        {% endif %}
+
+        {% if all_tags | length > 0 %}
+        <div class="notes-filter-bar">
+            <div class="notes-search-box">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="search" class="notes-search-input" placeholder="Filter notes..." autocomplete="off" spellcheck="false">
+            </div>
+            <div class="notes-tag-chips">
+                {% for tag in all_tags %}
+                <a href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag }}/" class="note-tag-chip" data-tag="{{ tag }}">{{ tag }}</a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="notes-entries">
+            {% for note in notes %}
+            <a href="{{ note.url }}" class="note-entry">
+                <span class="note-time">{{ note.date }}</span>
+                <div class="note-body">
+                    <div class="note-title">{{ note.title }}</div>
+                    {% if note.summary %}
+                    <p class="note-excerpt">{{ note.summary }}</p>
+                    {% endif %}
+                    <div class="note-meta">
+                        {% if note.tags | length > 0 %}
+                        <div class="note-tags">
+                            {% for tag in note.tags %}
+                            <span class="note-tag">{{ tag }}</span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% if note.backlink_count > 0 %}
+                        <span class="note-backlink-count" title="Linked from {{ note.backlink_count }} other notes">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+                            {{ note.backlink_count }}
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+            </a>
             {% endfor %}
         </div>
     </div>
-    {% endif %}
 
-    <div class="notes-entries">
-        {% for note in notes %}
-        <a href="{{ note.url }}" class="note-entry">
-            <span class="note-time">{{ note.date }}</span>
-            <div class="note-body">
-                <div class="note-title">{{ note.title }}</div>
-                {% if note.summary %}
-                <p class="note-excerpt">{{ note.summary }}</p>
-                {% endif %}
-                {% if note.tags | length > 0 %}
-                <div class="note-tags">
-                    {% for tag in note.tags %}
-                    <span class="note-tag">{{ tag }}</span>
-                    {% endfor %}
-                </div>
-                {% endif %}
-            </div>
-        </a>
-        {% endfor %}
-    </div>
+    {% if most_connected | length > 0 or recent_notes | length > 0 %}
+    <aside class="notes-sidebar">
+        {% if most_connected | length > 0 %}
+        <div class="notes-sidebar-section">
+            <h3>Most connected</h3>
+            <ul>
+                {% for note in most_connected %}
+                <li>
+                    <a href="{{ note.url }}">{{ note.title }}</a>
+                    <span class="notes-sidebar-count">{{ note.count }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        {% if recent_notes | length > 0 %}
+        <div class="notes-sidebar-section">
+            <h3>Recently edited</h3>
+            <ul>
+                {% for note in recent_notes %}
+                <li><a href="{{ note.url }}">{{ note.title }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+    </aside>
+    {% endif %}
 </div>
 {% endblock %}

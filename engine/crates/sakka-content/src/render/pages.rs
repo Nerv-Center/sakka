@@ -143,6 +143,26 @@ struct BacklinkView {
     url: String,
 }
 
+/// A note with its backlinks, for the notes stream.
+#[derive(Serialize)]
+struct NoteView {
+    title: String,
+    date: String,
+    tags: Vec<String>,
+    summary: String,
+    url: String,
+    backlinks: Vec<BacklinkView>,
+    backlink_count: usize,
+}
+
+/// A note ranked by connection count, for the "most connected" sidebar.
+#[derive(Serialize)]
+struct NoteConnectionView {
+    title: String,
+    url: String,
+    count: usize,
+}
+
 #[derive(Serialize)]
 struct SeriesView {
     slug: String,
@@ -731,9 +751,10 @@ fn render_notes_index(
 ) -> Result<String> {
     let theme = theme_for_space(graph, space);
     let space_data = graph.space(space);
+    let base_url = &graph.config().base_url;
 
-    // All public notes, sorted by date descending
-    let mut notes: Vec<PostView> = graph
+    // Collect all public notes with their content IDs (needed for backlink lookup)
+    let mut note_ids: Vec<(ContentId, PostView)> = graph
         .categories_of(space)
         .iter()
         .flat_map(|(cat_id, _)| {
@@ -741,10 +762,62 @@ fn render_notes_index(
                 .contents_of(*cat_id)
                 .into_iter()
                 .filter(|(_, data)| data.frontmatter.visibility == "public")
-                .map(|(cid, _)| post_view_from_content(graph, cid))
+                .map(|(cid, _)| (cid, post_view_from_content(graph, cid)))
         })
         .collect();
-    notes.sort_by(|a, b| b.date.cmp(&a.date));
+    note_ids.sort_by(|a, b| b.1.date.cmp(&a.1.date));
+
+    // Build NoteViews with backlinks
+    let notes: Vec<NoteView> = note_ids
+        .iter()
+        .map(|(cid, pv)| {
+            let backlinks: Vec<BacklinkView> = graph
+                .backlinks_to(*cid)
+                .iter()
+                .map(|(bcid, data)| BacklinkView {
+                    title: data.frontmatter.title.clone(),
+                    url: graph.url_path(*bcid, base_url),
+                })
+                .collect();
+            let backlink_count = backlinks.len();
+            NoteView {
+                title: pv.title.clone(),
+                date: pv.date.clone(),
+                tags: pv.tags.clone(),
+                summary: pv.summary.clone(),
+                url: pv.url.clone(),
+                backlinks,
+                backlink_count,
+            }
+        })
+        .collect();
+
+    // Most connected notes (sorted by backlink count descending, top 10)
+    let mut most_connected: Vec<NoteConnectionView> = note_ids
+        .iter()
+        .map(|(cid, pv)| {
+            let count = graph.backlinks_to(*cid).len();
+            NoteConnectionView {
+                title: pv.title.clone(),
+                url: pv.url.clone(),
+                count,
+            }
+        })
+        .filter(|n| n.count > 0)
+        .collect();
+    most_connected.sort_by(|a, b| b.count.cmp(&a.count));
+    most_connected.truncate(10);
+
+    // Recently edited notes (sorted by date descending, top 5)
+    let recent_notes: Vec<NoteConnectionView> = note_ids
+        .iter()
+        .take(5)
+        .map(|(_, pv)| NoteConnectionView {
+            title: pv.title.clone(),
+            url: pv.url.clone(),
+            count: 0,
+        })
+        .collect();
 
     let mut ctx = Context::new();
     ctx.insert("site", &SiteView::from_graph(graph));
@@ -761,7 +834,6 @@ fn render_notes_index(
             latest_post: latest_post_preview(graph, space),
         },
     );
-    ctx.insert("notes", &notes);
 
     // Collect unique tags across all notes for the filter bar
     let mut all_tags: Vec<String> = notes
@@ -771,7 +843,11 @@ fn render_notes_index(
         .into_iter()
         .collect();
     all_tags.sort();
+
+    ctx.insert("notes", &notes);
     ctx.insert("all_tags", &all_tags);
+    ctx.insert("most_connected", &most_connected);
+    ctx.insert("recent_notes", &recent_notes);
 
     engine.render(theme, "notes_index.html", &ctx)
 }

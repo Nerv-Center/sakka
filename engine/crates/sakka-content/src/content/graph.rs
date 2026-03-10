@@ -518,6 +518,18 @@ impl ContentGraph {
         }
     }
 
+    /// Add a References edge between two content nodes (idempotent).
+    pub fn add_reference(&mut self, from: ContentId, to: ContentId) {
+        // Avoid duplicate edges
+        if !self
+            .graph
+            .edges_directed(from.0, Direction::Outgoing)
+            .any(|e| *e.weight() == EdgeKind::References && e.target() == to.0)
+        {
+            self.graph.add_edge(from.0, to.0, EdgeKind::References);
+        }
+    }
+
     // --- Themes ---
 
     pub fn unique_themes(&self) -> Vec<&str> {

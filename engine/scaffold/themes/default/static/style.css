@@ -1327,11 +1327,18 @@ table.sortable th:hover { background: var(--border); }
     }
 }
 
-/* ── Notes stream ─────────────────────────────────────────────────────────────── */
-.notes-stream {
+/* ── Notes layout ────────────────────────────────────────────────────────────── */
+.notes-layout {
+    display: grid;
+    grid-template-columns: 1fr 14rem;
+    gap: 2rem;
     max-width: var(--max-width);
     margin: 0 auto;
     padding: 1.5rem;
+    align-items: start;
+}
+.notes-stream {
+    min-width: 0;
 }
 .notes-header {
     display: flex;
@@ -1449,6 +1456,75 @@ table.sortable th:hover { background: var(--border); }
     border-radius: 0.25rem;
     color: var(--accent);
     font-weight: 500;
+}
+.note-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.3rem;
+}
+.note-backlink-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+    margin-left: auto;
+}
+.note-backlink-count svg { opacity: 0.6; }
+
+/* ── Notes sidebar ── */
+.notes-sidebar {
+    position: sticky;
+    top: 4rem;
+}
+.notes-sidebar-section {
+    margin-bottom: 1.5rem;
+}
+.notes-sidebar-section h3 {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+}
+.notes-sidebar-section ul {
+    list-style: none;
+}
+.notes-sidebar-section li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    padding: 0.25rem 0;
+}
+.notes-sidebar-section li a {
+    font-size: 0.82rem;
+    color: var(--fg);
+    text-decoration: none;
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+.notes-sidebar-section li a:hover { color: var(--accent); }
+.notes-sidebar-count {
+    font-size: 0.68rem;
+    color: var(--muted);
+    flex-shrink: 0;
+}
+
+@media (max-width: 48rem) {
+    .notes-layout {
+        grid-template-columns: 1fr;
+    }
+    .notes-sidebar {
+        position: static;
+        border-top: 1px solid var(--border);
+        padding-top: 1.5rem;
+    }
 }
 
 /* ── Blog layout: space header ────────────────────────────────────────────────── */

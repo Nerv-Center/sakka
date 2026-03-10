@@ -8,7 +8,7 @@ use sakka_content::compiler::typst_compiler::{
     compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
 };
 use sakka_content::config::SiteConfig;
-use sakka_content::content::graph::{type_prefix, ContentGraph};
+use sakka_content::content::graph::{type_prefix, ContentGraph, ContentId};
 use sakka_content::render::feed;
 use sakka_content::render::og;
 use sakka_content::render::pages;
@@ -118,6 +118,7 @@ pub fn build(
     // with real URLs now that the full content graph is built. This runs over
     // all compiled HTML (cached and freshly compiled) on every build so that
     // a slug rename or new page is always reflected without invalidating the cache.
+    // Also extracts wikilink targets to create References edges in the graph.
     println!("Resolving wikilinks...");
     let wl_ids: Vec<_> = graph.all_content().into_iter().map(|(cid, _, _)| cid).collect();
     let wl_resolved: Vec<_> = wl_ids
@@ -125,11 +126,19 @@ pub fn build(
         .filter_map(|&cid| {
             let html = graph.content(cid).compiled_html.as_ref()?;
             let resolved = resolve_wikilinks_in_html(html, &graph);
-            if resolved != *html { Some((cid, resolved)) } else { None }
+            let targets = extract_wikilink_targets(html, &graph);
+            if resolved != *html || !targets.is_empty() {
+                Some((cid, resolved, targets))
+            } else {
+                None
+            }
         })
         .collect();
-    for (cid, html) in wl_resolved {
+    for (cid, html, targets) in wl_resolved {
         graph.set_compiled_html(cid, html);
+        for target_cid in targets {
+            graph.add_reference(cid, target_cid);
+        }
     }
 
     println!("Loading templates...");
@@ -588,6 +597,25 @@ fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> String {
 
     out.push_str(rest);
     out
+}
+
+/// Extract resolved ContentIds from wikilink placeholders in HTML.
+/// Used to create References edges in the content graph.
+fn extract_wikilink_targets(html: &str, graph: &ContentGraph) -> Vec<ContentId> {
+    const MARKER: &str = "href=\"__wikilink:";
+    let mut targets = Vec::new();
+    let mut rest = html;
+    while let Some(m) = rest.find(MARKER) {
+        rest = &rest[m + MARKER.len()..];
+        let Some(q) = rest.find('"') else { continue };
+        let slug = &rest[..q];
+        rest = &rest[q..];
+        if let Some(cid) = graph.resolve_wikilink(slug) {
+            targets.push(cid);
+        }
+    }
+    targets.dedup();
+    targets
 }
 
 #[cfg(test)]
