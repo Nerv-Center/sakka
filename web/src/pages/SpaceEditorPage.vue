@@ -15,6 +15,7 @@ import SectionCard from '../components/ui/SectionCard.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import DeleteCategoryModal from '../components/DeleteCategoryModal.vue'
 import SearchSelect from '../components/SearchSelect.vue'
+import LayoutPicker from '../components/LayoutPicker.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -78,14 +79,6 @@ const spaceTypeOptions = [
   { name: 'Blog', slug: 'blog' },
   { name: 'Wiki', slug: 'wiki' },
   { name: 'Notes', slug: 'notes' },
-]
-
-const layoutOptions = [
-  { name: 'Cards (default)', slug: '' },
-  { name: 'Magazine', slug: 'magazine' },
-  { name: 'Masonry', slug: 'masonry' },
-  { name: 'List', slug: 'list' },
-  { name: 'Broadsheet', slug: 'broadsheet' },
 ]
 
 const themeEditorUrl = computed(() => {
@@ -230,7 +223,6 @@ async function handleDeleteCategory(
         <div class="i-carbon-arrow-left text-base"></div>
         Spaces
       </button>
-      <div class="flex-1"></div>
       <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSpace">
         {{ saving ? 'Saving...' : 'Save' }}
       </button>
@@ -281,7 +273,7 @@ async function handleDeleteCategory(
             </div>
             <div v-if="spaceType === 'blog'">
               <label class="text-xs text-gray-500 block mb-1">Layout</label>
-              <SearchSelect v-model="spaceLayout" :options="layoutOptions" placeholder="Select layout..." />
+              <LayoutPicker v-model="spaceLayout" />
             </div>
             <div class="flex items-center gap-2 pt-1">
               <button
