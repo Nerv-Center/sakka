@@ -1309,6 +1309,7 @@ table.sortable th:hover { background: var(--border); }
 .wiki-category-card {
     background: var(--card-bg);
     border: 1px solid var(--border);
+    border-left: 3px solid var(--cat-color, var(--accent));
     border-radius: var(--radius);
     padding: 1.25rem;
     text-decoration: none;
@@ -1316,7 +1317,8 @@ table.sortable th:hover { background: var(--border); }
     transition: border-color 0.15s, box-shadow 0.15s;
 }
 .wiki-category-card:hover {
-    border-color: var(--accent);
+    border-color: var(--cat-color, var(--accent));
+    border-left-color: var(--cat-color, var(--accent));
     box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
 .wiki-category-card h3 {
@@ -1327,9 +1329,13 @@ table.sortable th:hover { background: var(--border); }
     align-items: center;
     gap: 0.4rem;
 }
-.wiki-category-card h3 svg {
-    color: var(--accent);
-    flex-shrink: 0;
+.cat-icon { flex-shrink: 0; font-size: 1.1rem; line-height: 1; }
+.cat-icon-dot {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: var(--cat-color, var(--accent));
 }
 .wiki-category-card p {
     font-size: 0.82rem;
@@ -1342,7 +1348,7 @@ table.sortable th:hover { background: var(--border); }
     font-size: 0.8rem;
 }
 .wiki-category-pages li { padding: 0.15rem 0; }
-.wiki-category-pages span { color: var(--accent); }
+.wiki-category-pages span { color: var(--cat-color, var(--accent)); }
 .wiki-category-pages .more {
     color: var(--muted);
     font-style: italic;

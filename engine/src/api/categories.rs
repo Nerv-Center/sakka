@@ -15,6 +15,8 @@ pub struct CategoryInfo {
     slug: String,
     name: String,
     description: Option<String>,
+    icon: Option<String>,
+    color: Option<String>,
     post_count: usize,
 }
 
@@ -22,12 +24,16 @@ pub struct CategoryInfo {
 pub struct CreateCategory {
     name: String,
     description: Option<String>,
+    icon: Option<String>,
+    color: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub struct UpdateCategory {
     name: Option<String>,
     description: Option<String>,
+    icon: Option<String>,
+    color: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -87,20 +93,26 @@ pub async fn list(
         }
 
         let config_path = path.join("_category.toml");
-        let (name, description) = if config_path.exists() {
+        let config = if config_path.exists() {
             let content = std::fs::read_to_string(&config_path)?;
-            let config: sakka_content::content::category::CategoryConfig = toml::from_str(&content)?;
-            (config.name, config.description)
+            toml::from_str::<sakka_content::content::category::CategoryConfig>(&content)?
         } else {
-            (slug.clone(), None)
+            sakka_content::content::category::CategoryConfig {
+                name: slug.clone(),
+                description: None,
+                icon: None,
+                color: None,
+            }
         };
 
         let post_count = count_posts(&path);
 
         categories.push(CategoryInfo {
             slug,
-            name,
-            description,
+            name: config.name,
+            description: config.description,
+            icon: config.icon,
+            color: config.color,
             post_count,
         });
     }
@@ -141,6 +153,8 @@ pub async fn create(
     let config = sakka_content::content::category::CategoryConfig {
         name: payload.name.clone(),
         description: payload.description.clone(),
+        icon: payload.icon.clone(),
+        color: payload.color.clone(),
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(cat_dir.join("_category.toml"), toml_str)?;
@@ -151,6 +165,8 @@ pub async fn create(
         slug,
         name: payload.name,
         description: payload.description,
+        icon: payload.icon,
+        color: payload.color,
         post_count: 0,
     }))
 }
@@ -180,24 +196,36 @@ pub async fn update(
 
     // Load existing config (or defaults)
     let config_path = cat_dir.join("_category.toml");
-    let (mut name, mut description) = if config_path.exists() {
+    let mut existing = if config_path.exists() {
         let content = std::fs::read_to_string(&config_path)?;
-        let config: sakka_content::content::category::CategoryConfig = toml::from_str(&content)?;
-        (config.name, config.description)
+        toml::from_str::<sakka_content::content::category::CategoryConfig>(&content)?
     } else {
-        (slug.clone(), None)
+        sakka_content::content::category::CategoryConfig {
+            name: slug.clone(),
+            description: None,
+            icon: None,
+            color: None,
+        }
     };
 
     if let Some(ref new_name) = payload.name {
-        name = new_name.clone();
+        existing.name = new_name.clone();
     }
     if let Some(ref new_desc) = payload.description {
-        description = if new_desc.is_empty() {
+        existing.description = if new_desc.is_empty() {
             None
         } else {
             Some(new_desc.clone())
         };
     }
+    if let Some(ref new_icon) = payload.icon {
+        existing.icon = if new_icon.is_empty() { None } else { Some(new_icon.clone()) };
+    }
+    if let Some(ref new_color) = payload.color {
+        existing.color = if new_color.is_empty() { None } else { Some(new_color.clone()) };
+    }
+    let name = existing.name.clone();
+    let description = existing.description.clone();
 
     // "general" is a protected system category — allow name/description
     // changes but never rename the directory.
@@ -231,6 +259,8 @@ pub async fn update(
     let config = sakka_content::content::category::CategoryConfig {
         name: name.clone(),
         description: description.clone(),
+        icon: existing.icon.clone(),
+        color: existing.color.clone(),
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(final_dir.join("_category.toml"), toml_str)?;
@@ -253,6 +283,8 @@ pub async fn update(
         slug: final_slug,
         name,
         description,
+        icon: existing.icon,
+        color: existing.color,
         post_count,
     }))
 }
@@ -266,6 +298,8 @@ fn ensure_general(space_dir: &std::path::Path) -> Result<std::path::PathBuf, Api
         let config = sakka_content::content::category::CategoryConfig {
             name: "General".to_string(),
             description: None,
+            icon: None,
+            color: None,
         };
         std::fs::write(
             general_dir.join("_category.toml"),

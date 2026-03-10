@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ChromePicker } from 'vue-color'
+import 'vue-color/style.css'
 import {
   getSpace, updateSpace, getSettings,
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
 } from '../api/client'
 import type { SpaceInfo, CategoryInfo, PostInfo } from '../api/types'
+import { colorToHex } from '../utils/css-vars'
 import { useSaveState } from '../composables/useSaveState'
 import { useFormSnapshot } from '../composables/useFormSnapshot'
+import { useColorPicker } from '../composables/useColorPicker'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
@@ -48,6 +52,29 @@ const deletingCategory = ref<CategoryInfo | null>(null)
 const deletingPosts = ref<PostInfo[]>([])
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
+
+// --- Category color picker ---
+const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
+const pickerPosition = ref({ top: 0, left: 0 })
+const pickerCatSlug = ref<string | null>(null)
+
+function openColorPickerAt(cat: CategoryInfo, event: MouseEvent) {
+  pickerCatSlug.value = cat.slug
+  const el = event.currentTarget as HTMLElement
+  const rect = el.getBoundingClientRect()
+  const pickerHeight = 230
+  const fitsBelow = rect.bottom + pickerHeight + 8 < window.innerHeight
+  pickerPosition.value = {
+    top: fitsBelow ? rect.bottom + 4 : rect.top - pickerHeight - 4,
+    left: rect.left,
+  }
+  togglePicker(cat.slug)
+}
+
+const pickerCat = computed(() => {
+  if (!pickerCatSlug.value) return null
+  return categories.value.find(c => c.slug === pickerCatSlug.value) ?? null
+})
 
 onMounted(async () => {
   try {
@@ -139,6 +166,17 @@ async function finishRename(cat: CategoryInfo) {
     if (idx !== -1) categories.value[idx] = updated
   } catch (e: any) {
     error.value = e.message || 'Failed to rename category'
+  }
+}
+
+async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value: string) {
+  error.value = ''
+  try {
+    const updated = await updateCategory(slug, cat.slug, { [field]: value })
+    const idx = categories.value.findIndex(c => c.slug === cat.slug)
+    if (idx !== -1) categories.value[idx] = updated
+  } catch (e: any) {
+    error.value = e.message || `Failed to update category ${field}`
   }
 }
 
@@ -330,6 +368,14 @@ async function handleDeleteCategory(
               :key="cat.slug"
               class="py-2 flex items-center gap-2"
             >
+              <!-- Color dot -->
+              <button
+                class="cat-color-swatch"
+                :style="{ background: cat.color || '#d1d5db' }"
+                title="Category color"
+                @click="openColorPickerAt(cat, $event)"
+              ></button>
+
               <!-- Name (editable) -->
               <div class="flex-1 min-w-0">
                 <template v-if="editingCategory === cat.slug">
@@ -386,6 +432,28 @@ async function handleDeleteCategory(
     @close="confirmDeleteEmpty = null"
   />
 
+  <!-- Category color picker -->
+  <Teleport to="body">
+    <div
+      v-if="openPicker && pickerCat"
+      data-color-picker
+      class="fixed z-[9999]"
+      :style="{ top: pickerPosition.top + 'px', left: pickerPosition.left + 'px' }"
+      @mousedown.stop
+    >
+      <ChromePicker
+        :model-value="colorToHex(pickerCat.color || '#6366f1')"
+        @update:model-value="handlePickerChange(pickerCat!.slug, $event, (slug, hex) => {
+          const cat = categories.find(c => c.slug === slug)
+          if (cat) {
+            cat.color = hex
+            updateCatField(cat, 'color', hex)
+          }
+        })"
+      />
+    </div>
+  </Teleport>
+
   <!-- Delete category with post picker -->
   <DeleteCategoryModal
     v-if="deletingCategory"
@@ -398,3 +466,18 @@ async function handleDeleteCategory(
     @close="deletingCategory = null; deletingPosts = []"
   />
 </template>
+
+<style scoped>
+.cat-color-swatch {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  border: 2px solid #e5e7eb;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s;
+}
+.cat-color-swatch:hover {
+  border-color: #6366f1;
+}
+</style>

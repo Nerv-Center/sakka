@@ -197,6 +197,8 @@ impl ContentGraph {
                     CategoryConfig {
                         name: cat_slug.clone(),
                         description: None,
+                        icon: None,
+                        color: None,
                     }
                 };
 
@@ -667,6 +669,8 @@ mod tests {
             config: CategoryConfig {
                 name: "Dragon Ball".to_string(),
                 description: None,
+                icon: None,
+                color: None,
             },
         }));
         graph.add_edge(anime, dbz, EdgeKind::Contains);

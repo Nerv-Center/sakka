@@ -214,6 +214,8 @@ pub async fn create(
     let general_config = sakka_content::content::category::CategoryConfig {
         name: "General".to_string(),
         description: None,
+        icon: None,
+        color: None,
     };
     std::fs::write(
         general_dir.join("_category.toml"),

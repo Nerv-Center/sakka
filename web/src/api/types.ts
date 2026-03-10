@@ -33,17 +33,23 @@ export interface CategoryInfo {
   slug: string
   name: string
   description: string | null
+  icon: string | null
+  color: string | null
   post_count: number
 }
 
 export interface CreateCategory {
   name: string
   description?: string
+  icon?: string
+  color?: string
 }
 
 export interface UpdateCategory {
   name?: string
   description?: string
+  icon?: string
+  color?: string
 }
 
 export interface MovePost {

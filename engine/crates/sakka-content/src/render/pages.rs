@@ -122,6 +122,8 @@ struct WikiCategoryCardView {
     name: String,
     slug: String,
     description: String,
+    icon: String,
+    color: String,
     page_count: usize,
     preview_pages: Vec<PostLink>,
     extra_count: usize,
@@ -465,7 +467,10 @@ fn wiki_category_cards(
     graph: &ContentGraph,
     space: SpaceId,
 ) -> Vec<WikiCategoryCardView> {
+    use crate::content::category::CATEGORY_PALETTE;
+
     let base_url = &graph.config().base_url;
+    let mut idx = 0usize;
     graph
         .categories_of(space)
         .iter()
@@ -489,10 +494,17 @@ fn wiki_category_cards(
                 })
                 .collect();
             let extra_count = page_count.saturating_sub(preview_pages.len());
+            let icon = cat_data.config.icon.clone().unwrap_or_default();
+            let color = cat_data.config.color.clone().unwrap_or_else(|| {
+                CATEGORY_PALETTE[idx % CATEGORY_PALETTE.len()].to_string()
+            });
+            idx += 1;
             Some(WikiCategoryCardView {
                 name: cat_data.config.name.clone(),
                 slug: cat_data.slug.clone(),
                 description: cat_data.config.description.clone().unwrap_or_default(),
+                icon,
+                color,
                 page_count,
                 preview_pages,
                 extra_count,
