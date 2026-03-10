@@ -155,6 +155,13 @@ struct NoteView {
     backlink_count: usize,
 }
 
+/// A group of notes sharing the same month, for date-grouped display.
+#[derive(Serialize)]
+struct NoteGroup {
+    label: String,
+    notes: Vec<NoteView>,
+}
+
 /// A note ranked by connection count, for the "most connected" sidebar.
 #[derive(Serialize)]
 struct NoteConnectionView {
@@ -241,6 +248,42 @@ fn read_time(html: &str) -> usize {
         return 0;
     }
     (words + 199) / 200
+}
+
+/// Turn "2026-03-10" into "March 2026". Returns the raw string on parse failure.
+fn month_label(date: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ];
+    let parts: Vec<&str> = date.split('-').collect();
+    if parts.len() >= 2 {
+        if let (Ok(year), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<usize>()) {
+            if month >= 1 && month <= 12 {
+                return format!("{} {}", MONTHS[month - 1], year);
+            }
+        }
+    }
+    date.to_string()
+}
+
+/// Group a sorted (newest-first) list of NoteViews by month.
+fn group_notes_by_month(notes: Vec<NoteView>) -> Vec<NoteGroup> {
+    let mut groups: Vec<NoteGroup> = Vec::new();
+    for note in notes {
+        let label = month_label(&note.date);
+        if let Some(last) = groups.last_mut() {
+            if last.label == label {
+                last.notes.push(note);
+                continue;
+            }
+        }
+        groups.push(NoteGroup {
+            label,
+            notes: vec![note],
+        });
+    }
+    groups
 }
 
 /// Slugify a heading string into a URL-friendly anchor ID.
@@ -844,7 +887,10 @@ fn render_notes_index(
         .collect();
     all_tags.sort();
 
-    ctx.insert("notes", &notes);
+    // Group notes by month for date-grouped display
+    let note_groups = group_notes_by_month(notes);
+
+    ctx.insert("note_groups", &note_groups);
     ctx.insert("all_tags", &all_tags);
     ctx.insert("most_connected", &most_connected);
     ctx.insert("recent_notes", &recent_notes);
@@ -1379,6 +1425,67 @@ mod tests {
         assert_eq!(views[0].posts[3].title, "Post 3");
         assert_eq!(views[1].posts[0].title, "Post 4");
         assert_eq!(views[1].posts[3].title, "Post 7");
+    }
+
+    #[test]
+    fn month_label_valid_date() {
+        assert_eq!(month_label("2026-03-10"), "March 2026");
+        assert_eq!(month_label("2025-01-01"), "January 2025");
+        assert_eq!(month_label("2024-12-31"), "December 2024");
+    }
+
+    #[test]
+    fn month_label_invalid_falls_back() {
+        assert_eq!(month_label("not-a-date"), "not-a-date");
+        assert_eq!(month_label(""), "");
+    }
+
+    #[test]
+    fn group_notes_by_month_groups_correctly() {
+        let notes = vec![
+            make_note("A", "2026-03-15"),
+            make_note("B", "2026-03-10"),
+            make_note("C", "2026-02-20"),
+            make_note("D", "2026-02-01"),
+            make_note("E", "2026-01-05"),
+        ];
+        let groups = group_notes_by_month(notes);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].label, "March 2026");
+        assert_eq!(groups[0].notes.len(), 2);
+        assert_eq!(groups[1].label, "February 2026");
+        assert_eq!(groups[1].notes.len(), 2);
+        assert_eq!(groups[2].label, "January 2026");
+        assert_eq!(groups[2].notes.len(), 1);
+    }
+
+    #[test]
+    fn group_notes_by_month_single_group() {
+        let notes = vec![
+            make_note("A", "2026-03-15"),
+            make_note("B", "2026-03-01"),
+        ];
+        let groups = group_notes_by_month(notes);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].notes.len(), 2);
+    }
+
+    #[test]
+    fn group_notes_by_month_empty() {
+        let groups = group_notes_by_month(vec![]);
+        assert!(groups.is_empty());
+    }
+
+    fn make_note(title: &str, date: &str) -> NoteView {
+        NoteView {
+            title: title.to_string(),
+            date: date.to_string(),
+            tags: vec![],
+            summary: String::new(),
+            url: String::new(),
+            backlinks: vec![],
+            backlink_count: 0,
+        }
     }
 }
 

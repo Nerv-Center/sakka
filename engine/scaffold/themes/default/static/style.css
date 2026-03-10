@@ -1532,6 +1532,17 @@ table.sortable th:hover { background: var(--border); }
     background: color-mix(in srgb, var(--accent) 10%, transparent);
     font-weight: 600;
 }
+.notes-month-group:not(:first-child) { margin-top: 1.5rem; }
+.notes-month-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding-bottom: 0.4rem;
+    border-bottom: 2px solid var(--border);
+    margin-bottom: 0.25rem;
+}
 .note-entry {
     display: flex;
     gap: 0.75rem;
@@ -1541,7 +1552,7 @@ table.sortable th:hover { background: var(--border); }
     color: var(--fg);
     transition: background 0.1s;
 }
-.note-entry:last-child { border-bottom: none; }
+.notes-month-group .note-entry:last-child { border-bottom: none; }
 .note-entry:hover { background: color-mix(in srgb, var(--border) 30%, transparent); }
 .note-time {
     flex-shrink: 0;

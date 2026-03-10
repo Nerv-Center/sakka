@@ -38,31 +38,36 @@
         {% endif %}
 
         <div class="notes-entries">
-            {% for note in notes %}
-            <a href="{{ note.url }}" class="note-entry">
-                <span class="note-time">{{ note.date }}</span>
-                <div class="note-body">
-                    <div class="note-title">{{ note.title }}</div>
-                    {% if note.summary %}
-                    <p class="note-excerpt">{{ note.summary }}</p>
-                    {% endif %}
-                    <div class="note-meta">
-                        {% if note.tags | length > 0 %}
-                        <div class="note-tags">
-                            {% for tag in note.tags %}
-                            <span class="note-tag">{{ tag }}</span>
-                            {% endfor %}
+            {% for group in note_groups %}
+            <div class="notes-month-group">
+                <h2 class="notes-month-label">{{ group.label }}</h2>
+                {% for note in group.notes %}
+                <a href="{{ note.url }}" class="note-entry">
+                    <span class="note-time">{{ note.date }}</span>
+                    <div class="note-body">
+                        <div class="note-title">{{ note.title }}</div>
+                        {% if note.summary %}
+                        <p class="note-excerpt">{{ note.summary }}</p>
+                        {% endif %}
+                        <div class="note-meta">
+                            {% if note.tags | length > 0 %}
+                            <div class="note-tags">
+                                {% for tag in note.tags %}
+                                <span class="note-tag">{{ tag }}</span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                            {% if note.backlink_count > 0 %}
+                            <span class="note-backlink-count" title="Linked from {{ note.backlink_count }} other notes">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+                                {{ note.backlink_count }}
+                            </span>
+                            {% endif %}
                         </div>
-                        {% endif %}
-                        {% if note.backlink_count > 0 %}
-                        <span class="note-backlink-count" title="Linked from {{ note.backlink_count }} other notes">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
-                            {{ note.backlink_count }}
-                        </span>
-                        {% endif %}
                     </div>
-                </div>
-            </a>
+                </a>
+                {% endfor %}
+            </div>
             {% endfor %}
         </div>
     </div>
