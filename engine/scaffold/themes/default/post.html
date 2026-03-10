@@ -71,21 +71,6 @@
         {% endif %}
     </header>
 
-    {% if post.toc | length > 1 %}
-    <nav class="toc" aria-label="Table of contents">
-        <details open>
-            <summary>Contents</summary>
-            <ul>
-                {% for entry in post.toc %}
-                <li class="toc-{{ entry.level }}">
-                    <a href="#{{ entry.id }}">{{ entry.text }}</a>
-                </li>
-                {% endfor %}
-            </ul>
-        </details>
-    </nav>
-    {% endif %}
-
     {% if series %}
     <nav class="series-nav">
         <h2>Series: {{ series.slug }}</h2>
@@ -145,4 +130,19 @@
     </aside>
     {% endif %}
 </article>
+
+{% if post.toc | length > 1 %}
+<nav class="toc-float" aria-label="Table of contents">
+    <div class="toc-float-label">On this page</div>
+    <ul>
+        {% for entry in post.toc %}
+        <li class="toc-h{{ entry.level }}">
+            <a href="#{{ entry.id }}">{{ entry.text }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+</nav>
+{% endif %}
+
+{% include "partials/reader_settings.html" %}
 {% endblock %}
