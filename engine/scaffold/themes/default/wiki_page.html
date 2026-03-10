@@ -4,7 +4,7 @@
 
 {% block head %}
 <link rel="canonical" href="{{ post.url }}">
-<link rel="stylesheet" href="{{ site.base_url }}/static/highlight.min.css">
+<link rel="stylesheet" href="{{ theme_static }}/highlight.min.css">
 <meta property="og:type" content="article">
 <meta property="og:title" content="{{ post.title }}">
 <meta property="og:url" content="{{ post.url }}">
@@ -13,8 +13,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ site.base_url }}/static/highlight.min.js" defer></script>
-<script src="{{ site.base_url }}/static/highlight-init.js" defer></script>
+<script src="{{ theme_static }}/highlight.min.js" defer></script>
+<script src="{{ theme_static }}/highlight-init.js" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -54,6 +54,12 @@
             <span>{{ post.title }}</span>
         </nav>
 
+        {% if post.cover %}
+        <figure class="post-cover">
+            <img src="{{ post.cover }}" alt="" loading="eager">
+        </figure>
+        {% endif %}
+
         <h1 class="wiki-page-title">{{ post.title }}</h1>
         <p class="wiki-updated">Last updated {{ post.date }}</p>
 
@@ -72,7 +78,7 @@
         {% if post.license_badge %}
         <footer class="post-license">
             <a href="{{ post.license_url }}" rel="license">
-                <img src="{{ site.base_url }}/static/licenses/{{ post.license_badge }}"
+                <img src="{{ theme_static }}/licenses/{{ post.license_badge }}"
                      alt="{{ post.license_name }}" width="88" height="31" loading="lazy">
             </a>
             <span>Licensed under <a href="{{ post.license_url }}" rel="license">{{ post.license_name }}</a></span>
@@ -106,6 +112,19 @@
         {% endif %}
     </div>
 </div>
+
+{% if post.toc | length > 1 %}
+<nav class="toc-float" aria-label="Table of contents">
+    <div class="toc-float-label">On this page</div>
+    <ul>
+        {% for entry in post.toc %}
+        <li class="toc-h{{ entry.level }}">
+            <a href="#{{ entry.id }}">{{ entry.text }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+</nav>
+{% endif %}
 
 {% include "partials/reader_settings.html" %}
 {% endblock %}

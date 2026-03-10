@@ -284,12 +284,24 @@ pub fn build(
     println!("Generating social cards...");
     generate_og_images(&graph, &themes_dir, project_dir, output_dir)?;
 
-    // Copy theme static assets
+    // Copy theme static assets — each theme gets its own /static/themes/{name}/
+    // directory. The default theme also copies to /static/ for backward compat.
+    let default_theme = graph.config().theme();
     for theme_name in &theme_names {
         let static_dir = themes_dir.join(theme_name).join("static");
         if static_dir.exists() {
-            let out_static = output_dir.join("static");
-            copy_dir_recursive(&static_dir, &out_static)?;
+            // Per-theme namespaced path
+            let out_themed = output_dir
+                .join("static")
+                .join("themes")
+                .join(theme_name);
+            copy_dir_recursive(&static_dir, &out_themed)?;
+
+            // Default theme also copies to /static/ root for backward compat
+            if *theme_name == default_theme {
+                let out_static = output_dir.join("static");
+                copy_dir_recursive(&static_dir, &out_static)?;
+            }
         }
     }
 
@@ -855,14 +867,33 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
         css.push_str(".compare-label { display: none !important; }\n");
     }
 
+    use tokio::io::AsyncWriteExt;
+
+    // Append to the default /static/style.css (backward compat)
     let style_path = output_dir.join("static").join("style.css");
     if style_path.exists() {
-        use tokio::io::AsyncWriteExt;
         let mut file = tokio::fs::OpenOptions::new()
             .append(true)
             .open(&style_path)
             .await?;
         file.write_all(css.as_bytes()).await?;
+    }
+
+    // Also append to each per-theme CSS copy at /static/themes/{name}/style.css
+    let themes_static = output_dir.join("static").join("themes");
+    if themes_static.exists() {
+        if let Ok(entries) = std::fs::read_dir(&themes_static) {
+            for entry in entries.flatten() {
+                let theme_style = entry.path().join("style.css");
+                if theme_style.exists() {
+                    let mut file = tokio::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&theme_style)
+                        .await?;
+                    file.write_all(css.as_bytes()).await?;
+                }
+            }
+        }
     }
     Ok(())
 }

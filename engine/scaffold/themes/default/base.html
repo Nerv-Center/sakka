@@ -4,9 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{{ site.title }}{% endblock %}</title>
-    <link rel="stylesheet" href="{{ site.base_url }}/static/style.css">
+    <link rel="stylesheet" href="{{ theme_static }}/style.css">
     <!-- Runs synchronously before first paint to prevent flash of wrong theme -->
-    <script src="{{ site.base_url }}/static/theme-init.js"></script>
+    <script src="{{ theme_static }}/theme-init.js"></script>
     <link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.base_url }}/feed.xml">
     <meta property="og:site_name" content="{{ site.title }}">
     <meta name="base-url" content="{{ site.base_url }}">
@@ -79,10 +79,10 @@
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
         </div>
     </footer>
-    <script src="{{ site.base_url }}/static/theme.js" defer></script>
-    <script src="{{ site.base_url }}/static/components.js" defer></script>
+    <script src="{{ theme_static }}/theme.js" defer></script>
+    <script src="{{ theme_static }}/components.js" defer></script>
     <script src="{{ site.base_url }}/static/search.js" defer></script>
-    <script src="{{ site.base_url }}/static/reader.js" defer></script>
+    <script src="{{ theme_static }}/reader.js" defer></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

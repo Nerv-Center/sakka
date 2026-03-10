@@ -367,7 +367,9 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         license_name: lic_name.to_string(),
         license_badge: lic_badge.to_string(),
         license_url: lic_url.to_string(),
-        cover: data.frontmatter.cover.clone().unwrap_or_default(),
+        cover: data.frontmatter.cover.as_deref()
+            .map(|c| format!("{}/media/{}", graph.config().base_url, c))
+            .unwrap_or_default(),
         og_image,
         read_time: rt,
         toc,
@@ -410,12 +412,15 @@ fn wiki_sidebar(
     graph
         .categories_of(space)
         .iter()
-        .map(|(cat_id, cat_data)| {
+        .filter_map(|(cat_id, cat_data)| {
             let all_contents = graph.contents_of(*cat_id);
             let public: Vec<_> = all_contents
                 .iter()
                 .filter(|(_, d)| d.frontmatter.visibility == "public")
                 .collect();
+            if public.is_empty() {
+                return None;
+            }
 
             // Root pages: no parent
             let mut root_pages: Vec<WikiSidebarPage> = public
@@ -445,11 +450,11 @@ fn wiki_sidebar(
                 .collect();
             root_pages.sort_by(|a, b| a.title.cmp(&b.title));
 
-            WikiSidebarCategory {
+            Some(WikiSidebarCategory {
                 name: cat_data.config.name.clone(),
                 slug: cat_data.slug.clone(),
                 pages: root_pages,
-            }
+            })
         })
         .collect()
 }
@@ -464,13 +469,16 @@ fn wiki_category_cards(
     graph
         .categories_of(space)
         .iter()
-        .map(|(cat_id, cat_data)| {
+        .filter_map(|(cat_id, cat_data)| {
             let public: Vec<_> = graph
                 .contents_of(*cat_id)
                 .into_iter()
                 .filter(|(_, d)| d.frontmatter.visibility == "public")
                 .collect();
             let page_count = public.len();
+            if page_count == 0 {
+                return None;
+            }
             let preview_pages: Vec<PostLink> = public
                 .iter()
                 .filter(|(_, d)| d.frontmatter.parent.is_none())
@@ -481,14 +489,14 @@ fn wiki_category_cards(
                 })
                 .collect();
             let extra_count = page_count.saturating_sub(preview_pages.len());
-            WikiCategoryCardView {
+            Some(WikiCategoryCardView {
                 name: cat_data.config.name.clone(),
                 slug: cat_data.slug.clone(),
                 description: cat_data.config.description.clone().unwrap_or_default(),
                 page_count,
                 preview_pages,
                 extra_count,
-            }
+            })
         })
         .collect()
 }
@@ -499,6 +507,24 @@ fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
         .theme
         .as_deref()
         .unwrap_or(graph.config().theme())
+}
+
+/// Returns the URL path to a theme's static directory.
+/// Non-default themes use `/static/themes/{name}`, default uses `/static`.
+fn theme_static_path(graph: &ContentGraph, theme: &str) -> String {
+    let base = &graph.config().base_url;
+    let default = graph.config().theme();
+    if theme == default {
+        format!("{}/static", base)
+    } else {
+        format!("{}/static/themes/{}", base, theme)
+    }
+}
+
+/// Insert site-wide and theme-specific context into a Tera context.
+fn insert_site(ctx: &mut Context, graph: &ContentGraph, theme: &str) {
+    ctx.insert("site", &SiteView::from_graph(graph));
+    ctx.insert("theme_static", &theme_static_path(graph, theme));
 }
 
 /// Render the /blogs/ directory page listing all blog spaces.
@@ -524,7 +550,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     }
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
     engine.render(theme, "blogs_directory.html", &ctx)
@@ -553,7 +579,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     }
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
     engine.render(theme, "wikis_directory.html", &ctx)
@@ -582,7 +608,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     }
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
     engine.render(theme, "notes_directory.html", &ctx)
@@ -591,7 +617,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
 pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
 
     ctx.insert(
@@ -684,7 +710,7 @@ fn render_blog_space_index(
     let sections = resolve_sections(&space_data.config);
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     let prefix = type_prefix(&space_data.config.space_type);
     ctx.insert(
@@ -761,10 +787,11 @@ fn render_wiki_index(
     recent_pages.sort_by(|a, b| b.date.cmp(&a.date));
     let recent_pages: Vec<&PostView> = recent_pages.into_iter().take(5).collect();
 
-    let category_count = graph.categories_of(space).len();
+    let categories = wiki_category_cards(graph, space);
+    let category_count = categories.len();
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -780,7 +807,7 @@ fn render_wiki_index(
     );
     ctx.insert("pages", &pages);
     ctx.insert("sidebar", &wiki_sidebar(graph, space, None));
-    ctx.insert("categories", &wiki_category_cards(graph, space));
+    ctx.insert("categories", &categories);
     ctx.insert("category_count", &category_count);
     ctx.insert("recent_pages", &recent_pages);
 
@@ -863,7 +890,7 @@ fn render_notes_index(
         .collect();
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -933,7 +960,7 @@ pub fn render_category_index(
     );
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1006,7 +1033,7 @@ pub fn render_tag_index(
     );
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1064,7 +1091,7 @@ fn render_blog_post_page(
 
     let prefix = type_prefix(&sub_data.config.space_type);
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1161,7 +1188,7 @@ fn render_wiki_page(
     let content_parent = graph.content(content).frontmatter.parent.clone();
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1492,7 +1519,7 @@ mod tests {
 pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
+    insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
 
     engine.render(theme, "404.html", &ctx)
