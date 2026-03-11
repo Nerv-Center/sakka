@@ -21,6 +21,7 @@ pub fn build(
     include_drafts: bool,
     overrides: &sakka_db::settings::SiteOverrides,
     reveal_label: &str,
+    home_sections: &str,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -155,7 +156,7 @@ pub fn build(
     println!("Rendering pages...");
 
     // Home page
-    let home_html = pages::render_home(&templates, &graph)?;
+    let home_html = pages::render_home(&templates, &graph, home_sections)?;
     std::fs::write(output_dir.join("index.html"), home_html)?;
 
     // 404 page
@@ -188,7 +189,7 @@ pub fn build(
     std::fs::write(output_dir.join("sitemap.xml"), sitemap_xml)?;
 
     let robots = format!(
-        "User-agent: *\nAllow: /\n\nSitemap: {}/sitemap.xml\n",
+        "User-agent: *\nAllow: /\nDisallow: /_kanri/\n\nSitemap: {}/sitemap.xml\n",
         graph.config().base_url,
     );
     std::fs::write(output_dir.join("robots.txt"), robots)?;
@@ -655,6 +656,7 @@ mod tests {
             default_license: None,
             icon: None,
             oidc: vec![],
+            footer_text: None,
         }
     }
 
@@ -763,6 +765,110 @@ mod tests {
             assert_eq!(s.as_ref().unwrap(), p.as_ref().unwrap());
         }
     }
+
+    /// Build a ContentGraph with posts that have distinct dates.
+    /// Each post is (space, category, stem, title, date "YYYY-MM-DD").
+    fn graph_with_dated_posts(
+        posts: &[(&str, &str, &str, &str, &str)],
+    ) -> (TempDir, ContentGraph) {
+        let tmp = TempDir::new().unwrap();
+        for (space, cat, stem, title, date) in posts {
+            let dir = tmp.path().join(space).join(cat);
+            fs::create_dir_all(&dir).unwrap();
+            let content = format!(
+                "---\ntitle = \"{title}\"\ndate = \"{date}\"\n---\n= {title}"
+            );
+            fs::write(dir.join(format!("{stem}.typ")), content).unwrap();
+        }
+        let graph = ContentGraph::load(tmp.path(), minimal_config(), false).unwrap();
+        (tmp, graph)
+    }
+
+    #[test]
+    fn post_nav_category_siblings() {
+        // 3 posts in the same category — middle post should have both prev and next
+        let (_tmp, graph) = graph_with_dated_posts(&[
+            ("blog", "cat", "old", "Old Post", "2026-01-01"),
+            ("blog", "cat", "mid", "Mid Post", "2026-01-15"),
+            ("blog", "cat", "new", "New Post", "2026-02-01"),
+        ]);
+        let cats = graph.categories_of(graph.spaces()[0].0);
+        let cat_id = cats[0].0;
+        let siblings = graph.contents_of(cat_id);
+        // date-descending: new, mid, old
+        assert_eq!(siblings[0].1.frontmatter.title, "New Post");
+        assert_eq!(siblings[1].1.frontmatter.title, "Mid Post");
+        assert_eq!(siblings[2].1.frontmatter.title, "Old Post");
+
+        // Mid is at position 1: prev=Old (pos+1), next=New (pos-1)
+        let mid_id = siblings[1].0;
+        let pos = siblings.iter().position(|(cid, _)| *cid == mid_id).unwrap();
+        assert_eq!(pos, 1);
+        assert!(pos + 1 < siblings.len()); // has prev (older)
+        assert!(pos > 0); // has next (newer)
+    }
+
+    #[test]
+    fn post_nav_space_crosses_categories() {
+        // Posts in two categories — space-level nav should cross between them
+        let (_tmp, graph) = graph_with_dated_posts(&[
+            ("blog", "tutorials", "tut1", "Tutorial 1", "2026-01-01"),
+            ("blog", "news", "news1", "News 1", "2026-01-15"),
+            ("blog", "tutorials", "tut2", "Tutorial 2", "2026-02-01"),
+        ]);
+        let space_id = graph.spaces()[0].0;
+        let cats = graph.categories_of(space_id);
+
+        // Collect all posts in the space, sorted by date descending
+        let mut space_posts: Vec<_> = cats
+            .iter()
+            .flat_map(|(cid, _)| graph.contents_of(*cid))
+            .filter(|(_, d)| !d.frontmatter.draft)
+            .collect();
+        space_posts.sort_by(|(_, a), (_, b)| b.frontmatter.date.cmp(&a.frontmatter.date));
+
+        // Order: tut2 (Feb), news1 (Jan 15), tut1 (Jan 1)
+        assert_eq!(space_posts[0].1.frontmatter.title, "Tutorial 2");
+        assert_eq!(space_posts[1].1.frontmatter.title, "News 1");
+        assert_eq!(space_posts[2].1.frontmatter.title, "Tutorial 1");
+
+        // news1 is alone in its category — no category siblings
+        // but at space level, prev=tut1, next=tut2
+        let news1_id = space_posts[1].0;
+        let pos = space_posts.iter().position(|(cid, _)| *cid == news1_id).unwrap();
+        assert_eq!(pos, 1);
+        // Space prev (older) = tut1
+        assert_eq!(space_posts[pos + 1].1.frontmatter.title, "Tutorial 1");
+        // Space next (newer) = tut2
+        assert_eq!(space_posts[pos - 1].1.frontmatter.title, "Tutorial 2");
+    }
+
+    #[test]
+    fn post_nav_space_not_needed_when_category_covers() {
+        // Two posts in the same category — category nav covers both directions
+        // Space-level nav would be redundant
+        let (_tmp, graph) = graph_with_dated_posts(&[
+            ("blog", "cat", "first", "First", "2026-01-01"),
+            ("blog", "cat", "second", "Second", "2026-02-01"),
+        ]);
+        let space_id = graph.spaces()[0].0;
+        let cats = graph.categories_of(space_id);
+        let cat_id = cats[0].0;
+        let siblings = graph.contents_of(cat_id);
+
+        // second (newer) at pos 0, first (older) at pos 1
+        // For "second": has_cat_prev=true (first), no cat_next (boundary)
+        // For "first": no cat_prev (boundary), has_cat_next=true (second)
+        // Space-level only kicks in for directions without category nav
+        let first_pos = siblings.iter().position(|(_, d)| d.frontmatter.title == "First").unwrap();
+        let second_pos = siblings.iter().position(|(_, d)| d.frontmatter.title == "Second").unwrap();
+        // "Second" is newest → pos 0, "First" is oldest → pos 1
+        assert_eq!(second_pos, 0);
+        assert_eq!(first_pos, 1);
+        // "Second" has prev (First) but no next in category
+        assert!(second_pos + 1 < siblings.len()); // has_cat_prev
+        assert_eq!(second_pos, 0); // !has_cat_next (no pos-1)
+    }
 }
 
 /// Async version: loads DB overrides, runs the full build on the blocking
@@ -778,9 +884,10 @@ pub async fn build_async(
         .await?
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| DEFAULT_SPOILER_REVEAL_LABEL.to_string());
+    let home_sections = sakka_db::settings::home_sections(&pool).await;
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&project_dir, &out, include_drafts, &overrides, &reveal_label)
+        build(&project_dir, &out, include_drafts, &overrides, &reveal_label, &home_sections)
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;

@@ -78,6 +78,11 @@ const router = createRouter({
       component: () => import('../pages/LayoutPage.vue'),
     },
     {
+      path: '/home-sections',
+      name: 'home-sections',
+      component: () => import('../pages/HomeSectionsPage.vue'),
+    },
+    {
       path: '/components',
       name: 'components',
       component: () => import('../pages/ComponentsPage.vue'),

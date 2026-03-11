@@ -687,7 +687,10 @@ fn watch_and_rebuild(
                 sakka_db::settings::get(&pool, sakka_db::settings::SP_REVEAL_LABEL)
             ).ok().flatten().filter(|s| !s.is_empty())
                 .unwrap_or_else(|| sakka_content::compiler::typst_compiler::DEFAULT_SPOILER_REVEAL_LABEL.to_string());
-            match builder::build(project_dir, output_dir, false, &overrides, &reveal_label) {
+            let home_sections = handle.block_on(
+                sakka_db::settings::home_sections(&pool)
+            );
+            match builder::build(project_dir, output_dir, false, &overrides, &reveal_label, &home_sections) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");

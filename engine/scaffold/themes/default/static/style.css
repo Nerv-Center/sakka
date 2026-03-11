@@ -865,6 +865,7 @@ table.sortable th:hover { background: var(--border); }
     font-size: 0.9rem;
 }
 .post-nav-next { margin-left: auto; text-align: right; }
+.post-nav-space { opacity: 0.6; font-style: italic; }
 
 /* Backlinks */
 .backlinks {
@@ -2354,4 +2355,65 @@ table.sortable th:hover { background: var(--border); }
     font-size: 0.78rem;
     color: var(--muted);
     margin-left: 0.5rem;
+}
+
+/* ── Home sections ── */
+.home > section { margin-bottom: 2.5rem; }
+.home > section:last-child { margin-bottom: 0; }
+.home > section > h2 {
+    font-size: 1.25rem;
+    margin-bottom: 1rem;
+    font-weight: 600;
+}
+
+/* Hero */
+.home-hero {
+    text-align: center;
+    padding: 3rem 1.5rem;
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+.home-hero--bg {
+    background-size: cover;
+    background-position: center;
+    color: #fff;
+    position: relative;
+}
+.home-hero--bg::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    border-radius: var(--radius);
+}
+.home-hero-inner { position: relative; z-index: 1; }
+.home-hero h1 { font-size: 2rem; margin-bottom: 0.5rem; }
+.home-hero-subtitle {
+    font-size: 1.1rem;
+    opacity: 0.85;
+    max-width: 36rem;
+    margin: 0 auto 1.25rem;
+}
+.home-hero-cta {
+    display: inline-block;
+    padding: 0.6rem 1.5rem;
+    background: var(--accent);
+    color: #fff;
+    border-radius: var(--radius);
+    font-weight: 600;
+    text-decoration: none;
+    transition: opacity 0.15s;
+}
+.home-hero-cta:hover { opacity: 0.85; }
+
+/* Post card additions for home sections */
+.post-card-space {
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+/* Text block */
+.home-text-body {
+    line-height: 1.7;
+    font-size: 0.95rem;
 }

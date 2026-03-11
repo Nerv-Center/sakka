@@ -17,6 +17,7 @@ struct SiteView {
     base_url: String,
     description: String,
     default_license: String,
+    footer_text: String,
 }
 
 #[derive(Serialize)]
@@ -95,6 +96,46 @@ struct SectionView {
     section_type: String,
     posts: Vec<PostView>,
     props: HashMap<String, serde_json::Value>,
+}
+
+/// Lightweight post card for home page sections (no body/toc).
+#[derive(Serialize, Clone)]
+struct PostCard {
+    title: String,
+    date: String,
+    summary: String,
+    url: String,
+    cover: String,
+    read_time: usize,
+    space_name: String,
+    space_type: String,
+    tags: Vec<String>,
+}
+
+/// A resolved home page section for template rendering.
+#[derive(Serialize)]
+struct HomeSectionView {
+    section_type: String,
+    // Hero fields
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subtitle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cta_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cta_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bg_image: Option<String>,
+    // Text section
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<String>,
+    // Post cards (for recent_posts / featured_posts)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    posts: Vec<PostCard>,
+    // Spaces (for spaces section)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    spaces: Vec<SpaceView>,
 }
 
 #[derive(Serialize)]
@@ -196,6 +237,7 @@ impl SiteView {
             base_url: config.base_url.clone(),
             description: config.description.clone().unwrap_or_default(),
             default_license: config.default_license.clone().unwrap_or_default(),
+            footer_text: config.footer_text.clone().unwrap_or_default(),
         }
     }
 }
@@ -642,33 +684,216 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     engine.render(theme, "notes_directory.html", &ctx)
 }
 
-pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+fn post_card(graph: &ContentGraph, cid: ContentId) -> PostCard {
+    let data = graph.content(cid);
+    let url = graph.url_path(cid, &graph.config().base_url);
+    let (cat_id, _) = graph.parent_category(cid);
+    let (_, space) = graph.parent_space_of_category(cat_id);
+    let raw_html = data.compiled_html.as_deref().unwrap_or_default();
+    PostCard {
+        title: data.frontmatter.title.clone(),
+        date: data.frontmatter.date.clone(),
+        summary: data.frontmatter.summary.clone().unwrap_or_default(),
+        url,
+        cover: data.frontmatter.cover.as_deref()
+            .map(|c| format!("/media/{}", c))
+            .unwrap_or_default(),
+        read_time: read_time(raw_html),
+        space_name: space.config.name.clone(),
+        space_type: space.config.space_type.clone(),
+        tags: data.frontmatter.tags.clone(),
+    }
+}
+
+/// Collect all public posts across all spaces, sorted by date descending.
+fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
+    let mut posts: Vec<(ContentId, &str)> = graph
+        .all_content()
+        .into_iter()
+        .filter_map(|(cid, _, _)| {
+            let data = graph.content(cid);
+            if data.frontmatter.visibility == "public" {
+                Some((cid, data.frontmatter.date.as_str()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    posts.sort_by(|a, b| b.1.cmp(a.1));
+    posts.into_iter().map(|(cid, _)| cid).collect()
+}
+
+/// Find a post by its full slug path: "space_slug/category_slug/post_slug".
+fn find_post_by_path(graph: &ContentGraph, path: &str) -> Option<ContentId> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let (space_slug, cat_slug, post_slug) = (parts[0], parts[1], parts[2]);
+    for (space_id, space_data) in graph.spaces() {
+        if space_data.slug != space_slug {
+            continue;
+        }
+        for (cat_id, cat_data) in graph.categories_of(space_id) {
+            if cat_data.slug != cat_slug {
+                continue;
+            }
+            for (cid, content_data) in graph.contents_of(cat_id) {
+                if content_data.slug == post_slug {
+                    return Some(cid);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
+    graph
+        .spaces()
+        .iter()
+        .map(|(sub_id, data)| {
+            let prefix = type_prefix(&data.config.space_type);
+            SpaceView {
+                name: data.config.name.clone(),
+                base_path: format!("/{}/{}", prefix, data.slug),
+                slug: data.slug.clone(),
+                description: data.config.description.clone().unwrap_or_default(),
+                post_count: graph.post_count_for_space(*sub_id),
+                space_type: data.config.space_type.clone(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+            }
+        })
+        .collect()
+}
+
+fn resolve_home_sections(
+    graph: &ContentGraph,
+    sections_json: &str,
+) -> Vec<HomeSectionView> {
+    let sections: Vec<serde_json::Value> = serde_json::from_str(sections_json)
+        .unwrap_or_else(|_| vec![serde_json::json!({"type": "spaces"})]);
+
+    let all_posts = all_public_posts(graph);
+
+    sections
+        .into_iter()
+        .filter_map(|sec| {
+            let section_type = sec.get("type")?.as_str()?.to_string();
+            match section_type.as_str() {
+                "hero" => Some(HomeSectionView {
+                    section_type,
+                    title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
+                    subtitle: sec.get("subtitle").and_then(|v| v.as_str()).map(String::from),
+                    cta_text: sec.get("cta_text").and_then(|v| v.as_str()).map(String::from),
+                    cta_url: sec.get("cta_url").and_then(|v| v.as_str()).map(String::from),
+                    bg_image: sec.get("bg_image").and_then(|v| v.as_str()).map(String::from),
+                    body: None,
+                    posts: vec![],
+                    spaces: vec![],
+                }),
+                "recent_posts" => {
+                    let count = sec.get("count")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(6) as usize;
+                    let space_filter = sec.get("space")
+                        .and_then(|v| v.as_str());
+
+                    let posts: Vec<PostCard> = all_posts
+                        .iter()
+                        .filter(|&&cid| {
+                            if let Some(slug) = space_filter {
+                                let (cat_id, _) = graph.parent_category(cid);
+                                let (_, space) = graph.parent_space_of_category(cat_id);
+                                space.slug == slug
+                            } else {
+                                true
+                            }
+                        })
+                        .take(count)
+                        .map(|&cid| post_card(graph, cid))
+                        .collect();
+
+                    Some(HomeSectionView {
+                        section_type,
+                        title: None,
+                        subtitle: None,
+                        cta_text: None,
+                        cta_url: None,
+                        bg_image: None,
+                        body: None,
+                        posts,
+                        spaces: vec![],
+                    })
+                }
+                "featured_posts" => {
+                    let slugs: Vec<&str> = sec.get("slugs")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
+                        .unwrap_or_default();
+
+                    let posts: Vec<PostCard> = slugs
+                        .iter()
+                        .filter_map(|slug| find_post_by_path(graph, slug))
+                        .map(|cid| post_card(graph, cid))
+                        .collect();
+
+                    Some(HomeSectionView {
+                        section_type,
+                        title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
+                        subtitle: None,
+                        cta_text: None,
+                        cta_url: None,
+                        bg_image: None,
+                        body: None,
+                        posts,
+                        spaces: vec![],
+                    })
+                }
+                "spaces" => Some(HomeSectionView {
+                    section_type,
+                    title: None,
+                    subtitle: None,
+                    cta_text: None,
+                    cta_url: None,
+                    bg_image: None,
+                    body: None,
+                    posts: vec![],
+                    spaces: build_spaces_list(graph),
+                }),
+                "text" => Some(HomeSectionView {
+                    section_type,
+                    title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
+                    subtitle: None,
+                    cta_text: None,
+                    cta_url: None,
+                    bg_image: None,
+                    body: sec.get("body").and_then(|v| v.as_str()).map(String::from),
+                    posts: vec![],
+                    spaces: vec![],
+                }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+pub fn render_home(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    sections_json: &str,
+) -> Result<String> {
     let theme = graph.config().theme();
     let mut ctx = Context::new();
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
 
-    ctx.insert(
-        "spaces",
-        &graph
-            .spaces()
-            .iter()
-            .map(|(sub_id, data)| {
-                let prefix = type_prefix(&data.config.space_type);
-                SpaceView {
-                    name: data.config.name.clone(),
-                    base_path: format!("/{}/{}", prefix, data.slug),
-                    slug: data.slug.clone(),
-                    description: data.config.description.clone().unwrap_or_default(),
-                    post_count: graph.post_count_for_space(*sub_id),
-                    space_type: data.config.space_type.clone(),
-                    latest_post: latest_post_preview(graph, *sub_id),
-                    cover: data.config.cover.clone().unwrap_or_default(),
-                    cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
-                }
-            })
-            .collect::<Vec<_>>(),
-    );
+    let sections = resolve_home_sections(graph, sections_json);
+    ctx.insert("sections", &sections);
+    // Backward compat: also pass spaces directly for themes that don't use sections
+    ctx.insert("spaces", &build_spaces_list(graph));
     engine.render(theme, "home.html", &ctx)
 }
 
@@ -1150,9 +1375,12 @@ fn render_blog_post_page(
 
     // Prev/next post navigation (by date within the same category)
     let siblings = graph.contents_of(cat_id);
+    let mut has_cat_prev = false;
+    let mut has_cat_next = false;
     if let Some(pos) = siblings.iter().position(|(cid, _)| *cid == content) {
         // contents_of returns date-descending, so "next" = newer (pos-1), "prev" = older (pos+1)
         if pos + 1 < siblings.len() {
+            has_cat_prev = true;
             let (prev_id, prev_data) = &siblings[pos + 1];
             ctx.insert(
                 "prev_post",
@@ -1163,6 +1391,7 @@ fn render_blog_post_page(
             );
         }
         if pos > 0 {
+            has_cat_next = true;
             let (next_id, next_data) = &siblings[pos - 1];
             ctx.insert(
                 "next_post",
@@ -1171,6 +1400,39 @@ fn render_blog_post_page(
                     url: graph.url_path(*next_id, &graph.config().base_url),
                 },
             );
+        }
+    }
+
+    // Space-level prev/next — fills in when category nav has no link in that direction
+    if !has_cat_prev || !has_cat_next {
+        let mut space_posts: Vec<(ContentId, &ContentData)> = graph
+            .categories_of(sub_id)
+            .iter()
+            .flat_map(|(cid, _)| graph.contents_of(*cid))
+            .filter(|(_, d)| !d.frontmatter.draft)
+            .collect();
+        space_posts.sort_by(|(_, a), (_, b)| b.frontmatter.date.cmp(&a.frontmatter.date));
+        if let Some(pos) = space_posts.iter().position(|(cid, _)| *cid == content) {
+            if !has_cat_prev && pos + 1 < space_posts.len() {
+                let (prev_id, prev_data) = &space_posts[pos + 1];
+                ctx.insert(
+                    "prev_post_space",
+                    &PostLink {
+                        title: prev_data.frontmatter.title.clone(),
+                        url: graph.url_path(*prev_id, &graph.config().base_url),
+                    },
+                );
+            }
+            if !has_cat_next && pos > 0 {
+                let (next_id, next_data) = &space_posts[pos - 1];
+                ctx.insert(
+                    "next_post_space",
+                    &PostLink {
+                        title: next_data.frontmatter.title.clone(),
+                        url: graph.url_path(*next_id, &graph.config().base_url),
+                    },
+                );
+            }
         }
     }
 

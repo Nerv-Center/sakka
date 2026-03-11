@@ -646,6 +646,7 @@ mod tests {
             default_license: None,
             icon: None,
             oidc: vec![],
+            footer_text: None,
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

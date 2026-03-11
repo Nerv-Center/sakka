@@ -632,3 +632,19 @@ export function updateLayout(data: { max_width: number; sticky_nav: boolean; gri
     body: JSON.stringify(data),
   })
 }
+
+export interface HomeSectionsResponse {
+  sections: Record<string, unknown>[]
+  types: { name: string; label: string; fields: { name: string; label: string; field_type: string; default?: unknown }[] }[]
+}
+
+export function getHomeSections(): Promise<HomeSectionsResponse> {
+  return request('/home-sections')
+}
+
+export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
+  return request('/home-sections', {
+    method: 'PUT',
+    body: JSON.stringify({ sections }),
+  })
+}

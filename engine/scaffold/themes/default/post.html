@@ -106,15 +106,19 @@
     </footer>
     {% endif %}
 
-    {% if prev_post or next_post %}
+    {% if prev_post or next_post or prev_post_space or next_post_space %}
     <nav class="post-nav" aria-label="Post navigation">
         {% if prev_post %}
         <a href="{{ prev_post.url }}" class="post-nav-prev">&larr; {{ prev_post.title }}</a>
+        {% elif prev_post_space %}
+        <a href="{{ prev_post_space.url }}" class="post-nav-prev post-nav-space">&larr; {{ prev_post_space.title }}</a>
         {% else %}
         <span></span>
         {% endif %}
         {% if next_post %}
         <a href="{{ next_post.url }}" class="post-nav-next">{{ next_post.title }} &rarr;</a>
+        {% elif next_post_space %}
+        <a href="{{ next_post_space.url }}" class="post-nav-next post-nav-space">{{ next_post_space.title }} &rarr;</a>
         {% endif %}
     </nav>
     {% endif %}

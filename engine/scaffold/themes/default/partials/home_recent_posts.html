@@ -1,0 +1,23 @@
+<section class="home-recent-posts">
+    <h2>Recent Posts</h2>
+    <div class="post-cards">
+    {% for p in section.posts %}
+        <article class="post-card">
+            {% if p.cover %}
+            <div class="post-card-cover">
+                <img src="{{ p.cover }}" alt="" loading="lazy">
+            </div>
+            {% endif %}
+            <div class="post-card-body">
+                <h3><a href="{{ p.url }}">{{ p.title }}</a></h3>
+                <div class="post-card-meta">
+                    <time>{{ p.date }}</time>
+                    {% if p.read_time > 0 %}<span class="read-time">{{ p.read_time }} min</span>{% endif %}
+                    <span class="post-card-space">{{ p.space_name }}</span>
+                </div>
+                {% if p.summary %}<p>{{ p.summary }}</p>{% endif %}
+            </div>
+        </article>
+    {% endfor %}
+    </div>
+</section>

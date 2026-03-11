@@ -1,0 +1,143 @@
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::{Extension, Json};
+use serde::{Deserialize, Serialize};
+
+use crate::api::auth::AuthUser;
+use crate::serve::AppState;
+use super::{require_admin, ApiError};
+
+/// Available section types and their field schemas.
+#[derive(Serialize)]
+pub struct SectionTypeDef {
+    name: &'static str,
+    label: &'static str,
+    fields: Vec<FieldDef>,
+}
+
+#[derive(Serialize)]
+pub struct FieldDef {
+    name: &'static str,
+    label: &'static str,
+    field_type: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default: Option<serde_json::Value>,
+}
+
+fn section_type_defs() -> Vec<SectionTypeDef> {
+    vec![
+        SectionTypeDef {
+            name: "hero",
+            label: "Hero Banner",
+            fields: vec![
+                FieldDef { name: "title",    label: "Title",       field_type: "text",  default: None },
+                FieldDef { name: "subtitle", label: "Subtitle",    field_type: "text",  default: None },
+                FieldDef { name: "cta_text", label: "Button Text", field_type: "text",  default: None },
+                FieldDef { name: "cta_url",  label: "Button URL",  field_type: "text",  default: None },
+                FieldDef { name: "bg_image", label: "Background Image", field_type: "image", default: None },
+            ],
+        },
+        SectionTypeDef {
+            name: "recent_posts",
+            label: "Recent Posts",
+            fields: vec![
+                FieldDef { name: "count", label: "Number of posts", field_type: "number", default: Some(serde_json::json!(6)) },
+                FieldDef { name: "space", label: "Filter by space (slug)", field_type: "text", default: None },
+            ],
+        },
+        SectionTypeDef {
+            name: "featured_posts",
+            label: "Featured Posts",
+            fields: vec![
+                FieldDef { name: "title", label: "Section title", field_type: "text", default: None },
+                FieldDef { name: "slugs", label: "Post slugs (space/category/post)", field_type: "slugs", default: Some(serde_json::json!([])) },
+            ],
+        },
+        SectionTypeDef {
+            name: "spaces",
+            label: "Spaces Grid",
+            fields: vec![],
+        },
+        SectionTypeDef {
+            name: "text",
+            label: "Text Block",
+            fields: vec![
+                FieldDef { name: "title", label: "Heading", field_type: "text", default: None },
+                FieldDef { name: "body",  label: "Content (HTML)", field_type: "textarea", default: None },
+            ],
+        },
+    ]
+}
+
+const VALID_TYPES: &[&str] = &["hero", "recent_posts", "featured_posts", "spaces", "text"];
+
+#[derive(Serialize)]
+pub struct HomeSectionsResponse {
+    sections: Vec<serde_json::Value>,
+    types: Vec<SectionTypeDef>,
+}
+
+/// `GET /api/home-sections` — read current home sections + available types.
+pub async fn get_home_sections(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<HomeSectionsResponse>, ApiError> {
+    use sakka_db::settings as s;
+    let raw = s::home_sections(&state.pool).await;
+    let sections: Vec<serde_json::Value> = serde_json::from_str(&raw)
+        .unwrap_or_else(|_| vec![serde_json::json!({"type": "spaces"})]);
+
+    Ok(Json(HomeSectionsResponse {
+        sections,
+        types: section_type_defs(),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateSections {
+    sections: Vec<serde_json::Value>,
+}
+
+/// `PUT /api/home-sections` — validate and save home sections, trigger rebuild.
+pub async fn update_home_sections(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Json(body): Json<UpdateSections>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&user)?;
+
+    // Validate: max 20 sections, each must have a valid type
+    if body.sections.len() > 20 {
+        return Err(ApiError::bad_request("Maximum 20 sections allowed"));
+    }
+    for (i, sec) in body.sections.iter().enumerate() {
+        let sec_type = sec.get("type")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| ApiError::bad_request(
+                format!("Section {} is missing 'type' field", i)
+            ))?;
+        if !VALID_TYPES.contains(&sec_type) {
+            return Err(ApiError::bad_request(
+                format!("Unknown section type '{}' at index {}", sec_type, i)
+            ));
+        }
+    }
+
+    let json = serde_json::to_string(&body.sections)
+        .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
+
+    use sakka_db::settings as s;
+    s::set(&state.pool, s::HOME_SECTIONS, &json).await?;
+
+    // Trigger rebuild
+    let project_dir = state.project_dir.clone();
+    let output_dir = state.output_dir.clone();
+    let pool = state.pool.clone();
+    tokio::spawn(async move {
+        if let Err(e) = crate::builder::build_async(project_dir, output_dir, false, pool).await {
+            tracing::error!("Rebuild after home sections update failed: {}", e);
+        }
+    });
+
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
