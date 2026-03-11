@@ -489,13 +489,12 @@ fn wiki_category_cards(
             let preview_pages: Vec<PostLink> = public
                 .iter()
                 .filter(|(_, d)| d.frontmatter.parent.is_none())
-                .take(3)
                 .map(|(cid, d)| PostLink {
                     title: d.frontmatter.title.clone(),
                     url: graph.url_path(*cid, base_url),
                 })
                 .collect();
-            let extra_count = page_count.saturating_sub(preview_pages.len());
+            let extra_count = page_count.saturating_sub(6.min(preview_pages.len()));
             let icon = cat_data.config.icon.clone().unwrap_or_default();
             let color = cat_data.config.color.clone().unwrap_or_else(|| {
                 CATEGORY_PALETTE[idx % CATEGORY_PALETTE.len()].to_string()

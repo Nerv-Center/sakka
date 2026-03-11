@@ -50,45 +50,50 @@
         </div>
 
         {% if categories | length > 0 %}
-        <div class="wiki-index-grid">
+        <div class="wiki-lanes">
             {% for cat in categories %}
-            <a href="{{ site.base_url }}{{ space.base_path }}/{{ cat.slug }}/" class="wiki-category-card" style="--cat-color: {{ cat.color }}">
-                <h3>
-                    {% if cat.icon %}
-                    <span class="cat-icon">{{ cat.icon }}</span>
-                    {% else %}
-                    <span class="cat-icon cat-icon-dot"></span>
-                    {% endif %}
-                    {{ cat.name }}
-                </h3>
+            <div class="wiki-lane" style="--cat-color: {{ cat.color }}">
+                <div class="wiki-lane-header">
+                    <h3>
+                        {% if cat.icon %}
+                        <span class="cat-icon">{{ cat.icon }}</span>
+                        {% else %}
+                        <span class="cat-icon cat-icon-dot"></span>
+                        {% endif %}
+                        {{ cat.name }}
+                    </h3>
+                </div>
                 {% if cat.description %}
-                <p>{{ cat.description }}</p>
+                <p class="wiki-lane-desc">{{ cat.description }}</p>
                 {% endif %}
                 {% if cat.preview_pages | length > 0 %}
-                <ul class="wiki-category-pages">
+                <div class="wiki-lane-pages">
                     {% for p in cat.preview_pages %}
-                    <li><span>{{ p.title }}</span></li>
+                    <a href="{{ p.url }}" class="wiki-lane-page{% if loop.index > 6 %} wiki-lane-page--hidden{% endif %}">
+                        <svg class="wiki-lane-page-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        {{ p.title }}
+                    </a>
                     {% endfor %}
                     {% if cat.extra_count > 0 %}
-                    <li><span class="more">+{{ cat.extra_count }} more</span></li>
+                    <button class="wiki-lane-more" onclick="this.parentElement.querySelectorAll('.wiki-lane-page--hidden').forEach(function(el){el.classList.remove('wiki-lane-page--hidden')});this.remove()">+{{ cat.extra_count }} more</button>
                     {% endif %}
-                </ul>
+                </div>
                 {% endif %}
-            </a>
+            </div>
             {% endfor %}
         </div>
         {% endif %}
 
         {% if recent_pages | length > 0 %}
-        <div class="wiki-recent-changes">
-            <h3>Recent changes</h3>
+        <details class="wiki-recent-changes">
+            <summary><h3>Recent changes</h3></summary>
             {% for p in recent_pages %}
             <div class="wiki-change">
                 <span class="wiki-change-date">{{ p.date }}</span>
                 <a href="{{ p.url }}">{{ p.title }}</a>
             </div>
             {% endfor %}
-        </div>
+        </details>
         {% endif %}
     </div>
 </div>

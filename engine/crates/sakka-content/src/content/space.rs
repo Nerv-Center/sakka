@@ -179,6 +179,7 @@ mod tests {
             layout: Some("magazine".into()),
             sections: Some(vec![section("post_list", &[])]),
             cover: None,
+            cover_display: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -195,6 +196,7 @@ mod tests {
             layout: Some("broadsheet".into()),
             sections: None,
             cover: None,
+            cover_display: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 3);
@@ -211,6 +213,7 @@ mod tests {
             layout: None,
             sections: None,
             cover: None,
+            cover_display: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -227,6 +230,7 @@ mod tests {
             layout: Some("magazine".into()),
             sections: Some(vec![]),
             cover: None,
+            cover_display: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 2);
