@@ -7,7 +7,7 @@ use tera::Context;
 use crate::content::graph::{
     type_prefix, CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
-use crate::content::space::{resolve_sections, section_post_demand};
+use crate::content::space::{resolve_cover_display, resolve_sections, section_post_demand};
 
 use super::templates::TemplateEngine;
 
@@ -35,6 +35,8 @@ struct SpaceView {
     post_count: usize,
     space_type: String,
     latest_post: Option<PostPreview>,
+    cover: String,
+    cover_display: String,
 }
 
 #[derive(Serialize)]
@@ -554,6 +556,8 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             post_count: graph.post_count_for_space(*sub_id),
             space_type: "blog".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
+            cover: data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
         })
         .collect();
 
@@ -583,6 +587,8 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             post_count: graph.post_count_for_space(*sub_id),
             space_type: "wiki".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
+            cover: data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
         })
         .collect();
 
@@ -612,6 +618,8 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             post_count: graph.post_count_for_space(*sub_id),
             space_type: "notes".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
+            cover: data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
         })
         .collect();
 
@@ -647,6 +655,8 @@ pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Stri
                     post_count: graph.post_count_for_space(*sub_id),
                     space_type: data.config.space_type.clone(),
                     latest_post: latest_post_preview(graph, *sub_id),
+                    cover: data.config.cover.clone().unwrap_or_default(),
+                    cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
                 }
             })
             .collect::<Vec<_>>(),
@@ -735,6 +745,8 @@ fn render_blog_space_index(
             post_count: graph.post_count_for_space(space),
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
+            cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
         },
     );
     ctx.insert(
@@ -815,6 +827,8 @@ fn render_wiki_index(
             post_count: graph.post_count_for_space(space),
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
+            cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
         },
     );
     ctx.insert("pages", &pages);
@@ -914,6 +928,8 @@ fn render_notes_index(
             post_count: graph.post_count_for_space(space),
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
+            cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
         },
     );
 

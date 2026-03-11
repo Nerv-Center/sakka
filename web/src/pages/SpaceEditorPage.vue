@@ -18,6 +18,7 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import DeleteCategoryModal from '../components/DeleteCategoryModal.vue'
+import MediaPickerModal from '../components/MediaPickerModal.vue'
 import SearchSelect from '../components/SearchSelect.vue'
 import LayoutPicker from '../components/LayoutPicker.vue'
 
@@ -36,8 +37,11 @@ const spaceDescription = ref('')
 const spaceTheme = ref('')
 const spaceType = ref('blog')
 const spaceLayout = ref('')
+const spaceCover = ref('')
+const spaceCoverDisplay = ref('dominant')
+const showCoverPicker = ref(false)
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value,
+  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
 ])
 
 // Categories
@@ -90,6 +94,8 @@ onMounted(async () => {
     spaceTheme.value = spaceData.theme ?? ''
     spaceType.value = spaceData.space_type ?? 'blog'
     spaceLayout.value = spaceData.layout ?? ''
+    spaceCover.value = spaceData.cover ?? ''
+    spaceCoverDisplay.value = spaceData.cover_display ?? 'dominant'
     themes.value = settings.themes
     defaultTheme.value = settings.config.default_theme ?? 'default'
     categories.value = cats
@@ -126,6 +132,8 @@ function saveSpace() {
       theme: spaceTheme.value || undefined,
       space_type: spaceType.value,
       layout: spaceLayout.value || undefined,
+      cover: spaceCover.value || undefined,
+      cover_display: spaceCover.value ? spaceCoverDisplay.value : undefined,
     })
     takeSnapshot()
   })
@@ -313,6 +321,44 @@ async function handleDeleteCategory(
               <label class="text-xs text-gray-500 block mb-1">Layout</label>
               <LayoutPicker v-model="spaceLayout" />
             </div>
+            <div>
+              <label class="text-xs text-gray-500 block mb-1">Cover Image</label>
+              <div v-if="spaceCover" class="space-y-2">
+                <div class="rounded-md overflow-hidden border border-gray-200 bg-gray-50">
+                  <img
+                    :src="`/media/${spaceCover}`"
+                    :alt="spaceCover"
+                    class="w-full h-32 object-cover"
+                  />
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-xs text-gray-500 truncate">{{ spaceCover }}</span>
+                  <button
+                    class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
+                    @click="spaceCover = ''"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+              <button
+                class="w-full text-xs px-3 py-1.5 rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 cursor-pointer"
+                @click="showCoverPicker = true"
+              >
+                {{ spaceCover ? 'Change cover' : 'Choose from media' }}
+              </button>
+            </div>
+            <div v-if="spaceCover">
+              <label class="text-xs text-gray-500 block mb-1">Card Display</label>
+              <select
+                v-model="spaceCoverDisplay"
+                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+              >
+                <option value="dominant">Dominant — large image, text below</option>
+                <option value="glass">Glass — frosted overlay on image</option>
+                <option value="banner">Banner — compact image band</option>
+              </select>
+            </div>
             <div class="flex items-center gap-2 pt-1">
               <button
                 class="text-sm text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer px-0 flex items-center gap-1"
@@ -464,6 +510,13 @@ async function handleDeleteCategory(
     :loading="deleteLoading"
     @confirm="handleDeleteCategory"
     @close="deletingCategory = null; deletingPosts = []"
+  />
+
+  <!-- Cover image picker -->
+  <MediaPickerModal
+    v-if="showCoverPicker"
+    @select="(url: string) => { spaceCover = url.split('/').pop()!; showCoverPicker = false }"
+    @close="showCoverPicker = false"
   />
 </template>
 

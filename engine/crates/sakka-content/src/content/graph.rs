@@ -159,6 +159,8 @@ impl ContentGraph {
                     space_type: "blog".to_string(),
                     layout: None,
                     sections: None,
+                    cover: None,
+                    cover_display: None,
                 }
             };
 
@@ -659,6 +661,8 @@ mod tests {
                 space_type: "blog".to_string(),
                 layout: None,
                 sections: None,
+                cover: None,
+                cover_display: None,
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);

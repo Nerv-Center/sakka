@@ -328,6 +328,88 @@ main {
 .space-card[data-type="wiki"] { border-top-color: #8b5cf6; }
 .space-card[data-type="notes"] { border-top-color: #06b6d4; }
 .space-card[data-type="blog"] { border-top-color: var(--accent); }
+/* Cover mode: banner — compact image band with dark gradient + title overlay */
+.space-card--has-cover { padding-top: 0; border-top: none; overflow: hidden; }
+.space-card-banner {
+    position: relative;
+    height: 8rem;
+    background-size: cover;
+    background-position: center;
+}
+.space-card-banner::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.1) 100%);
+}
+.space-card-banner-content {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 0.75rem 1rem;
+    z-index: 1;
+}
+.space-card-banner-content h2 {
+    color: #fff;
+    font-size: 1.15rem;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+
+/* Cover mode: dominant — large image with soft bleed into compact footer */
+.space-card--dominant {
+    padding: 0;
+    border-top: none;
+    overflow: hidden;
+}
+.space-card-image {
+    position: relative;
+    height: 12rem;
+    background-size: cover;
+    background-position: center;
+}
+.space-card-image::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 3rem;
+    background: linear-gradient(to bottom, transparent, var(--card-bg, #fff));
+}
+.space-card-body {
+    padding: 0.5rem 1rem 1rem;
+}
+.space-card-body h2 { font-size: 1.05rem; margin-bottom: 0.2rem; }
+.space-card-body .space-card-desc { margin-bottom: 0.4rem; }
+.space-card-body .space-card-footer { margin-top: 0.25rem; }
+
+/* Cover mode: glass — image is the card, frosted panel at bottom */
+.space-card--glass {
+    padding: 0;
+    border-top: none;
+    overflow: hidden;
+    background-size: cover;
+    background-position: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 16rem;
+}
+.space-card--glass:hover { border-top: none; }
+.space-card-glass {
+    background: rgba(0,0,0,0.55);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 0.75rem 1rem;
+    border-top: 1px solid rgba(255,255,255,0.1);
+    color: #fff;
+}
+.space-card-glass h2 { font-size: 1.05rem; margin-bottom: 0.2rem; color: #fff; }
+.space-card-glass .space-card-desc { margin-bottom: 0.4rem; color: rgba(255,255,255,0.8); }
+.space-card-glass .space-card-footer { color: rgba(255,255,255,0.6); }
+.space-card-glass .space-card-type {
+    background: rgba(255,255,255,0.15);
+    color: rgba(255,255,255,0.7);
+}
 
 .space-card-header {
     display: flex;
@@ -1299,6 +1381,28 @@ table.sortable th:hover { background: var(--border); }
     font-weight: 700;
 }
 
+/* Cover variant: background image with gradient overlay */
+.wiki-hero--cover {
+    position: relative;
+    background-size: cover;
+    background-position: center;
+    border-radius: var(--radius);
+    padding: 2.5rem 2rem;
+    overflow: hidden;
+}
+.wiki-hero--cover::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.3) 100%);
+    border-radius: inherit;
+}
+.wiki-hero--cover > * { position: relative; z-index: 1; }
+.wiki-hero--cover h1 { color: #fff; }
+.wiki-hero--cover .wiki-hero-desc { color: rgba(255,255,255,0.85); }
+.wiki-hero--cover .wiki-stats { color: rgba(255,255,255,0.7); }
+.wiki-hero--cover .wiki-stat strong { color: #fff; }
+
 /* ── Wiki category cards ── */
 .wiki-index-grid {
     display: grid;
@@ -2038,6 +2142,84 @@ table.sortable th:hover { background: var(--border); }
 }
 .dir-card[data-type="wiki"] { border-top-color: #8b5cf6; }
 .dir-card[data-type="notes"] { border-top-color: #06b6d4; }
+/* Cover mode: banner */
+.dir-card--has-cover { padding-top: 0; border-top: none; overflow: hidden; }
+.dir-card-banner {
+    position: relative;
+    height: 8rem;
+    background-size: cover;
+    background-position: center;
+}
+.dir-card-banner::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.1) 100%);
+}
+.dir-card-banner-content {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 0.75rem 1rem;
+    z-index: 1;
+}
+.dir-card-banner-content h2 {
+    color: #fff;
+    font-size: 1.1rem;
+    font-weight: 700;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+.dir-card--has-cover .dir-card-desc,
+.dir-card--has-cover .dir-card-footer { padding-left: 1rem; padding-right: 1rem; }
+.dir-card--has-cover .dir-card-footer { padding-bottom: 1rem; }
+
+/* Cover mode: dominant */
+.dir-card--dominant { padding: 0; border-top: none; overflow: hidden; }
+.dir-card-image {
+    position: relative;
+    height: 10rem;
+    background-size: cover;
+    background-position: center;
+}
+.dir-card-image::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 3rem;
+    background: linear-gradient(to bottom, transparent, var(--card-bg, #fff));
+}
+.dir-card-body {
+    padding: 0.5rem 1rem 1rem;
+}
+.dir-card-body h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.2rem; }
+.dir-card-body .dir-card-desc { margin-bottom: 0.4rem; }
+
+/* Cover mode: glass */
+.dir-card--glass {
+    padding: 0;
+    border-top: none;
+    overflow: hidden;
+    background-size: cover;
+    background-position: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 14rem;
+}
+.dir-card-glass {
+    background: rgba(0,0,0,0.55);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 0.75rem 1rem;
+    border-top: 1px solid rgba(255,255,255,0.1);
+    color: #fff;
+}
+.dir-card-glass h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.2rem; color: #fff; }
+.dir-card-glass .dir-card-desc { margin-bottom: 0.4rem; color: rgba(255,255,255,0.8); }
+.dir-card-glass .dir-card-footer { color: rgba(255,255,255,0.6); }
+.dir-card-glass .dir-badge { background: rgba(255,255,255,0.15); color: rgba(255,255,255,0.7); }
+
 .dir-card:hover {
     border-color: var(--accent);
     box-shadow: 0 2px 8px rgba(0,0,0,0.06);

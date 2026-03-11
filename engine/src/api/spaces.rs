@@ -21,6 +21,8 @@ pub struct SpaceInfo {
     layout: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sections: Option<Vec<Section>>,
+    cover: Option<String>,
+    cover_display: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -31,6 +33,8 @@ pub struct CreateSpace {
     space_type: Option<String>,
     layout: Option<String>,
     sections: Option<Vec<Section>>,
+    cover: Option<String>,
+    cover_display: Option<String>,
 }
 
 fn space_info_from_config(slug: String, config: sakka_content::content::space::SpaceConfig) -> SpaceInfo {
@@ -42,6 +46,8 @@ fn space_info_from_config(slug: String, config: sakka_content::content::space::S
         space_type: config.space_type,
         layout: config.layout,
         sections: config.sections,
+        cover: config.cover,
+        cover_display: config.cover_display,
     }
 }
 
@@ -61,6 +67,8 @@ fn load_config(
             space_type: "blog".to_string(),
             layout: None,
             sections: None,
+            cover: None,
+            cover_display: None,
         })
     }
 }
@@ -121,6 +129,8 @@ pub struct UpdateSpace {
     space_type: Option<String>,
     layout: Option<String>,
     sections: Option<Vec<Section>>,
+    cover: Option<String>,
+    cover_display: Option<String>,
 }
 
 pub async fn update(
@@ -164,6 +174,12 @@ pub async fn update(
             Some(sections)
         };
     }
+    if let Some(cover) = payload.cover {
+        config.cover = if cover.is_empty() { None } else { Some(cover) };
+    }
+    if let Some(cd) = payload.cover_display {
+        config.cover_display = if cd.is_empty() { None } else { Some(cd) };
+    }
 
     // Write back using proper TOML serialization (prevents injection)
     let toml_str = toml::to_string_pretty(&config)?;
@@ -204,6 +220,8 @@ pub async fn create(
         space_type: payload.space_type.unwrap_or_else(|| "blog".to_string()),
         layout: payload.layout,
         sections: payload.sections,
+        cover: payload.cover,
+        cover_display: payload.cover_display,
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;

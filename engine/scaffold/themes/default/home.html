@@ -17,6 +17,74 @@
 
     <div class="space-grid">
     {% for sb in spaces %}
+        {% if sb.cover and sb.cover_display == "glass" %}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--glass" data-type="{{ sb.space_type }}" style="background-image: url('/media/{{ sb.cover }}')">
+            <div class="space-card-glass">
+                <h2>{{ sb.name }}</h2>
+                {% if sb.description %}
+                <p class="space-card-desc">{{ sb.description }}</p>
+                {% endif %}
+                <div class="space-card-footer">
+                    {% if sb.space_type == "wiki" %}
+                    <span class="space-card-count">{{ sb.post_count }} pages</span>
+                    {% elif sb.space_type == "notes" %}
+                    <span class="space-card-count">{{ sb.post_count }} notes</span>
+                    {% else %}
+                    <span class="space-card-count">{{ sb.post_count }} posts</span>
+                    {% endif %}
+                    <span class="space-card-type">{{ sb.space_type }}</span>
+                </div>
+            </div>
+        </a>
+        {% elif sb.cover and sb.cover_display == "banner" %}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--has-cover" data-type="{{ sb.space_type }}">
+            <div class="space-card-banner" style="background-image: url('/media/{{ sb.cover }}')">
+                <div class="space-card-banner-content">
+                    <h2>{{ sb.name }}</h2>
+                </div>
+            </div>
+            {% if sb.description %}
+            <p class="space-card-desc">{{ sb.description }}</p>
+            {% endif %}
+            {% if sb.latest_post %}
+            <div class="space-card-latest">
+                <span class="space-card-latest-title">{{ sb.latest_post.title }}</span>
+                <span class="space-card-latest-date">{{ sb.latest_post.date }}</span>
+            </div>
+            {% endif %}
+            <div class="space-card-footer">
+                {% if sb.space_type == "wiki" %}
+                <span class="space-card-count">{{ sb.post_count }} pages</span>
+                {% elif sb.space_type == "notes" %}
+                <span class="space-card-count">{{ sb.post_count }} notes</span>
+                {% else %}
+                <span class="space-card-count">{{ sb.post_count }} posts</span>
+                {% endif %}
+                <span class="space-card-type">{{ sb.space_type }}</span>
+            </div>
+        </a>
+        {% elif sb.cover %}
+        {# dominant (default) — large image with soft bleed into footer #}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--dominant" data-type="{{ sb.space_type }}">
+            <div class="space-card-image" style="background-image: url('/media/{{ sb.cover }}')"></div>
+            <div class="space-card-body">
+                <h2>{{ sb.name }}</h2>
+                {% if sb.description %}
+                <p class="space-card-desc">{{ sb.description }}</p>
+                {% endif %}
+                <div class="space-card-footer">
+                    {% if sb.space_type == "wiki" %}
+                    <span class="space-card-count">{{ sb.post_count }} pages</span>
+                    {% elif sb.space_type == "notes" %}
+                    <span class="space-card-count">{{ sb.post_count }} notes</span>
+                    {% else %}
+                    <span class="space-card-count">{{ sb.post_count }} posts</span>
+                    {% endif %}
+                    <span class="space-card-type">{{ sb.space_type }}</span>
+                </div>
+            </div>
+        </a>
+        {% else %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card" data-type="{{ sb.space_type }}">
             <div class="space-card-header">
                 {% if sb.space_type == "wiki" %}
@@ -48,6 +116,7 @@
                 <span class="space-card-type">{{ sb.space_type }}</span>
             </div>
         </a>
+        {% endif %}
     {% endfor %}
     </div>
 </div>

@@ -15,6 +15,24 @@ pub struct SpaceConfig {
     /// Custom section override. When set, takes priority over `layout` preset.
     #[serde(default)]
     pub sections: Option<Vec<Section>>,
+    /// Cover image filename (from media library) shown as hero banner.
+    #[serde(default)]
+    pub cover: Option<String>,
+    /// Cover display mode on space cards: "banner", "dominant", or "glass".
+    /// Defaults to "dominant".
+    #[serde(default)]
+    pub cover_display: Option<String>,
+}
+
+pub const COVER_DISPLAY_MODES: &[&str] = &["banner", "dominant", "glass"];
+
+pub fn resolve_cover_display(mode: Option<&str>) -> &'static str {
+    match mode {
+        Some(m) if COVER_DISPLAY_MODES.contains(&m) => {
+            COVER_DISPLAY_MODES.iter().find(|&&v| v == m).unwrap()
+        }
+        _ => "dominant",
+    }
 }
 
 fn default_space_type() -> String {
@@ -160,6 +178,7 @@ mod tests {
             space_type: "blog".into(),
             layout: Some("magazine".into()),
             sections: Some(vec![section("post_list", &[])]),
+            cover: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -175,6 +194,7 @@ mod tests {
             space_type: "blog".into(),
             layout: Some("broadsheet".into()),
             sections: None,
+            cover: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 3);
@@ -190,6 +210,7 @@ mod tests {
             space_type: "blog".into(),
             layout: None,
             sections: None,
+            cover: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -205,6 +226,7 @@ mod tests {
             space_type: "blog".into(),
             layout: Some("magazine".into()),
             sections: Some(vec![]),
+            cover: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 2);
