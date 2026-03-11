@@ -6,7 +6,7 @@ use s3::Region;
 
 use sakka_content::config::MediaConfig;
 
-use super::{MediaBackend, MediaEntry};
+use super::{is_meta_path, MediaBackend, MediaEntry};
 
 pub struct S3Backend {
     bucket: Box<Bucket>,
@@ -70,10 +70,15 @@ impl MediaBackend for S3Backend {
         data: &[u8],
         content_type: &str,
     ) -> Result<MediaEntry> {
-        let safe_name = filename.replace(['/', '\\'], "_");
-        if safe_name.is_empty() || safe_name.starts_with('.') {
-            anyhow::bail!("Invalid filename: '{}'", filename);
-        }
+        let safe_name = if is_meta_path(filename) {
+            filename.to_string()
+        } else {
+            let name = filename.replace(['/', '\\'], "_");
+            if name.is_empty() || name.starts_with('.') {
+                anyhow::bail!("Invalid filename: '{}'", filename);
+            }
+            name
+        };
 
         self.bucket
             .put_object_with_content_type(&safe_name, data, content_type)
@@ -90,12 +95,14 @@ impl MediaBackend for S3Backend {
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        if filename.is_empty()
-            || filename.starts_with('.')
-            || filename.contains('/')
-            || filename.contains('\\')
-            || filename.contains('\0')
-            || filename == ".."
+        let is_meta = is_meta_path(filename);
+        if !is_meta
+            && (filename.is_empty()
+                || filename.starts_with('.')
+                || filename.contains('/')
+                || filename.contains('\\')
+                || filename.contains('\0')
+                || filename == "..")
         {
             anyhow::bail!("Invalid filename: '{}'", filename);
         }
@@ -121,8 +128,8 @@ impl MediaBackend for S3Backend {
             for object in &result.contents {
                 let name = &object.key;
 
-                // Skip hidden files and nested keys
-                if name.starts_with('.') || name.contains('/') {
+                // Skip hidden files; allow _meta/ prefixed keys but skip other nested keys
+                if name.starts_with('.') || (name.contains('/') && !name.starts_with("_meta/")) {
                     continue;
                 }
 

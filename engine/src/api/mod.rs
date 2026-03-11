@@ -389,7 +389,7 @@ pub fn router(state: ApiState) -> Router {
             post(media::upload).layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
         )
         .route(
-            "/media/{filename}",
+            "/media/{*filename}",
             axum::routing::delete(media::delete),
         )
         .route("/settings", axum::routing::put(settings::update_settings))

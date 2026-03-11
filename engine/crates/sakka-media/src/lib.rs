@@ -35,6 +35,55 @@ pub trait MediaBackend: Send + Sync {
     async fn list(&self) -> Result<Vec<MediaEntry>>;
 }
 
+/// Check if a filename uses the `_meta/` system prefix.
+/// Meta paths allow forward slashes for subdirectory structure
+/// (e.g. `_meta/categories/gameplay.png`) but are strictly validated
+/// against path traversal.
+pub fn is_meta_path(name: &str) -> bool {
+    if !name.starts_with("_meta/") {
+        return false;
+    }
+    let rest = &name["_meta/".len()..];
+    if rest.is_empty() || rest.contains('\\') || rest.contains('\0') {
+        return false;
+    }
+    // No segment can be empty, start with '.', or be '..'
+    rest.split('/').all(|seg| !seg.is_empty() && !seg.starts_with('.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_path_valid() {
+        assert!(is_meta_path("_meta/categories/icon.png"));
+        assert!(is_meta_path("_meta/covers/wiki.jpg"));
+        assert!(is_meta_path("_meta/file.txt"));
+    }
+
+    #[test]
+    fn meta_path_rejects_non_meta() {
+        assert!(!is_meta_path("regular.png"));
+        assert!(!is_meta_path("_metafile.png"));
+        assert!(!is_meta_path(""));
+    }
+
+    #[test]
+    fn meta_path_rejects_traversal() {
+        assert!(!is_meta_path("_meta/../etc/passwd"));
+        assert!(!is_meta_path("_meta/.hidden"));
+        assert!(!is_meta_path("_meta/"));
+        assert!(!is_meta_path("_meta//double.png"));
+    }
+
+    #[test]
+    fn meta_path_rejects_backslash_and_null() {
+        assert!(!is_meta_path("_meta/cat\\icon.png"));
+        assert!(!is_meta_path("_meta/cat\0icon.png"));
+    }
+}
+
 pub fn create_backend(
     config: &MediaConfig,
     project_dir: &Path,

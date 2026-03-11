@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
-use super::{MediaBackend, MediaEntry};
+use super::{is_meta_path, MediaBackend, MediaEntry};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
 struct Manifest {
@@ -42,6 +42,61 @@ impl LocalBackend {
         Ok(())
     }
 
+    /// Recursively collect media entries from a directory.
+    /// `prefix` is the relative path from the media root (empty for top-level).
+    fn collect_entries(
+        &self,
+        dir: &Path,
+        prefix: &str,
+        entries: &mut Vec<MediaEntry>,
+    ) -> Result<()> {
+        for dir_entry in std::fs::read_dir(dir)? {
+            let dir_entry = dir_entry?;
+            let path = dir_entry.path();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+
+            // Skip hidden files/dirs (manifest, temp files)
+            if name.starts_with('.') {
+                continue;
+            }
+
+            if path.is_dir() {
+                // Only recurse into _meta/ subtree
+                if prefix.is_empty() && name == "_meta" || prefix.starts_with("_meta") {
+                    let sub_prefix = if prefix.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{}/{}", prefix, name)
+                    };
+                    self.collect_entries(&path, &sub_prefix, entries)?;
+                }
+                continue;
+            }
+
+            if !path.is_file() {
+                continue;
+            }
+
+            let relative = if prefix.is_empty() {
+                name
+            } else {
+                format!("{}/{}", prefix, name)
+            };
+            let size = path.metadata().map(|m| m.len()).unwrap_or(0);
+
+            entries.push(MediaEntry {
+                url: format!("/media/{}", relative),
+                name: relative,
+                size,
+            });
+        }
+        Ok(())
+    }
+
     fn sha256_hex(data: &[u8]) -> String {
         let mut hasher = Sha256::new();
         hasher.update(data);
@@ -57,14 +112,24 @@ impl MediaBackend for LocalBackend {
         data: &[u8],
         _content_type: &str,
     ) -> Result<MediaEntry> {
-        let safe_name = filename.replace(['/', '\\'], "_");
-        if safe_name.is_empty() || safe_name.starts_with('.') {
-            anyhow::bail!("Invalid filename: '{}'", filename);
-        }
+        let safe_name = if is_meta_path(filename) {
+            filename.to_string()
+        } else {
+            let name = filename.replace(['/', '\\'], "_");
+            if name.is_empty() || name.starts_with('.') {
+                anyhow::bail!("Invalid filename: '{}'", filename);
+            }
+            name
+        };
 
         std::fs::create_dir_all(&self.media_dir).context("Failed to create media directory")?;
 
         let dest = self.media_dir.join(&safe_name);
+        // Create parent directories for meta paths (e.g. _meta/categories/)
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create directory {}", parent.display()))?;
+        }
         if dest.exists() {
             anyhow::bail!(
                 "File already exists: '{}'. Delete it first or use a different name.",
@@ -94,12 +159,14 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        if filename.is_empty()
-            || filename.starts_with('.')
-            || filename.contains('/')
-            || filename.contains('\\')
-            || filename.contains('\0')
-            || filename == ".."
+        let is_meta = is_meta_path(filename);
+        if !is_meta
+            && (filename.is_empty()
+                || filename.starts_with('.')
+                || filename.contains('/')
+                || filename.contains('\\')
+                || filename.contains('\0')
+                || filename == "..")
         {
             anyhow::bail!("Invalid filename: '{}'", filename);
         }
@@ -128,32 +195,7 @@ impl MediaBackend for LocalBackend {
             return Ok(entries);
         }
 
-        for dir_entry in std::fs::read_dir(&self.media_dir)? {
-            let dir_entry = dir_entry?;
-            let path = dir_entry.path();
-            if !path.is_file() {
-                continue;
-            }
-
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-
-            // Skip hidden files (manifest, temp files)
-            if name.starts_with('.') {
-                continue;
-            }
-
-            let size = path.metadata().map(|m| m.len()).unwrap_or(0);
-
-            entries.push(MediaEntry {
-                url: format!("/media/{}", name),
-                name,
-                size,
-            });
-        }
+        self.collect_entries(&self.media_dir, "", &mut entries)?;
 
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(entries)
@@ -459,5 +501,77 @@ mod tests {
 
         let entries = backend.list().await.unwrap();
         assert!(entries.is_empty());
+    }
+
+    // --- Meta path tests ---
+
+    #[tokio::test]
+    async fn upload_meta_path_creates_subdirs() {
+        let (tmp, backend) = setup();
+
+        let entry = backend
+            .upload("_meta/categories/gameplay.png", b"icon", "image/png")
+            .await
+            .unwrap();
+
+        assert_eq!(entry.name, "_meta/categories/gameplay.png");
+        assert_eq!(entry.url, "/media/_meta/categories/gameplay.png");
+
+        let written = std::fs::read(
+            tmp.path().join("media/_meta/categories/gameplay.png"),
+        )
+        .unwrap();
+        assert_eq!(written, b"icon");
+    }
+
+    #[tokio::test]
+    async fn delete_meta_path_removes_file() {
+        let (tmp, backend) = setup();
+
+        backend
+            .upload("_meta/categories/icon.png", b"data", "image/png")
+            .await
+            .unwrap();
+
+        backend.delete("_meta/categories/icon.png").await.unwrap();
+        assert!(!tmp.path().join("media/_meta/categories/icon.png").exists());
+    }
+
+    #[tokio::test]
+    async fn list_includes_meta_files() {
+        let (_tmp, backend) = setup();
+
+        backend
+            .upload("regular.png", b"img", "image/png")
+            .await
+            .unwrap();
+        backend
+            .upload("_meta/categories/icon.png", b"icon", "image/png")
+            .await
+            .unwrap();
+
+        let entries = backend.list().await.unwrap();
+        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert!(names.contains(&"regular.png"));
+        assert!(names.contains(&"_meta/categories/icon.png"));
+    }
+
+    #[tokio::test]
+    async fn list_does_not_recurse_non_meta_dirs() {
+        let (tmp, backend) = setup();
+
+        backend
+            .upload("file.txt", b"data", "text/plain")
+            .await
+            .unwrap();
+
+        // Manually create a non-meta subdirectory with a file
+        let rogue_dir = tmp.path().join("media/uploads");
+        std::fs::create_dir_all(&rogue_dir).unwrap();
+        std::fs::write(rogue_dir.join("hidden.txt"), b"nope").unwrap();
+
+        let entries = backend.list().await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "file.txt");
     }
 }
