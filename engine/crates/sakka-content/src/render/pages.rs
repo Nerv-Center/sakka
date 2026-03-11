@@ -495,7 +495,16 @@ fn wiki_category_cards(
                 })
                 .collect();
             let extra_count = page_count.saturating_sub(6.min(preview_pages.len()));
-            let icon = cat_data.config.icon.clone().unwrap_or_default();
+            // Only accept file-path icons (must have a dot for the extension);
+            // legacy emoji values are cleared to empty so the template falls
+            // back to the color dot.
+            let icon = cat_data
+                .config
+                .icon
+                .as_deref()
+                .filter(|s| s.contains('.'))
+                .unwrap_or_default()
+                .to_string();
             let color = cat_data.config.color.clone().unwrap_or_else(|| {
                 CATEGORY_PALETTE[idx % CATEGORY_PALETTE.len()].to_string()
             });

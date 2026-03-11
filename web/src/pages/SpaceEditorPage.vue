@@ -57,6 +57,30 @@ const deletingPosts = ref<PostInfo[]>([])
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
 
+// --- Category icon picker ---
+const iconPickerCatSlug = ref<string | null>(null)
+
+function openIconPicker(cat: CategoryInfo) {
+  iconPickerCatSlug.value = cat.slug
+}
+
+function handleIconSelect(url: string) {
+  const filename = url.replace(/^\/media\//, '')
+  const catSlug = iconPickerCatSlug.value
+  iconPickerCatSlug.value = null
+  if (!catSlug) return
+  const cat = categories.value.find(c => c.slug === catSlug)
+  if (cat) {
+    cat.icon = filename
+    updateCatField(cat, 'icon', filename)
+  }
+}
+
+function clearIcon(cat: CategoryInfo) {
+  cat.icon = null
+  updateCatField(cat, 'icon', '')
+}
+
 // --- Category color picker ---
 const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
 const pickerPosition = ref({ top: 0, left: 0 })
@@ -422,6 +446,17 @@ async function handleDeleteCategory(
                 @click="openColorPickerAt(cat, $event)"
               ></button>
 
+              <!-- Icon -->
+              <button
+                class="cat-icon-btn"
+                :title="cat.icon ? 'Change icon (right-click to remove)' : 'Set icon'"
+                @click="openIconPicker(cat)"
+                @contextmenu.prevent="cat.icon ? clearIcon(cat) : openIconPicker(cat)"
+              >
+                <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
+                <div v-else class="i-carbon-image text-xs text-gray-300"></div>
+              </button>
+
               <!-- Name (editable) -->
               <div class="flex-1 min-w-0">
                 <template v-if="editingCategory === cat.slug">
@@ -518,9 +553,40 @@ async function handleDeleteCategory(
     @select="(url: string) => { spaceCover = url.split('/').pop()!; showCoverPicker = false }"
     @close="showCoverPicker = false"
   />
+
+  <!-- Category icon picker -->
+  <MediaPickerModal
+    v-if="iconPickerCatSlug"
+    @select="handleIconSelect"
+    @close="iconPickerCatSlug = null"
+  />
 </template>
 
 <style scoped>
+.cat-icon-btn {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 4px;
+  border: 1px dashed #e5e7eb;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: white;
+  padding: 0;
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+.cat-icon-btn:hover {
+  border-color: #6366f1;
+  border-style: solid;
+}
+.cat-icon-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .cat-color-swatch {
   width: 1.25rem;
   height: 1.25rem;
