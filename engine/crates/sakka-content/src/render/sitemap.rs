@@ -14,6 +14,9 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
     urls.push_str(&sitemap_url(&format!("{}/", base_url), None, "1.0"));
 
     for (space_id, space_data) in graph.spaces() {
+        if !space_data.config.is_public() {
+            continue;
+        }
         let prefix = type_prefix(&space_data.config.space_type);
         // Space index
         let space_url = format!("{}/{}/{}/", base_url, prefix, space_data.slug);

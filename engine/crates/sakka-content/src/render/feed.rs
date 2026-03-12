@@ -70,7 +70,11 @@ fn collect_feed_items<'a>(
 }
 
 pub fn render_global_feed(graph: &ContentGraph) -> String {
-    let all = graph.all_content();
+    let all: Vec<_> = graph
+        .all_content()
+        .into_iter()
+        .filter(|(_, space_id, _)| graph.space(*space_id).config.is_public())
+        .collect();
     let items = collect_feed_items(graph, &all);
     let rendered = render_items(&items);
 

@@ -270,6 +270,19 @@ pub async fn create(
     let tags = payload.tags.unwrap_or_default();
     let draft = payload.draft.unwrap_or(true);
 
+    // Resolve visibility: payload > space default > "public"
+    let default_vis = {
+        let space_toml = state.project_dir.join("content").join(&space).join("_space.toml");
+        if let Ok(content) = std::fs::read_to_string(&space_toml) {
+            toml::from_str::<sakka_content::content::space::SpaceConfig>(&content)
+                .ok()
+                .and_then(|c| c.default_visibility)
+                .unwrap_or_else(|| "public".to_string())
+        } else {
+            "public".to_string()
+        }
+    };
+
     // Use proper TOML serialization (prevents injection)
     let fm = Frontmatter {
         title: payload.title.clone(),
@@ -283,7 +296,7 @@ pub async fn create(
         episode: None,
         deleted_at: None,
         publish_at: payload.publish_at,
-        visibility: payload.visibility.unwrap_or_else(|| "public".to_string()),
+        visibility: payload.visibility.unwrap_or(default_vis),
         sticky: payload.sticky.unwrap_or(false),
         parent: payload.parent.filter(|s| !s.is_empty()),
         license: payload.license.filter(|s| !s.is_empty()),

@@ -11,6 +11,8 @@ export interface SpaceInfo {
   layout: string | null
   cover: string | null
   cover_display: string | null
+  visibility: string
+  default_visibility: string | null
 }
 
 export interface CreateSpace {
@@ -19,6 +21,8 @@ export interface CreateSpace {
   theme?: string
   space_type?: string
   layout?: string
+  visibility?: string
+  default_visibility?: string
 }
 
 export interface UpdateSpace {
@@ -29,6 +33,8 @@ export interface UpdateSpace {
   layout?: string
   cover?: string
   cover_display?: string
+  visibility?: string
+  default_visibility?: string
 }
 
 // --- Categories ---

@@ -23,6 +23,8 @@ pub struct SpaceInfo {
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,
+    visibility: String,
+    default_visibility: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +37,8 @@ pub struct CreateSpace {
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,
+    visibility: Option<String>,
+    default_visibility: Option<String>,
 }
 
 fn space_info_from_config(slug: String, config: sakka_content::content::space::SpaceConfig) -> SpaceInfo {
@@ -48,6 +52,8 @@ fn space_info_from_config(slug: String, config: sakka_content::content::space::S
         sections: config.sections,
         cover: config.cover,
         cover_display: config.cover_display,
+        visibility: config.visibility,
+        default_visibility: config.default_visibility,
     }
 }
 
@@ -69,6 +75,8 @@ fn load_config(
             sections: None,
             cover: None,
             cover_display: None,
+            visibility: "public".to_string(),
+            default_visibility: None,
         })
     }
 }
@@ -131,6 +139,8 @@ pub struct UpdateSpace {
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,
+    visibility: Option<String>,
+    default_visibility: Option<String>,
 }
 
 pub async fn update(
@@ -180,6 +190,14 @@ pub async fn update(
     if let Some(cd) = payload.cover_display {
         config.cover_display = if cd.is_empty() { None } else { Some(cd) };
     }
+    if let Some(vis) = payload.visibility {
+        if sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str()) {
+            config.visibility = vis;
+        }
+    }
+    if let Some(dv) = payload.default_visibility {
+        config.default_visibility = if dv.is_empty() { None } else { Some(dv) };
+    }
 
     // Write back using proper TOML serialization (prevents injection)
     let toml_str = toml::to_string_pretty(&config)?;
@@ -222,6 +240,8 @@ pub async fn create(
         sections: payload.sections,
         cover: payload.cover,
         cover_display: payload.cover_display,
+        visibility: payload.visibility.unwrap_or_else(|| "public".to_string()),
+        default_visibility: payload.default_visibility,
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;

@@ -161,8 +161,15 @@ impl ContentGraph {
                     sections: None,
                     cover: None,
                     cover_display: None,
+                    visibility: "public".to_string(),
+                    default_visibility: None,
                 }
             };
+
+            // Skip private spaces unless include_drafts is set (admin preview)
+            if space_config.is_private() && !include_drafts {
+                continue;
+            }
 
             let space_idx = graph.add_node(NodeKind::Space(SpaceData {
                 slug: slug.clone(),
@@ -322,6 +329,15 @@ impl ContentGraph {
                 NodeKind::Space(data) => Some((SpaceId(e.target()), data)),
                 _ => None,
             })
+            .collect()
+    }
+
+    /// Return only public spaces (excludes unlisted + private).
+    /// Used for navigation, directories, and home page listings.
+    pub fn public_spaces(&self) -> Vec<(SpaceId, &SpaceData)> {
+        self.spaces()
+            .into_iter()
+            .filter(|(_, data)| data.config.is_public())
             .collect()
     }
 
@@ -664,6 +680,8 @@ mod tests {
                 sections: None,
                 cover: None,
                 cover_display: None,
+                visibility: "public".to_string(),
+                default_visibility: None,
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);
