@@ -148,6 +148,24 @@ export interface MediaEntry {
   url: string
 }
 
+export interface AdminMediaEntry {
+  filename: string
+  content_type: string
+  size: number
+  sha256: string
+  uploaded_at: number
+  uploaded_by: number | null
+  uploaded_by_name: string | null
+  url: string
+}
+
+export interface MediaUsage {
+  space: string
+  category: string
+  slug: string
+  title: string
+}
+
 // --- Settings ---
 
 export interface EditorConfig {

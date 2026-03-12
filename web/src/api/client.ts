@@ -3,7 +3,7 @@ import type {
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
   TrashedPost,
-  MediaEntry, TagInfo,
+  MediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent,
   PreviewRequest, PreviewResult,
@@ -267,6 +267,14 @@ export function deleteMedia(
   return request(`/media/${e(filename)}`, {
     method: 'DELETE',
   })
+}
+
+export function listAdminMedia(): Promise<AdminMediaEntry[]> {
+  return request('/admin/media?limit=500')
+}
+
+export function getMediaUsage(filename: string): Promise<MediaUsage[]> {
+  return request(`/admin/media/usage/${e(filename)}`)
 }
 
 // --- Themes ---

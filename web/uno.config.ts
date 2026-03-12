@@ -24,6 +24,12 @@ export default defineConfig({
     'i-carbon-fit-to-screen',
     'i-carbon-touch-interaction',
     'i-carbon-movement',
+    // Media type icons (applied via dynamic :class from mediaTypes.ts)
+    'i-carbon-video',
+    'i-carbon-music',
+    'i-carbon-document-pdf',
+    'i-carbon-zip',
+    'i-carbon-document',
   ],
   presets: [
     presetWind(),

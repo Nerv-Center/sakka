@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
+use sakka_content::config::SiteConfig;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
@@ -95,25 +96,14 @@ pub async fn list(
 
 #[derive(Serialize)]
 pub struct AdminMediaEntry {
-    pub filename:     String,
-    pub content_type: String,
-    pub size:         i64,
-    pub sha256:       String,
-    pub uploaded_at:  i64,
-    pub uploaded_by:  Option<i64>,
-}
-
-impl From<sakka_db::media::MediaRow> for AdminMediaEntry {
-    fn from(r: sakka_db::media::MediaRow) -> Self {
-        AdminMediaEntry {
-            filename:     r.filename,
-            content_type: r.content_type,
-            size:         r.size,
-            sha256:       r.sha256,
-            uploaded_at:  r.uploaded_at,
-            uploaded_by:  r.uploaded_by,
-        }
-    }
+    pub filename:         String,
+    pub content_type:     String,
+    pub size:             i64,
+    pub sha256:           String,
+    pub uploaded_at:      i64,
+    pub uploaded_by:      Option<i64>,
+    pub uploaded_by_name: Option<String>,
+    pub url:              String,
 }
 
 /// Default page size for paginated list endpoints.
@@ -130,7 +120,7 @@ pub struct AdminMediaQuery {
 ///
 /// Returns media metadata from the DB index, optionally filtered by uploader.
 /// Unlike the public `GET /api/media` endpoint (which reads from the filesystem),
-/// this returns richer metadata including uploader and sha256.
+/// this returns richer metadata including uploader, sha256, url, and uploader name.
 pub async fn list_admin(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -141,12 +131,44 @@ pub async fn list_admin(
     let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = query.offset.unwrap_or(0);
 
-    let rows = match query.uploader {
-        Some(uid) => sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?,
-        None      => sakka_db::media::list(&state.pool, limit, offset).await?,
+    let config = SiteConfig::load(&state.project_dir)?;
+    let base_url = config.media.base_url();
+
+    let entries = match query.uploader {
+        Some(uid) => {
+            // Filtered by uploader — use the simple query, no username join needed.
+            let rows = sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?;
+            rows.into_iter()
+                .map(|r| AdminMediaEntry {
+                    url: format!("{}/{}", base_url, r.filename),
+                    filename:         r.filename,
+                    content_type:     r.content_type,
+                    size:             r.size,
+                    sha256:           r.sha256,
+                    uploaded_at:      r.uploaded_at,
+                    uploaded_by:      r.uploaded_by,
+                    uploaded_by_name: None,
+                })
+                .collect()
+        }
+        None => {
+            let rows = sakka_db::media::list_with_usernames(&state.pool, limit, offset).await?;
+            rows.into_iter()
+                .map(|r| AdminMediaEntry {
+                    url: format!("{}/{}", base_url, r.row.filename),
+                    filename:         r.row.filename,
+                    content_type:     r.row.content_type,
+                    size:             r.row.size,
+                    sha256:           r.row.sha256,
+                    uploaded_at:      r.row.uploaded_at,
+                    uploaded_by:      r.row.uploaded_by,
+                    uploaded_by_name: r.uploaded_by_name,
+                })
+                .collect()
+        }
     };
 
-    Ok(Json(rows.into_iter().map(AdminMediaEntry::from).collect()))
+    Ok(Json(entries))
 }
 
 pub async fn upload(
@@ -248,6 +270,82 @@ pub async fn delete(
     ).await;
 
     Ok(Json(serde_json::json!({ "deleted": filename })))
+}
+
+#[derive(Serialize)]
+pub struct MediaUsageEntry {
+    pub space:    String,
+    pub category: String,
+    pub slug:     String,
+    pub title:    String,
+}
+
+/// `GET /api/media/{filename}/usage`
+///
+/// Scans all `.typ` content files for references to the given filename.
+/// Returns a list of posts that contain the quoted filename string, which
+/// catches all Typst helpers (`#media`, `#web-img`, `#carousel`, `#compare`).
+pub async fn usage(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(filename): Path<String>,
+) -> Result<Json<Vec<MediaUsageEntry>>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let content_dir = state.project_dir.join("content");
+    if !content_dir.exists() {
+        return Ok(Json(vec![]));
+    }
+
+    let needle = format!("\"{}\"", filename);
+    let mut results = Vec::new();
+
+    for entry in walkdir::WalkDir::new(&content_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
+            continue;
+        }
+
+        let content = match std::fs::read_to_string(path) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+
+        if !content.contains(&needle) {
+            continue;
+        }
+
+        // Extract space/category/slug from path: content/<space>/<category>/<slug>.typ
+        let rel = match path.strip_prefix(&content_dir) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        let components: Vec<_> = rel.components().collect();
+        if components.len() != 3 {
+            continue;
+        }
+
+        let space = components[0].as_os_str().to_string_lossy().to_string();
+        let category = components[1].as_os_str().to_string_lossy().to_string();
+        let slug = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        // Extract title from the frontmatter comment header.
+        let title = content
+            .lines()
+            .find(|l| l.starts_with("// title:"))
+            .map(|l| l.trim_start_matches("// title:").trim().to_string())
+            .unwrap_or_else(|| slug.clone());
+
+        results.push(MediaUsageEntry { space, category, slug, title });
+    }
+
+    Ok(Json(results))
 }
 
 #[cfg(test)]
@@ -391,5 +489,91 @@ mod tests {
         assert!(validate_slug("post-123").is_ok());
         assert!(validate_slug("a").is_ok());
         assert!(validate_slug("my_post").is_ok());
+    }
+
+    // --- Usage scanning (filesystem-based) ---
+
+    /// Helper: create a .typ file inside content/<space>/<category>/<slug>.typ
+    fn write_typ(content_dir: &std::path::Path, space: &str, cat: &str, slug: &str, body: &str) {
+        let dir = content_dir.join(space).join(cat);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{slug}.typ")), body).unwrap();
+    }
+
+    /// Scan a temp content dir for references to `needle`.
+    fn scan_usage(content_dir: &std::path::Path, filename: &str) -> Vec<MediaUsageEntry> {
+        let needle = format!("\"{}\"", filename);
+        let mut results = Vec::new();
+
+        for entry in walkdir::WalkDir::new(content_dir)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            let path = entry.path();
+            if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                continue;
+            }
+            let content = std::fs::read_to_string(path).unwrap();
+            if !content.contains(&needle) { continue; }
+
+            let rel = path.strip_prefix(content_dir).unwrap();
+            let components: Vec<_> = rel.components().collect();
+            if components.len() != 3 { continue; }
+
+            let space = components[0].as_os_str().to_string_lossy().to_string();
+            let category = components[1].as_os_str().to_string_lossy().to_string();
+            let slug = path.file_stem().unwrap().to_string_lossy().to_string();
+
+            let title = content.lines()
+                .find(|l| l.starts_with("// title:"))
+                .map(|l| l.trim_start_matches("// title:").trim().to_string())
+                .unwrap_or_else(|| slug.clone());
+
+            results.push(MediaUsageEntry { space, category, slug, title });
+        }
+        results
+    }
+
+    #[test]
+    fn usage_finds_matching_posts() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        write_typ(content, "blog", "tutorials", "getting-started",
+            "// title: Getting Started Guide\n#media(\"photo.jpg\")");
+        write_typ(content, "blog", "general", "about",
+            "// title: About Us\nSome text with #web-img(\"photo.jpg\") embedded.");
+        write_typ(content, "wiki", "guides", "overview",
+            "// title: Overview\nNo reference to the file here.");
+
+        let results = scan_usage(content, "photo.jpg");
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().any(|r| r.slug == "getting-started" && r.title == "Getting Started Guide"));
+        assert!(results.iter().any(|r| r.slug == "about" && r.title == "About Us"));
+    }
+
+    #[test]
+    fn usage_returns_empty_when_no_matches() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        write_typ(content, "blog", "posts", "hello",
+            "// title: Hello World\nNo media here.");
+
+        let results = scan_usage(content, "nonexistent.png");
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn usage_title_falls_back_to_slug() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        write_typ(content, "blog", "posts", "untitled",
+            "No title frontmatter.\n#carousel(\"banner.png\")");
+
+        let results = scan_usage(content, "banner.png");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "untitled");
     }
 }

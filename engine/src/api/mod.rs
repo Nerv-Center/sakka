@@ -434,6 +434,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
         .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
         .route("/admin/media",                  get(media::list_admin))
+        .route("/admin/media/usage/{*filename}", get(media::usage))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
         .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))
