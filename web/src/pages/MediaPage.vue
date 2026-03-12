@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, getMediaConfig } from '../api/client'
-import type { AdminMediaEntry, MediaUsage, MediaConfigResponse } from '../api/types'
+import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia } from '../api/client'
+import type { AdminMediaEntry, MediaUsage } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
@@ -13,10 +13,10 @@ import { classifyMedia, mediaIcon, fileExtension, isPreviewable, type MediaCateg
 
 const files = ref<AdminMediaEntry[]>([])
 const error = ref('')
-const mediaConfig = ref<MediaConfigResponse | null>(null)
 
 // Filters
 const search = ref('')
+const showSystem = ref(false)
 const activeType = ref<MediaCategory | 'all'>('all')
 const sortBy = ref<'date' | 'name' | 'size'>('date')
 const sortAsc = ref(false)
@@ -46,12 +46,7 @@ const confirmDelete = ref(false)
 const deleting = ref(false)
 
 const { loading } = usePageLoad(async () => {
-  const [mediaFiles, config] = await Promise.all([
-    listAdminMedia(),
-    getMediaConfig(),
-  ])
-  files.value = mediaFiles
-  mediaConfig.value = config
+  files.value = await listAdminMedia()
 }, error)
 
 // Fetch usage when selection changes
@@ -68,10 +63,16 @@ watch(selected, async (file) => {
   }
 })
 
-// Type counts
+// System file count (always computed from full list)
+const systemCount = computed(() =>
+  files.value.filter(f => isSystemFile(f.filename)).length
+)
+
+// Type counts — exclude system files
 const typeCounts = computed(() => {
-  const counts: Record<string, number> = { all: files.value.length }
-  for (const f of files.value) {
+  const userFiles = files.value.filter(f => !isSystemFile(f.filename))
+  const counts: Record<string, number> = { all: userFiles.length }
+  for (const f of userFiles) {
     const cat = classifyMedia(f.filename)
     counts[cat] = (counts[cat] || 0) + 1
   }
@@ -96,6 +97,11 @@ const typeFilters = computed(() => {
 
 const filteredFiles = computed(() => {
   let result = files.value
+
+  // Exclude system files unless toggle is on
+  if (!showSystem.value) {
+    result = result.filter(f => !isSystemFile(f.filename))
+  }
 
   // Type filter
   if (activeType.value !== 'all') {
@@ -243,13 +249,6 @@ async function executeDelete() {
   }
 }
 
-const backendLabel = computed(() => {
-  if (!mediaConfig.value) return ''
-  if (mediaConfig.value.backend === 's3') {
-    return `S3: ${mediaConfig.value.bucket || '?'}`
-  }
-  return 'Local storage'
-})
 </script>
 
 <template>
@@ -275,15 +274,6 @@ const backendLabel = computed(() => {
 
     <PageHeader title="Media" :count="`${files.length} files`">
       <template #actions>
-        <span
-          v-if="backendLabel"
-          class="text-[11px] font-medium px-2.5 py-1 rounded-full border"
-          :class="mediaConfig?.backend === 's3'
-            ? 'bg-blue-50 text-blue-600 border-blue-200'
-            : 'bg-gray-50 text-gray-500 border-gray-200'"
-        >
-          {{ backendLabel }}
-        </span>
         <button
           class="btn-primary flex items-center gap-1.5"
           @click="showUpload = !showUpload"
@@ -346,19 +336,32 @@ const backendLabel = computed(() => {
             {{ t.label }} <span class="opacity-60">{{ t.count }}</span>
           </button>
         </div>
-        <div class="ml-auto flex items-center gap-1.5">
-          <button
-            v-for="s in (['date', 'name', 'size'] as const)"
-            :key="s"
-            class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer"
-            :class="sortBy === s
-              ? 'bg-gray-100 text-gray-800 border-gray-300'
-              : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
-            @click="toggleSort(s)"
+        <div class="ml-auto flex items-center gap-3">
+          <label
+            v-if="systemCount > 0"
+            class="flex items-center gap-1.5 text-[11px] text-gray-500 cursor-pointer select-none"
           >
-            {{ s.charAt(0).toUpperCase() + s.slice(1) }}
-            <template v-if="sortBy === s">{{ sortAsc ? '↑' : '↓' }}</template>
-          </button>
+            <input
+              v-model="showSystem"
+              type="checkbox"
+              class="accent-indigo-600"
+            >
+            System files <span class="text-gray-300">({{ systemCount }})</span>
+          </label>
+          <div class="flex items-center gap-1.5">
+            <button
+              v-for="s in (['date', 'name', 'size'] as const)"
+              :key="s"
+              class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer"
+              :class="sortBy === s
+                ? 'bg-gray-100 text-gray-800 border-gray-300'
+                : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
+              @click="toggleSort(s)"
+            >
+              {{ s.charAt(0).toUpperCase() + s.slice(1) }}
+              <template v-if="sortBy === s">{{ sortAsc ? '↑' : '↓' }}</template>
+            </button>
+          </div>
         </div>
       </div>
 
