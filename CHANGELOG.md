@@ -2,6 +2,72 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.20.0 - 2026-03-12
+#### Features
+- (**engine**) home page sections system + space-level post nav - (bd0fe94) - 0xdev
+- (**engine**) category icons in wiki lanes - (c2b24aa) - 0xdev
+- (**engine**) cover art display modes — banner, dominant, glass - (42ed5d2) - 0xdev
+- (**engine**) category accent colors with auto-palette fallback - (531ff76) - 0xdev
+- (**web**) visual layout preset picker for blog spaces - (b42b5af) - 0xdev
+- (**web**) theme editor CSS variables + space layout selector - (30e8986) - 0xdev
+- space-scoped media organization + scalable space filter - (ba08328) - 0xdev
+- media page redesign — rich metadata, usage tracking, multi-type preview - (00c9091) - 0xdev
+#### Bug Fixes
+- (**engine**) dev-mode fixes + server logging - (218de20) - 0xdev
+#### Refactoring
+- (**web**) hide system files by default, remove backend badge - (d4906fc) - 0xdev
+- (**web**) migrate #web-img references to #media - (451aaf8) - 0xdev
+#### Miscellaneous Chores
+- merge feat/reader-redesign — layouts, media, sections - (1937a45) - 0xdev
+
+- - -
+
+## engine-0.22.0 - 2026-03-12
+#### Features
+- (**engine**) home page sections system + space-level post nav - (bd0fe94) - 0xdev
+- (**engine**) category icons in wiki lanes - (c2b24aa) - 0xdev
+- (**engine**) _meta/ media prefix convention for system files - (abe24df) - 0xdev
+- (**engine**) content lanes layout for wiki index - (b1c2a2d) - 0xdev
+- (**engine**) cover art display modes — banner, dominant, glass - (42ed5d2) - 0xdev
+- (**engine**) category accent colors with auto-palette fallback - (531ff76) - 0xdev
+- (**engine**) per-space theme CSS isolation + cover art fixes - (8d4011f) - 0xdev
+- (**engine**) notes date grouping by month - (4c4a8eb) - 0xdev
+- (**engine**) floating TOC + reader settings popover - (d9882d9) - 0xdev
+- (**engine**) notes backlinks + connections sidebar - (eb33849) - 0xdev
+- (**engine**) sections-based composable layout system - (d5a7d40) - 0xdev
+- (**engine**) type-prefixed URLs + symmetric nav + blog directory - (7fab01f) - 0xdev
+- (**engine**) reader redesign — layouts, directories, nav, filtering - (aae4496) - 0xdev
+- (**engine**) template modernization — card layouts, 404 redesign, footer - (f1a2fb4) - 0xdev
+- (**engine**) post enhancements — read time, TOC, prev/next, cover, code copy - (2c93f22) - 0xdev
+- (**engine**) bundle Inter font in default theme - (064786e) - 0xdev
+- (**engine**) CSS refresh + CSP-compliant theme scaffold - (5144b44) - 0xdev
+- space-scoped media organization + scalable space filter - (ba08328) - 0xdev
+- media page redesign — rich metadata, usage tracking, multi-type preview - (00c9091) - 0xdev
+#### Bug Fixes
+- (**engine**) reader width settings overridden by builder CSS injection - (f0dcbe7) - 0xdev
+- (**engine**) restore migration 0026 + add log timestamp - (c839932) - 0xdev
+- (**engine**) dev-mode fixes + server logging - (218de20) - 0xdev
+#### Miscellaneous Chores
+- merge feat/reader-redesign — layouts, media, sections - (1937a45) - 0xdev
+
+- - -
+
+## 0.20.0 - 2026-03-12
+### Package updates
+- engine bumped to engine-0.22.0
+- web bumped to web-0.20.0
+### Global changes
+#### Features
+- (**engine**) reader redesign — layouts, directories, nav, filtering - (aae4496) - 0xdev
+#### Bug Fixes
+- (**engine**) restore migration 0026 + add log timestamp - (c839932) - 0xdev
+- (**engine**) dev-mode fixes + server logging - (218de20) - 0xdev
+#### Miscellaneous Chores
+- merge feat/reader-redesign — layouts, media, sections - (1937a45) - 0xdev
+- add engine/.trash/ to gitignore - (42e1460) - 0xdev
+
+- - -
+
 ## web-0.19.0 - 2026-03-08
 #### Features
 - (**engine**) #compare() image comparison slider - (271ff66) - 0xdev
