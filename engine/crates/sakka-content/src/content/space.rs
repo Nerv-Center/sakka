@@ -22,6 +22,31 @@ pub struct SpaceConfig {
     /// Defaults to "dominant".
     #[serde(default)]
     pub cover_display: Option<String>,
+    /// Space visibility: "public" (default), "unlisted", "private".
+    #[serde(default = "default_visibility")]
+    pub visibility: String,
+    /// Default visibility for new posts created in this space.
+    /// When set, new posts inherit this instead of "public".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_visibility: Option<String>,
+}
+
+pub const SPACE_VISIBILITIES: &[&str] = &["public", "unlisted", "private"];
+
+fn default_visibility() -> String {
+    "public".to_string()
+}
+
+impl SpaceConfig {
+    pub fn is_public(&self) -> bool {
+        self.visibility == "public"
+    }
+    pub fn is_unlisted(&self) -> bool {
+        self.visibility == "unlisted"
+    }
+    pub fn is_private(&self) -> bool {
+        self.visibility == "private"
+    }
 }
 
 pub const COVER_DISPLAY_MODES: &[&str] = &["banner", "dominant", "glass"];
@@ -180,6 +205,8 @@ mod tests {
             sections: Some(vec![section("post_list", &[])]),
             cover: None,
             cover_display: None,
+            visibility: "public".into(),
+            default_visibility: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -197,6 +224,8 @@ mod tests {
             sections: None,
             cover: None,
             cover_display: None,
+            visibility: "public".into(),
+            default_visibility: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 3);
@@ -214,6 +243,8 @@ mod tests {
             sections: None,
             cover: None,
             cover_display: None,
+            visibility: "public".into(),
+            default_visibility: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -231,6 +262,8 @@ mod tests {
             sections: Some(vec![]),
             cover: None,
             cover_display: None,
+            visibility: "public".into(),
+            default_visibility: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 2);
@@ -271,6 +304,73 @@ mod tests {
     fn section_demand_grid_with_limit() {
         let s = section("post_grid", &[("limit", 6)]);
         assert_eq!(section_post_demand(&s), Some(6));
+    }
+
+    #[test]
+    fn visibility_defaults_to_public() {
+        let toml_str = r#"name = "Test""#;
+        let config: SpaceConfig = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.visibility, "public");
+        assert!(config.is_public());
+        assert!(!config.is_unlisted());
+        assert!(!config.is_private());
+        assert!(config.default_visibility.is_none());
+    }
+
+    #[test]
+    fn visibility_unlisted_round_trip() {
+        let toml_str = r#"
+name = "Hidden"
+visibility = "unlisted"
+"#;
+        let config: SpaceConfig = toml::from_str(toml_str).unwrap();
+        assert!(config.is_unlisted());
+
+        let serialized = toml::to_string_pretty(&config).unwrap();
+        let reparsed: SpaceConfig = toml::from_str(&serialized).unwrap();
+        assert_eq!(reparsed.visibility, "unlisted");
+    }
+
+    #[test]
+    fn visibility_private_round_trip() {
+        let toml_str = r#"
+name = "Secret"
+visibility = "private"
+"#;
+        let config: SpaceConfig = toml::from_str(toml_str).unwrap();
+        assert!(config.is_private());
+    }
+
+    #[test]
+    fn default_visibility_round_trip() {
+        let toml_str = r#"
+name = "Test"
+default_visibility = "unlisted"
+"#;
+        let config: SpaceConfig = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.default_visibility.as_deref(), Some("unlisted"));
+
+        let serialized = toml::to_string_pretty(&config).unwrap();
+        let reparsed: SpaceConfig = toml::from_str(&serialized).unwrap();
+        assert_eq!(reparsed.default_visibility.as_deref(), Some("unlisted"));
+    }
+
+    #[test]
+    fn default_visibility_omitted_when_none() {
+        let config = SpaceConfig {
+            name: "Test".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections: None,
+            cover: None,
+            cover_display: None,
+            visibility: "public".into(),
+            default_visibility: None,
+        };
+        let serialized = toml::to_string_pretty(&config).unwrap();
+        assert!(!serialized.contains("default_visibility"));
     }
 
     #[test]

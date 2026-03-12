@@ -518,6 +518,9 @@ fn generate_search_index(graph: &ContentGraph) -> String {
     let mut entries: Vec<serde_json::Value> = Vec::new();
 
     for (space_id, space_data) in graph.spaces() {
+        if !space_data.config.is_public() {
+            continue;
+        }
         for (cat_id, _) in graph.categories_of(space_id) {
             for (content_id, content_data) in graph.contents_of(cat_id) {
                 let fm = &content_data.frontmatter;

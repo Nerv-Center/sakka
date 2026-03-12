@@ -131,10 +131,8 @@ struct HomeSectionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
     // Post cards (for recent_posts / featured_posts)
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     posts: Vec<PostCard>,
     // Spaces (for spaces section)
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     spaces: Vec<SpaceView>,
 }
 
@@ -246,7 +244,7 @@ impl SiteView {
 /// one space its name and slug are passed directly; if there are two or
 /// more, the template shows a directory link instead.
 fn insert_nav(ctx: &mut Context, graph: &ContentGraph) {
-    let spaces = graph.spaces();
+    let spaces = graph.public_spaces();
     let mut blogs = Vec::new();
     let mut wikis = Vec::new();
     let mut notes = Vec::new();
@@ -595,7 +593,7 @@ fn insert_site(ctx: &mut Context, graph: &ContentGraph, theme: &str) {
 pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
-        .spaces()
+        .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type != "wiki" && data.config.space_type != "notes")
         .map(|(sub_id, data)| SpaceView {
@@ -626,7 +624,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
 pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
-        .spaces()
+        .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type == "wiki")
         .map(|(sub_id, data)| SpaceView {
@@ -657,7 +655,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
 pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
-        .spaces()
+        .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type == "notes")
         .map(|(sub_id, data)| SpaceView {
@@ -710,7 +708,11 @@ fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
     let mut posts: Vec<(ContentId, &str)> = graph
         .all_content()
         .into_iter()
-        .filter_map(|(cid, _, _)| {
+        .filter_map(|(cid, space_id, _)| {
+            let space = graph.space(space_id);
+            if !space.config.is_public() {
+                return None;
+            }
             let data = graph.content(cid);
             if data.frontmatter.visibility == "public" {
                 Some((cid, data.frontmatter.date.as_str()))
@@ -750,7 +752,7 @@ fn find_post_by_path(graph: &ContentGraph, path: &str) -> Option<ContentId> {
 
 fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
     graph
-        .spaces()
+        .public_spaces()
         .iter()
         .map(|(sub_id, data)| {
             let prefix = type_prefix(&data.config.space_type);

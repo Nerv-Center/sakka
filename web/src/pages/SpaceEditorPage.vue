@@ -39,9 +39,12 @@ const spaceType = ref('blog')
 const spaceLayout = ref('')
 const spaceCover = ref('')
 const spaceCoverDisplay = ref('dominant')
+const spaceVisibility = ref('public')
+const spaceDefaultVisibility = ref('')
 const showCoverPicker = ref(false)
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
+  spaceVisibility.value, spaceDefaultVisibility.value,
 ])
 
 // Categories
@@ -120,6 +123,8 @@ onMounted(async () => {
     spaceLayout.value = spaceData.layout ?? ''
     spaceCover.value = spaceData.cover ?? ''
     spaceCoverDisplay.value = spaceData.cover_display ?? 'dominant'
+    spaceVisibility.value = spaceData.visibility ?? 'public'
+    spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
     themes.value = settings.themes
     defaultTheme.value = settings.config.default_theme ?? 'default'
     categories.value = cats
@@ -158,6 +163,8 @@ function saveSpace() {
       layout: spaceLayout.value || undefined,
       cover: spaceCover.value || undefined,
       cover_display: spaceCover.value ? spaceCoverDisplay.value : undefined,
+      visibility: spaceVisibility.value,
+      default_visibility: spaceDefaultVisibility.value || undefined,
     })
     takeSnapshot()
   })
@@ -330,6 +337,39 @@ async function handleDeleteCategory(
             <div>
               <label class="text-xs text-gray-500 block mb-1">Type</label>
               <SearchSelect v-model="spaceType" :options="spaceTypeOptions" placeholder="Select type..." />
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard>
+          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Visibility</h3>
+          <div class="space-y-3">
+            <div>
+              <label class="text-xs text-gray-500 block mb-1">Space visibility</label>
+              <select
+                v-model="spaceVisibility"
+                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+              >
+                <option value="public">Public — listed everywhere, visible to all</option>
+                <option value="unlisted">Unlisted — accessible by URL, hidden from listings</option>
+                <option value="private">Private — completely hidden from visitors</option>
+              </select>
+              <p v-if="spaceVisibility === 'private'" class="text-xs text-amber-600 mt-1">
+                All posts in this space will be invisible to visitors.
+              </p>
+            </div>
+            <div>
+              <label class="text-xs text-gray-500 block mb-1">Default post visibility</label>
+              <select
+                v-model="spaceDefaultVisibility"
+                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+              >
+                <option value="">Public (default)</option>
+                <option value="unlisted">Unlisted</option>
+              </select>
+              <p class="text-xs text-gray-400 mt-1">
+                New posts inherit this visibility unless overridden.
+              </p>
             </div>
           </div>
         </SectionCard>
