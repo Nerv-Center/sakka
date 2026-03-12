@@ -101,7 +101,7 @@ function selectFile(file: MediaEntry) {
 
 function copySnippet() {
   if (!selected.value) return
-  const snippet = `#web-img("${selected.value.name}")`
+  const snippet = `#media("${selected.value.name}")`
   navigator.clipboard.writeText(snippet)
   copied.value = true
   setTimeout(() => { copied.value = false }, 2000)
@@ -282,13 +282,13 @@ async function executeDelete() {
         <div class="text-xs text-gray-400 mt-1">{{ formatSize(selected.size) }}</div>
 
         <!-- Copy snippet -->
-        <div v-if="isImage(selected.name)" class="mt-3">
+        <div class="mt-3">
           <label class="block text-xs text-gray-500 mb-1">Typst usage</label>
           <div
             class="px-2.5 py-1.5 bg-gray-50 rounded-md text-xs font-mono text-gray-700 cursor-pointer hover:bg-gray-100 transition-colors"
             @click="copySnippet"
           >
-            #web-img("{{ selected.name }}")
+            #media("{{ selected.name }}")
             <span class="text-[10px] text-gray-400 ml-1">{{ copied ? 'Copied!' : 'Click to copy' }}</span>
           </div>
         </div>

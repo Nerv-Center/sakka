@@ -74,7 +74,7 @@ const paramSlug = route.params.slug as string | undefined
 
 // Initialize shared state from route params
 initState({ space: paramSpace, category: paramCategory, slug: paramSlug })
-const defaultBody = '#import "sakka.typ": youtube, web-img, accordion, sort-table\n\n'
+const defaultBody = '#import "sakka.typ": youtube, media, accordion, sort-table\n\n'
 if (isNew.value) body.value = defaultBody
 
 // --- UI state ---
@@ -633,12 +633,12 @@ function insertSnippet(snippet: string) {
 }
 
 function handleMediaSelect(url: string) {
-  insertSnippet(`#web-img("${url}")`)
+  insertSnippet(`#media("${url}")`)
   showMediaPicker.value = false
 }
 
 function handleMediaInsert(url: string) {
-  insertSnippet(`#web-img("${url}")`)
+  insertSnippet(`#media("${url}")`)
 }
 
 function handleMediaFind(media: MediaEntry) {

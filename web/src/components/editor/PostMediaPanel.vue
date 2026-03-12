@@ -17,6 +17,7 @@ const emit = defineEmits<{
 
 const postMediaRefs = computed(() => {
   const patterns = [
+    /media\("([^"]+)"\)/g,
     /web-img\("([^"]+)"\)/g,
     /image\("([^"]+)"\)/g,
   ]
