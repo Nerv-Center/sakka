@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.21.0 - 2026-03-12
+#### Features
+- (**engine**) space visibility — public, unlisted, private - (291e731) - 0xdev
+#### Miscellaneous Chores
+- merge feat/space-visibility - (e4c97a4) - 0xdev
+
+- - -
+
+## engine-0.23.0 - 2026-03-12
+#### Features
+- (**engine**) space visibility — public, unlisted, private - (291e731) - 0xdev
+#### Miscellaneous Chores
+- merge feat/space-visibility - (e4c97a4) - 0xdev
+
+- - -
+
+## 0.21.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.23.0
+- web bumped to web-0.21.0
+### Global changes
+
+- - -
+
 ## web-0.20.0 - 2026-03-12
 #### Features
 - (**engine**) home page sections system + space-level post nav - (bd0fe94) - 0xdev
