@@ -1,4 +1,4 @@
-use crate::content::graph::{ContentGraph, ContentId, SpaceId};
+use crate::content::graph::{type_prefix, ContentGraph, ContentId, SpaceId};
 
 fn rss_date(iso_date: &str) -> String {
     chrono::NaiveDate::parse_from_str(iso_date, "%Y-%m-%d")
@@ -110,12 +110,13 @@ pub fn render_space_feed(graph: &ContentGraph, space: SpaceId) -> String {
     let items = collect_feed_items(graph, &content_ids);
     let rendered = render_items(&items);
 
+    let prefix = type_prefix(&space_data.config.space_type);
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <rss version=\"2.0\">\n\
          \x20 <channel>\n\
          \x20   <title>{} — {}</title>\n\
-         \x20   <link>{}/{}/</link>\n\
+         \x20   <link>{}/{}/{}/</link>\n\
          \x20   <description>{}</description>\n\
          {}\
          \x20 </channel>\n\
@@ -123,6 +124,7 @@ pub fn render_space_feed(graph: &ContentGraph, space: SpaceId) -> String {
         xml_escape(&space_data.config.name),
         xml_escape(&config.title),
         xml_escape(&config.base_url),
+        xml_escape(prefix),
         xml_escape(&space_data.slug),
         xml_escape(space_data.config.description.as_deref().unwrap_or("")),
         rendered,

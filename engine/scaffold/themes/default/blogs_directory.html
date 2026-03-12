@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}Blogs — {{ site.title }}{% endblock %}
+
+{% block head %}
+<link rel="canonical" href="{{ site.base_url }}/blogs/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Blogs — {{ site.title }}">
+<meta property="og:url" content="{{ site.base_url }}/blogs/">
+{% endblock %}
+
+{% block content %}
+<div class="dir-page">
+    <div class="dir-header">
+        <h1>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            Blogs
+        </h1>
+        <span class="dir-count">{{ spaces | length }} blogs</span>
+        <div class="dir-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" class="dir-search-input" placeholder="Search blogs..." autocomplete="off" spellcheck="false">
+        </div>
+    </div>
+
+    <div class="dir-grid">
+        {% for space in spaces %}
+        {% if space.cover and space.cover_display == "glass" %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--glass" data-type="blog" style="background-image: url('/media/{{ space.cover }}')">
+            <div class="dir-card-glass">
+                <h2>{{ space.name }}</h2>
+                {% if space.description %}
+                <p class="dir-card-desc">{{ space.description }}</p>
+                {% endif %}
+                <div class="dir-card-footer">
+                    <span class="dir-card-count">{{ space.post_count }} posts</span>
+                    <span class="dir-badge dir-badge-local">local</span>
+                </div>
+            </div>
+        </a>
+        {% elif space.cover and space.cover_display == "banner" %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-cover" data-type="blog">
+            <div class="dir-card-banner" style="background-image: url('/media/{{ space.cover }}')">
+                <div class="dir-card-banner-content">
+                    <h2>{{ space.name }}</h2>
+                </div>
+            </div>
+            {% if space.description %}
+            <p class="dir-card-desc">{{ space.description }}</p>
+            {% endif %}
+            <div class="dir-card-footer">
+                <span class="dir-card-count">{{ space.post_count }} posts</span>
+                <span class="dir-badge dir-badge-local">local</span>
+            </div>
+        </a>
+        {% elif space.cover %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--dominant" data-type="blog">
+            <div class="dir-card-image" style="background-image: url('/media/{{ space.cover }}')"></div>
+            <div class="dir-card-body">
+                <h2>{{ space.name }}</h2>
+                {% if space.description %}
+                <p class="dir-card-desc">{{ space.description }}</p>
+                {% endif %}
+                <div class="dir-card-footer">
+                    <span class="dir-card-count">{{ space.post_count }} posts</span>
+                    <span class="dir-badge dir-badge-local">local</span>
+                </div>
+            </div>
+        </a>
+        {% else %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card" data-type="blog">
+            <div class="dir-card-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                <h2>{{ space.name }}</h2>
+            </div>
+            {% if space.description %}
+            <p class="dir-card-desc">{{ space.description }}</p>
+            {% endif %}
+            <div class="dir-card-footer">
+                <span class="dir-card-count">{{ space.post_count }} posts</span>
+                <span class="dir-badge dir-badge-local">local</span>
+            </div>
+        </a>
+        {% endif %}
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

@@ -22,21 +22,49 @@ export const RANGE_META: Record<string, RangeMeta> = {
   'deco-opacity': { min: 0,   max: 1,   step: 0.05, unit: '' },
 }
 
-export function parseCssVars(source: string): BaseCssVar[] {
-  const vars: BaseCssVar[] = []
-  const rootMatch = source.match(/:root\s*\{([^}]+)\}/)
-  if (!rootMatch) return vars
+/** Variables whose kind can't be inferred from their default value
+ *  (e.g. `var(--bg)` looks like text but is semantically a color). */
+const KIND_OVERRIDES: Record<string, CssVarKind> = {
+  'nav-bg': 'color',
+  'content-bg': 'color',
+  'footer-bg': 'color',
+}
 
-  const body = rootMatch[1]
+const BLOCK_PATTERNS: Record<string, RegExp> = {
+  light: /:root\s*\{([^}]+)\}/,
+  dark: /\[data-theme="dark"\]\s*\{([^}]+)\}/,
+}
+
+export function parseCssVars(source: string, mode: 'light' | 'dark' = 'light'): BaseCssVar[] {
+  const vars: BaseCssVar[] = []
+  const blockMatch = source.match(BLOCK_PATTERNS[mode])
+  if (!blockMatch) return vars
+
+  const body = blockMatch[1]
   const varRegex = /--([\w-]+)\s*:\s*([^;]+);/g
   let match
   while ((match = varRegex.exec(body)) !== null) {
     const name = match[1]
     const value = match[2].trim()
-    const kind = name in RANGE_META ? 'range' : classifyValue(value)
+    const kind = KIND_OVERRIDES[name] ?? (name in RANGE_META ? 'range' : classifyValue(value))
     vars.push({ name, value, kind })
   }
   return vars
+}
+
+/** Replace a single CSS variable's value within a regex-matched block. */
+export function replaceVarInBlock(
+  css: string,
+  blockRegex: RegExp,
+  name: string,
+  value: string,
+): string {
+  return css.replace(blockRegex, (block) =>
+    block.replace(
+      new RegExp(`(--${name}\\s*:\\s*)[^;]+(;)`),
+      `$1${value}$2`,
+    ),
+  )
 }
 
 export function classifyValue(value: string): CssVarKind {
@@ -64,6 +92,9 @@ const VAR_LABELS: Record<string, string> = {
   'deco-scale': 'Decoration Scale',
   'deco-rotate': 'Decoration Rotate',
   'deco-opacity': 'Decoration Opacity',
+  'nav-bg': 'Header Background',
+  'content-bg': 'Content Background',
+  'footer-bg': 'Footer Background',
 }
 
 export function varLabel(name: string): string {
@@ -106,6 +137,12 @@ export const VAR_GROUPS: VarGroup[] = [
     label: 'Type',
     icon: 'i-carbon-text-font',
     vars: ['font-family'],
+  },
+  {
+    key: 'sections',
+    label: 'Sections',
+    icon: 'i-carbon-template',
+    vars: ['nav-bg', 'content-bg', 'footer-bg'],
   },
   {
     key: 'background',

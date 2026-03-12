@@ -8,6 +8,9 @@ export interface SpaceInfo {
   description: string | null
   theme: string | null
   space_type: string
+  layout: string | null
+  cover: string | null
+  cover_display: string | null
 }
 
 export interface CreateSpace {
@@ -15,6 +18,7 @@ export interface CreateSpace {
   description?: string
   theme?: string
   space_type?: string
+  layout?: string
 }
 
 export interface UpdateSpace {
@@ -22,6 +26,9 @@ export interface UpdateSpace {
   description?: string
   theme?: string
   space_type?: string
+  layout?: string
+  cover?: string
+  cover_display?: string
 }
 
 // --- Categories ---
@@ -30,17 +37,23 @@ export interface CategoryInfo {
   slug: string
   name: string
   description: string | null
+  icon: string | null
+  color: string | null
   post_count: number
 }
 
 export interface CreateCategory {
   name: string
   description?: string
+  icon?: string
+  color?: string
 }
 
 export interface UpdateCategory {
   name?: string
   description?: string
+  icon?: string
+  color?: string
 }
 
 export interface MovePost {
@@ -133,6 +146,24 @@ export interface MediaEntry {
   name: string
   size: number
   url: string
+}
+
+export interface AdminMediaEntry {
+  filename: string
+  content_type: string
+  size: number
+  sha256: string
+  uploaded_at: number
+  uploaded_by: number | null
+  uploaded_by_name: string | null
+  url: string
+}
+
+export interface MediaUsage {
+  space: string
+  category: string
+  slug: string
+  title: string
 }
 
 // --- Settings ---

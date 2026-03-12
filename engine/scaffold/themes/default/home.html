@@ -10,21 +10,18 @@
 
 {% block content %}
 <div class="home">
-    <h1>{{ site.title }}</h1>
-    {% if site.description %}
-    <p class="site-description">{{ site.description }}</p>
-    {% endif %}
-
-    <div class="space-grid">
-    {% for sb in spaces %}
-        <a href="{{ site.base_url }}/{{ sb.slug }}/" class="space-card">
-            <h2>{{ sb.name }}</h2>
-            {% if sb.description %}
-            <p>{{ sb.description }}</p>
-            {% endif %}
-            <span class="post-count">{{ sb.post_count }} posts</span>
-        </a>
+    {% for section in sections %}
+        {% if section.section_type == "hero" %}
+            {% include "partials/home_hero.html" %}
+        {% elif section.section_type == "recent_posts" %}
+            {% include "partials/home_recent_posts.html" %}
+        {% elif section.section_type == "featured_posts" %}
+            {% include "partials/home_featured_posts.html" %}
+        {% elif section.section_type == "spaces" %}
+            {% include "partials/home_spaces.html" %}
+        {% elif section.section_type == "text" %}
+            {% include "partials/home_text.html" %}
+        {% endif %}
     {% endfor %}
-    </div>
 </div>
 {% endblock %}

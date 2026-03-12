@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}Wikis — {{ site.title }}{% endblock %}
+
+{% block head %}
+<link rel="canonical" href="{{ site.base_url }}/wikis/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Wikis — {{ site.title }}">
+<meta property="og:url" content="{{ site.base_url }}/wikis/">
+{% endblock %}
+
+{% block content %}
+<div class="dir-page">
+    <div class="dir-header">
+        <h1>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+            Wikis
+        </h1>
+        <span class="dir-count">{{ spaces | length }} wikis</span>
+        <div class="dir-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" class="dir-search-input" placeholder="Search wikis..." autocomplete="off" spellcheck="false">
+        </div>
+    </div>
+
+    <div class="dir-grid">
+        {% for space in spaces %}
+        {% if space.cover and space.cover_display == "glass" %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--glass" data-type="wiki" style="background-image: url('/media/{{ space.cover }}')">
+            <div class="dir-card-glass">
+                <h2>{{ space.name }}</h2>
+                {% if space.description %}
+                <p class="dir-card-desc">{{ space.description }}</p>
+                {% endif %}
+                <div class="dir-card-footer">
+                    <span class="dir-card-count">{{ space.post_count }} pages</span>
+                    <span class="dir-badge dir-badge-local">local</span>
+                </div>
+            </div>
+        </a>
+        {% elif space.cover and space.cover_display == "banner" %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-cover" data-type="wiki">
+            <div class="dir-card-banner" style="background-image: url('/media/{{ space.cover }}')">
+                <div class="dir-card-banner-content">
+                    <h2>{{ space.name }}</h2>
+                </div>
+            </div>
+            {% if space.description %}
+            <p class="dir-card-desc">{{ space.description }}</p>
+            {% endif %}
+            <div class="dir-card-footer">
+                <span class="dir-card-count">{{ space.post_count }} pages</span>
+                <span class="dir-badge dir-badge-local">local</span>
+            </div>
+        </a>
+        {% elif space.cover %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--dominant" data-type="wiki">
+            <div class="dir-card-image" style="background-image: url('/media/{{ space.cover }}')"></div>
+            <div class="dir-card-body">
+                <h2>{{ space.name }}</h2>
+                {% if space.description %}
+                <p class="dir-card-desc">{{ space.description }}</p>
+                {% endif %}
+                <div class="dir-card-footer">
+                    <span class="dir-card-count">{{ space.post_count }} pages</span>
+                    <span class="dir-badge dir-badge-local">local</span>
+                </div>
+            </div>
+        </a>
+        {% else %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card" data-type="wiki">
+            <div class="dir-card-header">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+                <h2>{{ space.name }}</h2>
+            </div>
+            {% if space.description %}
+            <p class="dir-card-desc">{{ space.description }}</p>
+            {% endif %}
+            <div class="dir-card-footer">
+                <span class="dir-card-count">{{ space.post_count }} pages</span>
+                <span class="dir-badge dir-badge-local">local</span>
+            </div>
+        </a>
+        {% endif %}
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

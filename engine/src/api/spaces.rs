@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use sakka_content::content::space::Section;
 
 use super::{require_admin, validate_slug, ApiError};
 
@@ -17,6 +18,11 @@ pub struct SpaceInfo {
     description: Option<String>,
     theme: Option<String>,
     space_type: String,
+    layout: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sections: Option<Vec<Section>>,
+    cover: Option<String>,
+    cover_display: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +31,10 @@ pub struct CreateSpace {
     description: Option<String>,
     theme: Option<String>,
     space_type: Option<String>,
+    layout: Option<String>,
+    sections: Option<Vec<Section>>,
+    cover: Option<String>,
+    cover_display: Option<String>,
 }
 
 fn space_info_from_config(slug: String, config: sakka_content::content::space::SpaceConfig) -> SpaceInfo {
@@ -34,6 +44,10 @@ fn space_info_from_config(slug: String, config: sakka_content::content::space::S
         description: config.description,
         theme: config.theme,
         space_type: config.space_type,
+        layout: config.layout,
+        sections: config.sections,
+        cover: config.cover,
+        cover_display: config.cover_display,
     }
 }
 
@@ -51,6 +65,10 @@ fn load_config(
             description: None,
             theme: None,
             space_type: "blog".to_string(),
+            layout: None,
+            sections: None,
+            cover: None,
+            cover_display: None,
         })
     }
 }
@@ -109,6 +127,10 @@ pub struct UpdateSpace {
     description: Option<String>,
     theme: Option<String>,
     space_type: Option<String>,
+    layout: Option<String>,
+    sections: Option<Vec<Section>>,
+    cover: Option<String>,
+    cover_display: Option<String>,
 }
 
 pub async fn update(
@@ -141,6 +163,22 @@ pub async fn update(
     }
     if let Some(space_type) = payload.space_type {
         config.space_type = space_type;
+    }
+    if let Some(layout) = payload.layout {
+        config.layout = if layout.is_empty() { None } else { Some(layout) };
+    }
+    if let Some(sections) = payload.sections {
+        config.sections = if sections.is_empty() {
+            None
+        } else {
+            Some(sections)
+        };
+    }
+    if let Some(cover) = payload.cover {
+        config.cover = if cover.is_empty() { None } else { Some(cover) };
+    }
+    if let Some(cd) = payload.cover_display {
+        config.cover_display = if cd.is_empty() { None } else { Some(cd) };
     }
 
     // Write back using proper TOML serialization (prevents injection)
@@ -180,6 +218,10 @@ pub async fn create(
         description: payload.description,
         theme: payload.theme,
         space_type: payload.space_type.unwrap_or_else(|| "blog".to_string()),
+        layout: payload.layout,
+        sections: payload.sections,
+        cover: payload.cover,
+        cover_display: payload.cover_display,
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;
@@ -190,6 +232,8 @@ pub async fn create(
     let general_config = sakka_content::content::category::CategoryConfig {
         name: "General".to_string(),
         description: None,
+        icon: None,
+        color: None,
     };
     std::fs::write(
         general_dir.join("_category.toml"),

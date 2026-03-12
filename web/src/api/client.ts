@@ -3,7 +3,7 @@ import type {
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
   TrashedPost,
-  MediaEntry, TagInfo,
+  MediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent,
   PreviewRequest, PreviewResult,
@@ -234,8 +234,12 @@ export function listMedia(): Promise<MediaEntry[]> {
 
 export async function uploadMedia(
   files: FileList,
+  space?: string,
 ): Promise<MediaEntry[]> {
   const formData = new FormData()
+  if (space) {
+    formData.append('space', space)
+  }
   for (const file of files) {
     formData.append('files', file)
   }
@@ -266,6 +270,65 @@ export function deleteMedia(
 ): Promise<{ deleted: string }> {
   return request(`/media/${e(filename)}`, {
     method: 'DELETE',
+  })
+}
+
+export function listAdminMedia(space?: string): Promise<AdminMediaEntry[]> {
+  const params = new URLSearchParams({ limit: '500' })
+  if (space) params.set('space', space)
+  return request(`/admin/media?${params}`)
+}
+
+export function getMediaUsage(filename: string): Promise<MediaUsage[]> {
+  return request(`/admin/media/usage/${e(filename)}`)
+}
+
+export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[]; failed: { filename: string; error: string }[] }> {
+  return request('/admin/media/bulk-delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filenames }),
+  })
+}
+
+export async function downloadMediaZip(filenames: string[]): Promise<void> {
+  const token = localStorage.getItem('sakka_token')
+  const res = await fetch(`${API_BASE}/admin/media/download-zip`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ filenames }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Download failed' }))
+    throw new Error(err.error || 'Download failed')
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'media.zip'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+export function moveMedia(from: string, to: string): Promise<{ entry: MediaEntry }> {
+  return request('/admin/media/move', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from, to }),
+  })
+}
+
+export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[] }> {
+  return request('/admin/media/bulk-move', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filenames, target_space: targetSpace }),
   })
 }
 
@@ -630,5 +693,21 @@ export function updateLayout(data: { max_width: number; sticky_nav: boolean; gri
   return request('/layout', {
     method: 'PUT',
     body: JSON.stringify(data),
+  })
+}
+
+export interface HomeSectionsResponse {
+  sections: Record<string, unknown>[]
+  types: { name: string; label: string; fields: { name: string; label: string; field_type: string; default?: unknown }[] }[]
+}
+
+export function getHomeSections(): Promise<HomeSectionsResponse> {
+  return request('/home-sections')
+}
+
+export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
+  return request('/home-sections', {
+    method: 'PUT',
+    body: JSON.stringify({ sections }),
   })
 }

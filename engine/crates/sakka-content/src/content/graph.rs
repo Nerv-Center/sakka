@@ -13,6 +13,17 @@ use crate::config::SiteConfig;
 use super::category::CategoryConfig;
 use super::frontmatter::{parse_frontmatter, Frontmatter};
 
+/// Map a space type to its URL prefix segment.
+///
+/// Blog (default) → `"blogs"`, wiki → `"wikis"`, notes → `"notes"`.
+pub fn type_prefix(space_type: &str) -> &'static str {
+    match space_type {
+        "wiki" => "wikis",
+        "notes" => "notes",
+        _ => "blogs",
+    }
+}
+
 /// Returns true if `publish_at` is set to a future date/time.
 pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
     match &fm.publish_at {
@@ -146,6 +157,10 @@ impl ContentGraph {
                     description: None,
                     theme: None,
                     space_type: "blog".to_string(),
+                    layout: None,
+                    sections: None,
+                    cover: None,
+                    cover_display: None,
                 }
             };
 
@@ -184,6 +199,8 @@ impl ContentGraph {
                     CategoryConfig {
                         name: cat_slug.clone(),
                         description: None,
+                        icon: None,
+                        color: None,
                     }
                 };
 
@@ -461,14 +478,16 @@ impl ContentGraph {
         let (cat_id, cat) = self.parent_category(content);
         let (_, sub) = self.parent_space_of_category(cat_id);
         let c = self.content(content);
-        format!("{}/{}/{}", sub.slug, cat.slug, c.slug)
+        let prefix = type_prefix(&sub.config.space_type);
+        format!("{}/{}/{}/{}", prefix, sub.slug, cat.slug, c.slug)
     }
 
     pub fn url_path(&self, content: ContentId, base_url: &str) -> String {
         let (cat_id, cat) = self.parent_category(content);
         let (_, sub) = self.parent_space_of_category(cat_id);
         let c = self.content(content);
-        format!("{}/{}/{}/{}/", base_url, sub.slug, cat.slug, c.slug)
+        let prefix = type_prefix(&sub.config.space_type);
+        format!("{}/{}/{}/{}/{}/", base_url, prefix, sub.slug, cat.slug, c.slug)
     }
 
     // --- Tags ---
@@ -500,6 +519,18 @@ impl ContentGraph {
         match &mut self.graph[id.0] {
             NodeKind::Content(data) => data.compiled_html = Some(html),
             _ => panic!("ContentId does not point to a Content node"),
+        }
+    }
+
+    /// Add a References edge between two content nodes (idempotent).
+    pub fn add_reference(&mut self, from: ContentId, to: ContentId) {
+        // Avoid duplicate edges
+        if !self
+            .graph
+            .edges_directed(from.0, Direction::Outgoing)
+            .any(|e| *e.weight() == EdgeKind::References && e.target() == to.0)
+        {
+            self.graph.add_edge(from.0, to.0, EdgeKind::References);
         }
     }
 
@@ -615,6 +646,7 @@ mod tests {
             default_license: None,
             icon: None,
             oidc: vec![],
+            footer_text: None,
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),
@@ -628,6 +660,10 @@ mod tests {
                 description: None,
                 theme: None,
                 space_type: "blog".to_string(),
+                layout: None,
+                sections: None,
+                cover: None,
+                cover_display: None,
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);
@@ -638,6 +674,8 @@ mod tests {
             config: CategoryConfig {
                 name: "Dragon Ball".to_string(),
                 description: None,
+                icon: None,
+                color: None,
             },
         }));
         graph.add_edge(anime, dbz, EdgeKind::Contains);
@@ -763,7 +801,7 @@ mod tests {
         let contents = g.contents_of(cats[0].0);
         // ep-002 is first (date desc)
         let key = g.cache_key(contents[0].0);
-        assert_eq!(key, "anime/dragonball/ep-002");
+        assert_eq!(key, "blogs/anime/dragonball/ep-002");
     }
 
     #[test]

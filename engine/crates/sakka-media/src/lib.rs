@@ -28,11 +28,151 @@ pub trait MediaBackend: Send + Sync {
         content_type: &str,
     ) -> Result<MediaEntry>;
 
+    /// Read a file's raw bytes by filename.
+    async fn get(&self, filename: &str) -> Result<Vec<u8>>;
+
     /// Delete a file by filename.
     async fn delete(&self, filename: &str) -> Result<()>;
 
     /// List all media entries.
     async fn list(&self) -> Result<Vec<MediaEntry>>;
+
+    /// Rename/move a file from one path to another.
+    async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry>;
+}
+
+/// Check if a filename uses the `_meta/` system prefix.
+/// Meta paths allow forward slashes for subdirectory structure
+/// (e.g. `_meta/categories/gameplay.png`) but are strictly validated
+/// against path traversal.
+pub fn is_meta_path(name: &str) -> bool {
+    if !name.starts_with("_meta/") {
+        return false;
+    }
+    let rest = &name["_meta/".len()..];
+    if rest.is_empty() || rest.contains('\\') || rest.contains('\0') {
+        return false;
+    }
+    // No segment can be empty, start with '.', or be '..'
+    rest.split('/').all(|seg| !seg.is_empty() && !seg.starts_with('.'))
+}
+
+/// Check if a filename uses a space-scoped path: `{space-slug}/filename.ext`.
+/// Allows exactly one level of nesting where the prefix is a valid slug
+/// (lowercase alphanumeric, hyphens, underscores — no dots, no spaces).
+pub fn is_scoped_path(name: &str) -> bool {
+    let Some((prefix, rest)) = name.split_once('/') else {
+        return false;
+    };
+    // Prefix must be a valid slug: non-empty, alphanumeric + hyphens + underscores.
+    // Reject _meta (handled by is_meta_path) and any prefix starting with '_'.
+    if prefix.is_empty() || prefix.starts_with('_') || !prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return false;
+    }
+    // Rest must be a simple filename: non-empty, no slashes, no backslashes,
+    // no null bytes, doesn't start with '.'
+    if rest.is_empty() || rest.contains('/') || rest.contains('\\') || rest.contains('\0') || rest.starts_with('.') {
+        return false;
+    }
+    true
+}
+
+/// Extract the space prefix from a scoped path, if any.
+/// Returns `Some("blog")` for `"blog/photo.png"`, `None` for `"photo.png"`.
+pub fn scoped_prefix(name: &str) -> Option<&str> {
+    if is_scoped_path(name) {
+        name.split_once('/').map(|(prefix, _)| prefix)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_path_valid() {
+        assert!(is_meta_path("_meta/categories/icon.png"));
+        assert!(is_meta_path("_meta/covers/wiki.jpg"));
+        assert!(is_meta_path("_meta/file.txt"));
+    }
+
+    #[test]
+    fn meta_path_rejects_non_meta() {
+        assert!(!is_meta_path("regular.png"));
+        assert!(!is_meta_path("_metafile.png"));
+        assert!(!is_meta_path(""));
+    }
+
+    #[test]
+    fn meta_path_rejects_traversal() {
+        assert!(!is_meta_path("_meta/../etc/passwd"));
+        assert!(!is_meta_path("_meta/.hidden"));
+        assert!(!is_meta_path("_meta/"));
+        assert!(!is_meta_path("_meta//double.png"));
+    }
+
+    #[test]
+    fn meta_path_rejects_backslash_and_null() {
+        assert!(!is_meta_path("_meta/cat\\icon.png"));
+        assert!(!is_meta_path("_meta/cat\0icon.png"));
+    }
+
+    // --- Scoped path tests ---
+
+    #[test]
+    fn scoped_path_valid() {
+        assert!(is_scoped_path("blog/photo.png"));
+        assert!(is_scoped_path("wiki-karryns/map.jpg"));
+        assert!(is_scoped_path("my_space/file.txt"));
+        assert!(is_scoped_path("space123/image.webp"));
+    }
+
+    #[test]
+    fn scoped_path_rejects_flat_files() {
+        assert!(!is_scoped_path("photo.png"));
+        assert!(!is_scoped_path("file.txt"));
+        assert!(!is_scoped_path(""));
+    }
+
+    #[test]
+    fn scoped_path_rejects_nested() {
+        assert!(!is_scoped_path("blog/sub/photo.png"));
+        assert!(!is_scoped_path("a/b/c.txt"));
+    }
+
+    #[test]
+    fn scoped_path_rejects_meta_and_underscore_prefix() {
+        // _meta/ paths are handled separately; all _-prefixed dirs reserved
+        assert!(!is_scoped_path("_meta/categories/icon.png"));
+        assert!(!is_scoped_path("_meta/icon.png"));
+        assert!(!is_scoped_path("_system/file.txt"));
+        assert!(!is_scoped_path("_private/file.txt"));
+    }
+
+    #[test]
+    fn scoped_path_rejects_invalid_prefix() {
+        assert!(!is_scoped_path("/photo.png"));
+        assert!(!is_scoped_path("../photo.png"));
+        assert!(!is_scoped_path("spa ce/photo.png"));
+        assert!(!is_scoped_path("sp.ace/photo.png"));
+    }
+
+    #[test]
+    fn scoped_path_rejects_invalid_filename() {
+        assert!(!is_scoped_path("blog/"));
+        assert!(!is_scoped_path("blog/.hidden"));
+        assert!(!is_scoped_path("blog/file\0.png"));
+    }
+
+    #[test]
+    fn scoped_prefix_extracts_space() {
+        assert_eq!(scoped_prefix("blog/photo.png"), Some("blog"));
+        assert_eq!(scoped_prefix("wiki-karryns/map.jpg"), Some("wiki-karryns"));
+        assert_eq!(scoped_prefix("photo.png"), None);
+        assert_eq!(scoped_prefix("_meta/categories/icon.png"), None);
+    }
 }
 
 pub fn create_backend(

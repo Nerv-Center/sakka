@@ -32,6 +32,9 @@ pub struct SiteConfig {
     /// OIDC / OAuth2 providers. Each entry becomes a "Sign in with X" button.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub oidc: Vec<OidcProviderConfig>,
+    /// Custom footer text (DB-only, not set in sakka.toml).
+    #[serde(default, skip_serializing)]
+    pub footer_text: Option<String>,
 }
 
 /// Configuration for a single OIDC / OAuth2 provider.
@@ -192,6 +195,7 @@ pub struct SiteOverrides {
     pub date_format:    Option<String>,
     pub posts_per_page:  Option<usize>,
     pub default_license: Option<String>,
+    pub footer_text:     Option<String>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -387,5 +391,6 @@ impl SiteConfig {
         if let Some(v) = &o.date_format   { self.date_format   = Some(v.clone()); }
         if let Some(v) = o.posts_per_page  { self.posts_per_page  = Some(v); }
         if let Some(v) = &o.default_license { self.default_license = Some(v.clone()); }
+        if let Some(v) = &o.footer_text    { self.footer_text    = Some(v.clone()); }
     }
 }

@@ -3,11 +3,11 @@ import { autocompletion, CompletionContext, type Completion } from '@codemirror/
 // --- Sakka helpers (from sakka.typ) ---
 const sakkaHelpers: Completion[] = [
   {
-    label: 'web-img',
+    label: 'media',
     type: 'function',
     detail: 'Sakka helper',
-    info: 'web-img(url, alt: "", caption: none, width: "80%")',
-    apply: '#web-img("url", alt: "")',
+    info: 'media(src, alt: "", caption: none, width: "100%")',
+    apply: '#media("filename")',
   },
   {
     label: 'youtube',

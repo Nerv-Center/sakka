@@ -6,7 +6,7 @@ use s3::Region;
 
 use sakka_content::config::MediaConfig;
 
-use super::{MediaBackend, MediaEntry};
+use super::{is_meta_path, is_scoped_path, MediaBackend, MediaEntry};
 
 pub struct S3Backend {
     bucket: Box<Bucket>,
@@ -64,16 +64,42 @@ impl S3Backend {
 
 #[async_trait]
 impl MediaBackend for S3Backend {
+    async fn get(&self, filename: &str) -> Result<Vec<u8>> {
+        let is_structured = is_meta_path(filename) || is_scoped_path(filename);
+        if !is_structured
+            && (filename.is_empty()
+                || filename.starts_with('.')
+                || filename.contains('/')
+                || filename.contains('\\')
+                || filename.contains('\0')
+                || filename == "..")
+        {
+            anyhow::bail!("Invalid filename: '{}'", filename);
+        }
+
+        let response = self.bucket
+            .get_object(filename)
+            .await
+            .with_context(|| format!("Failed to get {} from S3", filename))?;
+
+        Ok(response.to_vec())
+    }
+
     async fn upload(
         &self,
         filename: &str,
         data: &[u8],
         content_type: &str,
     ) -> Result<MediaEntry> {
-        let safe_name = filename.replace(['/', '\\'], "_");
-        if safe_name.is_empty() || safe_name.starts_with('.') {
-            anyhow::bail!("Invalid filename: '{}'", filename);
-        }
+        let safe_name = if is_meta_path(filename) || is_scoped_path(filename) {
+            filename.to_string()
+        } else {
+            let name = filename.replace(['/', '\\'], "_");
+            if name.is_empty() || name.starts_with('.') {
+                anyhow::bail!("Invalid filename: '{}'", filename);
+            }
+            name
+        };
 
         self.bucket
             .put_object_with_content_type(&safe_name, data, content_type)
@@ -90,12 +116,14 @@ impl MediaBackend for S3Backend {
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        if filename.is_empty()
-            || filename.starts_with('.')
-            || filename.contains('/')
-            || filename.contains('\\')
-            || filename.contains('\0')
-            || filename == ".."
+        let is_structured = is_meta_path(filename) || is_scoped_path(filename);
+        if !is_structured
+            && (filename.is_empty()
+                || filename.starts_with('.')
+                || filename.contains('/')
+                || filename.contains('\\')
+                || filename.contains('\0')
+                || filename == "..")
         {
             anyhow::bail!("Invalid filename: '{}'", filename);
         }
@@ -121,8 +149,11 @@ impl MediaBackend for S3Backend {
             for object in &result.contents {
                 let name = &object.key;
 
-                // Skip hidden files and nested keys
-                if name.starts_with('.') || name.contains('/') {
+                // Skip hidden files. Allow _meta/ and space-scoped keys.
+                if name.starts_with('.') {
+                    continue;
+                }
+                if name.contains('/') && !is_meta_path(name) && !is_scoped_path(name) {
                     continue;
                 }
 
@@ -139,6 +170,44 @@ impl MediaBackend for S3Backend {
 
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(entries)
+    }
+
+    async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry> {
+        // Read the source file
+        let data = self.get(from).await?;
+
+        // Get content type from the source object (use a reasonable default)
+        let content_type = match from.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            "pdf" => "application/pdf",
+            "mp4" => "video/mp4",
+            "webm" => "video/webm",
+            "mp3" => "audio/mpeg",
+            _ => "application/octet-stream",
+        };
+
+        // Upload to new location
+        self.bucket
+            .put_object_with_content_type(to, &data, content_type)
+            .await
+            .with_context(|| format!("Failed to copy {} to {} in S3", from, to))?;
+
+        // Delete the original
+        self.bucket
+            .delete_object(from)
+            .await
+            .with_context(|| format!("Failed to delete {} from S3 after rename", from))?;
+
+        let url = format!("{}/{}", self.public_url, to);
+        Ok(MediaEntry {
+            url,
+            name: to.to_string(),
+            size: data.len() as u64,
+        })
     }
 }
 
@@ -371,7 +440,8 @@ mod tests {
         assert!(backend.delete("").await.is_err());
         assert!(backend.delete("..").await.is_err());
         assert!(backend.delete(".hidden").await.is_err());
-        assert!(backend.delete("foo/bar").await.is_err());
+        // foo/bar is now a valid scoped path — test multi-level nesting instead
+        assert!(backend.delete("a/b/c").await.is_err());
         assert!(backend.delete("foo\\bar").await.is_err());
     }
 

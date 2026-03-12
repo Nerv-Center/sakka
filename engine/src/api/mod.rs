@@ -22,6 +22,7 @@ pub mod build_handler;
 pub mod bundles;
 pub mod components;
 pub mod categories;
+pub mod home_sections;
 pub mod git_handler;
 pub mod layout;
 pub mod lib_handler;
@@ -354,6 +355,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/components/{name}/config", get(components::get_config))
         .route("/components/{name}/fixture", get(components::fixture))
         .route("/layout", get(layout::get_layout))
+        .route("/home-sections", get(home_sections::get_home_sections))
 
         .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
@@ -389,7 +391,7 @@ pub fn router(state: ApiState) -> Router {
             post(media::upload).layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
         )
         .route(
-            "/media/{filename}",
+            "/media/{*filename}",
             axum::routing::delete(media::delete),
         )
         .route("/settings", axum::routing::put(settings::update_settings))
@@ -424,6 +426,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/media/config", get(media_config::get_config).put(media_config::update_config))
         .route("/components/{name}/config", axum::routing::put(components::update_config))
         .route("/layout", axum::routing::put(layout::update_layout))
+        .route("/home-sections", axum::routing::put(home_sections::update_home_sections))
         .route("/admin/audit",                  get(audit_handler::list))
         .route("/admin/audit/user/{id}",        get(audit_handler::list_for_user))
         .route("/admin/audit/resource",         get(audit_handler::list_for_resource))
@@ -431,6 +434,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
         .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
         .route("/admin/media",                  get(media::list_admin))
+        .route("/admin/media/bulk-delete",       post(media::bulk_delete))
+        .route("/admin/media/bulk-move",         post(media::bulk_move))
+        .route("/admin/media/move",              post(media::move_file))
+        .route("/admin/media/download-zip",      post(media::download_zip))
+        .route("/admin/media/usage/{*filename}", get(media::usage))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
         .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))
@@ -485,6 +493,10 @@ impl ApiError {
 
     pub fn bad_request(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::BAD_REQUEST, msg.to_string())
+    }
+
+    pub fn internal(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, msg.to_string())
     }
 }
 

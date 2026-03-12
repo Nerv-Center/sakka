@@ -42,6 +42,10 @@ pub const LAYOUT_MAX_WIDTH:       &str = "layout.max_width";
 pub const LAYOUT_STICKY_NAV:      &str = "layout.sticky_nav";
 pub const LAYOUT_GRID_MIN_WIDTH:  &str = "layout.grid_min_width";
 
+// Home page + footer
+pub const HOME_SECTIONS:    &str = "home.sections";
+pub const SITE_FOOTER_TEXT: &str = "site.footer_text";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
@@ -55,6 +59,7 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
             .as_deref()
             .and_then(|v| v.parse().ok()),
         default_license: non_empty(get(pool, SITE_DEFAULT_LICENSE).await?),
+        footer_text:     non_empty(get(pool, SITE_FOOTER_TEXT).await?),
     })
 }
 
@@ -174,6 +179,22 @@ pub async fn layout_grid_min_width(pool: &SqlitePool) -> i64 {
         .flatten()
         .and_then(|v| v.parse().ok())
         .unwrap_or(16)
+}
+
+pub async fn home_sections(pool: &SqlitePool) -> String {
+    get(pool, HOME_SECTIONS)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
+}
+
+pub async fn footer_text(pool: &SqlitePool) -> String {
+    get(pool, SITE_FOOTER_TEXT)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

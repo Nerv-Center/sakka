@@ -1,0 +1,67 @@
+{% if posts | length > 0 %}
+<div class="mag-hero">
+    <a href="{{ posts.0.url }}" class="mag-hero-card">
+        {% if posts.0.cover %}
+        <img src="{{ posts.0.cover }}" alt="" loading="lazy">
+        {% endif %}
+        <div class="post-card-body">
+            <h3>{{ posts.0.title }}</h3>
+            {% if posts.0.summary %}
+            <p>{{ posts.0.summary }}</p>
+            {% endif %}
+            <div class="post-card-meta">
+                <time>{{ posts.0.date }}</time>
+                {% if posts.0.read_time > 0 %}
+                <span class="post-card-read-time">{{ posts.0.read_time }} min</span>
+                {% endif %}
+            </div>
+        </div>
+    </a>
+    {% if posts | length > 1 %}
+    <div class="mag-sidebar-stack">
+        {% for post in posts | slice(start=1) %}
+        {% if loop.index <= 3 %}
+        <a href="{{ post.url }}" class="mag-sidebar-card">
+            {% if post.cover %}
+            <img src="{{ post.cover }}" alt="" loading="lazy">
+            {% endif %}
+            <div class="post-card-body">
+                <h3>{{ post.title }}</h3>
+                {% if post.summary %}
+                <p>{{ post.summary }}</p>
+                {% endif %}
+                <div class="post-card-meta">
+                    <span class="post-card-read-time">{{ post.read_time }} min</span>
+                </div>
+            </div>
+        </a>
+        {% endif %}
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+{% if posts | length > 4 %}
+<div class="post-cards">
+    {% for post in posts | slice(start=4) %}
+    <a href="{{ post.url }}" class="post-card">
+        {% if post.cover %}
+        <img class="post-card-cover" src="{{ post.cover }}" alt="" loading="lazy">
+        {% endif %}
+        <div class="post-card-body">
+            <h3>{{ post.title }}</h3>
+            {% if post.summary %}
+            <p>{{ post.summary }}</p>
+            {% endif %}
+            <div class="post-card-meta">
+                <time>{{ post.date }}</time>
+                {% if post.read_time > 0 %}
+                <span class="post-card-read-time">{{ post.read_time }} min</span>
+                {% endif %}
+            </div>
+        </div>
+    </a>
+    {% endfor %}
+</div>
+{% endif %}
+{% endif %}

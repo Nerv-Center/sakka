@@ -1,0 +1,52 @@
+<div class="broadsheet-masthead">
+    <h1>{{ space.name }}</h1>
+    <p class="dateline">{{ space.description }}</p>
+</div>
+
+{% if posts | length > 0 %}
+<div class="broadsheet-lead">
+    <a href="{{ posts.0.url }}" class="broadsheet-lead-article">
+        {% if posts.0.cover %}
+        <img src="{{ posts.0.cover }}" alt="" loading="lazy">
+        {% endif %}
+        <h2>{{ posts.0.title }}</h2>
+        {% if posts.0.summary %}
+        <p>{{ posts.0.summary }}</p>
+        {% endif %}
+    </a>
+    {% if posts | length > 1 %}
+    <div>
+        <p class="broadsheet-section-label">Latest</p>
+        <ul class="broadsheet-sidebar-list">
+            {% for post in posts | slice(start=1) %}
+            {% if loop.index <= 4 %}
+            <li>
+                <a href="{{ post.url }}">
+                    <h4>{{ post.title }}</h4>
+                    <span class="bs-meta">{{ post.date }} · {{ post.read_time }} min read</span>
+                </a>
+            </li>
+            {% endif %}
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if posts | length > 5 %}
+<p class="broadsheet-section-label">More Stories</p>
+<div class="broadsheet-columns">
+    {% for post in posts | slice(start=5) %}
+    <a href="{{ post.url }}" class="broadsheet-col-article">
+        {% if post.cover %}
+        <img src="{{ post.cover }}" alt="" loading="lazy">
+        {% endif %}
+        <h4>{{ post.title }}</h4>
+        {% if post.summary %}
+        <p>{{ post.summary }}</p>
+        {% endif %}
+    </a>
+    {% endfor %}
+</div>
+{% endif %}

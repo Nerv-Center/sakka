@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import {
   getThemeFile, updateThemeFile, triggerBuild,
 } from '../api/client'
-import { parseCssVars, classifyValue, colorToHex, RANGE_META, VAR_GROUPS } from '../utils/css-vars'
+import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, RANGE_META, VAR_GROUPS } from '../utils/css-vars'
 import type { BaseCssVar } from '../utils/css-vars'
+import { applySeedToCSS } from '../utils/seed-palette'
 import { useSaveState } from '../composables/useSaveState'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
@@ -56,7 +57,18 @@ const pickerVar = computed(() => {
 // --- Theme state ---
 const fileContent = ref('')
 const originalContent = ref('')
-const cssVars = ref<BaseCssVar[]>([])
+
+// --- Light / Dark mode editing ---
+const editMode = ref<'light' | 'dark'>('light')
+const cssVarsLight = ref<BaseCssVar[]>([])
+const cssVarsDark = ref<BaseCssVar[]>([])
+
+const cssVars = computed(() =>
+  editMode.value === 'light' ? cssVarsLight.value : cssVarsDark.value,
+)
+
+// --- Seed palette ---
+const seedColor = ref('#2563eb')
 
 // --- Groups ---
 const activeGroup = ref('colors')
@@ -72,7 +84,7 @@ const activeGroupVars = computed(() => {
 // --- Computed ---
 const isDirty = computed(() => fileContent.value !== originalContent.value)
 const hasDecoImage = computed(() => {
-  const v = cssVars.value.find(v => v.name === 'deco-image')
+  const v = cssVarsLight.value.find(v => v.name === 'deco-image')
   return v ? v.value !== 'none' : false
 })
 
@@ -83,7 +95,13 @@ onMounted(async () => {
 
     fileContent.value = styleFile.content
     originalContent.value = styleFile.content
-    cssVars.value = parseCssVars(styleFile.content)
+    reparseVars()
+
+    // Default seed to current accent
+    const accent = cssVarsLight.value.find(v => v.name === 'accent')
+    if (accent && /^#[0-9a-f]{3,8}$/i.test(accent.value)) {
+      seedColor.value = accent.value
+    }
 
     previewUrl.value = '/'
   } catch (e: any) {
@@ -93,12 +111,31 @@ onMounted(async () => {
   }
 })
 
+function reparseVars() {
+  cssVarsLight.value = parseCssVars(fileContent.value, 'light')
+  cssVarsDark.value = parseCssVars(fileContent.value, 'dark')
+}
+
 // --- Update CSS var in file content ---
 function updateCssVar(name: string, newValue: string) {
   if (isReadOnly.value) return
-  const regex = new RegExp(`(--${name}\\s*:\\s*)[^;]+(;)`)
-  fileContent.value = fileContent.value.replace(regex, `$1${newValue}$2`)
 
+  if (editMode.value === 'light') {
+    // Target :root block
+    fileContent.value = replaceVarInBlock(
+      fileContent.value, /:root\s*\{[^}]+\}/, name, newValue,
+    )
+  } else {
+    // Target both dark blocks (explicit + @media auto)
+    fileContent.value = replaceVarInBlock(
+      fileContent.value, /\[data-theme="dark"\]\s*\{[^}]+\}/, name, newValue,
+    )
+    fileContent.value = replaceVarInBlock(
+      fileContent.value, /:root:not\(\[data-theme="light"\]\)\s*\{[^}]+\}/, name, newValue,
+    )
+  }
+
+  // Update reactive var list
   const v = cssVars.value.find(v => v.name === name)
   if (v) {
     v.value = newValue
@@ -110,14 +147,51 @@ function updateCssVar(name: string, newValue: string) {
   injectCssVar(name, newValue)
 }
 
-// --- Reset to saved state ---
-function resetAll() {
-  fileContent.value = originalContent.value
-  cssVars.value = parseCssVars(originalContent.value)
+// --- Seed palette generation ---
+function applySeed() {
+  if (isReadOnly.value) return
+  fileContent.value = applySeedToCSS(fileContent.value, seedColor.value)
+  reparseVars()
+
+  // Inject all vars for the current mode into the preview
   for (const v of cssVars.value) {
     injectCssVar(v.name, v.value)
   }
 }
+
+// --- Reset to saved state ---
+function resetAll() {
+  fileContent.value = originalContent.value
+  reparseVars()
+  syncPreviewMode()
+  for (const v of cssVars.value) {
+    injectCssVar(v.name, v.value)
+  }
+}
+
+// --- Preview mode sync ---
+function syncPreviewMode() {
+  try {
+    const doc = previewRef.value?.contentDocument
+    if (!doc) return
+    if (editMode.value === 'dark') {
+      doc.documentElement.setAttribute('data-theme', 'dark')
+    } else {
+      doc.documentElement.removeAttribute('data-theme')
+    }
+    // Inject current mode's vars into preview
+    for (const v of cssVars.value) {
+      doc.documentElement.style.setProperty(`--${v.name}`, v.value)
+    }
+  } catch {
+    // Cross-origin or iframe not ready
+  }
+}
+
+watch(editMode, () => {
+  openPicker.value = null
+  syncPreviewMode()
+})
 
 // --- Shared helpers ---
 function injectCssVar(name: string, value: string) {
@@ -150,9 +224,7 @@ function refreshPreview() {
   if (!iframe) return
   iframe.src = iframe.src
   iframe.addEventListener('load', () => {
-    for (const v of cssVars.value) {
-      injectCssVar(v.name, v.value)
-    }
+    syncPreviewMode()
   }, { once: true })
 }
 </script>
@@ -208,6 +280,30 @@ function refreshPreview() {
           <div class="i-carbon-locked text-sm"></div>
           Built-in
         </span>
+
+        <!-- Light / Dark mode toggle -->
+        <div class="flex items-center ml-2 rounded-md border border-gray-200 overflow-hidden">
+          <button
+            class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
+            :class="editMode === 'light'
+              ? 'bg-amber-50 text-amber-700 font-medium'
+              : 'bg-white text-gray-400 hover:text-gray-600'"
+            @click="editMode = 'light'"
+          >
+            <div class="i-carbon-sun inline-block text-sm align-middle mr-0.5"></div>
+            Light
+          </button>
+          <button
+            class="px-2.5 py-1 text-xs border-none border-l border-l-gray-200 cursor-pointer transition-colors"
+            :class="editMode === 'dark'
+              ? 'bg-gray-800 text-gray-100 font-medium'
+              : 'bg-white text-gray-400 hover:text-gray-600'"
+            @click="editMode = 'dark'"
+          >
+            <div class="i-carbon-moon inline-block text-sm align-middle mr-0.5"></div>
+            Dark
+          </button>
+        </div>
       </template>
 
       <template #preview>
@@ -220,14 +316,45 @@ function refreshPreview() {
       </template>
 
       <template #config>
-        <VarFieldList
-          :vars="activeGroupVars"
-          :read-only="isReadOnly"
-          :has-deco-image="hasDecoImage"
-          @update="updateCssVar"
-          @pick-color="openPickerAt"
-          @pick-image="mediaPickerVar = $event"
-        />
+        <!-- Seed palette (shown in Colors group) -->
+        <div
+          v-if="activeGroup === 'colors' && !isReadOnly"
+          class="flex items-center gap-2 mb-3 pb-3 border-b border-gray-100"
+        >
+          <span class="text-xs text-gray-500 whitespace-nowrap">Seed</span>
+          <input
+            type="color"
+            v-model="seedColor"
+            class="w-7 h-7 p-0 border border-gray-300 rounded cursor-pointer"
+          >
+          <input
+            type="text"
+            v-model="seedColor"
+            class="w-20 px-1.5 py-1 text-xs font-mono rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+          >
+          <button
+            class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
+            @click="applySeed"
+          >
+            Generate
+          </button>
+          <span class="text-[10px] text-gray-300">Pick a color, generate full palette</span>
+        </div>
+
+        <!-- Variable fields -->
+        <div v-if="activeGroupVars.length > 0">
+          <VarFieldList
+            :vars="activeGroupVars"
+            :read-only="isReadOnly"
+            :has-deco-image="hasDecoImage"
+            @update="updateCssVar"
+            @pick-color="openPickerAt"
+            @pick-image="mediaPickerVar = $event"
+          />
+        </div>
+        <div v-else class="text-sm text-gray-400">
+          No {{ editMode }} mode overrides for this group.
+        </div>
       </template>
     </UiEditor>
 

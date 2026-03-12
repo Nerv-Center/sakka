@@ -1,0 +1,16 @@
+<div class="masonry">
+{% for post in posts %}
+    <a href="{{ post.url }}" class="masonry-card">
+        {% if post.cover %}
+        <img src="{{ post.cover }}" alt="" loading="lazy">
+        {% endif %}
+        <div class="masonry-overlay">
+            <h3>{{ post.title }}</h3>
+            <div class="masonry-meta">
+                {{ post.read_time }} min
+                {% if post.tags | length > 0 %} · {{ post.tags.0 }}{% endif %}
+            </div>
+        </div>
+    </a>
+{% endfor %}
+</div>

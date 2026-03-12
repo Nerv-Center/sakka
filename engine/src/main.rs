@@ -26,6 +26,7 @@ fn main() -> Result<()> {
             &project_dir, &output, drafts,
             &sakka_db::settings::SiteOverrides::default(),
             sakka_content::compiler::typst_compiler::DEFAULT_SPOILER_REVEAL_LABEL,
+            r#"[{"type":"spaces"}]"#,
         ),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {

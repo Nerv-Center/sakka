@@ -1,20 +1,26 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ChromePicker } from 'vue-color'
+import 'vue-color/style.css'
 import {
   getSpace, updateSpace, getSettings,
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
 } from '../api/client'
 import type { SpaceInfo, CategoryInfo, PostInfo } from '../api/types'
+import { colorToHex } from '../utils/css-vars'
 import { useSaveState } from '../composables/useSaveState'
 import { useFormSnapshot } from '../composables/useFormSnapshot'
+import { useColorPicker } from '../composables/useColorPicker'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import SectionCard from '../components/ui/SectionCard.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
 import DeleteCategoryModal from '../components/DeleteCategoryModal.vue'
+import MediaPickerModal from '../components/MediaPickerModal.vue'
 import SearchSelect from '../components/SearchSelect.vue'
+import LayoutPicker from '../components/LayoutPicker.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,8 +36,12 @@ const spaceName = ref('')
 const spaceDescription = ref('')
 const spaceTheme = ref('')
 const spaceType = ref('blog')
+const spaceLayout = ref('')
+const spaceCover = ref('')
+const spaceCoverDisplay = ref('dominant')
+const showCoverPicker = ref(false)
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value,
+  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
 ])
 
 // Categories
@@ -47,6 +57,53 @@ const deletingPosts = ref<PostInfo[]>([])
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
 
+// --- Category icon picker ---
+const iconPickerCatSlug = ref<string | null>(null)
+
+function openIconPicker(cat: CategoryInfo) {
+  iconPickerCatSlug.value = cat.slug
+}
+
+function handleIconSelect(url: string) {
+  const filename = url.replace(/^\/media\//, '')
+  const catSlug = iconPickerCatSlug.value
+  iconPickerCatSlug.value = null
+  if (!catSlug) return
+  const cat = categories.value.find(c => c.slug === catSlug)
+  if (cat) {
+    cat.icon = filename
+    updateCatField(cat, 'icon', filename)
+  }
+}
+
+function clearIcon(cat: CategoryInfo) {
+  cat.icon = null
+  updateCatField(cat, 'icon', '')
+}
+
+// --- Category color picker ---
+const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
+const pickerPosition = ref({ top: 0, left: 0 })
+const pickerCatSlug = ref<string | null>(null)
+
+function openColorPickerAt(cat: CategoryInfo, event: MouseEvent) {
+  pickerCatSlug.value = cat.slug
+  const el = event.currentTarget as HTMLElement
+  const rect = el.getBoundingClientRect()
+  const pickerHeight = 230
+  const fitsBelow = rect.bottom + pickerHeight + 8 < window.innerHeight
+  pickerPosition.value = {
+    top: fitsBelow ? rect.bottom + 4 : rect.top - pickerHeight - 4,
+    left: rect.left,
+  }
+  togglePicker(cat.slug)
+}
+
+const pickerCat = computed(() => {
+  if (!pickerCatSlug.value) return null
+  return categories.value.find(c => c.slug === pickerCatSlug.value) ?? null
+})
+
 onMounted(async () => {
   try {
     const [spaceData, settings, cats, spaces] = await Promise.all([
@@ -60,6 +117,9 @@ onMounted(async () => {
     spaceDescription.value = spaceData.description ?? ''
     spaceTheme.value = spaceData.theme ?? ''
     spaceType.value = spaceData.space_type ?? 'blog'
+    spaceLayout.value = spaceData.layout ?? ''
+    spaceCover.value = spaceData.cover ?? ''
+    spaceCoverDisplay.value = spaceData.cover_display ?? 'dominant'
     themes.value = settings.themes
     defaultTheme.value = settings.config.default_theme ?? 'default'
     categories.value = cats
@@ -95,6 +155,9 @@ function saveSpace() {
       description: spaceDescription.value || undefined,
       theme: spaceTheme.value || undefined,
       space_type: spaceType.value,
+      layout: spaceLayout.value || undefined,
+      cover: spaceCover.value || undefined,
+      cover_display: spaceCover.value ? spaceCoverDisplay.value : undefined,
     })
     takeSnapshot()
   })
@@ -135,6 +198,17 @@ async function finishRename(cat: CategoryInfo) {
     if (idx !== -1) categories.value[idx] = updated
   } catch (e: any) {
     error.value = e.message || 'Failed to rename category'
+  }
+}
+
+async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value: string) {
+  error.value = ''
+  try {
+    const updated = await updateCategory(slug, cat.slug, { [field]: value })
+    const idx = categories.value.findIndex(c => c.slug === cat.slug)
+    if (idx !== -1) categories.value[idx] = updated
+  } catch (e: any) {
+    error.value = e.message || `Failed to update category ${field}`
   }
 }
 
@@ -219,7 +293,6 @@ async function handleDeleteCategory(
         <div class="i-carbon-arrow-left text-base"></div>
         Spaces
       </button>
-      <div class="flex-1"></div>
       <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSpace">
         {{ saving ? 'Saving...' : 'Save' }}
       </button>
@@ -267,6 +340,48 @@ async function handleDeleteCategory(
             <div>
               <label class="text-xs text-gray-500 block mb-1">Theme</label>
               <SearchSelect v-model="spaceTheme" :options="themeOptions" placeholder="Select theme..." />
+            </div>
+            <div v-if="spaceType === 'blog'">
+              <label class="text-xs text-gray-500 block mb-1">Layout</label>
+              <LayoutPicker v-model="spaceLayout" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500 block mb-1">Cover Image</label>
+              <div v-if="spaceCover" class="space-y-2">
+                <div class="rounded-md overflow-hidden border border-gray-200 bg-gray-50">
+                  <img
+                    :src="`/media/${spaceCover}`"
+                    :alt="spaceCover"
+                    class="w-full h-32 object-cover"
+                  />
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-xs text-gray-500 truncate">{{ spaceCover }}</span>
+                  <button
+                    class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
+                    @click="spaceCover = ''"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+              <button
+                class="w-full text-xs px-3 py-1.5 rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 cursor-pointer"
+                @click="showCoverPicker = true"
+              >
+                {{ spaceCover ? 'Change cover' : 'Choose from media' }}
+              </button>
+            </div>
+            <div v-if="spaceCover">
+              <label class="text-xs text-gray-500 block mb-1">Card Display</label>
+              <select
+                v-model="spaceCoverDisplay"
+                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+              >
+                <option value="dominant">Dominant — large image, text below</option>
+                <option value="glass">Glass — frosted overlay on image</option>
+                <option value="banner">Banner — compact image band</option>
+              </select>
             </div>
             <div class="flex items-center gap-2 pt-1">
               <button
@@ -323,6 +438,25 @@ async function handleDeleteCategory(
               :key="cat.slug"
               class="py-2 flex items-center gap-2"
             >
+              <!-- Color dot -->
+              <button
+                class="cat-color-swatch"
+                :style="{ background: cat.color || '#d1d5db' }"
+                title="Category color"
+                @click="openColorPickerAt(cat, $event)"
+              ></button>
+
+              <!-- Icon -->
+              <button
+                class="cat-icon-btn"
+                :title="cat.icon ? 'Change icon (right-click to remove)' : 'Set icon'"
+                @click="openIconPicker(cat)"
+                @contextmenu.prevent="cat.icon ? clearIcon(cat) : openIconPicker(cat)"
+              >
+                <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
+                <div v-else class="i-carbon-image text-xs text-gray-300"></div>
+              </button>
+
               <!-- Name (editable) -->
               <div class="flex-1 min-w-0">
                 <template v-if="editingCategory === cat.slug">
@@ -379,6 +513,28 @@ async function handleDeleteCategory(
     @close="confirmDeleteEmpty = null"
   />
 
+  <!-- Category color picker -->
+  <Teleport to="body">
+    <div
+      v-if="openPicker && pickerCat"
+      data-color-picker
+      class="fixed z-[9999]"
+      :style="{ top: pickerPosition.top + 'px', left: pickerPosition.left + 'px' }"
+      @mousedown.stop
+    >
+      <ChromePicker
+        :model-value="colorToHex(pickerCat.color || '#6366f1')"
+        @update:model-value="handlePickerChange(pickerCat!.slug, $event, (slug, hex) => {
+          const cat = categories.find(c => c.slug === slug)
+          if (cat) {
+            cat.color = hex
+            updateCatField(cat, 'color', hex)
+          }
+        })"
+      />
+    </div>
+  </Teleport>
+
   <!-- Delete category with post picker -->
   <DeleteCategoryModal
     v-if="deletingCategory"
@@ -390,4 +546,57 @@ async function handleDeleteCategory(
     @confirm="handleDeleteCategory"
     @close="deletingCategory = null; deletingPosts = []"
   />
+
+  <!-- Cover image picker -->
+  <MediaPickerModal
+    v-if="showCoverPicker"
+    @select="(url: string) => { spaceCover = url.split('/').pop()!; showCoverPicker = false }"
+    @close="showCoverPicker = false"
+  />
+
+  <!-- Category icon picker -->
+  <MediaPickerModal
+    v-if="iconPickerCatSlug"
+    @select="handleIconSelect"
+    @close="iconPickerCatSlug = null"
+  />
 </template>
+
+<style scoped>
+.cat-icon-btn {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 4px;
+  border: 1px dashed #e5e7eb;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: white;
+  padding: 0;
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+.cat-icon-btn:hover {
+  border-color: #6366f1;
+  border-style: solid;
+}
+.cat-icon-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.cat-color-swatch {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  border: 2px solid #e5e7eb;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s;
+}
+.cat-color-swatch:hover {
+  border-color: #6366f1;
+}
+</style>

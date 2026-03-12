@@ -72,6 +72,42 @@ pub async fn list_by_uploader(
     Ok(rows)
 }
 
+/// Media row enriched with the uploader's display name (LEFT JOIN on users).
+#[derive(Debug, Clone)]
+pub struct MediaRowWithUser {
+    pub row:              MediaRow,
+    pub uploaded_by_name: Option<String>,
+}
+
+pub async fn list_with_usernames(
+    pool: &SqlitePool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<MediaRowWithUser>> {
+    let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, Option<String>)>(
+        "SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
+                COALESCE(u.display_name, u.username) AS uploader_name
+         FROM media m
+         LEFT JOIN users u ON u.id = m.uploaded_by
+         ORDER BY m.uploaded_at DESC
+         LIMIT ? OFFSET ?",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(filename, content_type, size, sha256, uploaded_at, uploaded_by, uploader_name)| {
+            MediaRowWithUser {
+                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by },
+                uploaded_by_name: uploader_name,
+            }
+        })
+        .collect())
+}
+
 pub async fn delete(pool: &SqlitePool, filename: &str) -> Result<()> {
     sqlx::query("DELETE FROM media WHERE filename = ?")
         .bind(filename)
@@ -422,5 +458,53 @@ mod tests {
             found.uploaded_by.is_none(),
             "uploaded_by must be SET NULL after user deletion"
         );
+    }
+
+    #[tokio::test]
+    async fn test_list_with_usernames_joins_display_name() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        // Set a display name on the user.
+        sqlx::query("UPDATE users SET display_name = ? WHERE id = ?")
+            .bind("Alice W.")
+            .bind(uid)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut row = make_row("photo.png");
+        row.uploaded_by = Some(uid);
+        upsert(&pool, &row).await.unwrap();
+
+        // Also insert a file with no uploader.
+        let anon = make_row("anon.png");
+        upsert(&pool, &anon).await.unwrap();
+
+        let results = list_with_usernames(&pool, 100, 0).await.unwrap();
+        assert_eq!(results.len(), 2);
+
+        // Find the one with an uploader.
+        let with_user = results.iter().find(|r| r.row.filename == "photo.png").unwrap();
+        assert_eq!(with_user.uploaded_by_name.as_deref(), Some("Alice W."));
+
+        // The anonymous one should have None.
+        let without_user = results.iter().find(|r| r.row.filename == "anon.png").unwrap();
+        assert!(without_user.uploaded_by_name.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_list_with_usernames_falls_back_to_username() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "bob").await;
+        // display_name is NULL by default from make_user.
+
+        let mut row = make_row("bob-photo.png");
+        row.uploaded_by = Some(uid);
+        upsert(&pool, &row).await.unwrap();
+
+        let results = list_with_usernames(&pool, 100, 0).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].uploaded_by_name.as_deref(), Some("bob"));
     }
 }

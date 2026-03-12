@@ -3,60 +3,53 @@
 {% block title %}{{ space.name }} — {{ site.title }}{% endblock %}
 
 {% block head %}
-<link rel="canonical" href="{{ site.base_url }}/{{ space.slug }}/">
+<link rel="canonical" href="{{ site.base_url }}{{ space.base_path }}/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{{ space.name }} — {{ site.title }}">
-<meta property="og:url" content="{{ site.base_url }}/{{ space.slug }}/">
+<meta property="og:url" content="{{ site.base_url }}{{ space.base_path }}/">
 {% if space.description %}<meta property="og:description" content="{{ space.description }}">
 <meta name="description" content="{{ space.description }}">{% endif %}
 {% endblock %}
 
 {% block content %}
 <div class="space-index">
-    <h1>{{ space.name }}</h1>
-    {% if space.description %}
-    <p class="space-description">{{ space.description }}</p>
+    {% set has_masthead = false %}
+    {% for s in sections %}
+        {% if s.section_type == "masthead" %}{% set_global has_masthead = true %}{% endif %}
+    {% endfor %}
+
+    {% if not has_masthead %}
+    <div class="space-header">
+        <h1>{{ space.name }}</h1>
+        {% if space.description %}
+        <p class="space-header-desc">{{ space.description }}</p>
+        {% endif %}
+        {% if categories | length > 1 %}
+        <nav class="cat-nav">
+            {% for cat in categories %}
+            <a href="{{ site.base_url }}{{ space.base_path }}/{{ cat.slug }}/">{{ cat.name }}</a>
+            {% endfor %}
+        </nav>
+        {% endif %}
+    </div>
     {% endif %}
 
-    <section class="categories">
-        <h2>Categories</h2>
-        <ul>
-        {% for cat in categories %}
-            <li>
-                <a href="{{ site.base_url }}/{{ space.slug }}/{{ cat.slug }}/">{{ cat.name }}</a>
-                <span class="count">({{ cat.post_count }})</span>
-            </li>
-        {% endfor %}
-        </ul>
-    </section>
-
-    {% if recent_posts | length > 0 %}
-    <section class="recent-posts">
-        <h2>Recent Posts</h2>
-        <div class="post-cards">
-        {% for post in recent_posts %}
-            <article class="post-card">
-                {% if post.cover %}
-                <a href="{{ post.url }}" class="post-card-cover">
-                    <img src="{{ post.cover }}" alt="" loading="lazy">
-                </a>
-                {% endif %}
-                <div class="post-card-body">
-                    <h3><a href="{{ post.url }}">{{ post.title }}</a></h3>
-                    <div class="post-card-meta">
-                        <time>{{ post.date }}</time>
-                        {% if post.read_time > 0 %}
-                        <span class="read-time">{{ post.read_time }} min read</span>
-                        {% endif %}
-                    </div>
-                    {% if post.summary %}
-                    <p>{{ post.summary }}</p>
-                    {% endif %}
-                </div>
-            </article>
-        {% endfor %}
-        </div>
-    </section>
-    {% endif %}
+    {% for section in sections %}
+        {% if section.section_type == "post_grid" %}
+            {% include "partials/section_post_grid.html" %}
+        {% elif section.section_type == "post_hero" %}
+            {% include "partials/section_post_hero.html" %}
+        {% elif section.section_type == "post_masonry" %}
+            {% include "partials/section_post_masonry.html" %}
+        {% elif section.section_type == "post_list" %}
+            {% include "partials/section_post_list.html" %}
+        {% elif section.section_type == "post_lead" %}
+            {% include "partials/section_post_lead.html" %}
+        {% elif section.section_type == "post_columns" %}
+            {% include "partials/section_post_columns.html" %}
+        {% elif section.section_type == "masthead" %}
+            {% include "partials/section_masthead.html" %}
+        {% endif %}
+    {% endfor %}
 </div>
 {% endblock %}

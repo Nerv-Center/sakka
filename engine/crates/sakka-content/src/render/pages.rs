@@ -1,11 +1,13 @@
 use anyhow::Result;
 use regex::Regex;
 use serde::Serialize;
+use std::collections::HashMap;
 use tera::Context;
 
 use crate::content::graph::{
-    CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
+    type_prefix, CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
+use crate::content::space::{resolve_cover_display, resolve_sections, section_post_demand};
 
 use super::templates::TemplateEngine;
 
@@ -15,20 +17,34 @@ struct SiteView {
     base_url: String,
     description: String,
     default_license: String,
+    footer_text: String,
 }
 
 #[derive(Serialize)]
 struct SpaceNav {
     name: String,
     slug: String,
+    base_path: String,
 }
 
 #[derive(Serialize)]
 struct SpaceView {
     name: String,
     slug: String,
+    base_path: String,
     description: String,
     post_count: usize,
+    space_type: String,
+    latest_post: Option<PostPreview>,
+    cover: String,
+    cover_display: String,
+}
+
+#[derive(Serialize)]
+struct PostPreview {
+    title: String,
+    date: String,
+    url: String,
 }
 
 #[derive(Serialize)]
@@ -74,10 +90,86 @@ struct PostView {
     toc: Vec<TocEntry>,
 }
 
+/// A resolved section with pre-allocated posts for template rendering.
+#[derive(Serialize)]
+struct SectionView {
+    section_type: String,
+    posts: Vec<PostView>,
+    props: HashMap<String, serde_json::Value>,
+}
+
+/// Lightweight post card for home page sections (no body/toc).
+#[derive(Serialize, Clone)]
+struct PostCard {
+    title: String,
+    date: String,
+    summary: String,
+    url: String,
+    cover: String,
+    read_time: usize,
+    space_name: String,
+    space_type: String,
+    tags: Vec<String>,
+}
+
+/// A resolved home page section for template rendering.
+#[derive(Serialize)]
+struct HomeSectionView {
+    section_type: String,
+    // Hero fields
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subtitle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cta_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cta_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bg_image: Option<String>,
+    // Text section
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<String>,
+    // Post cards (for recent_posts / featured_posts)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    posts: Vec<PostCard>,
+    // Spaces (for spaces section)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    spaces: Vec<SpaceView>,
+}
+
 #[derive(Serialize)]
 struct WikiAncestorView {
     title: String,
     url: String,
+}
+
+#[derive(Serialize)]
+struct WikiSidebarCategory {
+    name: String,
+    slug: String,
+    pages: Vec<WikiSidebarPage>,
+}
+
+#[derive(Serialize)]
+struct WikiSidebarPage {
+    title: String,
+    url: String,
+    slug: String,
+    active: bool,
+    children: Vec<WikiSidebarPage>,
+}
+
+#[derive(Serialize)]
+struct WikiCategoryCardView {
+    name: String,
+    slug: String,
+    description: String,
+    icon: String,
+    color: String,
+    page_count: usize,
+    preview_pages: Vec<PostLink>,
+    extra_count: usize,
 }
 
 #[derive(Serialize)]
@@ -94,6 +186,33 @@ struct PaginationView {
 struct BacklinkView {
     title: String,
     url: String,
+}
+
+/// A note with its backlinks, for the notes stream.
+#[derive(Serialize)]
+struct NoteView {
+    title: String,
+    date: String,
+    tags: Vec<String>,
+    summary: String,
+    url: String,
+    backlinks: Vec<BacklinkView>,
+    backlink_count: usize,
+}
+
+/// A group of notes sharing the same month, for date-grouped display.
+#[derive(Serialize)]
+struct NoteGroup {
+    label: String,
+    notes: Vec<NoteView>,
+}
+
+/// A note ranked by connection count, for the "most connected" sidebar.
+#[derive(Serialize)]
+struct NoteConnectionView {
+    title: String,
+    url: String,
+    count: usize,
 }
 
 #[derive(Serialize)]
@@ -118,19 +237,37 @@ impl SiteView {
             base_url: config.base_url.clone(),
             description: config.description.clone().unwrap_or_default(),
             default_license: config.default_license.clone().unwrap_or_default(),
+            footer_text: config.footer_text.clone().unwrap_or_default(),
         }
     }
 }
 
-fn space_nav(graph: &ContentGraph) -> Vec<SpaceNav> {
-    graph
-        .spaces()
-        .iter()
-        .map(|(_, data)| SpaceNav {
+/// Insert navigation context: for each content type, if there is exactly
+/// one space its name and slug are passed directly; if there are two or
+/// more, the template shows a directory link instead.
+fn insert_nav(ctx: &mut Context, graph: &ContentGraph) {
+    let spaces = graph.spaces();
+    let mut blogs = Vec::new();
+    let mut wikis = Vec::new();
+    let mut notes = Vec::new();
+
+    for (_, data) in spaces {
+        let prefix = type_prefix(&data.config.space_type);
+        let nav = SpaceNav {
             name: data.config.name.clone(),
+            base_path: format!("/{}/{}", prefix, data.slug),
             slug: data.slug.clone(),
-        })
-        .collect()
+        };
+        match data.config.space_type.as_str() {
+            "wiki" => wikis.push(nav),
+            "notes" => notes.push(nav),
+            _ => blogs.push(nav),
+        }
+    }
+
+    ctx.insert("nav_blogs", &blogs);
+    ctx.insert("nav_wikis", &wikis);
+    ctx.insert("nav_notes", &notes);
 }
 
 /// Returns `(display_name, badge_filename, deed_url)` for a license slug.
@@ -157,6 +294,42 @@ fn read_time(html: &str) -> usize {
         return 0;
     }
     (words + 199) / 200
+}
+
+/// Turn "2026-03-10" into "March 2026". Returns the raw string on parse failure.
+fn month_label(date: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ];
+    let parts: Vec<&str> = date.split('-').collect();
+    if parts.len() >= 2 {
+        if let (Ok(year), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<usize>()) {
+            if month >= 1 && month <= 12 {
+                return format!("{} {}", MONTHS[month - 1], year);
+            }
+        }
+    }
+    date.to_string()
+}
+
+/// Group a sorted (newest-first) list of NoteViews by month.
+fn group_notes_by_month(notes: Vec<NoteView>) -> Vec<NoteGroup> {
+    let mut groups: Vec<NoteGroup> = Vec::new();
+    for note in notes {
+        let label = month_label(&note.date);
+        if let Some(last) = groups.last_mut() {
+            if last.label == label {
+                last.notes.push(note);
+                continue;
+            }
+        }
+        groups.push(NoteGroup {
+            label,
+            notes: vec![note],
+        });
+    }
+    groups
 }
 
 /// Slugify a heading string into a URL-friendly anchor ID.
@@ -219,7 +392,8 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
     let (lic_name, lic_badge, lic_url) = license_meta(&effective_license);
     let (cat_id, cat) = graph.parent_category(content_id);
     let (_, sub) = graph.parent_space_of_category(cat_id);
-    let og_image = format!("{}/{}/{}/og-image.png", sub.slug, cat.slug, data.slug);
+    let prefix = type_prefix(&sub.config.space_type);
+    let og_image = format!("{}/{}/{}/{}/og-image.png", prefix, sub.slug, cat.slug, data.slug);
     let raw_html = data.compiled_html.clone().unwrap_or_default();
     let rt = read_time(&raw_html);
     let (body, toc) = extract_toc(&raw_html);
@@ -239,7 +413,9 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         license_name: lic_name.to_string(),
         license_badge: lic_badge.to_string(),
         license_url: lic_url.to_string(),
-        cover: data.frontmatter.cover.clone().unwrap_or_default(),
+        cover: data.frontmatter.cover.as_deref()
+            .map(|c| format!("{}/media/{}", graph.config().base_url, c))
+            .unwrap_or_default(),
         og_image,
         read_time: rt,
         toc,
@@ -251,6 +427,144 @@ fn sort_sticky_then_date(posts: &mut [PostView]) {
     posts.sort_by(|a, b| b.sticky.cmp(&a.sticky).then(b.date.cmp(&a.date)));
 }
 
+fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPreview> {
+    let mut posts: Vec<(ContentId, &ContentData)> = graph
+        .categories_of(space)
+        .iter()
+        .flat_map(|(cat_id, _)| {
+            graph
+                .contents_of(*cat_id)
+                .into_iter()
+                .filter(|(_, data)| data.frontmatter.visibility == "public")
+        })
+        .collect();
+    posts.sort_by(|a, b| b.1.frontmatter.date.cmp(&a.1.frontmatter.date));
+    posts.first().map(|(cid, data)| PostPreview {
+        title: data.frontmatter.title.clone(),
+        date: data.frontmatter.date.clone(),
+        url: graph.url_path(*cid, &graph.config().base_url),
+    })
+}
+
+/// Build sidebar tree for wiki navigation.
+/// Groups pages by category, with root pages and their children nested.
+/// If `active_slug` is provided, the matching page gets `active: true`.
+fn wiki_sidebar(
+    graph: &ContentGraph,
+    space: SpaceId,
+    active_slug: Option<&str>,
+) -> Vec<WikiSidebarCategory> {
+    let base_url = &graph.config().base_url;
+    graph
+        .categories_of(space)
+        .iter()
+        .filter_map(|(cat_id, cat_data)| {
+            let all_contents = graph.contents_of(*cat_id);
+            let public: Vec<_> = all_contents
+                .iter()
+                .filter(|(_, d)| d.frontmatter.visibility == "public")
+                .collect();
+            if public.is_empty() {
+                return None;
+            }
+
+            // Root pages: no parent
+            let mut root_pages: Vec<WikiSidebarPage> = public
+                .iter()
+                .filter(|(_, d)| d.frontmatter.parent.is_none())
+                .map(|(cid, d)| {
+                    let slug = d.slug.clone();
+                    let children: Vec<WikiSidebarPage> = public
+                        .iter()
+                        .filter(|(_, cd)| cd.frontmatter.parent.as_deref() == Some(&slug))
+                        .map(|(ccid, cd)| WikiSidebarPage {
+                            title: cd.frontmatter.title.clone(),
+                            url: graph.url_path(*ccid, base_url),
+                            slug: cd.slug.clone(),
+                            active: active_slug == Some(cd.slug.as_str()),
+                            children: vec![],
+                        })
+                        .collect();
+                    WikiSidebarPage {
+                        title: d.frontmatter.title.clone(),
+                        url: graph.url_path(*cid, base_url),
+                        slug: slug.clone(),
+                        active: active_slug == Some(slug.as_str()),
+                        children,
+                    }
+                })
+                .collect();
+            root_pages.sort_by(|a, b| a.title.cmp(&b.title));
+
+            Some(WikiSidebarCategory {
+                name: cat_data.config.name.clone(),
+                slug: cat_data.slug.clone(),
+                pages: root_pages,
+            })
+        })
+        .collect()
+}
+
+/// Build category cards for wiki index page.
+/// Each card shows category name, description, page count, and a preview of up to 3 pages.
+fn wiki_category_cards(
+    graph: &ContentGraph,
+    space: SpaceId,
+) -> Vec<WikiCategoryCardView> {
+    use crate::content::category::CATEGORY_PALETTE;
+
+    let base_url = &graph.config().base_url;
+    let mut idx = 0usize;
+    graph
+        .categories_of(space)
+        .iter()
+        .filter_map(|(cat_id, cat_data)| {
+            let public: Vec<_> = graph
+                .contents_of(*cat_id)
+                .into_iter()
+                .filter(|(_, d)| d.frontmatter.visibility == "public")
+                .collect();
+            let page_count = public.len();
+            if page_count == 0 {
+                return None;
+            }
+            let preview_pages: Vec<PostLink> = public
+                .iter()
+                .filter(|(_, d)| d.frontmatter.parent.is_none())
+                .map(|(cid, d)| PostLink {
+                    title: d.frontmatter.title.clone(),
+                    url: graph.url_path(*cid, base_url),
+                })
+                .collect();
+            let extra_count = page_count.saturating_sub(6.min(preview_pages.len()));
+            // Only accept file-path icons (must have a dot for the extension);
+            // legacy emoji values are cleared to empty so the template falls
+            // back to the color dot.
+            let icon = cat_data
+                .config
+                .icon
+                .as_deref()
+                .filter(|s| s.contains('.'))
+                .unwrap_or_default()
+                .to_string();
+            let color = cat_data.config.color.clone().unwrap_or_else(|| {
+                CATEGORY_PALETTE[idx % CATEGORY_PALETTE.len()].to_string()
+            });
+            idx += 1;
+            Some(WikiCategoryCardView {
+                name: cat_data.config.name.clone(),
+                slug: cat_data.slug.clone(),
+                description: cat_data.config.description.clone().unwrap_or_default(),
+                icon,
+                color,
+                page_count,
+                preview_pages,
+                extra_count,
+            })
+        })
+        .collect()
+}
+
 fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
     let sub = graph.space(space);
     sub.config
@@ -259,25 +573,327 @@ fn theme_for_space(graph: &ContentGraph, space: SpaceId) -> &str {
         .unwrap_or(graph.config().theme())
 }
 
-pub fn render_home(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
-    let theme = graph.config().theme();
-    let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+/// Returns the URL path to a theme's static directory.
+/// Non-default themes use `/static/themes/{name}`, default uses `/static`.
+fn theme_static_path(graph: &ContentGraph, theme: &str) -> String {
+    let base = &graph.config().base_url;
+    let default = graph.config().theme();
+    if theme == default {
+        format!("{}/static", base)
+    } else {
+        format!("{}/static/themes/{}", base, theme)
+    }
+}
 
-    ctx.insert(
-        "spaces",
-        &graph
-            .spaces()
-            .iter()
-            .map(|(sub_id, data)| SpaceView {
+/// Insert site-wide and theme-specific context into a Tera context.
+fn insert_site(ctx: &mut Context, graph: &ContentGraph, theme: &str) {
+    ctx.insert("site", &SiteView::from_graph(graph));
+    ctx.insert("theme_static", &theme_static_path(graph, theme));
+}
+
+/// Render the /blogs/ directory page listing all blog spaces.
+pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+    let theme = graph.config().theme();
+    let spaces: Vec<SpaceView> = graph
+        .spaces()
+        .iter()
+        .filter(|(_, data)| data.config.space_type != "wiki" && data.config.space_type != "notes")
+        .map(|(sub_id, data)| SpaceView {
+            name: data.config.name.clone(),
+            base_path: format!("/blogs/{}", data.slug),
+            slug: data.slug.clone(),
+            description: data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(*sub_id),
+            space_type: "blog".to_string(),
+            latest_post: latest_post_preview(graph, *sub_id),
+            cover: data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+        })
+        .collect();
+
+    if spaces.is_empty() {
+        return Err(anyhow::anyhow!("no blog spaces"));
+    }
+
+    let mut ctx = Context::new();
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
+    ctx.insert("spaces", &spaces);
+    engine.render(theme, "blogs_directory.html", &ctx)
+}
+
+/// Render the /wikis/ directory page listing all wiki spaces.
+pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+    let theme = graph.config().theme();
+    let spaces: Vec<SpaceView> = graph
+        .spaces()
+        .iter()
+        .filter(|(_, data)| data.config.space_type == "wiki")
+        .map(|(sub_id, data)| SpaceView {
+            name: data.config.name.clone(),
+            base_path: format!("/wikis/{}", data.slug),
+            slug: data.slug.clone(),
+            description: data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(*sub_id),
+            space_type: "wiki".to_string(),
+            latest_post: latest_post_preview(graph, *sub_id),
+            cover: data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+        })
+        .collect();
+
+    if spaces.is_empty() {
+        return Err(anyhow::anyhow!("no wiki spaces"));
+    }
+
+    let mut ctx = Context::new();
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
+    ctx.insert("spaces", &spaces);
+    engine.render(theme, "wikis_directory.html", &ctx)
+}
+
+/// Render the /notes/ directory page listing all notes spaces.
+pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+    let theme = graph.config().theme();
+    let spaces: Vec<SpaceView> = graph
+        .spaces()
+        .iter()
+        .filter(|(_, data)| data.config.space_type == "notes")
+        .map(|(sub_id, data)| SpaceView {
+            name: data.config.name.clone(),
+            base_path: format!("/notes/{}", data.slug),
+            slug: data.slug.clone(),
+            description: data.config.description.clone().unwrap_or_default(),
+            post_count: graph.post_count_for_space(*sub_id),
+            space_type: "notes".to_string(),
+            latest_post: latest_post_preview(graph, *sub_id),
+            cover: data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+        })
+        .collect();
+
+    if spaces.is_empty() {
+        return Err(anyhow::anyhow!("no notes spaces"));
+    }
+
+    let mut ctx = Context::new();
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
+    ctx.insert("spaces", &spaces);
+    engine.render(theme, "notes_directory.html", &ctx)
+}
+
+fn post_card(graph: &ContentGraph, cid: ContentId) -> PostCard {
+    let data = graph.content(cid);
+    let url = graph.url_path(cid, &graph.config().base_url);
+    let (cat_id, _) = graph.parent_category(cid);
+    let (_, space) = graph.parent_space_of_category(cat_id);
+    let raw_html = data.compiled_html.as_deref().unwrap_or_default();
+    PostCard {
+        title: data.frontmatter.title.clone(),
+        date: data.frontmatter.date.clone(),
+        summary: data.frontmatter.summary.clone().unwrap_or_default(),
+        url,
+        cover: data.frontmatter.cover.as_deref()
+            .map(|c| format!("/media/{}", c))
+            .unwrap_or_default(),
+        read_time: read_time(raw_html),
+        space_name: space.config.name.clone(),
+        space_type: space.config.space_type.clone(),
+        tags: data.frontmatter.tags.clone(),
+    }
+}
+
+/// Collect all public posts across all spaces, sorted by date descending.
+fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
+    let mut posts: Vec<(ContentId, &str)> = graph
+        .all_content()
+        .into_iter()
+        .filter_map(|(cid, _, _)| {
+            let data = graph.content(cid);
+            if data.frontmatter.visibility == "public" {
+                Some((cid, data.frontmatter.date.as_str()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    posts.sort_by(|a, b| b.1.cmp(a.1));
+    posts.into_iter().map(|(cid, _)| cid).collect()
+}
+
+/// Find a post by its full slug path: "space_slug/category_slug/post_slug".
+fn find_post_by_path(graph: &ContentGraph, path: &str) -> Option<ContentId> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let (space_slug, cat_slug, post_slug) = (parts[0], parts[1], parts[2]);
+    for (space_id, space_data) in graph.spaces() {
+        if space_data.slug != space_slug {
+            continue;
+        }
+        for (cat_id, cat_data) in graph.categories_of(space_id) {
+            if cat_data.slug != cat_slug {
+                continue;
+            }
+            for (cid, content_data) in graph.contents_of(cat_id) {
+                if content_data.slug == post_slug {
+                    return Some(cid);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
+    graph
+        .spaces()
+        .iter()
+        .map(|(sub_id, data)| {
+            let prefix = type_prefix(&data.config.space_type);
+            SpaceView {
                 name: data.config.name.clone(),
+                base_path: format!("/{}/{}", prefix, data.slug),
                 slug: data.slug.clone(),
                 description: data.config.description.clone().unwrap_or_default(),
                 post_count: graph.post_count_for_space(*sub_id),
-            })
-            .collect::<Vec<_>>(),
-    );
+                space_type: data.config.space_type.clone(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+            }
+        })
+        .collect()
+}
+
+fn resolve_home_sections(
+    graph: &ContentGraph,
+    sections_json: &str,
+) -> Vec<HomeSectionView> {
+    let sections: Vec<serde_json::Value> = serde_json::from_str(sections_json)
+        .unwrap_or_else(|_| vec![serde_json::json!({"type": "spaces"})]);
+
+    let all_posts = all_public_posts(graph);
+
+    sections
+        .into_iter()
+        .filter_map(|sec| {
+            let section_type = sec.get("type")?.as_str()?.to_string();
+            match section_type.as_str() {
+                "hero" => Some(HomeSectionView {
+                    section_type,
+                    title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
+                    subtitle: sec.get("subtitle").and_then(|v| v.as_str()).map(String::from),
+                    cta_text: sec.get("cta_text").and_then(|v| v.as_str()).map(String::from),
+                    cta_url: sec.get("cta_url").and_then(|v| v.as_str()).map(String::from),
+                    bg_image: sec.get("bg_image").and_then(|v| v.as_str()).map(String::from),
+                    body: None,
+                    posts: vec![],
+                    spaces: vec![],
+                }),
+                "recent_posts" => {
+                    let count = sec.get("count")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(6) as usize;
+                    let space_filter = sec.get("space")
+                        .and_then(|v| v.as_str());
+
+                    let posts: Vec<PostCard> = all_posts
+                        .iter()
+                        .filter(|&&cid| {
+                            if let Some(slug) = space_filter {
+                                let (cat_id, _) = graph.parent_category(cid);
+                                let (_, space) = graph.parent_space_of_category(cat_id);
+                                space.slug == slug
+                            } else {
+                                true
+                            }
+                        })
+                        .take(count)
+                        .map(|&cid| post_card(graph, cid))
+                        .collect();
+
+                    Some(HomeSectionView {
+                        section_type,
+                        title: None,
+                        subtitle: None,
+                        cta_text: None,
+                        cta_url: None,
+                        bg_image: None,
+                        body: None,
+                        posts,
+                        spaces: vec![],
+                    })
+                }
+                "featured_posts" => {
+                    let slugs: Vec<&str> = sec.get("slugs")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
+                        .unwrap_or_default();
+
+                    let posts: Vec<PostCard> = slugs
+                        .iter()
+                        .filter_map(|slug| find_post_by_path(graph, slug))
+                        .map(|cid| post_card(graph, cid))
+                        .collect();
+
+                    Some(HomeSectionView {
+                        section_type,
+                        title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
+                        subtitle: None,
+                        cta_text: None,
+                        cta_url: None,
+                        bg_image: None,
+                        body: None,
+                        posts,
+                        spaces: vec![],
+                    })
+                }
+                "spaces" => Some(HomeSectionView {
+                    section_type,
+                    title: None,
+                    subtitle: None,
+                    cta_text: None,
+                    cta_url: None,
+                    bg_image: None,
+                    body: None,
+                    posts: vec![],
+                    spaces: build_spaces_list(graph),
+                }),
+                "text" => Some(HomeSectionView {
+                    section_type,
+                    title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
+                    subtitle: None,
+                    cta_text: None,
+                    cta_url: None,
+                    bg_image: None,
+                    body: sec.get("body").and_then(|v| v.as_str()).map(String::from),
+                    posts: vec![],
+                    spaces: vec![],
+                }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+pub fn render_home(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    sections_json: &str,
+) -> Result<String> {
+    let theme = graph.config().theme();
+    let mut ctx = Context::new();
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
+
+    let sections = resolve_home_sections(graph, sections_json);
+    ctx.insert("sections", &sections);
+    // Backward compat: also pass spaces directly for themes that don't use sections
+    ctx.insert("spaces", &build_spaces_list(graph));
     engine.render(theme, "home.html", &ctx)
 }
 
@@ -298,6 +914,45 @@ pub fn render_space_index(
     }
 }
 
+/// Convert toml::Value props to serde_json::Value for Tera context.
+fn toml_props_to_json(
+    props: &HashMap<String, toml::Value>,
+) -> HashMap<String, serde_json::Value> {
+    props
+        .iter()
+        .filter_map(|(k, v)| {
+            serde_json::to_value(v).ok().map(|jv| (k.clone(), jv))
+        })
+        .collect()
+}
+
+/// Allocate posts across sections from a shared pool.
+/// Each section consumes posts sequentially; earlier sections get first pick.
+fn allocate_posts_to_sections(
+    sections: &[crate::content::space::Section],
+    mut posts: Vec<PostView>,
+) -> Vec<SectionView> {
+    sections
+        .iter()
+        .map(|sec| {
+            let demand = section_post_demand(sec);
+            let allocated = match demand {
+                Some(0) => Vec::new(),
+                Some(n) => {
+                    let take = n.min(posts.len());
+                    posts.drain(..take).collect()
+                }
+                None => posts.drain(..).collect(), // all remaining
+            };
+            SectionView {
+                section_type: sec.section_type.clone(),
+                posts: allocated,
+                props: toml_props_to_json(&sec.props),
+            }
+        })
+        .collect()
+}
+
 fn render_blog_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
@@ -306,16 +961,25 @@ fn render_blog_space_index(
     let theme = theme_for_space(graph, space);
     let space_data = graph.space(space);
 
+    // Resolve sections from config (sections > layout preset > "cards")
+    let sections = resolve_sections(&space_data.config);
+
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
+    let prefix = type_prefix(&space_data.config.space_type);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
+            base_path: format!("/{}/{}", prefix, space_data.slug),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
+            space_type: space_data.config.space_type.clone(),
+            latest_post: latest_post_preview(graph, space),
+            cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
         },
     );
     ctx.insert(
@@ -332,8 +996,8 @@ fn render_blog_space_index(
             .collect::<Vec<_>>(),
     );
 
-    // Recent posts across all categories (public only, sticky first)
-    let mut recent: Vec<PostView> = graph
+    // All public posts, sticky first then by date
+    let mut posts: Vec<PostView> = graph
         .categories_of(space)
         .iter()
         .flat_map(|(cat_id, _)| {
@@ -344,9 +1008,11 @@ fn render_blog_space_index(
                 .map(|(cid, _)| post_view_from_content(graph, cid))
         })
         .collect();
-    sort_sticky_then_date(&mut recent);
-    recent.truncate(10);
-    ctx.insert("recent_posts", &recent);
+    sort_sticky_then_date(&mut posts);
+
+    // Allocate posts across sections
+    let section_views = allocate_posts_to_sections(&sections, posts);
+    ctx.insert("sections", &section_views);
 
     engine.render(theme, "space_index.html", &ctx)
 }
@@ -359,7 +1025,7 @@ fn render_wiki_index(
     let theme = theme_for_space(graph, space);
     let space_data = graph.space(space);
 
-    // All public pages, sorted alphabetically
+    // All public pages, sorted alphabetically (kept for backward compat)
     let mut pages: Vec<PostView> = graph
         .categories_of(space)
         .iter()
@@ -373,19 +1039,36 @@ fn render_wiki_index(
         .collect();
     pages.sort_by(|a, b| a.title.cmp(&b.title));
 
+    // Recent pages sorted by date descending (for "Recent changes" feed)
+    let mut recent_pages: Vec<&PostView> = pages.iter().collect();
+    recent_pages.sort_by(|a, b| b.date.cmp(&a.date));
+    let recent_pages: Vec<&PostView> = recent_pages.into_iter().take(5).collect();
+
+    let categories = wiki_category_cards(graph, space);
+    let category_count = categories.len();
+
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
+            base_path: format!("/wikis/{}", space_data.slug),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
+            space_type: space_data.config.space_type.clone(),
+            latest_post: latest_post_preview(graph, space),
+            cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
         },
     );
     ctx.insert("pages", &pages);
+    ctx.insert("sidebar", &wiki_sidebar(graph, space, None));
+    ctx.insert("categories", &categories);
+    ctx.insert("category_count", &category_count);
+    ctx.insert("recent_pages", &recent_pages);
 
     engine.render(theme, "wiki_index.html", &ctx)
 }
@@ -397,9 +1080,10 @@ fn render_notes_index(
 ) -> Result<String> {
     let theme = theme_for_space(graph, space);
     let space_data = graph.space(space);
+    let base_url = &graph.config().base_url;
 
-    // All public notes, sorted by date descending
-    let mut notes: Vec<PostView> = graph
+    // Collect all public notes with their content IDs (needed for backlink lookup)
+    let mut note_ids: Vec<(ContentId, PostView)> = graph
         .categories_of(space)
         .iter()
         .flat_map(|(cat_id, _)| {
@@ -407,24 +1091,97 @@ fn render_notes_index(
                 .contents_of(*cat_id)
                 .into_iter()
                 .filter(|(_, data)| data.frontmatter.visibility == "public")
-                .map(|(cid, _)| post_view_from_content(graph, cid))
+                .map(|(cid, _)| (cid, post_view_from_content(graph, cid)))
         })
         .collect();
-    notes.sort_by(|a, b| b.date.cmp(&a.date));
+    note_ids.sort_by(|a, b| b.1.date.cmp(&a.1.date));
+
+    // Build NoteViews with backlinks
+    let notes: Vec<NoteView> = note_ids
+        .iter()
+        .map(|(cid, pv)| {
+            let backlinks: Vec<BacklinkView> = graph
+                .backlinks_to(*cid)
+                .iter()
+                .map(|(bcid, data)| BacklinkView {
+                    title: data.frontmatter.title.clone(),
+                    url: graph.url_path(*bcid, base_url),
+                })
+                .collect();
+            let backlink_count = backlinks.len();
+            NoteView {
+                title: pv.title.clone(),
+                date: pv.date.clone(),
+                tags: pv.tags.clone(),
+                summary: pv.summary.clone(),
+                url: pv.url.clone(),
+                backlinks,
+                backlink_count,
+            }
+        })
+        .collect();
+
+    // Most connected notes (sorted by backlink count descending, top 10)
+    let mut most_connected: Vec<NoteConnectionView> = note_ids
+        .iter()
+        .map(|(cid, pv)| {
+            let count = graph.backlinks_to(*cid).len();
+            NoteConnectionView {
+                title: pv.title.clone(),
+                url: pv.url.clone(),
+                count,
+            }
+        })
+        .filter(|n| n.count > 0)
+        .collect();
+    most_connected.sort_by(|a, b| b.count.cmp(&a.count));
+    most_connected.truncate(10);
+
+    // Recently edited notes (sorted by date descending, top 5)
+    let recent_notes: Vec<NoteConnectionView> = note_ids
+        .iter()
+        .take(5)
+        .map(|(_, pv)| NoteConnectionView {
+            title: pv.title.clone(),
+            url: pv.url.clone(),
+            count: 0,
+        })
+        .collect();
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
+            base_path: format!("/notes/{}", space_data.slug),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
+            space_type: space_data.config.space_type.clone(),
+            latest_post: latest_post_preview(graph, space),
+            cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
         },
     );
-    ctx.insert("notes", &notes);
+
+    // Collect unique tags across all notes for the filter bar
+    let mut all_tags: Vec<String> = notes
+        .iter()
+        .flat_map(|n| n.tags.iter().cloned())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect();
+    all_tags.sort();
+
+    // Group notes by month for date-grouped display
+    let note_groups = group_notes_by_month(notes);
+
+    ctx.insert("note_groups", &note_groups);
+    ctx.insert("all_tags", &all_tags);
+    ctx.insert("most_connected", &most_connected);
+    ctx.insert("recent_notes", &recent_notes);
 
     engine.render(theme, "notes_index.html", &ctx)
 }
@@ -454,20 +1211,23 @@ pub fn render_category_index(
     let start = (page - 1) * per_page;
     let posts: Vec<&PostView> = all_posts.iter().skip(start).take(per_page).collect();
 
-    let base_path = format!(
-        "{}/{}/{}/",
+    let prefix = type_prefix(&sub_data.config.space_type);
+    let space_base = format!("/{}/{}", prefix, sub_data.slug);
+    let pagination_base = format!(
+        "{}{}/{}/",
         graph.config().base_url,
-        sub_data.slug,
+        space_base,
         cat_data.slug
     );
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: space_base,
             slug: sub_data.slug.clone(),
         },
     );
@@ -489,14 +1249,13 @@ pub fn render_category_index(
             has_prev: page > 1,
             has_next: page < total_pages,
             prev_url: if page == 2 {
-                base_path.clone()
+                pagination_base.clone()
             } else {
-                format!("{}page/{}/", base_path, page - 1)
+                format!("{}page/{}/", pagination_base, page - 1)
             },
-            next_url: format!("{}page/{}/", base_path, page + 1),
+            next_url: format!("{}page/{}/", pagination_base, page + 1),
         },
     );
-
 
     engine.render(theme, "category_index.html", &ctx)
 }
@@ -525,20 +1284,23 @@ pub fn render_tag_index(
     let start = (page - 1) * per_page;
     let page_posts: Vec<&PostView> = all_posts.iter().skip(start).take(per_page).collect();
 
-    let base_path = format!(
-        "{}/{}/tags/{}/",
+    let prefix = type_prefix(&sub_data.config.space_type);
+    let space_base = format!("/{}/{}", prefix, sub_data.slug);
+    let pagination_base = format!(
+        "{}{}/tags/{}/",
         graph.config().base_url,
-        sub_data.slug,
+        space_base,
         tag
     );
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: space_base,
             slug: sub_data.slug.clone(),
         },
     );
@@ -552,14 +1314,13 @@ pub fn render_tag_index(
             has_prev: page > 1,
             has_next: page < total_pages,
             prev_url: if page == 2 {
-                base_path.clone()
+                pagination_base.clone()
             } else {
-                format!("{}page/{}/", base_path, page - 1)
+                format!("{}page/{}/", pagination_base, page - 1)
             },
-            next_url: format!("{}page/{}/", base_path, page + 1),
+            next_url: format!("{}page/{}/", pagination_base, page + 1),
         },
     );
-
 
     engine.render(theme, "tag_index.html", &ctx)
 }
@@ -589,13 +1350,15 @@ fn render_blog_post_page(
     let sub_data = graph.space(sub_id);
     let (cat_id, cat_data) = graph.parent_category(content);
 
+    let prefix = type_prefix(&sub_data.config.space_type);
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: format!("/{}/{}", prefix, sub_data.slug),
             slug: sub_data.slug.clone(),
         },
     );
@@ -612,9 +1375,12 @@ fn render_blog_post_page(
 
     // Prev/next post navigation (by date within the same category)
     let siblings = graph.contents_of(cat_id);
+    let mut has_cat_prev = false;
+    let mut has_cat_next = false;
     if let Some(pos) = siblings.iter().position(|(cid, _)| *cid == content) {
         // contents_of returns date-descending, so "next" = newer (pos-1), "prev" = older (pos+1)
         if pos + 1 < siblings.len() {
+            has_cat_prev = true;
             let (prev_id, prev_data) = &siblings[pos + 1];
             ctx.insert(
                 "prev_post",
@@ -625,6 +1391,7 @@ fn render_blog_post_page(
             );
         }
         if pos > 0 {
+            has_cat_next = true;
             let (next_id, next_data) = &siblings[pos - 1];
             ctx.insert(
                 "next_post",
@@ -633,6 +1400,39 @@ fn render_blog_post_page(
                     url: graph.url_path(*next_id, &graph.config().base_url),
                 },
             );
+        }
+    }
+
+    // Space-level prev/next — fills in when category nav has no link in that direction
+    if !has_cat_prev || !has_cat_next {
+        let mut space_posts: Vec<(ContentId, &ContentData)> = graph
+            .categories_of(sub_id)
+            .iter()
+            .flat_map(|(cid, _)| graph.contents_of(*cid))
+            .filter(|(_, d)| !d.frontmatter.draft)
+            .collect();
+        space_posts.sort_by(|(_, a), (_, b)| b.frontmatter.date.cmp(&a.frontmatter.date));
+        if let Some(pos) = space_posts.iter().position(|(cid, _)| *cid == content) {
+            if !has_cat_prev && pos + 1 < space_posts.len() {
+                let (prev_id, prev_data) = &space_posts[pos + 1];
+                ctx.insert(
+                    "prev_post_space",
+                    &PostLink {
+                        title: prev_data.frontmatter.title.clone(),
+                        url: graph.url_path(*prev_id, &graph.config().base_url),
+                    },
+                );
+            }
+            if !has_cat_next && pos > 0 {
+                let (next_id, next_data) = &space_posts[pos - 1];
+                ctx.insert(
+                    "next_post_space",
+                    &PostLink {
+                        title: next_data.frontmatter.title.clone(),
+                        url: graph.url_path(*next_id, &graph.config().base_url),
+                    },
+                );
+            }
         }
     }
 
@@ -686,12 +1486,13 @@ fn render_wiki_page(
     let content_parent = graph.content(content).frontmatter.parent.clone();
 
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
         &SpaceNav {
             name: sub_data.config.name.clone(),
+            base_path: format!("/wikis/{}", sub_data.slug),
             slug: sub_data.slug.clone(),
         },
     );
@@ -739,6 +1540,9 @@ fn render_wiki_page(
         })
         .collect();
     ctx.insert("backlinks", &backlinks);
+
+    // Sidebar tree with current page highlighted
+    ctx.insert("sidebar", &wiki_sidebar(graph, sub_id, Some(&content_slug)));
 
     engine.render(theme, "wiki_page.html", &ctx)
 }
@@ -850,13 +1654,171 @@ mod tests {
         let (_, toc) = extract_toc("<h2>Hello <code>world</code></h2>");
         assert_eq!(toc[0].text, "Hello world");
     }
+
+    fn dummy_post(title: &str) -> PostView {
+        PostView {
+            title: title.to_string(),
+            date: String::new(),
+            tags: Vec::new(),
+            summary: String::new(),
+            slug: String::new(),
+            body: String::new(),
+            url: String::new(),
+            sticky: false,
+            visibility: "public".to_string(),
+            parent: String::new(),
+            license: String::new(),
+            license_name: String::new(),
+            license_badge: String::new(),
+            license_url: String::new(),
+            cover: String::new(),
+            og_image: String::new(),
+            read_time: 0,
+            toc: Vec::new(),
+        }
+    }
+
+    fn make_posts(n: usize) -> Vec<PostView> {
+        (0..n).map(|i| dummy_post(&format!("Post {}", i))).collect()
+    }
+
+    #[test]
+    fn allocate_cards_gets_all_posts() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("cards");
+        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].section_type, "post_grid");
+        assert_eq!(views[0].posts.len(), 10);
+    }
+
+    #[test]
+    fn allocate_magazine_splits_hero_and_grid() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("magazine");
+        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        assert_eq!(views.len(), 2);
+        assert_eq!(views[0].section_type, "post_hero");
+        assert_eq!(views[0].posts.len(), 4); // 1 hero + 3 sidebar
+        assert_eq!(views[1].section_type, "post_grid");
+        assert_eq!(views[1].posts.len(), 6); // remaining
+    }
+
+    #[test]
+    fn allocate_broadsheet_three_sections() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("broadsheet");
+        let views = allocate_posts_to_sections(&sections, make_posts(12));
+        assert_eq!(views.len(), 3);
+        assert_eq!(views[0].section_type, "masthead");
+        assert_eq!(views[0].posts.len(), 0);
+        assert_eq!(views[1].section_type, "post_lead");
+        assert_eq!(views[1].posts.len(), 5); // 1 lead + 4 sidebar
+        assert_eq!(views[2].section_type, "post_columns");
+        assert_eq!(views[2].posts.len(), 7); // remaining
+    }
+
+    #[test]
+    fn allocate_fewer_posts_than_demand() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("magazine");
+        let views = allocate_posts_to_sections(&sections, make_posts(2));
+        // Hero wants 4 but only 2 available
+        assert_eq!(views[0].posts.len(), 2);
+        // Grid gets nothing
+        assert_eq!(views[1].posts.len(), 0);
+    }
+
+    #[test]
+    fn allocate_empty_posts() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("broadsheet");
+        let views = allocate_posts_to_sections(&sections, Vec::new());
+        assert_eq!(views[0].posts.len(), 0);
+        assert_eq!(views[1].posts.len(), 0);
+        assert_eq!(views[2].posts.len(), 0);
+    }
+
+    #[test]
+    fn allocate_preserves_post_order() {
+        use crate::content::space::expand_preset;
+        let sections = expand_preset("magazine");
+        let posts = make_posts(8);
+        let views = allocate_posts_to_sections(&sections, posts);
+        // Hero gets first 4, grid gets next 4
+        assert_eq!(views[0].posts[0].title, "Post 0");
+        assert_eq!(views[0].posts[3].title, "Post 3");
+        assert_eq!(views[1].posts[0].title, "Post 4");
+        assert_eq!(views[1].posts[3].title, "Post 7");
+    }
+
+    #[test]
+    fn month_label_valid_date() {
+        assert_eq!(month_label("2026-03-10"), "March 2026");
+        assert_eq!(month_label("2025-01-01"), "January 2025");
+        assert_eq!(month_label("2024-12-31"), "December 2024");
+    }
+
+    #[test]
+    fn month_label_invalid_falls_back() {
+        assert_eq!(month_label("not-a-date"), "not-a-date");
+        assert_eq!(month_label(""), "");
+    }
+
+    #[test]
+    fn group_notes_by_month_groups_correctly() {
+        let notes = vec![
+            make_note("A", "2026-03-15"),
+            make_note("B", "2026-03-10"),
+            make_note("C", "2026-02-20"),
+            make_note("D", "2026-02-01"),
+            make_note("E", "2026-01-05"),
+        ];
+        let groups = group_notes_by_month(notes);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].label, "March 2026");
+        assert_eq!(groups[0].notes.len(), 2);
+        assert_eq!(groups[1].label, "February 2026");
+        assert_eq!(groups[1].notes.len(), 2);
+        assert_eq!(groups[2].label, "January 2026");
+        assert_eq!(groups[2].notes.len(), 1);
+    }
+
+    #[test]
+    fn group_notes_by_month_single_group() {
+        let notes = vec![
+            make_note("A", "2026-03-15"),
+            make_note("B", "2026-03-01"),
+        ];
+        let groups = group_notes_by_month(notes);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].notes.len(), 2);
+    }
+
+    #[test]
+    fn group_notes_by_month_empty() {
+        let groups = group_notes_by_month(vec![]);
+        assert!(groups.is_empty());
+    }
+
+    fn make_note(title: &str, date: &str) -> NoteView {
+        NoteView {
+            title: title.to_string(),
+            date: date.to_string(),
+            tags: vec![],
+            summary: String::new(),
+            url: String::new(),
+            backlinks: vec![],
+            backlink_count: 0,
+        }
+    }
 }
 
 pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
     let theme = graph.config().theme();
     let mut ctx = Context::new();
-    ctx.insert("site", &SiteView::from_graph(graph));
-    ctx.insert("spaces_nav", &space_nav(graph));
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
 
     engine.render(theme, "404.html", &ctx)
 }

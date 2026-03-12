@@ -8,7 +8,7 @@ use sakka_content::compiler::typst_compiler::{
     compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
 };
 use sakka_content::config::SiteConfig;
-use sakka_content::content::graph::ContentGraph;
+use sakka_content::content::graph::{type_prefix, ContentGraph, ContentId};
 use sakka_content::render::feed;
 use sakka_content::render::og;
 use sakka_content::render::pages;
@@ -21,6 +21,7 @@ pub fn build(
     include_drafts: bool,
     overrides: &sakka_db::settings::SiteOverrides,
     reveal_label: &str,
+    home_sections: &str,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -118,6 +119,7 @@ pub fn build(
     // with real URLs now that the full content graph is built. This runs over
     // all compiled HTML (cached and freshly compiled) on every build so that
     // a slug rename or new page is always reflected without invalidating the cache.
+    // Also extracts wikilink targets to create References edges in the graph.
     println!("Resolving wikilinks...");
     let wl_ids: Vec<_> = graph.all_content().into_iter().map(|(cid, _, _)| cid).collect();
     let wl_resolved: Vec<_> = wl_ids
@@ -125,11 +127,19 @@ pub fn build(
         .filter_map(|&cid| {
             let html = graph.content(cid).compiled_html.as_ref()?;
             let resolved = resolve_wikilinks_in_html(html, &graph);
-            if resolved != *html { Some((cid, resolved)) } else { None }
+            let targets = extract_wikilink_targets(html, &graph);
+            if resolved != *html || !targets.is_empty() {
+                Some((cid, resolved, targets))
+            } else {
+                None
+            }
         })
         .collect();
-    for (cid, html) in wl_resolved {
+    for (cid, html, targets) in wl_resolved {
         graph.set_compiled_html(cid, html);
+        for target_cid in targets {
+            graph.add_reference(cid, target_cid);
+        }
     }
 
     println!("Loading templates...");
@@ -146,12 +156,29 @@ pub fn build(
     println!("Rendering pages...");
 
     // Home page
-    let home_html = pages::render_home(&templates, &graph)?;
+    let home_html = pages::render_home(&templates, &graph, home_sections)?;
     std::fs::write(output_dir.join("index.html"), home_html)?;
 
     // 404 page
     let not_found_html = pages::render_404(&templates, &graph)?;
     std::fs::write(output_dir.join("404.html"), not_found_html)?;
+
+    // Directory pages (only rendered when spaces of that type exist)
+    if let Ok(html) = pages::render_blogs_directory(&templates, &graph) {
+        let dir = output_dir.join("blogs");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("index.html"), html)?;
+    }
+    if let Ok(html) = pages::render_wikis_directory(&templates, &graph) {
+        let dir = output_dir.join("wikis");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("index.html"), html)?;
+    }
+    if let Ok(html) = pages::render_notes_directory(&templates, &graph) {
+        let dir = output_dir.join("notes");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("index.html"), html)?;
+    }
 
     // Global RSS feed
     let global_feed = feed::render_global_feed(&graph);
@@ -162,14 +189,15 @@ pub fn build(
     std::fs::write(output_dir.join("sitemap.xml"), sitemap_xml)?;
 
     let robots = format!(
-        "User-agent: *\nAllow: /\n\nSitemap: {}/sitemap.xml\n",
+        "User-agent: *\nAllow: /\nDisallow: /_kanri/\n\nSitemap: {}/sitemap.xml\n",
         graph.config().base_url,
     );
     std::fs::write(output_dir.join("robots.txt"), robots)?;
 
     // Space pages
     for (sub_id, space_data) in graph.spaces() {
-        let space_dir = output_dir.join(&space_data.slug);
+        let prefix = type_prefix(&space_data.config.space_type);
+        let space_dir = output_dir.join(prefix).join(&space_data.slug);
         std::fs::create_dir_all(&space_dir)?;
 
         let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
@@ -257,12 +285,24 @@ pub fn build(
     println!("Generating social cards...");
     generate_og_images(&graph, &themes_dir, project_dir, output_dir)?;
 
-    // Copy theme static assets
+    // Copy theme static assets — each theme gets its own /static/themes/{name}/
+    // directory. The default theme also copies to /static/ for backward compat.
+    let default_theme = graph.config().theme();
     for theme_name in &theme_names {
         let static_dir = themes_dir.join(theme_name).join("static");
         if static_dir.exists() {
-            let out_static = output_dir.join("static");
-            copy_dir_recursive(&static_dir, &out_static)?;
+            // Per-theme namespaced path
+            let out_themed = output_dir
+                .join("static")
+                .join("themes")
+                .join(theme_name);
+            copy_dir_recursive(&static_dir, &out_themed)?;
+
+            // Default theme also copies to /static/ root for backward compat
+            if *theme_name == default_theme {
+                let out_static = output_dir.join("static");
+                copy_dir_recursive(&static_dir, &out_static)?;
+            }
         }
     }
 
@@ -350,6 +390,7 @@ fn generate_og_images(
     struct PostOgData {
         title: String,
         summary: String,
+        space_type_prefix: String,
         space_slug: String,
         space_name: String,
         category_slug: String,
@@ -374,6 +415,7 @@ fn generate_og_images(
             PostOgData {
                 title: data.frontmatter.title.clone(),
                 summary: data.frontmatter.summary.clone().unwrap_or_default(),
+                space_type_prefix: type_prefix(&space.config.space_type).to_string(),
                 space_slug: space.slug.clone(),
                 space_name: space.config.name.clone(),
                 category_slug: cat.slug.clone(),
@@ -403,6 +445,7 @@ fn generate_og_images(
             };
             let png = og::generate_og_image(&params);
             let out_path = output_dir
+                .join(&post.space_type_prefix)
                 .join(&post.space_slug)
                 .join(&post.category_slug);
             (out_path, png)
@@ -569,6 +612,25 @@ fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> String {
     out
 }
 
+/// Extract resolved ContentIds from wikilink placeholders in HTML.
+/// Used to create References edges in the content graph.
+fn extract_wikilink_targets(html: &str, graph: &ContentGraph) -> Vec<ContentId> {
+    const MARKER: &str = "href=\"__wikilink:";
+    let mut targets = Vec::new();
+    let mut rest = html;
+    while let Some(m) = rest.find(MARKER) {
+        rest = &rest[m + MARKER.len()..];
+        let Some(q) = rest.find('"') else { continue };
+        let slug = &rest[..q];
+        rest = &rest[q..];
+        if let Some(cid) = graph.resolve_wikilink(slug) {
+            targets.push(cid);
+        }
+    }
+    targets.dedup();
+    targets
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,6 +656,7 @@ mod tests {
             default_license: None,
             icon: None,
             oidc: vec![],
+            footer_text: None,
         }
     }
 
@@ -632,7 +695,7 @@ mod tests {
         ]);
         let html = r#"<a href="__wikilink:hello">hello</a>"#;
         let resolved = resolve_wikilinks_in_html(html, &graph);
-        assert!(resolved.contains("href=\"https://example.com/blog/misc/hello/\""));
+        assert!(resolved.contains("href=\"https://example.com/blogs/blog/misc/hello/\""));
         // Slug text should be replaced with the page title
         assert!(resolved.contains("Hello World</a>"));
     }
@@ -644,7 +707,7 @@ mod tests {
         ]);
         let html = r#"<a href="__wikilink:hello">Custom Label</a>"#;
         let resolved = resolve_wikilinks_in_html(html, &graph);
-        assert!(resolved.contains("href=\"https://example.com/blog/misc/hello/\""));
+        assert!(resolved.contains("href=\"https://example.com/blogs/blog/misc/hello/\""));
         assert!(resolved.contains("Custom Label</a>"));
     }
 
@@ -702,6 +765,110 @@ mod tests {
             assert_eq!(s.as_ref().unwrap(), p.as_ref().unwrap());
         }
     }
+
+    /// Build a ContentGraph with posts that have distinct dates.
+    /// Each post is (space, category, stem, title, date "YYYY-MM-DD").
+    fn graph_with_dated_posts(
+        posts: &[(&str, &str, &str, &str, &str)],
+    ) -> (TempDir, ContentGraph) {
+        let tmp = TempDir::new().unwrap();
+        for (space, cat, stem, title, date) in posts {
+            let dir = tmp.path().join(space).join(cat);
+            fs::create_dir_all(&dir).unwrap();
+            let content = format!(
+                "---\ntitle = \"{title}\"\ndate = \"{date}\"\n---\n= {title}"
+            );
+            fs::write(dir.join(format!("{stem}.typ")), content).unwrap();
+        }
+        let graph = ContentGraph::load(tmp.path(), minimal_config(), false).unwrap();
+        (tmp, graph)
+    }
+
+    #[test]
+    fn post_nav_category_siblings() {
+        // 3 posts in the same category — middle post should have both prev and next
+        let (_tmp, graph) = graph_with_dated_posts(&[
+            ("blog", "cat", "old", "Old Post", "2026-01-01"),
+            ("blog", "cat", "mid", "Mid Post", "2026-01-15"),
+            ("blog", "cat", "new", "New Post", "2026-02-01"),
+        ]);
+        let cats = graph.categories_of(graph.spaces()[0].0);
+        let cat_id = cats[0].0;
+        let siblings = graph.contents_of(cat_id);
+        // date-descending: new, mid, old
+        assert_eq!(siblings[0].1.frontmatter.title, "New Post");
+        assert_eq!(siblings[1].1.frontmatter.title, "Mid Post");
+        assert_eq!(siblings[2].1.frontmatter.title, "Old Post");
+
+        // Mid is at position 1: prev=Old (pos+1), next=New (pos-1)
+        let mid_id = siblings[1].0;
+        let pos = siblings.iter().position(|(cid, _)| *cid == mid_id).unwrap();
+        assert_eq!(pos, 1);
+        assert!(pos + 1 < siblings.len()); // has prev (older)
+        assert!(pos > 0); // has next (newer)
+    }
+
+    #[test]
+    fn post_nav_space_crosses_categories() {
+        // Posts in two categories — space-level nav should cross between them
+        let (_tmp, graph) = graph_with_dated_posts(&[
+            ("blog", "tutorials", "tut1", "Tutorial 1", "2026-01-01"),
+            ("blog", "news", "news1", "News 1", "2026-01-15"),
+            ("blog", "tutorials", "tut2", "Tutorial 2", "2026-02-01"),
+        ]);
+        let space_id = graph.spaces()[0].0;
+        let cats = graph.categories_of(space_id);
+
+        // Collect all posts in the space, sorted by date descending
+        let mut space_posts: Vec<_> = cats
+            .iter()
+            .flat_map(|(cid, _)| graph.contents_of(*cid))
+            .filter(|(_, d)| !d.frontmatter.draft)
+            .collect();
+        space_posts.sort_by(|(_, a), (_, b)| b.frontmatter.date.cmp(&a.frontmatter.date));
+
+        // Order: tut2 (Feb), news1 (Jan 15), tut1 (Jan 1)
+        assert_eq!(space_posts[0].1.frontmatter.title, "Tutorial 2");
+        assert_eq!(space_posts[1].1.frontmatter.title, "News 1");
+        assert_eq!(space_posts[2].1.frontmatter.title, "Tutorial 1");
+
+        // news1 is alone in its category — no category siblings
+        // but at space level, prev=tut1, next=tut2
+        let news1_id = space_posts[1].0;
+        let pos = space_posts.iter().position(|(cid, _)| *cid == news1_id).unwrap();
+        assert_eq!(pos, 1);
+        // Space prev (older) = tut1
+        assert_eq!(space_posts[pos + 1].1.frontmatter.title, "Tutorial 1");
+        // Space next (newer) = tut2
+        assert_eq!(space_posts[pos - 1].1.frontmatter.title, "Tutorial 2");
+    }
+
+    #[test]
+    fn post_nav_space_not_needed_when_category_covers() {
+        // Two posts in the same category — category nav covers both directions
+        // Space-level nav would be redundant
+        let (_tmp, graph) = graph_with_dated_posts(&[
+            ("blog", "cat", "first", "First", "2026-01-01"),
+            ("blog", "cat", "second", "Second", "2026-02-01"),
+        ]);
+        let space_id = graph.spaces()[0].0;
+        let cats = graph.categories_of(space_id);
+        let cat_id = cats[0].0;
+        let siblings = graph.contents_of(cat_id);
+
+        // second (newer) at pos 0, first (older) at pos 1
+        // For "second": has_cat_prev=true (first), no cat_next (boundary)
+        // For "first": no cat_prev (boundary), has_cat_next=true (second)
+        // Space-level only kicks in for directions without category nav
+        let first_pos = siblings.iter().position(|(_, d)| d.frontmatter.title == "First").unwrap();
+        let second_pos = siblings.iter().position(|(_, d)| d.frontmatter.title == "Second").unwrap();
+        // "Second" is newest → pos 0, "First" is oldest → pos 1
+        assert_eq!(second_pos, 0);
+        assert_eq!(first_pos, 1);
+        // "Second" has prev (First) but no next in category
+        assert!(second_pos + 1 < siblings.len()); // has_cat_prev
+        assert_eq!(second_pos, 0); // !has_cat_next (no pos-1)
+    }
 }
 
 /// Async version: loads DB overrides, runs the full build on the blocking
@@ -717,9 +884,10 @@ pub async fn build_async(
         .await?
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| DEFAULT_SPOILER_REVEAL_LABEL.to_string());
+    let home_sections = sakka_db::settings::home_sections(&pool).await;
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&project_dir, &out, include_drafts, &overrides, &reveal_label)
+        build(&project_dir, &out, include_drafts, &overrides, &reveal_label, &home_sections)
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
@@ -806,14 +974,33 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
         css.push_str(".compare-label { display: none !important; }\n");
     }
 
+    use tokio::io::AsyncWriteExt;
+
+    // Append to the default /static/style.css (backward compat)
     let style_path = output_dir.join("static").join("style.css");
     if style_path.exists() {
-        use tokio::io::AsyncWriteExt;
         let mut file = tokio::fs::OpenOptions::new()
             .append(true)
             .open(&style_path)
             .await?;
         file.write_all(css.as_bytes()).await?;
+    }
+
+    // Also append to each per-theme CSS copy at /static/themes/{name}/style.css
+    let themes_static = output_dir.join("static").join("themes");
+    if themes_static.exists() {
+        if let Ok(entries) = std::fs::read_dir(&themes_static) {
+            for entry in entries.flatten() {
+                let theme_style = entry.path().join("style.css");
+                if theme_style.exists() {
+                    let mut file = tokio::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&theme_style)
+                        .await?;
+                    file.write_all(css.as_bytes()).await?;
+                }
+            }
+        }
     }
     Ok(())
 }
