@@ -1,8 +1,10 @@
+use std::io::{Cursor, Write};
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path, Query, State};
 use axum::Extension;
 use axum::Json;
+use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -112,6 +114,7 @@ const DEFAULT_PAGE_SIZE: i64 = 100;
 #[derive(Deserialize)]
 pub struct AdminMediaQuery {
     pub uploader: Option<i64>,
+    pub space:    Option<String>,
     pub limit:    Option<i64>,
     pub offset:   Option<i64>,
 }
@@ -134,7 +137,7 @@ pub async fn list_admin(
     let config = SiteConfig::load(&state.project_dir)?;
     let base_url = config.media.base_url();
 
-    let entries = match query.uploader {
+    let entries: Vec<AdminMediaEntry> = match query.uploader {
         Some(uid) => {
             // Filtered by uploader — use the simple query, no username join needed.
             let rows = sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?;
@@ -168,6 +171,23 @@ pub async fn list_admin(
         }
     };
 
+    // Apply space filter if requested
+    let entries = if let Some(ref space) = query.space {
+        let prefix = format!("{}/", space);
+        if space == "shared" {
+            // "shared" = files without any space prefix (root-level, non-system)
+            entries.into_iter()
+                .filter(|e| !e.filename.contains('/'))
+                .collect()
+        } else {
+            entries.into_iter()
+                .filter(|e| e.filename.starts_with(&prefix))
+                .collect()
+        }
+    } else {
+        entries
+    };
+
     Ok(Json(entries))
 }
 
@@ -177,8 +197,24 @@ pub async fn upload(
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
     let mut uploaded = Vec::new();
+    let mut space_prefix: Option<String> = None;
 
     while let Some(field) = multipart.next_field().await? {
+        // Check for the optional "space" text field
+        if field.name() == Some("space") {
+            let value = field.text().await.unwrap_or_default();
+            if !value.is_empty() {
+                // Validate the space slug
+                if !value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                    || value.starts_with('_')
+                {
+                    return Err(ApiError::bad_request(format!("Invalid space slug: '{}'", value)));
+                }
+                space_prefix = Some(value);
+            }
+            continue;
+        }
+
         let file_name = match field.file_name() {
             Some(name) => name.to_string(),
             None => continue,
@@ -208,6 +244,12 @@ pub async fn upload(
 
         validate_magic_bytes(&data, &file_name)?;
 
+        // Apply space prefix if provided
+        let scoped_name = match &space_prefix {
+            Some(space) => format!("{}/{}", space, file_name),
+            None => file_name.clone(),
+        };
+
         let sha256 = Sha256::digest(&data)
             .iter()
             .map(|b| format!("{:02x}", b))
@@ -216,13 +258,13 @@ pub async fn upload(
 
         let entry = state
             .media_backend
-            .upload(&file_name, &data, &content_type)
+            .upload(&scoped_name, &data, &content_type)
             .await?;
 
         // Record in the media DB so ownership and metadata are queryable.
         let now = chrono::Utc::now().timestamp();
         if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename:     file_name.clone(),
+            filename:     scoped_name.clone(),
             content_type: content_type.clone(),
             size,
             sha256,
@@ -235,7 +277,7 @@ pub async fn upload(
         let _ = sakka_db::audit::log(
             &state.pool, Some(auth_user.id).filter(|&id| id != 0),
             sakka_db::audit::actions::MEDIA_UPLOAD,
-            Some("media"), Some(&file_name), None, None,
+            Some("media"), Some(&scoped_name), None, None,
         ).await;
 
         uploaded.push(entry);
@@ -270,6 +312,268 @@ pub async fn delete(
     ).await;
 
     Ok(Json(serde_json::json!({ "deleted": filename })))
+}
+
+/// `POST /api/admin/media/bulk-delete`
+///
+/// Deletes multiple media files at once. Requires admin role.
+/// Returns the list of successfully deleted filenames and any failures.
+pub async fn bulk_delete(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<BulkDeleteRequest>,
+) -> Result<Json<BulkDeleteResponse>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if body.filenames.is_empty() {
+        return Err(ApiError::bad_request("No filenames provided".to_string()));
+    }
+    if body.filenames.len() > 100 {
+        return Err(ApiError::bad_request("Cannot delete more than 100 files at once".to_string()));
+    }
+
+    let mut deleted = Vec::new();
+    let mut failed = Vec::new();
+
+    for filename in &body.filenames {
+        match state.media_backend.delete(filename).await {
+            Ok(_) => {
+                if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
+                    eprintln!("DB media delete failed for {}: {}", filename, e);
+                }
+                let _ = sakka_db::audit::log(
+                    &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+                    sakka_db::audit::actions::MEDIA_DELETE,
+                    Some("media"), Some(filename), None, None,
+                ).await;
+                deleted.push(filename.clone());
+            }
+            Err(e) => {
+                failed.push(BulkDeleteFailure {
+                    filename: filename.clone(),
+                    error: e.to_string(),
+                });
+            }
+        }
+    }
+
+    Ok(Json(BulkDeleteResponse { deleted, failed }))
+}
+
+/// `POST /api/admin/media/download-zip`
+///
+/// Creates a ZIP archive of the requested files and returns it as a download.
+/// Requires admin role. Maximum 100 files per request.
+pub async fn download_zip(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<BulkDownloadRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    require_admin(&auth_user)?;
+
+    if body.filenames.is_empty() {
+        return Err(ApiError::bad_request("No filenames provided".to_string()));
+    }
+    if body.filenames.len() > 100 {
+        return Err(ApiError::bad_request("Cannot download more than 100 files at once".to_string()));
+    }
+
+    let buf = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(buf);
+
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    for filename in &body.filenames {
+        let data = state.media_backend.get(filename).await.map_err(|e| {
+            ApiError::bad_request(format!("Failed to read '{}': {}", filename, e))
+        })?;
+
+        // Use just the filename (strip _meta/ path for cleaner archive)
+        let archive_name = filename.rsplit('/').next().unwrap_or(filename);
+        zip.start_file(archive_name, options).map_err(|e| {
+            ApiError::internal(format!("ZIP error: {}", e))
+        })?;
+        zip.write_all(&data).map_err(|e| {
+            ApiError::internal(format!("ZIP write error: {}", e))
+        })?;
+    }
+
+    let cursor = zip.finish().map_err(|e| {
+        ApiError::internal(format!("ZIP finalize error: {}", e))
+    })?;
+    let bytes = cursor.into_inner();
+
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/zip"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"media.zip\""),
+        ],
+        bytes,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct BulkDownloadRequest {
+    pub filenames: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct BulkDeleteRequest {
+    pub filenames: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct BulkDeleteResponse {
+    pub deleted: Vec<String>,
+    pub failed: Vec<BulkDeleteFailure>,
+}
+
+#[derive(Serialize)]
+pub struct BulkDeleteFailure {
+    pub filename: String,
+    pub error: String,
+}
+
+#[derive(Deserialize)]
+pub struct MoveMediaRequest {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Serialize)]
+pub struct MoveMediaResponse {
+    pub entry: MediaEntry,
+}
+
+/// `POST /api/admin/media/move`
+///
+/// Renames/moves a media file. Used for organizing files into space directories.
+/// Requires admin role. Updates both the storage backend and the DB index.
+pub async fn move_file(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<MoveMediaRequest>,
+) -> Result<Json<MoveMediaResponse>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if body.from == body.to {
+        return Err(ApiError::bad_request("Source and destination are the same".to_string()));
+    }
+
+    let entry = state.media_backend.rename(&body.from, &body.to).await?;
+
+    // Update the DB: delete old row, insert new one with same metadata
+    if let Ok(Some(old_row)) = sakka_db::media::find(&state.pool, &body.from).await {
+        let _ = sakka_db::media::delete(&state.pool, &body.from).await;
+        let _ = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     body.to.clone(),
+            content_type: old_row.content_type,
+            size:         old_row.size,
+            sha256:       old_row.sha256,
+            uploaded_at:  old_row.uploaded_at,
+            uploaded_by:  old_row.uploaded_by,
+        }).await;
+    }
+
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::MEDIA_DELETE, // reuse closest action
+        Some("media"), Some(&body.to),
+        Some(&format!("moved from {}", body.from)), None,
+    ).await;
+
+    Ok(Json(MoveMediaResponse { entry }))
+}
+
+/// `POST /api/admin/media/bulk-move`
+///
+/// Moves multiple files to a target space prefix. Requires admin role.
+pub async fn bulk_move(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<BulkMoveRequest>,
+) -> Result<Json<BulkMoveResponse>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if body.filenames.is_empty() {
+        return Err(ApiError::bad_request("No filenames provided".to_string()));
+    }
+    if body.filenames.len() > 100 {
+        return Err(ApiError::bad_request("Cannot move more than 100 files at once".to_string()));
+    }
+
+    // Validate target space
+    if !body.target_space.is_empty()
+        && (body.target_space.starts_with('_')
+            || !body.target_space.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    {
+        return Err(ApiError::bad_request(format!("Invalid target space: '{}'", body.target_space)));
+    }
+
+    let mut moved = Vec::new();
+    let mut failed = Vec::new();
+
+    for filename in &body.filenames {
+        // Extract just the base filename (strip any existing space prefix)
+        let base_name = filename.rsplit('/').next().unwrap_or(filename);
+        let new_name = if body.target_space.is_empty() {
+            // Moving to root (shared)
+            base_name.to_string()
+        } else {
+            format!("{}/{}", body.target_space, base_name)
+        };
+
+        if new_name == *filename {
+            // Already in the right place
+            moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
+            continue;
+        }
+
+        match state.media_backend.rename(filename, &new_name).await {
+            Ok(_entry) => {
+                // Update DB
+                if let Ok(Some(old_row)) = sakka_db::media::find(&state.pool, filename).await {
+                    let _ = sakka_db::media::delete(&state.pool, filename).await;
+                    let _ = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+                        filename:     new_name.clone(),
+                        content_type: old_row.content_type,
+                        size:         old_row.size,
+                        sha256:       old_row.sha256,
+                        uploaded_at:  old_row.uploaded_at,
+                        uploaded_by:  old_row.uploaded_by,
+                    }).await;
+                }
+                moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
+            }
+            Err(e) => {
+                failed.push(BulkDeleteFailure {
+                    filename: filename.clone(),
+                    error: e.to_string(),
+                });
+            }
+        }
+    }
+
+    Ok(Json(BulkMoveResponse { moved, failed }))
+}
+
+#[derive(Deserialize)]
+pub struct BulkMoveRequest {
+    pub filenames: Vec<String>,
+    pub target_space: String,
+}
+
+#[derive(Serialize)]
+pub struct BulkMoveResponse {
+    pub moved: Vec<BulkMoveEntry>,
+    pub failed: Vec<BulkDeleteFailure>,
+}
+
+#[derive(Serialize)]
+pub struct BulkMoveEntry {
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Serialize)]

@@ -434,6 +434,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
         .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
         .route("/admin/media",                  get(media::list_admin))
+        .route("/admin/media/bulk-delete",       post(media::bulk_delete))
+        .route("/admin/media/bulk-move",         post(media::bulk_move))
+        .route("/admin/media/move",              post(media::move_file))
+        .route("/admin/media/download-zip",      post(media::download_zip))
         .route("/admin/media/usage/{*filename}", get(media::usage))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
@@ -489,6 +493,10 @@ impl ApiError {
 
     pub fn bad_request(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::BAD_REQUEST, msg.to_string())
+    }
+
+    pub fn internal(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, msg.to_string())
     }
 }
 

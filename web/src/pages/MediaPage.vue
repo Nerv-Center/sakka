@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia } from '../api/client'
-import type { AdminMediaEntry, MediaUsage } from '../api/types'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia } from '../api/client'
+import type { AdminMediaEntry, MediaUsage, SpaceInfo } from '../api/types'
 import PageHeader from '../components/ui/PageHeader.vue'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 import ConfirmModal from '../components/ui/ConfirmModal.vue'
@@ -10,6 +11,8 @@ import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { usePageLoad } from '../composables/usePageLoad'
 import { classifyMedia, mediaIcon, fileExtension, isPreviewable, type MediaCategory } from '../utils/mediaTypes'
+
+const router = useRouter()
 
 const files = ref<AdminMediaEntry[]>([])
 const error = ref('')
@@ -20,6 +23,13 @@ const showSystem = ref(false)
 const activeType = ref<MediaCategory | 'all'>('all')
 const sortBy = ref<'date' | 'name' | 'size'>('date')
 const sortAsc = ref(false)
+
+// Space filter
+const spaces = ref<SpaceInfo[]>([])
+const activeSpace = ref<string>('all') // 'all', 'shared', or a space slug
+const uploadSpace = ref<string>('') // space to upload into (empty = shared/root)
+const spaceSearchQuery = ref('')
+const spaceDropdownOpen = ref(false)
 
 // Upload state
 const showUpload = ref(false)
@@ -45,9 +55,41 @@ const showPreview = ref(false)
 const confirmDelete = ref(false)
 const deleting = ref(false)
 
+// Bulk select
+const bulkSelected = ref(new Set<string>())
+const confirmBulkDelete = ref(false)
+const bulkDeleting = ref(false)
+const bulkDownloading = ref(false)
+const lastClickedIndex = ref(-1)
+
+const bulkMoving = ref(false)
+const showBulkMoveModal = ref(false)
+const bulkMoveTarget = ref('')
+
+const bulkMode = computed(() => bulkSelected.value.size > 0)
+
+const bulkTotalSize = computed(() => {
+  let total = 0
+  for (const f of files.value) {
+    if (bulkSelected.value.has(f.filename)) total += f.size
+  }
+  return total
+})
+
 const { loading } = usePageLoad(async () => {
-  files.value = await listAdminMedia()
+  const [mediaList, spaceList] = await Promise.all([listAdminMedia(), listSpaces()])
+  files.value = mediaList
+  spaces.value = spaceList
 }, error)
+
+// Sync upload space when switching space tabs
+watch(activeSpace, (space) => {
+  if (space !== 'all' && space !== 'shared') {
+    uploadSpace.value = space
+  } else {
+    uploadSpace.value = ''
+  }
+})
 
 // Fetch usage when selection changes
 watch(selected, async (file) => {
@@ -62,6 +104,63 @@ watch(selected, async (file) => {
     usageLoading.value = false
   }
 })
+
+// Derive space info from actual files
+function fileSpace(filename: string): string {
+  if (isSystemFile(filename)) return '_system'
+  const slash = filename.indexOf('/')
+  if (slash > 0) return filename.substring(0, slash)
+  return 'shared'
+}
+
+const spaceTabs = computed(() => {
+  const counts = new Map<string, number>()
+  for (const f of files.value) {
+    if (isSystemFile(f.filename)) continue
+    const sp = fileSpace(f.filename)
+    counts.set(sp, (counts.get(sp) || 0) + 1)
+  }
+  const tabs: { key: string; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: files.value.filter(f => !isSystemFile(f.filename)).length },
+  ]
+  // Add Shared (root-level) if there are any
+  if (counts.has('shared')) {
+    tabs.push({ key: 'shared', label: 'Shared', count: counts.get('shared')! })
+  }
+  // Add space tabs sorted alphabetically
+  const spaceKeys = [...counts.keys()].filter(k => k !== 'shared').sort()
+  for (const key of spaceKeys) {
+    const space = spaces.value.find(s => s.slug === key)
+    tabs.push({ key, label: space?.name || key, count: counts.get(key)! })
+  }
+  return tabs
+})
+
+// Threshold: show tabs when ≤ 8, dropdown when more
+const SPACE_TAB_LIMIT = 8
+const useSpaceDropdown = computed(() => spaceTabs.value.length > SPACE_TAB_LIMIT)
+
+const activeSpaceLabel = computed(() => {
+  const tab = spaceTabs.value.find(t => t.key === activeSpace.value)
+  return tab?.label ?? 'All'
+})
+
+const filteredSpaceTabs = computed(() => {
+  if (!spaceSearchQuery.value) return spaceTabs.value
+  const q = spaceSearchQuery.value.toLowerCase()
+  return spaceTabs.value.filter(t => t.label.toLowerCase().includes(q))
+})
+
+function selectSpace(key: string) {
+  activeSpace.value = key
+  spaceDropdownOpen.value = false
+  spaceSearchQuery.value = ''
+}
+
+function closeSpaceDropdown() {
+  spaceDropdownOpen.value = false
+  spaceSearchQuery.value = ''
+}
 
 // System file count (always computed from full list)
 const systemCount = computed(() =>
@@ -101,6 +200,11 @@ const filteredFiles = computed(() => {
   // Exclude system files unless toggle is on
   if (!showSystem.value) {
     result = result.filter(f => !isSystemFile(f.filename))
+  }
+
+  // Space filter
+  if (activeSpace.value !== 'all') {
+    result = result.filter(f => fileSpace(f.filename) === activeSpace.value)
   }
 
   // Type filter
@@ -161,8 +265,36 @@ function isSystemFile(name: string): boolean {
   return name.startsWith('_meta/')
 }
 
-function selectFile(file: AdminMediaEntry) {
-  selected.value = selected.value?.filename === file.filename ? null : file
+function selectFile(file: AdminMediaEntry, e: MouseEvent) {
+  const idx = filteredFiles.value.findIndex(f => f.filename === file.filename)
+
+  if (e.ctrlKey || e.metaKey) {
+    // Ctrl+Click: toggle bulk selection
+    const next = new Set(bulkSelected.value)
+    if (next.has(file.filename)) {
+      next.delete(file.filename)
+    } else {
+      next.add(file.filename)
+    }
+    bulkSelected.value = next
+    lastClickedIndex.value = idx
+    // Clear single selection when entering bulk mode
+    selected.value = null
+  } else if (e.shiftKey && lastClickedIndex.value >= 0) {
+    // Shift+Click: range select from last clicked to current
+    const start = Math.min(lastClickedIndex.value, idx)
+    const end = Math.max(lastClickedIndex.value, idx)
+    const next = new Set(bulkSelected.value)
+    for (let i = start; i <= end; i++) {
+      next.add(filteredFiles.value[i].filename)
+    }
+    bulkSelected.value = next
+    selected.value = null
+  } else {
+    // Plain click: inspect single file (detail panel)
+    selected.value = selected.value?.filename === file.filename ? null : file
+    lastClickedIndex.value = idx
+  }
 }
 
 function toggleSort(field: 'date' | 'name' | 'size') {
@@ -191,6 +323,13 @@ function onDragOver(e: DragEvent) {
   e.preventDefault()
 }
 
+/** Determine the target space for uploads: explicit selector > active filter > none */
+function uploadTargetSpace(): string | undefined {
+  if (uploadSpace.value) return uploadSpace.value
+  if (activeSpace.value !== 'all' && activeSpace.value !== 'shared') return activeSpace.value
+  return undefined
+}
+
 async function onDrop(e: DragEvent) {
   e.preventDefault()
   dragCounter = 0
@@ -202,8 +341,7 @@ async function onDrop(e: DragEvent) {
   uploading.value = true
   error.value = ''
   try {
-    await uploadMedia(dt.files)
-    // Re-fetch admin list to get full metadata
+    await uploadMedia(dt.files, uploadTargetSpace())
     files.value = await listAdminMedia()
   } catch (e: any) {
     error.value = e.message || 'Upload failed'
@@ -223,7 +361,7 @@ async function handleFileSelect(e: Event) {
   uploading.value = true
   error.value = ''
   try {
-    await uploadMedia(input.files)
+    await uploadMedia(input.files, uploadTargetSpace())
     files.value = await listAdminMedia()
     showUpload.value = false
   } catch (e: any) {
@@ -240,6 +378,7 @@ async function executeDelete() {
   try {
     await deleteMedia(selected.value.filename)
     files.value = files.value.filter(f => f.filename !== selected.value!.filename)
+    bulkSelected.value.delete(selected.value.filename)
     selected.value = null
     confirmDelete.value = false
   } catch (e: any) {
@@ -248,6 +387,102 @@ async function executeDelete() {
     deleting.value = false
   }
 }
+
+// Bulk select
+function toggleBulkSelect(filename: string, e: Event) {
+  e.stopPropagation()
+  const next = new Set(bulkSelected.value)
+  if (next.has(filename)) {
+    next.delete(filename)
+  } else {
+    next.add(filename)
+  }
+  bulkSelected.value = next
+  // Clear single selection when toggling bulk
+  if (next.size > 0) selected.value = null
+}
+
+function selectAllVisible() {
+  const next = new Set(bulkSelected.value)
+  for (const f of filteredFiles.value) next.add(f.filename)
+  bulkSelected.value = next
+  selected.value = null
+}
+
+function deselectAll() {
+  bulkSelected.value = new Set()
+  lastClickedIndex.value = -1
+}
+
+async function executeBulkDelete() {
+  bulkDeleting.value = true
+  error.value = ''
+  try {
+    const filenames = [...bulkSelected.value]
+    const result = await bulkDeleteMedia(filenames)
+    const deletedSet = new Set(result.deleted)
+    files.value = files.value.filter(f => !deletedSet.has(f.filename))
+    if (selected.value && deletedSet.has(selected.value.filename)) {
+      selected.value = null
+    }
+    bulkSelected.value = new Set()
+    confirmBulkDelete.value = false
+    if (result.failed.length > 0) {
+      error.value = `${result.deleted.length} deleted, ${result.failed.length} failed: ${result.failed[0].error}`
+    }
+  } catch (e: any) {
+    error.value = e.message || 'Bulk delete failed'
+  } finally {
+    bulkDeleting.value = false
+  }
+}
+
+async function executeBulkMove() {
+  bulkMoving.value = true
+  error.value = ''
+  try {
+    const result = await bulkMoveMedia([...bulkSelected.value], bulkMoveTarget.value)
+    // Re-fetch the full list to get updated filenames
+    files.value = await listAdminMedia()
+    bulkSelected.value = new Set()
+    showBulkMoveModal.value = false
+    if (result.failed.length > 0) {
+      error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0].error}`
+    }
+  } catch (e: any) {
+    error.value = e.message || 'Move failed'
+  } finally {
+    bulkMoving.value = false
+  }
+}
+
+async function executeBulkDownload() {
+  bulkDownloading.value = true
+  error.value = ''
+  try {
+    await downloadMediaZip([...bulkSelected.value])
+  } catch (e: any) {
+    error.value = e.message || 'Download failed'
+  } finally {
+    bulkDownloading.value = false
+  }
+}
+
+// Escape key to clear all selections
+function onKeyDown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    if (spaceDropdownOpen.value) {
+      closeSpaceDropdown()
+    } else if (bulkMode.value) {
+      deselectAll()
+    } else if (selected.value) {
+      selected.value = null
+    }
+  }
+}
+
+onMounted(() => document.addEventListener('keydown', onKeyDown))
+onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 
 </script>
 
@@ -285,6 +520,71 @@ async function executeDelete() {
     </PageHeader>
 
     <div class="flex-1 overflow-y-auto p-8">
+      <!-- Space filter: tabs when few, searchable dropdown when many -->
+      <template v-if="spaceTabs.length > 2">
+        <!-- Tab mode (≤ 8 tabs) -->
+        <div v-if="!useSpaceDropdown" class="flex gap-1 mb-4 border-b border-gray-200 pb-2">
+          <button
+            v-for="tab in spaceTabs"
+            :key="tab.key"
+            class="px-3 py-1.5 text-xs font-medium rounded-t transition-all cursor-pointer border-b-2"
+            :class="activeSpace === tab.key
+              ? 'text-indigo-600 border-indigo-600 bg-indigo-50/50'
+              : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'"
+            @click="activeSpace = tab.key"
+          >
+            {{ tab.label }} <span class="opacity-50">{{ tab.count }}</span>
+          </button>
+        </div>
+
+        <!-- Dropdown mode (> 8 tabs) -->
+        <div v-else class="relative mb-4 w-64">
+          <button
+            class="w-full flex items-center justify-between px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white hover:border-gray-300 transition-colors cursor-pointer"
+            @click="spaceDropdownOpen = !spaceDropdownOpen"
+          >
+            <span class="font-medium text-gray-700 truncate">{{ activeSpaceLabel }}</span>
+            <span class="text-[10px] text-gray-400 ml-2">{{ spaceTabs.find(t => t.key === activeSpace)?.count ?? 0 }} files</span>
+            <div class="i-carbon-chevron-down text-sm text-gray-400 ml-2 shrink-0 transition-transform" :class="spaceDropdownOpen ? 'rotate-180' : ''"></div>
+          </button>
+          <!-- Dropdown panel -->
+          <Transition name="fade">
+            <div v-if="spaceDropdownOpen" class="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
+              <!-- Backdrop to close -->
+              <div class="fixed inset-0 z-[-1]" @click="closeSpaceDropdown"></div>
+              <!-- Search input -->
+              <div class="p-2 border-b border-gray-100">
+                <input
+                  v-model="spaceSearchQuery"
+                  type="text"
+                  placeholder="Search spaces..."
+                  class="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-md outline-none focus:border-indigo-400"
+                  @keydown.escape.stop="closeSpaceDropdown"
+                >
+              </div>
+              <!-- Options -->
+              <div class="max-h-60 overflow-y-auto py-1">
+                <button
+                  v-for="tab in filteredSpaceTabs"
+                  :key="tab.key"
+                  class="w-full flex items-center justify-between px-3 py-2 text-sm cursor-pointer transition-colors border-0 bg-transparent text-left"
+                  :class="activeSpace === tab.key
+                    ? 'bg-indigo-50 text-indigo-700 font-medium'
+                    : 'text-gray-700 hover:bg-gray-50'"
+                  @click="selectSpace(tab.key)"
+                >
+                  <span class="truncate">{{ tab.label }}</span>
+                  <span class="text-[10px] text-gray-400 ml-2 shrink-0">{{ tab.count }}</span>
+                </button>
+                <div v-if="filteredSpaceTabs.length === 0" class="px-3 py-3 text-sm text-gray-400 text-center">
+                  No matching spaces
+                </div>
+              </div>
+            </div>
+          </Transition>
+        </div>
+      </template>
+
       <!-- Error -->
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
@@ -292,6 +592,16 @@ async function executeDelete() {
       <div v-if="showUpload" class="mb-5 p-4 bg-white rounded-lg border border-gray-200">
         <div class="text-sm font-medium text-gray-700 mb-3">Upload files</div>
         <div class="flex items-end gap-3">
+          <div v-if="spaces.length > 0" class="flex flex-col gap-1">
+            <label class="text-[11px] text-gray-500">Upload to</label>
+            <select
+              v-model="uploadSpace"
+              class="input-base text-sm py-1.5 w-40"
+            >
+              <option value="">Shared (root)</option>
+              <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
+            </select>
+          </div>
           <button
             class="btn-primary"
             :disabled="uploading"
@@ -382,11 +692,15 @@ async function executeDelete() {
             <div
               v-for="file in filteredFiles"
               :key="file.filename"
-              class="bg-white rounded-lg border overflow-hidden cursor-pointer transition-all"
-              :class="selected?.filename === file.filename
-                ? 'border-indigo-400 shadow-md'
-                : 'border-gray-200 hover:border-gray-300 hover:shadow-sm'"
-              @click="selectFile(file)"
+              class="media-card group bg-white rounded-lg border overflow-hidden cursor-pointer transition-all"
+              :class="[
+                selected?.filename === file.filename
+                  ? 'ring-2 ring-indigo-500 border-indigo-500 shadow-md bg-indigo-50/40'
+                  : bulkSelected.has(file.filename)
+                    ? 'ring-2 ring-indigo-400 border-indigo-400 bg-indigo-50/30'
+                    : 'border-gray-200 hover:border-gray-300 hover:shadow-sm',
+              ]"
+              @click="selectFile(file, $event)"
             >
               <!-- Thumbnail area -->
               <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden relative">
@@ -407,19 +721,92 @@ async function executeDelete() {
                 >
                   System
                 </span>
+                <!-- Bulk select indicator -->
+                <div
+                  v-if="bulkSelected.has(file.filename)"
+                  class="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center text-[11px] font-bold shadow-sm cursor-pointer"
+                  @click.stop="toggleBulkSelect(file.filename, $event)"
+                >
+                  &#10003;
+                </div>
+                <div
+                  v-else
+                  class="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full border-2 border-white/80 bg-black/20 cursor-pointer transition-opacity"
+                  :class="bulkMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-70'"
+                  @click.stop="toggleBulkSelect(file.filename, $event)"
+                ></div>
               </div>
               <!-- Info -->
               <div class="p-2.5">
-                <div class="text-xs font-medium text-gray-900 truncate">{{ file.filename }}</div>
-                <div class="text-[10px] text-gray-400">{{ formatSize(file.size) }}</div>
+                <div class="text-xs font-medium text-gray-900 truncate">{{ file.filename.includes('/') ? file.filename.split('/').pop() : file.filename }}</div>
+                <div class="flex items-center gap-1.5 text-[10px] text-gray-400">
+                  <span>{{ formatSize(file.size) }}</span>
+                  <span
+                    v-if="activeSpace === 'all' && file.filename.includes('/') && !isSystemFile(file.filename)"
+                    class="px-1 py-0.5 rounded bg-gray-100 text-gray-500 text-[9px] font-medium"
+                  >{{ file.filename.split('/')[0] }}</span>
+                </div>
               </div>
+            </div>
+          </div>
+          <div class="mt-2 text-[10px] text-gray-400">
+            <template v-if="bulkMode">
+              <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Esc</kbd> to clear selection
+            </template>
+            <template v-else>
+              <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Ctrl</kbd>+Click to multi-select
+              &middot;
+              <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Shift</kbd>+Click for range
+            </template>
+          </div>
+        </div>
+
+        <!-- Bulk summary panel -->
+        <div
+          v-if="bulkMode"
+          class="w-[260px] shrink-0 bg-white rounded-lg border border-gray-200 p-4 self-start sticky top-0"
+        >
+          <div class="text-center">
+            <div class="text-4xl font-bold text-indigo-500 leading-tight">{{ bulkSelected.size }}</div>
+            <div class="text-sm text-gray-500 mb-3">files selected</div>
+            <div class="text-[11px] text-gray-400 mb-5">Total size: {{ formatSize(bulkTotalSize) }}</div>
+            <div class="flex flex-col gap-2">
+              <button
+                class="w-full px-3 py-2 text-sm font-semibold rounded-md bg-indigo-500 hover:bg-indigo-600 text-white border-0 cursor-pointer transition-colors flex items-center justify-center gap-1.5"
+                :disabled="bulkDownloading"
+                @click="executeBulkDownload"
+              >
+                <div class="i-carbon-download text-base"></div>
+                {{ bulkDownloading ? 'Downloading...' : 'Download as ZIP' }}
+              </button>
+              <button
+                v-if="spaces.length > 0"
+                class="w-full px-3 py-2 text-sm font-semibold rounded-md border border-gray-200 text-gray-700 hover:bg-gray-50 cursor-pointer transition-colors flex items-center justify-center gap-1.5"
+                @click="bulkMoveTarget = ''; showBulkMoveModal = true"
+              >
+                <div class="i-carbon-folder-move-to text-base"></div>
+                Move to...
+              </button>
+              <button
+                class="w-full px-3 py-2 text-sm font-semibold rounded-md border border-red-200 text-red-500 hover:bg-red-50 cursor-pointer transition-colors flex items-center justify-center gap-1.5"
+                @click="confirmBulkDelete = true"
+              >
+                <div class="i-carbon-trash-can text-base"></div>
+                Delete {{ bulkSelected.size }} files
+              </button>
+              <button
+                class="w-full px-3 py-1.5 text-sm rounded-md border border-gray-200 text-gray-500 hover:bg-gray-50 cursor-pointer transition-colors"
+                @click="deselectAll"
+              >
+                Deselect all
+              </button>
             </div>
           </div>
         </div>
 
         <!-- Detail panel -->
         <div
-          v-if="selected"
+          v-else-if="selected"
           class="w-[260px] shrink-0 bg-white rounded-lg border border-gray-200 p-4 self-start sticky top-0"
         >
           <!-- Preview -->
@@ -480,9 +867,13 @@ async function executeDelete() {
                 <li
                   v-for="u in usage.slice(0, 2)"
                   :key="`${u.space}/${u.category}/${u.slug}`"
-                  class="text-[11px] text-indigo-600 py-0.5 truncate"
+                  class="text-[11px] py-0.5 truncate"
                 >
-                  <span class="text-gray-300 mr-1.5">&bull;</span>{{ u.title }}
+                  <span class="text-gray-300 mr-1.5">&bull;</span>
+                  <a
+                    class="text-indigo-600 hover:underline cursor-pointer"
+                    @click="router.push(`/editor/${u.space}/${u.category}/${u.slug}`)"
+                  >{{ u.title }}</a>
                 </li>
               </ul>
               <button
@@ -511,6 +902,44 @@ async function executeDelete() {
         </div>
       </div>
     </div>
+
+    <!-- Bulk action bar -->
+    <Transition name="slide-up">
+      <div
+        v-if="bulkMode"
+        class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white rounded-lg shadow-xl px-5 py-3 flex items-center gap-4"
+      >
+        <span class="text-sm font-medium">
+          {{ bulkSelected.size }} file{{ bulkSelected.size === 1 ? '' : 's' }} selected
+        </span>
+        <button
+          class="text-xs text-gray-300 hover:text-white cursor-pointer bg-transparent border-0 underline"
+          @click="selectAllVisible"
+        >
+          Select all visible
+        </button>
+        <button
+          class="text-xs text-gray-300 hover:text-white cursor-pointer bg-transparent border-0 underline"
+          @click="deselectAll"
+        >
+          Deselect all
+        </button>
+        <div class="w-px h-5 bg-gray-600"></div>
+        <button
+          class="px-3 py-1.5 text-sm font-medium rounded-md bg-indigo-600 hover:bg-indigo-700 text-white border-0 cursor-pointer transition-colors"
+          :disabled="bulkDownloading"
+          @click="executeBulkDownload"
+        >
+          {{ bulkDownloading ? 'Downloading...' : 'Download ZIP' }}
+        </button>
+        <button
+          class="px-3 py-1.5 text-sm font-medium rounded-md bg-red-600 hover:bg-red-700 text-white border-0 cursor-pointer transition-colors"
+          @click="confirmBulkDelete = true"
+        >
+          Delete {{ bulkSelected.size }}
+        </button>
+      </div>
+    </Transition>
 
     <!-- Preview modal -->
     <Teleport to="body">
@@ -563,16 +992,17 @@ async function executeDelete() {
       @close="showUsageModal = false"
     >
       <div class="px-5 py-3 overflow-y-auto max-h-[60vh]">
-        <div
+        <a
           v-for="u in usage"
           :key="`${u.space}/${u.category}/${u.slug}`"
-          class="flex items-center gap-3 py-2.5 border-b border-gray-100 last:border-b-0"
+          class="flex items-center gap-3 py-2.5 border-b border-gray-100 last:border-b-0 cursor-pointer hover:bg-gray-50 -mx-1 px-1 rounded transition-colors"
+          @click="router.push(`/editor/${u.space}/${u.category}/${u.slug}`); showUsageModal = false"
         >
           <div class="min-w-0">
-            <div class="text-sm font-medium text-gray-900 truncate">{{ u.title }}</div>
+            <div class="text-sm font-medium text-indigo-600 truncate">{{ u.title }}</div>
             <div class="text-xs text-gray-400">{{ u.space }} / {{ u.category }} / {{ u.slug }}</div>
           </div>
-        </div>
+        </a>
       </div>
     </BaseModal>
 
@@ -588,6 +1018,53 @@ async function executeDelete() {
       @confirm="executeDelete"
       @close="confirmDelete = false"
     />
+
+    <!-- Bulk delete confirmation modal -->
+    <ConfirmModal
+      v-if="confirmBulkDelete"
+      title="Delete files"
+      :message="`Are you sure you want to delete ${bulkSelected.size} file${bulkSelected.size === 1 ? '' : 's'}? This cannot be undone.`"
+      confirm-label="Delete all"
+      :loading="bulkDeleting"
+      @confirm="executeBulkDelete"
+      @close="confirmBulkDelete = false"
+    />
+
+    <!-- Bulk move modal -->
+    <BaseModal
+      v-if="showBulkMoveModal"
+      title="Move files to space"
+      @close="showBulkMoveModal = false"
+    >
+      <div class="px-5 py-4">
+        <p class="text-sm text-gray-600 mb-3">
+          Move {{ bulkSelected.size }} file{{ bulkSelected.size === 1 ? '' : 's' }} to:
+        </p>
+        <select
+          v-model="bulkMoveTarget"
+          class="input-base w-full text-sm"
+        >
+          <option value="">Shared (root)</option>
+          <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
+        </select>
+      </div>
+      <template #footer>
+        <button
+          class="btn-secondary"
+          :disabled="bulkMoving"
+          @click="showBulkMoveModal = false"
+        >
+          Cancel
+        </button>
+        <button
+          class="btn-primary"
+          :disabled="bulkMoving"
+          @click="executeBulkMove"
+        >
+          {{ bulkMoving ? 'Moving...' : 'Move' }}
+        </button>
+      </template>
+    </BaseModal>
   </div>
 </template>
 
@@ -599,5 +1076,14 @@ async function executeDelete() {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+.slide-up-enter-active,
+.slide-up-leave-active {
+  transition: all 0.2s ease;
+}
+.slide-up-enter-from,
+.slide-up-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(16px);
 }
 </style>
