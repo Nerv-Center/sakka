@@ -327,29 +327,62 @@ fn list_templates(theme_dir: &std::path::Path) -> Vec<String> {
 
 // ── Font management ─────────────────────────────────────────────────────
 
-/// Allowed font extensions.
-const FONT_EXTENSIONS: &[&str] = &["woff2", "woff", "ttf", "otf"];
+/// Allowed font extensions (WOFF2 only — smallest format, no server-side parsing needed).
+const FONT_EXTENSIONS: &[&str] = &["woff2"];
 
 /// Font format for CSS `format()` hint.
 fn css_format(ext: &str) -> &'static str {
     match ext {
         "woff2" => "woff2",
-        "woff" => "woff",
-        "ttf" => "truetype",
-        "otf" => "opentype",
-        _ => "truetype",
+        _ => "woff2",
     }
 }
 
-/// Validate font magic bytes.
-fn validate_font_magic(data: &[u8], ext: &str) -> bool {
-    match ext {
-        "woff" => data.starts_with(b"wOFF"),
-        "woff2" => data.starts_with(b"wOF2"),
-        "ttf" => data.starts_with(b"\x00\x01\x00\x00"),
-        "otf" => data.starts_with(b"OTTO"),
-        _ => false,
+/// Validate WOFF2 file structure.
+///
+/// Checks the 48-byte header per the WOFF2 spec without parsing any font
+/// table data (where exploits typically live). This catches corrupt,
+/// truncated, and tampered files at upload time.
+fn validate_woff2(data: &[u8]) -> Result<(), &'static str> {
+    if data.len() < 48 {
+        return Err("File too small to be a valid WOFF2 font");
     }
+
+    // Signature (bytes 0–3)
+    if &data[0..4] != b"wOF2" {
+        return Err("Invalid WOFF2 signature");
+    }
+
+    // Flavor (bytes 4–7): must be TrueType or CFF
+    let flavor = &data[4..8];
+    if flavor != b"\x00\x01\x00\x00" && flavor != b"OTTO" {
+        return Err("Invalid WOFF2 flavor (expected TrueType or CFF)");
+    }
+
+    // Length (bytes 8–11): must match actual file size
+    let declared_len = u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize;
+    if declared_len != data.len() {
+        return Err("WOFF2 declared length does not match file size");
+    }
+
+    // numTables (bytes 12–13): sanity check
+    let num_tables = u16::from_be_bytes([data[12], data[13]]);
+    if num_tables == 0 || num_tables > 100 {
+        return Err("WOFF2 table count out of range (expected 1–100)");
+    }
+
+    // Reserved (bytes 14–15): must be zero per spec
+    if data[14] != 0 || data[15] != 0 {
+        return Err("WOFF2 reserved field is non-zero");
+    }
+
+    // totalCompressedSize (bytes 20–23): must fit within file
+    let compressed_size = u32::from_be_bytes([data[20], data[21], data[22], data[23]]) as usize;
+    if compressed_size > data.len() {
+        return Err("WOFF2 compressed size exceeds file length");
+    }
+
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -644,11 +677,11 @@ pub async fn upload_font(
             return Err(ApiError::bad_request("Empty font file"));
         }
 
-        // Validate magic bytes
-        if !validate_font_magic(&data, &ext) {
+        // Validate WOFF2 header structure
+        if let Err(reason) = validate_woff2(&data) {
             return Err(ApiError::bad_request(format!(
-                "File '{}' content does not match its .{} extension",
-                safe_name, ext
+                "File '{}': {}",
+                safe_name, reason
             )));
         }
 
@@ -723,20 +756,20 @@ mod tests {
 
     #[test]
     fn test_lora_bold_italic() {
-        let m = font_meta_from_filename("Lora-BoldItalic.ttf");
+        let m = font_meta_from_filename("Lora-BoldItalic.woff2");
         assert_eq!(m.family, "Lora");
         assert_eq!(m.weight, "700");
         assert_eq!(m.style, "italic");
-        assert_eq!(m.format, "truetype");
+        assert_eq!(m.format, "woff2");
     }
 
     #[test]
     fn test_source_sans_pro_regular() {
-        let m = font_meta_from_filename("SourceSansPro-Regular.otf");
+        let m = font_meta_from_filename("SourceSansPro-Regular.woff2");
         assert_eq!(m.family, "Source Sans Pro");
         assert_eq!(m.weight, "400");
         assert_eq!(m.style, "normal");
-        assert_eq!(m.format, "opentype");
+        assert_eq!(m.format, "woff2");
     }
 
     #[test]
@@ -764,10 +797,10 @@ mod tests {
 
     #[test]
     fn test_semibold() {
-        let m = font_meta_from_filename("OpenSans-SemiBold.woff");
+        let m = font_meta_from_filename("OpenSans-SemiBold.woff2");
         assert_eq!(m.family, "Open Sans");
         assert_eq!(m.weight, "600");
-        assert_eq!(m.format, "woff");
+        assert_eq!(m.format, "woff2");
     }
 
     #[test]
@@ -794,9 +827,6 @@ mod tests {
     #[test]
     fn test_css_format() {
         assert_eq!(css_format("woff2"), "woff2");
-        assert_eq!(css_format("woff"), "woff");
-        assert_eq!(css_format("ttf"), "truetype");
-        assert_eq!(css_format("otf"), "opentype");
     }
 
     #[test]
@@ -804,5 +834,84 @@ mod tests {
         assert_eq!(humanize_family("SourceSansPro"), "Source Sans Pro");
         assert_eq!(humanize_family("inter"), "Inter");
         assert_eq!(humanize_family("IBMPlexMono"), "IBM Plex Mono");
+    }
+
+    /// Build a minimal valid WOFF2 header for testing.
+    fn make_woff2_header(len: u32, flavor: &[u8; 4], num_tables: u16, reserved: u16, compressed_size: u32) -> Vec<u8> {
+        let mut h = Vec::with_capacity(48);
+        h.extend_from_slice(b"wOF2");           // 0–3: signature
+        h.extend_from_slice(flavor);             // 4–7: flavor
+        h.extend_from_slice(&len.to_be_bytes()); // 8–11: length
+        h.extend_from_slice(&num_tables.to_be_bytes()); // 12–13
+        h.extend_from_slice(&reserved.to_be_bytes());   // 14–15
+        h.extend_from_slice(&0u32.to_be_bytes()); // 16–19: totalSfntSize
+        h.extend_from_slice(&compressed_size.to_be_bytes()); // 20–23
+        // Pad to 48 bytes (remaining header fields)
+        h.resize(48, 0);
+        // Pad to declared length
+        h.resize(len as usize, 0);
+        h
+    }
+
+    #[test]
+    fn test_woff2_valid() {
+        let data = make_woff2_header(48, b"\x00\x01\x00\x00", 10, 0, 20);
+        assert!(validate_woff2(&data).is_ok());
+    }
+
+    #[test]
+    fn test_woff2_valid_cff() {
+        let data = make_woff2_header(48, b"OTTO", 5, 0, 10);
+        assert!(validate_woff2(&data).is_ok());
+    }
+
+    #[test]
+    fn test_woff2_too_small() {
+        assert!(validate_woff2(&[0u8; 20]).is_err());
+    }
+
+    #[test]
+    fn test_woff2_bad_signature() {
+        let mut data = make_woff2_header(48, b"\x00\x01\x00\x00", 10, 0, 20);
+        data[0] = b'X';
+        assert!(validate_woff2(&data).is_err());
+    }
+
+    #[test]
+    fn test_woff2_bad_flavor() {
+        let data = make_woff2_header(48, b"BAAD", 10, 0, 20);
+        assert!(validate_woff2(&data).is_err());
+    }
+
+    #[test]
+    fn test_woff2_length_mismatch() {
+        // Declared 48 bytes but actual data is 64
+        let mut data = make_woff2_header(48, b"\x00\x01\x00\x00", 10, 0, 20);
+        data.resize(64, 0);
+        assert!(validate_woff2(&data).is_err());
+    }
+
+    #[test]
+    fn test_woff2_zero_tables() {
+        let data = make_woff2_header(48, b"\x00\x01\x00\x00", 0, 0, 20);
+        assert!(validate_woff2(&data).is_err());
+    }
+
+    #[test]
+    fn test_woff2_too_many_tables() {
+        let data = make_woff2_header(48, b"\x00\x01\x00\x00", 200, 0, 20);
+        assert!(validate_woff2(&data).is_err());
+    }
+
+    #[test]
+    fn test_woff2_nonzero_reserved() {
+        let data = make_woff2_header(48, b"\x00\x01\x00\x00", 10, 1, 20);
+        assert!(validate_woff2(&data).is_err());
+    }
+
+    #[test]
+    fn test_woff2_compressed_exceeds_length() {
+        let data = make_woff2_header(48, b"\x00\x01\x00\x00", 10, 0, 9999);
+        assert!(validate_woff2(&data).is_err());
     }
 }

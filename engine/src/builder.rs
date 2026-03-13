@@ -582,7 +582,7 @@ fn generate_font_faces(fonts_dir: &Path) -> String {
                 None => continue,
             };
             let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
-            if !matches!(ext.as_str(), "woff2" | "woff" | "ttf" | "otf") {
+            if ext != "woff2" {
                 continue;
             }
 
