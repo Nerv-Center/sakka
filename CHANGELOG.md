@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.26.0 - 2026-03-13
+#### Features
+- (**engine,web**) settings export and import - (9916729) - 0xdev
+
+- - -
+
+## web-0.24.0 - 2026-03-13
+#### Features
+- (**engine,web**) settings export and import - (9916729) - 0xdev
+
+- - -
+
+## 0.24.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.24.0
+- engine bumped to engine-0.26.0
+### Global changes
+
+- - -
+
 ## engine-0.25.0 - 2026-03-13
 #### Features
 - (**engine**) WOFF2-only font uploads with header validation - (7b87699) - 0xdev
