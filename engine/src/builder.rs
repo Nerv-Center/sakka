@@ -155,29 +155,36 @@ pub fn build(
 
     println!("Rendering pages...");
 
+    // Admin bar injection closure — captures config values once
+    let base_url = graph.config().base_url.as_str();
+    let bar_style = graph.config().admin_bar_style.as_deref().unwrap_or("floating");
+    let bar = |html: &str, edit: Option<&str>, admin: Option<&str>| -> String {
+        inject_admin_bar(html, base_url, bar_style, edit, admin)
+    };
+
     // Home page
     let home_html = pages::render_home(&templates, &graph, home_sections)?;
-    std::fs::write(output_dir.join("index.html"), home_html)?;
+    std::fs::write(output_dir.join("index.html"), bar(&home_html, None, None))?;
 
     // 404 page
     let not_found_html = pages::render_404(&templates, &graph)?;
-    std::fs::write(output_dir.join("404.html"), not_found_html)?;
+    std::fs::write(output_dir.join("404.html"), bar(&not_found_html, None, None))?;
 
     // Directory pages (only rendered when spaces of that type exist)
     if let Ok(html) = pages::render_blogs_directory(&templates, &graph) {
         let dir = output_dir.join("blogs");
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), html)?;
+        std::fs::write(dir.join("index.html"), bar(&html, None, None))?;
     }
     if let Ok(html) = pages::render_wikis_directory(&templates, &graph) {
         let dir = output_dir.join("wikis");
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), html)?;
+        std::fs::write(dir.join("index.html"), bar(&html, None, None))?;
     }
     if let Ok(html) = pages::render_notes_directory(&templates, &graph) {
         let dir = output_dir.join("notes");
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), html)?;
+        std::fs::write(dir.join("index.html"), bar(&html, None, None))?;
     }
 
     // Global RSS feed
@@ -200,8 +207,9 @@ pub fn build(
         let space_dir = output_dir.join(prefix).join(&space_data.slug);
         std::fs::create_dir_all(&space_dir)?;
 
+        let admin = format!("spaces/{}", space_data.slug);
         let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
-        std::fs::write(space_dir.join("index.html"), index_html)?;
+        std::fs::write(space_dir.join("index.html"), bar(&index_html, None, Some(&admin)))?;
 
         // Space RSS feed
         let space_feed = feed::render_space_feed(&graph, sub_id);
@@ -219,7 +227,7 @@ pub fn build(
             // Page 1 is the main index
             let page1 =
                 pages::render_category_index(&templates, &graph, sub_id, cat_id, 1, per_page)?;
-            std::fs::write(cat_dir.join("index.html"), page1)?;
+            std::fs::write(cat_dir.join("index.html"), bar(&page1, None, Some(&admin)))?;
 
             // Additional pages
             for page_num in 2..=total_pages {
@@ -229,7 +237,7 @@ pub fn build(
                 let page_html = pages::render_category_index(
                     &templates, &graph, sub_id, cat_id, page_num, per_page,
                 )?;
-                std::fs::write(page_dir.join("index.html"), page_html)?;
+                std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin)))?;
             }
 
             // Post pages
@@ -237,8 +245,9 @@ pub fn build(
                 let post_dir = cat_dir.join(&content_data.slug);
                 std::fs::create_dir_all(&post_dir)?;
 
+                let edit = format!("{}/{}/{}", space_data.slug, cat_data.slug, content_data.slug);
                 let post_html = pages::render_post_page(&templates, &graph, content_id)?;
-                std::fs::write(post_dir.join("index.html"), post_html)?;
+                std::fs::write(post_dir.join("index.html"), bar(&post_html, Some(&edit), None))?;
             }
         }
 
@@ -261,7 +270,7 @@ pub fn build(
                 let page1 = pages::render_tag_index(
                     &templates, &graph, sub_id, tag, posts, 1, per_page,
                 )?;
-                std::fs::write(tag_dir.join("index.html"), page1)?;
+                std::fs::write(tag_dir.join("index.html"), bar(&page1, None, Some(&admin)))?;
 
                 // Additional pages
                 for page_num in 2..=total_tag_pages {
@@ -271,7 +280,7 @@ pub fn build(
                     let page_html = pages::render_tag_index(
                         &templates, &graph, sub_id, tag, posts, page_num, per_page,
                     )?;
-                    std::fs::write(page_dir.join("index.html"), page_html)?;
+                    std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin)))?;
                 }
             }
         }
@@ -319,6 +328,174 @@ pub fn build(
     println!("Output: {}", output_dir.display());
 
     Ok(())
+}
+
+// ── Admin bar injection ─────────────────────────────────────────────
+// The admin bar is a framework concern, not a theme concern.  We inject
+// its markup into every rendered page so custom themes get it for free.
+
+/// Static HTML for both admin bar variants (floating + strip).
+/// The JS (`admin-bar.js`) reads meta tags to decide which one to show.
+const ADMIN_BAR_HTML: &str = r##"
+<!-- Admin bar: floating variant -->
+<div id="sakka-bar-floating" class="sakka-bar sakka-bar--floating" hidden>
+    <div class="sakka-bar-panel">
+        <div class="sakka-bar-section-label">Admin</div>
+        <nav class="sakka-bar-nav">
+            <a href="/_kanri/editor/" class="primary sakka-bar-edit-link">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                Edit this page
+            </a>
+            <a href="/_kanri/" class="sakka-bar-dashboard-link">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                Dashboard
+            </a>
+        </nav>
+        <div class="sakka-bar-divider"></div>
+        <div class="sakka-bar-section-label">Reader</div>
+        <div class="sakka-bar-reader-row">
+            <span class="label">Font</span>
+            <div class="sakka-bar-reader-toggle" data-setting="font">
+                <button class="active" data-val="sans">Sans</button>
+                <button data-val="serif">Serif</button>
+            </div>
+        </div>
+        <div class="sakka-bar-reader-row">
+            <span class="label">Size</span>
+            <div class="sakka-bar-reader-toggle" data-setting="fontsize">
+                <button data-val="small" style="font-size:0.7em">A</button>
+                <button class="active" data-val="medium">A</button>
+                <button data-val="large" style="font-size:1.1em">A</button>
+            </div>
+        </div>
+        <div class="sakka-bar-reader-row">
+            <span class="label">Width</span>
+            <div class="sakka-bar-reader-toggle" data-setting="width">
+                <button data-val="narrow">Narrow</button>
+                <button class="active" data-val="normal">Normal</button>
+                <button data-val="wide">Wide</button>
+            </div>
+        </div>
+        <div class="sakka-bar-divider"></div>
+        <div class="sakka-bar-section-label">Bar Style</div>
+        <div class="sakka-bar-reader-row">
+            <span class="label">Style</span>
+            <div class="sakka-bar-reader-toggle sakka-bar-style-toggle" data-setting="bar-style">
+                <button class="active" data-val="floating">Float</button>
+                <button data-val="strip">Strip</button>
+            </div>
+        </div>
+        <div class="sakka-bar-divider"></div>
+        <div class="sakka-bar-footer">
+            <span class="sakka-bar-user">admin</span>
+            <button class="sakka-bar-rebuild" title="Rebuild site">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+                Rebuild
+            </button>
+        </div>
+    </div>
+    <button class="sakka-bar-toggle" aria-label="Admin menu" aria-expanded="false" title="Admin">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    </button>
+</div>
+<!-- Admin bar: strip variant -->
+<div id="sakka-bar-strip" class="sakka-bar sakka-bar--strip" hidden>
+    <a href="/_kanri/" class="sakka-bar-brand">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        Sakka
+    </a>
+    <a href="/_kanri/" class="sakka-bar-edit">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        <span class="sakka-bar-edit-text">Edit</span>
+    </a>
+    <button class="sakka-bar-rebuild" title="Rebuild site">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+        Rebuild
+    </button>
+    <div class="sakka-bar-spacer"></div>
+    <div class="sakka-bar-reader-dropdown">
+        <button class="sakka-bar-reader-btn">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+            Reader
+        </button>
+        <div class="sakka-bar-reader-panel">
+            <div class="sakka-bar-reader-row">
+                <span class="label">Font</span>
+                <div class="sakka-bar-reader-toggle" data-setting="font">
+                    <button class="active" data-val="sans">Sans</button>
+                    <button data-val="serif">Serif</button>
+                </div>
+            </div>
+            <div class="sakka-bar-reader-row">
+                <span class="label">Size</span>
+                <div class="sakka-bar-reader-toggle" data-setting="fontsize">
+                    <button data-val="small" style="font-size:0.7em">A</button>
+                    <button class="active" data-val="medium">A</button>
+                    <button data-val="large" style="font-size:1.1em">A</button>
+                </div>
+            </div>
+            <div class="sakka-bar-reader-row">
+                <span class="label">Width</span>
+                <div class="sakka-bar-reader-toggle" data-setting="width">
+                    <button data-val="narrow">Narrow</button>
+                    <button class="active" data-val="normal">Normal</button>
+                    <button data-val="wide">Wide</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="sakka-bar-sep"></div>
+    <span class="sakka-bar-user">admin</span>
+</div>
+"##;
+
+/// Inject admin bar meta tags (before `</head>`) and HTML + script (before
+/// `</body>`) into rendered page HTML.  This runs at the engine level so
+/// every theme gets the admin bar automatically.
+fn inject_admin_bar(
+    html: &str,
+    base_url: &str,
+    admin_bar_style: &str,
+    edit_path: Option<&str>,
+    admin_path: Option<&str>,
+) -> String {
+    // Build <head> injection: meta tags + CSS
+    let mut head_inject = format!(
+        r#"    <meta name="sakka-bar-style" content="{}">
+"#,
+        admin_bar_style,
+    );
+    if let Some(ep) = edit_path {
+        head_inject.push_str(&format!(
+            r#"    <meta name="sakka-edit" content="{}">
+"#,
+            ep,
+        ));
+    }
+    if let Some(ap) = admin_path {
+        head_inject.push_str(&format!(
+            r#"    <meta name="sakka-admin" content="{}">
+"#,
+            ap,
+        ));
+    }
+    head_inject.push_str(&format!(
+        r#"    <link rel="stylesheet" href="{}/static/admin-bar.css">
+"#,
+        base_url,
+    ));
+
+    // Build </body> injection: bar HTML + JS
+    let body_inject = format!(
+        r#"{}    <script src="{}/static/admin-bar.js" defer></script>
+"#,
+        ADMIN_BAR_HTML,
+        base_url,
+    );
+
+    // Inject before </head> and </body>
+    let result = html.replacen("</head>", &format!("{}</head>", head_inject), 1);
+    result.replacen("</body>", &format!("{}</body>", body_inject), 1)
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {

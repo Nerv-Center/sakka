@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getSettings, updateSettings } from '../../api/client'
+import { getSettings, updateSettings, triggerBuild } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
 import { usePageLoad } from '../../composables/usePageLoad'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
@@ -73,6 +73,7 @@ function saveSettings() {
       default_license: defaultLicense.value || undefined,
       admin_bar_style: adminBarStyle.value,
     })
+    await triggerBuild()
     setLocale(siteLocale.value)
     setDateFormat(siteDateFormat.value)
     takeSnapshot()

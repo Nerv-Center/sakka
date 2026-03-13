@@ -117,12 +117,16 @@
         var bar = document.getElementById('sakka-bar-strip');
         if (!bar) return;
 
-        // Populate edit link
+        // Populate edit link (hide when it duplicates the brand link to dashboard)
         var editLink = bar.querySelector('.sakka-bar-edit');
         if (editLink) {
-            editLink.href = editUrl;
-            var editText = editLink.querySelector('.sakka-bar-edit-text');
-            if (editText) editText.textContent = editLabel;
+            if (editUrl === '/_kanri/') {
+                editLink.style.display = 'none';
+            } else {
+                editLink.href = editUrl;
+                var editText = editLink.querySelector('.sakka-bar-edit-text');
+                if (editText) editText.textContent = editLabel;
+            }
         }
 
         // Populate username
