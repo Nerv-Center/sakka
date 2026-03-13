@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.26.1 - 2026-03-13
+#### Bug Fixes
+- (**engine**) code quality — wikilink escaping, lazy regex, sitemap encoding - (ce6077e) - 0xdev
+- (**engine**) runtime — spawn_blocking for bcrypt/publish_at, CORS origin, mutex - (cc7a44d) - 0xdev
+- (**engine**) data consistency — author_id, category DB sync, settings errors - (016e48a) - 0xdev
+- (**engine**) security hardening — auth guards, path traversal, error propagation - (d6778a0) - 0xdev
+
+- - -
+
+## 0.24.1 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.26.1
+### Global changes
+
+- - -
+
 ## engine-0.26.0 - 2026-03-13
 #### Features
 - (**engine,web**) settings export and import - (9916729) - 0xdev
