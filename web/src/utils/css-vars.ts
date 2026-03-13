@@ -1,4 +1,4 @@
-export type CssVarKind = 'color' | 'size' | 'image' | 'range' | 'text'
+export type CssVarKind = 'color' | 'size' | 'image' | 'range' | 'font' | 'text'
 
 export interface BaseCssVar {
   name: string
@@ -28,6 +28,7 @@ const KIND_OVERRIDES: Record<string, CssVarKind> = {
   'nav-bg': 'color',
   'content-bg': 'color',
   'footer-bg': 'color',
+  'font-family': 'font',
 }
 
 const BLOCK_PATTERNS: Record<string, RegExp> = {
@@ -83,7 +84,7 @@ const VAR_LABELS: Record<string, string> = {
   'muted': 'Muted Text',
   'border': 'Border',
   'card-bg': 'Card Background',
-  'font-family': 'Font Family',
+  'font-family': 'Font',
   'bg-image': 'Background Image',
   'deco-image': 'Decoration Image',
   'deco-x': 'Decoration X',

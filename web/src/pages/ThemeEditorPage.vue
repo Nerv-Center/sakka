@@ -4,8 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import {
-  getThemeFile, updateThemeFile, triggerBuild,
+  getThemeFile, updateThemeFile, triggerBuild, listThemeFonts,
 } from '../api/client'
+import type { FontFamily } from '../api/types'
 import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, RANGE_META, VAR_GROUPS } from '../utils/css-vars'
 import type { BaseCssVar } from '../utils/css-vars'
 import { applySeedToCSS } from '../utils/seed-palette'
@@ -13,6 +14,8 @@ import { useSaveState } from '../composables/useSaveState'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 import VarFieldList from '../components/theme/VarFieldList.vue'
+import FontManager from '../components/theme/FontManager.vue'
+import SearchSelect from '../components/SearchSelect.vue'
 import UiEditor from '../components/ui/UiEditor.vue'
 
 const route = useRoute()
@@ -35,6 +38,76 @@ const pickerPosition = ref({ top: 0, left: 0 })
 
 // --- Media picker ---
 const mediaPickerVar = ref<string | null>(null)
+
+// --- Font families ---
+const fontFamilies = ref<FontFamily[]>([])
+const fontPanelOpen = ref(false)
+const fontPanelTab = ref<'select' | 'manage'>('select')
+
+async function loadFonts() {
+  try {
+    fontFamilies.value = await listThemeFonts(themeSlug)
+  } catch {
+    // Non-critical — font picker will just show no uploaded fonts
+  }
+}
+
+// --- Font options for SearchSelect ---
+const FONT_DEFAULTS = [
+  { name: 'Default (Sans-serif)', slug: 'var(--font-sans)' },
+  { name: 'Default (Serif)', slug: 'var(--font-serif)' },
+  { name: 'Sans-serif', slug: 'sans-serif' },
+  { name: 'Serif', slug: 'serif' },
+  { name: 'Monospace', slug: 'monospace' },
+  { name: 'System UI', slug: 'system-ui' },
+]
+
+const fontOptions = computed(() => {
+  const uploaded = fontFamilies.value.map(f => ({
+    name: f.family,
+    slug: `"${f.family}", sans-serif`,
+  }))
+  return [...uploaded, ...FONT_DEFAULTS]
+})
+
+const currentFontValue = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'font-family')
+  return v?.value ?? 'var(--font-sans)'
+})
+
+/** CSS font-family string for the preview element. Resolves var() references. */
+const previewFontCss = computed(() => {
+  const val = currentFontValue.value
+  if (val === 'var(--font-sans)') return '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+  if (val === 'var(--font-serif)') return 'Georgia, "Times New Roman", "Noto Serif", serif'
+  return val
+})
+
+function selectFont(value: string) {
+  updateCssVar('font-family', value)
+}
+
+/** Inject @font-face rules into the admin document so font previews render. */
+const injectedFonts = ref(new Set<string>())
+
+function ensureFontsLoaded() {
+  for (const fam of fontFamilies.value) {
+    if (injectedFonts.value.has(fam.family)) continue
+    const file = fam.files.find(f => f.format === 'woff2') ?? fam.files[0]
+    if (!file) continue
+    const style = document.createElement('style')
+    style.textContent = `@font-face {
+  font-family: "${fam.family}";
+  src: url("/static/themes/${themeSlug}/fonts/${file.filename}") format("${file.format}");
+  font-weight: ${file.weight};
+  font-display: swap;
+}`
+    document.head.appendChild(style)
+    injectedFonts.value.add(fam.family)
+  }
+}
+
+watch(fontFamilies, ensureFontsLoaded)
 
 function openPickerAt(name: string, event: MouseEvent) {
   if (isReadOnly.value) return
@@ -79,6 +152,8 @@ const activeGroupVars = computed(() => {
   return group.vars
     .map(name => cssVars.value.find(v => v.name === name))
     .filter((v): v is BaseCssVar => !!v)
+    // Filter out font vars — typography group handles them with its own UI
+    .filter(v => v.kind !== 'font')
 })
 
 // --- Computed ---
@@ -104,6 +179,8 @@ onMounted(async () => {
     }
 
     previewUrl.value = '/'
+    await loadFonts()
+    ensureFontsLoaded()
   } catch (e: any) {
     error.value = e.message || 'Failed to load theme'
   } finally {
@@ -193,6 +270,10 @@ watch(editMode, () => {
   syncPreviewMode()
 })
 
+watch(activeGroup, (group) => {
+  fontPanelOpen.value = group === 'typography'
+})
+
 // --- Shared helpers ---
 function injectCssVar(name: string, value: string) {
   try {
@@ -261,6 +342,7 @@ function refreshPreview() {
       :saving="saving"
       :save-status="saveStatus"
       :building="building"
+      :hide-config="activeGroup === 'typography'"
       @save="save"
       @reset="resetAll"
       @refresh-preview="refreshPreview"
@@ -307,12 +389,92 @@ function refreshPreview() {
       </template>
 
       <template #preview>
-        <iframe
-          ref="previewRef"
-          :src="previewUrl"
-          sandbox="allow-same-origin allow-scripts"
-          class="flex-1 w-full border-none bg-white"
-        ></iframe>
+        <div class="flex-1 relative">
+          <iframe
+            ref="previewRef"
+            :src="previewUrl"
+            sandbox="allow-same-origin allow-scripts"
+            class="absolute inset-0 w-full h-full border-none bg-white"
+          ></iframe>
+
+          <!-- Font side panel (overlays preview) -->
+          <Transition name="slide-panel">
+            <div
+              v-if="fontPanelOpen"
+              class="absolute left-0 top-0 bottom-0 w-80 bg-white border-r border-gray-200 shadow-lg z-10 flex flex-col"
+            >
+              <!-- Panel header -->
+              <div class="px-3 py-2 border-b border-gray-100 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-1">
+                  <button
+                    class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
+                    :class="fontPanelTab === 'select'
+                      ? 'bg-indigo-50 text-indigo-700 font-medium'
+                      : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
+                    @click="fontPanelTab = 'select'"
+                  >Select</button>
+                  <button
+                    class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
+                    :class="fontPanelTab === 'manage'
+                      ? 'bg-indigo-50 text-indigo-700 font-medium'
+                      : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
+                    @click="fontPanelTab = 'manage'"
+                  >
+                    Upload
+                    <span v-if="fontFamilies.length" class="text-[10px] text-gray-300 ml-0.5">{{ fontFamilies.length }}</span>
+                  </button>
+                </div>
+                <button
+                  class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+                  @click="fontPanelOpen = false; activeGroup = 'colors'"
+                >
+                  <div class="i-carbon-close text-sm"></div>
+                </button>
+              </div>
+
+              <!-- Panel body -->
+              <div class="flex-1 overflow-y-auto px-3 py-3">
+                <!-- Select tab -->
+                <template v-if="fontPanelTab === 'select'">
+                  <label class="text-xs text-gray-500 block mb-1.5">Font family</label>
+                  <SearchSelect
+                    :model-value="currentFontValue"
+                    :options="fontOptions"
+                    :disabled="isReadOnly"
+                    placeholder="Select font..."
+                    @update:model-value="selectFont($event as string)"
+                  />
+
+                  <!-- Live preview -->
+                  <div class="mt-4">
+                    <label class="text-xs text-gray-400 block mb-1.5">Preview</label>
+                    <div
+                      class="px-3 py-3 rounded-md border border-gray-200 bg-gray-50 leading-relaxed"
+                      :style="{ fontFamily: previewFontCss }"
+                    >
+                      <div class="text-base mb-1">The quick brown fox jumps over the lazy dog.</div>
+                      <div class="text-sm text-gray-500 mb-2">ABCDEFGHIJKLM abcdefghijklm 0123456789</div>
+                      <div class="text-xs text-gray-400">
+                        <span class="font-bold">Bold</span> &middot;
+                        <span class="italic">Italic</span> &middot;
+                        <span class="font-bold italic">Bold Italic</span>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+
+                <!-- Upload tab -->
+                <FontManager
+                  v-if="fontPanelTab === 'manage'"
+                  :families="fontFamilies"
+                  :theme-slug="themeSlug"
+                  :read-only="isReadOnly"
+                  @refresh="loadFonts(); refreshPreview()"
+                />
+              </div>
+            </div>
+          </Transition>
+        </div>
       </template>
 
       <template #config>
@@ -341,7 +503,7 @@ function refreshPreview() {
           <span class="text-[10px] text-gray-300">Pick a color, generate full palette</span>
         </div>
 
-        <!-- Variable fields -->
+        <!-- Variable fields (non-typography groups; typography uses side panel) -->
         <div v-if="activeGroupVars.length > 0">
           <VarFieldList
             :vars="activeGroupVars"
@@ -382,3 +544,14 @@ function refreshPreview() {
     />
   </template>
 </template>
+
+<style scoped>
+.slide-panel-enter-active,
+.slide-panel-leave-active {
+  transition: transform 0.2s ease;
+}
+.slide-panel-enter-from,
+.slide-panel-leave-to {
+  transform: translateX(-100%);
+}
+</style>

@@ -234,6 +234,21 @@ export interface ThemeFileContent {
   content: string
 }
 
+// --- Theme Fonts ---
+
+export interface FontFile {
+  filename: string
+  format: string
+  weight: string
+  style: string
+  size: number
+}
+
+export interface FontFamily {
+  family: string
+  files: FontFile[]
+}
+
 // --- Build / Preview ---
 
 export interface PreviewRequest {
