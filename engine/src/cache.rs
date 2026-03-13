@@ -53,6 +53,19 @@ pub fn content_hash(content: &str) -> u64 {
     hasher.finish()
 }
 
+/// Hash multiple parts without allocating a single merged String.
+/// Each part is hashed with a null separator for domain separation.
+pub fn multi_hash(parts: &[&str]) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            b'\0'.hash(&mut hasher);
+        }
+        part.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +125,37 @@ mod tests {
         assert_eq!(loaded.get("a", 1), Some("<p>a</p>"));
         assert_eq!(loaded.get("b", 2), Some("<p>b</p>"));
         assert_eq!(loaded.get("a", 99), None);
+    }
+
+    #[test]
+    fn multi_hash_deterministic() {
+        let a = multi_hash(&["hello", "world"]);
+        let b = multi_hash(&["hello", "world"]);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn multi_hash_order_matters() {
+        let a = multi_hash(&["hello", "world"]);
+        let b = multi_hash(&["world", "hello"]);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn multi_hash_domain_separation() {
+        // "ab" + "c" must differ from "a" + "bc" thanks to null separator
+        let a = multi_hash(&["ab", "c"]);
+        let b = multi_hash(&["a", "bc"]);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn multi_hash_empty_parts() {
+        let a = multi_hash(&[]);
+        let b = multi_hash(&[""]);
+        let c = multi_hash(&["", ""]);
+        // All three should be distinct
+        assert_ne!(a, b);
+        assert_ne!(b, c);
     }
 }

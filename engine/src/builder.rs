@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 
-use crate::cache::{BuildCache, content_hash};
+use crate::cache::{BuildCache, multi_hash};
 use sakka_content::compiler::typst_compiler::{
     compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
 };
@@ -51,10 +51,11 @@ pub fn build(
             let cache_key = graph.cache_key(cid);
             // Include reveal_label and media_base in the hash so config
             // changes invalidate cached posts and force recompilation.
-            let hash = content_hash(&format!(
-                "{reveal_label}\0{media_base}\0{}",
-                graph.content(cid).typst_body
-            ));
+            let hash = multi_hash(&[
+                reveal_label,
+                &media_base,
+                &graph.content(cid).typst_body,
+            ]);
             (cid, cache_key, hash)
         })
         .collect();
@@ -721,18 +722,19 @@ fn generate_og_images(
             let (_, space) = graph.parent_space_of_category(cat_id);
 
             // Hash all inputs that affect this post's OG image
-            let og_hash = content_hash(&format!(
-                "{}\0{}\0{}\0{}\0{}\0{}\0{:?}\0{}\0{}",
-                data.frontmatter.title,
+            let tags_joined = data.frontmatter.tags.join(",");
+            let cover_debug = format!("{:?}", data.frontmatter.cover);
+            let og_hash = multi_hash(&[
+                &data.frontmatter.title,
                 data.frontmatter.summary.as_deref().unwrap_or(""),
-                space.config.name,
-                cat.config.name,
-                data.frontmatter.date,
-                data.frontmatter.tags.join(","),
-                data.frontmatter.cover,
-                colors_hash_input,
+                &space.config.name,
+                &cat.config.name,
+                &data.frontmatter.date,
+                &tags_joined,
+                &cover_debug,
+                &colors_hash_input,
                 site_title,
-            ));
+            ]);
 
             let cover_bytes = data.frontmatter.cover.as_ref().and_then(|name| {
                 Some(Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
