@@ -109,13 +109,14 @@ pub async fn rename_category(pool: &SqlitePool, space: &str, old_cat: &str, new_
     Ok(result.rows_affected())
 }
 
-/// Move all posts from one category to another within a space.
-pub async fn move_category_posts(pool: &SqlitePool, space: &str, from_cat: &str, to_cat: &str) -> Result<u64> {
+/// Move all posts from one space/category to another space/category.
+pub async fn move_category_posts(pool: &SqlitePool, from_space: &str, from_cat: &str, to_space: &str, to_cat: &str) -> Result<u64> {
     let result = sqlx::query(
-        "UPDATE posts SET category = ? WHERE space = ? AND category = ?"
+        "UPDATE posts SET space = ?, category = ? WHERE space = ? AND category = ?"
     )
+        .bind(to_space)
         .bind(to_cat)
-        .bind(space)
+        .bind(from_space)
         .bind(from_cat)
         .execute(pool)
         .await?;
@@ -1300,5 +1301,59 @@ mod tests {
             rows[0].title, "Restored Title",
             "After explicit upsert, the DB reflects the restored content"
         );
+    }
+
+    // ── Bug reproduction: cross-space category move leaves stale space ─────
+
+    /// When deleting a category and moving posts to a different space,
+    /// move_category_posts only updates the `category` column — the `space`
+    /// column stays as the source space. The files are on disk in the target
+    /// space but the DB still points to the old space.
+    #[tokio::test]
+    async fn test_cross_space_move_leaves_stale_space() {
+        let pool = init_in_memory().await.unwrap();
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+
+        // Create posts in space1/recipes
+        write_post(root, "space1", "recipes", "post-a", "Post A");
+        write_post(root, "space1", "recipes", "post-b", "Post B");
+        sync_from_dir(&pool, &root.join("content")).await.unwrap();
+
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.space == "space1" && r.category == "recipes"));
+
+        // Simulate cross-space move: move posts from space1/recipes → space2/general
+        move_category_posts(&pool, "space1", "recipes", "space2", "general").await.unwrap();
+
+        // After fix: both space AND category are updated
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(rows.len(), 2);
+        for row in &rows {
+            assert_eq!(row.category, "general", "category should be updated");
+            assert_eq!(
+                row.space, "space2",
+                "space column must be updated to target space after cross-space move"
+            );
+        }
+    }
+
+    /// Same-space category move should update category but keep the space.
+    #[tokio::test]
+    async fn test_same_space_move_preserves_space() {
+        let pool = init_in_memory().await.unwrap();
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+
+        write_post(root, "blog", "recipes", "post-a", "Post A");
+        sync_from_dir(&pool, &root.join("content")).await.unwrap();
+
+        move_category_posts(&pool, "blog", "recipes", "blog", "general").await.unwrap();
+
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].space, "blog");
+        assert_eq!(rows[0].category, "general");
     }
 }

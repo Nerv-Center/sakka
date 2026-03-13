@@ -425,7 +425,7 @@ pub async fn delete(
 
             // Update DB index for the moved posts
             if let Err(e) = sakka_db::posts::move_category_posts(
-                &state.pool, &space, &slug, target_cat,
+                &state.pool, &space, &slug, target_space_slug, target_cat,
             ).await {
                 eprintln!("DB move_category_posts (to target) failed: {}", e);
             }
@@ -436,10 +436,10 @@ pub async fn delete(
     let general_dir = ensure_general(&space_dir)?;
     let moved_to_general = move_all_remaining_posts(&cat_dir, &general_dir)?;
 
-    // Update DB index for posts moved to general
+    // Update DB index for posts moved to general (same space)
     if moved_to_general > 0 {
         if let Err(e) = sakka_db::posts::move_category_posts(
-            &state.pool, &space, &slug, "general",
+            &state.pool, &space, &slug, &space, "general",
         ).await {
             eprintln!("DB move_category_posts (to general) failed: {}", e);
         }
