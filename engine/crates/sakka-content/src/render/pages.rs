@@ -1136,17 +1136,16 @@ fn render_notes_index(
         .collect();
 
     // Most connected notes (sorted by backlink count descending, top 10)
-    let mut most_connected: Vec<NoteConnectionView> = note_ids
+    // Reuse backlink_count from the notes we already built — avoids a second
+    // graph.backlinks_to() call per note.
+    let mut most_connected: Vec<NoteConnectionView> = notes
         .iter()
-        .map(|(cid, pv)| {
-            let count = graph.backlinks_to(*cid).len();
-            NoteConnectionView {
-                title: pv.title.clone(),
-                url: pv.url.clone(),
-                count,
-            }
+        .filter(|n| n.backlink_count > 0)
+        .map(|n| NoteConnectionView {
+            title: n.title.clone(),
+            url: n.url.clone(),
+            count: n.backlink_count,
         })
-        .filter(|n| n.count > 0)
         .collect();
     most_connected.sort_by(|a, b| b.count.cmp(&a.count));
     most_connected.truncate(10);
