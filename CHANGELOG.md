@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.25.0 - 2026-03-13
+#### Features
+- (**engine**) WOFF2-only font uploads with header validation - (7b87699) - 0xdev
+- (**engine,web**) per-theme font management with auto @font-face - (1abef4c) - 0xdev
+- per-theme font management with WOFF2 upload + auto @font-face - (4ff57b7) - 0xdev
+
+- - -
+
+## web-0.23.0 - 2026-03-13
+#### Features
+- (**engine,web**) per-theme font management with auto @font-face - (1abef4c) - 0xdev
+- per-theme font management with WOFF2 upload + auto @font-face - (4ff57b7) - 0xdev
+#### Refactoring
+- (**web**) font picker UX — side panel + SearchSelect - (aed6b68) - 0xdev
+
+- - -
+
+## 0.23.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.23.0
+- engine bumped to engine-0.25.0
+### Global changes
+
+- - -
+
 ## web-0.22.0 - 2026-03-13
 #### Features
 - (**web**) media page select mode + preview zoom/pan - (989a275) - 0xdev
