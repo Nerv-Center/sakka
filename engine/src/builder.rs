@@ -1238,6 +1238,78 @@ mod tests {
         assert!(second_pos + 1 < siblings.len()); // has_cat_prev
         assert_eq!(second_pos, 0); // !has_cat_next (no pos-1)
     }
+
+    // ── copy_dir_recursive: symlink skipping ──────────────────────────
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_dir_recursive_skips_symlinks() {
+        let src = TempDir::new().unwrap();
+        let dst = TempDir::new().unwrap();
+
+        // Create a regular file and a symlink
+        fs::write(src.path().join("real.txt"), "hello").unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", src.path().join("evil_link")).unwrap();
+
+        copy_dir_recursive(src.path(), &dst.path().join("out")).unwrap();
+
+        assert!(dst.path().join("out/real.txt").exists());
+        assert!(!dst.path().join("out/evil_link").exists(), "symlink must be skipped");
+    }
+
+    #[test]
+    fn copy_dir_recursive_copies_nested_dirs() {
+        let src = TempDir::new().unwrap();
+        let dst = TempDir::new().unwrap();
+
+        let sub = src.path().join("a").join("b");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("deep.txt"), "nested").unwrap();
+
+        copy_dir_recursive(src.path(), &dst.path().join("out")).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dst.path().join("out/a/b/deep.txt")).unwrap(),
+            "nested"
+        );
+    }
+
+    // ── inject_admin_bar ──────────────────────────────────────────────
+
+    #[test]
+    fn admin_bar_injects_meta_and_scripts() {
+        let html = "<html><head><title>Test</title></head><body><p>hi</p></body></html>";
+        let result = inject_admin_bar(html, "https://example.com", "floating", None, None);
+
+        assert!(result.contains(r#"name="sakka-bar-style" content="floating""#));
+        assert!(result.contains("admin-bar.css"));
+        assert!(result.contains("admin-bar.js"));
+    }
+
+    #[test]
+    fn admin_bar_includes_edit_path_when_present() {
+        let html = "<html><head></head><body></body></html>";
+        let result = inject_admin_bar(html, "", "floating", Some("/edit/post"), None);
+
+        assert!(result.contains(r#"name="sakka-edit" content="/edit/post""#));
+    }
+
+    #[test]
+    fn admin_bar_omits_edit_path_when_none() {
+        let html = "<html><head></head><body></body></html>";
+        let result = inject_admin_bar(html, "", "floating", None, None);
+
+        assert!(!result.contains("sakka-edit"));
+    }
+
+    #[test]
+    fn admin_bar_handles_missing_head_body_tags() {
+        let html = "<p>No head or body tags</p>";
+        let result = inject_admin_bar(html, "", "floating", None, None);
+
+        // Should not panic, just return with injection attempted
+        assert!(result.contains("<p>No head or body tags</p>"));
+    }
 }
 
 /// Async version: loads DB overrides, runs the full build on the blocking
