@@ -371,7 +371,7 @@ pub async fn register(
     // Uses `claim()` — a single UPDATE...RETURNING — to eliminate the
     // TOCTOU race between find_valid and a separate mark_used call.
     if let Some(ref hash) = inv_hash {
-        let _ = sakka_db::invitations::claim(pool, hash).await;
+        sakka_db::invitations::claim(pool, hash).await?;
     }
 
     // --- Create session ---

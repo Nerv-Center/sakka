@@ -208,6 +208,7 @@ pub async fn upload(
                 // Validate the space slug
                 if !value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
                     || value.starts_with('_')
+                    || value.contains("..")
                 {
                     return Err(ApiError::bad_request(format!("Invalid space slug: '{}'", value)));
                 }
@@ -593,16 +594,16 @@ pub async fn move_file(
     let entry = state.media_backend.rename(&body.from, &body.to).await?;
 
     // Update the DB: delete old row, insert new one with same metadata
-    if let Ok(Some(old_row)) = sakka_db::media::find(&state.pool, &body.from).await {
-        let _ = sakka_db::media::delete(&state.pool, &body.from).await;
-        let _ = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+    if let Some(old_row) = sakka_db::media::find(&state.pool, &body.from).await? {
+        sakka_db::media::delete(&state.pool, &body.from).await?;
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
             filename:     body.to.clone(),
             content_type: old_row.content_type,
             size:         old_row.size,
             sha256:       old_row.sha256,
             uploaded_at:  old_row.uploaded_at,
             uploaded_by:  old_row.uploaded_by,
-        }).await;
+        }).await?;
     }
 
     // Update references in content files (covers, inline helpers, etc.)
@@ -666,15 +667,19 @@ pub async fn bulk_move(
             Ok(_entry) => {
                 // Update DB
                 if let Ok(Some(old_row)) = sakka_db::media::find(&state.pool, filename).await {
-                    let _ = sakka_db::media::delete(&state.pool, filename).await;
-                    let _ = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+                    if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
+                        eprintln!("DB delete failed during bulk move for {}: {}", filename, e);
+                    }
+                    if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
                         filename:     new_name.clone(),
                         content_type: old_row.content_type,
                         size:         old_row.size,
                         sha256:       old_row.sha256,
                         uploaded_at:  old_row.uploaded_at,
                         uploaded_by:  old_row.uploaded_by,
-                    }).await;
+                    }).await {
+                        eprintln!("DB upsert failed during bulk move for {}: {}", new_name, e);
+                    }
                 }
                 moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
             }

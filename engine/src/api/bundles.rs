@@ -2,12 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Json;
+use axum::Extension;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use super::packages::compare_versions;
-use super::{ApiError, validate_slug};
+use super::{require_admin, ApiError, validate_slug};
 
 /// Bundle response sent to the frontend.
 #[derive(Serialize)]
@@ -214,9 +216,11 @@ pub struct FreezeRequest {
 /// PUT /api/bundles/{slug}/freeze — toggle freeze on an installed bundle.
 pub async fn freeze_bundle(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
     Json(body): Json<FreezeRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
     validate_slug(&slug)?;
 
     let file_path = state.project_dir.join("lib").join(format!("{}.typ", slug));

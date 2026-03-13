@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::State;
+use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::auth::AuthUser;
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::ApiError;
+use super::{require_admin, ApiError};
 
 #[derive(Serialize)]
 pub struct MediaConfigResponse {
@@ -36,7 +38,9 @@ pub struct UpdateMediaConfig {
 
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
+    require_admin(&auth_user)?;
     let config = SiteConfig::load(&state.project_dir)?;
 
     Ok(Json(MediaConfigResponse {
@@ -54,8 +58,10 @@ pub async fn get_config(
 
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<UpdateMediaConfig>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
+    require_admin(&auth_user)?;
     let mut config = SiteConfig::load(&state.project_dir)?;
 
     if let Some(backend) = payload.backend {
