@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rayon::prelude::*;
@@ -698,11 +700,13 @@ fn generate_og_images(
         slug: String,
         date: String,
         tags: Vec<String>,
-        cover_bytes: Option<Vec<u8>>,
+        cover_bytes: Option<Arc<Vec<u8>>>,
         og_hash: u64,
     }
 
     let site_title = &config.title;
+    // Cache cover image reads: multiple posts can share the same cover file
+    let mut cover_cache: HashMap<String, Arc<Vec<u8>>> = HashMap::new();
     let posts: Vec<PostOgData> = graph
         .all_content()
         .into_iter()
@@ -726,8 +730,10 @@ fn generate_og_images(
             ));
 
             let cover_bytes = data.frontmatter.cover.as_ref().and_then(|name| {
-                std::fs::read(media_dir.join(name)).ok()
-            });
+                Some(Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
+                    Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
+                })))
+            }).filter(|b| !b.is_empty());
 
             PostOgData {
                 title: data.frontmatter.title.clone(),
@@ -790,7 +796,7 @@ fn generate_og_images(
                 tags: &post.tags,
                 colors: &colors,
                 icon_png: icon_ref,
-                cover_bytes: post.cover_bytes.as_deref(),
+                cover_bytes: post.cover_bytes.as_ref().map(|b| b.as_slice()),
             };
             let png = og::generate_og_image(&params);
             let cache_key = format!(

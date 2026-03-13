@@ -431,7 +431,7 @@ fn sort_sticky_then_date(posts: &mut [PostView]) {
 }
 
 fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPreview> {
-    let mut posts: Vec<(ContentId, &ContentData)> = graph
+    let (cid, data) = graph
         .categories_of(space)
         .iter()
         .flat_map(|(cat_id, _)| {
@@ -440,12 +440,11 @@ fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPrevi
                 .into_iter()
                 .filter(|(_, data)| data.frontmatter.visibility == "public")
         })
-        .collect();
-    posts.sort_by(|a, b| b.1.frontmatter.date.cmp(&a.1.frontmatter.date));
-    posts.first().map(|(cid, data)| PostPreview {
+        .max_by(|a, b| a.1.frontmatter.date.cmp(&b.1.frontmatter.date))?;
+    Some(PostPreview {
         title: data.frontmatter.title.clone(),
         date: data.frontmatter.date.clone(),
-        url: graph.url_path(*cid, &graph.config().base_url),
+        url: graph.url_path(cid, &graph.config().base_url),
     })
 }
 
@@ -750,22 +749,13 @@ fn find_post_by_path(graph: &ContentGraph, path: &str) -> Option<ContentId> {
         return None;
     }
     let (space_slug, cat_slug, post_slug) = (parts[0], parts[1], parts[2]);
-    for (space_id, space_data) in graph.spaces() {
-        if space_data.slug != space_slug {
-            continue;
-        }
-        for (cat_id, cat_data) in graph.categories_of(space_id) {
-            if cat_data.slug != cat_slug {
-                continue;
-            }
-            for (cid, content_data) in graph.contents_of(cat_id) {
-                if content_data.slug == post_slug {
-                    return Some(cid);
-                }
-            }
-        }
-    }
-    None
+    // Find space by slug (few spaces, linear scan is fine)
+    let (space_id, _) = graph.spaces().into_iter().find(|(_, s)| s.slug == space_slug)?;
+    // O(1) slug lookup within the space
+    let cid = graph.find_by_slug_in_space(space_id, post_slug)?;
+    // Verify the post is in the expected category
+    let (_, cat) = graph.parent_category(cid);
+    if cat.slug == cat_slug { Some(cid) } else { None }
 }
 
 fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
