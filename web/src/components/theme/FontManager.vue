@@ -125,14 +125,14 @@ function formatSize(bytes: number): string {
         </span>
         <input
           type="file"
-          accept=".woff2,.woff,.ttf,.otf"
+          accept=".woff2"
           multiple
           class="hidden"
           :disabled="uploading"
           @change="onFileInput"
         >
       </label>
-      <div class="text-[10px] text-gray-300 mt-1">.woff2, .woff, .ttf, .otf — max 10 MB</div>
+      <div class="text-[10px] text-gray-300 mt-1">.woff2 only — max 10 MB</div>
     </div>
 
     <!-- Error -->

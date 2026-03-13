@@ -15,6 +15,7 @@ const props = defineProps<{
   saving: boolean
   saveStatus: 'idle' | 'saved' | 'error'
   building?: boolean
+  hideConfig?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -118,7 +119,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
         </div>
 
         <!-- Config panel -->
-        <div class="h-48 shrink-0 border-t border-gray-200 bg-white overflow-y-auto" data-settings-detail>
+        <div
+          v-if="!hideConfig"
+          class="h-48 shrink-0 border-t border-gray-200 bg-white overflow-y-auto"
+          data-settings-detail
+        >
           <div class="px-4 py-3">
             <slot name="config" />
           </div>
