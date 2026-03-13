@@ -357,4 +357,50 @@ mod tests {
         assert!(overrides.title.is_none());
         assert!(overrides.default_theme.is_none());
     }
+
+    #[tokio::test]
+    async fn test_get_all_export_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+        // Customize some settings
+        set(&pool, SITE_TITLE, "My Wiki").await.unwrap();
+        set(&pool, LAYOUT_MAX_WIDTH, "60").await.unwrap();
+        set(&pool, SP_BLUR_AMOUNT, "12").await.unwrap();
+
+        // Export all
+        let exported = get_all(&pool).await.unwrap();
+        assert_eq!(exported.get(SITE_TITLE).unwrap(), "My Wiki");
+        assert_eq!(exported.get(LAYOUT_MAX_WIDTH).unwrap(), "60");
+        assert_eq!(exported.get(SP_BLUR_AMOUNT).unwrap(), "12");
+
+        // Simulate import into a fresh DB
+        let pool2 = init_in_memory().await.unwrap();
+        for (key, value) in &exported {
+            set(&pool2, key, value).await.unwrap();
+        }
+
+        let reimported = get_all(&pool2).await.unwrap();
+        assert_eq!(reimported.get(SITE_TITLE).unwrap(), "My Wiki");
+        assert_eq!(reimported.get(LAYOUT_MAX_WIDTH).unwrap(), "60");
+        assert_eq!(reimported.get(SP_BLUR_AMOUNT).unwrap(), "12");
+    }
+
+    #[tokio::test]
+    async fn test_import_overwrites_existing() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, SITE_TITLE, "Original").await.unwrap();
+
+        // Import overwrites
+        set(&pool, SITE_TITLE, "Imported").await.unwrap();
+        let val = get(&pool, SITE_TITLE).await.unwrap().unwrap();
+        assert_eq!(val, "Imported");
+    }
+
+    #[tokio::test]
+    async fn test_import_adds_new_keys() {
+        let pool = init_in_memory().await.unwrap();
+        // Import a key that doesn't exist in defaults
+        set(&pool, "custom.imported.key", "hello").await.unwrap();
+        let val = get(&pool, "custom.imported.key").await.unwrap().unwrap();
+        assert_eq!(val, "hello");
+    }
 }

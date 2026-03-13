@@ -413,6 +413,29 @@ export function updateSettings(data: UpdateSettings): Promise<SettingsResponse> 
   })
 }
 
+// --- Settings Export / Import ---
+
+export interface SettingsExport {
+  version: number
+  exported_at: string
+  settings: Record<string, string>
+}
+
+export interface ImportResult {
+  imported: number
+}
+
+export function exportSettings(): Promise<SettingsExport> {
+  return request('/admin/settings/export')
+}
+
+export function importSettings(data: { version: number; settings: Record<string, string> }): Promise<ImportResult> {
+  return request('/admin/settings/import', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
 // --- Media Config ---
 
 export function getMediaConfig(): Promise<MediaConfigResponse> {

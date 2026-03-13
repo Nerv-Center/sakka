@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getSettings, updateSettings, triggerBuild } from '../../api/client'
+import { getSettings, updateSettings, triggerBuild, exportSettings, importSettings } from '../../api/client'
+import type { SettingsExport } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
 import { usePageLoad } from '../../composables/usePageLoad'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
@@ -59,6 +60,76 @@ const themeOptions = computed(() => [
     .filter(t => t.toLowerCase() !== 'default')
     .map(t => ({ name: t, slug: t })),
 ])
+
+// --- Export / Import ---
+const exporting = ref(false)
+const importing = ref(false)
+const importPreview = ref<SettingsExport | null>(null)
+const importStatus = ref<'idle' | 'preview' | 'done'>('idle')
+const importCount = ref(0)
+
+async function handleExport() {
+  exporting.value = true
+  try {
+    const data = await exportSettings()
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `sakka-settings-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e: any) {
+    error.value = e.message || 'Export failed'
+  } finally {
+    exporting.value = false
+  }
+}
+
+function handleImportFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result as string) as SettingsExport
+      if (!data.version || !data.settings) {
+        error.value = 'Invalid settings file — missing version or settings'
+        return
+      }
+      importPreview.value = data
+      importStatus.value = 'preview'
+    } catch {
+      error.value = 'Invalid JSON file'
+    }
+  }
+  reader.readAsText(file)
+}
+
+async function confirmImport() {
+  if (!importPreview.value) return
+  importing.value = true
+  try {
+    const result = await importSettings({
+      version: importPreview.value.version,
+      settings: importPreview.value.settings,
+    })
+    importCount.value = result.imported
+    importStatus.value = 'done'
+    importPreview.value = null
+    // Reload page data to reflect changes
+    window.location.reload()
+  } catch (e: any) {
+    error.value = e.message || 'Import failed'
+  } finally {
+    importing.value = false
+  }
+}
+
+function cancelImport() {
+  importPreview.value = null
+  importStatus.value = 'idle'
+}
 
 function saveSettings() {
   save(async () => {
@@ -163,6 +234,57 @@ function saveSettings() {
         </button>
         <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
       </div>
+
+      <SectionCard title="Export & Import" class="mt-6">
+        <p class="text-sm text-gray-500 mb-3">
+          Back up or restore all site settings (layout, components, home sections, preferences).
+          Does not include users, sessions, or credentials.
+        </p>
+        <div class="flex gap-3 items-start">
+          <button class="btn-secondary" :disabled="exporting" @click="handleExport">
+            <div class="i-carbon-export inline-block mr-1 text-base align-text-bottom" />
+            {{ exporting ? 'Exporting...' : 'Export Settings' }}
+          </button>
+
+          <label class="btn-secondary cursor-pointer inline-flex items-center">
+            <div class="i-carbon-upload inline-block mr-1 text-base align-text-bottom" />
+            Import Settings
+            <input type="file" accept=".json" class="hidden" @change="handleImportFile">
+          </label>
+        </div>
+
+        <!-- Import preview -->
+        <div v-if="importStatus === 'preview' && importPreview" class="mt-4 border border-amber-200 rounded-lg bg-amber-50 p-4">
+          <p class="text-sm font-medium text-amber-800 mb-2">
+            Review import — {{ Object.keys(importPreview.settings).length }} settings will be overwritten
+          </p>
+          <p v-if="importPreview.exported_at" class="text-xs text-amber-600 mb-3">
+            Exported on {{ new Date(importPreview.exported_at).toLocaleDateString() }}
+          </p>
+          <div class="max-h-48 overflow-y-auto mb-3 rounded bg-white border border-amber-100">
+            <table class="w-full text-xs">
+              <thead class="sticky top-0 bg-gray-50">
+                <tr>
+                  <th class="text-left px-2 py-1 text-gray-500 font-medium">Key</th>
+                  <th class="text-left px-2 py-1 text-gray-500 font-medium">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(value, key) in importPreview.settings" :key="key" class="border-t border-gray-100">
+                  <td class="px-2 py-1 font-mono text-gray-600">{{ key }}</td>
+                  <td class="px-2 py-1 text-gray-800 truncate max-w-xs">{{ value || '(empty)' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="flex gap-2">
+            <button class="btn-primary" :disabled="importing" @click="confirmImport">
+              {{ importing ? 'Importing...' : 'Confirm Import' }}
+            </button>
+            <button class="btn-secondary" :disabled="importing" @click="cancelImport">Cancel</button>
+          </div>
+        </div>
+      </SectionCard>
     </div>
   </template>
 </template>

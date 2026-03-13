@@ -433,6 +433,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/components/{name}/config", axum::routing::put(components::update_config))
         .route("/layout", axum::routing::put(layout::update_layout))
         .route("/home-sections", axum::routing::put(home_sections::update_home_sections))
+        .route("/admin/settings/export",        get(settings::export_settings))
+        .route("/admin/settings/import",        post(settings::import_settings))
         .route("/admin/audit",                  get(audit_handler::list))
         .route("/admin/audit/user/{id}",        get(audit_handler::list_for_user))
         .route("/admin/audit/resource",         get(audit_handler::list_for_resource))

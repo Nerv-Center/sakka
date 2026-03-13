@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -219,4 +220,79 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
 
     themes.sort();
     themes
+}
+
+// ── Settings export / import ────────────────────────────────────────
+
+const EXPORT_VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+pub struct SettingsExport {
+    /// Schema version so future changes can migrate gracefully.
+    pub version: u32,
+    /// ISO-8601 timestamp of when the export was created.
+    pub exported_at: String,
+    /// All exportable settings as key-value pairs.
+    pub settings: HashMap<String, String>,
+}
+
+pub async fn export_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<SettingsExport>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let all = sakka_db::settings::get_all(&state.pool).await?;
+    let now = chrono::Utc::now().to_rfc3339();
+
+    Ok(Json(SettingsExport {
+        version: EXPORT_VERSION,
+        exported_at: now,
+        settings: all,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct SettingsImport {
+    pub version: u32,
+    pub settings: HashMap<String, String>,
+}
+
+#[derive(Serialize)]
+pub struct ImportResult {
+    pub imported: usize,
+}
+
+pub async fn import_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(payload): Json<SettingsImport>,
+) -> Result<Json<ImportResult>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if payload.version != EXPORT_VERSION {
+        return Err(ApiError::bad_request(format!(
+            "unsupported export version {} (expected {})",
+            payload.version, EXPORT_VERSION
+        )));
+    }
+
+    if payload.settings.is_empty() {
+        return Err(ApiError::bad_request("no settings to import"));
+    }
+
+    let mut imported = 0usize;
+    for (key, value) in &payload.settings {
+        sakka_db::settings::set(&state.pool, key, value).await?;
+        imported += 1;
+    }
+
+    let detail = format!("imported {} settings", imported);
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::SETTINGS_UPDATE,
+        None, None, Some(&detail), None,
+    ).await;
+
+    Ok(Json(ImportResult { imported }))
 }
