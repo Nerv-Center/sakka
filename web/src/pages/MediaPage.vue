@@ -50,6 +50,12 @@ const showUsageModal = ref(false)
 
 // Preview modal
 const showPreview = ref(false)
+const previewZoom = ref(1)
+const previewPanX = ref(0)
+const previewPanY = ref(0)
+const isPanning = ref(false)
+const panStart = ref({ x: 0, y: 0 })
+const panOrigin = ref({ x: 0, y: 0 })
 
 // Delete
 const confirmDelete = ref(false)
@@ -61,6 +67,7 @@ const confirmBulkDelete = ref(false)
 const bulkDeleting = ref(false)
 const bulkDownloading = ref(false)
 const lastClickedIndex = ref(-1)
+const selectMode = ref(false)
 
 const bulkMoving = ref(false)
 const showBulkMoveModal = ref(false)
@@ -265,11 +272,50 @@ function isSystemFile(name: string): boolean {
   return name.startsWith('_meta/')
 }
 
+// Preview zoom/pan
+function openPreview() {
+  previewZoom.value = 1
+  previewPanX.value = 0
+  previewPanY.value = 0
+  showPreview.value = true
+}
+
+function onPreviewWheel(e: WheelEvent) {
+  e.preventDefault()
+  const delta = e.deltaY > 0 ? -0.15 : 0.15
+  previewZoom.value = Math.min(8, Math.max(0.25, previewZoom.value + delta * previewZoom.value))
+}
+
+function onPreviewPointerDown(e: PointerEvent) {
+  if (previewZoom.value <= 1) return
+  isPanning.value = true
+  panStart.value = { x: e.clientX, y: e.clientY }
+  panOrigin.value = { x: previewPanX.value, y: previewPanY.value }
+  ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+}
+
+function onPreviewPointerMove(e: PointerEvent) {
+  if (!isPanning.value) return
+  previewPanX.value = panOrigin.value.x + (e.clientX - panStart.value.x)
+  previewPanY.value = panOrigin.value.y + (e.clientY - panStart.value.y)
+}
+
+function onPreviewPointerUp() {
+  isPanning.value = false
+}
+
+function resetPreviewZoom() {
+  previewZoom.value = 1
+  previewPanX.value = 0
+  previewPanY.value = 0
+}
+
 function selectFile(file: AdminMediaEntry, e: MouseEvent) {
   const idx = filteredFiles.value.findIndex(f => f.filename === file.filename)
 
   if (e.ctrlKey || e.metaKey) {
-    // Ctrl+Click: toggle bulk selection
+    // Ctrl+Click: enter select mode + toggle this file
+    selectMode.value = true
     const next = new Set(bulkSelected.value)
     if (next.has(file.filename)) {
       next.delete(file.filename)
@@ -278,10 +324,10 @@ function selectFile(file: AdminMediaEntry, e: MouseEvent) {
     }
     bulkSelected.value = next
     lastClickedIndex.value = idx
-    // Clear single selection when entering bulk mode
     selected.value = null
   } else if (e.shiftKey && lastClickedIndex.value >= 0) {
-    // Shift+Click: range select from last clicked to current
+    // Shift+Click: range select
+    selectMode.value = true
     const start = Math.min(lastClickedIndex.value, idx)
     const end = Math.max(lastClickedIndex.value, idx)
     const next = new Set(bulkSelected.value)
@@ -290,8 +336,18 @@ function selectFile(file: AdminMediaEntry, e: MouseEvent) {
     }
     bulkSelected.value = next
     selected.value = null
+  } else if (selectMode.value) {
+    // In select mode: plain click toggles selection
+    const next = new Set(bulkSelected.value)
+    if (next.has(file.filename)) {
+      next.delete(file.filename)
+    } else {
+      next.add(file.filename)
+    }
+    bulkSelected.value = next
+    lastClickedIndex.value = idx
   } else {
-    // Plain click: inspect single file (detail panel)
+    // Normal mode: inspect single file (detail panel)
     selected.value = selected.value?.filename === file.filename ? null : file
     lastClickedIndex.value = idx
   }
@@ -412,6 +468,15 @@ function selectAllVisible() {
 function deselectAll() {
   bulkSelected.value = new Set()
   lastClickedIndex.value = -1
+  selectMode.value = false
+}
+
+function toggleSelectMode() {
+  selectMode.value = !selectMode.value
+  if (!selectMode.value) {
+    bulkSelected.value = new Set()
+    lastClickedIndex.value = -1
+  }
 }
 
 async function executeBulkDelete() {
@@ -426,6 +491,7 @@ async function executeBulkDelete() {
       selected.value = null
     }
     bulkSelected.value = new Set()
+    selectMode.value = false
     confirmBulkDelete.value = false
     if (result.failed.length > 0) {
       error.value = `${result.deleted.length} deleted, ${result.failed.length} failed: ${result.failed[0].error}`
@@ -445,6 +511,7 @@ async function executeBulkMove() {
     // Re-fetch the full list to get updated filenames
     files.value = await listAdminMedia()
     bulkSelected.value = new Set()
+    selectMode.value = false
     showBulkMoveModal.value = false
     if (result.failed.length > 0) {
       error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0].error}`
@@ -473,7 +540,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (spaceDropdownOpen.value) {
       closeSpaceDropdown()
-    } else if (bulkMode.value) {
+    } else if (selectMode.value) {
       deselectAll()
     } else if (selected.value) {
       selected.value = null
@@ -658,6 +725,17 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             >
             System files <span class="text-gray-300">({{ systemCount }})</span>
           </label>
+          <button
+            class="px-2.5 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
+            :class="selectMode
+              ? 'bg-indigo-50 text-indigo-600 border-indigo-300'
+              : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
+            @click="toggleSelectMode"
+          >
+            <div class="i-carbon-checkbox-checked text-xs" v-if="selectMode"></div>
+            <div class="i-carbon-checkbox text-xs" v-else></div>
+            Select
+          </button>
           <div class="flex items-center gap-1.5">
             <button
               v-for="s in (['date', 'name', 'size'] as const)"
@@ -705,7 +783,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
               <!-- Thumbnail area -->
               <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden relative">
                 <template v-if="isImage(file.filename)">
-                  <img :src="file.url" :alt="file.filename" class="w-full h-full object-cover" loading="lazy">
+                  <img :src="file.url" :alt="file.filename" class="w-full h-full object-cover" loading="lazy" draggable="false">
                 </template>
                 <template v-else>
                   <div class="flex flex-col items-center gap-1.5">
@@ -721,20 +799,17 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                 >
                   System
                 </span>
-                <!-- Bulk select indicator -->
+                <!-- Select mode checkbox -->
                 <div
-                  v-if="bulkSelected.has(file.filename)"
-                  class="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center text-[11px] font-bold shadow-sm cursor-pointer"
+                  v-if="selectMode"
+                  class="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded flex items-center justify-center cursor-pointer shadow"
+                  :class="bulkSelected.has(file.filename)
+                    ? 'bg-indigo-500 text-white'
+                    : 'bg-white/90 border border-gray-300'"
                   @click.stop="toggleBulkSelect(file.filename, $event)"
                 >
-                  &#10003;
+                  <span v-if="bulkSelected.has(file.filename)" class="text-[11px] font-bold leading-none">&#10003;</span>
                 </div>
-                <div
-                  v-else
-                  class="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full border-2 border-white/80 bg-black/20 cursor-pointer transition-opacity"
-                  :class="bulkMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-70'"
-                  @click.stop="toggleBulkSelect(file.filename, $event)"
-                ></div>
               </div>
               <!-- Info -->
               <div class="p-2.5">
@@ -750,13 +825,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             </div>
           </div>
           <div class="mt-2 text-[10px] text-gray-400">
-            <template v-if="bulkMode">
-              <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Esc</kbd> to clear selection
+            <template v-if="selectMode">
+              <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Esc</kbd> to exit select mode
+              &middot;
+              <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Shift</kbd>+Click for range
             </template>
             <template v-else>
               <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Ctrl</kbd>+Click to multi-select
-              &middot;
-              <kbd class="px-1 py-0.5 rounded border border-gray-200 bg-gray-50 text-gray-500 text-[10px]">Shift</kbd>+Click for range
             </template>
           </div>
         </div>
@@ -813,7 +888,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           <div
             class="aspect-square bg-gray-50 rounded-md flex items-center justify-center overflow-hidden mb-3 relative group"
             :class="isPreviewable(selected.filename) ? 'cursor-pointer' : ''"
-            @click="isPreviewable(selected.filename) && (showPreview = true)"
+            @click="isPreviewable(selected.filename) && openPreview()"
           >
             <template v-if="isImage(selected.filename)">
               <img :src="selected.url" :alt="selected.filename" class="w-full h-full object-cover">
@@ -946,39 +1021,100 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       <Transition name="fade">
         <div
           v-if="showPreview && selected"
-          class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 backdrop-blur-sm"
-          @click.self="showPreview = false"
+          class="fixed inset-0 z-[9999] flex flex-col bg-black/85 backdrop-blur-sm"
         >
-          <div class="relative max-w-[90vw] max-h-[85vh] rounded-lg overflow-hidden shadow-2xl">
-            <img
-              v-if="isImage(selected.filename)"
-              :src="selected.url"
-              :alt="selected.filename"
-              class="block max-w-[90vw] max-h-[85vh] object-contain"
-            >
-            <video
-              v-else-if="isVideo(selected.filename)"
-              :src="selected.url"
-              controls
-              autoplay
-              class="block max-w-[90vw] max-h-[85vh] bg-black rounded-lg"
-            ></video>
-            <audio
-              v-else-if="isAudio(selected.filename)"
-              :src="selected.url"
-              controls
-              autoplay
-              class="block w-[400px] max-w-[90vw] m-8"
-            ></audio>
+          <!-- Top bar -->
+          <div class="flex items-center justify-between px-4 py-2.5 shrink-0">
+            <div class="text-white/80 text-sm font-medium truncate mr-4">
+              {{ selected.filename }} — {{ formatSize(selected.size) }}
+            </div>
             <button
-              class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 text-white border-none text-lg cursor-pointer flex items-center justify-center hover:bg-black/80"
+              class="w-8 h-8 rounded-full bg-white/10 text-white border-none text-lg cursor-pointer flex items-center justify-center hover:bg-white/20 shrink-0"
               @click="showPreview = false"
             >
               &times;
             </button>
-            <div class="absolute bottom-0 left-0 right-0 px-4 py-3 bg-gradient-to-t from-black/70 text-white text-sm font-medium">
-              {{ selected.filename }} — {{ formatSize(selected.size) }}
+          </div>
+
+          <!-- Viewport -->
+          <div
+            class="flex-1 overflow-hidden relative"
+            :class="previewZoom > 1 ? 'cursor-grab' : ''"
+            :style="isPanning ? 'cursor: grabbing' : ''"
+            @wheel.prevent="isImage(selected.filename) ? onPreviewWheel($event) : undefined"
+            @pointerdown="isImage(selected.filename) ? onPreviewPointerDown($event) : undefined"
+            @pointermove="onPreviewPointerMove"
+            @pointerup="onPreviewPointerUp"
+            @click.self="showPreview = false"
+          >
+            <!-- Image viewer with zoom/pan -->
+            <div
+              v-if="isImage(selected.filename)"
+              class="w-full h-full flex items-center justify-center"
+            >
+              <img
+                :src="selected.url"
+                :alt="selected.filename"
+                class="max-w-full max-h-full object-contain select-none"
+                :style="{
+                  transform: `scale(${previewZoom}) translate(${previewPanX / previewZoom}px, ${previewPanY / previewZoom}px)`,
+                  transformOrigin: 'center center',
+                  transition: isPanning ? 'none' : 'transform 0.15s ease',
+                }"
+                draggable="false"
+              >
             </div>
+
+            <!-- Video/audio (no zoom) -->
+            <div v-else-if="isVideo(selected.filename)" class="w-full h-full flex items-center justify-center">
+              <video
+                :src="selected.url"
+                controls
+                autoplay
+                class="max-w-[90vw] max-h-full bg-black rounded-lg"
+              ></video>
+            </div>
+            <div v-else-if="isAudio(selected.filename)" class="w-full h-full flex items-center justify-center">
+              <audio :src="selected.url" controls autoplay class="w-[400px] max-w-[90vw]"></audio>
+            </div>
+          </div>
+
+          <!-- Bottom controls (image only) -->
+          <div
+            v-if="isImage(selected.filename)"
+            class="flex items-center justify-center gap-3 px-4 py-2.5 shrink-0"
+          >
+            <button
+              class="w-7 h-7 rounded bg-white/10 text-white border-none text-sm cursor-pointer flex items-center justify-center hover:bg-white/20"
+              title="Zoom out"
+              @click="previewZoom = Math.max(0.25, previewZoom - 0.25)"
+            >
+              &minus;
+            </button>
+            <input
+              type="range"
+              min="0.25"
+              max="8"
+              step="0.05"
+              :value="previewZoom"
+              class="preview-zoom-slider w-36"
+              @input="previewZoom = parseFloat(($event.target as HTMLInputElement).value)"
+            >
+            <button
+              class="w-7 h-7 rounded bg-white/10 text-white border-none text-sm cursor-pointer flex items-center justify-center hover:bg-white/20"
+              title="Zoom in"
+              @click="previewZoom = Math.min(8, previewZoom + 0.25)"
+            >
+              +
+            </button>
+            <span class="text-white/60 text-xs w-12 text-center tabular-nums">{{ Math.round(previewZoom * 100) }}%</span>
+            <button
+              class="px-2 py-1 rounded bg-white/10 text-white/70 border-none text-[11px] cursor-pointer hover:bg-white/20 hover:text-white"
+              title="Reset zoom"
+              @click="resetPreviewZoom"
+            >
+              Fit
+            </button>
           </div>
         </div>
       </Transition>
@@ -1085,5 +1221,33 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 .slide-up-leave-to {
   opacity: 0;
   transform: translateX(-50%) translateY(16px);
+}
+
+/* Zoom slider — thin white track */
+.preview-zoom-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  outline: none;
+}
+.preview-zoom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.preview-zoom-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+  cursor: pointer;
+  border: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 </style>
