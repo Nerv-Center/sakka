@@ -1,7 +1,7 @@
-use std::path::PathBuf;
+use std::path::{Path as StdPath, PathBuf};
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Multipart, Path, State};
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -323,4 +323,486 @@ fn list_templates(theme_dir: &std::path::Path) -> Vec<String> {
 
     templates.sort();
     templates
+}
+
+// ── Font management ─────────────────────────────────────────────────────
+
+/// Allowed font extensions.
+const FONT_EXTENSIONS: &[&str] = &["woff2", "woff", "ttf", "otf"];
+
+/// Font format for CSS `format()` hint.
+fn css_format(ext: &str) -> &'static str {
+    match ext {
+        "woff2" => "woff2",
+        "woff" => "woff",
+        "ttf" => "truetype",
+        "otf" => "opentype",
+        _ => "truetype",
+    }
+}
+
+/// Validate font magic bytes.
+fn validate_font_magic(data: &[u8], ext: &str) -> bool {
+    match ext {
+        "woff" => data.starts_with(b"wOFF"),
+        "woff2" => data.starts_with(b"wOF2"),
+        "ttf" => data.starts_with(b"\x00\x01\x00\x00"),
+        "otf" => data.starts_with(b"OTTO"),
+        _ => false,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FontMeta {
+    pub family: String,
+    pub weight: String,
+    pub style: String,
+    pub format: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FontFile {
+    pub filename: String,
+    pub format: String,
+    pub weight: String,
+    pub style: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FontFamily {
+    pub family: String,
+    pub files: Vec<FontFile>,
+}
+
+/// Known weight/style suffixes stripped from filenames to derive the family name.
+const WEIGHT_SUFFIXES: &[(&str, &str)] = &[
+    ("ExtraLight", "200"),
+    ("UltraLight", "200"),
+    ("ExtraBold", "800"),
+    ("UltraBold", "800"),
+    ("SemiBold", "600"),
+    ("DemiBold", "600"),
+    ("BoldItalic", "700"),
+    ("Bold", "700"),
+    ("Light", "300"),
+    ("Medium", "500"),
+    ("Regular", "400"),
+    ("Thin", "100"),
+    ("Black", "900"),
+    ("Heavy", "900"),
+    ("Variable", "100 900"),
+    ("VF", "100 900"),
+];
+
+/// Extract font metadata from a filename.
+///
+/// Examples:
+/// - `"inter-variable.woff2"` → family "Inter", weight "100 900"
+/// - `"Lora-BoldItalic.ttf"` → family "Lora", weight "700", style "italic"
+/// - `"SourceSansPro-Regular.otf"` → family "Source Sans Pro", weight "400"
+pub fn font_meta_from_filename(filename: &str) -> FontMeta {
+    let ext = filename
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    let stem = filename.strip_suffix(&format!(".{}", ext)).unwrap_or(filename);
+
+    // Split on '-' to separate family from weight/style suffix
+    // The last segment (after the last '-') is checked for known suffixes
+    let (family_raw, suffix) = match stem.rsplit_once('-') {
+        Some((fam, suf)) => (fam, suf),
+        None => (stem, ""),
+    };
+
+    // Detect weight and italic from suffix (case-insensitive comparison)
+    let suffix_lower = suffix.to_lowercase();
+    let mut weight = "400".to_string();
+    let mut style = "normal".to_string();
+    let mut suffix_recognized = false;
+
+    for &(pattern, w) in WEIGHT_SUFFIXES {
+        if suffix_lower == pattern.to_lowercase() {
+            weight = w.to_string();
+            suffix_recognized = true;
+            break;
+        }
+    }
+
+    // Check for italic in suffix
+    if suffix_lower.contains("italic") || suffix_lower == "it" {
+        style = "italic".to_string();
+    }
+
+    // If suffix wasn't a known weight, it's part of the family name
+    let family_stem = if suffix_recognized || suffix.is_empty() {
+        family_raw.to_string()
+    } else {
+        format!("{}-{}", family_raw, suffix)
+    };
+
+    // Convert family stem to a readable family name:
+    // "SourceSansPro" → "Source Sans Pro" (split CamelCase)
+    // "inter" → "Inter" (title case)
+    let family = humanize_family(&family_stem);
+
+    FontMeta {
+        family,
+        weight,
+        style,
+        format: css_format(&ext).to_string(),
+    }
+}
+
+/// Convert a raw family stem into a human-readable font family name.
+///
+/// - Splits on hyphens/underscores
+/// - Splits CamelCase ("SourceSansPro" → "Source Sans Pro")
+/// - Preserves consecutive uppercase runs ("IBMPlexMono" → "IBM Plex Mono")
+/// - Title-cases each word
+fn humanize_family(stem: &str) -> String {
+    let parts: Vec<&str> = stem.split(|c: char| c == '-' || c == '_').collect();
+    let mut words = Vec::new();
+
+    for part in parts {
+        let chars: Vec<char> = part.chars().collect();
+        let mut start = 0;
+        for i in 1..chars.len() {
+            // Split before an uppercase letter that starts a new word:
+            // - uppercase followed by lowercase ("Plex" in "IBMPlex")
+            //   → split before 'P', keeping "IBM" together
+            let split = chars[i].is_uppercase()
+                && (i + 1 < chars.len() && chars[i + 1].is_lowercase()
+                    && chars[i - 1].is_uppercase()
+                    || !chars[i - 1].is_uppercase());
+            if split {
+                let word: String = chars[start..i].iter().collect();
+                if !word.is_empty() {
+                    words.push(word);
+                }
+                start = i;
+            }
+        }
+        let last: String = chars[start..].iter().collect();
+        if !last.is_empty() {
+            words.push(last);
+        }
+    }
+
+    if words.is_empty() {
+        stem.to_string()
+    } else {
+        // Title-case words that are all-lowercase; preserve all-uppercase (acronyms)
+        words.iter().map(|w| {
+            let all_upper = w.len() > 1 && w.chars().all(|c| c.is_uppercase());
+            if all_upper { w.clone() } else { title_case(w) }
+        }).collect::<Vec<_>>().join(" ")
+    }
+}
+
+fn title_case(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(c) => {
+            let upper: String = c.to_uppercase().collect();
+            upper + &chars.as_str().to_lowercase()
+        }
+    }
+}
+
+/// Scan a theme's `static/fonts/` directory and return grouped font families.
+pub fn scan_theme_fonts(theme_dir: &StdPath) -> Vec<FontFamily> {
+    let fonts_dir = theme_dir.join("static").join("fonts");
+    if !fonts_dir.exists() {
+        return Vec::new();
+    }
+
+    let mut families: std::collections::HashMap<String, Vec<FontFile>> =
+        std::collections::HashMap::new();
+
+    if let Ok(entries) = std::fs::read_dir(&fonts_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let filename = match path.file_name().and_then(|n| n.to_str()) {
+                Some(n) => n.to_string(),
+                None => continue,
+            };
+            let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
+            if !FONT_EXTENSIONS.contains(&ext.as_str()) {
+                continue;
+            }
+
+            let meta = font_meta_from_filename(&filename);
+            let size = path.metadata().map(|m| m.len()).unwrap_or(0);
+
+            families.entry(meta.family.clone()).or_default().push(FontFile {
+                filename,
+                format: meta.format,
+                weight: meta.weight,
+                style: meta.style,
+                size,
+            });
+        }
+    }
+
+    let mut result: Vec<FontFamily> = families
+        .into_iter()
+        .map(|(family, mut files)| {
+            files.sort_by(|a, b| a.filename.cmp(&b.filename));
+            FontFamily { family, files }
+        })
+        .collect();
+    result.sort_by(|a, b| a.family.cmp(&b.family));
+    result
+}
+
+// ── Font API handlers ───────────────────────────────────────────────────
+
+pub async fn list_fonts(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<Vec<FontFamily>>, ApiError> {
+    validate_slug(&name)?;
+    let theme_dir = state.project_dir.join("themes").join(&name);
+    if !theme_dir.exists() {
+        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
+    }
+
+    Ok(Json(scan_theme_fonts(&theme_dir)))
+}
+
+/// Maximum font file size: 10 MB
+const MAX_FONT_SIZE: usize = 10 * 1024 * 1024;
+
+pub async fn upload_font(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    mut multipart: Multipart,
+) -> Result<Json<Vec<FontFamily>>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+
+    if name == "default" {
+        return Err(ApiError::forbidden("The default theme is read-only"));
+    }
+
+    let theme_dir = state.project_dir.join("themes").join(&name);
+    if !theme_dir.exists() {
+        return Err(ApiError::not_found(format!("Theme '{}' not found", name)));
+    }
+
+    let fonts_dir = theme_dir.join("static").join("fonts");
+    std::fs::create_dir_all(&fonts_dir)?;
+
+    let mut uploaded = Vec::new();
+
+    while let Some(field) = multipart.next_field().await
+        .map_err(|e| ApiError::bad_request(format!("Multipart error: {}", e)))?
+    {
+        let filename = match field.file_name() {
+            Some(name) => name.to_string(),
+            None => continue,
+        };
+
+        // Validate extension
+        let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
+        if !FONT_EXTENSIONS.contains(&ext.as_str()) {
+            return Err(ApiError::bad_request(format!(
+                "Unsupported font format: .{}. Allowed: {}",
+                ext,
+                FONT_EXTENSIONS.join(", ")
+            )));
+        }
+
+        // Sanitize filename
+        let safe_name = filename
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+            .collect::<String>();
+        if safe_name.is_empty() || safe_name.starts_with('.') {
+            return Err(ApiError::bad_request("Invalid filename"));
+        }
+
+        let data = field.bytes().await
+            .map_err(|e| ApiError::bad_request(format!("Failed to read file: {}", e)))?;
+
+        if data.len() > MAX_FONT_SIZE {
+            return Err(ApiError::bad_request(format!(
+                "Font file too large ({}). Maximum: {} MB",
+                safe_name,
+                MAX_FONT_SIZE / 1024 / 1024
+            )));
+        }
+
+        if data.is_empty() {
+            return Err(ApiError::bad_request("Empty font file"));
+        }
+
+        // Validate magic bytes
+        if !validate_font_magic(&data, &ext) {
+            return Err(ApiError::bad_request(format!(
+                "File '{}' content does not match its .{} extension",
+                safe_name, ext
+            )));
+        }
+
+        let dest = fonts_dir.join(&safe_name);
+        std::fs::write(&dest, &data)?;
+        uploaded.push(safe_name);
+    }
+
+    if uploaded.is_empty() {
+        return Err(ApiError::bad_request("No font files in upload"));
+    }
+
+    // Git commit
+    let msg = if uploaded.len() == 1 {
+        format!("Add font {} to theme {}", uploaded[0], name)
+    } else {
+        format!("Add {} fonts to theme {}", uploaded.len(), name)
+    };
+    sakka_git::try_commit_async(state.project_dir.clone(), msg).await;
+
+    Ok(Json(scan_theme_fonts(&theme_dir)))
+}
+
+pub async fn delete_font(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, filename)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+
+    if name == "default" {
+        return Err(ApiError::forbidden("The default theme is read-only"));
+    }
+
+    // Validate filename (no path traversal)
+    if filename.contains('/') || filename.contains('\\') || filename.contains("..") || filename.contains('\0') {
+        return Err(ApiError::bad_request("Invalid filename"));
+    }
+
+    let theme_dir = state.project_dir.join("themes").join(&name);
+    let font_path = theme_dir.join("static").join("fonts").join(&filename);
+
+    if !font_path.exists() {
+        return Err(ApiError::not_found(format!("Font '{}' not found", filename)));
+    }
+
+    std::fs::remove_file(&font_path)?;
+
+    sakka_git::try_commit_async(
+        state.project_dir.clone(),
+        format!("Remove font {} from theme {}", filename, name),
+    ).await;
+
+    Ok(Json(serde_json::json!({ "deleted": filename })))
+}
+
+// ── Tests ───────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_inter_variable() {
+        let m = font_meta_from_filename("inter-variable.woff2");
+        assert_eq!(m.family, "Inter");
+        assert_eq!(m.weight, "100 900");
+        assert_eq!(m.style, "normal");
+        assert_eq!(m.format, "woff2");
+    }
+
+    #[test]
+    fn test_lora_bold_italic() {
+        let m = font_meta_from_filename("Lora-BoldItalic.ttf");
+        assert_eq!(m.family, "Lora");
+        assert_eq!(m.weight, "700");
+        assert_eq!(m.style, "italic");
+        assert_eq!(m.format, "truetype");
+    }
+
+    #[test]
+    fn test_source_sans_pro_regular() {
+        let m = font_meta_from_filename("SourceSansPro-Regular.otf");
+        assert_eq!(m.family, "Source Sans Pro");
+        assert_eq!(m.weight, "400");
+        assert_eq!(m.style, "normal");
+        assert_eq!(m.format, "opentype");
+    }
+
+    #[test]
+    fn test_roboto_thin() {
+        let m = font_meta_from_filename("Roboto-Thin.woff2");
+        assert_eq!(m.family, "Roboto");
+        assert_eq!(m.weight, "100");
+        assert_eq!(m.style, "normal");
+    }
+
+    #[test]
+    fn test_simple_name_no_suffix() {
+        let m = font_meta_from_filename("Merriweather.woff2");
+        assert_eq!(m.family, "Merriweather");
+        assert_eq!(m.weight, "400");
+        assert_eq!(m.style, "normal");
+    }
+
+    #[test]
+    fn test_hyphenated_family() {
+        let m = font_meta_from_filename("fira-code-VF.woff2");
+        assert_eq!(m.family, "Fira Code");
+        assert_eq!(m.weight, "100 900");
+    }
+
+    #[test]
+    fn test_semibold() {
+        let m = font_meta_from_filename("OpenSans-SemiBold.woff");
+        assert_eq!(m.family, "Open Sans");
+        assert_eq!(m.weight, "600");
+        assert_eq!(m.format, "woff");
+    }
+
+    #[test]
+    fn test_extrabold() {
+        let m = font_meta_from_filename("Nunito-ExtraBold.ttf");
+        assert_eq!(m.family, "Nunito");
+        assert_eq!(m.weight, "800");
+    }
+
+    #[test]
+    fn test_black_weight() {
+        let m = font_meta_from_filename("Montserrat-Black.woff2");
+        assert_eq!(m.family, "Montserrat");
+        assert_eq!(m.weight, "900");
+    }
+
+    #[test]
+    fn test_unknown_suffix_kept_in_family() {
+        let m = font_meta_from_filename("CustomFont-Display.woff2");
+        assert_eq!(m.family, "Custom Font Display");
+        assert_eq!(m.weight, "400"); // "Display" is not a known suffix
+    }
+
+    #[test]
+    fn test_css_format() {
+        assert_eq!(css_format("woff2"), "woff2");
+        assert_eq!(css_format("woff"), "woff");
+        assert_eq!(css_format("ttf"), "truetype");
+        assert_eq!(css_format("otf"), "opentype");
+    }
+
+    #[test]
+    fn test_humanize_camel_case() {
+        assert_eq!(humanize_family("SourceSansPro"), "Source Sans Pro");
+        assert_eq!(humanize_family("inter"), "Inter");
+        assert_eq!(humanize_family("IBMPlexMono"), "IBM Plex Mono");
+    }
 }

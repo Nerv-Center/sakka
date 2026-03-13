@@ -312,6 +312,14 @@ pub fn build(
                 let out_static = output_dir.join("static");
                 copy_dir_recursive(&static_dir, &out_static)?;
             }
+
+            // Auto-generate @font-face rules from font files and inject into
+            // the output style.css.  This means themes never need hardcoded
+            // @font-face blocks — just drop a .woff2 in static/fonts/.
+            inject_font_faces(&out_themed);
+            if *theme_name == default_theme {
+                inject_font_faces(&output_dir.join("static"));
+            }
         }
     }
 
@@ -511,6 +519,113 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// ── Font-face generation ─────────────────────────────────────────────
+// Scans a theme's output `fonts/` directory for font files and generates
+// @font-face CSS, then prepends it to the output `style.css` (stripping
+// any existing @font-face blocks to avoid duplicates).
+
+/// Strip all `@font-face { ... }` blocks from CSS source.
+/// Uses a simple state machine — no regex dependency needed.
+fn strip_font_face_blocks(css: &str) -> String {
+    let mut result = String::with_capacity(css.len());
+    let mut remaining = css;
+
+    while let Some(start) = remaining.find("@font-face") {
+        // Append everything before the @font-face
+        result.push_str(&remaining[..start]);
+
+        // Find the opening brace
+        let after_keyword = &remaining[start..];
+        let Some(brace_offset) = after_keyword.find('{') else {
+            // Malformed — no opening brace, keep it as-is
+            result.push_str(after_keyword);
+            remaining = "";
+            break;
+        };
+
+        // Find the matching closing brace
+        let Some(close_offset) = after_keyword[brace_offset..].find('}') else {
+            result.push_str(after_keyword);
+            remaining = "";
+            break;
+        };
+
+        // Skip past the block + any trailing whitespace
+        let block_end = start + brace_offset + close_offset + 1;
+        remaining = &remaining[block_end..];
+        remaining = remaining.trim_start_matches(|c: char| c == '\n' || c == '\r');
+    }
+
+    result.push_str(remaining);
+    result
+}
+
+/// Generate @font-face CSS rules from font files in a directory.
+fn generate_font_faces(fonts_dir: &Path) -> String {
+    use crate::api::themes::font_meta_from_filename;
+
+    if !fonts_dir.exists() {
+        return String::new();
+    }
+
+    let mut faces = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(fonts_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let filename = match path.file_name().and_then(|n| n.to_str()) {
+                Some(n) => n.to_string(),
+                None => continue,
+            };
+            let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
+            if !matches!(ext.as_str(), "woff2" | "woff" | "ttf" | "otf") {
+                continue;
+            }
+
+            let meta = font_meta_from_filename(&filename);
+            faces.push(format!(
+                "@font-face {{\n    font-family: \"{}\";\n    src: url(\"fonts/{}\") format(\"{}\");\n    font-weight: {};\n    font-display: swap;\n}}",
+                meta.family, filename, meta.format, meta.weight
+            ));
+        }
+    }
+
+    if faces.is_empty() {
+        return String::new();
+    }
+
+    faces.sort(); // deterministic output
+    faces.join("\n\n") + "\n\n"
+}
+
+/// Inject auto-generated @font-face into a theme's output style.css.
+fn inject_font_faces(static_out_dir: &Path) {
+    let fonts_dir = static_out_dir.join("fonts");
+    let font_css = generate_font_faces(&fonts_dir);
+    if font_css.is_empty() {
+        return;
+    }
+
+    let style_path = static_out_dir.join("style.css");
+    if !style_path.exists() {
+        return;
+    }
+
+    let Ok(existing) = std::fs::read_to_string(&style_path) else {
+        return;
+    };
+
+    // Strip existing @font-face blocks then prepend generated ones
+    let stripped = strip_font_face_blocks(&existing);
+    let result = format!("{}{}", font_css, stripped);
+
+    if let Err(e) = std::fs::write(&style_path, result) {
+        tracing::warn!("Failed to inject @font-face into {}: {}", style_path.display(), e);
+    }
 }
 
 fn copy_content_assets(content_dir: &Path, output_dir: &Path) -> Result<()> {

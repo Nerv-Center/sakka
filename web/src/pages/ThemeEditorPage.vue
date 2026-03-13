@@ -4,8 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import {
-  getThemeFile, updateThemeFile, triggerBuild,
+  getThemeFile, updateThemeFile, triggerBuild, listThemeFonts,
 } from '../api/client'
+import type { FontFamily } from '../api/types'
 import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, RANGE_META, VAR_GROUPS } from '../utils/css-vars'
 import type { BaseCssVar } from '../utils/css-vars'
 import { applySeedToCSS } from '../utils/seed-palette'
@@ -13,6 +14,7 @@ import { useSaveState } from '../composables/useSaveState'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 import VarFieldList from '../components/theme/VarFieldList.vue'
+import FontManager from '../components/theme/FontManager.vue'
 import UiEditor from '../components/ui/UiEditor.vue'
 
 const route = useRoute()
@@ -35,6 +37,17 @@ const pickerPosition = ref({ top: 0, left: 0 })
 
 // --- Media picker ---
 const mediaPickerVar = ref<string | null>(null)
+
+// --- Font families ---
+const fontFamilies = ref<FontFamily[]>([])
+
+async function loadFonts() {
+  try {
+    fontFamilies.value = await listThemeFonts(themeSlug)
+  } catch {
+    // Non-critical — font picker will just show no uploaded fonts
+  }
+}
 
 function openPickerAt(name: string, event: MouseEvent) {
   if (isReadOnly.value) return
@@ -104,6 +117,7 @@ onMounted(async () => {
     }
 
     previewUrl.value = '/'
+    await loadFonts()
   } catch (e: any) {
     error.value = e.message || 'Failed to load theme'
   } finally {
@@ -341,12 +355,23 @@ function refreshPreview() {
           <span class="text-[10px] text-gray-300">Pick a color, generate full palette</span>
         </div>
 
+        <!-- Font manager (shown in Typography group) -->
+        <FontManager
+          v-if="activeGroup === 'typography'"
+          :families="fontFamilies"
+          :theme-slug="themeSlug"
+          :read-only="isReadOnly"
+          @refresh="loadFonts(); refreshPreview()"
+        />
+
         <!-- Variable fields -->
         <div v-if="activeGroupVars.length > 0">
           <VarFieldList
             :vars="activeGroupVars"
             :read-only="isReadOnly"
             :has-deco-image="hasDecoImage"
+            :font-families="fontFamilies"
+            :theme-slug="themeSlug"
             @update="updateCssVar"
             @pick-color="openPickerAt"
             @pick-image="mediaPickerVar = $event"

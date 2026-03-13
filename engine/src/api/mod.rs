@@ -348,6 +348,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", get(themes::list))
         .route("/themes/{name}/files", get(themes::list_files))
         .route("/themes/{name}/files/{*path}", get(themes::get_file))
+        .route("/themes/{name}/fonts", get(themes::list_fonts))
         .route("/lib", get(lib_handler::list))
         .route("/lib/{name}", get(lib_handler::get_one))
         .route("/bundles", get(bundles::list_bundles))
@@ -398,6 +399,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
+        .route(
+            "/themes/{name}/fonts",
+            post(themes::upload_font).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
+        )
+        .route("/themes/{name}/fonts/{filename}", axum::routing::delete(themes::delete_font))
         .route(
             "/trash/{space}/{category}/{slug}",
             post(trash::restore).delete(trash::destroy),

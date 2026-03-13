@@ -5,7 +5,7 @@ import type {
   TrashedPost,
   MediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
-  ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent,
+  ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent, FontFamily,
   PreviewRequest, PreviewResult,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
@@ -367,6 +367,36 @@ export function updateThemeFile(
   return request(`/themes/${e(theme)}/files/${path}`, {
     method: 'PUT',
     body: JSON.stringify({ content }),
+  })
+}
+
+// --- Theme Fonts ---
+
+export function listThemeFonts(theme: string): Promise<FontFamily[]> {
+  return request(`/themes/${e(theme)}/fonts`)
+}
+
+export async function uploadThemeFont(theme: string, file: File): Promise<FontFamily[]> {
+  const form = new FormData()
+  form.append('file', file)
+
+  const res = await fetch(`${API_BASE}/themes/${e(theme)}/fonts`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: form,
+  })
+
+  if (!res.ok) {
+    const body: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(body.error)
+  }
+
+  return res.json() as Promise<FontFamily[]>
+}
+
+export function deleteThemeFont(theme: string, filename: string): Promise<{ deleted: string }> {
+  return request(`/themes/${e(theme)}/fonts/${e(filename)}`, {
+    method: 'DELETE',
   })
 }
 

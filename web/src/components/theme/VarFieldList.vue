@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import type { BaseCssVar } from '../../utils/css-vars'
+import type { FontFamily } from '../../api/types'
 import { varLabel, RANGE_META, parseRangeValue, formatRangeValue } from '../../utils/css-vars'
+import FontPicker from './FontPicker.vue'
 
 defineProps<{
   vars: BaseCssVar[]
   readOnly: boolean
   hasDecoImage: boolean
+  fontFamilies: FontFamily[]
+  themeSlug: string
 }>()
 
 const emit = defineEmits<{
@@ -111,6 +115,17 @@ const emit = defineEmits<{
                 class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400 text-right"
               >
             </div>
+          </template>
+
+          <!-- Font picker -->
+          <template v-else-if="v.kind === 'font'">
+            <FontPicker
+              :model-value="v.value"
+              :families="fontFamilies"
+              :theme-slug="themeSlug"
+              :read-only="readOnly"
+              @update:model-value="emit('update', v.name, $event)"
+            />
           </template>
 
           <!-- Size / text input -->
