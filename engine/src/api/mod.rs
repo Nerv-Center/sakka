@@ -614,3 +614,95 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── validate_slug ─────────────────────────────────────────────────
+
+    #[test]
+    fn slug_accepts_normal_values() {
+        assert!(validate_slug("hello-world").is_ok());
+        assert!(validate_slug("post_123").is_ok());
+        assert!(validate_slug("café").is_ok());
+    }
+
+    #[test]
+    fn slug_rejects_empty() {
+        assert!(validate_slug("").is_err());
+    }
+
+    #[test]
+    fn slug_rejects_dot_traversal() {
+        assert!(validate_slug(".").is_err());
+        assert!(validate_slug("..").is_err());
+    }
+
+    #[test]
+    fn slug_rejects_slashes() {
+        assert!(validate_slug("a/b").is_err());
+        assert!(validate_slug("a\\b").is_err());
+        assert!(validate_slug("../etc/passwd").is_err());
+    }
+
+    #[test]
+    fn slug_rejects_null_bytes() {
+        assert!(validate_slug("hello\0world").is_err());
+    }
+
+    // ── RBAC checks ───────────────────────────────────────────────────
+
+    fn user(role: &str) -> auth::AuthUser {
+        auth::AuthUser { id: 1, username: "test".into(), role: role.into() }
+    }
+
+    #[test]
+    fn require_admin_accepts_admin() {
+        assert!(require_admin(&user("admin")).is_ok());
+    }
+
+    #[test]
+    fn require_admin_rejects_non_admin() {
+        assert!(require_admin(&user("editor")).is_err());
+        assert!(require_admin(&user("author")).is_err());
+        assert!(require_admin(&user("viewer")).is_err());
+    }
+
+    #[test]
+    fn require_editor_or_admin_accepts_both() {
+        assert!(require_editor_or_admin(&user("admin")).is_ok());
+        assert!(require_editor_or_admin(&user("editor")).is_ok());
+    }
+
+    #[test]
+    fn require_editor_or_admin_rejects_author() {
+        assert!(require_editor_or_admin(&user("author")).is_err());
+        assert!(require_editor_or_admin(&user("viewer")).is_err());
+    }
+
+    #[test]
+    fn require_owner_or_editor_admin_always_passes() {
+        assert!(require_owner_or_editor(&user("admin"), None).is_ok());
+        assert!(require_owner_or_editor(&user("admin"), Some(999)).is_ok());
+    }
+
+    #[test]
+    fn require_owner_or_editor_author_own_post() {
+        let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
+        assert!(require_owner_or_editor(&u, Some(42)).is_ok());
+    }
+
+    #[test]
+    fn require_owner_or_editor_author_other_post() {
+        let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
+        assert!(require_owner_or_editor(&u, Some(99)).is_err());
+    }
+
+    #[test]
+    fn require_owner_or_editor_author_legacy_post() {
+        // Legacy posts have author_id = None — only editors/admins can touch them
+        let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
+        assert!(require_owner_or_editor(&u, None).is_err());
+    }
+}
