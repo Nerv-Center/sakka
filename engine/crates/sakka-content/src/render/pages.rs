@@ -18,6 +18,7 @@ struct SiteView {
     description: String,
     default_license: String,
     footer_text: String,
+    admin_bar_style: String,
 }
 
 #[derive(Serialize)]
@@ -236,6 +237,7 @@ impl SiteView {
             description: config.description.clone().unwrap_or_default(),
             default_license: config.default_license.clone().unwrap_or_default(),
             footer_text: config.footer_text.clone().unwrap_or_default(),
+            admin_bar_style: config.admin_bar_style.clone().unwrap_or_else(|| "floating".to_string()),
         }
     }
 }
@@ -1016,6 +1018,9 @@ fn render_blog_space_index(
     let section_views = allocate_posts_to_sections(&sections, posts);
     ctx.insert("sections", &section_views);
 
+    // Admin bar: link to space editor
+    ctx.insert("admin_path", &format!("spaces/{}", space_data.slug));
+
     engine.render(theme, "space_index.html", &ctx)
 }
 
@@ -1071,6 +1076,7 @@ fn render_wiki_index(
     ctx.insert("categories", &categories);
     ctx.insert("category_count", &category_count);
     ctx.insert("recent_pages", &recent_pages);
+    ctx.insert("admin_path", &format!("spaces/{}", space_data.slug));
 
     engine.render(theme, "wiki_index.html", &ctx)
 }
@@ -1184,6 +1190,7 @@ fn render_notes_index(
     ctx.insert("all_tags", &all_tags);
     ctx.insert("most_connected", &most_connected);
     ctx.insert("recent_notes", &recent_notes);
+    ctx.insert("admin_path", &format!("spaces/{}", space_data.slug));
 
     engine.render(theme, "notes_index.html", &ctx)
 }
@@ -1258,6 +1265,7 @@ pub fn render_category_index(
             next_url: format!("{}page/{}/", pagination_base, page + 1),
         },
     );
+    ctx.insert("admin_path", &format!("spaces/{}", sub_data.slug));
 
     engine.render(theme, "category_index.html", &ctx)
 }
@@ -1438,6 +1446,10 @@ fn render_blog_post_page(
         }
     }
 
+    // Admin bar: edit path for this post
+    let post_slug = &graph.content(content).slug;
+    ctx.insert("edit_path", &format!("{}/{}/{}", sub_data.slug, cat_data.slug, post_slug));
+
     // Backlinks
     let backlinks: Vec<BacklinkView> = graph
         .backlinks_to(content)
@@ -1508,6 +1520,9 @@ fn render_wiki_page(
         },
     );
     ctx.insert("post", &post_view_from_content(graph, content));
+
+    // Admin bar: edit path for this wiki page
+    ctx.insert("edit_path", &format!("{}/{}/{}", sub_data.slug, cat_data.slug, &content_slug));
 
     // Parent page breadcrumb
     if let Some(ref parent_slug) = content_parent {

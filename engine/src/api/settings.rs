@@ -41,6 +41,8 @@ pub struct UpdateSettings {
     pub registration_open: Option<bool>,
     pub default_role: Option<String>,
     pub invite_ttl_hours: Option<u64>,
+    // Reader experience settings (stored in DB)
+    pub admin_bar_style: Option<String>,
 }
 
 pub async fn get_settings(
@@ -144,6 +146,11 @@ pub async fn update_settings(
     }
     if let Some(ttl) = payload.invite_ttl_hours {
         let _ = s::set(&state.pool, s::INVITE_TTL_HOURS, &ttl.to_string()).await;
+    }
+    if let Some(style) = payload.admin_bar_style {
+        if matches!(style.as_str(), "floating" | "strip") {
+            let _ = s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await;
+        }
     }
 
     let _ = sakka_db::audit::log(

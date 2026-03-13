@@ -660,6 +660,7 @@ mod tests {
             icon: None,
             oidc: vec![],
             footer_text: None,
+            admin_bar_style: None,
         }
     }
 

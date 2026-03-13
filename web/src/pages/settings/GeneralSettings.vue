@@ -20,6 +20,7 @@ const postsPerPage = ref(10)
 const siteLocale = ref('')
 const siteDateFormat = ref('short')
 const defaultLicense = ref('')
+const adminBarStyle = ref('floating')
 const themes = ref<string[]>([])
 
 const licenseDescription = computed(() => {
@@ -32,6 +33,7 @@ const { setLocale, setDateFormat } = useLocale()
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   title.value, baseUrl.value, description.value, defaultTheme.value,
   postsPerPage.value, siteLocale.value, siteDateFormat.value, defaultLicense.value,
+  adminBarStyle.value,
 ])
 
 const { loading } = usePageLoad(async () => {
@@ -44,6 +46,7 @@ const { loading } = usePageLoad(async () => {
   siteLocale.value = settings.config.locale ?? ''
   siteDateFormat.value = settings.config.date_format ?? 'short'
   defaultLicense.value = settings.config.default_license ?? ''
+  adminBarStyle.value = settings.runtime_settings?.['site.admin_bar_style'] || 'floating'
   themes.value = settings.themes
   setLocale(siteLocale.value)
   setDateFormat(siteDateFormat.value)
@@ -68,6 +71,7 @@ function saveSettings() {
       locale: siteLocale.value || undefined,
       date_format: siteDateFormat.value === 'short' ? undefined : siteDateFormat.value,
       default_license: defaultLicense.value || undefined,
+      admin_bar_style: adminBarStyle.value,
     })
     setLocale(siteLocale.value)
     setDateFormat(siteDateFormat.value)
@@ -141,6 +145,13 @@ function saveSettings() {
           <FormField label="Default License" hint="Applied to all posts unless overridden per-post in the editor">
             <SearchSelect v-model="defaultLicense" :options="LICENSE_OPTIONS" secondary-key="desc" placeholder="None" />
             <p v-if="licenseDescription" class="text-[10px] text-gray-400 mt-1">{{ licenseDescription }}</p>
+          </FormField>
+
+          <FormField label="Admin Bar Style" hint="Controls how the admin toolbar appears on reader pages when logged in">
+            <select v-model="adminBarStyle" class="input-base">
+              <option value="floating">Floating button — merges with reader settings</option>
+              <option value="strip">Top strip — WordPress-style bar</option>
+            </select>
           </FormField>
         </div>
       </SectionCard>

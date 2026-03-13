@@ -1,0 +1,279 @@
+/* ── Admin bar — self-contained, prefixed to avoid theme collisions ─── */
+
+/* ── Shared ───────────────────────────────────────────────────────── */
+.sakka-bar { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+.sakka-bar[hidden] { display: none !important; }
+.sakka-bar a { text-decoration: none; }
+
+/* ── Floating variant (bottom-right merged button) ────────────────── */
+.sakka-bar--floating {
+    position: fixed;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    z-index: 9999;
+    font-size: 13px;
+}
+
+.sakka-bar--floating .sakka-bar-toggle {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.92);
+    backdrop-filter: blur(8px);
+    border: none;
+    color: #e2e8f0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+    transition: color 0.15s, transform 0.2s;
+}
+.sakka-bar--floating .sakka-bar-toggle:hover {
+    color: #fff;
+    transform: scale(1.05);
+}
+.sakka-bar--floating .sakka-bar-toggle[aria-expanded="true"] {
+    color: #60a5fa;
+}
+
+.sakka-bar--floating .sakka-bar-panel {
+    position: absolute;
+    bottom: 48px;
+    right: 0;
+    width: 240px;
+    background: rgba(15, 23, 42, 0.95);
+    backdrop-filter: blur(12px);
+    border-radius: 12px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.25);
+    overflow: hidden;
+    transform: translateY(8px) scale(0.95);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.sakka-bar--floating .sakka-bar-panel.open {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.sakka-bar-section-label {
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: #475569;
+    padding: 10px 14px 4px;
+}
+
+.sakka-bar-nav {
+    padding: 4px 6px;
+}
+.sakka-bar-nav a,
+.sakka-bar-nav button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 6px;
+    color: #cbd5e1;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    text-align: left;
+}
+.sakka-bar-nav a:hover,
+.sakka-bar-nav button:hover {
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+}
+.sakka-bar-nav a.primary { color: #60a5fa; }
+.sakka-bar-nav a.primary:hover {
+    background: rgba(96,165,250,0.1);
+    color: #93c5fd;
+}
+
+.sakka-bar-divider {
+    height: 1px;
+    background: rgba(255,255,255,0.06);
+    margin: 4px 0;
+}
+
+/* Reader settings rows inside the floating panel */
+.sakka-bar-reader-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 14px;
+}
+.sakka-bar-reader-row .label {
+    color: #94a3b8;
+    font-size: 12px;
+}
+.sakka-bar-reader-toggle {
+    display: flex;
+    gap: 2px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 4px;
+    padding: 2px;
+}
+.sakka-bar-reader-toggle button {
+    padding: 3px 8px;
+    border: none;
+    background: none;
+    color: #64748b;
+    font-size: 11px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s, color 0.15s;
+}
+.sakka-bar-reader-toggle button.active {
+    background: rgba(255,255,255,0.12);
+    color: #e2e8f0;
+}
+
+.sakka-bar-footer {
+    padding: 4px 6px 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.sakka-bar-footer .sakka-bar-user {
+    color: #64748b;
+    font-size: 11px;
+    padding: 0 8px;
+}
+.sakka-bar-footer .sakka-bar-rebuild {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: none;
+    background: rgba(96,165,250,0.1);
+    color: #60a5fa;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+.sakka-bar-footer .sakka-bar-rebuild:hover {
+    background: rgba(96,165,250,0.18);
+}
+.sakka-bar-footer .sakka-bar-rebuild:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+/* ── Strip variant (top bar) ──────────────────────────────────────── */
+.sakka-bar--strip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 9999;
+    background: #0f172a;
+    color: #94a3b8;
+    font-size: 12px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 2px;
+}
+
+.sakka-bar--strip a,
+.sakka-bar--strip > button {
+    color: #94a3b8;
+    text-decoration: none;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    transition: background 0.15s, color 0.15s;
+    white-space: nowrap;
+}
+.sakka-bar--strip a:hover,
+.sakka-bar--strip > button:hover {
+    background: rgba(255,255,255,0.08);
+    color: #e2e8f0;
+}
+.sakka-bar--strip .sakka-bar-brand {
+    color: #60a5fa;
+    font-weight: 600;
+    margin-right: 4px;
+}
+.sakka-bar--strip .sakka-bar-brand:hover { color: #93c5fd; }
+.sakka-bar--strip .sakka-bar-edit { color: #60a5fa; }
+.sakka-bar--strip .sakka-bar-edit:hover {
+    color: #93c5fd;
+    background: rgba(96,165,250,0.1);
+}
+.sakka-bar--strip .sakka-bar-rebuild:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+.sakka-bar--strip .sakka-bar-spacer { flex: 1; }
+.sakka-bar--strip .sakka-bar-sep {
+    width: 1px;
+    height: 14px;
+    background: rgba(255,255,255,0.1);
+    margin: 0 4px;
+    flex-shrink: 0;
+}
+.sakka-bar--strip .sakka-bar-user {
+    color: #64748b;
+    font-size: 11px;
+    padding: 3px 6px;
+}
+
+/* Reader dropdown inside strip */
+.sakka-bar--strip .sakka-bar-reader-dropdown {
+    position: relative;
+}
+.sakka-bar--strip .sakka-bar-reader-btn {
+    color: #94a3b8;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.sakka-bar--strip .sakka-bar-reader-btn:hover {
+    background: rgba(255,255,255,0.08);
+    color: #e2e8f0;
+}
+.sakka-bar--strip .sakka-bar-reader-panel {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 4px;
+    width: 220px;
+    background: rgba(15, 23, 42, 0.98);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    padding: 10px;
+    display: none;
+    z-index: 100;
+}
+.sakka-bar--strip .sakka-bar-reader-panel.open { display: block; }
+
+/* Strip body offset — pushed down by the 28px bar */
+body.sakka-bar-strip-active {
+    padding-top: 28px !important;
+}

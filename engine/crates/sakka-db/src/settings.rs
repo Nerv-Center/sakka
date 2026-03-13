@@ -46,6 +46,9 @@ pub const LAYOUT_GRID_MIN_WIDTH:  &str = "layout.grid_min_width";
 pub const HOME_SECTIONS:    &str = "home.sections";
 pub const SITE_FOOTER_TEXT: &str = "site.footer_text";
 
+// Admin bar
+pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
@@ -58,8 +61,9 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
         posts_per_page: get(pool, SITE_POSTS_PER_PAGE).await?
             .as_deref()
             .and_then(|v| v.parse().ok()),
-        default_license: non_empty(get(pool, SITE_DEFAULT_LICENSE).await?),
-        footer_text:     non_empty(get(pool, SITE_FOOTER_TEXT).await?),
+        default_license:  non_empty(get(pool, SITE_DEFAULT_LICENSE).await?),
+        footer_text:      non_empty(get(pool, SITE_FOOTER_TEXT).await?),
+        admin_bar_style:  non_empty(get(pool, ADMIN_BAR_STYLE).await?),
     })
 }
 

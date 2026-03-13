@@ -35,6 +35,9 @@ pub struct SiteConfig {
     /// Custom footer text (DB-only, not set in sakka.toml).
     #[serde(default, skip_serializing)]
     pub footer_text: Option<String>,
+    /// Admin bar style: "floating" or "strip" (DB-only).
+    #[serde(default, skip_serializing)]
+    pub admin_bar_style: Option<String>,
 }
 
 /// Configuration for a single OIDC / OAuth2 provider.
@@ -196,6 +199,7 @@ pub struct SiteOverrides {
     pub posts_per_page:  Option<usize>,
     pub default_license: Option<String>,
     pub footer_text:     Option<String>,
+    pub admin_bar_style: Option<String>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -391,6 +395,7 @@ impl SiteConfig {
         if let Some(v) = &o.date_format   { self.date_format   = Some(v.clone()); }
         if let Some(v) = o.posts_per_page  { self.posts_per_page  = Some(v); }
         if let Some(v) = &o.default_license { self.default_license = Some(v.clone()); }
-        if let Some(v) = &o.footer_text    { self.footer_text    = Some(v.clone()); }
+        if let Some(v) = &o.footer_text      { self.footer_text      = Some(v.clone()); }
+        if let Some(v) = &o.admin_bar_style  { self.admin_bar_style  = Some(v.clone()); }
     }
 }

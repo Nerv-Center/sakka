@@ -195,6 +195,7 @@ export interface SettingsResponse {
   config: SiteConfig
   themes: string[]
   project_root_uri: string
+  runtime_settings: Record<string, string>
 }
 
 export interface UpdateSettings {
@@ -208,6 +209,7 @@ export interface UpdateSettings {
   default_license?: string
   editor_tinymist_lsp?: boolean
   editor_tinymist_path?: string
+  admin_bar_style?: string
 }
 
 // --- Themes ---
