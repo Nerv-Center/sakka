@@ -662,7 +662,7 @@ async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
 <script src="/static/components.js?v=6" defer></script>
 </body>
 </html>"#,
-        before_tag = before.replace(">", " class=\"compare-before\">"),
+        before_tag = before.replacen(">", " class=\"compare-before\">", 1),
         after_tag = after,
     );
 

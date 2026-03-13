@@ -52,9 +52,16 @@ pub fn preprocess_wikilinks(source: &str) -> String {
             continue;
         }
 
+        // Escape slug for Typst string literal (inside "...")
+        let escaped_slug = slug.replace('\\', "\\\\").replace('"', "\\\"");
+        // Escape display for Typst content brackets (inside [...])
+        let escaped_display = display
+            .replace('\\', "\\\\")
+            .replace(']', "\\]")
+            .replace('#', "\\#");
         out.push_str(&format!(
             "#html.elem(\"a\", attrs: (href: \"__wikilink:{}\", class: \"wikilink\"), [{}])",
-            slug, display
+            escaped_slug, escaped_display
         ));
     }
 

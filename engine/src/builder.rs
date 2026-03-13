@@ -922,6 +922,7 @@ fn extract_wikilink_targets(html: &str, graph: &ContentGraph) -> Vec<ContentId> 
             targets.push(cid);
         }
     }
+    targets.sort();
     targets.dedup();
     targets
 }

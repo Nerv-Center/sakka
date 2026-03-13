@@ -43,7 +43,7 @@ pub struct SpaceId(NodeIndex);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CategoryId(NodeIndex);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ContentId(NodeIndex);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -2,6 +2,7 @@ use anyhow::Result;
 use regex::Regex;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use tera::Context;
 
 use crate::content::graph::{
@@ -285,10 +286,11 @@ fn license_meta(slug: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+
 /// Strip HTML tags and count words, then divide by 200 WPM (ceil).
 fn read_time(html: &str) -> usize {
-    let tag_re = Regex::new(r"<[^>]+>").unwrap();
-    let text = tag_re.replace_all(html, " ");
+    let text = TAG_RE.replace_all(html, " ");
     let words = text.split_whitespace().count();
     if words == 0 {
         return 0;
@@ -346,17 +348,18 @@ fn slugify(text: &str) -> String {
 
 /// Extract headings (h2–h4) from HTML, inject `id` attributes, return
 /// the modified HTML and a list of TOC entries.
+static HEADING_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<(h[2-4])([^>]*)>(.*?)</h[2-4]>").unwrap());
+
 fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
-    let heading_re = Regex::new(r"<(h[2-4])([^>]*)>(.*?)</h[2-4]>").unwrap();
-    let inner_tag_re = Regex::new(r"<[^>]+>").unwrap();
     let mut toc = Vec::new();
     let mut seen_ids: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
 
-    let result = heading_re.replace_all(html, |caps: &regex::Captures| {
+    let result = HEADING_RE.replace_all(html, |caps: &regex::Captures| {
         let tag = &caps[1];
         let attrs = &caps[2];
         let inner_html = &caps[3];
-        let text = inner_tag_re.replace_all(inner_html, "").trim().to_string();
+        let text = TAG_RE.replace_all(inner_html, "").trim().to_string();
         let level: usize = tag[1..].parse().unwrap();
 
         let base_id = slugify(&text);
