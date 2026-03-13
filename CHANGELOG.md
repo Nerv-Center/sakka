@@ -2,6 +2,33 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.22.0 - 2026-03-13
+#### Features
+- (**web**) media page select mode + preview zoom/pan - (989a275) - 0xdev
+- admin bar for logged-in readers — floating + strip variants - (72189dc) - 0xdev
+#### Bug Fixes
+- (**engine**) admin bar — engine-level injection + strip fixes - (b5d04de) - 0xdev
+
+- - -
+
+## engine-0.24.0 - 2026-03-13
+#### Features
+- (**engine**) auto-update content references on media move/rename - (6b23343) - 0xdev
+- (**engine**) admin bar — style toggle + dashboard link dedup - (e9eee61) - 0xdev
+- admin bar for logged-in readers — floating + strip variants - (72189dc) - 0xdev
+#### Bug Fixes
+- (**engine**) admin bar — engine-level injection + strip fixes - (b5d04de) - 0xdev
+
+- - -
+
+## 0.22.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.24.0
+- web bumped to web-0.22.0
+### Global changes
+
+- - -
+
 ## web-0.21.0 - 2026-03-12
 #### Features
 - (**engine**) space visibility — public, unlisted, private - (291e731) - 0xdev
