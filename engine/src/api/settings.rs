@@ -281,11 +281,12 @@ pub async fn import_settings(
         return Err(ApiError::bad_request("no settings to import"));
     }
 
-    let mut imported = 0usize;
-    for (key, value) in &payload.settings {
-        sakka_db::settings::set(&state.pool, key, value).await?;
-        imported += 1;
-    }
+    let entries: Vec<(&str, &str)> = payload
+        .settings
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
 
     let detail = format!("imported {} settings", imported);
     let _ = sakka_db::audit::log(

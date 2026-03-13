@@ -105,6 +105,10 @@ pub enum EdgeKind {
 pub struct ContentGraph {
     graph: DiGraph<NodeKind, EdgeKind>,
     site: NodeIndex,
+    /// slug → ContentId for O(1) wikilink resolution (first match wins).
+    slug_index: HashMap<String, ContentId>,
+    /// (space NodeIndex, slug) → ContentId for O(1) find_by_slug_in_space.
+    space_slug_index: HashMap<(NodeIndex, String), ContentId>,
 }
 
 impl ContentGraph {
@@ -120,7 +124,12 @@ impl ContentGraph {
         let mut series_nodes: HashMap<String, NodeIndex> = HashMap::new();
 
         if !content_dir.exists() {
-            return Ok(ContentGraph { graph, site });
+            return Ok(ContentGraph {
+                graph,
+                site,
+                slug_index: HashMap::new(),
+                space_slug_index: HashMap::new(),
+            });
         }
 
         // Walk spaces
@@ -307,7 +316,54 @@ impl ContentGraph {
             }
         }
 
-        Ok(ContentGraph { graph, site })
+        let mut cg = ContentGraph {
+            graph,
+            site,
+            slug_index: HashMap::new(),
+            space_slug_index: HashMap::new(),
+        };
+        cg.rebuild_slug_indexes();
+        Ok(cg)
+    }
+
+    /// Rebuild the slug lookup indexes from the current graph structure.
+    /// Called after load() and can be called after manual graph mutations in tests.
+    pub fn rebuild_slug_indexes(&mut self) {
+        self.slug_index.clear();
+        self.space_slug_index.clear();
+
+        // Walk Site → Space → Category → Content edges directly to avoid
+        // borrowing self through helper methods.
+        let space_indices: Vec<NodeIndex> = self
+            .graph
+            .edges_directed(self.site, Direction::Outgoing)
+            .filter(|e| *e.weight() == EdgeKind::Contains)
+            .map(|e| e.target())
+            .collect();
+
+        for space_idx in space_indices {
+            let cat_indices: Vec<NodeIndex> = self
+                .graph
+                .edges_directed(space_idx, Direction::Outgoing)
+                .filter(|e| *e.weight() == EdgeKind::Contains)
+                .filter(|e| matches!(&self.graph[e.target()], NodeKind::Category(_)))
+                .map(|e| e.target())
+                .collect();
+
+            for cat_idx in cat_indices {
+                for e in self.graph.edges_directed(cat_idx, Direction::Outgoing) {
+                    if *e.weight() != EdgeKind::Contains {
+                        continue;
+                    }
+                    if let NodeKind::Content(data) = &self.graph[e.target()] {
+                        let cid = ContentId(e.target());
+                        self.slug_index.entry(data.slug.clone()).or_insert(cid);
+                        self.space_slug_index
+                            .insert((space_idx, data.slug.clone()), cid);
+                    }
+                }
+            }
+        }
     }
 
     // --- Site ---
@@ -458,34 +514,14 @@ impl ContentGraph {
         self.parent_space_of_category(cat_id)
     }
 
-    /// Find content by slug within a space (searches all categories).
-    /// Returns the first match; wiki slugs should be unique within a space.
+    /// Find content by slug within a space. O(1) HashMap lookup.
     pub fn find_by_slug_in_space(&self, space: SpaceId, slug: &str) -> Option<ContentId> {
-        for (cat_id, _) in self.categories_of(space) {
-            for e in self.graph.edges_directed(cat_id.0, Direction::Outgoing) {
-                if *e.weight() != EdgeKind::Contains {
-                    continue;
-                }
-                if let NodeKind::Content(data) = &self.graph[e.target()] {
-                    if data.slug == slug {
-                        return Some(ContentId(e.target()));
-                    }
-                }
-            }
-        }
-        None
+        self.space_slug_index.get(&(space.0, slug.to_string())).copied()
     }
 
-    /// Search all spaces for a page with the given slug.
-    /// Used to resolve `[[slug]]` wikilinks site-wide.
-    /// Returns the first match; slugs should be reasonably unique across the site.
+    /// Resolve a `[[slug]]` wikilink to a ContentId. O(1) HashMap lookup.
     pub fn resolve_wikilink(&self, slug: &str) -> Option<ContentId> {
-        for (space_id, _) in self.spaces() {
-            if let Some(cid) = self.find_by_slug_in_space(space_id, slug) {
-                return Some(cid);
-            }
-        }
-        None
+        self.slug_index.get(slug).copied()
     }
 
     // --- Cache key / URL ---
@@ -766,7 +802,14 @@ mod tests {
         // Cross-reference: ep-001 → goku
         graph.add_edge(ep1, goku, EdgeKind::References);
 
-        ContentGraph { graph, site }
+        let mut cg = ContentGraph {
+            graph,
+            site,
+            slug_index: HashMap::new(),
+            space_slug_index: HashMap::new(),
+        };
+        cg.rebuild_slug_indexes();
+        cg
     }
 
     #[test]

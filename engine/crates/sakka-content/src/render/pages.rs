@@ -471,28 +471,41 @@ fn wiki_sidebar(
                 return None;
             }
 
+            // Pre-build parent → children map for O(n) lookup instead of O(n²)
+            let mut by_parent: std::collections::HashMap<Option<&str>, Vec<_>> =
+                std::collections::HashMap::new();
+            for (cid, d) in &public {
+                by_parent
+                    .entry(d.frontmatter.parent.as_deref())
+                    .or_default()
+                    .push((*cid, *d));
+            }
+
             // Root pages: no parent
-            let mut root_pages: Vec<WikiSidebarPage> = public
+            let roots = by_parent.remove(&None).unwrap_or_default();
+            let mut root_pages: Vec<WikiSidebarPage> = roots
                 .iter()
-                .filter(|(_, d)| d.frontmatter.parent.is_none())
                 .map(|(cid, d)| {
-                    let slug = d.slug.clone();
-                    let children: Vec<WikiSidebarPage> = public
-                        .iter()
-                        .filter(|(_, cd)| cd.frontmatter.parent.as_deref() == Some(&slug))
-                        .map(|(ccid, cd)| WikiSidebarPage {
-                            title: cd.frontmatter.title.clone(),
-                            url: graph.url_path(*ccid, base_url),
-                            slug: cd.slug.clone(),
-                            active: active_slug == Some(cd.slug.as_str()),
-                            children: vec![],
+                    let slug = d.slug.as_str();
+                    let children: Vec<WikiSidebarPage> = by_parent
+                        .get(&Some(slug))
+                        .map(|kids| {
+                            kids.iter()
+                                .map(|(ccid, cd)| WikiSidebarPage {
+                                    title: cd.frontmatter.title.clone(),
+                                    url: graph.url_path(*ccid, base_url),
+                                    slug: cd.slug.clone(),
+                                    active: active_slug == Some(cd.slug.as_str()),
+                                    children: vec![],
+                                })
+                                .collect()
                         })
-                        .collect();
+                        .unwrap_or_default();
                     WikiSidebarPage {
                         title: d.frontmatter.title.clone(),
                         url: graph.url_path(*cid, base_url),
-                        slug: slug.clone(),
-                        active: active_slug == Some(slug.as_str()),
+                        slug: slug.to_string(),
+                        active: active_slug == Some(slug),
                         children,
                     }
                 })

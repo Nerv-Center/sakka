@@ -110,11 +110,6 @@ pub fn build(
         }
     }
 
-    // Save updated cache
-    if let Err(e) = cache.save(project_dir) {
-        eprintln!("Warning: failed to save build cache: {}", e);
-    }
-
     // Wikilink resolution pass: replace `href="__wikilink:SLUG"` placeholders
     // with real URLs now that the full content graph is built. This runs over
     // all compiled HTML (cached and freshly compiled) on every build so that
@@ -292,7 +287,12 @@ pub fn build(
 
     // Generate og:image social cards
     println!("Generating social cards...");
-    generate_og_images(&graph, &themes_dir, project_dir, output_dir)?;
+    generate_og_images(&graph, &themes_dir, project_dir, output_dir, &mut cache)?;
+
+    // Save updated cache (after OG generation so og_hashes are included)
+    if let Err(e) = cache.save(project_dir) {
+        eprintln!("Warning: failed to save build cache: {}", e);
+    }
 
     // Copy theme static assets — each theme gets its own /static/themes/{name}/
     // directory. The default theme also copies to /static/ for backward compat.
@@ -662,6 +662,7 @@ fn generate_og_images(
     themes_dir: &Path,
     project_dir: &Path,
     output_dir: &Path,
+    cache: &mut BuildCache,
 ) -> Result<()> {
     let config = graph.config();
 
@@ -678,6 +679,13 @@ fn generate_og_images(
     });
     let icon_ref = icon_data.as_deref();
 
+    // Global inputs that affect all OG images
+    let colors_hash_input = format!(
+        "{}\0{}\0{}\0{}",
+        colors.bg, colors.fg, colors.accent,
+        config.icon.as_deref().unwrap_or(""),
+    );
+
     // Collect post data for parallel generation
     struct PostOgData {
         title: String,
@@ -687,11 +695,14 @@ fn generate_og_images(
         space_name: String,
         category_slug: String,
         category_name: String,
+        slug: String,
         date: String,
         tags: Vec<String>,
         cover_bytes: Option<Vec<u8>>,
+        og_hash: u64,
     }
 
+    let site_title = &config.title;
     let posts: Vec<PostOgData> = graph
         .all_content()
         .into_iter()
@@ -699,6 +710,20 @@ fn generate_og_images(
             let data = graph.content(cid);
             let (cat_id, cat) = graph.parent_category(cid);
             let (_, space) = graph.parent_space_of_category(cat_id);
+
+            // Hash all inputs that affect this post's OG image
+            let og_hash = content_hash(&format!(
+                "{}\0{}\0{}\0{}\0{}\0{}\0{:?}\0{}\0{}",
+                data.frontmatter.title,
+                data.frontmatter.summary.as_deref().unwrap_or(""),
+                space.config.name,
+                cat.config.name,
+                data.frontmatter.date,
+                data.frontmatter.tags.join(","),
+                data.frontmatter.cover,
+                colors_hash_input,
+                site_title,
+            ));
 
             let cover_bytes = data.frontmatter.cover.as_ref().and_then(|name| {
                 std::fs::read(media_dir.join(name)).ok()
@@ -712,15 +737,47 @@ fn generate_og_images(
                 space_name: space.config.name.clone(),
                 category_slug: cat.slug.clone(),
                 category_name: cat.config.name.clone(),
+                slug: data.slug.clone(),
                 date: data.frontmatter.date.clone(),
                 tags: data.frontmatter.tags.clone(),
                 cover_bytes,
+                og_hash,
             }
         })
         .collect();
 
-    let site_title = &config.title;
-    let results: Vec<_> = posts
+    // Partition into cache hits (skip) and misses (generate)
+    let mut to_generate: Vec<&PostOgData> = Vec::new();
+    let mut skipped = 0usize;
+
+    for post in &posts {
+        let cache_key = format!(
+            "{}/{}/{}/{}",
+            post.space_type_prefix, post.space_slug, post.category_slug, post.slug,
+        );
+        let out_file = output_dir
+            .join(&post.space_type_prefix)
+            .join(&post.space_slug)
+            .join(&post.category_slug)
+            .join(&post.slug)
+            .join("og-image.png");
+
+        if cache.og_hashes.get(&cache_key) == Some(&post.og_hash) && out_file.exists() {
+            skipped += 1;
+        } else {
+            to_generate.push(post);
+        }
+    }
+
+    if !to_generate.is_empty() || skipped > 0 {
+        println!(
+            "  {} to generate, {} cached",
+            to_generate.len() + 1, // +1 for site card
+            skipped,
+        );
+    }
+
+    let results: Vec<_> = to_generate
         .par_iter()
         .map(|post| {
             let params = og::OgParams {
@@ -736,23 +793,25 @@ fn generate_og_images(
                 cover_bytes: post.cover_bytes.as_deref(),
             };
             let png = og::generate_og_image(&params);
+            let cache_key = format!(
+                "{}/{}/{}/{}",
+                post.space_type_prefix, post.space_slug, post.category_slug, post.slug,
+            );
             let out_path = output_dir
                 .join(&post.space_type_prefix)
                 .join(&post.space_slug)
-                .join(&post.category_slug);
-            (out_path, png)
+                .join(&post.category_slug)
+                .join(&post.slug);
+            (cache_key, post.og_hash, out_path, png)
         })
         .collect();
 
-    for (i, (out_dir, png_result)) in results.into_iter().enumerate() {
+    for (cache_key, og_hash, post_dir, png_result) in results {
         match png_result {
             Ok(png) => {
-                // Post slug is needed for the directory name — get it from the graph
-                let (cid, _, _) = graph.all_content()[i];
-                let data = graph.content(cid);
-                let post_dir = out_dir.join(&data.slug);
                 std::fs::create_dir_all(&post_dir)?;
                 std::fs::write(post_dir.join("og-image.png"), png)?;
+                cache.og_hashes.insert(cache_key, og_hash);
             }
             Err(e) => {
                 eprintln!("  Warning: og:image generation failed: {}", e);
@@ -760,7 +819,7 @@ fn generate_og_images(
         }
     }
 
-    // Site-level default card
+    // Site-level default card (always regenerated — cheap, no cover image)
     let site_desc = config.description.as_deref().unwrap_or("");
     match og::generate_site_card(site_title, site_desc, &colors, icon_ref) {
         Ok(png) => {
@@ -771,8 +830,8 @@ fn generate_og_images(
         }
     }
 
-    let count = posts.len();
-    println!("  Generated {} social card{}", count + 1, if count == 0 { "" } else { "s" });
+    let total = posts.len() + 1;
+    println!("  Generated {} social card{}", total - skipped, if total - skipped == 1 { "" } else { "s" });
 
     Ok(())
 }

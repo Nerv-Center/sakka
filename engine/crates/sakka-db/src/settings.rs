@@ -126,6 +126,27 @@ pub async fn set(pool: &SqlitePool, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+/// Upsert multiple settings in a single transaction.
+pub async fn set_batch(pool: &SqlitePool, entries: &[(&str, &str)]) -> Result<usize> {
+    let now = chrono::Utc::now().timestamp();
+    let mut tx = pool.begin().await?;
+    let mut count = 0usize;
+    for (key, value) in entries {
+        sqlx::query(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        )
+        .bind(*key)
+        .bind(*value)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        count += 1;
+    }
+    tx.commit().await?;
+    Ok(count)
+}
+
 pub async fn get_all(pool: &SqlitePool) -> Result<HashMap<String, String>> {
     let rows: Vec<(String, String)> =
         sqlx::query_as("SELECT key, value FROM settings ORDER BY key ASC")
@@ -402,5 +423,30 @@ mod tests {
         set(&pool, "custom.imported.key", "hello").await.unwrap();
         let val = get(&pool, "custom.imported.key").await.unwrap().unwrap();
         assert_eq!(val, "hello");
+    }
+
+    #[tokio::test]
+    async fn test_set_batch_inserts_and_upserts() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, SITE_TITLE, "Original").await.unwrap();
+
+        let entries = vec![
+            (SITE_TITLE, "Batch Title"),
+            (SITE_DESCRIPTION, "Batch Desc"),
+            ("custom.batch", "value"),
+        ];
+        let count = set_batch(&pool, &entries).await.unwrap();
+        assert_eq!(count, 3);
+
+        assert_eq!(get(&pool, SITE_TITLE).await.unwrap().unwrap(), "Batch Title");
+        assert_eq!(get(&pool, SITE_DESCRIPTION).await.unwrap().unwrap(), "Batch Desc");
+        assert_eq!(get(&pool, "custom.batch").await.unwrap().unwrap(), "value");
+    }
+
+    #[tokio::test]
+    async fn test_set_batch_empty_is_noop() {
+        let pool = init_in_memory().await.unwrap();
+        let count = set_batch(&pool, &[]).await.unwrap();
+        assert_eq!(count, 0);
     }
 }

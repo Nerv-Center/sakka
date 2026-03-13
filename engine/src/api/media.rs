@@ -607,7 +607,13 @@ pub async fn move_file(
     }
 
     // Update references in content files (covers, inline helpers, etc.)
-    update_media_references(&state.project_dir, &body.from, &body.to);
+    // Runs in spawn_blocking because it walks the entire content tree.
+    let proj = state.project_dir.clone();
+    let from = body.from.clone();
+    let to = body.to.clone();
+    tokio::task::spawn_blocking(move || update_media_references(&proj, &from, &to))
+        .await
+        .ok();
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
@@ -694,7 +700,11 @@ pub async fn bulk_move(
 
     // Update content references for all successfully moved files in one pass
     if !moved.iter().all(|m| m.from == m.to) {
-        bulk_update_media_references(&state.project_dir, &moved);
+        let proj = state.project_dir.clone();
+        let moved_clone = moved.clone();
+        tokio::task::spawn_blocking(move || bulk_update_media_references(&proj, &moved_clone))
+            .await
+            .ok();
     }
 
     Ok(Json(BulkMoveResponse { moved, failed }))
@@ -712,7 +722,7 @@ pub struct BulkMoveResponse {
     pub failed: Vec<BulkDeleteFailure>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct BulkMoveEntry {
     pub from: String,
     pub to: String,
@@ -744,52 +754,55 @@ pub async fn usage(
     }
 
     let needle = format!("\"{}\"", filename);
-    let mut results = Vec::new();
 
-    for entry in walkdir::WalkDir::new(&content_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
-            continue;
+    let results = tokio::task::spawn_blocking(move || {
+        let mut results = Vec::new();
+        for entry in walkdir::WalkDir::new(&content_dir)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            let path = entry.path();
+            if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                continue;
+            }
+
+            let content = match std::fs::read_to_string(path) {
+                Ok(c) => c,
+                Err(_) => continue,
+            };
+
+            if !content.contains(&needle) {
+                continue;
+            }
+
+            let rel = match path.strip_prefix(&content_dir) {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+            let components: Vec<_> = rel.components().collect();
+            if components.len() != 3 {
+                continue;
+            }
+
+            let space = components[0].as_os_str().to_string_lossy().to_string();
+            let category = components[1].as_os_str().to_string_lossy().to_string();
+            let slug = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+
+            let title = content
+                .lines()
+                .find(|l| l.starts_with("// title:"))
+                .map(|l| l.trim_start_matches("// title:").trim().to_string())
+                .unwrap_or_else(|| slug.clone());
+
+            results.push(MediaUsageEntry { space, category, slug, title });
         }
-
-        let content = match std::fs::read_to_string(path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-
-        if !content.contains(&needle) {
-            continue;
-        }
-
-        // Extract space/category/slug from path: content/<space>/<category>/<slug>.typ
-        let rel = match path.strip_prefix(&content_dir) {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-        let components: Vec<_> = rel.components().collect();
-        if components.len() != 3 {
-            continue;
-        }
-
-        let space = components[0].as_os_str().to_string_lossy().to_string();
-        let category = components[1].as_os_str().to_string_lossy().to_string();
-        let slug = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
-
-        // Extract title from the frontmatter comment header.
-        let title = content
-            .lines()
-            .find(|l| l.starts_with("// title:"))
-            .map(|l| l.trim_start_matches("// title:").trim().to_string())
-            .unwrap_or_else(|| slug.clone());
-
-        results.push(MediaUsageEntry { space, category, slug, title });
-    }
+        results
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("usage scan failed: {}", e)))?;
 
     Ok(Json(results))
 }
