@@ -268,6 +268,10 @@ pub async fn update(
     let post_count = count_posts(&final_dir);
 
     if final_slug != slug {
+        // Update DB index so post rows reflect the new category slug
+        if let Err(e) = sakka_db::posts::rename_category(&state.pool, &space, &slug, &final_slug).await {
+            eprintln!("DB rename_category failed: {}", e);
+        }
         sakka_git::try_commit_async(
             state.project_dir.clone(),
             format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug),
@@ -418,12 +422,28 @@ pub async fn delete(
 
             moved_to_target =
                 move_posts_by_slug(&cat_dir, &target_dir, &payload.selected_posts)?;
+
+            // Update DB index for the moved posts
+            if let Err(e) = sakka_db::posts::move_category_posts(
+                &state.pool, &space, &slug, target_cat,
+            ).await {
+                eprintln!("DB move_category_posts (to target) failed: {}", e);
+            }
         }
     }
 
     // 2. Move all remaining posts to "general" in the same space
     let general_dir = ensure_general(&space_dir)?;
     let moved_to_general = move_all_remaining_posts(&cat_dir, &general_dir)?;
+
+    // Update DB index for posts moved to general
+    if moved_to_general > 0 {
+        if let Err(e) = sakka_db::posts::move_category_posts(
+            &state.pool, &space, &slug, "general",
+        ).await {
+            eprintln!("DB move_category_posts (to general) failed: {}", e);
+        }
+    }
 
     // 3. Remove the now-empty category directory
     std::fs::remove_dir_all(&cat_dir)?;

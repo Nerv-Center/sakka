@@ -96,6 +96,32 @@ pub async fn delete(pool: &SqlitePool, space: &str, category: &str, slug: &str) 
     Ok(())
 }
 
+/// Update the category slug for all posts in a space when a category is renamed.
+pub async fn rename_category(pool: &SqlitePool, space: &str, old_cat: &str, new_cat: &str) -> Result<u64> {
+    let result = sqlx::query(
+        "UPDATE posts SET category = ? WHERE space = ? AND category = ?"
+    )
+        .bind(new_cat)
+        .bind(space)
+        .bind(old_cat)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected())
+}
+
+/// Move all posts from one category to another within a space.
+pub async fn move_category_posts(pool: &SqlitePool, space: &str, from_cat: &str, to_cat: &str) -> Result<u64> {
+    let result = sqlx::query(
+        "UPDATE posts SET category = ? WHERE space = ? AND category = ?"
+    )
+        .bind(to_cat)
+        .bind(space)
+        .bind(from_cat)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected())
+}
+
 pub async fn list_all(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
         "SELECT * FROM posts ORDER BY date DESC LIMIT ? OFFSET ?",

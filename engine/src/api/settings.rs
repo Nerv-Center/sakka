@@ -134,23 +134,23 @@ pub async fn update_settings(
 
     // --- Runtime settings → DB ---
     if let Some(open) = payload.registration_open {
-        let _ = s::set(
+        s::set(
             &state.pool,
             s::REGISTRATION_OPEN,
             if open { "true" } else { "false" },
-        ).await;
+        ).await?;
     }
     if let Some(role) = payload.default_role {
         if matches!(role.as_str(), "admin" | "editor" | "author") {
-            let _ = s::set(&state.pool, s::DEFAULT_ROLE, &role).await;
+            s::set(&state.pool, s::DEFAULT_ROLE, &role).await?;
         }
     }
     if let Some(ttl) = payload.invite_ttl_hours {
-        let _ = s::set(&state.pool, s::INVITE_TTL_HOURS, &ttl.to_string()).await;
+        s::set(&state.pool, s::INVITE_TTL_HOURS, &ttl.to_string()).await?;
     }
     if let Some(style) = payload.admin_bar_style {
         if matches!(style.as_str(), "floating" | "strip") {
-            let _ = s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await;
+            s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await?;
         }
     }
 

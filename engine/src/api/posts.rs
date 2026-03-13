@@ -489,7 +489,7 @@ pub async fn update(
         let _ = sakka_db::posts::delete(&state.pool, &space, &category, &slug).await;
         if let Err(e) = sakka_db::posts::upsert(
             &state.pool,
-            &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, None),
+            &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, author_id),
         ).await {
             eprintln!("DB upsert after slug rename failed: {}", e);
         }
@@ -498,7 +498,7 @@ pub async fn update(
 
         if let Err(e) = sakka_db::posts::upsert(
             &state.pool,
-            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, None),
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         ).await {
             eprintln!("DB upsert after update failed: {}", e);
         }
@@ -613,7 +613,7 @@ pub async fn move_post(
             &slug,
             &fm,
             &dest_path,
-            None,
+            author_id,
         ),
     ).await {
         eprintln!("DB upsert after move failed: {}", e);
