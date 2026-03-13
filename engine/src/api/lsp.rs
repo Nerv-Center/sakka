@@ -161,6 +161,11 @@ fn which_tinymist() -> Option<PathBuf> {
     let name = if cfg!(windows) { "tinymist.exe" } else { "tinymist" };
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths).find_map(|dir| {
+            // Skip relative PATH entries (e.g. ".", "") to prevent executing
+            // an attacker-placed binary from the current working directory.
+            if !dir.is_absolute() {
+                return None;
+            }
             let candidate = dir.join(name);
             if candidate.is_file() { Some(candidate) } else { None }
         })

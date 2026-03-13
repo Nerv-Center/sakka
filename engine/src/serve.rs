@@ -124,6 +124,25 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
     rt.block_on(async move {
         let config = SiteConfig::load(&project_dir)?;
 
+        // Warn if base_url uses HTTP on a non-localhost host. Session tokens,
+        // passkeys, and API tokens are sent over the wire — HTTP exposes them
+        // to MITM interception. This doesn't block startup (development use),
+        // but makes the risk visible.
+        if let Ok(u) = url::Url::parse(&config.base_url) {
+            let is_http = u.scheme() == "http";
+            let is_local = u.host_str().map_or(true, |h| {
+                h == "localhost" || h == "127.0.0.1" || h == "::1"
+            });
+            if is_http && !is_local {
+                tracing::warn!(
+                    "base_url '{}' uses HTTP — session tokens and passkeys are \
+                     vulnerable to interception. Use HTTPS in production \
+                     (reverse proxy with TLS recommended).",
+                    config.base_url
+                );
+            }
+        }
+
         let media_backend = media::create_backend(&config.media, &project_dir)?;
 
         // Initialise SQLite index. Runs migrations on first start; no-op on subsequent starts.

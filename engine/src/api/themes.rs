@@ -231,13 +231,25 @@ fn resolve_theme_file(
 
     let resolved = theme_dir.join(file_path);
 
-    // Ensure resolved path is still inside theme_dir
-    let canonical_theme = theme_dir.canonicalize().unwrap_or(theme_dir);
-    let canonical_file = resolved
+    // Ensure resolved path is still inside theme_dir.
+    // Fail closed: if canonicalization fails (symlink loop, missing parent),
+    // reject the request rather than falling back to an unchecked path.
+    let canonical_theme = theme_dir.canonicalize().map_err(|_| {
+        ApiError::bad_request("Cannot resolve theme directory")
+    })?;
+
+    // For new files the full path may not exist yet — canonicalize the
+    // parent directory (which must exist) and re-append the filename.
+    let file_name = resolved
+        .file_name()
+        .ok_or_else(|| ApiError::bad_request("Missing filename"))?;
+    let parent = resolved
         .parent()
-        .and_then(|p| p.canonicalize().ok())
-        .map(|p| p.join(resolved.file_name().unwrap_or_default()))
-        .unwrap_or(resolved.clone());
+        .ok_or_else(|| ApiError::bad_request("Invalid path"))?;
+    let canonical_parent = parent.canonicalize().map_err(|_| {
+        ApiError::bad_request("Cannot resolve parent directory")
+    })?;
+    let canonical_file = canonical_parent.join(file_name);
 
     if !canonical_file.starts_with(&canonical_theme) {
         return Err(ApiError::bad_request("Path escapes theme directory"));
