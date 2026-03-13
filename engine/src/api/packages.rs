@@ -109,7 +109,7 @@ impl PackageCache {
     /// Get the cached index, refreshing if stale or missing.
     /// Returns stale data on fetch failure.
     fn get_or_refresh(&self) -> Result<(Vec<PackageEntry>, Vec<String>), ApiError> {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
 
         // Return cached if still fresh
         if let Some(ref cached) = *guard {

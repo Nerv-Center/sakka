@@ -444,7 +444,7 @@ pub async fn lsp_ticket(
     let expiry = std::time::Instant::now() + std::time::Duration::from_secs(60);
 
     {
-        let mut tickets = state.lsp_tickets.lock().unwrap();
+        let mut tickets = state.lsp_tickets.lock().unwrap_or_else(|e| e.into_inner());
         // Lazy cleanup: sweep expired tickets while we have the lock.
         let now = std::time::Instant::now();
         tickets.retain(|_, exp| *exp > now);

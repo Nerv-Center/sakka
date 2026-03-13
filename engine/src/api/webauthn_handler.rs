@@ -114,7 +114,7 @@ pub async fn register_start(
     state
         .webauthn_reg_states
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(state_id.clone(), (reg_state, Instant::now()));
 
     Ok(Json(RegisterStartResponse { state_id, options }))
@@ -140,7 +140,7 @@ pub async fn register_finish(
     let (reg_state, created) = state
         .webauthn_reg_states
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .remove(&body.state_id)
         .ok_or_else(|| ApiError::bad_request("registration state not found or already used"))?;
 
@@ -204,7 +204,7 @@ pub async fn authenticate_start(
     state
         .webauthn_auth_states
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .insert(state_id.clone(), (auth_state, Instant::now()));
 
     Ok(Json(AuthenticateStartResponse { state_id, options }))
@@ -222,7 +222,7 @@ pub async fn authenticate_finish(
     let (auth_state, created) = state
         .webauthn_auth_states
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .remove(&body.state_id)
         .ok_or_else(|| ApiError::bad_request("authentication state not found or already used"))?;
 

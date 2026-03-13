@@ -57,7 +57,7 @@ pub async fn verify(
 ) -> Result<Json<AuthResponse>, ApiError> {
     // --- Look up and consume the MFA token (single-use) ---
     let user_id = {
-        let mut map = state.mfa_pending.lock().unwrap();
+        let mut map = state.mfa_pending.lock().unwrap_or_else(|e| e.into_inner());
         let cutoff = Instant::now()
             .checked_sub(std::time::Duration::from_secs(300))
             .unwrap_or(Instant::now());
@@ -195,7 +195,7 @@ pub async fn setup_confirm(
 ) -> Result<StatusCode, ApiError> {
     // --- Retrieve (and remove) pending secret ---
     let secret = {
-        let mut map = state.totp_pending.lock().unwrap();
+        let mut map = state.totp_pending.lock().unwrap_or_else(|e| e.into_inner());
         let cutoff = Instant::now()
             .checked_sub(std::time::Duration::from_secs(600))
             .unwrap_or(Instant::now());
