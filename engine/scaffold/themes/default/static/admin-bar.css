@@ -273,7 +273,7 @@
 }
 .sakka-bar--strip .sakka-bar-reader-panel.open { display: block; }
 
-/* Strip body offset — pushed down by the 28px bar */
+/* Strip body offset — push all content below the fixed 28px bar */
 body.sakka-bar-strip-active {
     padding-top: 28px !important;
 }

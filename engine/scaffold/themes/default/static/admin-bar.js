@@ -50,14 +50,14 @@
         if (readerPop) readerPop.style.display = 'none';
 
         if (style === 'strip') {
-            activateStrip(user, authToken, editUrl, editLabel);
+            activateStrip(user, authToken, editUrl, editLabel, style);
         } else {
-            activateFloating(user, authToken, editUrl, editLabel);
+            activateFloating(user, authToken, editUrl, editLabel, style);
         }
     }
 
     // ── Floating merged button ───────────────────────────────────────
-    function activateFloating(user, authToken, editUrl, editLabel) {
+    function activateFloating(user, authToken, editUrl, editLabel, currentStyle) {
         var bar = document.getElementById('sakka-bar-floating');
         if (!bar) return;
 
@@ -68,12 +68,21 @@
             editLink.textContent = editLabel;
         }
 
+        // Hide Dashboard link when edit link already points to dashboard
+        var dashLink = bar.querySelector('.sakka-bar-dashboard-link');
+        if (dashLink && editUrl === '/_kanri/') {
+            dashLink.style.display = 'none';
+        }
+
         // Populate username
         var userEl = bar.querySelector('.sakka-bar-user');
         if (userEl) userEl.textContent = user.username || 'admin';
 
         // Sync reader settings into bar
         syncReaderSettings(bar);
+
+        // Sync bar style toggle
+        syncBarStyleToggle(bar, currentStyle);
 
         // Show bar
         bar.removeAttribute('hidden');
@@ -98,6 +107,9 @@
 
         // Reader setting toggles in the bar
         setupBarReaderToggles(bar);
+
+        // Bar style toggle
+        setupBarStyleToggle(bar, authToken);
     }
 
     // ── Top strip ────────────────────────────────────────────────────
@@ -196,7 +208,7 @@
 
     function syncReaderSettings(container) {
         var saved = loadReaderSettings();
-        container.querySelectorAll('.sakka-bar-reader-toggle').forEach(function (group) {
+        container.querySelectorAll('.sakka-bar-reader-toggle:not(.sakka-bar-style-toggle)').forEach(function (group) {
             var setting = group.dataset.setting;
             var val = saved[setting];
             if (!val) return;
@@ -207,7 +219,7 @@
     }
 
     function setupBarReaderToggles(container) {
-        container.querySelectorAll('.sakka-bar-reader-toggle').forEach(function (group) {
+        container.querySelectorAll('.sakka-bar-reader-toggle:not(.sakka-bar-style-toggle)').forEach(function (group) {
             group.querySelectorAll('button').forEach(function (b) {
                 b.addEventListener('click', function () {
                     group.querySelectorAll('button').forEach(function (x) {
@@ -242,5 +254,47 @@
                 root.setAttribute('data-width', val === 'normal' ? '' : val);
                 break;
         }
+    }
+
+    // ── Bar style toggle ──────────────────────────────────────────────
+    function syncBarStyleToggle(container, currentStyle) {
+        var toggle = container.querySelector('.sakka-bar-style-toggle');
+        if (!toggle) return;
+        toggle.querySelectorAll('button').forEach(function (b) {
+            b.classList.toggle('active', b.dataset.val === currentStyle);
+        });
+    }
+
+    function setupBarStyleToggle(container, authToken) {
+        var toggle = container.querySelector('.sakka-bar-style-toggle');
+        if (!toggle) return;
+        toggle.querySelectorAll('button').forEach(function (b) {
+            b.addEventListener('click', function () {
+                var newStyle = b.dataset.val;
+                toggle.querySelectorAll('button').forEach(function (x) {
+                    x.classList.remove('active');
+                });
+                b.classList.add('active');
+                // Save via API, rebuild, then reload
+                fetch('/api/settings', {
+                    method: 'PUT',
+                    headers: {
+                        Authorization: 'Bearer ' + authToken,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ admin_bar_style: newStyle }),
+                })
+                    .then(function (res) {
+                        if (!res.ok) return;
+                        return fetch('/api/build', {
+                            method: 'POST',
+                            headers: { Authorization: 'Bearer ' + authToken },
+                        });
+                    })
+                    .then(function () {
+                        location.reload();
+                    });
+            });
+        });
     }
 })();
