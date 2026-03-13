@@ -1,4 +1,5 @@
 use std::io::{Cursor, Write};
+use std::path::Path as StdPath;
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path, Query, State};
@@ -446,6 +447,134 @@ pub struct MoveMediaResponse {
     pub entry: MediaEntry,
 }
 
+/// Update all content references when a media file is moved/renamed.
+///
+/// Scans the content directory for references to `old_name` and replaces them
+/// with `new_name` in:
+/// - `_space.toml` cover fields
+/// - `_category.toml` icon fields
+/// - `.typ` post files (frontmatter cover + inline Typst helper references)
+///
+/// This is best-effort: failures on individual files are logged but don't
+/// prevent the move from succeeding.
+fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str) {
+    let content_dir = project_dir.join("content");
+    if !content_dir.exists() {
+        return;
+    }
+
+    let old_quoted = format!("\"{}\"", old_name);
+    let new_quoted = format!("\"{}\"", new_name);
+
+    for entry in walkdir::WalkDir::new(&content_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+
+        let filename = match path.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n,
+            None => continue,
+        };
+
+        match filename {
+            "_space.toml" => {
+                if let Ok(content) = std::fs::read_to_string(path) {
+                    if content.contains(&old_quoted) {
+                        let updated = content.replace(&old_quoted, &new_quoted);
+                        if let Err(e) = std::fs::write(path, &updated) {
+                            tracing::warn!("Failed to update {}: {}", path.display(), e);
+                        }
+                    }
+                }
+            }
+            "_category.toml" => {
+                if let Ok(content) = std::fs::read_to_string(path) {
+                    if content.contains(&old_quoted) {
+                        let updated = content.replace(&old_quoted, &new_quoted);
+                        if let Err(e) = std::fs::write(path, &updated) {
+                            tracing::warn!("Failed to update {}: {}", path.display(), e);
+                        }
+                    }
+                }
+            }
+            _ if filename.ends_with(".typ") => {
+                if let Ok(content) = std::fs::read_to_string(path) {
+                    if content.contains(&old_quoted) {
+                        let updated = content.replace(&old_quoted, &new_quoted);
+                        if let Err(e) = std::fs::write(path, &updated) {
+                            tracing::warn!("Failed to update {}: {}", path.display(), e);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Batch version of [`update_media_references`] — applies multiple renames in a
+/// single walk of the content directory.
+fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]) {
+    let content_dir = project_dir.join("content");
+    if !content_dir.exists() {
+        return;
+    }
+
+    // Build the list of (old_quoted, new_quoted) pairs, skipping no-ops
+    let pairs: Vec<(String, String)> = renames
+        .iter()
+        .filter(|m| m.from != m.to)
+        .map(|m| (format!("\"{}\"", m.from), format!("\"{}\"", m.to)))
+        .collect();
+    if pairs.is_empty() {
+        return;
+    }
+
+    for entry in walkdir::WalkDir::new(&content_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+
+        let filename = match path.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n,
+            None => continue,
+        };
+
+        let dominated = matches!(filename, "_space.toml" | "_category.toml")
+            || filename.ends_with(".typ");
+        if !dominated {
+            continue;
+        }
+
+        let content = match std::fs::read_to_string(path) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+
+        let mut updated = content.clone();
+        let mut changed = false;
+        for (old_q, new_q) in &pairs {
+            if updated.contains(old_q.as_str()) {
+                updated = updated.replace(old_q.as_str(), new_q.as_str());
+                changed = true;
+            }
+        }
+        if changed {
+            if let Err(e) = std::fs::write(path, &updated) {
+                tracing::warn!("Failed to update {}: {}", path.display(), e);
+            }
+        }
+    }
+}
+
 /// `POST /api/admin/media/move`
 ///
 /// Renames/moves a media file. Used for organizing files into space directories.
@@ -475,6 +604,9 @@ pub async fn move_file(
             uploaded_by:  old_row.uploaded_by,
         }).await;
     }
+
+    // Update references in content files (covers, inline helpers, etc.)
+    update_media_references(&state.project_dir, &body.from, &body.to);
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
@@ -553,6 +685,11 @@ pub async fn bulk_move(
                 });
             }
         }
+    }
+
+    // Update content references for all successfully moved files in one pass
+    if !moved.iter().all(|m| m.from == m.to) {
+        bulk_update_media_references(&state.project_dir, &moved);
     }
 
     Ok(Json(BulkMoveResponse { moved, failed }))
@@ -879,5 +1016,136 @@ mod tests {
         let results = scan_usage(content, "banner.png");
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].title, "untitled");
+    }
+
+    // --- Media reference updating on move ---
+
+    /// Helper: write a _space.toml in content/<space>/
+    fn write_space_toml(project_dir: &std::path::Path, space: &str, content: &str) {
+        let dir = project_dir.join("content").join(space);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("_space.toml"), content).unwrap();
+    }
+
+    /// Helper: write a _category.toml in content/<space>/<cat>/
+    fn write_category_toml(project_dir: &std::path::Path, space: &str, cat: &str, content: &str) {
+        let dir = project_dir.join("content").join(space).join(cat);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("_category.toml"), content).unwrap();
+    }
+
+    /// Helper: write a .typ file under content/<space>/<cat>/<slug>.typ
+    fn write_typ_in_project(project_dir: &std::path::Path, space: &str, cat: &str, slug: &str, body: &str) {
+        let dir = project_dir.join("content").join(space).join(cat);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{slug}.typ")), body).unwrap();
+    }
+
+    #[test]
+    fn move_updates_space_cover() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_space_toml(tmp.path(), "wiki", "name = \"Wiki\"\ncover = \"banner.jpg\"\n");
+
+        update_media_references(tmp.path(), "banner.jpg", "wiki/banner.jpg");
+
+        let result = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
+        assert!(result.contains("cover = \"wiki/banner.jpg\""), "cover should be updated: {}", result);
+        assert!(!result.contains("\"banner.jpg\""), "old reference should be gone");
+    }
+
+    #[test]
+    fn move_updates_category_icon() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_category_toml(tmp.path(), "blog", "general",
+            "name = \"General\"\nicon = \"_meta/categories/general.svg\"\n");
+
+        update_media_references(tmp.path(), "_meta/categories/general.svg", "_meta/categories/general.png");
+
+        let result = std::fs::read_to_string(
+            tmp.path().join("content/blog/general/_category.toml")
+        ).unwrap();
+        assert!(result.contains("\"_meta/categories/general.png\""));
+    }
+
+    #[test]
+    fn move_updates_typ_frontmatter_cover() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_typ_in_project(tmp.path(), "blog", "posts", "hello",
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\ncover = \"hero.jpg\"\n---\n\nContent here.");
+
+        update_media_references(tmp.path(), "hero.jpg", "blog/hero.jpg");
+
+        let result = std::fs::read_to_string(
+            tmp.path().join("content/blog/posts/hello.typ")
+        ).unwrap();
+        assert!(result.contains("cover = \"blog/hero.jpg\""));
+    }
+
+    #[test]
+    fn move_updates_inline_typst_helpers() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_typ_in_project(tmp.path(), "blog", "posts", "gallery",
+            "---\ntitle = \"Gallery\"\ndate = \"2026-01-01\"\n---\n\n#media(\"photo.jpg\")\n#web-img(\"photo.jpg\")");
+
+        update_media_references(tmp.path(), "photo.jpg", "blog/photo.jpg");
+
+        let result = std::fs::read_to_string(
+            tmp.path().join("content/blog/posts/gallery.typ")
+        ).unwrap();
+        assert!(result.contains("#media(\"blog/photo.jpg\")"));
+        assert!(result.contains("#web-img(\"blog/photo.jpg\")"));
+        assert!(!result.contains("\"photo.jpg\""));
+    }
+
+    #[test]
+    fn move_leaves_unrelated_files_unchanged() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_space_toml(tmp.path(), "wiki", "name = \"Wiki\"\ncover = \"other.jpg\"\n");
+        write_typ_in_project(tmp.path(), "wiki", "guides", "intro",
+            "---\ntitle = \"Intro\"\ndate = \"2026-01-01\"\n---\n\nNo reference here.");
+
+        update_media_references(tmp.path(), "banner.jpg", "wiki/banner.jpg");
+
+        // Space cover should be untouched
+        let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
+        assert!(space.contains("cover = \"other.jpg\""));
+
+        // Typ file should be untouched
+        let post = std::fs::read_to_string(tmp.path().join("content/wiki/guides/intro.typ")).unwrap();
+        assert!(post.contains("No reference here."));
+    }
+
+    #[test]
+    fn bulk_move_updates_multiple_references() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_space_toml(tmp.path(), "blog", "name = \"Blog\"\ncover = \"hero.jpg\"\n");
+        write_typ_in_project(tmp.path(), "blog", "posts", "gallery",
+            "---\ntitle = \"Gallery\"\ndate = \"2026-01-01\"\n---\n\n#media(\"photo.png\")");
+
+        let renames = vec![
+            BulkMoveEntry { from: "hero.jpg".into(), to: "blog/hero.jpg".into() },
+            BulkMoveEntry { from: "photo.png".into(), to: "blog/photo.png".into() },
+        ];
+        bulk_update_media_references(tmp.path(), &renames);
+
+        let space = std::fs::read_to_string(tmp.path().join("content/blog/_space.toml")).unwrap();
+        assert!(space.contains("cover = \"blog/hero.jpg\""));
+
+        let post = std::fs::read_to_string(tmp.path().join("content/blog/posts/gallery.typ")).unwrap();
+        assert!(post.contains("#media(\"blog/photo.png\")"));
+    }
+
+    #[test]
+    fn bulk_move_skips_no_ops() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_space_toml(tmp.path(), "wiki", "name = \"Wiki\"\ncover = \"banner.jpg\"\n");
+
+        let renames = vec![
+            BulkMoveEntry { from: "banner.jpg".into(), to: "banner.jpg".into() }, // no-op
+        ];
+        bulk_update_media_references(tmp.path(), &renames);
+
+        let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
+        assert!(space.contains("cover = \"banner.jpg\""), "no-op should leave file unchanged");
     }
 }
