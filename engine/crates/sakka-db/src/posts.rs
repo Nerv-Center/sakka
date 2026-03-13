@@ -1235,4 +1235,70 @@ mod tests {
         let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert_eq!(rows[0].cover.as_deref(), Some("new-cover.png"));
     }
+
+    // ── Bug reproduction: restore without DB upsert leaves stale index ────────
+
+    /// Simulates the git restore bug: file content changes on disk but
+    /// sync_from_dir skips it because file_mtime in the DB matches the
+    /// *previous* write (no upsert was called after restore).
+    ///
+    /// This proves that if you update a file's content WITHOUT calling
+    /// upsert(), the next sync_from_dir silently skips it when the mtime
+    /// happens to match (which occurs when the restore + commit happen
+    /// within the same filesystem mtime granularity window).
+    #[tokio::test]
+    async fn test_restore_without_upsert_leaves_stale_db() {
+        let pool = init_in_memory().await.unwrap();
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+
+        // 1. Write original post and sync into DB
+        write_post(root, "blog", "general", "mypost", "Original Title");
+        sync_from_dir(&pool, &root.join("content")).await.unwrap();
+
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "Original Title");
+        let original_mtime = rows[0].file_mtime;
+
+        // 2. Simulate git restore: overwrite the file with different content
+        //    but preserve the same mtime (mimicking a fast restore where the
+        //    filesystem clock hasn't ticked).
+        write_post(root, "blog", "general", "mypost", "Restored Title");
+        let post_path = root.join("content/blog/general/mypost.typ");
+        // Force the mtime to match what's already in the DB
+        let mtime_system = std::time::SystemTime::UNIX_EPOCH
+            + std::time::Duration::from_millis(original_mtime as u64);
+        filetime::set_file_mtime(
+            &post_path,
+            filetime::FileTime::from_system_time(mtime_system),
+        )
+        .unwrap();
+
+        // 3. Run sync_from_dir again — this is what happens on next server
+        //    restart. Because mtime matches, the file is SKIPPED.
+        sync_from_dir(&pool, &root.join("content")).await.unwrap();
+
+        // 4. DB still has the OLD title — this is the bug.
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].title, "Original Title",
+            "BUG CONFIRMED: sync_from_dir skipped the restored file because \
+             mtime matched, leaving stale metadata in the DB index"
+        );
+
+        // 5. THE FIX: calling upsert (as the restore handler now does)
+        //    immediately syncs the DB, regardless of mtime.
+        let raw = std::fs::read_to_string(&post_path).unwrap();
+        let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(&raw).unwrap();
+        let row = row_from_fm("blog", "general", "mypost", &fm, &post_path, None);
+        upsert(&pool, &row).await.unwrap();
+
+        let rows = list_all(&pool, 1000, 0).await.unwrap();
+        assert_eq!(
+            rows[0].title, "Restored Title",
+            "After explicit upsert, the DB reflects the restored content"
+        );
+    }
 }

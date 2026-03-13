@@ -189,6 +189,25 @@ pub async fn restore(
 
     git::restore_file(&state.project_dir, &payload.version_id, &rel_path)?;
 
+    // Sync restored file into the DB index so metadata (title, tags, etc.)
+    // reflects the restored version immediately — not only after server restart.
+    let abs_path = state.project_dir.join(&rel_path);
+    if let Ok(raw) = std::fs::read_to_string(&abs_path) {
+        if let Ok((fm, _)) = parse_frontmatter(&raw) {
+            let row = sakka_db::posts::row_from_fm(
+                &payload.space,
+                &payload.category,
+                &payload.slug,
+                &fm,
+                &abs_path,
+                None, // preserve original author via ON CONFLICT
+            );
+            if let Err(e) = sakka_db::posts::upsert(&state.pool, &row).await {
+                eprintln!("DB upsert after restore failed: {}", e);
+            }
+        }
+    }
+
     // Commit the restore
     let msg = format!("Restore {} to earlier version", payload.slug);
     git::try_commit_async(state.project_dir.clone(), msg).await;
