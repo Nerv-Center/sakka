@@ -495,7 +495,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         // CMS SPA: serve embedded web assets at /_kanri/
 
-        let security_headers = Arc::new(resolve_security_headers(&config.headers));
+        let security_headers = Arc::new(resolve_security_headers(&config.headers, &config.base_url));
 
         let app = Router::new()
             .nest("/api", api_routes)
@@ -563,7 +563,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
     })
 }
 
-fn resolve_security_headers(config: &HeadersConfig) -> Vec<(HeaderName, HeaderValue)> {
+fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
     let mut headers = Vec::new();
 
     let pairs: &[(&Option<String>, &str, &str)] = &[
@@ -611,7 +611,77 @@ fn resolve_security_headers(config: &HeadersConfig) -> Vec<(HeaderName, HeaderVa
         }
     }
 
+    // Auto-add HSTS when base_url uses HTTPS (1 year, includeSubDomains).
+    let is_https = url::Url::parse(base_url)
+        .map(|u| u.scheme() == "https")
+        .unwrap_or(false);
+    if is_https {
+        if let Ok(n) = HeaderName::from_bytes(b"strict-transport-security") {
+            headers.push((n, HeaderValue::from_static("max-age=31536000; includeSubDomains")));
+        }
+    }
+
     headers
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+    use sakka_content::config::HeadersConfig;
+
+    #[test]
+    fn hsts_added_for_https_base_url() {
+        let config = HeadersConfig::default();
+        let headers = resolve_security_headers(&config, "https://example.com");
+        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
+        assert!(hsts.is_some(), "HSTS header must be present for HTTPS base_url");
+        assert_eq!(
+            hsts.unwrap().1.to_str().unwrap(),
+            "max-age=31536000; includeSubDomains"
+        );
+    }
+
+    #[test]
+    fn hsts_not_added_for_http_base_url() {
+        let config = HeadersConfig::default();
+        let headers = resolve_security_headers(&config, "http://localhost:8080");
+        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
+        assert!(hsts.is_none(), "HSTS must NOT be added for HTTP base_url");
+    }
+
+    #[test]
+    fn default_headers_present() {
+        let config = HeadersConfig::default();
+        let headers = resolve_security_headers(&config, "http://localhost");
+        let names: Vec<&str> = headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(names.contains(&"content-security-policy"));
+        assert!(names.contains(&"x-frame-options"));
+        assert!(names.contains(&"x-content-type-options"));
+        assert!(names.contains(&"referrer-policy"));
+        assert!(names.contains(&"permissions-policy"));
+    }
+
+    #[test]
+    fn empty_string_disables_header() {
+        let config = HeadersConfig {
+            x_frame_options: Some(String::new()), // disable
+            ..Default::default()
+        };
+        let headers = resolve_security_headers(&config, "http://localhost");
+        let xfo = headers.iter().find(|(n, _)| n == "x-frame-options");
+        assert!(xfo.is_none(), "empty string should disable the header");
+    }
+
+    #[test]
+    fn custom_value_overrides_default() {
+        let config = HeadersConfig {
+            referrer_policy: Some("no-referrer".to_string()),
+            ..Default::default()
+        };
+        let headers = resolve_security_headers(&config, "http://localhost");
+        let rp = headers.iter().find(|(n, _)| n == "referrer-policy").unwrap();
+        assert_eq!(rp.1.to_str().unwrap(), "no-referrer");
+    }
 }
 
 async fn serve_cms(uri: Uri) -> impl IntoResponse {
