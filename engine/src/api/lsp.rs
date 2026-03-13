@@ -50,7 +50,7 @@ pub async fn lsp_ws_handler(
         //    Redeemed and discarded here so it cannot be replayed even if the URL is logged.
         let ticket_ok = {
             let hash = crate::api::auth::sha256_hex(token);
-            let mut tickets = state.lsp_tickets.lock().unwrap();
+            let mut tickets = state.lsp_tickets.lock().unwrap_or_else(|e| e.into_inner());
             let now = std::time::Instant::now();
             match tickets.get(&hash).copied() {
                 Some(exp) if exp > now => {
@@ -74,12 +74,19 @@ pub async fn lsp_ws_handler(
                 .is_some();
 
         // 3. Global bcrypt API token (backwards compat for CLI/scripts).
-        let api_ok = !ticket_ok
-            && !session_ok
-            && state
-                .api_token_hash
-                .as_deref()
-                .is_some_and(|hash| bcrypt::verify(token, hash).unwrap_or(false));
+        let api_ok = if !ticket_ok && !session_ok {
+            if let Some(hash) = state.api_token_hash.as_deref() {
+                let hash = hash.to_owned();
+                let token = token.to_owned();
+                tokio::task::spawn_blocking(move || {
+                    bcrypt::verify(token, &hash).unwrap_or(false)
+                }).await.unwrap_or(false)
+            } else {
+                false
+            }
+        } else {
+            false
+        };
 
         if !ticket_ok && !session_ok && !api_ok {
             return (

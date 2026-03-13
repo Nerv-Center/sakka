@@ -372,7 +372,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 interval.tick().await; // skip immediate first tick
                 loop {
                     interval.tick().await;
-                    if let Some(count) = clear_due_publish_at(&proj) {
+                    let proj2 = proj.clone();
+                    let count = tokio::task::spawn_blocking(move || clear_due_publish_at(&proj2))
+                        .await
+                        .ok()
+                        .flatten();
+                    if let Some(count) = count {
                         sakka_git::try_commit_async(
                             proj.clone(),
                             format!("Publish {} scheduled post(s)", count),
@@ -483,8 +488,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             .layer(
                 CorsLayer::new()
                     .allow_origin(AllowOrigin::exact(
-                        HeaderValue::from_str(&format!("http://{}:{}", bind, port))
-                            .unwrap_or_else(|_| HeaderValue::from_static("http://localhost")),
+                        HeaderValue::from_str(config.base_url.trim_end_matches('/'))
+                            .unwrap_or_else(|_| {
+                                HeaderValue::from_str(&format!("http://{}:{}", bind, port))
+                                    .unwrap_or_else(|_| HeaderValue::from_static("http://localhost"))
+                            }),
                     ))
                     .allow_methods(AllowMethods::any())
                     .allow_headers(AllowHeaders::list([
