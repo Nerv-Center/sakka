@@ -2,6 +2,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.24.1 - 2026-03-14
+#### Bug Fixes
+- (**web**) prevent memory leaks from uncleared timers and RAF callbacks - (b69bd17) - 0xdev
+- (**web**) use LSP tickets instead of raw session tokens in WebSocket URLs - (a430f79) - 0xdev
+
+- - -
+
+## 0.25.1 - 1970-01-01
+### Package updates
+- web bumped to web-0.24.1
+### Global changes
+
+- - -
+
 ## engine-0.27.0 - 2026-03-14
 #### Features
 - (**engine**) auto-add HSTS header when base_url uses HTTPS - (6628d1b) - 0xdev
