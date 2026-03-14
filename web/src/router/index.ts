@@ -105,7 +105,7 @@ const router = createRouter({
     {
       path: '/settings',
       component: () => import('../pages/SettingsPage.vue'),
-      redirect: '/settings/general',
+      redirect: '/settings/site',
       children: settingsSections.map(s => ({
         path: s.id,
         name: `settings-${s.id}`,
