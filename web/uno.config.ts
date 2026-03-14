@@ -34,6 +34,12 @@ export default defineConfig({
     'i-carbon-document-pdf',
     'i-carbon-zip',
     'i-carbon-document',
+    // Settings tab icons (applied via dynamic :class from sections.ts)
+    'i-carbon-settings',
+    'i-carbon-settings-adjust',
+    'i-carbon-recently-viewed',
+    'i-carbon-send-alt',
+    'i-carbon-bot',
   ],
   presets: [
     presetWind(),

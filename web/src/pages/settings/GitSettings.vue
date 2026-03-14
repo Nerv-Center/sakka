@@ -2,7 +2,7 @@
 import { ref, computed, onBeforeUnmount } from 'vue'
 import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '../../api/client'
 import type { GitStatus, GitConfigResponse } from '../../api/types'
-import { useSaveState } from '../../composables/useSaveState'
+import { useSettingsSave } from '../../composables/useSettingsSave'
 import { usePageLoad } from '../../composables/usePageLoad'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
@@ -20,11 +20,13 @@ const authMethod = ref('none')
 const username = ref('')
 const token = ref('')
 
-const { saving, saveStatus, error, save } = useSaveState()
+const error = ref('')
 const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
   enabled.value, remoteUrl.value, authMethod.value, username.value,
 ])
 const isDirty = computed(() => formDirty.value || token.value !== '')
+
+useSettingsSave(isDirty, saveConfig)
 const syncing = ref(false)
 const syncMessage = ref('')
 const syncError = ref('')
@@ -45,19 +47,17 @@ const { loading } = usePageLoad(async () => {
   takeSnapshot()
 }, error)
 
-function saveConfig() {
-  save(async () => {
-    config.value = await updateGitConfig({
-      enabled: enabled.value,
-      remote_url: remoteUrl.value || undefined,
-      auth_method: authMethod.value,
-      username: username.value || undefined,
-      token: token.value || undefined,
-    })
-    token.value = ''
-    status.value = await getGitStatus()
-    takeSnapshot()
+async function saveConfig() {
+  config.value = await updateGitConfig({
+    enabled: enabled.value,
+    remote_url: remoteUrl.value || undefined,
+    auth_method: authMethod.value,
+    username: username.value || undefined,
+    token: token.value || undefined,
   })
+  token.value = ''
+  status.value = await getGitStatus()
+  takeSnapshot()
 }
 
 let syncTimer: ReturnType<typeof setTimeout> | null = null
@@ -162,15 +162,9 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
         </div>
       </SectionCard>
 
-      <!-- Actions -->
-      <div class="flex items-center gap-3">
-        <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveConfig">
-          {{ saving ? 'Saving...' : 'Save' }}
-        </button>
-        <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
-
+      <!-- Sync action -->
+      <div v-if="status?.remote_configured" class="flex items-center gap-3">
         <button
-          v-if="status?.remote_configured"
           class="btn-secondary flex items-center gap-1.5"
           :disabled="syncing || !status?.remote_configured"
           @click="handleSync"

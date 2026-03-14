@@ -1,0 +1,108 @@
+import { ref, computed, type Ref, type InjectionKey, inject, provide, onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+
+// ── Types ──
+
+export interface SettingsSaveContext {
+  /** Child tab registers its dirty state and save function */
+  register(isDirty: Ref<boolean>, saveFn: () => Promise<void>): void
+  /** Child tab unregisters (called on unmount) */
+  unregister(): void
+  /** Parent triggers save — calls the currently registered save fn */
+  save(): void
+  /** Reactive state exposed to the footer */
+  isDirty: Ref<boolean>
+  saving: Ref<boolean>
+  saveStatus: Ref<'idle' | 'saved' | 'error'>
+  error: Ref<string>
+}
+
+export const settingsSaveKey: InjectionKey<SettingsSaveContext> = Symbol('settings-save')
+
+// ── Provider (used by SettingsPage.vue) ──
+
+export function provideSettingsSave(): SettingsSaveContext {
+  const childDirty = ref<Ref<boolean> | null>(null)
+  const childSave = ref<(() => Promise<void>) | null>(null)
+
+  const saving = ref(false)
+  const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
+  const error = ref('')
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  const isDirty = computed(() => childDirty.value?.value ?? false)
+
+  function register(dirty: Ref<boolean>, saveFn: () => Promise<void>) {
+    childDirty.value = dirty
+    childSave.value = saveFn
+    // Reset status when switching tabs
+    saveStatus.value = 'idle'
+    error.value = ''
+  }
+
+  function unregister() {
+    childDirty.value = null
+    childSave.value = null
+  }
+
+  async function save() {
+    const fn = childSave.value
+    if (!fn) return
+    saving.value = true
+    error.value = ''
+    saveStatus.value = 'idle'
+    if (timer) clearTimeout(timer)
+    try {
+      await fn()
+      saveStatus.value = 'saved'
+      timer = setTimeout(() => { saveStatus.value = 'idle' }, 2000)
+    } catch (e: any) {
+      error.value = e.message || 'Save failed'
+      saveStatus.value = 'error'
+    } finally {
+      saving.value = false
+    }
+  }
+
+  // Browser tab close / external navigation guard
+  function beforeUnloadHandler(e: BeforeUnloadEvent) {
+    if (isDirty.value) {
+      e.preventDefault()
+    }
+  }
+
+  onMounted(() => {
+    window.addEventListener('beforeunload', beforeUnloadHandler)
+  })
+
+  onBeforeUnmount(() => {
+    if (timer) clearTimeout(timer)
+    window.removeEventListener('beforeunload', beforeUnloadHandler)
+  })
+
+  // Vue Router guard — leaving /settings entirely
+  onBeforeRouteLeave((_to, _from, next) => {
+    if (isDirty.value) {
+      const leave = window.confirm('You have unsaved changes. Leave without saving?')
+      next(leave)
+    } else {
+      next()
+    }
+  })
+
+  const ctx: SettingsSaveContext = { register, unregister, save, isDirty, saving, saveStatus, error }
+  provide(settingsSaveKey, ctx)
+  return ctx
+}
+
+// ── Consumer (used by child settings tabs) ──
+
+export function useSettingsSave(isDirty: Ref<boolean>, saveFn: () => Promise<void>) {
+  const ctx = inject(settingsSaveKey)
+  if (!ctx) {
+    // Fallback: not inside SettingsPage — shouldn't happen but be safe
+    return
+  }
+  ctx.register(isDirty, saveFn)
+  onBeforeUnmount(() => ctx.unregister())
+}

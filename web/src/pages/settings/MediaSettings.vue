@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { getMediaConfig, updateMediaConfig } from '../../api/client'
 import type { MediaConfigResponse } from '../../api/types'
-import { useSaveState } from '../../composables/useSaveState'
+import { useSettingsSave } from '../../composables/useSettingsSave'
 import { usePageLoad } from '../../composables/usePageLoad'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
@@ -22,12 +22,14 @@ const accessKey = ref('')
 const secretKey = ref('')
 const pathStyle = ref(false)
 
-const { saving, saveStatus, error, save } = useSaveState()
+const error = ref('')
 const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
   backend.value, endpoint.value, bucket.value, region.value,
   publicUrl.value, pathStyle.value,
 ])
 const isDirty = computed(() => formDirty.value || accessKey.value !== '' || secretKey.value !== '')
+
+useSettingsSave(isDirty, saveConfig)
 
 const { loading } = usePageLoad(async () => {
   const c = await getMediaConfig()
@@ -46,22 +48,20 @@ const backendOptions = computed(() => [
   ...(config.value?.s3_available ? [{ name: 'S3-compatible storage', slug: 's3' }] : []),
 ])
 
-function saveConfig() {
-  save(async () => {
-    config.value = await updateMediaConfig({
-      backend: backend.value,
-      endpoint: endpoint.value || undefined,
-      bucket: bucket.value || undefined,
-      region: region.value || undefined,
-      access_key: accessKey.value || undefined,
-      secret_key: secretKey.value || undefined,
-      public_url: publicUrl.value || undefined,
-      path_style: pathStyle.value,
-    })
-    accessKey.value = ''
-    secretKey.value = ''
-    takeSnapshot()
+async function saveConfig() {
+  config.value = await updateMediaConfig({
+    backend: backend.value,
+    endpoint: endpoint.value || undefined,
+    bucket: bucket.value || undefined,
+    region: region.value || undefined,
+    access_key: accessKey.value || undefined,
+    secret_key: secretKey.value || undefined,
+    public_url: publicUrl.value || undefined,
+    path_style: pathStyle.value,
   })
+  accessKey.value = ''
+  secretKey.value = ''
+  takeSnapshot()
 }
 </script>
 
@@ -160,13 +160,6 @@ function saveConfig() {
         </div>
       </SectionCard>
 
-      <!-- Actions -->
-      <div class="flex items-center gap-3">
-        <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveConfig">
-          {{ saving ? 'Saving...' : 'Save' }}
-        </button>
-        <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
-      </div>
     </div>
   </template>
 </template>

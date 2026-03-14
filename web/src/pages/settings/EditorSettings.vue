@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { getSettings, updateSettings } from '../../api/client'
-import { useSaveState } from '../../composables/useSaveState'
+import { useSettingsSave } from '../../composables/useSettingsSave'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
 import SectionCard from '../../components/ui/SectionCard.vue'
@@ -11,11 +11,13 @@ const tinymistLsp = ref(true)
 const tinymistPath = ref('')
 
 const loading = ref(true)
-const { saving, saveStatus, error, save } = useSaveState()
+const error = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   tinymistLsp.value,
   tinymistPath.value,
 ])
+
+useSettingsSave(isDirty, saveSettings)
 
 onMounted(async () => {
   try {
@@ -30,14 +32,12 @@ onMounted(async () => {
   }
 })
 
-function saveSettings() {
-  save(async () => {
-    await updateSettings({
-      editor_tinymist_lsp: tinymistLsp.value,
-      editor_tinymist_path: tinymistPath.value || undefined,
-    })
-    takeSnapshot()
+async function saveSettings() {
+  await updateSettings({
+    editor_tinymist_lsp: tinymistLsp.value,
+    editor_tinymist_path: tinymistPath.value || undefined,
   })
+  takeSnapshot()
 }
 </script>
 
@@ -80,12 +80,6 @@ function saveSettings() {
         </div>
       </SectionCard>
 
-      <div class="mt-4 flex items-center gap-3">
-        <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSettings">
-          {{ saving ? 'Saving...' : 'Save' }}
-        </button>
-        <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
-      </div>
     </div>
   </template>
 </template>
