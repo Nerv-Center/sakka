@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.28.0 - 2026-03-14
+#### Features
+- (**engine**) security hardening — timeouts, validation, sanitization, audit - (ec1b112) - 0xdev
+
+- - -
+
+## 0.26.0 - 2026-03-14
+### Package updates
+- engine bumped to engine-0.28.0
+### Global changes
+#### Miscellaneous Chores
+- gitignore security architecture doc - (9488476) - 0xdev
+
+- - -
+
 ## web-0.24.2 - 2026-03-14
 #### Bug Fixes
 - (**web**) use forward slashes in E2E global setup paths - (6a47d07) - 0xdev
