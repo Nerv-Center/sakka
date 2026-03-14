@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.26.0 - 2026-03-14
+#### Features
+- (**web**) crawler defense settings page + E2E tests - (4d1e65b) - 0xdev
+
+- - -
+
+## engine-0.30.0 - 2026-03-14
+#### Features
+- (**engine**) tiered crawler defense system - (d7d89cf) - 0xdev
+
+- - -
+
+## 0.28.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.30.0
+- web bumped to web-0.26.0
+### Global changes
+
+- - -
+
 ## web-0.25.0 - 2026-03-14
 #### Features
 - (**web**) drag-and-drop media upload in editor - (5644c29) - 0xdev
