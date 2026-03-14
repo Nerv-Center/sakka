@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import { getSettings, updateSettings, listHoneypot, unblockHoneypot } from '../../api/client'
+import { ref, computed } from 'vue'
+import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '../../api/client'
 import { useSaveState } from '../../composables/useSaveState'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
 import { usePageLoad } from '../../composables/usePageLoad'
@@ -89,6 +89,17 @@ const policy = ref<TierName>('standard')
 const advancedOpen = ref(false)
 const honeypotEntries = ref<HoneypotEntry[]>([])
 
+// robots.txt preview
+const robotsPreview = ref('')
+const robotsOpen = ref(false)
+
+// canary verification
+const canaryOpen = ref(false)
+const canaryText = ref('')
+const canaryPagePath = ref('')
+const canaryChecking = ref(false)
+const canaryResult = ref<{ found: boolean; verified: boolean | null; fingerprint: string | null } | null>(null)
+
 const { saving, saveStatus, error, save } = useSaveState()
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [policy.value])
 
@@ -96,6 +107,7 @@ const { loading } = usePageLoad(async () => {
   const [settings] = await Promise.all([
     getSettings(),
     loadHoneypot(),
+    loadRobotsPreview(),
   ])
   const raw = settings.runtime_settings?.['crawler.policy'] || 'standard'
   if (TIER_ORDER.includes(raw as TierName)) {
@@ -113,11 +125,20 @@ async function loadHoneypot() {
   }
 }
 
+async function loadRobotsPreview() {
+  try {
+    const resp = await getRobotsPreview()
+    robotsPreview.value = resp.robots_txt
+  } catch {
+    // Non-critical
+  }
+}
+
 // ── Computed ──
 
-const currentTier = computed(() => TIERS[policy.value])
 const showLockdownWarning = computed(() => policy.value === 'lockdown')
 const showHoneypot = computed(() => policy.value === 'restrictive' || policy.value === 'lockdown')
+const showCanary = computed(() => policy.value !== 'open')
 const totalHits = computed(() => honeypotEntries.value.reduce((s, e) => s + e.hits, 0))
 
 // ── Handlers ──
@@ -130,7 +151,24 @@ function saveSettings() {
   save(async () => {
     await updateSettings({ crawler_policy: policy.value })
     takeSnapshot()
+    loadRobotsPreview()
   })
+}
+
+async function handleCanaryVerify() {
+  if (!canaryText.value.trim()) return
+  canaryChecking.value = true
+  canaryResult.value = null
+  try {
+    canaryResult.value = await verifyCanary({
+      text: canaryText.value,
+      page_path: canaryPagePath.value.trim() || undefined,
+    })
+  } catch (e: unknown) {
+    error.value = e instanceof Error ? e.message : 'Failed to verify canary'
+  } finally {
+    canaryChecking.value = false
+  }
 }
 
 async function handleUnblock(ip: string) {
@@ -291,6 +329,91 @@ function formatTime(ts: number) {
           </div>
         </div>
       </SectionCard>
+
+      <!-- robots.txt preview -->
+      <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+        <button
+          class="w-full px-4 py-3 flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+          @click="robotsOpen = !robotsOpen"
+        >
+          <span
+            class="text-xs transition-transform"
+            :class="robotsOpen ? 'rotate-90' : ''"
+          >&#9654;</span>
+          <span>Preview generated robots.txt</span>
+        </button>
+        <div v-if="robotsOpen" class="border-t border-gray-100 px-4 py-3">
+          <pre class="text-xs font-mono text-gray-600 leading-relaxed whitespace-pre-wrap">{{ robotsPreview }}</pre>
+        </div>
+      </div>
+
+      <!-- Canary token verification -->
+      <div v-if="showCanary" class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+        <button
+          class="w-full px-4 py-3 flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+          @click="canaryOpen = !canaryOpen"
+        >
+          <span
+            class="text-xs transition-transform"
+            :class="canaryOpen ? 'rotate-90' : ''"
+          >&#9654;</span>
+          <span>Canary token verification</span>
+          <span class="ml-auto text-xs text-gray-400">Detect if your content was scraped</span>
+        </button>
+        <div v-if="canaryOpen" class="border-t border-gray-100 px-4 py-4 space-y-3">
+          <p class="text-xs text-gray-500">
+            Paste scraped content (HTML or text) to check if it contains a canary watermark from your site.
+            Optionally provide the page path to verify the exact source page.
+          </p>
+          <textarea
+            v-model="canaryText"
+            rows="4"
+            placeholder="Paste scraped HTML or text here..."
+            class="input-base font-mono text-xs w-full"
+          />
+          <div class="flex items-end gap-3">
+            <div class="flex-1">
+              <label class="block text-xs font-medium text-gray-600 mb-1">Page path (optional)</label>
+              <input
+                v-model="canaryPagePath"
+                type="text"
+                placeholder="/blog/my-post"
+                class="input-base text-sm"
+              >
+            </div>
+            <button
+              class="btn-primary shrink-0"
+              :disabled="!canaryText.trim() || canaryChecking"
+              @click="handleCanaryVerify"
+            >{{ canaryChecking ? 'Checking...' : 'Verify' }}</button>
+          </div>
+
+          <!-- Result -->
+          <div v-if="canaryResult" class="rounded-lg px-4 py-3 text-sm" :class="canaryResult.found ? 'bg-emerald-50 border border-emerald-200' : 'bg-gray-50 border border-gray-200'">
+            <template v-if="canaryResult.found">
+              <div class="font-medium text-emerald-700">Canary token found</div>
+              <div class="text-xs text-gray-600 mt-1">
+                Fingerprint: <code class="font-mono bg-white px-1 py-0.5 rounded">{{ canaryResult.fingerprint }}</code>
+              </div>
+              <div v-if="canaryResult.verified === true" class="text-xs text-emerald-600 mt-1 font-medium">
+                Verified — this content came from {{ canaryPagePath }}
+              </div>
+              <div v-else-if="canaryResult.verified === false" class="text-xs text-orange-600 mt-1 font-medium">
+                Token found but does not match the specified page path.
+              </div>
+              <div v-else class="text-xs text-gray-500 mt-1">
+                Provide a page path to verify the exact source.
+              </div>
+            </template>
+            <template v-else>
+              <div class="font-medium text-gray-600">No canary token found</div>
+              <div class="text-xs text-gray-500 mt-1">
+                The pasted content does not contain a canary watermark from this site.
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
 
       <!-- Save bar -->
       <div class="flex items-center gap-3">

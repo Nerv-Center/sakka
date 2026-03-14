@@ -12,6 +12,7 @@ use crate::serve::AppState;
 pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
+pub mod crawlers_handler;
 pub mod honeypot_handler;
 pub mod invitations_handler;
 pub mod oidc;
@@ -452,6 +453,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/media/usage/{*filename}", get(media::usage))
         .route("/admin/honeypot",             get(honeypot_handler::list))
         .route("/admin/honeypot/{ip}",        axum::routing::delete(honeypot_handler::unblock))
+        .route("/admin/crawlers/robots-preview", get(crawlers_handler::robots_preview))
+        .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
         .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))

@@ -228,6 +228,24 @@ export interface HoneypotListResponse {
   total: number
 }
 
+// --- Crawler Defense ---
+
+export interface RobotsPreviewResponse {
+  policy: string
+  robots_txt: string
+}
+
+export interface CanaryVerifyRequest {
+  text: string
+  page_path?: string
+}
+
+export interface CanaryVerifyResponse {
+  found: boolean
+  verified: boolean | null
+  fingerprint: string | null
+}
+
 // --- Themes ---
 
 export interface ThemeInfo {

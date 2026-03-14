@@ -19,6 +19,9 @@ import type {
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
   HoneypotListResponse,
+  RobotsPreviewResponse,
+  CanaryVerifyRequest,
+  CanaryVerifyResponse,
 } from './types'
 
 const API_BASE = '/api'
@@ -446,6 +449,17 @@ export function listHoneypot(): Promise<HoneypotListResponse> {
 
 export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
   return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' })
+}
+
+export function getRobotsPreview(): Promise<RobotsPreviewResponse> {
+  return request('/admin/crawlers/robots-preview')
+}
+
+export function verifyCanary(data: CanaryVerifyRequest): Promise<CanaryVerifyResponse> {
+  return request('/admin/crawlers/canary/verify', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
 }
 
 // --- Media Config ---

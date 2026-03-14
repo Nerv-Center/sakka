@@ -117,4 +117,56 @@ test.describe('Crawler Defense Settings', () => {
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Saved')).toBeVisible()
   })
+
+  test('robots.txt preview opens and shows content', async ({ page }) => {
+    await page.goto('/_kanri/settings/crawlers')
+    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+
+    // Preview should be collapsed initially
+    const previewToggle = page.getByText('Preview generated robots.txt')
+    await expect(previewToggle).toBeVisible()
+
+    // robots.txt content should not be visible yet
+    await expect(page.getByText('User-agent:')).not.toBeVisible()
+
+    // Open the preview
+    await previewToggle.click()
+
+    // Should show robots.txt content (Standard policy blocks AI bots)
+    await expect(page.getByText('User-agent:')).toBeVisible()
+    await expect(page.getByText('Disallow: /')).toBeVisible()
+  })
+
+  test('canary verification tool visible for non-Open tiers', async ({ page }) => {
+    await page.goto('/_kanri/settings/crawlers')
+    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+
+    // Standard tier — canary tool should be visible
+    await expect(page.getByText('Canary token verification')).toBeVisible()
+
+    // Open tier — canary tool should disappear
+    await page.getByText('Open', { exact: true }).click()
+    await expect(page.getByText('Canary token verification')).not.toBeVisible()
+
+    // Switch back to Standard
+    await page.getByText('Standard', { exact: false }).click()
+    await expect(page.getByText('Canary token verification')).toBeVisible()
+  })
+
+  test('canary verification reports no token for plain text', async ({ page }) => {
+    await page.goto('/_kanri/settings/crawlers')
+    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+
+    // Open canary verification panel
+    await page.getByText('Canary token verification').click()
+
+    // Paste plain text with no canary
+    await page.getByPlaceholder('Paste scraped HTML or text here...').fill('Just some normal text without any watermark.')
+
+    // Verify button should be enabled
+    await page.getByRole('button', { name: 'Verify' }).click()
+
+    // Should report no token found
+    await expect(page.getByText('No canary token found')).toBeVisible()
+  })
 })
