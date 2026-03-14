@@ -337,7 +337,7 @@ onMounted(async () => {
     projectRootUri = settings?.project_root_uri ?? ''
     loading.value = false
     await nextTick()
-    initEditor()
+    await initEditor()
     ready = true
   }
 
@@ -363,8 +363,12 @@ watch(selectedSpace, async (sb) => {
 })
 
 // --- CodeMirror init ---
-function initEditor() {
+async function initEditor() {
   if (!editorRef.value || editorView.value) return
+
+  const lspExt = lspEnabled && paramSpace && paramCategory && paramSlug
+    ? [lintGutter(), await typstLspExtension(projectRootUri, paramSpace, paramCategory, paramSlug)]
+    : [typstAutocomplete()]
 
   const state = EditorState.create({
     doc: body.value,
@@ -380,9 +384,7 @@ function initEditor() {
       bracketMatching(),
       closeBrackets(),
       keymap.of(closeBracketsKeymap),
-      ...(lspEnabled && paramSpace && paramCategory && paramSlug
-        ? [lintGutter(), typstLspExtension(projectRootUri, paramSpace, paramCategory, paramSlug)]
-        : [typstAutocomplete()]),
+      ...lspExt,
       oneDark,
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
@@ -420,7 +422,7 @@ onBeforeUnmount(() => {
 // Autosave on frontmatter changes (ready is set after init to avoid false triggers)
 watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover], () => {
   if (ready) scheduleAutosave()
-}, { deep: true })
+})
 
 // --- Preview ---
 function schedulePreview() {
