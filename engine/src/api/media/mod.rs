@@ -1,0 +1,575 @@
+pub mod move_ops;
+pub mod validation;
+
+use std::io::{Cursor, Write};
+use std::sync::Arc;
+
+use axum::extract::{Multipart, Path, Query, State};
+use axum::Extension;
+use axum::Json;
+use axum::response::IntoResponse;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::api::auth::AuthUser;
+use sakka_content::config::SiteConfig;
+use sakka_media::MediaEntry;
+use crate::serve::AppState;
+
+use super::{require_admin, require_owner_or_editor, ApiError};
+
+pub use move_ops::{move_file, bulk_move};
+use validation::{
+    has_allowed_extension, validate_magic_bytes, validate_svg_safe, sanitize_filename,
+    MAX_FILE_SIZE,
+};
+
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<MediaEntry>>, ApiError> {
+    let entries = state.media_backend.list().await?;
+    Ok(Json(entries))
+}
+
+#[derive(Serialize)]
+pub struct AdminMediaEntry {
+    pub filename:         String,
+    pub content_type:     String,
+    pub size:             i64,
+    pub sha256:           String,
+    pub uploaded_at:      i64,
+    pub uploaded_by:      Option<i64>,
+    pub uploaded_by_name: Option<String>,
+    pub url:              String,
+}
+
+/// Default page size for paginated list endpoints.
+const DEFAULT_PAGE_SIZE: i64 = 100;
+
+#[derive(Deserialize)]
+pub struct AdminMediaQuery {
+    pub uploader: Option<i64>,
+    pub space:    Option<String>,
+    pub limit:    Option<i64>,
+    pub offset:   Option<i64>,
+}
+
+/// `GET /api/admin/media[?uploader=<user_id>&limit=100&offset=0]`
+///
+/// Returns media metadata from the DB index, optionally filtered by uploader.
+/// Unlike the public `GET /api/media` endpoint (which reads from the filesystem),
+/// this returns richer metadata including uploader, sha256, url, and uploader name.
+pub async fn list_admin(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Query(query): Query<AdminMediaQuery>,
+) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let offset = query.offset.unwrap_or(0);
+
+    let config = SiteConfig::load(&state.project_dir)?;
+    let base_url = config.media.base_url();
+
+    let entries: Vec<AdminMediaEntry> = match query.uploader {
+        Some(uid) => {
+            // Filtered by uploader — use the simple query, no username join needed.
+            let rows = sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?;
+            rows.into_iter()
+                .map(|r| AdminMediaEntry {
+                    url: format!("{}/{}", base_url, r.filename),
+                    filename:         r.filename,
+                    content_type:     r.content_type,
+                    size:             r.size,
+                    sha256:           r.sha256,
+                    uploaded_at:      r.uploaded_at,
+                    uploaded_by:      r.uploaded_by,
+                    uploaded_by_name: None,
+                })
+                .collect()
+        }
+        None => {
+            let rows = sakka_db::media::list_with_usernames(&state.pool, limit, offset).await?;
+            rows.into_iter()
+                .map(|r| AdminMediaEntry {
+                    url: format!("{}/{}", base_url, r.row.filename),
+                    filename:         r.row.filename,
+                    content_type:     r.row.content_type,
+                    size:             r.row.size,
+                    sha256:           r.row.sha256,
+                    uploaded_at:      r.row.uploaded_at,
+                    uploaded_by:      r.row.uploaded_by,
+                    uploaded_by_name: r.uploaded_by_name,
+                })
+                .collect()
+        }
+    };
+
+    // Apply space filter if requested
+    let entries = if let Some(ref space) = query.space {
+        let prefix = format!("{}/", space);
+        if space == "shared" {
+            // "shared" = files without any space prefix (root-level, non-system)
+            entries.into_iter()
+                .filter(|e| !e.filename.contains('/'))
+                .collect()
+        } else {
+            entries.into_iter()
+                .filter(|e| e.filename.starts_with(&prefix))
+                .collect()
+        }
+    } else {
+        entries
+    };
+
+    Ok(Json(entries))
+}
+
+pub async fn upload(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    mut multipart: Multipart,
+) -> Result<Json<Vec<MediaEntry>>, ApiError> {
+    let mut uploaded = Vec::new();
+    let mut space_prefix: Option<String> = None;
+
+    while let Some(field) = multipart.next_field().await? {
+        // Check for the optional "space" text field
+        if field.name() == Some("space") {
+            let value = field.text().await.unwrap_or_default();
+            if !value.is_empty() {
+                // Validate the space slug
+                if !value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                    || value.starts_with('_')
+                    || value.contains("..")
+                {
+                    return Err(ApiError::bad_request(format!("Invalid space slug: '{}'", value)));
+                }
+                space_prefix = Some(value);
+            }
+            continue;
+        }
+
+        let raw_name = match field.file_name() {
+            Some(name) => name.to_string(),
+            None => continue,
+        };
+
+        let file_name = sanitize_filename(&raw_name)?;
+
+        if !has_allowed_extension(&file_name) {
+            return Err(ApiError::bad_request(format!(
+                "File type not allowed: '{}'. Allowed: images, PDF, audio, video, fonts, archives.",
+                file_name
+            )));
+        }
+
+        let content_type = field
+            .content_type()
+            .map(|ct| ct.to_string())
+            .unwrap_or_else(|| "application/octet-stream".to_string());
+
+        let data = field.bytes().await?;
+
+        if data.len() > MAX_FILE_SIZE {
+            return Err(ApiError::bad_request(format!(
+                "File '{}' exceeds maximum size of {} MB",
+                file_name,
+                MAX_FILE_SIZE / 1024 / 1024
+            )));
+        }
+
+        validate_magic_bytes(&data, &file_name)?;
+
+        // SVG files need XSS sanitization — reject if they contain dangerous content
+        if file_name.to_lowercase().ends_with(".svg") {
+            validate_svg_safe(&data, &file_name)?;
+        }
+
+        // Apply space prefix if provided
+        let scoped_name = match &space_prefix {
+            Some(space) => format!("{}/{}", space, file_name),
+            None => file_name.clone(),
+        };
+
+        let sha256 = Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect::<String>();
+        let size = data.len() as i64;
+
+        let entry = state
+            .media_backend
+            .upload(&scoped_name, &data, &content_type)
+            .await?;
+
+        // Record in the media DB so ownership and metadata are queryable.
+        let now = chrono::Utc::now().timestamp();
+        if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     scoped_name.clone(),
+            content_type: content_type.clone(),
+            size,
+            sha256,
+            uploaded_at:  now,
+            uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
+        }).await {
+            eprintln!("DB media upsert failed: {}", e);
+        }
+
+        let _ = sakka_db::audit::log(
+            &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+            sakka_db::audit::actions::MEDIA_UPLOAD,
+            Some("media"), Some(&scoped_name), None, None,
+        ).await;
+
+        uploaded.push(entry);
+    }
+
+    Ok(Json(uploaded))
+}
+
+pub async fn delete(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(filename): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    // RBAC: admin or editor can delete anything; authors can only delete their
+    // own uploads. Files not in the DB (legacy) have uploaded_by = None, which
+    // require_owner_or_editor treats as admin/editor-only.
+    let uploaded_by = sakka_db::media::find(&state.pool, &filename)
+        .await?
+        .and_then(|row| row.uploaded_by);
+    require_owner_or_editor(&auth_user, uploaded_by)?;
+
+    state.media_backend.delete(&filename).await?;
+
+    if let Err(e) = sakka_db::media::delete(&state.pool, &filename).await {
+        eprintln!("DB media delete failed: {}", e);
+    }
+
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::MEDIA_DELETE,
+        Some("media"), Some(&filename), None, None,
+    ).await;
+
+    Ok(Json(serde_json::json!({ "deleted": filename })))
+}
+
+/// `POST /api/admin/media/bulk-delete`
+///
+/// Deletes multiple media files at once. Requires admin role.
+/// Returns the list of successfully deleted filenames and any failures.
+pub async fn bulk_delete(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<BulkDeleteRequest>,
+) -> Result<Json<BulkDeleteResponse>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if body.filenames.is_empty() {
+        return Err(ApiError::bad_request("No filenames provided".to_string()));
+    }
+    if body.filenames.len() > 100 {
+        return Err(ApiError::bad_request("Cannot delete more than 100 files at once".to_string()));
+    }
+
+    let mut deleted = Vec::new();
+    let mut failed = Vec::new();
+
+    for filename in &body.filenames {
+        match state.media_backend.delete(filename).await {
+            Ok(_) => {
+                if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
+                    eprintln!("DB media delete failed for {}: {}", filename, e);
+                }
+                let _ = sakka_db::audit::log(
+                    &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+                    sakka_db::audit::actions::MEDIA_DELETE,
+                    Some("media"), Some(filename), None, None,
+                ).await;
+                deleted.push(filename.clone());
+            }
+            Err(e) => {
+                failed.push(BulkDeleteFailure {
+                    filename: filename.clone(),
+                    error: e.to_string(),
+                });
+            }
+        }
+    }
+
+    Ok(Json(BulkDeleteResponse { deleted, failed }))
+}
+
+/// `POST /api/admin/media/download-zip`
+///
+/// Creates a ZIP archive of the requested files and returns it as a download.
+/// Requires admin role. Maximum 100 files per request.
+pub async fn download_zip(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<BulkDownloadRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    require_admin(&auth_user)?;
+
+    if body.filenames.is_empty() {
+        return Err(ApiError::bad_request("No filenames provided".to_string()));
+    }
+    if body.filenames.len() > 100 {
+        return Err(ApiError::bad_request("Cannot download more than 100 files at once".to_string()));
+    }
+
+    let buf = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(buf);
+
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    for filename in &body.filenames {
+        let data = state.media_backend.get(filename).await.map_err(|e| {
+            ApiError::bad_request(format!("Failed to read '{}': {}", filename, e))
+        })?;
+
+        // Use just the filename (strip _meta/ path for cleaner archive)
+        let archive_name = filename.rsplit('/').next().unwrap_or(filename);
+        zip.start_file(archive_name, options).map_err(|e| {
+            ApiError::internal(format!("ZIP error: {}", e))
+        })?;
+        zip.write_all(&data).map_err(|e| {
+            ApiError::internal(format!("ZIP write error: {}", e))
+        })?;
+    }
+
+    let cursor = zip.finish().map_err(|e| {
+        ApiError::internal(format!("ZIP finalize error: {}", e))
+    })?;
+    let bytes = cursor.into_inner();
+
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/zip"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"media.zip\""),
+        ],
+        bytes,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct BulkDownloadRequest {
+    pub filenames: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct BulkDeleteRequest {
+    pub filenames: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct BulkDeleteResponse {
+    pub deleted: Vec<String>,
+    pub failed: Vec<BulkDeleteFailure>,
+}
+
+#[derive(Serialize)]
+pub struct BulkDeleteFailure {
+    pub filename: String,
+    pub error: String,
+}
+
+#[derive(Serialize)]
+pub struct MediaUsageEntry {
+    pub space:    String,
+    pub category: String,
+    pub slug:     String,
+    pub title:    String,
+}
+
+/// `GET /api/media/{filename}/usage`
+///
+/// Scans all `.typ` content files for references to the given filename.
+/// Returns a list of posts that contain the quoted filename string, which
+/// catches all Typst helpers (`#media`, `#web-img`, `#carousel`, `#compare`).
+pub async fn usage(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(filename): Path<String>,
+) -> Result<Json<Vec<MediaUsageEntry>>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let content_dir = state.project_dir.join("content");
+    if !content_dir.exists() {
+        return Ok(Json(vec![]));
+    }
+
+    let needle = format!("\"{}\"", filename);
+
+    let results = tokio::task::spawn_blocking(move || {
+        let mut results = Vec::new();
+        for entry in walkdir::WalkDir::new(&content_dir)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            let path = entry.path();
+            if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                continue;
+            }
+
+            let content = match std::fs::read_to_string(path) {
+                Ok(c) => c,
+                Err(_) => continue,
+            };
+
+            if !content.contains(&needle) {
+                continue;
+            }
+
+            let rel = match path.strip_prefix(&content_dir) {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+            let components: Vec<_> = rel.components().collect();
+            if components.len() != 3 {
+                continue;
+            }
+
+            let space = components[0].as_os_str().to_string_lossy().to_string();
+            let category = components[1].as_os_str().to_string_lossy().to_string();
+            let slug = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+
+            let title = content
+                .lines()
+                .find(|l| l.starts_with("// title:"))
+                .map(|l| l.trim_start_matches("// title:").trim().to_string())
+                .unwrap_or_else(|| slug.clone());
+
+            results.push(MediaUsageEntry { space, category, slug, title });
+        }
+        results
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("usage scan failed: {}", e)))?;
+
+    Ok(Json(results))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // --- Path traversal (validate_slug from parent mod) ---
+
+    #[test]
+    fn path_traversal_rejected() {
+        use super::super::validate_slug;
+
+        assert!(validate_slug("..").is_err(), ".. should be rejected");
+        assert!(validate_slug(".").is_err(), ". should be rejected");
+        assert!(validate_slug("../etc/passwd").is_err());
+        assert!(validate_slug("..\\windows\\system32").is_err());
+        assert!(validate_slug("foo/bar").is_err(), "slash should be rejected");
+        assert!(validate_slug("foo\\bar").is_err(), "backslash should be rejected");
+        assert!(validate_slug("").is_err(), "empty slug should be rejected");
+        assert!(validate_slug("foo\0bar").is_err(), "null byte should be rejected");
+    }
+
+    #[test]
+    fn valid_slugs_accepted() {
+        use super::super::validate_slug;
+
+        assert!(validate_slug("hello-world").is_ok());
+        assert!(validate_slug("post-123").is_ok());
+        assert!(validate_slug("a").is_ok());
+        assert!(validate_slug("my_post").is_ok());
+    }
+
+    // --- Usage scanning (filesystem-based) ---
+
+    /// Helper: create a .typ file inside content/<space>/<category>/<slug>.typ
+    fn write_typ(content_dir: &std::path::Path, space: &str, cat: &str, slug: &str, body: &str) {
+        let dir = content_dir.join(space).join(cat);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{slug}.typ")), body).unwrap();
+    }
+
+    /// Scan a temp content dir for references to `needle`.
+    fn scan_usage(content_dir: &std::path::Path, filename: &str) -> Vec<MediaUsageEntry> {
+        let needle = format!("\"{}\"", filename);
+        let mut results = Vec::new();
+
+        for entry in walkdir::WalkDir::new(content_dir)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            let path = entry.path();
+            if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("typ") {
+                continue;
+            }
+            let content = std::fs::read_to_string(path).unwrap();
+            if !content.contains(&needle) { continue; }
+
+            let rel = path.strip_prefix(content_dir).unwrap();
+            let components: Vec<_> = rel.components().collect();
+            if components.len() != 3 { continue; }
+
+            let space = components[0].as_os_str().to_string_lossy().to_string();
+            let category = components[1].as_os_str().to_string_lossy().to_string();
+            let slug = path.file_stem().unwrap().to_string_lossy().to_string();
+
+            let title = content.lines()
+                .find(|l| l.starts_with("// title:"))
+                .map(|l| l.trim_start_matches("// title:").trim().to_string())
+                .unwrap_or_else(|| slug.clone());
+
+            results.push(MediaUsageEntry { space, category, slug, title });
+        }
+        results
+    }
+
+    #[test]
+    fn usage_finds_matching_posts() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        write_typ(content, "blog", "tutorials", "getting-started",
+            "// title: Getting Started Guide\n#media(\"photo.jpg\")");
+        write_typ(content, "blog", "general", "about",
+            "// title: About Us\nSome text with #web-img(\"photo.jpg\") embedded.");
+        write_typ(content, "wiki", "guides", "overview",
+            "// title: Overview\nNo reference to the file here.");
+
+        let results = scan_usage(content, "photo.jpg");
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().any(|r| r.slug == "getting-started" && r.title == "Getting Started Guide"));
+        assert!(results.iter().any(|r| r.slug == "about" && r.title == "About Us"));
+    }
+
+    #[test]
+    fn usage_returns_empty_when_no_matches() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        write_typ(content, "blog", "posts", "hello",
+            "// title: Hello World\nNo media here.");
+
+        let results = scan_usage(content, "nonexistent.png");
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn usage_title_falls_back_to_slug() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        write_typ(content, "blog", "posts", "untitled",
+            "No title frontmatter.\n#carousel(\"banner.png\")");
+
+        let results = scan_usage(content, "banner.png");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "untitled");
+    }
+}
