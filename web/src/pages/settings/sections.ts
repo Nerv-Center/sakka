@@ -38,4 +38,10 @@ export const settingsSections: SettingsSection[] = [
     icon: 'i-carbon-send-alt',
     component: () => import('./InvitationsSettings.vue'),
   },
+  {
+    id: 'crawlers',
+    label: 'Crawler Defense',
+    icon: 'i-carbon-security',
+    component: () => import('./CrawlerDefenseSettings.vue'),
+  },
 ]

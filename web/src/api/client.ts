@@ -18,6 +18,7 @@ import type {
   InvitationEntry, CreateInvitationResponse,
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
+  HoneypotListResponse,
 } from './types'
 
 const API_BASE = '/api'
@@ -435,6 +436,16 @@ export function importSettings(data: { version: number; settings: Record<string,
     method: 'POST',
     body: JSON.stringify(data),
   })
+}
+
+// --- Honeypot ---
+
+export function listHoneypot(): Promise<HoneypotListResponse> {
+  return request('/admin/honeypot')
+}
+
+export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
+  return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' })
 }
 
 // --- Media Config ---

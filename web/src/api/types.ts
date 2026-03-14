@@ -210,6 +210,22 @@ export interface UpdateSettings {
   editor_tinymist_lsp?: boolean
   editor_tinymist_path?: string
   admin_bar_style?: string
+  crawler_policy?: string
+}
+
+// --- Honeypot ---
+
+export interface HoneypotEntry {
+  ip: string
+  user_agent: string
+  hits: number
+  first_seen: number
+  last_seen: number
+}
+
+export interface HoneypotListResponse {
+  entries: HoneypotEntry[]
+  total: number
 }
 
 // --- Themes ---
