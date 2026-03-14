@@ -2,6 +2,35 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.27.0 - 2026-03-14
+#### Features
+- (**engine**) auto-add HSTS header when base_url uses HTTPS - (6628d1b) - 0xdev
+#### Bug Fixes
+- (**engine**) recover from poisoned Mutex in all handlers - (490dc29) - 0xdev
+- (**engine**) update space column in cross-space category move - (365cbb0) - 0xdev
+- (**engine**) sync DB index after git restore - (8c11596) - 0xdev
+- (**engine**) recover from poisoned Mutex in rate limiter - (98b4de6) - 0xdev
+- (**engine**) security hardening — symlinks, path canonicalization, HTTPS - (f0655bf) - 0xdev
+#### Performance Improvements
+- (**engine**) eliminate doubled backlinks query in notes index - (498d64f) - 0xdev
+- (**engine**) zero-allocation multi_hash for build cache keys - (145ae63) - 0xdev
+- (**engine**) cover dedup, find_post_by_path O(1), max_by for latest - (f8bcc6e) - 0xdev
+- (**engine**) O(1) lookups, OG caching, spawn_blocking, batch writes - (b8651be) - 0xdev
+#### Tests
+- (**engine**) regression tests for sitemap percent encoding - (afd6efc) - 0xdev
+- (**engine**) regression tests for symlink skip and admin bar injection - (3aa63dd) - 0xdev
+- (**engine**) regression tests for theme file path traversal - (f838f3d) - 0xdev
+- (**engine**) regression tests for RBAC and slug validation - (c71e31c) - 0xdev
+
+- - -
+
+## 0.25.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.27.0
+### Global changes
+
+- - -
+
 ## engine-0.26.1 - 2026-03-13
 #### Bug Fixes
 - (**engine**) code quality — wikilink escaping, lazy regex, sitemap encoding - (ce6077e) - 0xdev
