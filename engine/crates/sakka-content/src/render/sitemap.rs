@@ -120,4 +120,33 @@ mod tests {
         let xml = sitemap_url("https://example.com/a&b/", None, "0.5");
         assert!(xml.contains("<loc>https://example.com/a&amp;b/</loc>"));
     }
+
+    // ── percent_encode_path ───────────────────────────────────────────
+
+    #[test]
+    fn percent_encode_passes_through_unreserved() {
+        assert_eq!(percent_encode_path("hello-world_v2.0~draft"), "hello-world_v2.0~draft");
+    }
+
+    #[test]
+    fn percent_encode_encodes_spaces() {
+        assert_eq!(percent_encode_path("hello world"), "hello%20world");
+    }
+
+    #[test]
+    fn percent_encode_encodes_special_chars() {
+        assert_eq!(percent_encode_path("a&b#c?d"), "a%26b%23c%3Fd");
+    }
+
+    #[test]
+    fn percent_encode_handles_utf8() {
+        // "café" → "caf%C3%A9"
+        let encoded = percent_encode_path("café");
+        assert_eq!(encoded, "caf%C3%A9");
+    }
+
+    #[test]
+    fn percent_encode_empty_string() {
+        assert_eq!(percent_encode_path(""), "");
+    }
 }
