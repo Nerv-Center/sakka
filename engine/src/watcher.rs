@@ -1,0 +1,172 @@
+use std::path::Path;
+
+use anyhow::Result;
+
+use crate::builder;
+use crate::crawlers::CrawlerPolicy;
+use sakka_db as db;
+
+pub fn watch_and_rebuild(
+    project_dir: &Path,
+    output_dir: &Path,
+    pool: sqlx::SqlitePool,
+    handle: tokio::runtime::Handle,
+) -> Result<()> {
+    use notify::{Event, EventKind, RecursiveMode, Watcher};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let (tx, rx) = mpsc::channel();
+
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
+        if let Ok(event) = res {
+            match event.kind {
+                EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) => {
+                    let _ = tx.send(());
+                }
+                _ => {}
+            }
+        }
+    })?;
+
+    let content_dir = project_dir.join("content");
+    let themes_dir = project_dir.join("themes");
+    let lib_dir = project_dir.join("lib");
+
+    if content_dir.exists() {
+        watcher.watch(&content_dir, RecursiveMode::Recursive)?;
+    }
+    if themes_dir.exists() {
+        watcher.watch(&themes_dir, RecursiveMode::Recursive)?;
+    }
+    if lib_dir.exists() {
+        watcher.watch(&lib_dir, RecursiveMode::Recursive)?;
+    }
+
+    let mut last_build = Instant::now();
+    let debounce = Duration::from_millis(500);
+
+    loop {
+        if rx.recv().is_ok() {
+            // Debounce: drain any additional events
+            while rx.recv_timeout(debounce).is_ok() {}
+
+            if last_build.elapsed() < debounce {
+                continue;
+            }
+
+            tracing::info!("Change detected, rebuilding...");
+            let overrides = handle.block_on(
+                sakka_db::settings::get_site_overrides(&pool)
+            ).unwrap_or_default();
+            let spoiler_labels_json = {
+                use sakka_db::settings as s;
+                let translations = handle.block_on(s::get(&pool, s::SP_REVEAL_TRANSLATIONS))
+                    .ok().flatten().filter(|s| !s.is_empty() && s != "{}");
+                let single_label = handle.block_on(s::get(&pool, s::SP_REVEAL_LABEL))
+                    .ok().flatten().filter(|s| !s.is_empty());
+                match (translations, single_label) {
+                    (Some(json), _) => json,
+                    (None, Some(label)) => serde_json::json!({"en": label}).to_string(),
+                    _ => sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
+                }
+            };
+            let home_sections = handle.block_on(
+                sakka_db::settings::home_sections(&pool)
+            );
+            let canary = {
+                let ps = handle.block_on(db::settings::crawler_policy(&pool));
+                let p = CrawlerPolicy::from_str_lossy(&ps);
+                if crate::crawlers::canary_active(p) {
+                    Some(handle.block_on(db::settings::canary_secret(&pool)))
+                } else {
+                    None
+                }
+            };
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref()) {
+                Ok(()) => {
+                    tracing::info!("Rebuild complete.");
+                    let content_dir = project_dir.join("content");
+                    if let Err(e) = handle.block_on(db::posts::sync_from_dir(&pool, &content_dir)) {
+                        tracing::warn!("DB sync after rebuild failed: {}", e);
+                    }
+                    if let Err(e) = handle.block_on(
+                        builder::append_component_vars_pub(output_dir, &pool)
+                    ) {
+                        tracing::warn!("Component CSS generation failed: {}", e);
+                    }
+                }
+                Err(e) => tracing::error!("Rebuild failed: {}", e),
+            }
+            last_build = Instant::now();
+        }
+    }
+}
+
+/// Walk `content/` for scheduled posts that are due. Clear their `publish_at`
+/// and return the number of posts updated, or `None` if no changes were made.
+pub fn clear_due_publish_at(project_dir: &Path) -> Option<usize> {
+    use chrono::Utc;
+    use sakka_content::content::frontmatter::parse_frontmatter;
+
+    let content_dir = project_dir.join("content");
+    if !content_dir.exists() {
+        return None;
+    }
+
+    let now = Utc::now();
+    let mut count = 0;
+
+    for entry in walkdir::WalkDir::new(&content_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("typ") {
+            continue;
+        }
+
+        let raw = match std::fs::read_to_string(path) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+
+        let (mut fm, body) = match parse_frontmatter(&raw) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+
+        // Only process non-draft posts with a past/current publish_at
+        if fm.draft {
+            continue;
+        }
+
+        let publish_at = match &fm.publish_at {
+            Some(s) => s,
+            None => continue,
+        };
+
+        let dt = match chrono::DateTime::parse_from_rfc3339(publish_at) {
+            Ok(dt) => dt,
+            Err(_) => continue,
+        };
+
+        if dt > now {
+            continue;
+        }
+
+        // Due — clear publish_at and rewrite the file
+        fm.publish_at = None;
+        if let Ok(content) = fm.serialize_with_body(&body) {
+            if std::fs::write(path, content).is_ok() {
+                count += 1;
+            }
+        }
+    }
+
+    if count > 0 {
+        Some(count)
+    } else {
+        None
+    }
+}

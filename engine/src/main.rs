@@ -1,3 +1,4 @@
+mod admin_bar;
 mod cache;
 mod cli;
 mod commands;
@@ -10,7 +11,11 @@ mod crawlers;
 #[cfg(feature = "serve")]
 mod rate_limit;
 #[cfg(feature = "serve")]
+mod security_headers;
+#[cfg(feature = "serve")]
 mod serve;
+#[cfg(feature = "serve")]
+mod watcher;
 
 use anyhow::Result;
 use clap::Parser;

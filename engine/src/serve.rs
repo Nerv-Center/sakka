@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ use tower_http::trace::TraceLayer;
 use crate::api;
 use crate::api::packages::PackageCache;
 use crate::builder;
-use sakka_content::config::{HeadersConfig, SiteConfig};
+use sakka_content::config::SiteConfig;
 use sakka_db as db;
 use sakka_media as media;
 use sakka_media::MediaBackend;
@@ -377,7 +377,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let watcher_pool = pool.clone();
             let handle = tokio::runtime::Handle::current();
             std::thread::spawn(move || {
-                if let Err(e) = watch_and_rebuild(&proj, &out, watcher_pool, handle) {
+                if let Err(e) = crate::watcher::watch_and_rebuild(&proj, &out, watcher_pool, handle) {
                     tracing::error!("File watcher error: {}", e);
                 }
             });
@@ -394,7 +394,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 loop {
                     interval.tick().await;
                     let proj2 = proj.clone();
-                    let count = tokio::task::spawn_blocking(move || clear_due_publish_at(&proj2))
+                    let count = tokio::task::spawn_blocking(move || crate::watcher::clear_due_publish_at(&proj2))
                         .await
                         .ok()
                         .flatten();
@@ -498,7 +498,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         // CMS SPA: serve embedded web assets at /_kanri/
 
-        let security_headers = Arc::new(resolve_security_headers(&config.headers, &config.base_url));
+        let security_headers = Arc::new(crate::security_headers::resolve_security_headers(&config.headers, &config.base_url));
         let crawler_pool = pool.clone();
 
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
@@ -649,127 +649,6 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
     })
 }
 
-fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
-    let mut headers = Vec::new();
-
-    let pairs: &[(&Option<String>, &str, &str)] = &[
-        (
-            &config.content_security_policy,
-            "content-security-policy",
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'",
-        ),
-        (&config.x_frame_options, "x-frame-options", "SAMEORIGIN"),
-        (
-            &config.cross_origin_opener_policy,
-            "cross-origin-opener-policy",
-            "same-origin",
-        ),
-        (
-            &config.x_content_type_options,
-            "x-content-type-options",
-            "nosniff",
-        ),
-        (
-            &config.referrer_policy,
-            "referrer-policy",
-            "strict-origin-when-cross-origin",
-        ),
-        (
-            &config.permissions_policy,
-            "permissions-policy",
-            "camera=(), microphone=(), geolocation=()",
-        ),
-    ];
-
-    for (configured, name, default) in pairs {
-        let value = match configured {
-            None => Some(*default),
-            Some(v) if v.is_empty() => None,
-            Some(v) => Some(v.as_str()),
-        };
-        if let Some(v) = value {
-            if let (Ok(n), Ok(val)) = (
-                HeaderName::from_bytes(name.as_bytes()),
-                HeaderValue::from_str(v),
-            ) {
-                headers.push((n, val));
-            }
-        }
-    }
-
-    // Auto-add HSTS when base_url uses HTTPS (1 year, includeSubDomains).
-    let is_https = url::Url::parse(base_url)
-        .map(|u| u.scheme() == "https")
-        .unwrap_or(false);
-    if is_https {
-        if let Ok(n) = HeaderName::from_bytes(b"strict-transport-security") {
-            headers.push((n, HeaderValue::from_static("max-age=31536000; includeSubDomains")));
-        }
-    }
-
-    headers
-}
-
-#[cfg(test)]
-mod header_tests {
-    use super::*;
-    use sakka_content::config::HeadersConfig;
-
-    #[test]
-    fn hsts_added_for_https_base_url() {
-        let config = HeadersConfig::default();
-        let headers = resolve_security_headers(&config, "https://example.com");
-        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
-        assert!(hsts.is_some(), "HSTS header must be present for HTTPS base_url");
-        assert_eq!(
-            hsts.unwrap().1.to_str().unwrap(),
-            "max-age=31536000; includeSubDomains"
-        );
-    }
-
-    #[test]
-    fn hsts_not_added_for_http_base_url() {
-        let config = HeadersConfig::default();
-        let headers = resolve_security_headers(&config, "http://localhost:8080");
-        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
-        assert!(hsts.is_none(), "HSTS must NOT be added for HTTP base_url");
-    }
-
-    #[test]
-    fn default_headers_present() {
-        let config = HeadersConfig::default();
-        let headers = resolve_security_headers(&config, "http://localhost");
-        let names: Vec<&str> = headers.iter().map(|(n, _)| n.as_str()).collect();
-        assert!(names.contains(&"content-security-policy"));
-        assert!(names.contains(&"x-frame-options"));
-        assert!(names.contains(&"x-content-type-options"));
-        assert!(names.contains(&"referrer-policy"));
-        assert!(names.contains(&"permissions-policy"));
-    }
-
-    #[test]
-    fn empty_string_disables_header() {
-        let config = HeadersConfig {
-            x_frame_options: Some(String::new()), // disable
-            ..Default::default()
-        };
-        let headers = resolve_security_headers(&config, "http://localhost");
-        let xfo = headers.iter().find(|(n, _)| n == "x-frame-options");
-        assert!(xfo.is_none(), "empty string should disable the header");
-    }
-
-    #[test]
-    fn custom_value_overrides_default() {
-        let config = HeadersConfig {
-            referrer_policy: Some("no-referrer".to_string()),
-            ..Default::default()
-        };
-        let headers = resolve_security_headers(&config, "http://localhost");
-        let rp = headers.iter().find(|(n, _)| n == "referrer-policy").unwrap();
-        assert_eq!(rp.1.to_str().unwrap(), "no-referrer");
-    }
-}
-
 /// Dynamic robots.txt — generated from the `crawler.policy` DB setting.
 async fn serve_robots_txt(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
@@ -901,167 +780,3 @@ async fn serve_cms(uri: Uri) -> impl IntoResponse {
     }
 }
 
-fn watch_and_rebuild(
-    project_dir: &std::path::Path,
-    output_dir: &std::path::Path,
-    pool: sqlx::SqlitePool,
-    handle: tokio::runtime::Handle,
-) -> Result<()> {
-    use notify::{Event, EventKind, RecursiveMode, Watcher};
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
-
-    let (tx, rx) = mpsc::channel();
-
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        if let Ok(event) = res {
-            match event.kind {
-                EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) => {
-                    let _ = tx.send(());
-                }
-                _ => {}
-            }
-        }
-    })?;
-
-    let content_dir = project_dir.join("content");
-    let themes_dir = project_dir.join("themes");
-    let lib_dir = project_dir.join("lib");
-
-    if content_dir.exists() {
-        watcher.watch(&content_dir, RecursiveMode::Recursive)?;
-    }
-    if themes_dir.exists() {
-        watcher.watch(&themes_dir, RecursiveMode::Recursive)?;
-    }
-    if lib_dir.exists() {
-        watcher.watch(&lib_dir, RecursiveMode::Recursive)?;
-    }
-
-    let mut last_build = Instant::now();
-    let debounce = Duration::from_millis(500);
-
-    loop {
-        if rx.recv().is_ok() {
-            // Debounce: drain any additional events
-            while rx.recv_timeout(debounce).is_ok() {}
-
-            if last_build.elapsed() < debounce {
-                continue;
-            }
-
-            tracing::info!("Change detected, rebuilding...");
-            let overrides = handle.block_on(
-                sakka_db::settings::get_site_overrides(&pool)
-            ).unwrap_or_default();
-            let spoiler_labels_json = {
-                use sakka_db::settings as s;
-                let translations = handle.block_on(s::get(&pool, s::SP_REVEAL_TRANSLATIONS))
-                    .ok().flatten().filter(|s| !s.is_empty() && s != "{}");
-                let single_label = handle.block_on(s::get(&pool, s::SP_REVEAL_LABEL))
-                    .ok().flatten().filter(|s| !s.is_empty());
-                match (translations, single_label) {
-                    (Some(json), _) => json,
-                    (None, Some(label)) => serde_json::json!({"en": label}).to_string(),
-                    _ => sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
-                }
-            };
-            let home_sections = handle.block_on(
-                sakka_db::settings::home_sections(&pool)
-            );
-            let canary = {
-                let ps = handle.block_on(db::settings::crawler_policy(&pool));
-                let p = CrawlerPolicy::from_str_lossy(&ps);
-                if crawlers::canary_active(p) {
-                    Some(handle.block_on(db::settings::canary_secret(&pool)))
-                } else {
-                    None
-                }
-            };
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref()) {
-                Ok(()) => {
-                    tracing::info!("Rebuild complete.");
-                    let content_dir = project_dir.join("content");
-                    if let Err(e) = handle.block_on(db::posts::sync_from_dir(&pool, &content_dir)) {
-                        tracing::warn!("DB sync after rebuild failed: {}", e);
-                    }
-                    if let Err(e) = handle.block_on(
-                        builder::append_component_vars_pub(output_dir, &pool)
-                    ) {
-                        tracing::warn!("Component CSS generation failed: {}", e);
-                    }
-                }
-                Err(e) => tracing::error!("Rebuild failed: {}", e),
-            }
-            last_build = Instant::now();
-        }
-    }
-}
-
-/// Walk `content/` for scheduled posts that are due. Clear their `publish_at`
-/// and return the number of posts updated, or `None` if no changes were made.
-fn clear_due_publish_at(project_dir: &Path) -> Option<usize> {
-    use chrono::Utc;
-    use sakka_content::content::frontmatter::parse_frontmatter;
-
-    let content_dir = project_dir.join("content");
-    if !content_dir.exists() {
-        return None;
-    }
-
-    let now = Utc::now();
-    let mut count = 0;
-
-    for entry in walkdir::WalkDir::new(&content_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("typ") {
-            continue;
-        }
-
-        let raw = match std::fs::read_to_string(path) {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-
-        let (mut fm, body) = match parse_frontmatter(&raw) {
-            Ok(r) => r,
-            Err(_) => continue,
-        };
-
-        // Only process non-draft posts with a past/current publish_at
-        if fm.draft {
-            continue;
-        }
-
-        let publish_at = match &fm.publish_at {
-            Some(s) => s,
-            None => continue,
-        };
-
-        let dt = match chrono::DateTime::parse_from_rfc3339(publish_at) {
-            Ok(dt) => dt,
-            Err(_) => continue,
-        };
-
-        if dt > now {
-            continue;
-        }
-
-        // Due — clear publish_at and rewrite the file
-        fm.publish_at = None;
-        if let Ok(content) = fm.serialize_with_body(&body) {
-            if std::fs::write(path, content).is_ok() {
-                count += 1;
-            }
-        }
-    }
-
-    if count > 0 {
-        Some(count)
-    } else {
-        None
-    }
-}

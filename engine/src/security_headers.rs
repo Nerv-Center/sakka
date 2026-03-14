@@ -1,0 +1,123 @@
+use axum::http::{HeaderName, HeaderValue};
+use sakka_content::config::HeadersConfig;
+
+pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
+    let mut headers = Vec::new();
+
+    let pairs: &[(&Option<String>, &str, &str)] = &[
+        (
+            &config.content_security_policy,
+            "content-security-policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'",
+        ),
+        (&config.x_frame_options, "x-frame-options", "SAMEORIGIN"),
+        (
+            &config.cross_origin_opener_policy,
+            "cross-origin-opener-policy",
+            "same-origin",
+        ),
+        (
+            &config.x_content_type_options,
+            "x-content-type-options",
+            "nosniff",
+        ),
+        (
+            &config.referrer_policy,
+            "referrer-policy",
+            "strict-origin-when-cross-origin",
+        ),
+        (
+            &config.permissions_policy,
+            "permissions-policy",
+            "camera=(), microphone=(), geolocation=()",
+        ),
+    ];
+
+    for (configured, name, default) in pairs {
+        let value = match configured {
+            None => Some(*default),
+            Some(v) if v.is_empty() => None,
+            Some(v) => Some(v.as_str()),
+        };
+        if let Some(v) = value {
+            if let (Ok(n), Ok(val)) = (
+                HeaderName::from_bytes(name.as_bytes()),
+                HeaderValue::from_str(v),
+            ) {
+                headers.push((n, val));
+            }
+        }
+    }
+
+    // Auto-add HSTS when base_url uses HTTPS (1 year, includeSubDomains).
+    let is_https = url::Url::parse(base_url)
+        .map(|u| u.scheme() == "https")
+        .unwrap_or(false);
+    if is_https {
+        if let Ok(n) = HeaderName::from_bytes(b"strict-transport-security") {
+            headers.push((n, HeaderValue::from_static("max-age=31536000; includeSubDomains")));
+        }
+    }
+
+    headers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sakka_content::config::HeadersConfig;
+
+    #[test]
+    fn hsts_added_for_https_base_url() {
+        let config = HeadersConfig::default();
+        let headers = resolve_security_headers(&config, "https://example.com");
+        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
+        assert!(hsts.is_some(), "HSTS header must be present for HTTPS base_url");
+        assert_eq!(
+            hsts.unwrap().1.to_str().unwrap(),
+            "max-age=31536000; includeSubDomains"
+        );
+    }
+
+    #[test]
+    fn hsts_not_added_for_http_base_url() {
+        let config = HeadersConfig::default();
+        let headers = resolve_security_headers(&config, "http://localhost:8080");
+        let hsts = headers.iter().find(|(n, _)| n == "strict-transport-security");
+        assert!(hsts.is_none(), "HSTS must NOT be added for HTTP base_url");
+    }
+
+    #[test]
+    fn default_headers_present() {
+        let config = HeadersConfig::default();
+        let headers = resolve_security_headers(&config, "http://localhost");
+        let names: Vec<&str> = headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(names.contains(&"content-security-policy"));
+        assert!(names.contains(&"x-frame-options"));
+        assert!(names.contains(&"x-content-type-options"));
+        assert!(names.contains(&"referrer-policy"));
+        assert!(names.contains(&"permissions-policy"));
+    }
+
+    #[test]
+    fn empty_string_disables_header() {
+        let config = HeadersConfig {
+            x_frame_options: Some(String::new()), // disable
+            ..Default::default()
+        };
+        let headers = resolve_security_headers(&config, "http://localhost");
+        let xfo = headers.iter().find(|(n, _)| n == "x-frame-options");
+        assert!(xfo.is_none(), "empty string should disable the header");
+    }
+
+    #[test]
+    fn custom_value_overrides_default() {
+        let config = HeadersConfig {
+            referrer_policy: Some("no-referrer".to_string()),
+            ..Default::default()
+        };
+        let headers = resolve_security_headers(&config, "http://localhost");
+        let rp = headers.iter().find(|(n, _)| n == "referrer-policy").unwrap();
+        assert_eq!(rp.1.to_str().unwrap(), "no-referrer");
+    }
+}
