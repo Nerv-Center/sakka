@@ -147,6 +147,231 @@ test.describe('Compare Editor', () => {
   })
 })
 
+test.describe('Spoiler Editor', () => {
+  test('loads with group tabs including Label', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await expect(page.getByRole('button', { name: 'Blur' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Box' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Mosaic' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Label' })).toBeVisible()
+  })
+
+  test('Label tab shows preset chips', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // All preset chips should be visible
+    await expect(page.getByRole('button', { name: 'Spoiler' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'NSFW' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Content Warning' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Answer' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Hidden' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Custom' })).toBeVisible()
+  })
+
+  test('Label tab shows icon picker and preview', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // Icon picker heading
+    await expect(page.getByText('Button icon')).toBeVisible()
+
+    // Preview section (use label locator to avoid matching other "Preview" elements)
+    await expect(page.locator('label', { hasText: 'Preview' })).toBeVisible()
+
+    // Language selector in preview
+    await expect(page.locator('select')).toBeVisible()
+  })
+
+  test('selecting preset updates preview and marks unsaved', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // Select NSFW preset
+    await page.getByRole('button', { name: 'NSFW' }).click()
+
+    // Should show unsaved
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Preview should contain NSFW text
+    const preview = page.locator('.bg-gray-900')
+    await expect(preview).toContainText('NSFW')
+  })
+
+  test('i18n translations section is collapsible', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // Translations section starts collapsed — language inputs not visible
+    await expect(page.locator('input[placeholder="English"]')).not.toBeVisible()
+
+    // Click to expand
+    await page.getByText(/Translations/).click()
+
+    // Now language inputs should be visible
+    await expect(page.locator('input[placeholder="English"]')).toBeVisible()
+    await expect(page.locator('input[placeholder="日本語"]')).toBeVisible()
+  })
+
+  test('editing translation switches to Custom preset', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // Start with Spoiler preset selected (default)
+    // Expand translations
+    await page.getByText(/Translations/).click()
+
+    // Edit the English translation
+    const enInput = page.locator('input[placeholder="English"]')
+    await enInput.fill('My custom label')
+
+    // The preset should switch to Custom (indicated by active state)
+    const customBtn = page.getByRole('button', { name: 'Custom' })
+    await expect(customBtn).toHaveClass(/bg-indigo-500/)
+  })
+
+  test('preset selection persists after save and reload', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // Select Answer preset
+    await page.getByRole('button', { name: 'Answer' }).click()
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Save
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
+
+    // Reload and verify
+    await page.reload()
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // Answer preset should still be active (check via aria/attribute or visual)
+    // The active chip gets bg-indigo-500; verify by checking the preview text instead
+    // since that's a more reliable indicator of correct preset loading
+    const preview = page.locator('.bg-gray-900')
+    await expect(preview).toContainText('Answer')
+
+    // Restore default (Spoiler)
+    await page.getByRole('button', { name: 'Spoiler' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
+  })
+
+  test('preview language switcher changes displayed text', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Label' }).click()
+
+    // Default preview shows English
+    const preview = page.locator('.bg-gray-900')
+    await expect(preview).toContainText('Spoiler')
+
+    // Switch to Japanese
+    await page.locator('select').selectOption('ja')
+    await expect(preview).toContainText('ネタバレ')
+
+    // Switch to French
+    await page.locator('select').selectOption('fr')
+    await expect(preview).toContainText('révéler')
+  })
+
+  test('fixture iframe contains sakka-spoiler wrapper', async ({ page }) => {
+    await page.goto('/_kanri/components/spoiler')
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    const iframe = page.locator('iframe')
+    await expect(iframe).toBeVisible()
+    const src = await iframe.getAttribute('src')
+    expect(src).toContain('/api/components/spoiler/fixture')
+  })
+})
+
+test.describe('Spoiler API', () => {
+  const port = process.env.TEST_PORT || '4445'
+
+  test('GET /api/components/spoiler/config returns defaults with new keys', async ({ request }) => {
+    const res = await request.get(`http://localhost:${port}/api/components/spoiler/config`)
+    expect(res.ok()).toBeTruthy()
+    const config = await res.json()
+    expect(config.blur_amount).toBe('10')
+    // reveal_preset, reveal_icon, reveal_translations exist as keys
+    expect(config).toHaveProperty('reveal_preset')
+    expect(config).toHaveProperty('reveal_icon')
+    expect(config).toHaveProperty('reveal_translations')
+  })
+
+  test('PUT /api/components/spoiler/config persists preset and translations', async ({ request }) => {
+    const translations = JSON.stringify({ en: 'Custom label', fr: 'Étiquette' })
+    const putRes = await request.put(`http://localhost:${port}/api/components/spoiler/config`, {
+      data: {
+        reveal_preset: 'custom',
+        reveal_icon: '🔒',
+        reveal_translations: translations,
+      },
+    })
+    expect(putRes.ok()).toBeTruthy()
+    const putBody = await putRes.json()
+    expect(putBody.reveal_preset).toBe('custom')
+    expect(putBody.reveal_icon).toBe('🔒')
+    expect(putBody.reveal_translations).toBe(translations)
+
+    // Re-read to confirm
+    const getRes = await request.get(`http://localhost:${port}/api/components/spoiler/config`)
+    const config = await getRes.json()
+    expect(config.reveal_preset).toBe('custom')
+    expect(config.reveal_translations).toBe(translations)
+
+    // Restore defaults
+    await request.put(`http://localhost:${port}/api/components/spoiler/config`, {
+      data: {
+        reveal_preset: 'spoiler',
+        reveal_icon: '⚠️',
+        reveal_translations: '{}',
+      },
+    })
+  })
+
+  test('PUT /api/components/spoiler/config rejects invalid preset', async ({ request }) => {
+    const res = await request.put(`http://localhost:${port}/api/components/spoiler/config`, {
+      data: { reveal_preset: 'nonexistent' },
+    })
+    expect(res.ok()).toBeFalsy()
+  })
+
+  test('PUT /api/components/spoiler/config rejects invalid translations JSON', async ({ request }) => {
+    const res = await request.put(`http://localhost:${port}/api/components/spoiler/config`, {
+      data: { reveal_translations: 'not-json' },
+    })
+    expect(res.ok()).toBeFalsy()
+  })
+
+  test('GET /api/components/spoiler/fixture returns HTML with sakka-spoiler', async ({ request }) => {
+    const res = await request.get(`http://localhost:${port}/api/components/spoiler/fixture`)
+    expect(res.ok()).toBeTruthy()
+    const html = await res.text()
+    expect(html).toContain('sakka-spoiler')
+    expect(html).toContain('sp-btn-label')
+    expect(html).toContain('sp-toggle')
+  })
+})
+
 test.describe('Compare API', () => {
   const port = process.env.TEST_PORT || '4445'
 

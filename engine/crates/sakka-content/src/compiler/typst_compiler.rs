@@ -72,31 +72,51 @@ pub fn preprocess_wikilinks(source: &str) -> String {
 /// The default label for the spoiler reveal button (used when no DB config is set).
 pub const DEFAULT_SPOILER_REVEAL_LABEL: &str = "⚠ Spoiler — click to reveal";
 
+/// Default translations map for the spoiler reveal label.
+/// Used when no custom translations are configured in the DB.
+pub fn default_spoiler_labels_json() -> String {
+    serde_json::json!({
+        "en": DEFAULT_SPOILER_REVEAL_LABEL,
+        "ja": "⚠ ネタバレ — クリックで表示",
+        "fr": "⚠ Spoiler — cliquez pour révéler",
+        "de": "⚠ Spoiler — klicken zum Aufdecken",
+        "es": "⚠ Spoiler — haz clic para revelar",
+        "ko": "⚠ 스포일러 — 클릭하여 표시",
+        "zh": "⚠ 剧透 — 点击显示",
+        "pt": "⚠ Spoiler — clique para revelar",
+        "it": "⚠ Spoiler — clicca per rivelare",
+        "ru": "⚠ Спойлер — нажмите, чтобы показать",
+    })
+    .to_string()
+}
+
 /// Compile a Typst document to HTML.
 ///
 /// `lib_sources` provides additional virtual files (from `lib/`) that the
 /// document can `#import`. Each entry is `(filename, content)`.
 ///
-/// `reveal_label` is substituted into the `spoiler()` function's default
-/// label parameter so the configured text appears without per-call overrides.
+/// `spoiler_labels_json` is a JSON map of locale → label text, injected into
+/// the compiled HTML as a data attribute. The reader-facing JS picks the
+/// right label at runtime via `navigator.language`.
 ///
 /// `media_base` is the URL prefix for media files (e.g. `/media` or an S3
 /// CDN URL). It is substituted into the `media()` helper's src attribute.
 pub fn compile_typst(
     typst_body: &str,
     lib_sources: &[(String, String)],
-    reveal_label: &str,
+    spoiler_labels_json: &str,
     media_base: &str,
 ) -> Result<String> {
     let preprocessed = preprocess_wikilinks(typst_body);
 
-    // Escape backslash and double-quote so the label is safe inside
-    // the Typst string literal that `SAKKA_HELPERS` uses for the default.
-    let escaped_label = reveal_label
+    // Escape the JSON for embedding inside a Typst string literal.
+    // The JSON is placed into a data-labels attribute on the spoiler wrapper,
+    // so it only needs HTML-attribute-safe escaping (done in the Typst helper).
+    let escaped_json = spoiler_labels_json
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
     let helpers = SAKKA_HELPERS
-        .replace("__SPOILER_REVEAL_LABEL__", &escaped_label)
+        .replace("__SPOILER_LABELS_JSON__", &escaped_json)
         .replace("__MEDIA_BASE__", media_base.trim_end_matches('/'));
 
     let mut sources: Vec<(&str, &str)> = vec![("sakka.typ", helpers.as_str())];
@@ -719,5 +739,78 @@ Some body text
 #note[Hello from a package!]"#;
         let result = compile_typst(source, &[], "", "/media");
         assert!(result.is_err(), "External package import should have been blocked");
+    }
+
+    // --- Spoiler i18n tests ---
+
+    #[test]
+    fn test_spoiler_injects_labels_json() {
+        let labels = r#"{"en":"Spoiler","ja":"ネタバレ"}"#;
+        let source = r#"
+#import "sakka.typ": spoiler
+#spoiler[Secret content.]
+"#;
+        let html = compile_typst(source, &[], labels, "/media").unwrap();
+        assert!(html.contains("sakka-spoiler"), "wrapper class missing");
+        assert!(html.contains("data-labels"), "data-labels attribute missing");
+        assert!(html.contains("Spoiler"), "English label missing from data-labels");
+    }
+
+    #[test]
+    fn test_spoiler_explicit_label_overrides() {
+        let labels = r#"{"en":"Default"}"#;
+        let source = r#"
+#import "sakka.typ": spoiler
+#spoiler(label: "Custom label")[Hidden text.]
+"#;
+        let html = compile_typst(source, &[], labels, "/media").unwrap();
+        assert!(html.contains("Custom label"), "explicit label should appear");
+        // data-labels still present on wrapper for JS
+        assert!(html.contains("data-labels"), "data-labels should still be present");
+    }
+
+    #[test]
+    fn test_spoiler_empty_labels_json() {
+        let source = r#"
+#import "sakka.typ": spoiler
+#spoiler[Content.]
+"#;
+        // Empty JSON — should still compile, label shows "…" placeholder
+        let html = compile_typst(source, &[], "{}", "/media").unwrap();
+        assert!(html.contains("sakka-spoiler"), "wrapper class missing");
+    }
+
+    #[test]
+    fn test_spoiler_default_labels_json() {
+        let labels = default_spoiler_labels_json();
+        let parsed: std::collections::HashMap<String, String> =
+            serde_json::from_str(&labels).unwrap();
+        assert!(parsed.contains_key("en"), "must have English");
+        assert!(parsed.contains_key("ja"), "must have Japanese");
+        assert!(parsed.len() >= 10, "should have at least 10 languages");
+    }
+
+    #[test]
+    fn test_spoiler_json_with_special_chars() {
+        // JSON with quotes and backslashes must survive Typst string escaping
+        let labels = r#"{"en":"Click \"here\" to reveal","fr":"Cliquez ici"}"#;
+        let source = r#"
+#import "sakka.typ": spoiler
+#spoiler[Spoiled.]
+"#;
+        let html = compile_typst(source, &[], labels, "/media").unwrap();
+        assert!(html.contains("sakka-spoiler"), "should compile with special chars");
+    }
+
+    #[test]
+    fn test_spoiler_black_style_with_labels() {
+        let labels = r#"{"en":"NSFW"}"#;
+        let source = r#"
+#import "sakka.typ": spoiler
+#spoiler(style: "black")[Sensitive content.]
+"#;
+        let html = compile_typst(source, &[], labels, "/media").unwrap();
+        assert!(html.contains("sp-btn-dark"), "black style should have dark button");
+        assert!(html.contains("sakka-spoiler"), "wrapper should be present");
     }
 }

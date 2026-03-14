@@ -208,7 +208,7 @@
 /// bg:    CSS background value for the black-box overlay (e.g. gradient or
 ///        pattern). Only used when style is "black". Defaults to
 ///        --spoiler-placeholder-bg.
-#let spoiler(body, style: "blur", label: "__SPOILER_REVEAL_LABEL__", bg: "") = {
+#let spoiler(body, style: "blur", label: none, bg: "") = {
   _sp-counter.step()
   context {
     let id = "sp-" + str(_sp-counter.at(here()).first())
@@ -230,14 +230,23 @@
     } else {
       ("for": id, class: btn-class)
     }
+
+    // If author passes an explicit label, use it as-is (static).
+    // Otherwise use a placeholder that reader JS replaces with the
+    // locale-appropriate text from the data-labels JSON.
+    let label-text = if label != none { label } else { "…" }
+
     let btn = html.elem("label", attrs: btn-attrs,
-      html.elem("span", attrs: (class: "sp-btn-label"), [#label])
+      html.elem("span", attrs: (class: "sp-btn-label"), [#label-text])
     )
 
-    let wrap   = html.elem("div", attrs: (class: "sp-wrap"), inner + btn)
+    // Embed the i18n labels JSON on the outer wrapper so JS can read it.
+    // __SPOILER_LABELS_JSON__ is replaced at compile time by the engine.
+    let wrap-attrs = (class: "sakka-spoiler", "data-labels": "__SPOILER_LABELS_JSON__")
+    let wrap-inner = html.elem("div", attrs: (class: "sp-wrap"), inner + btn)
     let rehide = html.elem("label", attrs: ("for": id, class: "sp-rehide"), [↩ Re-hide])
 
-    checkbox + wrap + rehide
+    html.elem("div", attrs: wrap-attrs, checkbox + wrap-inner + rehide)
   }
 }
 

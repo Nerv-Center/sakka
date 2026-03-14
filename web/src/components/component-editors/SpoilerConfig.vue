@@ -4,7 +4,8 @@ import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { colorToHex } from '../../utils/css-vars'
 import { useColorPicker } from '../../composables/useColorPicker'
-import { PATTERN_CSS } from './spoiler'
+import { PATTERN_CSS, PRESETS, ICON_OPTIONS, LANGUAGES, resolveTranslations } from './spoiler'
+import type { PresetKey } from './spoiler'
 
 const props = defineProps<{
   config: Record<string, string>
@@ -14,6 +15,45 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update', key: string, value: string): void
 }>()
+
+// --- Label preset + i18n ---
+const activePreset = computed(() => (props.config.reveal_preset ?? 'spoiler') as PresetKey)
+const activeIcon = computed(() => props.config.reveal_icon ?? '⚠️')
+const showI18n = ref(false)
+const previewLang = ref('en')
+
+const translations = computed(() => resolveTranslations(props.config))
+
+function selectPreset(key: PresetKey) {
+  emit('update', 'reveal_preset', key)
+  const preset = PRESETS.find(p => p.key === key)
+  if (preset && key !== 'custom') {
+    emit('update', 'reveal_icon', preset.icon)
+    emit('update', 'reveal_translations', JSON.stringify(preset.translations))
+  }
+}
+
+function selectIcon(icon: string) {
+  emit('update', 'reveal_icon', icon)
+}
+
+function updateTranslation(lang: string, text: string) {
+  const current = { ...translations.value }
+  if (text) {
+    current[lang] = text
+  } else {
+    delete current[lang]
+  }
+  emit('update', 'reveal_translations', JSON.stringify(current))
+  if (activePreset.value !== 'custom') {
+    emit('update', 'reveal_preset', 'custom')
+  }
+}
+
+const previewText = computed(() => {
+  const t = translations.value
+  return t[previewLang.value] || t.en || Object.values(t)[0] || '…'
+})
 
 // --- Censored blur toggle ---
 const censorBlurBeforeDisable = ref('1.5')
@@ -150,18 +190,82 @@ function clearPatternImage() {
     </div>
   </template>
 
-  <!-- Text settings -->
+  <!-- Label settings -->
   <template v-if="activeGroup === 'text'">
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Reveal label</label>
-      <input
-        type="text"
-        :value="config.reveal_label ?? '⚠ Spoiler — click to reveal'"
-        class="flex-1 text-xs px-2 py-1 rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
-        placeholder="⚠ Spoiler — click to reveal"
-        maxlength="200"
-        @input="emit('update', 'reveal_label', ($event.target as HTMLInputElement).value)"
-      />
+    <!-- Preset chips -->
+    <div class="py-2 border-b border-gray-100">
+      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Preset</label>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          v-for="preset in PRESETS"
+          :key="preset.key"
+          class="text-xs px-2.5 py-1 rounded-full border cursor-pointer transition-colors"
+          :class="activePreset === preset.key
+            ? 'bg-indigo-500 text-white border-indigo-500'
+            : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300'"
+          @click="selectPreset(preset.key)"
+        >{{ preset.label }}</button>
+      </div>
+    </div>
+
+    <!-- Icon picker -->
+    <div class="py-2 border-b border-gray-100">
+      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Button icon</label>
+      <div class="flex gap-1.5 items-center">
+        <button
+          v-for="icon in ICON_OPTIONS"
+          :key="icon || '__none__'"
+          class="w-8 h-8 rounded border-2 cursor-pointer flex items-center justify-center text-base transition-colors"
+          :class="activeIcon === icon
+            ? 'border-indigo-500 bg-indigo-50'
+            : 'border-gray-200 hover:border-gray-400 bg-white'"
+          @click="selectIcon(icon)"
+        >{{ icon || '—' }}</button>
+      </div>
+    </div>
+
+    <!-- Live preview -->
+    <div class="py-2 border-b border-gray-100">
+      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Preview</label>
+      <div class="flex items-center gap-2 mb-1.5">
+        <select
+          :value="previewLang"
+          class="text-xs px-1.5 py-0.5 rounded border border-gray-300 bg-white outline-none"
+          @change="previewLang = ($event.target as HTMLSelectElement).value"
+        >
+          <option v-for="lang in LANGUAGES" :key="lang.code" :value="lang.code">
+            {{ lang.code }} — {{ lang.label }}
+          </option>
+        </select>
+      </div>
+      <div class="bg-gray-900 text-white rounded-lg px-4 py-2.5 text-sm flex items-center gap-2 select-none">
+        <span class="text-base">{{ activeIcon }}</span>
+        <span>{{ previewText }}</span>
+      </div>
+    </div>
+
+    <!-- i18n translations (collapsible) -->
+    <div class="py-2">
+      <button
+        class="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer bg-transparent border-none p-0 hover:text-indigo-600"
+        @click="showI18n = !showI18n"
+      >
+        <span class="transition-transform" :class="showI18n ? 'rotate-90' : ''">▸</span>
+        Translations ({{ Object.keys(translations).length }} languages)
+      </button>
+      <div v-if="showI18n" class="mt-2 space-y-1.5">
+        <div v-for="lang in LANGUAGES" :key="lang.code" class="flex items-center gap-2">
+          <span class="text-xs text-gray-500 w-6 shrink-0 font-mono">{{ lang.code }}</span>
+          <input
+            type="text"
+            :value="translations[lang.code] ?? ''"
+            class="flex-1 text-xs px-2 py-1 rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+            :placeholder="lang.label"
+            maxlength="200"
+            @input="updateTranslation(lang.code, ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+      </div>
     </div>
   </template>
 

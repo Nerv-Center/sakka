@@ -7,7 +7,7 @@ use rayon::prelude::*;
 
 use crate::cache::{BuildCache, multi_hash};
 use sakka_content::compiler::typst_compiler::{
-    compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
+    compile_typst, load_lib_files, default_spoiler_labels_json,
 };
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::{type_prefix, ContentGraph, ContentId};
@@ -22,7 +22,7 @@ pub fn build(
     output_dir: &Path,
     include_drafts: bool,
     overrides: &sakka_db::settings::SiteOverrides,
-    reveal_label: &str,
+    spoiler_labels_json: &str,
     home_sections: &str,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
@@ -49,10 +49,10 @@ pub fn build(
         .into_iter()
         .map(|(cid, _, _)| {
             let cache_key = graph.cache_key(cid);
-            // Include reveal_label and media_base in the hash so config
-            // changes invalidate cached posts and force recompilation.
+            // Include spoiler_labels_json and media_base in the hash so
+            // config changes invalidate cached posts and force recompilation.
             let hash = multi_hash(&[
-                reveal_label,
+                spoiler_labels_json,
                 &media_base,
                 &graph.content(cid).typst_body,
             ]);
@@ -88,7 +88,7 @@ pub fn build(
     let results: Vec<_> = to_compile
         .par_iter()
         .map(|(cid, cache_key, _hash, body)| {
-            let result = compile_typst(body, &lib_sources, reveal_label, &media_base);
+            let result = compile_typst(body, &lib_sources, spoiler_labels_json, &media_base);
             (*cid, cache_key.clone(), result)
         })
         .collect();
@@ -1321,14 +1321,11 @@ pub async fn build_async(
     pool: sqlx::SqlitePool,
 ) -> Result<()> {
     let overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    let reveal_label = sakka_db::settings::get(&pool, sakka_db::settings::SP_REVEAL_LABEL)
-        .await?
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_SPOILER_REVEAL_LABEL.to_string());
+    let spoiler_labels_json = build_spoiler_labels_json(&pool).await;
     let home_sections = sakka_db::settings::home_sections(&pool).await;
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&project_dir, &out, include_drafts, &overrides, &reveal_label, &home_sections)
+        build(&project_dir, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections)
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
@@ -1337,6 +1334,31 @@ pub async fn build_async(
     // any hardcoded vars without requiring a template change.
     append_component_vars(&output_dir, &pool).await?;
     Ok(())
+}
+
+/// Build the spoiler labels JSON from DB settings.
+///
+/// Priority: custom translations (reveal_translations) > single reveal_label
+/// wrapped in {"en": label} > default translations.
+async fn build_spoiler_labels_json(pool: &sqlx::SqlitePool) -> String {
+    use sakka_db::settings as s;
+
+    // First check for full translations JSON
+    if let Ok(Some(json)) = s::get(pool, s::SP_REVEAL_TRANSLATIONS).await {
+        if !json.is_empty() && json != "{}" {
+            return json;
+        }
+    }
+
+    // Fall back to single reveal_label wrapped as {"en": label}
+    if let Ok(Some(label)) = s::get(pool, s::SP_REVEAL_LABEL).await {
+        if !label.is_empty() {
+            return serde_json::json!({"en": label}).to_string();
+        }
+    }
+
+    // Default translations
+    default_spoiler_labels_json()
 }
 
 /// Read component config from DB and append CSS custom properties to the

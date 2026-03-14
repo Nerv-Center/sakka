@@ -25,7 +25,7 @@ fn main() -> Result<()> {
         Command::Build { drafts, output } => builder::build(
             &project_dir, &output, drafts,
             &sakka_db::settings::SiteOverrides::default(),
-            sakka_content::compiler::typst_compiler::DEFAULT_SPOILER_REVEAL_LABEL,
+            &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
             r#"[{"type":"spaces"}]"#,
         ),
         #[cfg(feature = "serve")]

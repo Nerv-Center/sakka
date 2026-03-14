@@ -22,6 +22,9 @@ pub const SP_BLUR_AMOUNT:           &str = "component.spoiler.blur_amount";
 pub const SP_PLACEHOLDER_BG:        &str = "component.spoiler.placeholder_bg";
 pub const SP_PLACEHOLDER_FG:        &str = "component.spoiler.placeholder_fg";
 pub const SP_REVEAL_LABEL:          &str = "component.spoiler.reveal_label";
+pub const SP_REVEAL_PRESET:         &str = "component.spoiler.reveal_preset";
+pub const SP_REVEAL_ICON:           &str = "component.spoiler.reveal_icon";
+pub const SP_REVEAL_TRANSLATIONS:   &str = "component.spoiler.reveal_translations";
 pub const SP_PLACEHOLDER_PATTERN:   &str = "component.spoiler.placeholder_pattern";
 pub const SP_PLACEHOLDER_IMAGE:     &str = "component.spoiler.placeholder_image";
 

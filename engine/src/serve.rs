@@ -782,14 +782,22 @@ fn watch_and_rebuild(
             let overrides = handle.block_on(
                 sakka_db::settings::get_site_overrides(&pool)
             ).unwrap_or_default();
-            let reveal_label = handle.block_on(
-                sakka_db::settings::get(&pool, sakka_db::settings::SP_REVEAL_LABEL)
-            ).ok().flatten().filter(|s| !s.is_empty())
-                .unwrap_or_else(|| sakka_content::compiler::typst_compiler::DEFAULT_SPOILER_REVEAL_LABEL.to_string());
+            let spoiler_labels_json = {
+                use sakka_db::settings as s;
+                let translations = handle.block_on(s::get(&pool, s::SP_REVEAL_TRANSLATIONS))
+                    .ok().flatten().filter(|s| !s.is_empty() && s != "{}");
+                let single_label = handle.block_on(s::get(&pool, s::SP_REVEAL_LABEL))
+                    .ok().flatten().filter(|s| !s.is_empty());
+                match (translations, single_label) {
+                    (Some(json), _) => json,
+                    (None, Some(label)) => serde_json::json!({"en": label}).to_string(),
+                    _ => sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
+                }
+            };
             let home_sections = handle.block_on(
                 sakka_db::settings::home_sections(&pool)
             );
-            match builder::build(project_dir, output_dir, false, &overrides, &reveal_label, &home_sections) {
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");

@@ -37,10 +37,34 @@ document.querySelectorAll('table.sortable:not([data-enhanced])').forEach(functio
 });
 
 // Spoiler — progressive enhancement.
-// CSS checkbox hack handles show/hide; JS adds ARIA + click-to-rehide.
+// CSS checkbox hack handles show/hide; JS adds ARIA, i18n labels, click-to-rehide.
+
+// Resolve the spoiler label from a JSON locale map + navigator.language.
+// Falls back to "en", then to the first available key.
+(function() {
+    var lang = (navigator.language || 'en').split('-')[0].toLowerCase();
+
+    document.querySelectorAll('.sakka-spoiler:not([data-label-set])').forEach(function(spoiler) {
+        spoiler.dataset.labelSet = '1';
+        var raw = spoiler.getAttribute('data-labels');
+        if (!raw) return;
+
+        try {
+            var labels = JSON.parse(raw);
+            var text = labels[lang] || labels['en'] || labels[Object.keys(labels)[0]] || '';
+            if (text) {
+                spoiler.querySelectorAll('.sp-btn-label').forEach(function(el) {
+                    el.textContent = text;
+                });
+            }
+        } catch (_) { /* malformed JSON — leave placeholder */ }
+    });
+}());
+
 document.querySelectorAll('.sp-toggle:not([data-enhanced])').forEach(function(checkbox) {
     checkbox.dataset.enhanced = '1';
-    var wrap = checkbox.nextElementSibling;
+    var spoiler = checkbox.closest('.sakka-spoiler');
+    var wrap = spoiler ? spoiler.querySelector('.sp-wrap') : checkbox.nextElementSibling;
     var btn  = wrap ? wrap.querySelector('.sp-btn') : null;
     var body = wrap ? wrap.querySelector('.sp-body') : null;
 

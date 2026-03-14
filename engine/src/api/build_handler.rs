@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::api::auth::AuthUser;
 use sakka_content::compiler::typst_compiler::{
-    compile_typst, load_lib_files, DEFAULT_SPOILER_REVEAL_LABEL,
+    compile_typst, load_lib_files, default_spoiler_labels_json,
 };
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
@@ -45,18 +45,26 @@ pub async fn preview(
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let lib_sources = load_lib_files(&state.project_dir);
-    let reveal_label = sakka_db::settings::get(&state.pool, sakka_db::settings::SP_REVEAL_LABEL)
-        .await
-        .ok()
-        .flatten()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_SPOILER_REVEAL_LABEL.to_string());
+    let spoiler_labels_json = {
+        use sakka_db::settings as s;
+        let translations = s::get(&state.pool, s::SP_REVEAL_TRANSLATIONS)
+            .await.ok().flatten()
+            .filter(|s| !s.is_empty() && s != "{}");
+        let single_label = s::get(&state.pool, s::SP_REVEAL_LABEL)
+            .await.ok().flatten()
+            .filter(|s| !s.is_empty());
+        match (translations, single_label) {
+            (Some(json), _) => json,
+            (None, Some(label)) => serde_json::json!({"en": label}).to_string(),
+            _ => default_spoiler_labels_json(),
+        }
+    };
     let media_base = SiteConfig::load(&state.project_dir)
         .map(|c| c.media.base_url())
         .unwrap_or_else(|_| "/media".to_string());
 
     let result = tokio::time::timeout(COMPILE_TIMEOUT, tokio::task::spawn_blocking(move || {
-        compile_typst(&payload.body, &lib_sources, &reveal_label, &media_base)
+        compile_typst(&payload.body, &lib_sources, &spoiler_labels_json, &media_base)
     }))
     .await;
 

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use super::{require_admin, ApiError};
+use serde_json;
 
 // ── Value kinds ───────────────────────────────────────────────────────────────
 
@@ -28,6 +29,9 @@ enum ValueKind {
     /// Either empty string or a `data:image/...;base64,...` URL.
     /// Validated to prevent CSS injection via the placeholder-image var.
     DataUrlOrEmpty,
+    /// JSON object with string keys and string values, up to `max_len` bytes.
+    /// Used for locale maps like `{"en":"Spoiler","ja":"ネタバレ"}`.
+    JsonStringMap { max_len: usize },
 }
 
 impl ValueKind {
@@ -60,6 +64,11 @@ impl ValueKind {
                             .map_or(false, |b64| b64.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='))
                 }
             }
+            ValueKind::JsonStringMap { max_len } => {
+                value.len() <= max_len && {
+                    serde_json::from_str::<HashMap<String, String>>(value).is_ok()
+                }
+            }
         }
     }
 
@@ -77,6 +86,8 @@ impl ValueKind {
                 format!("'{key}' must be one of: {}", variants.join(", ")),
             ValueKind::DataUrlOrEmpty =>
                 format!("'{key}' must be empty or a base64 data:image/... URL"),
+            ValueKind::JsonStringMap { max_len } =>
+                format!("'{key}' must be a JSON object with string values, at most {max_len} bytes"),
         }
     }
 }
@@ -116,6 +127,9 @@ static COMPONENTS: &[ComponentDef] = &[
             KeyDef { key: "placeholder_bg",       kind: ValueKind::HexColor,                     default: "#111111"  },
             KeyDef { key: "placeholder_fg",       kind: ValueKind::HexColor,                     default: "#ffffff"  },
             KeyDef { key: "reveal_label",         kind: ValueKind::Text { max_len: 200 },        default: "⚠ Spoiler — click to reveal" },
+            KeyDef { key: "reveal_preset",        kind: ValueKind::Enum { variants: &["spoiler", "nsfw", "content_warning", "answer", "hidden", "custom"] }, default: "spoiler" },
+            KeyDef { key: "reveal_icon",          kind: ValueKind::Text { max_len: 100 },        default: "⚠️" },
+            KeyDef { key: "reveal_translations",  kind: ValueKind::JsonStringMap { max_len: 4000 }, default: "{}" },
             KeyDef { key: "placeholder_pattern",  kind: ValueKind::Enum { variants: &["none", "stripes", "crosshatch", "dots", "image"] }, default: "none" },
             KeyDef { key: "placeholder_image",    kind: ValueKind::DataUrlOrEmpty,               default: ""         },
         ],
@@ -375,8 +389,8 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
     }}
     /* Revealed body is clickable — cursor signals re-hide affordance.
        Video elements are excluded (their controls should work normally). */
-    .sp-toggle:checked ~ .sp-wrap .sp-body {{ cursor: pointer; }}
-    .sp-toggle:checked ~ .sp-wrap .sp-body video {{ cursor: auto; }}
+    .sakka-spoiler .sp-toggle:checked ~ .sp-wrap .sp-body {{ cursor: pointer; }}
+    .sakka-spoiler .sp-toggle:checked ~ .sp-wrap .sp-body video {{ cursor: auto; }}
   </style>
 </head>
 <body>
@@ -404,90 +418,104 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
 
 <div class="preview-section" data-mode="blur">
   <h2>Blur — text</h2>
-  <input type="checkbox" id="s1" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-blur">
-      <div class="sp-body demo-text">
-        Snape kills Dumbledore. The Red Wedding happens in season 3.
-        Darth Vader is Luke's father.
+  <div class="sakka-spoiler">
+    <input type="checkbox" id="s1" class="sp-toggle">
+    <div class="sp-wrap">
+      <div class="sp-blur">
+        <div class="sp-body demo-text">
+          Snape kills Dumbledore. The Red Wedding happens in season 3.
+          Darth Vader is Luke's father.
+        </div>
       </div>
+      <label for="s1" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
-    <label for="s1" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
 </div>
 
 <div class="preview-section" data-mode="blur">
   <h2>Blur — image</h2>
-  <input type="checkbox" id="s2" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-blur">
-      <div class="sp-body">
-        {img_venus}
+  <div class="sakka-spoiler">
+    <input type="checkbox" id="s2" class="sp-toggle">
+    <div class="sp-wrap">
+      <div class="sp-blur">
+        <div class="sp-body">
+          {img_venus}
+        </div>
       </div>
+      <label for="s2" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
-    <label for="s2" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
 </div>
 
 <div class="preview-section" data-mode="blur">
   <h2>Blur — video</h2>
-  <input type="checkbox" id="s3" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-blur">
-      <div class="sp-body">
-        {vid_bbb}
+  <div class="sakka-spoiler">
+    <input type="checkbox" id="s3" class="sp-toggle">
+    <div class="sp-wrap">
+      <div class="sp-blur">
+        <div class="sp-body">
+          {vid_bbb}
+        </div>
       </div>
+      <label for="s3" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
-    <label for="s3" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
 </div>
 
 <div class="preview-section" data-mode="box">
   <h2>Box — text</h2>
-  <input type="checkbox" id="s4" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-body demo-text">
-      Snape kills Dumbledore. The Red Wedding happens in season 3.
-      Darth Vader is Luke's father.
+  <div class="sakka-spoiler">
+    <input type="checkbox" id="s4" class="sp-toggle">
+    <div class="sp-wrap">
+      <div class="sp-body demo-text">
+        Snape kills Dumbledore. The Red Wedding happens in season 3.
+        Darth Vader is Luke's father.
+      </div>
+      <label for="s4" class="sp-btn sp-btn-dark"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
-    <label for="s4" class="sp-btn sp-btn-dark"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
 </div>
 
 <div class="preview-section" data-mode="box">
   <h2>Box — image</h2>
-  <input type="checkbox" id="s5" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-body">
-      <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
+  <div class="sakka-spoiler">
+    <input type="checkbox" id="s5" class="sp-toggle">
+    <div class="sp-wrap">
+      <div class="sp-body">
+        <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
+      </div>
+      <label for="s5" class="sp-btn sp-btn-dark"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
-    <label for="s5" class="sp-btn sp-btn-dark"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
 </div>
 
 <div class="preview-section" data-mode="mosaic">
   <h2>Mosaic — image</h2>
-  <input type="checkbox" id="s6" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-censored">
-      <div class="sp-body">
-        {img_venus}
+  <div class="sakka-spoiler">
+    <input type="checkbox" id="s6" class="sp-toggle">
+    <div class="sp-wrap">
+      <div class="sp-censored">
+        <div class="sp-body">
+          {img_venus}
+        </div>
       </div>
+      <label for="s6" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
-    <label for="s6" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
 </div>
 
 <div class="preview-section" data-mode="mosaic">
   <h2>Mosaic — video</h2>
-  <input type="checkbox" id="s7" class="sp-toggle">
-  <div class="sp-wrap">
-    <div class="sp-censored">
-      <div class="sp-body">
-        {vid_bbb}
+  <div class="sakka-spoiler">
+    <input type="checkbox" id="s7" class="sp-toggle">
+    <div class="sp-wrap">
+      <div class="sp-censored">
+        <div class="sp-body">
+          {vid_bbb}
+        </div>
       </div>
+      <label for="s7" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
-    <label for="s7" class="sp-btn"><span class="sp-btn-label">{reveal_label}</span></label>
   </div>
 </div>
 
