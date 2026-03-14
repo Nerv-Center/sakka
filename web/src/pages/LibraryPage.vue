@@ -3,18 +3,18 @@ import { ref, computed, watch } from 'vue'
 import {
   listLibModules, updateLibModule, deleteLibModule,
   listBundles, searchPackages, freezeBundle,
-} from '../api/client'
-import type { LibModule, BundleInfo, PackageInfo } from '../api/types'
-import PageHeader from '../components/ui/PageHeader.vue'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
-import SectionCard from '../components/ui/SectionCard.vue'
-import SearchSelect from '../components/SearchSelect.vue'
-import BundleCard from '../components/library/BundleCard.vue'
-import PackageCard from '../components/library/PackageCard.vue'
-import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
-import EmptyState from '../components/ui/EmptyState.vue'
-import StatCard from '../components/ui/StatCard.vue'
-import { usePageLoad } from '../composables/usePageLoad'
+} from '@/api/client'
+import type { LibModule, BundleInfo, PackageInfo } from '@/api/types'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
+import BundleCard from '@/components/library/BundleCard.vue'
+import PackageCard from '@/components/library/PackageCard.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import StatCard from '@/components/ui/StatCard.vue'
+import { usePageLoad } from '@/composables/usePageLoad'
 
 // --- State ---
 const tab = ref<'modules' | 'browse'>('modules')

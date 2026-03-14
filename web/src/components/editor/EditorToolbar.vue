@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { useEditorLayout } from '../../composables/useEditorLayout'
-import { useEditorState } from '../../composables/useEditorState'
-import { useLocale } from '../../composables/useLocale'
-import { EDITOR_BLOCKS } from '../../editor/blocks'
+import { useEditorLayout } from '@/composables/useEditorLayout'
+import { useEditorState } from '@/composables/useEditorState'
+import { useLocale } from '@/composables/useLocale'
+import { EDITOR_BLOCKS } from '@/editor/blocks'
 
 defineProps<{
   saveStatus: 'idle' | 'saved'

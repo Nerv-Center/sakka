@@ -3,16 +3,16 @@ import { ref, computed } from 'vue'
 import {
   getSettings, listThemes, listSpaces,
   createTheme, deleteTheme,
-} from '../api/client'
-import type { ThemeInfo, SpaceInfo } from '../api/types'
-import PageHeader from '../components/ui/PageHeader.vue'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
-import SectionCard from '../components/ui/SectionCard.vue'
-import SearchSelect from '../components/SearchSelect.vue'
-import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
-import EmptyState from '../components/ui/EmptyState.vue'
-import ItemRow from '../components/ui/ItemRow.vue'
-import { usePageLoad } from '../composables/usePageLoad'
+} from '@/api/client'
+import type { ThemeInfo, SpaceInfo } from '@/api/types'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import ItemRow from '@/components/ui/ItemRow.vue'
+import { usePageLoad } from '@/composables/usePageLoad'
 
 const themeList = ref<ThemeInfo[]>([])
 const defaultTheme = ref('')

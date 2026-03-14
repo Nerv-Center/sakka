@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import SearchSelect from '../SearchSelect.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
 
 defineProps<{
   spaceOptions: { name: string; slug: string }[]

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia } from '../api/client'
-import type { AdminMediaEntry, MediaUsage, SpaceInfo } from '../api/types'
-import PageHeader from '../components/ui/PageHeader.vue'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
-import ConfirmModal from '../components/ui/ConfirmModal.vue'
-import BaseModal from '../components/ui/BaseModal.vue'
-import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
-import EmptyState from '../components/ui/EmptyState.vue'
-import { usePageLoad } from '../composables/usePageLoad'
-import { classifyMedia, mediaIcon, fileExtension, isPreviewable, type MediaCategory } from '../utils/mediaTypes'
+import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia } from '@/api/client'
+import type { AdminMediaEntry, MediaUsage, SpaceInfo } from '@/api/types'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { classifyMedia, mediaIcon, fileExtension, isPreviewable, type MediaCategory } from '@/utils/mediaTypes'
 
 const router = useRouter()
 

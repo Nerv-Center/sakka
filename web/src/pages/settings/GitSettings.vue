@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue'
-import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '../../api/client'
-import type { GitStatus, GitConfigResponse } from '../../api/types'
-import { useSettingsSave } from '../../composables/useSettingsSave'
-import { usePageLoad } from '../../composables/usePageLoad'
-import { useFormSnapshot } from '../../composables/useFormSnapshot'
-import ErrorBanner from '../../components/ui/ErrorBanner.vue'
-import LoadingPlaceholder from '../../components/ui/LoadingPlaceholder.vue'
-import FormField from '../../components/ui/FormField.vue'
-import SectionCard from '../../components/ui/SectionCard.vue'
-import SearchSelect from '../../components/SearchSelect.vue'
+import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '@/api/client'
+import type { GitStatus, GitConfigResponse } from '@/api/types'
+import { useSettingsSave } from '@/composables/useSettingsSave'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import FormField from '@/components/ui/FormField.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
 
 const status = ref<GitStatus | null>(null)
 const config = ref<GitConfigResponse | null>(null)

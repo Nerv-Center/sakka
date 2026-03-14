@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { settingsSections } from '../pages/settings/sections'
+import { settingsSections } from '@/pages/settings/sections'
 
 const router = createRouter({
   history: createWebHistory('/_kanri/'),

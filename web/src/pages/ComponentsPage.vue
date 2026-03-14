@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { listComponents } from '../api/client'
-import type { ComponentInfo } from '../api/types'
-import { usePageLoad } from '../composables/usePageLoad'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
-import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
+import { listComponents } from '@/api/client'
+import type { ComponentInfo } from '@/api/types'
+import { usePageLoad } from '@/composables/usePageLoad'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 
 const router = useRouter()
 const search = ref('')

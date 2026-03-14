@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { listLibModules } from '../../api/client'
-import type { LibModule } from '../../api/types'
-import { useEditorState } from '../../composables/useEditorState'
+import { listLibModules } from '@/api/client'
+import type { LibModule } from '@/api/types'
+import { useEditorState } from '@/composables/useEditorState'
 
 defineProps<{ zone: 'header' | 'panel' }>()
 

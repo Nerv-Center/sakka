@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { VersionEntry } from '../../api/types'
-import { useLocale } from '../../composables/useLocale'
+import type { VersionEntry } from '@/api/types'
+import { useLocale } from '@/composables/useLocale'
 
 defineProps<{
   entries: VersionEntry[]

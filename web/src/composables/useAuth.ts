@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { UserInfo } from '../api/types'
+import type { UserInfo } from '@/api/types'
 
 // Module-level singleton — shared across all components.
 const user = ref<UserInfo | null>(null)

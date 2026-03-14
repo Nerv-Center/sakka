@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type EditorView } from '@codemirror/view'
 import { type ShallowRef, ref, onMounted } from 'vue'
-import { getSnippets, type SnippetDef } from '../../api/client'
+import { getSnippets, type SnippetDef } from '@/api/client'
 
 const props = defineProps<{
   editorView: ShallowRef<EditorView | null>

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { listTrash, restorePost, permanentlyDelete } from '../api/client'
-import type { TrashedPost } from '../api/types'
-import PageHeader from '../components/ui/PageHeader.vue'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
-import ConfirmModal from '../components/ui/ConfirmModal.vue'
-import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
-import EmptyState from '../components/ui/EmptyState.vue'
-import BulkActionBar from '../components/ui/BulkActionBar.vue'
-import { useLocale } from '../composables/useLocale'
-import { usePageLoad } from '../composables/usePageLoad'
-import { useSelection } from '../composables/useSelection'
+import { listTrash, restorePost, permanentlyDelete } from '@/api/client'
+import type { TrashedPost } from '@/api/types'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import BulkActionBar from '@/components/ui/BulkActionBar.vue'
+import { useLocale } from '@/composables/useLocale'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useSelection } from '@/composables/useSelection'
 
 const { formatRelative } = useLocale()
 

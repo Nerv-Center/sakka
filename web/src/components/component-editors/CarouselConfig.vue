@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import iconFill from '../../assets/icons/fit-fill.svg?raw'
-import iconContain from '../../assets/icons/fit-contain.svg?raw'
-import iconCover from '../../assets/icons/fit-cover.svg?raw'
+import iconFill from '@/assets/icons/fit-fill.svg?raw'
+import iconContain from '@/assets/icons/fit-contain.svg?raw'
+import iconCover from '@/assets/icons/fit-cover.svg?raw'
 
 defineProps<{
   config: Record<string, string>

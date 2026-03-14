@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import type { PostEntry, SpaceInfo } from '../api/types'
+import type { PostEntry, SpaceInfo } from '@/api/types'
 
 const props = defineProps<{
   posts: PostEntry[]

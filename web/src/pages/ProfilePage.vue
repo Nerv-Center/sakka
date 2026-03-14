@@ -9,11 +9,11 @@ import {
   startTotpSetup,
   confirmTotpSetup,
   deleteTotp,
-} from '../api/client'
+} from '@/api/client'
 import { startRegistration } from '@simplewebauthn/browser'
-import { useAuth } from '../composables/useAuth'
-import type { PasskeyInfo } from '../api/types'
-import ItemRow from '../components/ui/ItemRow.vue'
+import { useAuth } from '@/composables/useAuth'
+import type { PasskeyInfo } from '@/api/types'
+import ItemRow from '@/components/ui/ItemRow.vue'
 
 const { user } = useAuth()
 

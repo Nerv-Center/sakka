@@ -10,10 +10,10 @@ import {
   getOidcProviders,
   exchangeOidcCode,
   verifyTotp,
-} from '../api/client'
+} from '@/api/client'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { useAuth } from '../composables/useAuth'
-import type { OidcProvider } from '../api/types'
+import { useAuth } from '@/composables/useAuth'
+import type { OidcProvider } from '@/api/types'
 
 const router = useRouter()
 const route  = useRoute()

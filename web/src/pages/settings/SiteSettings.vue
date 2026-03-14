@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getSettings, updateSettings, triggerBuild } from '../../api/client'
-import { usePageLoad } from '../../composables/usePageLoad'
-import { useFormSnapshot } from '../../composables/useFormSnapshot'
-import { useSettingsSave } from '../../composables/useSettingsSave'
-import ErrorBanner from '../../components/ui/ErrorBanner.vue'
-import LoadingPlaceholder from '../../components/ui/LoadingPlaceholder.vue'
-import FormField from '../../components/ui/FormField.vue'
-import SectionCard from '../../components/ui/SectionCard.vue'
-import SearchSelect from '../../components/SearchSelect.vue'
+import { getSettings, updateSettings, triggerBuild } from '@/api/client'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useSettingsSave } from '@/composables/useSettingsSave'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import FormField from '@/components/ui/FormField.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
 
 const title = ref('')
 const baseUrl = ref('')

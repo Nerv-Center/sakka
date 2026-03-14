@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { listInvitations, createInvitation, revokeInvitation } from '../../api/client'
-import { usePageLoad } from '../../composables/usePageLoad'
-import type { InvitationEntry, CreateInvitationResponse } from '../../api/types'
-import ErrorBanner from '../../components/ui/ErrorBanner.vue'
-import LoadingPlaceholder from '../../components/ui/LoadingPlaceholder.vue'
+import { listInvitations, createInvitation, revokeInvitation } from '@/api/client'
+import { usePageLoad } from '@/composables/usePageLoad'
+import type { InvitationEntry, CreateInvitationResponse } from '@/api/types'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 
 const invitations = ref<InvitationEntry[]>([])
 const actionError = ref('')

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { MediaEntry } from '../../api/types'
-import { uploadMedia } from '../../api/client'
-import { isImageFile } from '../../utils/mediaTypes'
+import type { MediaEntry } from '@/api/types'
+import { uploadMedia } from '@/api/client'
+import { isImageFile } from '@/utils/mediaTypes'
 
 const props = defineProps<{
   body: string

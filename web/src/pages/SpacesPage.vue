@@ -4,17 +4,17 @@ import { useRouter } from 'vue-router'
 import {
   getSettings, listSpaces, listCategories,
   createSpace, updateSpace,
-} from '../api/client'
-import type { SpaceInfo, CategoryInfo } from '../api/types'
-import PageHeader from '../components/ui/PageHeader.vue'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
-import FormField from '../components/ui/FormField.vue'
-import SectionCard from '../components/ui/SectionCard.vue'
-import SearchSelect from '../components/SearchSelect.vue'
-import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
-import EmptyState from '../components/ui/EmptyState.vue'
-import ItemRow from '../components/ui/ItemRow.vue'
-import { usePageLoad } from '../composables/usePageLoad'
+} from '@/api/client'
+import type { SpaceInfo, CategoryInfo } from '@/api/types'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import FormField from '@/components/ui/FormField.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import ItemRow from '@/components/ui/ItemRow.vue'
+import { usePageLoad } from '@/composables/usePageLoad'
 
 const router = useRouter()
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { PackageInfo } from '../../api/types'
+import type { PackageInfo } from '@/api/types'
 
 const props = defineProps<{
   pkg: PackageInfo

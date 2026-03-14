@@ -1,5 +1,5 @@
 import { ref, onBeforeUnmount } from 'vue'
-import { classifyValue } from '../utils/css-vars'
+import { classifyValue } from '@/utils/css-vars'
 
 export function useColorPicker() {
   const openPicker = ref<string | null>(null)

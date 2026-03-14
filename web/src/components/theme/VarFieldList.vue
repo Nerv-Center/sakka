@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { BaseCssVar } from '../../utils/css-vars'
-import { varLabel, RANGE_META, parseRangeValue, formatRangeValue } from '../../utils/css-vars'
+import type { BaseCssVar } from '@/utils/css-vars'
+import { varLabel, RANGE_META, parseRangeValue, formatRangeValue } from '@/utils/css-vars'
 
 defineProps<{
   vars: BaseCssVar[]

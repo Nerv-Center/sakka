@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { getSettings, updateSettings } from '../../api/client'
-import { useSettingsSave } from '../../composables/useSettingsSave'
-import { useFormSnapshot } from '../../composables/useFormSnapshot'
-import ErrorBanner from '../../components/ui/ErrorBanner.vue'
-import SectionCard from '../../components/ui/SectionCard.vue'
-import FormField from '../../components/ui/FormField.vue'
+import { getSettings, updateSettings } from '@/api/client'
+import { useSettingsSave } from '@/composables/useSettingsSave'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import FormField from '@/components/ui/FormField.vue'
 
 const tinymistLsp = ref(true)
 const tinymistPath = ref('')

@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite'
+import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 
@@ -29,6 +30,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
       // Browser polyfill for Node's EventEmitter, required by codemirror-languageserver
       events: 'events',
     },

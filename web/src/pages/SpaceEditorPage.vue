@@ -7,21 +7,21 @@ import {
   getSpace, updateSpace, getSettings,
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
-} from '../api/client'
-import type { SpaceInfo, CategoryInfo, PostInfo } from '../api/types'
-import { colorToHex } from '../utils/css-vars'
-import { useSaveState } from '../composables/useSaveState'
-import { usePageLoad } from '../composables/usePageLoad'
-import { useFormSnapshot } from '../composables/useFormSnapshot'
-import { useColorPicker } from '../composables/useColorPicker'
-import PageHeader from '../components/ui/PageHeader.vue'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
-import SectionCard from '../components/ui/SectionCard.vue'
-import ConfirmModal from '../components/ui/ConfirmModal.vue'
-import DeleteCategoryModal from '../components/DeleteCategoryModal.vue'
-import MediaPickerModal from '../components/MediaPickerModal.vue'
-import SearchSelect from '../components/SearchSelect.vue'
-import LayoutPicker from '../components/LayoutPicker.vue'
+} from '@/api/client'
+import type { SpaceInfo, CategoryInfo, PostInfo } from '@/api/types'
+import { colorToHex } from '@/utils/css-vars'
+import { useSaveState } from '@/composables/useSaveState'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useColorPicker } from '@/composables/useColorPicker'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
+import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
+import LayoutPicker from '@/components/LayoutPicker.vue'
 
 const route = useRoute()
 const router = useRouter()

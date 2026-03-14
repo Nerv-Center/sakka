@@ -2,8 +2,8 @@
 import { ref, computed } from 'vue'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
-import { colorToHex } from '../../utils/css-vars'
-import { useColorPicker } from '../../composables/useColorPicker'
+import { colorToHex } from '@/utils/css-vars'
+import { useColorPicker } from '@/composables/useColorPicker'
 import { PATTERN_CSS, PRESETS, ICON_OPTIONS, LANGUAGES, resolveTranslations } from './spoiler'
 import type { PresetKey } from './spoiler'
 

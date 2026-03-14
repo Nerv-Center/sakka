@@ -1,6 +1,6 @@
 import { ref, computed, shallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
-import type { SpaceInfo, CategoryInfo, TagInfo, PostFull } from '../api/types'
+import type { SpaceInfo, CategoryInfo, TagInfo, PostFull } from '@/api/types'
 
 // Module-level singleton state (same pattern as useLocale)
 const title = ref('')

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
 import { settingsSections } from './settings/sections'
-import PageHeader from '../components/ui/PageHeader.vue'
-import { provideSettingsSave } from '../composables/useSettingsSave'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import { provideSettingsSave } from '@/composables/useSettingsSave'
 
 const route = useRoute()
 const { isDirty, saving, saveStatus, save } = provideSettingsSave()

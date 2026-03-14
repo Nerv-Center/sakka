@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { listMedia } from '../api/client'
-import type { MediaEntry } from '../api/types'
-import { isImageFile } from '../utils/mediaTypes'
+import { listMedia } from '@/api/client'
+import type { MediaEntry } from '@/api/types'
+import { isImageFile } from '@/utils/mediaTypes'
 import BaseModal from './ui/BaseModal.vue'
 
 const emit = defineEmits<{

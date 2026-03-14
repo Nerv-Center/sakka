@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getHomeSections, updateHomeSections, triggerBuild } from '../api/client'
-import { usePageLoad } from '../composables/usePageLoad'
-import { useSaveState } from '../composables/useSaveState'
+import { getHomeSections, updateHomeSections, triggerBuild } from '@/api/client'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useSaveState } from '@/composables/useSaveState'
 
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 

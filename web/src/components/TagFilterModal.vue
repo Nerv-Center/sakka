@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import type { TagInfo } from '../api/types'
+import type { TagInfo } from '@/api/types'
 import BaseModal from './ui/BaseModal.vue'
 
 const props = defineProps<{

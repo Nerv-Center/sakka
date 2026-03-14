@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import type { CategoryInfo, PostInfo, SpaceInfo } from '../api/types'
-import { listCategories } from '../api/client'
+import type { CategoryInfo, PostInfo, SpaceInfo } from '@/api/types'
+import { listCategories } from '@/api/client'
 import SearchSelect from './SearchSelect.vue'
 import BaseModal from './ui/BaseModal.vue'
 

@@ -1,13 +1,13 @@
 import type { Component } from 'vue'
 
-import LocationBlock from '../components/editor/LocationBlock.vue'
-import TitleBlock from '../components/editor/TitleBlock.vue'
-import SummaryBlock from '../components/editor/SummaryBlock.vue'
-import TagsBlock from '../components/editor/TagsBlock.vue'
-import PublishingBlock from '../components/editor/PublishingBlock.vue'
-import LibraryBlock from '../components/editor/LibraryBlock.vue'
-import LicenseBlock from '../components/editor/LicenseBlock.vue'
-import CoverBlock from '../components/editor/CoverBlock.vue'
+import LocationBlock from '@/components/editor/LocationBlock.vue'
+import TitleBlock from '@/components/editor/TitleBlock.vue'
+import SummaryBlock from '@/components/editor/SummaryBlock.vue'
+import TagsBlock from '@/components/editor/TagsBlock.vue'
+import PublishingBlock from '@/components/editor/PublishingBlock.vue'
+import LibraryBlock from '@/components/editor/LibraryBlock.vue'
+import LicenseBlock from '@/components/editor/LicenseBlock.vue'
+import CoverBlock from '@/components/editor/CoverBlock.vue'
 
 export type BlockZone = 'header' | 'panel'
 

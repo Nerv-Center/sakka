@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import type { FontFamily } from '../../api/types'
-import { uploadThemeFont, deleteThemeFont, triggerBuild } from '../../api/client'
+import type { FontFamily } from '@/api/types'
+import { uploadThemeFont, deleteThemeFont, triggerBuild } from '@/api/client'
 
 const props = defineProps<{
   families: FontFamily[]

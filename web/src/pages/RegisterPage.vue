@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { register } from '../api/client'
-import { useAuth } from '../composables/useAuth'
+import { register } from '@/api/client'
+import { useAuth } from '@/composables/useAuth'
 
 const router = useRouter()
 const route  = useRoute()

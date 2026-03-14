@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useEditorState } from '../../composables/useEditorState'
-import MediaPickerModal from '../MediaPickerModal.vue'
+import { useEditorState } from '@/composables/useEditorState'
+import MediaPickerModal from '@/components/MediaPickerModal.vue'
 
 defineProps<{ zone: 'header' | 'panel' }>()
 

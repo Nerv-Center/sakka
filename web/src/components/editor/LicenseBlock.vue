@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useEditorState } from '../../composables/useEditorState'
-import { LICENSE_OPTIONS, licenseName } from '../../data/licenses'
-import SearchSelect from '../SearchSelect.vue'
+import { useEditorState } from '@/composables/useEditorState'
+import { LICENSE_OPTIONS, licenseName } from '@/data/licenses'
+import SearchSelect from '@/components/SearchSelect.vue'
 
 defineProps<{ zone: 'header' | 'panel' }>()
 

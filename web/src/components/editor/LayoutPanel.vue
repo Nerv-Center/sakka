@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useEditorLayout } from '../../composables/useEditorLayout'
-import { EDITOR_BLOCKS, type BlockZone } from '../../editor/blocks'
+import { useEditorLayout } from '@/composables/useEditorLayout'
+import { EDITOR_BLOCKS, type BlockZone } from '@/editor/blocks'
 
 const {
   allHeaderBlocks, allPanelBlocks,

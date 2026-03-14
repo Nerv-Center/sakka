@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useEditorState } from '../../composables/useEditorState'
-import { useLocale } from '../../composables/useLocale'
-import ToggleSwitch from '../ui/ToggleSwitch.vue'
-import DateInput from '../ui/DateInput.vue'
-import SearchSelect from '../SearchSelect.vue'
+import { useEditorState } from '@/composables/useEditorState'
+import { useLocale } from '@/composables/useLocale'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import DateInput from '@/components/ui/DateInput.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 

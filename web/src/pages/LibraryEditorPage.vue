@@ -5,12 +5,12 @@ import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { typstLanguage } from '../editor/typstHighlight'
-import { typstAutocomplete } from '../editor/typstAutocomplete'
-import { getLibModule, updateLibModule } from '../api/client'
-import { useSaveState } from '../composables/useSaveState'
-import { usePageLoad } from '../composables/usePageLoad'
-import ErrorBanner from '../components/ui/ErrorBanner.vue'
+import { typstLanguage } from '@/editor/typstHighlight'
+import { typstAutocomplete } from '@/editor/typstAutocomplete'
+import { getLibModule, updateLibModule } from '@/api/client'
+import { useSaveState } from '@/composables/useSaveState'
+import { usePageLoad } from '@/composables/usePageLoad'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 
 const route = useRoute()
 const router = useRouter()

@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import type { UiEditorGroup } from '../ui/UiEditor.vue'
+import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 
 export type PostFn = (msg: object) => void
 export type InjectVarFn = (name: string, value: string) => void

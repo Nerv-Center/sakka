@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
-import EmptyState from '../ui/EmptyState.vue'
-import Badge from '../ui/Badge.vue'
+import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import Badge from '@/components/ui/Badge.vue'
 
 const props = defineProps<{
   posts: PostEntry[]

@@ -1,5 +1,5 @@
 import { ref, computed } from 'vue'
-import { EDITOR_BLOCKS, type BlockZone } from '../editor/blocks'
+import { EDITOR_BLOCKS, type BlockZone } from '@/editor/blocks'
 
 export interface BlockPlacement {
   key: string

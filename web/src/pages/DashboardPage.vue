@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSpaces } from '../api/client'
-import type { PostEntry, SpaceInfo } from '../api/types'
-import PageHeader from '../components/ui/PageHeader.vue'
-import NewPostModal from '../components/ui/NewPostModal.vue'
-import LoadingPlaceholder from '../components/ui/LoadingPlaceholder.vue'
-import StatCard from '../components/ui/StatCard.vue'
-import Badge from '../components/ui/Badge.vue'
-import { usePageLoad } from '../composables/usePageLoad'
-import { useLocale } from '../composables/useLocale'
+import { listAllPosts, listSpaces } from '@/api/client'
+import type { PostEntry, SpaceInfo } from '@/api/types'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import NewPostModal from '@/components/ui/NewPostModal.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import StatCard from '@/components/ui/StatCard.vue'
+import Badge from '@/components/ui/Badge.vue'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useLocale } from '@/composables/useLocale'
 
 const { formatDate } = useLocale()
 const router = useRouter()

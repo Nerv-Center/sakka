@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
-import SearchSelect from '../SearchSelect.vue'
-import ToggleSwitch from '../ui/ToggleSwitch.vue'
-import DateInput from '../ui/DateInput.vue'
-import { LICENSE_OPTIONS } from '../../data/licenses'
+import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
+import SearchSelect from '@/components/SearchSelect.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import DateInput from '@/components/ui/DateInput.vue'
+import { LICENSE_OPTIONS } from '@/data/licenses'
 
 const props = defineProps<{
   post: PostEntry

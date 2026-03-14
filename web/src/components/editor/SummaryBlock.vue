@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useEditorState } from '../../composables/useEditorState'
+import { useEditorState } from '@/composables/useEditorState'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 

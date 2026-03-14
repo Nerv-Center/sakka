@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getComponentConfig, updateComponentConfig } from '../api/client'
-import { useSaveState } from '../composables/useSaveState'
-import { usePageLoad } from '../composables/usePageLoad'
-import UiEditor from '../components/ui/UiEditor.vue'
-import { EDITORS } from '../components/component-editors'
+import { getComponentConfig, updateComponentConfig } from '@/api/client'
+import { useSaveState } from '@/composables/useSaveState'
+import { usePageLoad } from '@/composables/usePageLoad'
+import UiEditor from '@/components/ui/UiEditor.vue'
+import { EDITORS } from '@/components/component-editors'
 
 const route = useRoute()
 const router = useRouter()

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import type { PostEntry, UpdatePost, TagInfo } from '../../api/types'
-import { useLocale } from '../../composables/useLocale'
-import { useSelection } from '../../composables/useSelection'
-import { licenseName } from '../../data/licenses'
-import BulkActionBar from '../ui/BulkActionBar.vue'
-import Badge from '../ui/Badge.vue'
+import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
+import { useLocale } from '@/composables/useLocale'
+import { useSelection } from '@/composables/useSelection'
+import { licenseName } from '@/data/licenses'
+import BulkActionBar from '@/components/ui/BulkActionBar.vue'
+import Badge from '@/components/ui/Badge.vue'
 import QuickEditRow from './QuickEditRow.vue'
 
 const { formatDate } = useLocale()

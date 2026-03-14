@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getMediaConfig, updateMediaConfig } from '../../api/client'
-import type { MediaConfigResponse } from '../../api/types'
-import { useSettingsSave } from '../../composables/useSettingsSave'
-import { usePageLoad } from '../../composables/usePageLoad'
-import { useFormSnapshot } from '../../composables/useFormSnapshot'
-import ErrorBanner from '../../components/ui/ErrorBanner.vue'
-import LoadingPlaceholder from '../../components/ui/LoadingPlaceholder.vue'
-import FormField from '../../components/ui/FormField.vue'
-import SectionCard from '../../components/ui/SectionCard.vue'
-import SearchSelect from '../../components/SearchSelect.vue'
+import { getMediaConfig, updateMediaConfig } from '@/api/client'
+import type { MediaConfigResponse } from '@/api/types'
+import { useSettingsSave } from '@/composables/useSettingsSave'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import FormField from '@/components/ui/FormField.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
 
 const config = ref<MediaConfigResponse | null>(null)
 

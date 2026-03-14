@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { listAllPosts, listSpaces } from '../api/client'
-import type { PostEntry, SpaceInfo } from '../api/types'
-import CommandPalette from '../components/CommandPalette.vue'
-import { useAuth } from '../composables/useAuth'
+import { listAllPosts, listSpaces } from '@/api/client'
+import type { PostEntry, SpaceInfo } from '@/api/types'
+import CommandPalette from '@/components/CommandPalette.vue'
+import { useAuth } from '@/composables/useAuth'
 
 const route = useRoute()
 const { user, logout } = useAuth()

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, computed } from 'vue'
-import type { PostEntry, SpaceInfo, CategoryInfo } from '../../api/types'
-import { listSpaces, listCategories } from '../../api/client'
-import SearchSelect from '../SearchSelect.vue'
+import type { PostEntry, SpaceInfo, CategoryInfo } from '@/api/types'
+import { listSpaces, listCategories } from '@/api/client'
+import SearchSelect from '@/components/SearchSelect.vue'
 import BaseModal from './BaseModal.vue'
 
 const props = defineProps<{

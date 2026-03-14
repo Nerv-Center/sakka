@@ -6,7 +6,7 @@ import {
   finishPasskeyRegistration,
   startTotpSetup,
   confirmTotpSetup,
-} from '../api/client'
+} from '@/api/client'
 import { startRegistration } from '@simplewebauthn/browser'
 
 const router = useRouter()

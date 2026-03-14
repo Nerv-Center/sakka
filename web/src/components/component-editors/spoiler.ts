@@ -1,4 +1,4 @@
-import type { UiEditorGroup } from '../ui/UiEditor.vue'
+import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import type { PostFn, InjectVarFn } from './types'
 
 export const groups: UiEditorGroup[] = [

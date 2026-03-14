@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '../../api/client'
-import { useFormSnapshot } from '../../composables/useFormSnapshot'
-import { useSettingsSave } from '../../composables/useSettingsSave'
-import { usePageLoad } from '../../composables/usePageLoad'
-import type { HoneypotEntry } from '../../api/types'
-import ErrorBanner from '../../components/ui/ErrorBanner.vue'
-import SectionCard from '../../components/ui/SectionCard.vue'
+import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '@/api/client'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useSettingsSave } from '@/composables/useSettingsSave'
+import { usePageLoad } from '@/composables/usePageLoad'
+import type { HoneypotEntry } from '@/api/types'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
 
 // ── Tier definitions ──
 

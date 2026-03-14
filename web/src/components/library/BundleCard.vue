@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BundleInfo } from '../../api/types'
+import type { BundleInfo } from '@/api/types'
 
 defineProps<{
   bundle: BundleInfo

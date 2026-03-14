@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useEditorState } from '../../composables/useEditorState'
-import SearchSelect from '../SearchSelect.vue'
+import { useEditorState } from '@/composables/useEditorState'
+import SearchSelect from '@/components/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
