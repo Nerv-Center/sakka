@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.25.0 - 2026-03-14
+#### Features
+- (**web**) drag-and-drop media upload in editor - (5644c29) - 0xdev
+- data-driven snippet toolbar with API endpoint - (0455687) - 0xdev
+- spoiler label i18n — presets, icons, and locale-aware reveal text - (ebe6261) - 0xdev
+#### Refactoring
+- (**web**) deduplicate image regex + fix type safety - (48dd6ab) - 0xdev
+
+- - -
+
+## engine-0.29.0 - 2026-03-14
+#### Features
+- data-driven snippet toolbar with API endpoint - (0455687) - 0xdev
+- spoiler label i18n — presets, icons, and locale-aware reveal text - (ebe6261) - 0xdev
+
+- - -
+
+## 0.27.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.29.0
+- web bumped to web-0.25.0
+### Global changes
+
+- - -
+
 ## engine-0.28.0 - 2026-03-14
 #### Features
 - (**engine**) security hardening — timeouts, validation, sanitization, audit - (ec1b112) - 0xdev
