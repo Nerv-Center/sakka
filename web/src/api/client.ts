@@ -717,6 +717,20 @@ export function deleteTotp(): Promise<void> {
   return request('/auth/totp', { method: 'DELETE' })
 }
 
+// --- Snippets ---
+
+export interface SnippetDef {
+  label: string
+  icon: string
+  template: string
+  cursor?: number
+  builtin: boolean
+}
+
+export function getSnippets(): Promise<SnippetDef[]> {
+  return request('/snippets')
+}
+
 // --- Components ---
 
 export function listComponents(): Promise<ComponentInfo[]> {

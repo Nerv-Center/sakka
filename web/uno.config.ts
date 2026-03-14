@@ -16,6 +16,10 @@ export default defineConfig({
     'i-carbon-send',
     // Component registry icons (applied via dynamic :class from API)
     'i-carbon-view-off',
+    // Built-in snippet icons (rendered dynamically from /api/snippets)
+    'i-carbon-table',
+    'i-carbon-list',
+    'i-carbon-code',
     'i-carbon-carousel-horizontal',
     // Component editor group icons (applied via dynamic :class)
     'i-sakka-blur-lines',

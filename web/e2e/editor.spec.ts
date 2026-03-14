@@ -1186,19 +1186,31 @@ test.describe('Drag-and-drop media', () => {
     await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // The editor wrapper is the parent of editorRef
-    const editorWrapper = page.locator('.cm-editor').locator('..')
-
-    // Simulate dragenter with Files type
-    await editorWrapper.dispatchEvent('dragenter', {
-      dataTransfer: { types: ['Files'] },
-    })
+    // Simulate dragenter with a real DataTransfer via page.evaluate
+    const editorContainer = page.locator('.cm-editor').locator('..')
+    const box = await editorContainer.boundingBox()
+    await page.evaluate(({ x, y }) => {
+      const dt = new DataTransfer()
+      // Add a dummy file so dt.types includes 'Files'
+      dt.items.add(new File([''], 'test.png', { type: 'image/png' }))
+      const target = document.elementFromPoint(x, y)!
+      let el: Element | null = target
+      while (el && !el.getAttribute?.('class')?.includes('relative')) el = el.parentElement
+      if (!el) el = target
+      el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: dt }))
+    }, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 })
 
     // Drop overlay should appear
     await expect(page.getByText('Drop to upload & insert')).toBeVisible({ timeout: 3000 })
 
     // Simulate dragleave
-    await editorWrapper.dispatchEvent('dragleave', {})
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y)!
+      let el: Element | null = target
+      while (el && !el.getAttribute?.('class')?.includes('relative')) el = el.parentElement
+      if (!el) el = target
+      el.dispatchEvent(new DragEvent('dragleave', { bubbles: true }))
+    }, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 })
 
     // Overlay should disappear
     await expect(page.getByText('Drop to upload & insert')).not.toBeVisible()
@@ -1239,11 +1251,71 @@ test.describe('Drag-and-drop media', () => {
       { pngBase64, filename, x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 },
     )
 
-    // Wait for the #media snippet to appear in the CodeMirror editor
+    // Wait for the #media snippet to appear in the CodeMirror editor.
+    // The editor is on space "example", so uploads are scoped to media/example/.
     const cmContent = page.locator('.cm-content')
-    await expect(cmContent).toContainText(`#media("/media/${filename}")`, { timeout: 10_000 })
+    await expect(cmContent).toContainText(`#media("/media/example/${filename}")`, { timeout: 10_000 })
 
     // Clean up: delete the uploaded file
-    await fetch(`${API}/media/${filename}`, { method: 'DELETE' })
+    await fetch(`${API}/media/example/${filename}`, { method: 'DELETE' })
+  })
+})
+
+test.describe('Snippet Toolbar', () => {
+  test('GET /api/snippets returns built-in snippets', async () => {
+    const res = await fetch(`${API}/snippets`)
+    expect(res.ok).toBe(true)
+    const snippets = await res.json()
+    expect(Array.isArray(snippets)).toBe(true)
+    expect(snippets.length).toBeGreaterThanOrEqual(3)
+
+    const labels = snippets.map((s: any) => s.label)
+    expect(labels).toContain('Table')
+    expect(labels).toContain('Accordion')
+    expect(labels).toContain('Spoiler')
+
+    // Built-ins should be flagged
+    for (const s of snippets.filter((s: any) => ['Table', 'Accordion', 'Spoiler'].includes(s.label))) {
+      expect(s.builtin).toBe(true)
+      expect(s.icon).toBeTruthy()
+      expect(s.template).toBeTruthy()
+    }
+  })
+
+  test('toolbar renders built-in snippet buttons', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Scope to the insert toolbar bar (the border-b row above the editor)
+    const toolbar = page.locator('.cm-editor').locator('..').locator('> div').first()
+
+    // Text formatting buttons should always be present
+    await expect(page.getByRole('button', { name: 'Heading' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Bold' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Italic' })).toBeVisible()
+    await expect(page.getByTitle('Insert media (Ctrl+M)')).toBeVisible()
+    await expect(page.getByTitle('Insert link')).toBeVisible()
+
+    // Built-in snippets from API (loaded async — wait)
+    await expect(page.getByRole('button', { name: 'Table' })).toBeVisible({ timeout: 5000 })
+    await expect(page.getByRole('button', { name: 'Accordion' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Spoiler' })).toBeVisible()
+  })
+
+  test('snippet buttons have correct titles from API data', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Built-in snippet buttons should have title attributes generated from API data
+    await expect(page.locator('button[title="Insert table"]')).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('button[title="Insert accordion"]')).toBeVisible()
+    await expect(page.locator('button[title="Insert spoiler"]')).toBeVisible()
+
+    // Each should have an icon (div with i-carbon-* class)
+    for (const title of ['Insert table', 'Insert accordion', 'Insert spoiler']) {
+      const btn = page.locator(`button[title="${title}"]`)
+      const iconDiv = btn.locator('div[class*="i-carbon-"]')
+      await expect(iconDiv).toBeVisible()
+    }
   })
 })

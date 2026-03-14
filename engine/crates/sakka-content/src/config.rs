@@ -29,6 +29,9 @@ pub struct SiteConfig {
     /// Site icon filename (in media/). Used in og:image social cards.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Custom toolbar snippets. Each entry becomes a button in the editor toolbar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snippets: Vec<SnippetConfig>,
     /// OIDC / OAuth2 providers. Each entry becomes a "Sign in with X" button.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub oidc: Vec<OidcProviderConfig>,
@@ -38,6 +41,19 @@ pub struct SiteConfig {
     /// Admin bar style: "floating" or "strip" (DB-only).
     #[serde(default, skip_serializing)]
     pub admin_bar_style: Option<String>,
+}
+
+/// A custom toolbar snippet defined in `[[snippets]]` in sakka.toml.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct SnippetConfig {
+    /// Button label shown in the toolbar.
+    pub label: String,
+    /// Carbon icon name without the `i-carbon-` prefix (e.g. "information").
+    pub icon: Option<String>,
+    /// Typst template string inserted into the editor.
+    pub template: String,
+    /// Cursor offset from insertion start. If absent, cursor goes to end.
+    pub cursor: Option<usize>,
 }
 
 /// Configuration for a single OIDC / OAuth2 provider.

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { type EditorView } from '@codemirror/view'
-import { type ShallowRef } from 'vue'
+import { type ShallowRef, ref, onMounted } from 'vue'
+import { getSnippets, type SnippetDef } from '../../api/client'
 
 const props = defineProps<{
   editorView: ShallowRef<EditorView | null>
@@ -9,6 +10,24 @@ const props = defineProps<{
 const emit = defineEmits<{
   'open-media-picker': []
 }>()
+
+const builtinSnippets = ref<SnippetDef[]>([])
+const customSnippets = ref<SnippetDef[]>([])
+
+onMounted(async () => {
+  try {
+    const all = await getSnippets()
+    builtinSnippets.value = all.filter(s => s.builtin)
+    customSnippets.value = all.filter(s => !s.builtin)
+  } catch {
+    // Fallback — hardcoded built-ins if API fails
+    builtinSnippets.value = [
+      { label: 'Table', icon: 'table', template: '#sort-table(\n  headers: ([Col 1], [Col 2]),\n  (\n    ([Data], [Data]),\n  ),\n)\n', cursor: 23, builtin: true },
+      { label: 'Accordion', icon: 'list', template: '#accordion("Title")[Content]\n', cursor: 12, builtin: true },
+      { label: 'Spoiler', icon: 'view-off', template: '#spoiler[Content]\n', cursor: 9, builtin: true },
+    ]
+  }
+})
 
 function insertSnippet(snippet: string, cursorOffset?: number) {
   const view = props.editorView.value
@@ -97,18 +116,6 @@ function insertLink() {
     insertSnippet('#link("url")[text]\n', 7)
   }
 }
-
-function insertTable() {
-  insertSnippet('#sort-table(\n  headers: ([Col 1], [Col 2]),\n  (\n    ([Data], [Data]),\n  ),\n)\n', 23)
-}
-
-function insertAccordion() {
-  insertSnippet('#accordion("Title")[Content]\n', 12)
-}
-
-function insertYoutube() {
-  insertSnippet('#youtube("")', 10)
-}
 </script>
 
 <template>
@@ -141,34 +148,14 @@ function insertYoutube() {
 
     <div class="w-px h-4 bg-gray-300 mx-1"></div>
 
-    <!-- Components -->
+    <!-- Media + Link (special behavior, not simple snippets) -->
     <button
       class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-      title="Insert table"
-      @click="insertTable"
-    >
-      <div class="i-carbon-table text-sm"></div>
-      Table
-    </button>
-    <button
-      class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-      title="Insert accordion"
-      @click="insertAccordion"
-    >
-      <div class="i-carbon-list text-sm"></div>
-      Accordion
-    </button>
-
-    <div class="w-px h-4 bg-gray-300 mx-1"></div>
-
-    <!-- Objects -->
-    <button
-      class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-      title="Insert image (Ctrl+M)"
+      title="Insert media (Ctrl+M)"
       @click="emit('open-media-picker')"
     >
       <div class="i-carbon-image text-sm"></div>
-      Image
+      Media
     </button>
     <button
       class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
@@ -178,13 +165,34 @@ function insertYoutube() {
       <div class="i-carbon-link text-sm"></div>
       Link
     </button>
+
+    <div v-if="builtinSnippets.length" class="w-px h-4 bg-gray-300 mx-1"></div>
+
+    <!-- Built-in snippets (from API) -->
     <button
+      v-for="s in builtinSnippets"
+      :key="s.label"
       class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
-      title="Insert YouTube embed"
-      @click="insertYoutube"
+      :title="`Insert ${s.label.toLowerCase()}`"
+      @click="insertSnippet(s.template, s.cursor)"
     >
-      <div class="i-carbon-video text-sm"></div>
-      YouTube
+      <div :class="`i-carbon-${s.icon} text-sm`"></div>
+      {{ s.label }}
     </button>
+
+    <!-- Custom snippets (from config, visually distinguished) -->
+    <template v-if="customSnippets.length">
+      <div class="w-px h-4 bg-gray-300 mx-1"></div>
+      <button
+        v-for="s in customSnippets"
+        :key="s.label"
+        class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-indigo-500 hover:text-indigo-700 hover:bg-indigo-50 transition-colors flex items-center gap-1"
+        :title="`Insert ${s.label.toLowerCase()}`"
+        @click="insertSnippet(s.template, s.cursor)"
+      >
+        <div :class="`i-carbon-${s.icon} text-sm`"></div>
+        {{ s.label }}
+      </button>
+    </template>
   </div>
 </template>

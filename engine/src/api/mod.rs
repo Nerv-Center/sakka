@@ -21,6 +21,7 @@ pub mod webauthn_handler;
 pub mod build_handler;
 pub mod bundles;
 pub mod components;
+pub mod snippets;
 pub mod categories;
 pub mod home_sections;
 pub mod git_handler;
@@ -352,6 +353,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/lib", get(lib_handler::list))
         .route("/lib/{name}", get(lib_handler::get_one))
         .route("/bundles", get(bundles::list_bundles))
+        .route("/snippets", get(snippets::list_snippets))
         .route("/components", get(components::list_components))
         .route("/components/{name}/config", get(components::get_config))
         .route("/components/{name}/fixture", get(components::fixture))
