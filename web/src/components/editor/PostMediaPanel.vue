@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { MediaEntry } from '../../api/types'
 import { uploadMedia } from '../../api/client'
+import { isImageFile } from '../../utils/mediaTypes'
 
 const props = defineProps<{
   body: string
@@ -81,7 +82,7 @@ async function handleUpload(event: Event) {
           >
             <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
               <img
-                v-if="/\.(jpg|jpeg|png|gif|svg|webp|avif|ico)$/i.test(file.name)"
+                v-if="isImageFile(file.name)"
                 :src="file.url"
                 :alt="file.name"
                 class="w-full h-full object-cover"
@@ -109,7 +110,7 @@ async function handleUpload(event: Event) {
           >
             <div class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
               <img
-                v-if="/\.(jpg|jpeg|png|gif|svg|webp|avif|ico)$/i.test(file.name)"
+                v-if="isImageFile(file.name)"
                 :src="file.url"
                 :alt="file.name"
                 class="w-full h-full object-cover"

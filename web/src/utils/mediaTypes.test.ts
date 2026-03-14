@@ -3,6 +3,7 @@ import {
   fileExtension,
   classifyMedia,
   mediaIcon,
+  isImageFile,
   isPreviewable,
 } from './mediaTypes'
 
@@ -124,6 +125,32 @@ describe('mediaIcon', () => {
     expect(mediaIcon('font')).toBe('i-carbon-text-font')
     expect(mediaIcon('archive')).toBe('i-carbon-zip')
     expect(mediaIcon('other')).toBe('i-carbon-document')
+  })
+})
+
+describe('isImageFile', () => {
+  it('returns true for image extensions', () => {
+    expect(isImageFile('photo.jpg')).toBe(true)
+    expect(isImageFile('photo.jpeg')).toBe(true)
+    expect(isImageFile('icon.png')).toBe(true)
+    expect(isImageFile('anim.gif')).toBe(true)
+    expect(isImageFile('modern.webp')).toBe(true)
+    expect(isImageFile('vector.svg')).toBe(true)
+    expect(isImageFile('favicon.ico')).toBe(true)
+    expect(isImageFile('next.avif')).toBe(true)
+  })
+
+  it('returns false for non-image files', () => {
+    expect(isImageFile('clip.mp4')).toBe(false)
+    expect(isImageFile('song.mp3')).toBe(false)
+    expect(isImageFile('paper.pdf')).toBe(false)
+    expect(isImageFile('font.woff2')).toBe(false)
+    expect(isImageFile('data.xyz')).toBe(false)
+  })
+
+  it('is case-insensitive via fileExtension', () => {
+    expect(isImageFile('PHOTO.JPG')).toBe(true)
+    expect(isImageFile('icon.PNG')).toBe(true)
   })
 })
 

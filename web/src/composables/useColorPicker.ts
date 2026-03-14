@@ -38,7 +38,7 @@ export function useColorPicker() {
 
   function handlePickerChange(
     name: string,
-    color: any,
+    color: string | { hex: string; hex8?: string },
     applyFn: (name: string, hex: string) => void,
   ) {
     // vue-color preserves the input format: since we pass a hex string,

@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { listMedia } from '../api/client'
 import type { MediaEntry } from '../api/types'
+import { isImageFile } from '../utils/mediaTypes'
 import BaseModal from './ui/BaseModal.vue'
 
 const emit = defineEmits<{
@@ -26,7 +27,7 @@ onMounted(async () => {
 
 const imageFiles = computed(() => {
   return files.value.filter(f => {
-    if (!/\.(jpg|jpeg|png|gif|svg|webp|avif|ico)$/i.test(f.name)) return false
+    if (!isImageFile(f.name)) return false
     if (search.value) {
       const q = search.value.toLowerCase()
       if (!f.name.toLowerCase().includes(q)) return false

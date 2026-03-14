@@ -39,6 +39,10 @@ export function mediaIcon(category: MediaCategory): string {
   }
 }
 
+export function isImageFile(filename: string): boolean {
+  return classifyMedia(filename) === 'image'
+}
+
 export function isPreviewable(filename: string): boolean {
   const cat = classifyMedia(filename)
   return cat === 'image' || cat === 'video' || cat === 'audio'
