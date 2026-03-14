@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, shallowRef, nextTick } from 'vue'
+import { ref, computed, onBeforeUnmount, shallowRef, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
@@ -9,13 +9,13 @@ import { typstLanguage } from '../editor/typstHighlight'
 import { typstAutocomplete } from '../editor/typstAutocomplete'
 import { getLibModule, updateLibModule } from '../api/client'
 import { useSaveState } from '../composables/useSaveState'
+import { usePageLoad } from '../composables/usePageLoad'
 import ErrorBanner from '../components/ui/ErrorBanner.vue'
 
 const route = useRoute()
 const router = useRouter()
 const moduleName = route.params.name as string
 
-const loading = ref(true)
 const content = ref('')
 const originalContent = ref('')
 const exports = ref<string[]>([])
@@ -37,21 +37,17 @@ function parseExportsClient(source: string): string[] {
     .filter(Boolean)
 }
 
-onMounted(async () => {
-  try {
-    const mod = await getLibModule(moduleName)
-    content.value = mod.content
-    originalContent.value = mod.content
-    exports.value = mod.exports
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load module'
-  } finally {
-    loading.value = false
-  }
+const { loading } = usePageLoad(async () => {
+  const mod = await getLibModule(moduleName)
+  content.value = mod.content
+  originalContent.value = mod.content
+  exports.value = mod.exports
+}, error)
 
-  await nextTick()
-  initEditor()
-})
+// Initialize editor once loading finishes
+watch(loading, (val) => {
+  if (!val) nextTick(() => initEditor())
+}, { flush: 'post' })
 
 function initEditor() {
   if (!editorRef.value) return

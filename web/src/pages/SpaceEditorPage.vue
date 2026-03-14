@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -11,6 +11,7 @@ import {
 import type { SpaceInfo, CategoryInfo, PostInfo } from '../api/types'
 import { colorToHex } from '../utils/css-vars'
 import { useSaveState } from '../composables/useSaveState'
+import { usePageLoad } from '../composables/usePageLoad'
 import { useFormSnapshot } from '../composables/useFormSnapshot'
 import { useColorPicker } from '../composables/useColorPicker'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -29,7 +30,6 @@ const slug = route.params.slug as string
 const space = ref<SpaceInfo | null>(null)
 const themes = ref<string[]>([])
 const defaultTheme = ref('default')
-const loading = ref(true)
 const { saving, saveStatus, error, save } = useSaveState()
 
 const spaceName = ref('')
@@ -107,35 +107,29 @@ const pickerCat = computed(() => {
   return categories.value.find(c => c.slug === pickerCatSlug.value) ?? null
 })
 
-onMounted(async () => {
-  try {
-    const [spaceData, settings, cats, spaces] = await Promise.all([
-      getSpace(slug),
-      getSettings(),
-      listCategories(slug),
-      listSpaces(),
-    ])
-    space.value = spaceData
-    spaceName.value = spaceData.name
-    spaceDescription.value = spaceData.description ?? ''
-    spaceTheme.value = spaceData.theme ?? ''
-    spaceType.value = spaceData.space_type ?? 'blog'
-    spaceLayout.value = spaceData.layout ?? ''
-    spaceCover.value = spaceData.cover ?? ''
-    spaceCoverDisplay.value = spaceData.cover_display ?? 'dominant'
-    spaceVisibility.value = spaceData.visibility ?? 'public'
-    spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
-    themes.value = settings.themes
-    defaultTheme.value = settings.config.default_theme ?? 'default'
-    categories.value = cats
-    allSpaces.value = spaces
-    takeSnapshot()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load space'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const [spaceData, settings, cats, spaces] = await Promise.all([
+    getSpace(slug),
+    getSettings(),
+    listCategories(slug),
+    listSpaces(),
+  ])
+  space.value = spaceData
+  spaceName.value = spaceData.name
+  spaceDescription.value = spaceData.description ?? ''
+  spaceTheme.value = spaceData.theme ?? ''
+  spaceType.value = spaceData.space_type ?? 'blog'
+  spaceLayout.value = spaceData.layout ?? ''
+  spaceCover.value = spaceData.cover ?? ''
+  spaceCoverDisplay.value = spaceData.cover_display ?? 'dominant'
+  spaceVisibility.value = spaceData.visibility ?? 'public'
+  spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
+  themes.value = settings.themes
+  defaultTheme.value = settings.config.default_theme ?? 'default'
+  categories.value = cats
+  allSpaces.value = spaces
+  takeSnapshot()
+}, error)
 
 const spaceTypeOptions = [
   { name: 'Blog', slug: 'blog' },

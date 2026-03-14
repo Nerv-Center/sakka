@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed } from 'vue'
 import { getHomeSections, updateHomeSections, triggerBuild } from '../api/client'
+import { usePageLoad } from '../composables/usePageLoad'
+import { useSaveState } from '../composables/useSaveState'
 
-const loading = ref(true)
-const saving = ref(false)
-const error = ref('')
-const saveMsg = ref('')
+const { saving, saveStatus, error, save: doSave } = useSaveState()
 
 type Section = Record<string, unknown>
 type SectionTypeDef = { name: string; label: string; fields: { name: string; label: string; field_type: string; default?: unknown }[] }
@@ -16,18 +15,12 @@ const sectionTypes = ref<SectionTypeDef[]>([])
 
 const isDirty = computed(() => JSON.stringify(sections.value) !== original.value)
 
-onMounted(async () => {
-  try {
-    const data = await getHomeSections()
-    sections.value = data.sections
-    sectionTypes.value = data.types
-    original.value = JSON.stringify(data.sections)
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load home sections'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const data = await getHomeSections()
+  sections.value = data.sections
+  sectionTypes.value = data.types
+  original.value = JSON.stringify(data.sections)
+}, error)
 
 function typeLabel(name: string) {
   return sectionTypes.value.find(t => t.name === name)?.label || name
@@ -78,26 +71,12 @@ function slugsText(sec: Section): string {
   return Array.isArray(slugs) ? slugs.join('\n') : ''
 }
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-
-async function save() {
-  saving.value = true
-  saveMsg.value = ''
-  error.value = ''
-  if (saveTimer) clearTimeout(saveTimer)
-  try {
+function save() {
+  doSave(async () => {
     await updateHomeSections(sections.value)
     original.value = JSON.stringify(sections.value)
-    saveMsg.value = 'Saved! Rebuilding site...'
-    saveTimer = setTimeout(() => { saveMsg.value = '' }, 3000)
-  } catch (e: any) {
-    error.value = e.message || 'Failed to save'
-  } finally {
-    saving.value = false
-  }
+  })
 }
-
-onBeforeUnmount(() => { if (saveTimer) clearTimeout(saveTimer) })
 </script>
 
 <template>
@@ -108,7 +87,7 @@ onBeforeUnmount(() => { if (saveTimer) clearTimeout(saveTimer) })
         <p class="sections-subtitle">Configure the sections displayed on your site's home page.</p>
       </div>
       <div class="sections-actions">
-        <span v-if="saveMsg" class="text-xs text-emerald-600">{{ saveMsg }}</span>
+        <span v-if="saveStatus === 'saved'" class="text-xs text-emerald-600">Saved</span>
         <button
           class="btn-primary"
           :disabled="!isDirty || saving"

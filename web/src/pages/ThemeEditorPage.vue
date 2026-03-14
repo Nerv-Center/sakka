@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -11,6 +11,7 @@ import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, RANGE_META,
 import type { BaseCssVar } from '../utils/css-vars'
 import { applySeedToCSS } from '../utils/seed-palette'
 import { useSaveState } from '../composables/useSaveState'
+import { usePageLoad } from '../composables/usePageLoad'
 import { useColorPicker } from '../composables/useColorPicker'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 import VarFieldList from '../components/theme/VarFieldList.vue'
@@ -26,7 +27,6 @@ const themeSlug = route.params.slug as string
 const isReadOnly = computed(() => themeSlug === 'default')
 
 // --- Shared state ---
-const loading = ref(true)
 const building = ref(false)
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 const previewRef = ref<HTMLIFrameElement | null>(null)
@@ -164,29 +164,23 @@ const hasDecoImage = computed(() => {
 })
 
 // --- Load ---
-onMounted(async () => {
-  try {
-    const styleFile = await getThemeFile(themeSlug, 'static/style.css')
+const { loading } = usePageLoad(async () => {
+  const styleFile = await getThemeFile(themeSlug, 'static/style.css')
 
-    fileContent.value = styleFile.content
-    originalContent.value = styleFile.content
-    reparseVars()
+  fileContent.value = styleFile.content
+  originalContent.value = styleFile.content
+  reparseVars()
 
-    // Default seed to current accent
-    const accent = cssVarsLight.value.find(v => v.name === 'accent')
-    if (accent && /^#[0-9a-f]{3,8}$/i.test(accent.value)) {
-      seedColor.value = accent.value
-    }
-
-    previewUrl.value = '/'
-    await loadFonts()
-    ensureFontsLoaded()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load theme'
-  } finally {
-    loading.value = false
+  // Default seed to current accent
+  const accent = cssVarsLight.value.find(v => v.name === 'accent')
+  if (accent && /^#[0-9a-f]{3,8}$/i.test(accent.value)) {
+    seedColor.value = accent.value
   }
-})
+
+  previewUrl.value = '/'
+  await loadFonts()
+  ensureFontsLoaded()
+}, error)
 
 function reparseVars() {
   cssVarsLight.value = parseCssVars(fileContent.value, 'light')

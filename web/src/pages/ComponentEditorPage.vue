@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getComponentConfig, updateComponentConfig } from '../api/client'
 import { useSaveState } from '../composables/useSaveState'
+import { usePageLoad } from '../composables/usePageLoad'
 import UiEditor from '../components/ui/UiEditor.vue'
 import { EDITORS } from '../components/component-editors'
 
@@ -12,7 +13,6 @@ const componentName = route.params.name as string
 const editor = EDITORS[componentName]
 
 // --- State ---
-const loading = ref(true)
 const loadError = ref('')
 const config = ref<Record<string, string>>({})
 const originalConfig = ref<Record<string, string>>({})
@@ -29,17 +29,11 @@ const componentLabel = computed(() =>
 )
 
 // --- Load ---
-onMounted(async () => {
-  try {
-    const data = await getComponentConfig(componentName)
-    config.value = { ...data }
-    originalConfig.value = { ...data }
-  } catch (e: any) {
-    loadError.value = e.message || 'Failed to load component config'
-  } finally {
-    loading.value = false
-  }
-})
+const { loading } = usePageLoad(async () => {
+  const data = await getComponentConfig(componentName)
+  config.value = { ...data }
+  originalConfig.value = { ...data }
+}, loadError)
 
 // --- Preview bridge ---
 function postToPreview(msg: object) {

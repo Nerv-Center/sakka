@@ -14,7 +14,7 @@ export function useSaveState() {
     try {
       await fn()
       saveStatus.value = 'saved'
-      timer = setTimeout(() => { saveStatus.value = 'idle' }, 3000)
+      timer = setTimeout(() => { saveStatus.value = 'idle' }, 2000)
     } catch (e: any) {
       error.value = e.message || 'Save failed'
       saveStatus.value = 'error'

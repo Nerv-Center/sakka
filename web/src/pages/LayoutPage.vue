@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { getLayout, updateLayout, triggerBuild } from '../api/client'
 import { useSaveState } from '../composables/useSaveState'
+import { usePageLoad } from '../composables/usePageLoad'
 import UiEditor from '../components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '../components/ui/UiEditor.vue'
 
@@ -13,8 +14,6 @@ const groups: UiEditorGroup[] = [
 ]
 const activeGroup = ref('layout')
 
-const loading = ref(true)
-const loadError = ref('')
 const building = ref(false)
 const maxWidth = ref(48)
 const stickyNav = ref(false)
@@ -31,21 +30,16 @@ const isDirty = computed(() =>
   || gridMinWidth.value !== originalGridMinWidth.value
 )
 
-onMounted(async () => {
-  try {
-    const data = await getLayout()
-    maxWidth.value = data.max_width
-    stickyNav.value = data.sticky_nav
-    gridMinWidth.value = data.grid_min_width
-    originalMaxWidth.value = data.max_width
-    originalStickyNav.value = data.sticky_nav
-    originalGridMinWidth.value = data.grid_min_width
-  } catch (e: any) {
-    loadError.value = e.message || 'Failed to load layout settings'
-  } finally {
-    loading.value = false
-  }
-})
+const loadError = ref('')
+const { loading } = usePageLoad(async () => {
+  const data = await getLayout()
+  maxWidth.value = data.max_width
+  stickyNav.value = data.sticky_nav
+  gridMinWidth.value = data.grid_min_width
+  originalMaxWidth.value = data.max_width
+  originalStickyNav.value = data.sticky_nav
+  originalGridMinWidth.value = data.grid_min_width
+}, loadError)
 
 function injectVar(name: string, value: string) {
   try {
