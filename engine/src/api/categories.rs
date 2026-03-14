@@ -161,6 +161,16 @@ pub async fn create(
 
     sakka_git::try_commit_async(state.project_dir.clone(), format!("Create category {}/{}", space, slug)).await;
 
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let resource = format!("{}/{}", space, slug);
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::CATEGORY_CREATE,
+            Some("category"), Some(&resource), None, None,
+        ).await;
+    });
+
     Ok(Json(CategoryInfo {
         slug,
         name: payload.name,
@@ -282,6 +292,16 @@ pub async fn update(
             format!("Update category {}/{}", space, slug),
         ).await;
     }
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let resource = format!("{}/{}", space, final_slug);
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::CATEGORY_UPDATE,
+            Some("category"), Some(&resource), None, None,
+        ).await;
+    });
 
     Ok(Json(CategoryInfo {
         slug: final_slug,
@@ -459,6 +479,16 @@ pub async fn delete(
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
         .map_err(|e| anyhow::anyhow!("Category deleted but rebuild failed: {}", e))?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let resource = format!("{}/{}", space, slug);
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::CATEGORY_DELETE,
+            Some("category"), Some(&resource), None, None,
+        ).await;
+    });
 
     Ok(Json(serde_json::json!({
         "deleted": slug,

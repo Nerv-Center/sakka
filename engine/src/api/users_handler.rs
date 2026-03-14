@@ -68,6 +68,13 @@ pub async fn update_role(
 
     sakka_db::users::update_role(&state.pool, id, role).await?;
 
+    let detail = format!("role changed to {}", payload.role);
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id),
+        sakka_db::audit::actions::ROLE_CHANGE,
+        Some("user"), Some(&id.to_string()), Some(&detail), None,
+    ).await;
+
     let user = sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;

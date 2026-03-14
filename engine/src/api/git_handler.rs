@@ -244,6 +244,15 @@ pub async fn trigger_sync(
 
     git::push_to_remote(&state.project_dir, &auth)?;
 
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::GIT_SYNC,
+            Some("git"), None, None, None,
+        ).await;
+    });
+
     Ok(Json(SyncResponse {
         success: true,
         message: "Synced to remote".to_string(),
@@ -279,6 +288,7 @@ pub async fn update_config(
         config.git.remote_url = if remote_url.is_empty() {
             None
         } else {
+            validate_remote_url(&remote_url)?;
             Some(remote_url)
         };
     }
@@ -307,6 +317,7 @@ pub async fn update_config(
         config.git.ssh_key_path = if ssh_key_path.is_empty() {
             None
         } else {
+            validate_ssh_key_path(&ssh_key_path)?;
             Some(ssh_key_path)
         };
     }
@@ -319,6 +330,15 @@ pub async fn update_config(
     }
 
     config.save(&state.project_dir)?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::GIT_CONFIG,
+            Some("git"), Some("config"), None, None,
+        ).await;
+    });
 
     Ok(Json(GitConfigResponse {
         enabled: config.git.enabled,
@@ -341,6 +361,81 @@ fn validate_commit_id(id: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Validate a git remote URL. Accepts https://, http://, ssh://, and git@host:path
+/// SCP-style URLs. Rejects embedded credentials in HTTPS URLs.
+fn validate_remote_url(url: &str) -> Result<(), ApiError> {
+    let trimmed = url.trim();
+
+    // SCP-style: git@host:org/repo.git
+    if trimmed.starts_with("git@") {
+        // Must have exactly one ':' separating host from path
+        if trimmed.matches(':').count() != 1 {
+            return Err(ApiError::bad_request("Invalid SCP-style git URL"));
+        }
+        return Ok(());
+    }
+
+    // Standard URL schemes
+    if !(trimmed.starts_with("https://")
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("ssh://"))
+    {
+        return Err(ApiError::bad_request(
+            "Remote URL must use https://, http://, ssh://, or git@ scheme",
+        ));
+    }
+
+    // Parse as URL for further validation
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|_| ApiError::bad_request("Remote URL is not a valid URL"))?;
+
+    // Reject embedded credentials in HTTP(S) URLs (https://user:pass@host).
+    // SSH URLs legitimately use usernames (ssh://git@host), so skip this check for ssh://.
+    let is_http = trimmed.starts_with("http://") || trimmed.starts_with("https://");
+    if is_http && (!parsed.username().is_empty() || parsed.password().is_some()) {
+        return Err(ApiError::bad_request(
+            "Remote URL must not contain embedded credentials. Use the token field instead.",
+        ));
+    }
+
+    // Must have a host
+    if parsed.host().is_none() {
+        return Err(ApiError::bad_request("Remote URL must include a hostname"));
+    }
+
+    Ok(())
+}
+
+/// Validate an SSH key path. Must be an absolute path to an existing regular file.
+fn validate_ssh_key_path(path: &str) -> Result<(), ApiError> {
+    let p = std::path::Path::new(path);
+
+    if !p.is_absolute() {
+        return Err(ApiError::bad_request("SSH key path must be absolute"));
+    }
+
+    // Reject path traversal components
+    for component in p.components() {
+        if let std::path::Component::ParentDir = component {
+            return Err(ApiError::bad_request(
+                "SSH key path must not contain '..' components",
+            ));
+        }
+    }
+
+    if !p.exists() {
+        return Err(ApiError::bad_request("SSH key path does not exist"));
+    }
+
+    if !p.is_file() {
+        return Err(ApiError::bad_request(
+            "SSH key path must point to a regular file",
+        ));
+    }
+
+    Ok(())
+}
+
 fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
     match config.auth_method.as_deref() {
         Some("token") => AuthMethod::Token {
@@ -351,5 +446,110 @@ fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
             key_path: config.ssh_key_path.clone(),
         },
         _ => AuthMethod::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // --- Remote URL validation ---
+
+    #[test]
+    fn valid_https_url() {
+        assert!(validate_remote_url("https://github.com/user/repo.git").is_ok());
+    }
+
+    #[test]
+    fn valid_http_url() {
+        assert!(validate_remote_url("http://git.example.com/repo.git").is_ok());
+    }
+
+    #[test]
+    fn valid_ssh_url() {
+        assert!(validate_remote_url("ssh://git@github.com/user/repo.git").is_ok());
+    }
+
+    #[test]
+    fn valid_scp_style() {
+        assert!(validate_remote_url("git@github.com:user/repo.git").is_ok());
+    }
+
+    #[test]
+    fn rejects_ftp_scheme() {
+        assert!(validate_remote_url("ftp://example.com/repo").is_err());
+    }
+
+    #[test]
+    fn rejects_file_scheme() {
+        assert!(validate_remote_url("file:///tmp/repo").is_err());
+    }
+
+    #[test]
+    fn rejects_embedded_credentials() {
+        assert!(validate_remote_url("https://admin:secret@github.com/repo.git").is_err());
+    }
+
+    #[test]
+    fn rejects_embedded_username() {
+        assert!(validate_remote_url("https://admin@github.com/repo.git").is_err());
+    }
+
+    #[test]
+    fn rejects_no_host() {
+        assert!(validate_remote_url("https://").is_err());
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(validate_remote_url("not a url").is_err());
+    }
+
+    // --- SSH key path validation ---
+
+    #[test]
+    fn ssh_rejects_relative_path() {
+        assert!(validate_ssh_key_path("id_rsa").is_err());
+        assert!(validate_ssh_key_path("./ssh/key").is_err());
+    }
+
+    #[test]
+    fn ssh_rejects_parent_traversal() {
+        #[cfg(windows)]
+        assert!(validate_ssh_key_path("C:\\Users\\..\\admin\\.ssh\\id_rsa").is_err());
+        #[cfg(not(windows))]
+        assert!(validate_ssh_key_path("/home/../root/.ssh/id_rsa").is_err());
+    }
+
+    #[test]
+    fn ssh_rejects_nonexistent() {
+        #[cfg(windows)]
+        assert!(validate_ssh_key_path("C:\\nonexistent\\id_rsa").is_err());
+        #[cfg(not(windows))]
+        assert!(validate_ssh_key_path("/nonexistent/id_rsa").is_err());
+    }
+
+    #[test]
+    fn ssh_rejects_directory() {
+        // Use a directory that always exists
+        #[cfg(windows)]
+        assert!(validate_ssh_key_path("C:\\Windows").is_err());
+        #[cfg(not(windows))]
+        assert!(validate_ssh_key_path("/tmp").is_err());
+    }
+
+    // --- Commit ID validation ---
+
+    #[test]
+    fn valid_commit_ids() {
+        assert!(validate_commit_id("abc123").is_ok());
+        assert!(validate_commit_id("a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2").is_ok());
+    }
+
+    #[test]
+    fn invalid_commit_ids() {
+        assert!(validate_commit_id("").is_err());
+        assert!(validate_commit_id("xyz!@#").is_err());
+        assert!(validate_commit_id(&"a".repeat(41)).is_err());
     }
 }

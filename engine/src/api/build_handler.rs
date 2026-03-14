@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::Extension;
@@ -13,6 +14,12 @@ use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
 use super::{require_editor_or_admin, ApiError};
+
+/// Maximum time allowed for a single Typst compilation (preview).
+const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Maximum size of compiled HTML output (10 MB).
+const MAX_OUTPUT_SIZE: usize = 10 * 1024 * 1024;
 
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
@@ -47,8 +54,23 @@ pub async fn preview(
     let media_base = SiteConfig::load(&state.project_dir)
         .map(|c| c.media.base_url())
         .unwrap_or_else(|_| "/media".to_string());
-    match compile_typst(&payload.body, &lib_sources, &reveal_label, &media_base) {
-        Ok(html) => Ok(Json(serde_json::json!({ "html": html }))),
-        Err(e) => Err(ApiError::bad_request(format!("{}", e))),
+
+    let result = tokio::time::timeout(COMPILE_TIMEOUT, tokio::task::spawn_blocking(move || {
+        compile_typst(&payload.body, &lib_sources, &reveal_label, &media_base)
+    }))
+    .await;
+
+    match result {
+        Err(_) => Err(ApiError::gateway_timeout("Compilation timed out (30s limit)")),
+        Ok(Err(e)) => Err(ApiError::internal(format!("Compilation task failed: {}", e))),
+        Ok(Ok(Err(e))) => Err(ApiError::bad_request(format!("{}", e))),
+        Ok(Ok(Ok(html))) => {
+            if html.len() > MAX_OUTPUT_SIZE {
+                return Err(ApiError::payload_too_large(
+                    "Compiled output exceeds 10 MB limit",
+                ));
+            }
+            Ok(Json(serde_json::json!({ "html": html })))
+        }
     }
 }

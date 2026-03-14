@@ -506,6 +506,14 @@ impl ApiError {
     pub fn internal(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, msg.to_string())
     }
+
+    pub fn gateway_timeout(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::GATEWAY_TIMEOUT, msg.to_string())
+    }
+
+    pub fn payload_too_large(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::PAYLOAD_TOO_LARGE, msg.to_string())
+    }
 }
 
 impl IntoResponse for ApiError {

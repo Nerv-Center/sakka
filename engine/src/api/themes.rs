@@ -82,6 +82,16 @@ pub async fn create(
     copy_dir_recursive(&source, &target)
         .map_err(|e| ApiError::from(e))?;
 
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let slug_audit = slug.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::THEME_CREATE,
+            Some("theme"), Some(&slug_audit), None, None,
+        ).await;
+    });
+
     let templates = list_templates(&target);
     Ok(Json(ThemeInfo { slug, templates }))
 }
@@ -139,6 +149,16 @@ pub async fn delete(
     }
 
     std::fs::remove_dir_all(&target)?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let name_audit = name.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::THEME_DELETE,
+            Some("theme"), Some(&name_audit), None, None,
+        ).await;
+    });
 
     Ok(Json(serde_json::json!({ "deleted": name })))
 }
@@ -203,6 +223,16 @@ pub async fn update_file(
         state.project_dir.clone(),
         format!("Update theme {}: {}", name, file_path),
     ).await;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let detail = format!("{}/{}", name, file_path);
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::THEME_UPDATE,
+            Some("theme"), Some(&detail), None, None,
+        ).await;
+    });
 
     Ok(Json(serde_json::json!({ "saved": file_path })))
 }

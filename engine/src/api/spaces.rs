@@ -205,6 +205,16 @@ pub async fn update(
 
     sakka_git::try_commit_async(state.project_dir.clone(), format!("Update space {}", space)).await;
 
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let space_audit = space.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::SPACE_UPDATE,
+            Some("space"), Some(&space_audit), None, None,
+        ).await;
+    });
+
     Ok(Json(space_info_from_config(space, config)))
 }
 
@@ -261,6 +271,16 @@ pub async fn create(
     )?;
 
     sakka_git::try_commit_async(state.project_dir.clone(), format!("Create space {}", slug)).await;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let slug_audit = slug.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::SPACE_CREATE,
+            Some("space"), Some(&slug_audit), None, None,
+        ).await;
+    });
 
     Ok(Json(space_info_from_config(slug, config)))
 }

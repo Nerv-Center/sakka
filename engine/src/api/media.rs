@@ -90,6 +90,119 @@ fn validate_magic_bytes(data: &[u8], filename: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Reject SVG files that contain potentially dangerous content (XSS vectors).
+/// Rather than trying to sanitize (which is error-prone with XML), we reject
+/// uploads that contain any scripting constructs.
+fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
+    let content = std::str::from_utf8(data).map_err(|_| {
+        ApiError::bad_request(format!("SVG file '{}' contains invalid UTF-8", filename))
+    })?;
+
+    let lower = content.to_lowercase();
+
+    // Reject <script> elements
+    if lower.contains("<script") {
+        return Err(ApiError::bad_request(format!(
+            "SVG file '{}' contains <script> elements which are not allowed",
+            filename
+        )));
+    }
+
+    // Reject event handler attributes (on*)
+    // Match patterns like: onload=, onerror=, onclick=, onmouseover=, etc.
+    // Look for 'on' followed by a word followed by '=' inside a tag context
+    for attr in &[
+        "onload", "onerror", "onclick", "onmouseover", "onmouseout",
+        "onmouseenter", "onmouseleave", "onmousedown", "onmouseup",
+        "onfocus", "onblur", "onresize", "onscroll", "onsubmit",
+        "onkeydown", "onkeyup", "onkeypress", "onchange", "oninput",
+        "onanimationend", "onanimationstart", "ontouchstart", "ontouchend",
+    ] {
+        // Check for attr= or attr = (with optional spaces)
+        if lower.contains(&format!("{}=", attr))
+            || lower.contains(&format!("{} =", attr))
+        {
+            return Err(ApiError::bad_request(format!(
+                "SVG file '{}' contains '{}' event handler which is not allowed",
+                filename, attr
+            )));
+        }
+    }
+
+    // Reject <foreignObject> — can embed arbitrary HTML
+    if lower.contains("<foreignobject") {
+        return Err(ApiError::bad_request(format!(
+            "SVG file '{}' contains <foreignObject> elements which are not allowed",
+            filename
+        )));
+    }
+
+    // Reject javascript: URLs in href/xlink:href attributes
+    if lower.contains("javascript:") {
+        return Err(ApiError::bad_request(format!(
+            "SVG file '{}' contains javascript: URLs which are not allowed",
+            filename
+        )));
+    }
+
+    // Reject <use> with external references (data exfiltration)
+    if lower.contains("<use") && (lower.contains("href=\"http") || lower.contains("href='http")) {
+        return Err(ApiError::bad_request(format!(
+            "SVG file '{}' contains <use> with external references which are not allowed",
+            filename
+        )));
+    }
+
+    Ok(())
+}
+
+/// Sanitize a media filename: strip path components, reject dangerous patterns,
+/// enforce length limit.
+fn sanitize_filename(filename: &str) -> Result<String, ApiError> {
+    // Take only the basename (strip any directory components)
+    let name = filename
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(filename);
+
+    if name.is_empty() {
+        return Err(ApiError::bad_request("Filename must not be empty"));
+    }
+
+    // Reject path traversal and null bytes
+    if name.contains("..") || name.contains('\0') {
+        return Err(ApiError::bad_request(format!(
+            "Filename '{}' contains invalid characters",
+            name
+        )));
+    }
+
+    // Reject dot-prefixed files (hidden files)
+    if name.starts_with('.') {
+        return Err(ApiError::bad_request(format!(
+            "Filename '{}' must not start with a dot",
+            name
+        )));
+    }
+
+    // Reject control characters
+    if name.chars().any(|c| c.is_control()) {
+        return Err(ApiError::bad_request(format!(
+            "Filename '{}' contains control characters",
+            name
+        )));
+    }
+
+    // Enforce maximum length (255 bytes)
+    if name.len() > 255 {
+        return Err(ApiError::bad_request(
+            "Filename exceeds 255 character limit",
+        ));
+    }
+
+    Ok(name.to_string())
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
@@ -217,10 +330,12 @@ pub async fn upload(
             continue;
         }
 
-        let file_name = match field.file_name() {
+        let raw_name = match field.file_name() {
             Some(name) => name.to_string(),
             None => continue,
         };
+
+        let file_name = sanitize_filename(&raw_name)?;
 
         if !has_allowed_extension(&file_name) {
             return Err(ApiError::bad_request(format!(
@@ -245,6 +360,11 @@ pub async fn upload(
         }
 
         validate_magic_bytes(&data, &file_name)?;
+
+        // SVG files need XSS sanitization — reject if they contain dangerous content
+        if file_name.to_lowercase().ends_with(".svg") {
+            validate_svg_safe(&data, &file_name)?;
+        }
 
         // Apply space prefix if provided
         let scoped_name = match &space_prefix {
@@ -1165,5 +1285,103 @@ mod tests {
 
         let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
         assert!(space.contains("cover = \"banner.jpg\""), "no-op should leave file unchanged");
+    }
+
+    // --- SVG safety validation ---
+
+    #[test]
+    fn svg_clean_accepted() {
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><rect fill='red'/></svg>";
+        assert!(validate_svg_safe(svg, "icon.svg").is_ok());
+    }
+
+    #[test]
+    fn svg_script_rejected() {
+        let svg = b"<svg><script>alert('xss')</script></svg>";
+        assert!(validate_svg_safe(svg, "evil.svg").is_err());
+    }
+
+    #[test]
+    fn svg_onload_rejected() {
+        let svg = b"<svg onload=\"alert('xss')\"></svg>";
+        assert!(validate_svg_safe(svg, "evil.svg").is_err());
+    }
+
+    #[test]
+    fn svg_onerror_rejected() {
+        let svg = b"<svg><image onerror=\"alert(1)\"/></svg>";
+        assert!(validate_svg_safe(svg, "evil.svg").is_err());
+    }
+
+    #[test]
+    fn svg_foreignobject_rejected() {
+        let svg = b"<svg><foreignObject><body>html here</body></foreignObject></svg>";
+        assert!(validate_svg_safe(svg, "evil.svg").is_err());
+    }
+
+    #[test]
+    fn svg_javascript_url_rejected() {
+        let svg = b"<svg><a href=\"javascript:alert(1)\"><rect/></a></svg>";
+        assert!(validate_svg_safe(svg, "evil.svg").is_err());
+    }
+
+    #[test]
+    fn svg_external_use_rejected() {
+        let svg = b"<svg><use href=\"https://evil.com/payload.svg#icon\"/></svg>";
+        assert!(validate_svg_safe(svg, "evil.svg").is_err());
+    }
+
+    #[test]
+    fn svg_invalid_utf8_rejected() {
+        let svg = b"\xff\xfe<svg></svg>";
+        assert!(validate_svg_safe(svg, "bad.svg").is_err());
+    }
+
+    // --- Filename sanitization ---
+
+    #[test]
+    fn sanitize_strips_path_components() {
+        // Path traversal components are stripped — only the basename is kept
+        assert_eq!(sanitize_filename("../../etc/passwd").unwrap(), "passwd");
+        assert_eq!(sanitize_filename("photo.jpg").unwrap(), "photo.jpg");
+    }
+
+    #[test]
+    fn sanitize_strips_directory_prefix() {
+        assert_eq!(sanitize_filename("C:\\Users\\admin\\photo.jpg").unwrap(), "photo.jpg");
+        assert_eq!(sanitize_filename("/tmp/uploads/photo.jpg").unwrap(), "photo.jpg");
+    }
+
+    #[test]
+    fn sanitize_rejects_empty() {
+        assert!(sanitize_filename("").is_err());
+    }
+
+    #[test]
+    fn sanitize_rejects_dot_prefix() {
+        assert!(sanitize_filename(".htaccess").is_err());
+        assert!(sanitize_filename(".env").is_err());
+    }
+
+    #[test]
+    fn sanitize_rejects_null_bytes() {
+        assert!(sanitize_filename("file\0.jpg").is_err());
+    }
+
+    #[test]
+    fn sanitize_rejects_control_chars() {
+        assert!(sanitize_filename("file\x01.jpg").is_err());
+    }
+
+    #[test]
+    fn sanitize_rejects_long_names() {
+        let long = "a".repeat(256) + ".jpg";
+        assert!(sanitize_filename(&long).is_err());
+    }
+
+    #[test]
+    fn sanitize_accepts_normal_names() {
+        assert_eq!(sanitize_filename("my-photo_2024.jpg").unwrap(), "my-photo_2024.jpg");
+        assert_eq!(sanitize_filename("日本語.png").unwrap(), "日本語.png");
     }
 }

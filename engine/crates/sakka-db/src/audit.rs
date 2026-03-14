@@ -32,6 +32,17 @@ pub mod actions {
     pub const USER_LOGIN_FAIL: &str = "user.login_fail";
     pub const PASSKEY_ADD:     &str = "passkey.add";
     pub const PASSKEY_DELETE:  &str = "passkey.delete";
+    pub const SPACE_CREATE:    &str = "space.create";
+    pub const SPACE_UPDATE:    &str = "space.update";
+    pub const CATEGORY_CREATE: &str = "category.create";
+    pub const CATEGORY_UPDATE: &str = "category.update";
+    pub const CATEGORY_DELETE: &str = "category.delete";
+    pub const THEME_CREATE:    &str = "theme.create";
+    pub const THEME_DELETE:    &str = "theme.delete";
+    pub const THEME_UPDATE:    &str = "theme.update";
+    pub const GIT_SYNC:        &str = "git.sync";
+    pub const GIT_CONFIG:      &str = "git.config";
+    pub const ROLE_CHANGE:     &str = "user.role_change";
 }
 
 #[allow(clippy::too_many_arguments)]
