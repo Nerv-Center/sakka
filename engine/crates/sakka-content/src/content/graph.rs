@@ -700,6 +700,7 @@ mod tests {
             oidc: vec![],
             footer_text: None,
             admin_bar_style: None,
+            snippets: vec![],
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

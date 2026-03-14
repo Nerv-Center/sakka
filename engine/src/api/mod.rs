@@ -12,6 +12,7 @@ use crate::serve::AppState;
 pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
+pub mod honeypot_handler;
 pub mod invitations_handler;
 pub mod oidc;
 pub mod permissions_handler;
@@ -449,6 +450,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/media/move",              post(media::move_file))
         .route("/admin/media/download-zip",      post(media::download_zip))
         .route("/admin/media/usage/{*filename}", get(media::usage))
+        .route("/admin/honeypot",             get(honeypot_handler::list))
+        .route("/admin/honeypot/{ip}",        axum::routing::delete(honeypot_handler::unblock))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
         .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))

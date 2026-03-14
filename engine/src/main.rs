@@ -6,6 +6,8 @@ mod builder;
 #[cfg(feature = "serve")]
 mod api;
 #[cfg(feature = "serve")]
+mod crawlers;
+#[cfg(feature = "serve")]
 mod rate_limit;
 #[cfg(feature = "serve")]
 mod serve;
@@ -27,6 +29,7 @@ fn main() -> Result<()> {
             &sakka_db::settings::SiteOverrides::default(),
             &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
             r#"[{"type":"spaces"}]"#,
+            None, // No canary in CLI build (no DB access)
         ),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {

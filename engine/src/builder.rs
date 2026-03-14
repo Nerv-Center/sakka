@@ -24,6 +24,8 @@ pub fn build(
     overrides: &sakka_db::settings::SiteOverrides,
     spoiler_labels_json: &str,
     home_sections: &str,
+    // If `Some(secret)`, canary tokens are injected into every HTML page.
+    canary_secret: Option<&str>,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -153,51 +155,51 @@ pub fn build(
 
     println!("Rendering pages...");
 
-    // Admin bar injection closure — captures config values once
+    // Admin bar + canary injection closure — captures config values once
     let base_url = graph.config().base_url.as_str();
     let bar_style = graph.config().admin_bar_style.as_deref().unwrap_or("floating");
-    let bar = |html: &str, edit: Option<&str>, admin: Option<&str>| -> String {
-        inject_admin_bar(html, base_url, bar_style, edit, admin)
+    let canary = canary_secret.map(|s| s.to_string());
+    let bar = |html: &str, edit: Option<&str>, admin: Option<&str>, page_path: &str| -> String {
+        let mut out = inject_admin_bar(html, base_url, bar_style, edit, admin);
+        #[cfg(feature = "serve")]
+        if let Some(ref secret) = canary {
+            out = crate::crawlers::inject_canary(&out, secret, page_path);
+        }
+        out
     };
 
     // Home page
     let home_html = pages::render_home(&templates, &graph, home_sections)?;
-    std::fs::write(output_dir.join("index.html"), bar(&home_html, None, None))?;
+    std::fs::write(output_dir.join("index.html"), bar(&home_html, None, None, "/"))?;
 
     // 404 page
     let not_found_html = pages::render_404(&templates, &graph)?;
-    std::fs::write(output_dir.join("404.html"), bar(&not_found_html, None, None))?;
+    std::fs::write(output_dir.join("404.html"), bar(&not_found_html, None, None, "/404"))?;
 
     // Directory pages (only rendered when spaces of that type exist)
     if let Ok(html) = pages::render_blogs_directory(&templates, &graph) {
         let dir = output_dir.join("blogs");
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), bar(&html, None, None))?;
+        std::fs::write(dir.join("index.html"), bar(&html, None, None, "/blogs"))?;
     }
     if let Ok(html) = pages::render_wikis_directory(&templates, &graph) {
         let dir = output_dir.join("wikis");
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), bar(&html, None, None))?;
+        std::fs::write(dir.join("index.html"), bar(&html, None, None, "/wikis"))?;
     }
     if let Ok(html) = pages::render_notes_directory(&templates, &graph) {
         let dir = output_dir.join("notes");
         std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), bar(&html, None, None))?;
+        std::fs::write(dir.join("index.html"), bar(&html, None, None, "/notes"))?;
     }
 
     // Global RSS feed
     let global_feed = feed::render_global_feed(&graph);
     std::fs::write(output_dir.join("feed.xml"), global_feed)?;
 
-    // Sitemap + robots.txt
+    // Sitemap (robots.txt is now served dynamically by the Axum server)
     let sitemap_xml = sitemap::render_sitemap(&graph);
     std::fs::write(output_dir.join("sitemap.xml"), sitemap_xml)?;
-
-    let robots = format!(
-        "User-agent: *\nAllow: /\nDisallow: /_kanri/\n\nSitemap: {}/sitemap.xml\n",
-        graph.config().base_url,
-    );
-    std::fs::write(output_dir.join("robots.txt"), robots)?;
 
     // Space pages
     for (sub_id, space_data) in graph.spaces() {
@@ -206,8 +208,9 @@ pub fn build(
         std::fs::create_dir_all(&space_dir)?;
 
         let admin = format!("spaces/{}", space_data.slug);
+        let space_path = format!("/{}/{}", prefix, space_data.slug);
         let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
-        std::fs::write(space_dir.join("index.html"), bar(&index_html, None, Some(&admin)))?;
+        std::fs::write(space_dir.join("index.html"), bar(&index_html, None, Some(&admin), &space_path))?;
 
         // Space RSS feed
         let space_feed = feed::render_space_feed(&graph, sub_id);
@@ -223,19 +226,21 @@ pub fn build(
             let total_pages = total_pages.max(1);
 
             // Page 1 is the main index
+            let cat_path = format!("{}/{}", space_path, cat_data.slug);
             let page1 =
                 pages::render_category_index(&templates, &graph, sub_id, cat_id, 1, per_page)?;
-            std::fs::write(cat_dir.join("index.html"), bar(&page1, None, Some(&admin)))?;
+            std::fs::write(cat_dir.join("index.html"), bar(&page1, None, Some(&admin), &cat_path))?;
 
             // Additional pages
             for page_num in 2..=total_pages {
                 let page_dir = cat_dir.join("page").join(page_num.to_string());
                 std::fs::create_dir_all(&page_dir)?;
+                let paged_path = format!("{}/page/{}", cat_path, page_num);
 
                 let page_html = pages::render_category_index(
                     &templates, &graph, sub_id, cat_id, page_num, per_page,
                 )?;
-                std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin)))?;
+                std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin), &paged_path))?;
             }
 
             // Post pages
@@ -244,8 +249,9 @@ pub fn build(
                 std::fs::create_dir_all(&post_dir)?;
 
                 let edit = format!("{}/{}/{}", space_data.slug, cat_data.slug, content_data.slug);
+                let post_path = format!("{}/{}", cat_path, content_data.slug);
                 let post_html = pages::render_post_page(&templates, &graph, content_id)?;
-                std::fs::write(post_dir.join("index.html"), bar(&post_html, Some(&edit), None))?;
+                std::fs::write(post_dir.join("index.html"), bar(&post_html, Some(&edit), None, &post_path))?;
             }
         }
 
@@ -265,20 +271,22 @@ pub fn build(
                 let total_tag_pages = total_tag_pages.max(1);
 
                 // Page 1 is the main index
+                let tag_path = format!("{}/tags/{}", space_path, tag);
                 let page1 = pages::render_tag_index(
                     &templates, &graph, sub_id, tag, posts, 1, per_page,
                 )?;
-                std::fs::write(tag_dir.join("index.html"), bar(&page1, None, Some(&admin)))?;
+                std::fs::write(tag_dir.join("index.html"), bar(&page1, None, Some(&admin), &tag_path))?;
 
                 // Additional pages
                 for page_num in 2..=total_tag_pages {
                     let page_dir = tag_dir.join("page").join(page_num.to_string());
                     std::fs::create_dir_all(&page_dir)?;
+                    let tag_paged = format!("{}/page/{}", tag_path, page_num);
 
                     let page_html = pages::render_tag_index(
                         &templates, &graph, sub_id, tag, posts, page_num, per_page,
                     )?;
-                    std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin)))?;
+                    std::fs::write(page_dir.join("index.html"), bar(&page_html, None, Some(&admin), &tag_paged))?;
                 }
             }
         }
@@ -1026,6 +1034,7 @@ mod tests {
             oidc: vec![],
             footer_text: None,
             admin_bar_style: None,
+            snippets: vec![],
         }
     }
 
@@ -1323,9 +1332,17 @@ pub async fn build_async(
     let overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     let spoiler_labels_json = build_spoiler_labels_json(&pool).await;
     let home_sections = sakka_db::settings::home_sections(&pool).await;
+    // Read canary secret + policy to decide whether to inject canary tokens
+    let policy_str = sakka_db::settings::crawler_policy(&pool).await;
+    let policy = crate::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
+    let canary = if crate::crawlers::canary_active(policy) {
+        Some(sakka_db::settings::canary_secret(&pool).await)
+    } else {
+        None
+    };
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&project_dir, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections)
+        build(&project_dir, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref())
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;

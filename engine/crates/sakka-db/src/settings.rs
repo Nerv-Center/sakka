@@ -52,6 +52,10 @@ pub const SITE_FOOTER_TEXT: &str = "site.footer_text";
 // Admin bar
 pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 
+// Crawler / bot policy
+pub const CRAWLER_POLICY: &str = "crawler.policy";
+pub const CANARY_SECRET:  &str = "crawler.canary_secret";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
@@ -215,6 +219,33 @@ pub async fn home_sections(pool: &SqlitePool) -> String {
         .ok()
         .flatten()
         .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
+}
+
+pub async fn crawler_policy(pool: &SqlitePool) -> String {
+    get(pool, CRAWLER_POLICY)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "standard".to_string())
+}
+
+/// Get or auto-generate the canary secret (site-specific key for watermarking).
+/// Generated once on first access, then persisted in the settings table.
+pub async fn canary_secret(pool: &SqlitePool) -> String {
+    if let Ok(Some(secret)) = get(pool, CANARY_SECRET).await {
+        if !secret.is_empty() {
+            return secret;
+        }
+    }
+    // Auto-generate a random secret
+    use rand::Rng;
+    let secret: String = rand::rng()
+        .sample_iter(&rand::distr::Alphanumeric)
+        .take(48)
+        .map(char::from)
+        .collect();
+    let _ = set(pool, CANARY_SECRET, &secret).await;
+    secret
 }
 
 pub async fn footer_text(pool: &SqlitePool) -> String {

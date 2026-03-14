@@ -22,6 +22,7 @@ use sakka_content::config::{HeadersConfig, SiteConfig};
 use sakka_db as db;
 use sakka_media as media;
 use sakka_media::MediaBackend;
+use crate::crawlers::{self, CrawlerPolicy};
 use crate::rate_limit::RateLimiter;
 
 #[derive(Embed)]
@@ -484,6 +485,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         }
 
         let has_token = state.api_token_hash.is_some();
+        let robots_state = state.clone();
         let api_routes = api::router(state);
 
         // Serve static files, falling back to 404.html for missing paths
@@ -497,9 +499,17 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // CMS SPA: serve embedded web assets at /_kanri/
 
         let security_headers = Arc::new(resolve_security_headers(&config.headers, &config.base_url));
+        let crawler_pool = pool.clone();
+
+        // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
+        let crawler_routes = Router::new()
+            .route("/robots.txt", axum::routing::get(serve_robots_txt))
+            .route(crawlers::HONEYPOT_PATH, axum::routing::get(honeypot_trap))
+            .with_state(robots_state);
 
         let app = Router::new()
             .nest("/api", api_routes)
+            .merge(crawler_routes)
             .nest_service("/media", ServeDir::new(&media_dir))
             .route("/_kanri", axum::routing::get(serve_cms))
             .route("/_kanri/", axum::routing::get(serve_cms))
@@ -535,6 +545,80 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             HeaderValue::from_static("public, max-age=86400"),
                         );
                     }
+                    res
+                }
+            }))
+            .layer(axum::middleware::from_fn(move |connect_info: axum::extract::ConnectInfo<std::net::SocketAddr>, req: Request, next: Next| {
+                let pool = crawler_pool.clone();
+                async move {
+                    // Read crawler policy from DB (fast indexed lookup)
+                    let policy_str = db::settings::crawler_policy(&pool).await;
+                    let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+
+                    // Skip bot checks for API and CMS routes
+                    let path = req.uri().path().to_owned();
+                    let is_public = !path.starts_with("/api/") && !path.starts_with("/_kanri");
+
+                    if is_public {
+                        let ip = connect_info.0.ip().to_string();
+
+                        // 1. Check honeypot blocklist first (any policy — once caught, always blocked)
+                        if crawlers::honeypot_active(policy) && db::honeypot::is_blocked(&pool, &ip).await {
+                            tracing::debug!(ip = %ip, "blocked by honeypot");
+                            if crawlers::should_tarpit(policy) {
+                                return tarpit_response(&path).await;
+                            }
+                            return StatusCode::FORBIDDEN.into_response();
+                        }
+
+                        // 2. Check UA against known bot patterns
+                        let ua = req.headers()
+                            .get(header::USER_AGENT)
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("");
+
+                        if crawlers::should_block(policy, ua) {
+                            tracing::debug!(ua, "blocked bot (policy={policy_str})");
+                            if crawlers::should_tarpit(policy) {
+                                return tarpit_response(&path).await;
+                            }
+                            return StatusCode::FORBIDDEN.into_response();
+                        }
+
+                        // 3. JS challenge: serve a tiny page that sets a cookie via JS.
+                        //    Blocks scrapers that don't execute JavaScript.
+                        if crawlers::js_challenge_active(policy) && !crawlers::js_challenge_exempt(&path) {
+                            let has_cookie = req.headers()
+                                .get(header::COOKIE)
+                                .and_then(|v| v.to_str().ok())
+                                .map_or(false, |c| c.contains(crawlers::JS_CHALLENGE_COOKIE));
+
+                            if !has_cookie {
+                                tracing::debug!(path = %path, "serving JS challenge");
+                                let html = crawlers::js_challenge_page(&path);
+                                return (
+                                    StatusCode::OK,
+                                    [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                                    html,
+                                ).into_response();
+                            }
+                        }
+                    }
+
+                    let mut res = next.run(req).await;
+
+                    // Add X-Robots-Tag header to public pages
+                    if is_public {
+                        if let Some(tag) = crawlers::x_robots_tag(policy) {
+                            if let Ok(val) = HeaderValue::from_str(tag) {
+                                res.headers_mut().insert(
+                                    HeaderName::from_static("x-robots-tag"),
+                                    val,
+                                );
+                            }
+                        }
+                    }
+
                     res
                 }
             }))
@@ -686,6 +770,94 @@ mod header_tests {
     }
 }
 
+/// Dynamic robots.txt — generated from the `crawler.policy` DB setting.
+async fn serve_robots_txt(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+) -> impl IntoResponse {
+    let policy_str = db::settings::crawler_policy(&state.pool).await;
+    let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+
+    let base_url = SiteConfig::load(&state.project_dir)
+        .map(|c| c.base_url)
+        .unwrap_or_default();
+    let base_url = base_url.trim_end_matches('/');
+
+    let body = crawlers::generate_robots_txt(policy, base_url);
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        body,
+    )
+}
+
+/// Honeypot trap: any client hitting this is a confirmed bot.
+/// Humans never see this link (it's invisible via CSS).
+/// Only records + blocks when honeypot is active (Restrictive/Lockdown).
+/// On Open/Standard, returns an innocuous JSON response (the path looks
+/// like a real well-known endpoint, so it won't raise suspicion).
+async fn honeypot_trap(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    req: Request,
+) -> impl IntoResponse {
+    let policy_str = db::settings::crawler_policy(&state.pool).await;
+    let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+
+    if !crawlers::honeypot_active(policy) {
+        // Innocuous response — don't reveal this is a trap
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"user_agent":["prefetch"]}"#.to_string(),
+        ).into_response();
+    }
+
+    let ip = addr.ip().to_string();
+    let ua = req.headers()
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+
+    tracing::warn!(ip = %ip, ua = %ua, "honeypot trap triggered — IP auto-blocked");
+
+    // Record in DB (persistent across restarts)
+    let _ = db::honeypot::record_hit(&state.pool, &ip, &ua).await;
+
+    // Audit log
+    let detail = format!("honeypot: ip={ip} ua={ua}");
+    let _ = db::audit::log(
+        &state.pool, None,
+        "crawler.honeypot_hit",
+        None, None, Some(&detail), None,
+    ).await;
+
+    StatusCode::FORBIDDEN.into_response()
+}
+
+/// Tarpit: delay then serve garbage HTML with links to more fake pages.
+/// Ties up the bot's connection for several seconds, then feeds it an
+/// infinite-maze page full of nonsense text and links to more nonsense.
+async fn tarpit_response(path: &str) -> axum::response::Response {
+    // Hold the connection open for 5–15 seconds (varies by path to
+    // prevent bots from learning a fixed timeout pattern)
+    let seed: u64 = path.bytes().fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
+    let delay_secs = 5 + (seed % 11); // 5–15 seconds
+    tokio::time::sleep(Duration::from_secs(delay_secs)).await;
+
+    let html = crawlers::tarpit_chunk(path);
+
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    ).into_response()
+}
+
 async fn serve_cms(uri: Uri) -> impl IntoResponse {
     let raw = uri.path().strip_prefix("/_kanri").unwrap_or(uri.path());
     let path = raw.trim_start_matches('/');
@@ -797,7 +969,16 @@ fn watch_and_rebuild(
             let home_sections = handle.block_on(
                 sakka_db::settings::home_sections(&pool)
             );
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections) {
+            let canary = {
+                let ps = handle.block_on(db::settings::crawler_policy(&pool));
+                let p = CrawlerPolicy::from_str_lossy(&ps);
+                if crawlers::canary_active(p) {
+                    Some(handle.block_on(db::settings::canary_secret(&pool)))
+                } else {
+                    None
+                }
+            };
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref()) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");
