@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '../../api/client'
-import { useSaveState } from '../../composables/useSaveState'
 import { useFormSnapshot } from '../../composables/useFormSnapshot'
+import { useSettingsSave } from '../../composables/useSettingsSave'
 import { usePageLoad } from '../../composables/usePageLoad'
 import type { HoneypotEntry } from '../../api/types'
 import ErrorBanner from '../../components/ui/ErrorBanner.vue'
@@ -100,8 +100,10 @@ const canaryPagePath = ref('')
 const canaryChecking = ref(false)
 const canaryResult = ref<{ found: boolean; verified: boolean | null; fingerprint: string | null } | null>(null)
 
-const { saving, saveStatus, error, save } = useSaveState()
+const error = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [policy.value])
+
+useSettingsSave(isDirty, saveSettings)
 
 const { loading } = usePageLoad(async () => {
   const [settings] = await Promise.all([
@@ -147,12 +149,10 @@ function selectTier(tier: TierName) {
   policy.value = tier
 }
 
-function saveSettings() {
-  save(async () => {
-    await updateSettings({ crawler_policy: policy.value })
-    takeSnapshot()
-    loadRobotsPreview()
-  })
+async function saveSettings() {
+  await updateSettings({ crawler_policy: policy.value })
+  takeSnapshot()
+  loadRobotsPreview()
 }
 
 async function handleCanaryVerify() {
@@ -195,7 +195,7 @@ function formatTime(ts: number) {
   <template v-else>
     <div class="max-w-2xl space-y-5">
       <div>
-        <h2 class="text-lg font-semibold text-gray-900">Crawler Defense</h2>
+        <h2 class="text-lg font-semibold text-gray-900">Bot Protection</h2>
         <p class="text-sm text-gray-500 mt-1">
           Control how search engines and AI scrapers interact with your site.
         </p>
@@ -415,13 +415,6 @@ function formatTime(ts: number) {
         </div>
       </div>
 
-      <!-- Save bar -->
-      <div class="flex items-center gap-3">
-        <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSettings">
-          {{ saving ? 'Saving...' : 'Save' }}
-        </button>
-        <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
-      </div>
     </div>
   </template>
 </template>
