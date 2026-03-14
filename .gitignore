@@ -48,3 +48,4 @@ engine/sakka.sqlite
 engine/sakka.sqlite-shm
 engine/sakka.sqlite-wal
 mockups/
+SECURITY_ARCHITECTURE.md
