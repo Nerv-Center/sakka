@@ -2,6 +2,39 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.31.0 - 2026-03-14
+#### Features
+- robots.txt preview, canary verification API + UI - (6564ac5) - 0xdev
+#### Refactoring
+- (**engine**) extract watcher and security_headers from serve.rs - (18968bc) - 0xdev
+- (**engine**) extract admin_bar module from builder.rs - (8d193e1) - 0xdev
+- (**engine**) split api/media.rs into directory module - (8a99144) - 0xdev
+- (**engine**) split api/themes.rs into directory module - (73d33c6) - 0xdev
+
+- - -
+
+## web-0.27.0 - 2026-03-14
+#### Features
+- (**web**) shared sticky save footer for settings tabs - (3ec0ba7) - 0xdev
+- robots.txt preview, canary verification API + UI - (6564ac5) - 0xdev
+#### Bug Fixes
+- (**web**) repair 8 broken E2E tests from stale selectors - (7db653d) - 0xdev
+#### Tests
+- (**web**) update E2E tests for settings redesign - (e6079b5) - 0xdev
+#### Refactoring
+- (**web**) rename Crawler Defense to Bot Protection - (6866fc2) - 0xdev
+- (**web**) split General settings into Site + Preferences tabs - (ed74ac2) - 0xdev
+
+- - -
+
+## 0.29.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.27.0
+- engine bumped to engine-0.31.0
+### Global changes
+
+- - -
+
 ## web-0.26.0 - 2026-03-14
 #### Features
 - (**web**) crawler defense settings page + E2E tests - (4d1e65b) - 0xdev
