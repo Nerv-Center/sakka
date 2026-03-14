@@ -2,6 +2,23 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.24.2 - 2026-03-14
+#### Bug Fixes
+- (**web**) use forward slashes in E2E global setup paths - (6a47d07) - 0xdev
+- (**web**) handle 204 No Content responses in API client - (f88609e) - 0xdev
+#### Tests
+- (**web**) E2E tests for layout, home sections, invitations, fonts, theme save, editor settings, and settings export - (bc34362) - 0xdev
+- (**web**) set up vitest with unit tests for utility modules - (39c0e9b) - 0xdev
+
+- - -
+
+## 0.25.2 - 1970-01-01
+### Package updates
+- web bumped to web-0.24.2
+### Global changes
+
+- - -
+
 ## web-0.24.1 - 2026-03-14
 #### Bug Fixes
 - (**web**) prevent memory leaks from uncleared timers and RAF callbacks - (b69bd17) - 0xdev
