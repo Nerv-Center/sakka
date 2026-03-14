@@ -106,7 +106,7 @@ function findBinary(): string {
   }
 
   // Check for ephemeral target dir (Windows with ramdisk)
-  const ephemeralTarget = 'R:\Temp\Rust_Ephemeral_Environment\target'
+  const ephemeralTarget = 'R:/Temp/Rust_Ephemeral_Environment/target'
   candidates.unshift(
     join(ephemeralTarget, 'release', 'sakka.exe'),
     join(ephemeralTarget, 'release', 'sakka'),
