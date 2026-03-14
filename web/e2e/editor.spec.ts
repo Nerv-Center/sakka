@@ -32,8 +32,8 @@ test.describe('Editor', () => {
 
     // Select space and category via SearchSelect dropdowns
     await pickSearchSelect(page, 'Space...', 'Example')
-    // Wait briefly for categories to load after space selection
-    await page.waitForTimeout(500)
+    // Wait for categories to load after space selection
+    await page.locator('button', { hasText: 'Category...' }).waitFor({ state: 'attached', timeout: 5000 })
     await pickSearchSelect(page, 'Category...', 'General')
 
     // Type in CodeMirror
@@ -769,10 +769,7 @@ test.describe('Tag autocomplete', () => {
     await tagInput.fill('blurtag')
     await page.locator('input[placeholder="Post title"]').click()
 
-    // Wait for the 150ms blur delay
-    await page.waitForTimeout(300)
-
-    // Tag should have been committed
+    // Tag should have been committed (auto-retries until visible)
     await expect(page.locator('span:has-text("blurtag")')).toBeVisible()
     await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(3)
   })
@@ -786,8 +783,8 @@ test.describe('Tag autocomplete', () => {
     await tagInput.fill('intro')
 
     // The dropdown should either not appear or not contain "intro"
-    // Wait briefly to ensure any dropdown would have appeared
-    await page.waitForTimeout(300)
+    // Brief wait: testing a negative — give the dropdown time to appear if it would
+    await page.waitForTimeout(300)  // intentional: asserting absence requires a grace period
     const dropdown = page.locator('.shadow-lg .max-h-48, .shadow-lg.py-1')
     const introInDropdown = dropdown.locator('div').filter({ hasText: /^intro/ })
     await expect(introInDropdown).toHaveCount(0)
@@ -895,8 +892,8 @@ test.describe('Dirty tracking', () => {
     // Press Ctrl+S — nothing should happen (no "Saved" indicator)
     await page.keyboard.press('Control+s')
 
-    // Brief wait to ensure any save would have completed
-    await page.waitForTimeout(500)
+    // Brief wait: testing that "Saved" does NOT appear — need grace period
+    await page.waitForTimeout(500)  // intentional: asserting absence
     await expect(page.getByText('Saved')).not.toBeVisible()
   })
 
@@ -959,8 +956,8 @@ test.describe('Autosave draft', () => {
     await titleInput.fill('Hello Draft Test')
     await expect(page.getByText('Unsaved changes')).toBeVisible()
 
-    // Wait for debounced draft save (2s) plus margin
-    await page.waitForTimeout(2500)
+    // Wait for debounced draft save (2s debounce + margin)
+    await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
 
     // Navigate away
     await page.goto('/_kanri/posts')
@@ -990,14 +987,14 @@ test.describe('Autosave draft', () => {
     // Modify and wait for autosave
     await titleInput.clear()
     await titleInput.fill('Draft Clear Test')
-    await page.waitForTimeout(2500)
+    await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
 
     // Save — should clear the draft
     await page.keyboard.press('Control+s')
     await expect(page.getByText('Saved')).toBeVisible({ timeout: 5000 })
 
-    // Brief pause to let draft clearing propagate in localStorage
-    await page.waitForTimeout(500)
+    // Brief pause: draft clearing in localStorage is async after save
+    await page.waitForTimeout(500)  // intentional: localStorage propagation
 
     // Navigate away and back — should load server content, not a draft
     await page.goto('/_kanri/posts')
@@ -1023,11 +1020,12 @@ test.describe('Autosave draft', () => {
 
     // Select space and category via SearchSelect dropdowns
     await pickSearchSelect(page, 'Space...', 'Example')
-    await page.waitForTimeout(500)
+    // Wait for categories to load after space selection
+    await page.locator('button', { hasText: 'Category...' }).waitFor({ state: 'attached', timeout: 5000 })
     await pickSearchSelect(page, 'Category...', 'General')
 
     // Wait for autosave
-    await page.waitForTimeout(2500)
+    await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
 
     // Navigate away
     await page.goto('/_kanri/posts')
@@ -1180,5 +1178,72 @@ test.describe('SearchSelect', () => {
     // The selected option should have a checkmark icon
     const selectedOption = page.locator('.max-h-48 > div').filter({ hasText: 'Example' })
     await expect(selectedOption.locator('.i-carbon-checkmark')).toBeVisible()
+  })
+})
+
+test.describe('Drag-and-drop media', () => {
+  test('drop overlay appears on file drag', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // The editor wrapper is the parent of editorRef
+    const editorWrapper = page.locator('.cm-editor').locator('..')
+
+    // Simulate dragenter with Files type
+    await editorWrapper.dispatchEvent('dragenter', {
+      dataTransfer: { types: ['Files'] },
+    })
+
+    // Drop overlay should appear
+    await expect(page.getByText('Drop to upload & insert')).toBeVisible({ timeout: 3000 })
+
+    // Simulate dragleave
+    await editorWrapper.dispatchEvent('dragleave', {})
+
+    // Overlay should disappear
+    await expect(page.getByText('Drop to upload & insert')).not.toBeVisible()
+  })
+
+  test('dropping an image uploads and inserts #media snippet', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Create a small 1x1 PNG in-memory
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const filename = `e2e-drop-test-${Date.now()}.png`
+
+    // Use Playwright's file drop via page.evaluate to create and drop a File
+    const editorContainer = page.locator('.cm-editor').locator('..')
+    const box = await editorContainer.boundingBox()
+
+    await page.evaluate(
+      async ({ pngBase64, filename, x, y }) => {
+        const binary = atob(pngBase64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        const file = new File([bytes], filename, { type: 'image/png' })
+
+        const dt = new DataTransfer()
+        dt.items.add(file)
+
+        const target = document.elementFromPoint(x, y)!
+        // Walk up to find the drop handler container
+        let el: Element | null = target
+        while (el && !el.getAttribute?.('class')?.includes('relative')) el = el.parentElement
+        if (!el) el = target
+
+        el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: dt }))
+        el.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt }))
+        el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt }))
+      },
+      { pngBase64, filename, x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 },
+    )
+
+    // Wait for the #media snippet to appear in the CodeMirror editor
+    const cmContent = page.locator('.cm-content')
+    await expect(cmContent).toContainText(`#media("/media/${filename}")`, { timeout: 10_000 })
+
+    // Clean up: delete the uploaded file
+    await fetch(`${API}/media/${filename}`, { method: 'DELETE' })
   })
 })

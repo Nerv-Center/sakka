@@ -18,8 +18,9 @@ import {
   getPost, createPost, updatePost, deletePost,
   listSpaces, listCategories, listTags, listLibModules, preview as apiPreview,
   getPostHistory, getPostVersion,
-  listMedia, getSettings,
+  listMedia, uploadMedia, getSettings,
 } from '../api/client'
+import { classifyMedia } from '../utils/mediaTypes'
 import type { VersionEntry, VersionContent, MediaEntry } from '../api/types'
 import MediaPickerModal from '../components/MediaPickerModal.vue'
 import EditorToolbar from '../components/editor/EditorToolbar.vue'
@@ -669,6 +670,59 @@ function handleMediaChanged() {
   listMedia().then(m => { allMedia.value = m }).catch(() => {})
 }
 
+// --- Drag-and-drop media upload ---
+const draggingFile = ref(false)
+let dragCounter = 0
+
+function onEditorDragEnter(e: DragEvent) {
+  e.preventDefault()
+  if (!e.dataTransfer?.types.includes('Files')) return
+  dragCounter++
+  draggingFile.value = true
+}
+
+function onEditorDragLeave(e: DragEvent) {
+  e.preventDefault()
+  dragCounter--
+  if (dragCounter <= 0) {
+    dragCounter = 0
+    draggingFile.value = false
+  }
+}
+
+function onEditorDragOver(e: DragEvent) {
+  e.preventDefault()
+}
+
+async function onEditorDrop(e: DragEvent) {
+  e.preventDefault()
+  dragCounter = 0
+  draggingFile.value = false
+
+  const files = e.dataTransfer?.files
+  if (!files?.length || !editorView.value) return
+
+  // Determine cursor position from drop coordinates
+  const pos = editorView.value.posAtCoords({ x: e.clientX, y: e.clientY })
+  const insertAt = pos ?? editorView.value.state.selection.main.from
+
+  try {
+    const entries = await uploadMedia(files, selectedSpace.value || undefined)
+    const snippets = entries.map(entry => {
+      const cat = classifyMedia(entry.name)
+      if (cat === 'image' || cat === 'video') return `#media("${entry.url}")`
+      return `#link("${entry.url}")[${entry.name}]`
+    })
+    const text = snippets.join('\n')
+    editorView.value.dispatch({
+      changes: { from: insertAt, insert: text },
+      selection: { anchor: insertAt + text.length },
+    })
+    editorView.value.focus()
+    handleMediaChanged()
+  } catch { /* upload errors handled by the API layer */ }
+}
+
 // --- Save ---
 const hasScheduledDate = computed(() => {
   if (!publishAt.value) return false
@@ -929,7 +983,24 @@ async function handleDelete() {
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden">
       <!-- Normal editor (hidden in diff mode, preserved) -->
-      <div ref="editorRef" class="flex-1 overflow-hidden" v-show="!diffMode"></div>
+      <div
+        class="flex-1 overflow-hidden relative"
+        v-show="!diffMode"
+        @dragenter="onEditorDragEnter"
+        @dragleave="onEditorDragLeave"
+        @dragover="onEditorDragOver"
+        @drop="onEditorDrop"
+      >
+        <div ref="editorRef" class="w-full h-full"></div>
+        <div
+          v-if="draggingFile"
+          class="absolute inset-0 bg-indigo-500/10 border-2 border-dashed border-indigo-400 rounded-lg flex items-center justify-center z-10 pointer-events-none"
+        >
+          <span class="text-indigo-600 font-medium text-sm bg-white/90 px-4 py-2 rounded-lg shadow-sm">
+            Drop to upload &amp; insert
+          </span>
+        </div>
+      </div>
 
       <!-- Diff view -->
       <DiffBanner
