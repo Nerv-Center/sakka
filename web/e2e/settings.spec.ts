@@ -4,9 +4,9 @@ import { pickSearchSelect } from './helpers'
 test.describe('Settings', () => {
   test('shows site settings', async ({ page }) => {
     await page.goto('/_kanri/settings')
-    await page.waitForURL('**/settings/general')
+    await page.waitForURL('**/settings/site')
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
-    await expect(page.getByText('Site Settings')).toBeVisible()
+    await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Title should be populated from sakka.toml
     const titleInput = page.locator('input').first()
@@ -14,23 +14,23 @@ test.describe('Settings', () => {
   })
 
   test('tabs navigate between sections', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByText('Site Settings')).toBeVisible()
+    await page.goto('/_kanri/settings/site')
+    await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Switch to Versions tab
     await page.getByRole('link', { name: 'Versions' }).click()
     await page.waitForURL('**/settings/git')
     await expect(page.getByText('Version History')).toBeVisible()
 
-    // Switch back to General
-    await page.getByRole('link', { name: 'General' }).click()
-    await page.waitForURL('**/settings/general')
-    await expect(page.getByText('Site Settings')).toBeVisible()
+    // Switch back to Site (scoped to main to avoid sidebar "View Site" link)
+    await page.getByRole('main').getByRole('link', { name: 'Site' }).click()
+    await page.waitForURL('**/settings/site')
+    await expect(page.getByText('Site Identity')).toBeVisible()
   })
 
   test('tabs include media section', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByText('Site Settings')).toBeVisible()
+    await page.goto('/_kanri/settings/site')
+    await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Switch to Media tab (scoped to main to avoid sidebar nav link)
     await page.getByRole('main').getByRole('link', { name: 'Media' }).click()
@@ -57,29 +57,29 @@ test.describe('Settings', () => {
     await expect(page.getByText('requires a server restart')).toBeVisible()
   })
 
-  test('media tab saves and persists', async ({ page }) => {
+  test('media tab save footer hidden when clean', async ({ page }) => {
     await page.goto('/_kanri/settings/media')
     await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
 
-    // Save button should be disabled when nothing changed
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    // Save footer should not be visible when nothing changed
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
     // Verify local backend is shown
     await expect(page.locator('button', { hasText: 'Local filesystem' }).first()).toBeVisible()
   })
 
   test('locale picker shows and defaults to auto', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByText('Site Settings')).toBeVisible()
+    await page.goto('/_kanri/settings/preferences')
+    await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
 
-    // Locale field should be visible with "Auto" placeholder
-    await expect(page.getByText('Locale')).toBeVisible()
+    // Language & Region field should be visible with "Auto" placeholder
+    await expect(page.getByText('Language & Region')).toBeVisible()
     await expect(page.locator('button', { hasText: 'Auto (browser default)' }).first()).toBeVisible()
   })
 
   test('locale setting saves and persists', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByText('Site Settings')).toBeVisible()
+    await page.goto('/_kanri/settings/preferences')
+    await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
 
     // Pick German locale
     await pickSearchSelect(page, 'Auto (browser default)', 'Deutsch')
@@ -100,7 +100,7 @@ test.describe('Settings', () => {
 
   test('save settings persists changes', async ({ page }) => {
     await page.goto('/_kanri/settings')
-    await page.waitForURL('**/settings/general')
+    await page.waitForURL('**/settings/site')
 
     // Change the title
     const titleInput = page.locator('input').first()

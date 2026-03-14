@@ -1,19 +1,19 @@
 import { test, expect } from '@playwright/test'
 
-test.describe('Crawler Defense Settings', () => {
+test.describe('Bot Protection Settings', () => {
   test('navigates to crawler defense tab', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByRole('heading', { name: 'Site Settings' })).toBeVisible()
+    await page.goto('/_kanri/settings/site')
+    await expect(page.getByText('Site Identity')).toBeVisible()
 
-    // Click crawler defense tab
-    await page.getByRole('link', { name: 'Crawler Defense' }).click()
+    // Click bot protection tab
+    await page.getByRole('link', { name: 'Bot Protection' }).click()
     await page.waitForURL('**/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
   })
 
   test('shows tier cards with Standard selected by default', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // All four tier labels should be visible
     await expect(page.getByText('Open', { exact: true })).toBeVisible()
@@ -26,16 +26,17 @@ test.describe('Crawler Defense Settings', () => {
     await expect(page.getByText('noai, noimageai')).toBeVisible()
   })
 
-  test('save button disabled when no changes', async ({ page }) => {
+  test('save footer hidden when no changes', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    // Sticky save footer should not be visible when nothing changed
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
   test('selecting a different tier enables save', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // Select Restrictive
     await page.getByText('Restrictive', { exact: true }).click()
@@ -50,7 +51,7 @@ test.describe('Crawler Defense Settings', () => {
 
   test('lockdown warning appears only for lockdown tier', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // Warning should not be visible for Standard
     await expect(page.getByText('removes your site from search engines')).not.toBeVisible()
@@ -66,7 +67,7 @@ test.describe('Crawler Defense Settings', () => {
 
   test('tier detail panels switch with selection', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // Open tier
     await page.getByText('Open', { exact: true }).click()
@@ -80,7 +81,7 @@ test.describe('Crawler Defense Settings', () => {
 
   test('saves tier change and persists across reload', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // Select Restrictive
     await page.getByText('Restrictive', { exact: true }).click()
@@ -100,7 +101,7 @@ test.describe('Crawler Defense Settings', () => {
 
   test('round-trips through all tiers', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     for (const tier of ['Open', 'Restrictive', 'Lockdown']) {
       await page.getByText(tier, { exact: true }).click()
@@ -109,7 +110,7 @@ test.describe('Crawler Defense Settings', () => {
 
       await page.reload()
       // The selected tier's card should show its details
-      await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
     }
 
     // Restore to Standard
@@ -120,7 +121,7 @@ test.describe('Crawler Defense Settings', () => {
 
   test('robots.txt preview opens and shows content', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // Preview should be collapsed initially
     const previewToggle = page.getByText('Preview generated robots.txt')
@@ -139,7 +140,7 @@ test.describe('Crawler Defense Settings', () => {
 
   test('canary verification tool visible for non-Open tiers', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // Standard tier — canary tool should be visible
     await expect(page.getByText('Canary token verification')).toBeVisible()
@@ -155,7 +156,7 @@ test.describe('Crawler Defense Settings', () => {
 
   test('canary verification reports no token for plain text', async ({ page }) => {
     await page.goto('/_kanri/settings/crawlers')
-    await expect(page.getByRole('heading', { name: 'Crawler Defense' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bot Protection' })).toBeVisible()
 
     // Open canary verification panel
     await page.getByText('Canary token verification').click()

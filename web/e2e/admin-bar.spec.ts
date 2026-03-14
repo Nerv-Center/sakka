@@ -178,13 +178,13 @@ test.describe('Admin bar style setting in UI', () => {
   })
 
   test('admin bar style dropdown visible in settings', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByText('Admin Bar Style')).toBeVisible()
+    await page.goto('/_kanri/settings/preferences')
+    await expect(page.getByText('Admin Toolbar')).toBeVisible()
     await expect(page.locator('select').filter({ hasText: 'Floating button' })).toBeVisible()
   })
 
   test('change admin bar style and save', async ({ page, request }) => {
-    await page.goto('/_kanri/settings/general')
+    await page.goto('/_kanri/settings/preferences')
 
     // Change to strip
     const select = page.locator('select').filter({ hasText: 'Floating button' }).first()
