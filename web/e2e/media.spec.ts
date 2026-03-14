@@ -226,15 +226,16 @@ test.describe('Media bulk select', () => {
     await page.goto('/_kanri/media')
     await uploadFile(page, files[0])
 
-    // No selection — should show Ctrl+Click / Shift+Click hints
+    // No selection — should show Ctrl+Click hint (Shift+Click only appears in select mode)
     await expect(page.getByText('+Click to multi-select')).toBeVisible()
-    await expect(page.getByText('+Click for range')).toBeVisible()
+    await expect(page.getByText('+Click for range')).not.toBeVisible()
 
     // Enter bulk mode
     await page.getByText('bulk-a.png').first().click({ modifiers: ['ControlOrMeta'] })
 
-    // Should now show Esc hint
-    await expect(page.getByText('to clear selection')).toBeVisible()
+    // Should now show Esc and Shift+Click hints instead
+    await expect(page.getByText('to exit select mode')).toBeVisible()
+    await expect(page.getByText('+Click for range')).toBeVisible()
     await expect(page.getByText('+Click to multi-select')).not.toBeVisible()
   })
 })

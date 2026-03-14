@@ -22,10 +22,11 @@ test.describe('Categories in Space Editor', () => {
 
   test('create new category', async ({ page }) => {
     await page.goto('/_kanri/spaces/example')
-    await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
+    const catSection = page.locator('div.bg-white', { has: page.getByRole('heading', { name: 'Categories' }) })
+    await expect(catSection).toBeVisible()
 
     // Click "New" to open inline form
-    await page.getByRole('button', { name: 'New' }).click()
+    await catSection.getByRole('button', { name: 'New', exact: true }).click()
 
     // Fill category name and create
     const input = page.getByPlaceholder('Category name')
@@ -41,10 +42,11 @@ test.describe('Categories in Space Editor', () => {
 
   test('rename category by clicking name', async ({ page }) => {
     await page.goto('/_kanri/spaces/example')
-    await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
+    const catSection = page.locator('div.bg-white', { has: page.getByRole('heading', { name: 'Categories' }) })
+    await expect(catSection).toBeVisible()
 
     // First create a category to rename
-    await page.getByRole('button', { name: 'New' }).click()
+    await catSection.getByRole('button', { name: 'New', exact: true }).click()
     const newInput = page.getByPlaceholder('Category name')
     await newInput.fill('Rename Me')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -66,10 +68,11 @@ test.describe('Categories in Space Editor', () => {
 
   test('delete empty category with confirm modal', async ({ page }) => {
     await page.goto('/_kanri/spaces/example')
-    await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
+    const catSection = page.locator('div.bg-white', { has: page.getByRole('heading', { name: 'Categories' }) })
+    await expect(catSection).toBeVisible()
 
     // Create an empty category to delete
-    await page.getByRole('button', { name: 'New' }).click()
+    await catSection.getByRole('button', { name: 'New', exact: true }).click()
     const input = page.getByPlaceholder('Category name')
     await input.fill('Delete Me Empty')
     await page.getByRole('button', { name: 'Create' }).click()

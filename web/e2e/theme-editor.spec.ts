@@ -57,7 +57,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
 
     await expect(page.getByRole('button', { name: 'Colors' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Type' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Layout' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sections' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Background' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Decoration' })).toBeVisible()
   })
@@ -85,9 +85,9 @@ test.describe('Theme Editor - Default (read-only)', () => {
     // Color vars should not be visible
     await expect(page.locator('label[title="Foreground"]')).not.toBeVisible()
 
-    // Switch to Layout group
-    await page.getByRole('button', { name: 'Layout' }).click()
-    await expect(page.getByText('Max Width')).toBeVisible()
+    // Switch to Sections group
+    await page.getByRole('button', { name: 'Sections' }).click()
+    await expect(page.getByText('Header Background')).toBeVisible()
 
     // Switch to Background group
     await page.getByRole('button', { name: 'Background' }).click()

@@ -261,11 +261,9 @@ test.describe('Spoiler Editor', () => {
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
     await page.getByRole('button', { name: 'Label' }).click()
 
-    // Answer preset should still be active (check via aria/attribute or visual)
-    // The active chip gets bg-indigo-500; verify by checking the preview text instead
-    // since that's a more reliable indicator of correct preset loading
-    const preview = page.locator('.bg-gray-900')
-    await expect(preview).toContainText('Answer')
+    // Answer preset should still be active after reload
+    const answerBtn = page.getByRole('button', { name: 'Answer', exact: true })
+    await expect(answerBtn).toHaveClass(/bg-indigo-500/)
 
     // Restore default (Spoiler)
     await page.getByRole('button', { name: 'Spoiler' }).click()
