@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { getHomeSections, updateHomeSections, triggerBuild } from '../api/client'
 
 const loading = ref(true)
@@ -78,21 +78,26 @@ function slugsText(sec: Section): string {
   return Array.isArray(slugs) ? slugs.join('\n') : ''
 }
 
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
 async function save() {
   saving.value = true
   saveMsg.value = ''
   error.value = ''
+  if (saveTimer) clearTimeout(saveTimer)
   try {
     await updateHomeSections(sections.value)
     original.value = JSON.stringify(sections.value)
     saveMsg.value = 'Saved! Rebuilding site...'
-    setTimeout(() => { saveMsg.value = '' }, 3000)
+    saveTimer = setTimeout(() => { saveMsg.value = '' }, 3000)
   } catch (e: any) {
     error.value = e.message || 'Failed to save'
   } finally {
     saving.value = false
   }
 }
+
+onBeforeUnmount(() => { if (saveTimer) clearTimeout(saveTimer) })
 </script>
 
 <template>

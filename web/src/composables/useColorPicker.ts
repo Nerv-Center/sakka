@@ -4,6 +4,7 @@ import { classifyValue } from '../utils/css-vars'
 export function useColorPicker() {
   const openPicker = ref<string | null>(null)
   let closeFn: (() => void) | null = null
+  let rafId: number | null = null
 
   function togglePicker(name: string) {
     if (openPicker.value === name) {
@@ -12,10 +13,17 @@ export function useColorPicker() {
       closeFn = null
       return
     }
+
+    // Clean up any pending RAF or previous handler before opening a new picker
+    if (rafId !== null) cancelAnimationFrame(rafId)
+    closeFn?.()
+    closeFn = null
+
     openPicker.value = name
 
     // Defer so the current click doesn't trigger the close handler
-    requestAnimationFrame(() => {
+    rafId = requestAnimationFrame(() => {
+      rafId = null
       const handler = (e: MouseEvent) => {
         const picker = document.querySelector('[data-color-picker]')
         if (picker && picker.contains(e.target as Node)) return
@@ -44,6 +52,7 @@ export function useColorPicker() {
   }
 
   function cleanup() {
+    if (rafId !== null) cancelAnimationFrame(rafId)
     closeFn?.()
   }
 

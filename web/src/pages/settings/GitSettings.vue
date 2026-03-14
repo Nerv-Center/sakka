@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount } from 'vue'
 import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '../../api/client'
 import type { GitStatus, GitConfigResponse } from '../../api/types'
 import { useSaveState } from '../../composables/useSaveState'
@@ -60,21 +60,26 @@ function saveConfig() {
   })
 }
 
+let syncTimer: ReturnType<typeof setTimeout> | null = null
+
 async function handleSync() {
   syncing.value = true
   syncMessage.value = ''
   syncError.value = ''
+  if (syncTimer) clearTimeout(syncTimer)
   try {
     const result = await syncToRemote()
     syncMessage.value = result.message
     status.value = await getGitStatus()
-    setTimeout(() => { syncMessage.value = '' }, 5000)
+    syncTimer = setTimeout(() => { syncMessage.value = '' }, 5000)
   } catch (e: any) {
     syncError.value = e.message || 'Sync failed'
   } finally {
     syncing.value = false
   }
 }
+
+onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
 </script>
 
 <template>
