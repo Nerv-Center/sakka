@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { settingsSections } from '@/pages/settings/sections'
+import { getToken } from '@/utils/auth'
 
 const router = createRouter({
   history: createWebHistory('/_kanri/'),
@@ -128,7 +129,7 @@ const router = createRouter({
 // Global navigation guard — redirect unauthenticated visitors to /login.
 router.beforeEach((to) => {
   if (to.meta.public) return // allow public routes through
-  const token = localStorage.getItem('sakka_token')
+  const token = getToken()
   if (!token) return '/login'
 })
 

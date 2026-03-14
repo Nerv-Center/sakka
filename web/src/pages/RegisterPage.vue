@@ -3,6 +3,8 @@ import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { register } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
+import { setToken } from '@/utils/auth'
+import { toErrorMessage } from '@/utils/error'
 
 const router = useRouter()
 const route  = useRoute()
@@ -64,11 +66,11 @@ onMounted(() => {
             loading = true
             try {
               const resp = await register(username.trim(), password, token!)
-              localStorage.setItem('sakka_token', resp.token)
+              setToken(resp.token)
               await loadUser()
               await router.push('/')
             } catch (e: unknown) {
-              error = e instanceof Error ? e.message : 'Registration failed'
+              error = toErrorMessage(e, 'Registration failed')
             } finally {
               loading = false
             }

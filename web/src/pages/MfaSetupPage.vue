@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { toErrorMessage } from '@/utils/error'
 import {
   startPasskeyRegistration,
   finishPasskeyRegistration,
@@ -38,7 +39,7 @@ async function onAddPasskey() {
     // Done — redirect to dashboard
     await router.push('/')
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
+    const msg = toErrorMessage(e, 'Registration failed')
     if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
       passkeyError.value = msg || 'Registration failed'
     }
@@ -56,7 +57,7 @@ async function onStartTotp() {
     totpUri.value       = otpauth_uri
     totpSetupStep.value = 'confirm'
   } catch (e: unknown) {
-    totpError.value = e instanceof Error ? e.message : 'Failed to start setup'
+    totpError.value = toErrorMessage(e, 'Failed to start setup')
   } finally {
     totpBusy.value = false
   }
@@ -70,7 +71,7 @@ async function onConfirmTotp() {
     // Done — redirect to dashboard
     await router.push('/')
   } catch (e: unknown) {
-    totpError.value = e instanceof Error ? e.message : 'Invalid code'
+    totpError.value = toErrorMessage(e, 'Invalid code')
   } finally {
     totpBusy.value = false
   }

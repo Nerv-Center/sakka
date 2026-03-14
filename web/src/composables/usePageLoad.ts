@@ -1,4 +1,5 @@
 import { ref, onMounted, type Ref } from 'vue'
+import { toErrorMessage } from '@/utils/error'
 
 /**
  * Handles the initial data-fetch lifecycle: loading flag + error state.
@@ -10,8 +11,8 @@ export function usePageLoad(fetcher: () => Promise<void>, error: Ref<string> = r
   onMounted(async () => {
     try {
       await fetcher()
-    } catch (e: any) {
-      error.value = (e as Error).message || 'Failed to load'
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to load')
     } finally {
       loading.value = false
     }

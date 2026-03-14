@@ -23,13 +23,14 @@ import type {
   CanaryVerifyRequest,
   CanaryVerifyResponse,
 } from './types'
+import { getToken, removeToken } from '@/utils/auth'
 
 const API_BASE = '/api'
 
 const e = encodeURIComponent
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('sakka_token')
+  const token = getToken()
   if (token) {
     return { Authorization: `Bearer ${token}` }
   }
@@ -51,7 +52,7 @@ async function request<T>(
 
   if (!res.ok) {
     if (res.status === 401) {
-      localStorage.removeItem('sakka_token')
+      removeToken()
       // Redirect to login page rather than using prompt()
       import('../router').then(m => m.router.push('/login')).catch(() => {})
       throw new Error('Authentication required')
@@ -257,7 +258,7 @@ export async function uploadMedia(
 
   if (!res.ok) {
     if (res.status === 401) {
-      localStorage.removeItem('sakka_token')
+      removeToken()
       throw new Error('Authentication required')
     }
 
@@ -297,7 +298,7 @@ export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[
 }
 
 export async function downloadMediaZip(filenames: string[]): Promise<void> {
-  const token = localStorage.getItem('sakka_token')
+  const token = getToken()
   const res = await fetch(`${API_BASE}/admin/media/download-zip`, {
     method: 'POST',
     headers: {
@@ -605,7 +606,7 @@ export async function login(username: string, password: string): Promise<LoginRe
 }
 
 export async function logout(): Promise<void> {
-  const token = localStorage.getItem('sakka_token')
+  const token = getToken()
   if (!token) return
   await fetch(`${API_BASE}/auth/logout`, {
     method: 'POST',

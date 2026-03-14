@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { toErrorMessage } from '@/utils/error'
 import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '@/api/client'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
@@ -165,7 +166,7 @@ async function handleCanaryVerify() {
       page_path: canaryPagePath.value.trim() || undefined,
     })
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Failed to verify canary'
+    error.value = toErrorMessage(e, 'Failed to verify canary')
   } finally {
     canaryChecking.value = false
   }
@@ -176,7 +177,7 @@ async function handleUnblock(ip: string) {
     await unblockHoneypot(ip)
     honeypotEntries.value = honeypotEntries.value.filter(e => e.ip !== ip)
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Failed to unblock IP'
+    error.value = toErrorMessage(e, 'Failed to unblock IP')
   }
 }
 

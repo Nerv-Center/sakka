@@ -1,5 +1,6 @@
 import { languageServer } from 'codemirror-languageserver'
 import type { Extension } from '@codemirror/state'
+import { getToken } from '@/utils/auth'
 
 /**
  * Returns a CM6 extension that connects to the Sakka LSP proxy
@@ -22,7 +23,7 @@ export async function typstLspExtension(
   // Obtain a short-lived (60s) single-use ticket instead of putting the
   // long-lived session token in the WebSocket URL (which gets logged by
   // proxies, browser history, and DevTools).
-  const token = localStorage.getItem('sakka_token') ?? ''
+  const token = getToken() ?? ''
   let wsToken = token
   try {
     const res = await fetch('/api/auth/lsp-ticket', {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { toErrorMessage } from '@/utils/error'
 import {
   listPasskeys,
   startPasskeyRegistration,
@@ -37,7 +38,7 @@ async function fetchPasskeys() {
   try {
     passkeys.value = await listPasskeys()
   } catch (e: unknown) {
-    loadError.value = e instanceof Error ? e.message : 'Failed to load passkeys'
+    loadError.value = toErrorMessage(e, 'Failed to load passkeys')
   }
 }
 
@@ -64,7 +65,7 @@ async function onStartTotpSetup() {
     totpUri.value       = otpauth_uri
     totpSetupStep.value = 'confirm'
   } catch (e: unknown) {
-    totpError.value = e instanceof Error ? e.message : 'Failed to start setup'
+    totpError.value = toErrorMessage(e, 'Failed to start setup')
   } finally {
     totpBusy.value = false
   }
@@ -80,7 +81,7 @@ async function onConfirmTotp() {
     totpCode.value      = ''
     totpSecret.value    = ''
   } catch (e: unknown) {
-    totpError.value = e instanceof Error ? e.message : 'Invalid code'
+    totpError.value = toErrorMessage(e, 'Invalid code')
   } finally {
     totpBusy.value = false
   }
@@ -94,7 +95,7 @@ async function onDeleteTotp() {
     await deleteTotp()
     totpEnabled.value = false
   } catch (e: unknown) {
-    totpError.value = e instanceof Error ? e.message : 'Failed to remove TOTP'
+    totpError.value = toErrorMessage(e, 'Failed to remove TOTP')
   } finally {
     totpBusy.value = false
   }
@@ -126,7 +127,7 @@ async function onAddPasskey() {
     newKeyName.value   = ''
     showNameForm.value = false
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
+    const msg = toErrorMessage(e, 'Registration failed')
     if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
       actionError.value = msg || 'Registration failed'
     }
@@ -142,7 +143,7 @@ async function onDelete(id: number) {
     await deletePasskey(id)
     passkeys.value = passkeys.value.filter(p => p.id !== id)
   } catch (e: unknown) {
-    actionError.value = e instanceof Error ? e.message : 'Delete failed'
+    actionError.value = toErrorMessage(e, 'Delete failed')
   } finally {
     actionBusy.value = false
   }

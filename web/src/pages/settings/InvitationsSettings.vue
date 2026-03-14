@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { toErrorMessage } from '@/utils/error'
 import { listInvitations, createInvitation, revokeInvitation } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import type { InvitationEntry, CreateInvitationResponse } from '@/api/types'
@@ -31,7 +32,7 @@ async function handleCreate() {
     newEmail.value = ''
     newRole.value = 'author'
   } catch (e: unknown) {
-    actionError.value = e instanceof Error ? e.message : 'Failed to create invitation'
+    actionError.value = toErrorMessage(e, 'Failed to create invitation')
   } finally {
     creating.value = false
   }
@@ -43,7 +44,7 @@ async function handleRevoke(tokenHash: string) {
     await revokeInvitation(tokenHash)
     invitations.value = invitations.value.filter(i => i.token_hash !== tokenHash)
   } catch (e: unknown) {
-    actionError.value = e instanceof Error ? e.message : 'Failed to revoke invitation'
+    actionError.value = toErrorMessage(e, 'Failed to revoke invitation')
   }
 }
 

@@ -13,6 +13,8 @@ import {
 } from '@/api/client'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { useAuth } from '@/composables/useAuth'
+import { setToken } from '@/utils/auth'
+import { toErrorMessage } from '@/utils/error'
 import type { OidcProvider } from '@/api/types'
 
 const router = useRouter()
@@ -39,12 +41,12 @@ onMounted(async () => {
     loading.value = true
     try {
       const resp = await exchangeOidcCode(oidcCode)
-      localStorage.setItem('sakka_token', resp.token)
+      setToken(resp.token)
       await loadUser()
       await router.replace('/')
       return
     } catch (e: unknown) {
-      error.value = e instanceof Error ? e.message : 'OIDC sign-in failed'
+      error.value = toErrorMessage(e, 'OIDC sign-in failed')
     } finally {
       loading.value = false
     }
@@ -87,14 +89,14 @@ async function onPasskeyLogin() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const credential = await startAuthentication({ optionsJSON: (options as any).publicKey })
     const resp = await finishPasskeyAuthentication(state_id, credential)
-    localStorage.setItem('sakka_token', resp.token)
+    setToken(resp.token)
     await loadUser()
     await router.push('/')
   } catch (e: unknown) {
     // WebAuthn cancellation is not an error worth reporting.
-    const msg = e instanceof Error ? e.message : String(e)
+    const msg = toErrorMessage(e, 'Passkey authentication failed')
     if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
-      error.value = msg || 'Passkey authentication failed'
+      error.value = msg
     }
   } finally {
     loading.value = false
@@ -111,11 +113,11 @@ async function onPasswordLogin() {
       totpCode.value = ''
       return
     }
-    localStorage.setItem('sakka_token', resp.token)
+    setToken(resp.token)
     await loadUser()
     await router.push('/')
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Login failed'
+    error.value = toErrorMessage(e, 'Login failed')
   } finally {
     loading.value = false
   }
@@ -126,11 +128,11 @@ async function onTotpVerify() {
   loading.value = true
   try {
     const resp = await verifyTotp(mfaToken.value, totpCode.value.trim())
-    localStorage.setItem('sakka_token', resp.token)
+    setToken(resp.token)
     await loadUser()
     await router.push('/')
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Authentication failed'
+    error.value = toErrorMessage(e, 'Authentication failed')
   } finally {
     loading.value = false
   }
@@ -141,13 +143,13 @@ async function onSetup() {
   loading.value = true
   try {
     const resp = await registerAdmin(username.value.trim(), password.value)
-    localStorage.setItem('sakka_token', resp.token)
+    setToken(resp.token)
     await loadUser()
     // Redirect to MFA setup so the admin can secure their account before
     // accessing the panel. Skipping is allowed from that page.
     await router.push('/setup-mfa')
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Setup failed'
+    error.value = toErrorMessage(e, 'Setup failed')
   } finally {
     loading.value = false
   }
