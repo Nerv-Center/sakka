@@ -1,4 +1,5 @@
 import { ref, onBeforeUnmount } from 'vue'
+import { toErrorMessage } from '@/utils/error'
 
 export function useSaveState() {
   const saving = ref(false)
@@ -15,8 +16,8 @@ export function useSaveState() {
       await fn()
       saveStatus.value = 'saved'
       timer = setTimeout(() => { saveStatus.value = 'idle' }, 2000)
-    } catch (e: any) {
-      error.value = e.message || 'Save failed'
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Save failed')
       saveStatus.value = 'error'
     } finally {
       saving.value = false

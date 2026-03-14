@@ -12,6 +12,7 @@ import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import { LICENSE_OPTIONS } from '@/data/licenses'
+import { toErrorMessage } from '@/utils/error'
 
 const postsPerPage = ref(10)
 const siteLocale = ref('')
@@ -62,8 +63,8 @@ async function handleExport() {
     a.download = `sakka-settings-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
-  } catch (e: any) {
-    error.value = e.message || 'Export failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Export failed')
   } finally {
     exporting.value = false
   }
@@ -99,8 +100,8 @@ async function confirmImport() {
     })
     importPreview.value = null
     window.location.reload()
-  } catch (e: any) {
-    error.value = e.message || 'Import failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Import failed')
   } finally {
     importing.value = false
   }

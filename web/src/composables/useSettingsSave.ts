@@ -1,5 +1,6 @@
 import { ref, computed, type Ref, type InjectionKey, inject, provide, onBeforeUnmount, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { toErrorMessage } from '@/utils/error'
 
 // ── Types ──
 
@@ -56,8 +57,8 @@ export function provideSettingsSave(): SettingsSaveContext {
       await fn()
       saveStatus.value = 'saved'
       timer = setTimeout(() => { saveStatus.value = 'idle' }, 2000)
-    } catch (e: any) {
-      error.value = e.message || 'Save failed'
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Save failed')
       saveStatus.value = 'error'
     } finally {
       saving.value = false

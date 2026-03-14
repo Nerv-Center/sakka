@@ -15,6 +15,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ItemRow from '@/components/ui/ItemRow.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { toErrorMessage } from '@/utils/error'
 
 const router = useRouter()
 
@@ -49,8 +50,8 @@ async function handleSpaceThemeChange(slug: string, theme: string) {
     const updated = await updateSpace(slug, { theme })
     const idx = spaces.value.findIndex(s => s.slug === slug)
     if (idx !== -1) spaces.value[idx] = updated
-  } catch (e: any) {
-    error.value = e.message || 'Failed to update space theme'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to update space theme')
   }
 }
 
@@ -68,8 +69,8 @@ async function handleCreateSpace() {
     newSpaceName.value = ''
     newSpaceTheme.value = ''
     showNewSpace.value = false
-  } catch (e: any) {
-    error.value = e.message || 'Failed to create space'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to create space')
   } finally {
     creatingSpace.value = false
   }

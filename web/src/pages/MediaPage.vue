@@ -11,6 +11,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { classifyMedia, mediaIcon, fileExtension, isPreviewable, type MediaCategory } from '@/utils/mediaTypes'
+import { toErrorMessage } from '@/utils/error'
 
 const router = useRouter()
 
@@ -399,8 +400,8 @@ async function onDrop(e: DragEvent) {
   try {
     await uploadMedia(dt.files, uploadTargetSpace())
     files.value = await listAdminMedia()
-  } catch (e: any) {
-    error.value = e.message || 'Upload failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Upload failed')
   } finally {
     uploading.value = false
   }
@@ -420,8 +421,8 @@ async function handleFileSelect(e: Event) {
     await uploadMedia(input.files, uploadTargetSpace())
     files.value = await listAdminMedia()
     showUpload.value = false
-  } catch (e: any) {
-    error.value = e.message || 'Upload failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Upload failed')
   } finally {
     uploading.value = false
     input.value = ''
@@ -437,8 +438,8 @@ async function executeDelete() {
     bulkSelected.value.delete(selected.value.filename)
     selected.value = null
     confirmDelete.value = false
-  } catch (e: any) {
-    error.value = e.message || 'Delete failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Delete failed')
   } finally {
     deleting.value = false
   }
@@ -496,8 +497,8 @@ async function executeBulkDelete() {
     if (result.failed.length > 0) {
       error.value = `${result.deleted.length} deleted, ${result.failed.length} failed: ${result.failed[0].error}`
     }
-  } catch (e: any) {
-    error.value = e.message || 'Bulk delete failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Bulk delete failed')
   } finally {
     bulkDeleting.value = false
   }
@@ -516,8 +517,8 @@ async function executeBulkMove() {
     if (result.failed.length > 0) {
       error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0].error}`
     }
-  } catch (e: any) {
-    error.value = e.message || 'Move failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Move failed')
   } finally {
     bulkMoving.value = false
   }
@@ -528,8 +529,8 @@ async function executeBulkDownload() {
   error.value = ''
   try {
     await downloadMediaZip([...bulkSelected.value])
-  } catch (e: any) {
-    error.value = e.message || 'Download failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Download failed')
   } finally {
     bulkDownloading.value = false
   }

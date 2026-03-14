@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import type { FontFamily } from '@/api/types'
 import { uploadThemeFont, deleteThemeFont, triggerBuild } from '@/api/client'
+import { toErrorMessage } from '@/utils/error'
 
 const props = defineProps<{
   families: FontFamily[]
@@ -31,8 +32,8 @@ async function handleFiles(files: FileList | File[]) {
     }
     await triggerBuild()
     emit('refresh')
-  } catch (e: any) {
-    error.value = e.message || 'Upload failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Upload failed')
   } finally {
     uploading.value = false
   }
@@ -61,8 +62,8 @@ async function removeFont(filename: string) {
     await deleteThemeFont(props.themeSlug, filename)
     await triggerBuild()
     emit('refresh')
-  } catch (e: any) {
-    error.value = e.message || 'Delete failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Delete failed')
   } finally {
     deleting.value = ''
   }

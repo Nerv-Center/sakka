@@ -22,6 +22,7 @@ import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import LayoutPicker from '@/components/LayoutPicker.vue'
+import { toErrorMessage } from '@/utils/error'
 
 const route = useRoute()
 const router = useRouter()
@@ -175,8 +176,8 @@ async function handleCreateCategory() {
     categories.value.push(cat)
     newCategoryName.value = ''
     showNewCategory.value = false
-  } catch (e: any) {
-    error.value = e.message || 'Failed to create category'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to create category')
   } finally {
     creatingCategory.value = false
   }
@@ -197,8 +198,8 @@ async function finishRename(cat: CategoryInfo) {
     const updated = await updateCategory(slug, cat.slug, { name: trimmed })
     const idx = categories.value.findIndex(c => c.slug === cat.slug)
     if (idx !== -1) categories.value[idx] = updated
-  } catch (e: any) {
-    error.value = e.message || 'Failed to rename category'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to rename category')
   }
 }
 
@@ -208,8 +209,8 @@ async function updateCatField(cat: CategoryInfo, field: 'icon' | 'color', value:
     const updated = await updateCategory(slug, cat.slug, { [field]: value })
     const idx = categories.value.findIndex(c => c.slug === cat.slug)
     if (idx !== -1) categories.value[idx] = updated
-  } catch (e: any) {
-    error.value = e.message || `Failed to update category ${field}`
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, `Failed to update category ${field}`)
   }
 }
 
@@ -222,8 +223,8 @@ async function startDelete(cat: CategoryInfo) {
       const posts = await listPosts(slug, cat.slug)
       deletingPosts.value = posts
       deletingCategory.value = cat
-    } catch (e: any) {
-      error.value = e.message || 'Failed to load posts'
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to load posts')
     }
   }
 }
@@ -238,8 +239,8 @@ async function handleDeleteEmpty() {
       c => c.slug !== confirmDeleteEmpty.value!.slug,
     )
     confirmDeleteEmpty.value = null
-  } catch (e: any) {
-    error.value = e.message || 'Failed to delete category'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to delete category')
   } finally {
     deleteLoading.value = false
   }
@@ -276,8 +277,8 @@ async function handleDeleteCategory(
     }
     deletingCategory.value = null
     deletingPosts.value = []
-  } catch (e: any) {
-    error.value = e.message || 'Failed to delete category'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to delete category')
   } finally {
     deleteLoading.value = false
   }

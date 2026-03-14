@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { BLUR_COMMIT_DELAY } from '@/utils/timing'
+
+type OptionRecord = Record<string, string | number | boolean | null | undefined>
 
 const props = withDefaults(defineProps<{
   modelValue: string | string[]
-  options: Record<string, any>[]
+  options: OptionRecord[]
   labelKey?: string
   valueKey?: string
   placeholder?: string
@@ -83,7 +86,7 @@ function handleBlur() {
     }
     open.value = false
     highlightIndex.value = -1
-  }, 150)
+  }, BLUR_COMMIT_DELAY)
 }
 
 // --- Shared ---

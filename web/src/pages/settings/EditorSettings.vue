@@ -6,6 +6,7 @@ import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import FormField from '@/components/ui/FormField.vue'
+import { toErrorMessage } from '@/utils/error'
 
 const tinymistLsp = ref(true)
 const tinymistPath = ref('')
@@ -25,8 +26,8 @@ onMounted(async () => {
     tinymistLsp.value = settings.config.editor?.tinymist_lsp ?? true
     tinymistPath.value = settings.config.editor?.tinymist_path ?? ''
     takeSnapshot()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load settings'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to load settings')
   } finally {
     loading.value = false
   }

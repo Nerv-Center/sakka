@@ -15,6 +15,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import StatCard from '@/components/ui/StatCard.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { toErrorMessage } from '@/utils/error'
 
 // --- State ---
 const tab = ref<'modules' | 'browse'>('modules')
@@ -76,8 +77,8 @@ async function handleCreate() {
     modules.value.sort((a, b) => a.name.localeCompare(b.name))
     newModuleName.value = ''
     showNewModule.value = false
-  } catch (e: any) {
-    error.value = e.message || 'Failed to create module'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to create module')
   } finally {
     creating.value = false
   }
@@ -90,8 +91,8 @@ async function handleDelete(name: string) {
   try {
     await deleteLibModule(name)
     modules.value = modules.value.filter(m => m.name !== name)
-  } catch (e: any) {
-    error.value = e.message || 'Failed to delete module'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to delete module')
   } finally {
     deleting.value = ''
   }
@@ -114,8 +115,8 @@ async function loadBrowse() {
     packageTotal.value = p.total
     packagePage.value = p.page
     browseLoaded.value = true
-  } catch (e: any) {
-    browseError.value = e.message || 'Failed to load packages'
+  } catch (e: unknown) {
+    browseError.value = toErrorMessage(e, 'Failed to load packages')
   } finally {
     browseLoading.value = false
   }
@@ -150,8 +151,8 @@ async function fetchPackages() {
     packages.value = res.packages
     packageTotal.value = res.total
     packagePage.value = res.page
-  } catch (e: any) {
-    browseError.value = e.message || 'Failed to search packages'
+  } catch (e: unknown) {
+    browseError.value = toErrorMessage(e, 'Failed to search packages')
   } finally {
     browseLoading.value = false
   }
@@ -196,8 +197,8 @@ async function installBundle(bundle: BundleInfo) {
       b.installed_version = bundle.version
       b.update_available = false
     }
-  } catch (e: any) {
-    browseError.value = e.message || 'Failed to install bundle'
+  } catch (e: unknown) {
+    browseError.value = toErrorMessage(e, 'Failed to install bundle')
   } finally {
     installingSlug.value = ''
   }
@@ -209,8 +210,8 @@ async function handleFreeze(bundle: BundleInfo, frozen: boolean) {
     await freezeBundle(bundle.slug, frozen)
     const b = bundles.value.find(b => b.slug === bundle.slug)
     if (b) b.frozen = frozen
-  } catch (e: any) {
-    browseError.value = e.message || 'Failed to update freeze status'
+  } catch (e: unknown) {
+    browseError.value = toErrorMessage(e, 'Failed to update freeze status')
   }
 }
 
@@ -227,8 +228,8 @@ async function installPackage(pkg: PackageInfo) {
     })
     modules.value.sort((a, b) => a.name.localeCompare(b.name))
     pkg.installed = true
-  } catch (e: any) {
-    browseError.value = e.message || 'Failed to install package'
+  } catch (e: unknown) {
+    browseError.value = toErrorMessage(e, 'Failed to install package')
   } finally {
     installingSlug.value = ''
   }

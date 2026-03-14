@@ -10,7 +10,9 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
 import { useLocale } from '@/composables/useLocale'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { useConfirmAction } from '@/composables/useConfirmAction'
 import { useSelection } from '@/composables/useSelection'
+import { toErrorMessage } from '@/utils/error'
 
 const { formatRelative } = useLocale()
 
@@ -39,8 +41,8 @@ async function restoreOne(post: TrashedPost) {
   try {
     await restorePost(post.space, post.category, post.slug)
     items.value = items.value.filter(p => itemKey(p) !== itemKey(post))
-  } catch (e: any) {
-    error.value = e.message || 'Restore failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Restore failed')
   } finally {
     restoring.value = false
   }
@@ -55,41 +57,38 @@ async function restoreSelected() {
     }
     const restoredKeys = new Set(toRestore.map(itemKey))
     items.value = items.value.filter(p => !restoredKeys.has(itemKey(p)))
-  } catch (e: any) {
-    error.value = e.message || 'Restore failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Restore failed')
   } finally {
     restoring.value = false
   }
 }
 
 // --- Permanent delete ---
-const confirmDestroy = ref<TrashedPost[] | null>(null)
-const destroying = ref(false)
+const destroyAction = useConfirmAction<TrashedPost[]>()
 
 function askDestroyOne(post: TrashedPost) {
-  confirmDestroy.value = [post]
+  destroyAction.request([post])
 }
 
 function askDestroySelected() {
   const toDestroy = items.value.filter(p => selected.value.has(itemKey(p)))
-  if (toDestroy.length > 0) confirmDestroy.value = toDestroy
+  if (toDestroy.length > 0) destroyAction.request(toDestroy)
 }
 
 async function executeDestroy() {
-  if (!confirmDestroy.value) return
-  destroying.value = true
-  try {
-    for (const p of confirmDestroy.value) {
-      await permanentlyDelete(p.space, p.category, p.slug)
+  await destroyAction.execute(async (posts) => {
+    try {
+      for (const p of posts) {
+        await permanentlyDelete(p.space, p.category, p.slug)
+      }
+      const destroyedKeys = new Set(posts.map(itemKey))
+      items.value = items.value.filter(p => !destroyedKeys.has(itemKey(p)))
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Delete failed')
+      throw e
     }
-    const destroyedKeys = new Set(confirmDestroy.value.map(itemKey))
-    items.value = items.value.filter(p => !destroyedKeys.has(itemKey(p)))
-    confirmDestroy.value = null
-  } catch (e: any) {
-    error.value = e.message || 'Delete failed'
-  } finally {
-    destroying.value = false
-  }
+  })
 }
 
 </script>
@@ -204,14 +203,14 @@ async function executeDestroy() {
 
   <!-- Permanent delete confirmation -->
   <ConfirmModal
-    v-if="confirmDestroy"
-    :title="confirmDestroy.length === 1 ? 'Delete permanently' : `Delete ${confirmDestroy.length} posts permanently`"
-    :message="confirmDestroy.length === 1
-      ? `Permanently delete '${confirmDestroy[0].title}'? This cannot be undone.`
-      : `Permanently delete ${confirmDestroy.length} posts? This cannot be undone.`"
+    v-if="destroyAction.pending.value"
+    :title="destroyAction.pending.value.length === 1 ? 'Delete permanently' : `Delete ${destroyAction.pending.value.length} posts permanently`"
+    :message="destroyAction.pending.value.length === 1
+      ? `Permanently delete '${destroyAction.pending.value[0].title}'? This cannot be undone.`
+      : `Permanently delete ${destroyAction.pending.value.length} posts? This cannot be undone.`"
     confirm-label="Delete permanently"
-    :loading="destroying"
+    :loading="destroyAction.loading.value"
     @confirm="executeDestroy"
-    @close="confirmDestroy = null"
+    @close="destroyAction.cancel"
   />
 </template>

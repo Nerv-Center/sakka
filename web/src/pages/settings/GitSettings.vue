@@ -10,6 +10,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
+import { toErrorMessage } from '@/utils/error'
 
 const status = ref<GitStatus | null>(null)
 const config = ref<GitConfigResponse | null>(null)
@@ -72,8 +73,8 @@ async function handleSync() {
     syncMessage.value = result.message
     status.value = await getGitStatus()
     syncTimer = setTimeout(() => { syncMessage.value = '' }, 5000)
-  } catch (e: any) {
-    syncError.value = e.message || 'Sync failed'
+  } catch (e: unknown) {
+    syncError.value = toErrorMessage(e, 'Sync failed')
   } finally {
     syncing.value = false
   }

@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAllPosts, listSpaces, listTags, deletePost, movePost, updatePost } from '@/api/client'
 import type { PostEntry, SpaceInfo, TagInfo, UpdatePost } from '@/api/types'
+import { useConfirmAction } from '@/composables/useConfirmAction'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -16,6 +17,7 @@ import NotesList from '@/components/content/NotesList.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { toErrorMessage } from '@/utils/error'
 
 const router = useRouter()
 
@@ -164,24 +166,21 @@ function postKey(p: PostEntry) {
   return `${p.space}/${p.category}/${p.slug}`
 }
 
-const confirmDelete = ref<PostEntry[] | null>(null)
-const deleting = ref(false)
+const deleteAction = useConfirmAction<PostEntry[]>()
 
 async function executeDelete() {
-  if (!confirmDelete.value) return
-  deleting.value = true
-  try {
-    for (const p of confirmDelete.value) {
-      await deletePost(p.space, p.category, p.slug)
+  await deleteAction.execute(async (items) => {
+    try {
+      for (const p of items) {
+        await deletePost(p.space, p.category, p.slug)
+      }
+      const deletedKeys = new Set(items.map(postKey))
+      posts.value = posts.value.filter(p => !deletedKeys.has(postKey(p)))
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Delete failed')
+      throw e
     }
-    const deletedKeys = new Set(confirmDelete.value.map(postKey))
-    posts.value = posts.value.filter(p => !deletedKeys.has(postKey(p)))
-    confirmDelete.value = null
-  } catch (e: any) {
-    error.value = e.message || 'Delete failed'
-  } finally {
-    deleting.value = false
-  }
+  })
 }
 
 // --- Move ---
@@ -206,8 +205,8 @@ async function executeMove(targetSpace: string, targetCategory: string) {
       }
     }
     movingPosts.value = null
-  } catch (e: any) {
-    error.value = e.message || 'Move failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Move failed')
   } finally {
     moveLoading.value = false
   }
@@ -225,8 +224,8 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       `${p.space}/${p.category}/${p.slug}` === key
     )
     if (idx !== -1) posts.value[idx] = { ...posts.value[idx], ...updated }
-  } catch (e: any) {
-    error.value = e.message || 'Update failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Update failed')
   } finally {
     quickEditSaving.value = false
   }
@@ -282,7 +281,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       :quick-edit-saving="quickEditSaving"
       @open="openPost"
       @move="movingPosts = $event"
-      @delete="confirmDelete = $event"
+      @delete="deleteAction.request($event)"
     />
 
     <!-- Notes list view -->
@@ -293,7 +292,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       :quick-edit-saving="quickEditSaving"
       @open="openPost"
       @move="movingPosts = $event"
-      @delete="confirmDelete = $event"
+      @delete="deleteAction.request($event)"
     />
 
     <!-- Default blog table -->
@@ -307,7 +306,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       :quick-edit-saving="quickEditSaving"
       @open="openPost"
       @move="movingPosts = $event"
-      @delete="confirmDelete = $event"
+      @delete="deleteAction.request($event)"
       @toggle-include-tag="toggleIncludeTag"
       @update="handleQuickUpdate"
     />
@@ -324,15 +323,15 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 
   <!-- Delete confirmation modal -->
   <ConfirmModal
-    v-if="confirmDelete"
-    :title="confirmDelete.length === 1 ? 'Move to Trash' : `Trash ${confirmDelete.length} posts`"
-    :message="confirmDelete.length === 1
-      ? `Move '${confirmDelete[0].title}' to trash? You can restore it later.`
-      : `Move ${confirmDelete.length} posts to trash? You can restore them later.`"
+    v-if="deleteAction.pending.value"
+    :title="deleteAction.pending.value.length === 1 ? 'Move to Trash' : `Trash ${deleteAction.pending.value.length} posts`"
+    :message="deleteAction.pending.value.length === 1
+      ? `Move '${deleteAction.pending.value[0].title}' to trash? You can restore it later.`
+      : `Move ${deleteAction.pending.value.length} posts to trash? You can restore them later.`"
     confirm-label="Move to Trash"
-    :loading="deleting"
+    :loading="deleteAction.loading.value"
     @confirm="executeDelete"
-    @close="confirmDelete = null"
+    @close="deleteAction.cancel"
   />
 
   <!-- Move modal -->

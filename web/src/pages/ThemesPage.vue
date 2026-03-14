@@ -13,6 +13,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ItemRow from '@/components/ui/ItemRow.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { toErrorMessage } from '@/utils/error'
 
 const themeList = ref<ThemeInfo[]>([])
 const defaultTheme = ref('')
@@ -55,8 +56,8 @@ async function handleCreateTheme() {
     newThemeName.value = ''
     newThemeFrom.value = ''
     showNewTheme.value = false
-  } catch (e: any) {
-    error.value = e.message || 'Failed to create theme'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to create theme')
   } finally {
     creatingTheme.value = false
   }
@@ -68,8 +69,8 @@ async function handleDeleteTheme(slug: string) {
   try {
     await deleteTheme(slug)
     themeList.value = themeList.value.filter(t => t.slug !== slug)
-  } catch (e: any) {
-    error.value = e.message || 'Failed to delete theme'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to delete theme')
   } finally {
     deletingTheme.value = ''
   }

@@ -4,6 +4,7 @@ import { listMedia } from '@/api/client'
 import type { MediaEntry } from '@/api/types'
 import { isImageFile } from '@/utils/mediaTypes'
 import BaseModal from './ui/BaseModal.vue'
+import { toErrorMessage } from '@/utils/error'
 
 const emit = defineEmits<{
   select: [url: string]
@@ -18,8 +19,8 @@ const search = ref('')
 onMounted(async () => {
   try {
     files.value = await listMedia()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load media'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to load media')
   } finally {
     loading.value = false
   }

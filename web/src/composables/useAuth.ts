@@ -3,6 +3,9 @@ import type { UserInfo } from '@/api/types'
 import { getToken, removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
+// Uses raw fetch() instead of request() to avoid circular dependency with
+// router and to prevent infinite redirect loops (request() redirects to
+// /login on 401, but useAuth is called from the login flow itself).
 const user = ref<UserInfo | null>(null)
 let loaded = false
 
