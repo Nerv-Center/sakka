@@ -7,8 +7,6 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { bracketMatching } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { markdown } from '@codemirror/lang-markdown'
-import { MergeView } from '@codemirror/merge'
 import { gutterDiffExtension, setBaseline } from '@/editor/gutterDiff'
 import { typstLanguage } from '@/editor/typstHighlight'
 import { typstAutocomplete, setLibCompletions } from '@/editor/typstAutocomplete'
@@ -16,12 +14,11 @@ import { lintGutter } from '@codemirror/lint'
 import { typstLspExtension } from '@/editor/lspClient'
 import {
   getPost, createPost, updatePost, deletePost,
-  listSpaces, listCategories, listTags, listLibModules, preview as apiPreview,
-  getPostHistory, getPostVersion,
-  listMedia, uploadMedia, getSettings,
+  listSpaces, listCategories, listTags, listLibModules,
+  getPostHistory, listMedia, getSettings,
 } from '@/api/client'
-import { classifyMedia } from '@/utils/mediaTypes'
-import type { VersionEntry, VersionContent, MediaEntry } from '@/api/types'
+import type { VersionEntry, MediaEntry } from '@/api/types'
+import { toErrorMessage } from '@/utils/error'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import EditorToolbar from '@/components/editor/EditorToolbar.vue'
 import InsertToolbar from '@/components/editor/InsertToolbar.vue'
@@ -33,6 +30,10 @@ import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
 import { useEditorLayout } from '@/composables/useEditorLayout'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useEditorPreview } from '@/composables/useEditorPreview'
+import { useDraftAutosave } from '@/composables/useDraftAutosave'
+import { useDiffMode } from '@/composables/useDiffMode'
+import { useMediaDragDrop } from '@/composables/useMediaDragDrop'
 import { EDITOR_BLOCKS } from '@/editor/blocks'
 
 const { formatRelative } = useLocale()
@@ -84,29 +85,55 @@ const saving = ref(false)
 const error = ref('')
 const saveStatus = ref<'idle' | 'saved'>('idle')
 const activePanel = ref<string | null>(null)
-const previewHtml = ref('')
-const previewSrcdoc = computed(() =>
-  `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,sans-serif;padding:1.5rem;max-width:none;margin:0;line-height:1.6}img{max-width:100%}</style></head><body>${previewHtml.value}</body></html>`
-)
-const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
-const historyEntries = ref<VersionEntry[]>([])
-const historyLoading = ref(false)
-const diffMode = ref(false)
-const diffVersionId = ref<string | null>(null)
-const diffVersionLabel = ref('')
-const diffVersionData = ref<VersionContent | null>(null)
-const diffLoading = ref(false)
-const restoringVersion = ref(false)
-const diffOldLeft = ref(localStorage.getItem('sakka_diff_side') !== 'new-left')
-const showMediaPicker = ref(false)
-const allMedia = ref<MediaEntry[]>([])
-const mediaLoading = ref(false)
 
-// Panel convenience computeds
+// --- Composables ---
 const showPreview = computed(() => activePanel.value === 'preview')
 const showHistory = computed(() => activePanel.value === 'history')
 const showPostMedia = computed(() => activePanel.value === 'media')
 
+const {
+  previewSrcdoc, previewStatus,
+  schedulePreview, compilePreview,
+  cleanup: cleanupPreview,
+} = useEditorPreview(body, showPreview)
+
+const historyEntries = ref<VersionEntry[]>([])
+const historyLoading = ref(false)
+
+const {
+  diffMode, diffVersionId, diffVersionLabel, diffLoading,
+  restoringVersion, diffOldLeft, mergeRef,
+  diffCanGoNewer, diffCanGoOlder,
+  enterDiffMode, exitDiffMode, toggleDiffSide, navigateDiffVersion, handleRestore,
+  destroyMergeView,
+} = useDiffMode({
+  body, slug, selectedSpace, selectedCategory, error, title,
+  editorView: es.editorView,
+  historyEntries,
+  formatTimestamp: formatRelative,
+})
+
+const draftAutosave = useDraftAutosave({
+  title, body, tags, summary, draft, slug,
+  selectedSpace, selectedCategory, isNew,
+  editorView: es.editorView,
+})
+const { pendingDraft, scheduleAutosave } = draftAutosave
+
+const showMediaPicker = ref(false)
+const allMedia = ref<MediaEntry[]>([])
+const mediaLoading = ref(false)
+
+function handleMediaChanged() {
+  listMedia().then(m => { allMedia.value = m }).catch(() => {})
+}
+
+const {
+  draggingFile,
+  onEditorDragEnter, onEditorDragLeave, onEditorDragOver, onEditorDrop,
+} = useMediaDragDrop(es.editorView, selectedSpace, handleMediaChanged)
+
+// --- Panel / UI ---
 function togglePanel(id: string) {
   if (id !== 'layout' && layoutEditMode.value) {
     layoutEditMode.value = false
@@ -155,15 +182,9 @@ function handleHeaderDragEnd() {
 // --- CodeMirror ---
 const editorRef = ref<HTMLElement | null>(null)
 const editorView = shallowRef<EditorView | null>(null)
-let previewTimer: ReturnType<typeof setTimeout> | null = null
-let draftTimer: ReturnType<typeof setTimeout> | null = null
 let ready = false
 let lspEnabled = false
 let projectRootUri = ''
-
-// --- MergeView ---
-const mergeRef = ref<HTMLElement | null>(null)
-let mergeView: MergeView | null = null
 
 const canSave = computed(() =>
   title.value.trim() !== '' &&
@@ -173,165 +194,32 @@ const canSave = computed(() =>
   !saving.value
 )
 
-// --- Autosave to localStorage ---
-interface DraftData {
-  title: string
-  body: string
-  tags: string[]
-  summary: string
-  draft: boolean
-  space?: string
-  category?: string
-  serverHash: string
-  timestamp: number
-}
-
-const pendingDraft = ref<DraftData | null>(null)
-let currentServerHash = ''
-
-function simpleHash(str: string): string {
-  let h = 5381
-  for (let i = 0; i < str.length; i++)
-    h = ((h << 5) + h + str.charCodeAt(i)) | 0
-  return h.toString(36)
-}
-
-function draftKey(): string {
-  if (slug.value && selectedSpace.value && selectedCategory.value) {
-    return `sakka:draft:${selectedSpace.value}/${selectedCategory.value}/${slug.value}`
-  }
-  return 'sakka:draft:new'
-}
-
-function persistDraft() {
-  const data: DraftData = {
-    title: title.value,
-    body: body.value,
-    tags: [...tags.value],
-    summary: summary.value,
-    draft: draft.value,
-    serverHash: currentServerHash,
-    timestamp: Date.now(),
-  }
-  if (!slug.value) {
-    data.space = selectedSpace.value
-    data.category = selectedCategory.value
-  }
-  try {
-    localStorage.setItem(draftKey(), JSON.stringify(data))
-  } catch { /* quota exceeded — ignore */ }
-}
-
-function scheduleAutosave() {
-  if (draftTimer) clearTimeout(draftTimer)
-  draftTimer = setTimeout(persistDraft, 2000)
-}
-
-function loadDraft() {
-  const key = draftKey()
-  const raw = localStorage.getItem(key)
-  if (!raw) return
-
-  try {
-    const data: DraftData = JSON.parse(raw)
-
-    if (isNew.value) {
-      // New post: always silently restore
-      title.value = data.title
-      body.value = data.body
-      tags.value = [...data.tags]
-      summary.value = data.summary
-      draft.value = data.draft
-      if (data.space) selectedSpace.value = data.space
-      if (data.category) selectedCategory.value = data.category
-      return
-    }
-
-    // Existing post: check for conflict
-    if (data.serverHash === currentServerHash) {
-      // Hash matches — but is the draft actually different from what we loaded?
-      const same = data.title === title.value &&
-        data.body === body.value &&
-        data.summary === summary.value &&
-        data.draft === draft.value &&
-        JSON.stringify(data.tags) === JSON.stringify(tags.value)
-      if (same) {
-        // Stale draft — discard it
-        localStorage.removeItem(key)
-        return
-      }
-      // No conflict — silently restore
-      title.value = data.title
-      body.value = data.body
-      tags.value = [...data.tags]
-      summary.value = data.summary
-      draft.value = data.draft
-    } else {
-      // Conflict — show banner, let user decide
-      pendingDraft.value = data
-    }
-  } catch {
-    // Corrupt data — remove it
-    localStorage.removeItem(key)
-  }
-}
-
-function restoreDraft() {
-  if (!pendingDraft.value) return
-  const data = pendingDraft.value
-  title.value = data.title
-  body.value = data.body
-  tags.value = [...data.tags]
-  summary.value = data.summary
-  draft.value = data.draft
-
-  if (editorView.value) {
-    editorView.value.dispatch({
-      changes: { from: 0, to: editorView.value.state.doc.length, insert: data.body },
-    })
-  }
-
-  pendingDraft.value = null
-}
-
-function discardDraft() {
-  pendingDraft.value = null
-  localStorage.removeItem(draftKey())
-}
-
-// --- Load spaces + categories ---
+// --- Load ---
 onMounted(async () => {
   // Non-blocking: fetch tags and lib modules for autocomplete
   listTags().then(t => { allTags.value = t }).catch(() => {})
   listLibModules().then(mods => { setLibCompletions(mods) }).catch(() => {})
 
-  // Fetch editor settings in parallel with the rest of the data loading so
-  // we know whether to add the LSP extension before initEditor() is called
   const settingsPromise = getSettings().catch(() => null)
 
   try {
     allSpaces.value = await listSpaces()
 
-    // If space is set (from route or selection), load its categories
     if (selectedSpace.value) {
       categories.value = await listCategories(selectedSpace.value)
     }
 
-    // Load existing post if editing
     if (paramSpace && paramCategory && paramSlug) {
       const post = await getPost(paramSpace, paramCategory, paramSlug)
       loadPost(post, paramSlug)
-      currentServerHash = simpleHash(post.title + '\0' + post.body)
+      draftAutosave.setServerHash(post.title, post.body)
       takeSnapshot()
     }
 
-    // Check for a saved draft in localStorage (may make isDirty true)
-    loadDraft()
-
-    // Snapshot for new posts (after draft restore so isDirty starts clean)
+    draftAutosave.loadDraft()
     if (isNew.value) takeSnapshot()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to load')
   } finally {
     const settings = await settingsPromise
     lspEnabled = settings?.config.editor?.tinymist_lsp ?? false
@@ -354,7 +242,6 @@ watch(selectedSpace, async (sb) => {
   }
   try {
     categories.value = await listCategories(sb)
-    // Reset category if not in new list
     if (!categories.value.some(c => c.slug === selectedCategory.value)) {
       selectedCategory.value = ''
     }
@@ -415,45 +302,15 @@ onBeforeUnmount(() => {
   editorView.value?.destroy()
   es.editorView.value = null
   destroyMergeView()
-  if (previewTimer) clearTimeout(previewTimer)
-  if (draftTimer) clearTimeout(draftTimer)
+  cleanupPreview()
+  draftAutosave.cleanup()
   resetState()
 })
 
-// Autosave on frontmatter changes (ready is set after init to avoid false triggers)
+// Autosave on frontmatter changes
 watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover], () => {
   if (ready) scheduleAutosave()
 })
-
-// --- Preview ---
-function schedulePreview() {
-  if (!showPreview.value) return
-  if (previewTimer) clearTimeout(previewTimer)
-  previewTimer = setTimeout(() => compilePreview(), 400)
-}
-
-async function compilePreview() {
-  const src = body.value
-  if (!src.trim()) {
-    previewHtml.value = '<p style="color:#999">Write something to see a preview...</p>'
-    previewStatus.value = 'idle'
-    return
-  }
-
-  previewStatus.value = 'compiling'
-  try {
-    const result = await apiPreview({ body: src })
-    previewHtml.value = result.html
-    previewStatus.value = 'ok'
-  } catch (e: any) {
-    const msg = (e.message || 'Preview failed')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-    previewHtml.value = `<p style="color:#e53e3e">${msg}</p>`
-    previewStatus.value = 'error'
-  }
-}
 
 // --- Panel switching ---
 watch(activePanel, (id, oldId) => {
@@ -475,156 +332,7 @@ async function loadHistory() {
   }
 }
 
-// --- Diff mode ---
-
-// formatTimestamp → useLocale().formatRelative
-const formatTimestamp = formatRelative
-
-function commitLabel(message: string): string {
-  if (!message) return 'Untitled change'
-  const colon = message.indexOf(':')
-  return colon > 0 ? message.slice(0, colon).trim() : message
-}
-
-async function enterDiffMode(entry: VersionEntry) {
-  if (diffMode.value && diffVersionId.value === entry.full_id) {
-    exitDiffMode()
-    return
-  }
-
-  const wasInDiffMode = diffMode.value
-  diffLoading.value = true
-  diffVersionId.value = entry.full_id
-  diffVersionLabel.value = `${commitLabel(entry.message)} — ${formatTimestamp(entry.timestamp)}`
-
-  try {
-    const version = await getPostVersion(
-      entry.full_id,
-      selectedSpace.value,
-      selectedCategory.value,
-      slug.value,
-    )
-    diffVersionData.value = version
-
-    // Enter diff mode only after data is ready (avoids flash)
-    if (!wasInDiffMode) {
-      diffMode.value = true
-    }
-
-    await nextTick()
-    createMergeView()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load version'
-    if (!wasInDiffMode) {
-      diffVersionId.value = null
-      diffVersionLabel.value = ''
-    }
-  } finally {
-    diffLoading.value = false
-  }
-}
-
-function createMergeView() {
-  destroyMergeView()
-  if (!mergeRef.value || !diffVersionData.value) return
-
-  const sharedExtensions = [
-    lineNumbers(),
-    markdown(),
-    oneDark,
-    EditorState.readOnly.of(true),
-    EditorView.editable.of(false),
-    EditorView.theme({
-      '&': { height: '100%' },
-      '.cm-scroller': { overflow: 'auto' },
-    }),
-  ]
-
-  const oldDoc = diffVersionData.value.body
-  const newDoc = body.value
-  const leftDoc = diffOldLeft.value ? oldDoc : newDoc
-  const rightDoc = diffOldLeft.value ? newDoc : oldDoc
-
-  mergeView = new MergeView({
-    a: {
-      doc: leftDoc,
-      extensions: sharedExtensions,
-    },
-    b: {
-      doc: rightDoc,
-      extensions: sharedExtensions,
-    },
-    parent: mergeRef.value,
-    highlightChanges: true,
-    gutter: true,
-  })
-}
-
-function destroyMergeView() {
-  if (mergeView) {
-    mergeView.destroy()
-    mergeView = null
-  }
-}
-
-function toggleDiffSide() {
-  diffOldLeft.value = !diffOldLeft.value
-  localStorage.setItem('sakka_diff_side', diffOldLeft.value ? 'old-left' : 'new-left')
-  createMergeView()
-}
-
-function exitDiffMode() {
-  diffMode.value = false
-  diffVersionId.value = null
-  diffVersionLabel.value = ''
-  diffVersionData.value = null
-  destroyMergeView()
-}
-
-function navigateDiffVersion(direction: -1 | 1) {
-  if (!diffVersionId.value || historyEntries.value.length === 0) return
-  const idx = historyEntries.value.findIndex(e => e.full_id === diffVersionId.value)
-  if (idx < 0) return
-  const next = idx + direction
-  if (next < 0 || next >= historyEntries.value.length) return
-  enterDiffMode(historyEntries.value[next])
-}
-
-async function handleRestore() {
-  if (!diffVersionData.value) return
-  if (!confirm('Restore this version? You can review the changes before saving.')) return
-
-  restoringVersion.value = true
-  try {
-    title.value = diffVersionData.value.title
-    body.value = diffVersionData.value.body
-
-    if (editorView.value) {
-      editorView.value.dispatch({
-        changes: { from: 0, to: editorView.value.state.doc.length, insert: diffVersionData.value.body },
-      })
-    }
-
-    exitDiffMode()
-  } catch (e: any) {
-    error.value = e.message || 'Restore failed'
-  } finally {
-    restoringVersion.value = false
-  }
-}
-
-const diffCanGoNewer = computed(() => {
-  if (!diffVersionId.value || !historyEntries.value.length) return false
-  return historyEntries.value.findIndex(e => e.full_id === diffVersionId.value) > 0
-})
-
-const diffCanGoOlder = computed(() => {
-  if (!diffVersionId.value || !historyEntries.value.length) return false
-  return historyEntries.value.findIndex(e => e.full_id === diffVersionId.value) < historyEntries.value.length - 1
-})
-
 // --- Media panel helpers ---
-
 function insertSnippet(snippet: string) {
   if (!editorView.value) return
   const { from, to } = editorView.value.state.selection.main
@@ -666,63 +374,6 @@ async function loadMediaPanel() {
   mediaLoading.value = false
 }
 
-function handleMediaChanged() {
-  listMedia().then(m => { allMedia.value = m }).catch(() => {})
-}
-
-// --- Drag-and-drop media upload ---
-const draggingFile = ref(false)
-let dragCounter = 0
-
-function onEditorDragEnter(e: DragEvent) {
-  e.preventDefault()
-  if (!e.dataTransfer?.types.includes('Files')) return
-  dragCounter++
-  draggingFile.value = true
-}
-
-function onEditorDragLeave(e: DragEvent) {
-  e.preventDefault()
-  dragCounter--
-  if (dragCounter <= 0) {
-    dragCounter = 0
-    draggingFile.value = false
-  }
-}
-
-function onEditorDragOver(e: DragEvent) {
-  e.preventDefault()
-}
-
-async function onEditorDrop(e: DragEvent) {
-  e.preventDefault()
-  dragCounter = 0
-  draggingFile.value = false
-
-  const files = e.dataTransfer?.files
-  if (!files?.length || !editorView.value) return
-
-  // Determine cursor position from drop coordinates
-  const pos = editorView.value.posAtCoords({ x: e.clientX, y: e.clientY })
-  const insertAt = pos ?? editorView.value.state.selection.main.from
-
-  try {
-    const entries = await uploadMedia(files, selectedSpace.value || undefined)
-    const snippets = entries.map(entry => {
-      const cat = classifyMedia(entry.name)
-      if (cat === 'image' || cat === 'video') return `#media("${entry.url}")`
-      return `#link("${entry.url}")[${entry.name}]`
-    })
-    const text = snippets.join('\n')
-    editorView.value.dispatch({
-      changes: { from: insertAt, insert: text },
-      selection: { anchor: insertAt + text.length },
-    })
-    editorView.value.focus()
-    handleMediaChanged()
-  } catch { /* upload errors handled by the API layer */ }
-}
-
 // --- Save ---
 const hasScheduledDate = computed(() => {
   if (!publishAt.value) return false
@@ -730,11 +381,9 @@ const hasScheduledDate = computed(() => {
   return !isNaN(dt.getTime()) && dt > new Date()
 })
 
-/** Core save logic shared by all save actions. */
 async function doSave() {
   if (!canSave.value) return
-  // Cancel any pending autosave so it can't re-save after we clear
-  if (draftTimer) { clearTimeout(draftTimer); draftTimer = null }
+  draftAutosave.cancelPending()
 
   saving.value = true
   error.value = ''
@@ -743,7 +392,7 @@ async function doSave() {
     if (isEditing.value) {
       const slugPayload = slugEditing.value && customSlug.value !== slug.value
         ? customSlug.value : undefined
-      const oldDraftKey = draftKey()
+      const oldDraftKey = draftAutosave.draftKey()
       const result = await updatePost(selectedSpace.value, selectedCategory.value, slug.value, {
         title: title.value,
         slug: slugPayload,
@@ -780,7 +429,6 @@ async function doSave() {
         license: license.value ?? undefined,
         cover: cover.value ?? undefined,
       })
-      // Post created — switch to edit mode
       slug.value = result.slug
       slugManuallyEdited.value = false
       customSlug.value = ''
@@ -790,20 +438,16 @@ async function doSave() {
     versionNote.value = ''
     takeSnapshot()
 
-    // Clear autosave draft and update server hash
-    currentServerHash = simpleHash(title.value + '\0' + body.value)
-    localStorage.removeItem(draftKey())
-    localStorage.removeItem('sakka:draft:new')
+    draftAutosave.setServerHash(title.value, body.value)
+    draftAutosave.clearDraft()
 
-    // Update diff baseline to current (just-saved) content
     if (editorView.value) {
       editorView.value.dispatch({ effects: setBaseline.of(editorView.value.state.doc.toString()) })
     }
 
-    // Refresh history if panel is open
     if (showHistory.value) loadHistory()
-  } catch (e: any) {
-    error.value = e.message || 'Save failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Save failed')
   } finally {
     saving.value = false
   }
@@ -823,12 +467,10 @@ function publish() {
 
 function schedule() {
   draft.value = false
-  // Keep publishAt as-is
   doSave()
 }
 
 function updatePublished() {
-  // Keep current state
   doSave()
 }
 
@@ -885,8 +527,8 @@ async function handleDelete() {
   try {
     await deletePost(selectedSpace.value, selectedCategory.value, slug.value)
     router.push('/posts')
-  } catch (e: any) {
-    error.value = e.message || 'Delete failed'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Delete failed')
     saving.value = false
   }
 }
@@ -935,19 +577,19 @@ async function handleDelete() {
     <div v-if="pendingDraft" class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 shrink-0">
       <div class="i-carbon-warning-alt text-amber-500 text-base shrink-0"></div>
       <span class="text-xs text-amber-800">
-        You have unsaved changes from {{ formatTimestamp(new Date(pendingDraft.timestamp).toISOString()) }}.
+        You have unsaved changes from {{ formatRelative(new Date(pendingDraft.timestamp).toISOString()) }}.
         The server version has changed since then.
       </span>
       <div class="flex-1"></div>
       <button
         class="px-2.5 py-1 text-xs rounded-md bg-amber-500 text-white hover:bg-amber-600 border-none cursor-pointer transition-colors"
-        @click="restoreDraft"
+        @click="draftAutosave.restoreDraft"
       >
         Restore my draft
       </button>
       <button
         class="px-2.5 py-1 text-xs rounded-md border border-amber-300 text-amber-700 bg-white hover:bg-amber-50 cursor-pointer transition-colors"
-        @click="discardDraft"
+        @click="draftAutosave.discardDraft"
       >
         Discard
       </button>
