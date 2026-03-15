@@ -486,6 +486,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         let has_token = state.api_token_hash.is_some();
         let robots_state = state.clone();
+        let media_state = state.clone();
         let api_routes = api::router(state);
 
         // Serve static files, falling back to 404.html for missing paths
@@ -510,7 +511,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let app = Router::new()
             .nest("/api", api_routes)
             .merge(crawler_routes)
-            .nest_service("/media", ServeDir::new(&media_dir))
+            .route("/media/{*path}", axum::routing::get(serve_media).with_state(media_state))
             .route("/_kanri", axum::routing::get(serve_cms))
             .route("/_kanri/", axum::routing::get(serve_cms))
             .route("/_kanri/{*path}", axum::routing::get(serve_cms))
@@ -689,6 +690,81 @@ async fn resolve_crawler_flags(pool: &sqlx::SqlitePool) -> CrawlerFlags {
         CrawlerFlags::from_db_settings(&settings)
     } else {
         CrawlerFlags::from_policy(policy)
+    }
+}
+
+/// Serve media files with content negotiation for optimized image variants.
+///
+/// When the browser sends `Accept: image/jxl`, serve the JPEG XL variant if
+/// it exists.  Fall back to WebP if `Accept: image/webp`, then to the original.
+/// Non-image files are served directly.  All image responses include
+/// `Vary: Accept` so caches store each variant separately.
+async fn serve_media(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    axum::extract::Path(path): axum::extract::Path<String>,
+    req: Request,
+) -> impl IntoResponse {
+    use tokio::fs;
+
+    let media_dir = state.project_dir.join("media");
+
+    // Sanitize: reject path traversal
+    if path.contains("..") || path.contains('\0') {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    let file_path = media_dir.join(&path);
+
+    // Parse Accept header for content negotiation
+    let accept = req.headers()
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let accepts_jxl = accept.contains("image/jxl");
+    let accepts_webp = accept.contains("image/webp");
+
+    // Only negotiate for convertible image types
+    if media::convert::is_convertible(&path) {
+        let (jxl_variant, webp_variant) = media::convert::variant_paths(&path);
+
+        if accepts_jxl {
+            let jxl_path = media_dir.join(&jxl_variant);
+            if let Ok(data) = fs::read(&jxl_path).await {
+                let mut res = data.into_response();
+                res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jxl"));
+                res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+                return res;
+            }
+        }
+
+        if accepts_webp {
+            let webp_path = media_dir.join(&webp_variant);
+            if let Ok(data) = fs::read(&webp_path).await {
+                let mut res = data.into_response();
+                res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
+                res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+                return res;
+            }
+        }
+    }
+
+    // Serve original file
+    match fs::read(&file_path).await {
+        Ok(data) => {
+            let content_type = mime_guess::from_path(&file_path)
+                .first_or_octet_stream()
+                .to_string();
+            let ct = HeaderValue::from_str(&content_type)
+                .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+            let mut res = (StatusCode::OK, data).into_response();
+            res.headers_mut().insert(header::CONTENT_TYPE, ct);
+            if media::convert::is_convertible(&path) {
+                res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+            }
+            res
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 

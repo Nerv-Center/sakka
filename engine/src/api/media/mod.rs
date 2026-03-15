@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
 use sakka_content::config::SiteConfig;
+use sakka_media as media;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
@@ -223,6 +224,28 @@ pub async fn upload(
             Some("media"), Some(&scoped_name), None, None,
         ).await;
 
+        // Generate optimized image variants (JXL + WebP) in the background.
+        if media::convert::is_convertible(&scoped_name) {
+            let backend = state.media_backend.clone();
+            let name = scoped_name.clone();
+            let source = data.to_vec();
+            tokio::task::spawn_blocking(move || {
+                let (jxl, webp) = media::convert::generate_variants(&source);
+                let (jxl_path, webp_path) = media::convert::variant_paths(&name);
+                let rt = tokio::runtime::Handle::current();
+                if let Some(jxl_bytes) = jxl {
+                    if let Err(e) = rt.block_on(backend.upload(&jxl_path, &jxl_bytes, "image/jxl")) {
+                        eprintln!("JXL variant for '{}' failed: {}", name, e);
+                    }
+                }
+                if let Some(webp_bytes) = webp {
+                    if let Err(e) = rt.block_on(backend.upload(&webp_path, &webp_bytes, "image/webp")) {
+                        eprintln!("WebP variant for '{}' failed: {}", name, e);
+                    }
+                }
+            });
+        }
+
         uploaded.push(entry);
     }
 
@@ -243,6 +266,11 @@ pub async fn delete(
     require_owner_or_editor(&auth_user, uploaded_by)?;
 
     state.media_backend.delete(&filename).await?;
+
+    // Clean up optimized variants if they exist
+    let (jxl_path, webp_path) = media::convert::variant_paths(&filename);
+    let _ = state.media_backend.delete(&jxl_path).await;
+    let _ = state.media_backend.delete(&webp_path).await;
 
     if let Err(e) = sakka_db::media::delete(&state.pool, &filename).await {
         eprintln!("DB media delete failed: {}", e);
