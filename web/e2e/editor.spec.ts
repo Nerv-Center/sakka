@@ -24,7 +24,7 @@ test.describe('Editor', () => {
     // 1. Navigate to new post
     await page.goto('/_kanri/editor')
     // Back link in toolbar
-    await expect(page.locator('main button:has-text("Posts")')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTitle('Back to posts')).toBeVisible({ timeout: 10_000 })
 
     // 2. Fill in the form
     const titleInput = page.locator('input[placeholder="Post title"]')
@@ -54,9 +54,10 @@ test.describe('Editor', () => {
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Saved')).toBeVisible()
 
-    // 5. Delete — set up dialog handler before clicking
+    // 5. Delete — open overflow menu, then click trash
     page.once('dialog', dialog => dialog.accept())
-    await page.getByRole('button', { name: 'Delete' }).click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Move to trash').click()
 
     // Should navigate back to posts
     await expect(page).toHaveURL(/\/_kanri\/posts/, { timeout: 5000 })
@@ -68,10 +69,12 @@ test.describe('Editor', () => {
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Toggle preview on
-    await page.getByRole('button', { name: 'Preview' }).click()
+    await page.getByTitle('Open preview (Ctrl+Shift+P)').click()
 
-    // Preview pane should appear (the editor splits into two halves via v-html div)
-    await expect(page.locator('.w-1\\/2')).toBeVisible({ timeout: 10_000 })
+    // Preview pane should appear with "Preview" header text
+    await expect(page.getByText('Preview').first()).toBeVisible({ timeout: 10_000 })
+    // The iframe should be rendered
+    await expect(page.locator('iframe')).toBeVisible()
   })
 
   test('shows context-aware save buttons and status in panel', async ({ page }) => {
@@ -85,8 +88,8 @@ test.describe('Editor', () => {
     await expect(saveBtn).toBeVisible()
 
     // Open the Publish panel — status badge should show "Published"
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
     await expect(page.getByText('Published')).toBeVisible({ timeout: 5_000 })
   })
 })
@@ -129,8 +132,8 @@ test.describe('Publishing settings', () => {
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
     // Open the Publish panel tab
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
 
     // Should see publish date, schedule, visibility, and sticky controls
     await expect(page.locator('input[type="date"]')).toBeVisible({ timeout: 5_000 })
@@ -152,8 +155,8 @@ test.describe('Publishing settings', () => {
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
     // Open Publish panel tab (the first "Publish" button is the panel tab with an icon)
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
 
     const schedulePicker = page.locator('input[type="datetime-local"]')
     await schedulePicker.fill('2099-12-31T23:59')
@@ -171,8 +174,8 @@ test.describe('Publishing settings', () => {
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
     // Open Publish panel and change the date
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
 
     const dateInput = page.locator('input[type="date"]')
     await dateInput.fill('2025-06-15')
@@ -184,7 +187,8 @@ test.describe('Publishing settings', () => {
     // Reload and verify date persisted
     await page.reload()
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
     await expect(dateInput).toHaveValue('2025-06-15')
 
     // Restore original date
@@ -244,8 +248,8 @@ test.describe('Publishing settings', () => {
     await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
 
     // Open Publish panel — status badge should show "Published"
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
     await expect(page.getByText('Published')).toBeVisible({ timeout: 5000 })
 
     // Verify via API
@@ -270,8 +274,8 @@ test.describe('Publishing settings', () => {
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
     // Open Publish panel and change visibility to "unlisted"
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
 
     // Visibility SearchSelect should show "Public" by default
     const visTrigger = page.locator('button', { hasText: 'Public' }).first()
@@ -287,7 +291,8 @@ test.describe('Publishing settings', () => {
     // Reload and verify
     await page.reload()
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
     await expect(page.locator('button', { hasText: 'Unlisted' }).first()).toBeVisible({ timeout: 5_000 })
 
     // Verify via API
@@ -312,8 +317,8 @@ test.describe('Publishing settings', () => {
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
     // Open Publish panel
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
 
     // Sticky toggle should be off (gray background)
     const stickyToggle = page.locator('button.rounded-full.bg-gray-300')
@@ -332,7 +337,8 @@ test.describe('Publishing settings', () => {
     // Reload and verify
     await page.reload()
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
     await expect(page.locator('button.rounded-full.bg-indigo-500')).toBeVisible()
 
     // Verify via API
@@ -357,8 +363,8 @@ test.describe('Publishing settings', () => {
     await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
     // Open Publish panel and set a future schedule
-    const publishTab = page.getByRole('button', { name: 'Publish' }).first()
-    await publishTab.click()
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
 
     const schedulePicker = page.locator('input[type="datetime-local"]')
     await schedulePicker.fill('2099-12-31T23:59')
@@ -405,7 +411,7 @@ test.describe('Keyboard shortcuts', () => {
 
     // Modify title to trigger unsaved state
     await titleInput.fill('Hello World Shortcut Test')
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
 
     // Save via Ctrl+S
     await page.keyboard.press('Control+s')
@@ -464,7 +470,7 @@ test.describe('Keyboard shortcuts', () => {
     const editor = page.locator('.cm-content')
     await editor.click()
     await editor.pressSequentially(' ', { delay: 10 })
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
 
     // Save via Ctrl+S while CodeMirror has focus
     await page.keyboard.press('Control+s')
@@ -635,7 +641,7 @@ test.describe('MergeView diff', () => {
     await expect(page.locator('.cm-mergeView')).not.toBeVisible({ timeout: 5000 })
 
     // Should show unsaved changes
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
 
     // Restore original title
     await titleInput.clear()
@@ -837,7 +843,7 @@ test.describe('Dirty tracking', () => {
     await expect(saveBtn).toBeDisabled()
 
     // No status indicator should show
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+    await expect(page.getByText('Unsaved')).not.toBeVisible()
     await expect(page.getByText('Saved')).not.toBeVisible()
   })
 
@@ -852,12 +858,12 @@ test.describe('Dirty tracking', () => {
     // Save should now be enabled
     const saveBtn = page.getByRole('button', { name: 'Save' })
     await expect(saveBtn).toBeEnabled()
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
 
     // Restore (don't save — let dirty tracking detect the revert)
     await titleInput.fill('Hello World')
     await expect(saveBtn).toBeDisabled()
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+    await expect(page.getByText('Unsaved')).not.toBeVisible()
   })
 
   test('draft post: Save Draft disabled but Publish enabled when no changes', async ({ page }) => {
@@ -916,7 +922,7 @@ test.describe('Dirty tracking', () => {
     // Edit again — button re-enables
     await titleInput.fill('Hello World Save Cycle 2')
     await expect(saveBtn).toBeEnabled()
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
 
     // Restore original title and save
     await titleInput.fill('Hello World')
@@ -938,7 +944,7 @@ test.describe('Dirty tracking', () => {
 
     // Save should now be enabled
     await expect(saveBtn).toBeEnabled()
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
   })
 })
 
@@ -954,7 +960,7 @@ test.describe('Autosave draft', () => {
     // Modify title to trigger autosave
     await titleInput.clear()
     await titleInput.fill('Hello Draft Test')
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
 
     // Wait for debounced draft save (2s debounce + margin)
     await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
@@ -965,7 +971,7 @@ test.describe('Autosave draft', () => {
     // Navigate back — draft should be silently restored
     await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(titleInput).toHaveValue('Hello Draft Test', { timeout: 10_000 })
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(page.getByText('Unsaved')).toBeVisible()
 
     // Restore original title via API (UI save would be a no-op since
     // filling the original title matches the snapshot → isDirty false)
@@ -1001,7 +1007,7 @@ test.describe('Autosave draft', () => {
     await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(titleInput).toHaveValue('Draft Clear Test', { timeout: 10_000 })
     // Should NOT show unsaved (no draft restored)
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+    await expect(page.getByText('Unsaved')).not.toBeVisible()
 
     // Restore original title
     await titleInput.clear()
@@ -1317,5 +1323,147 @@ test.describe('Snippet Toolbar', () => {
       const iconDiv = btn.locator('div[class*="i-carbon-"]')
       await expect(iconDiv).toBeVisible()
     }
+  })
+})
+
+test.describe('Editor toolbar redesign', () => {
+  test('top bar shows compact layout with icon toggles and overflow menu', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Back button
+    await expect(page.getByTitle('Back to posts')).toBeVisible()
+    // Breadcrumb shows space/category/slug
+    await expect(page.getByText('example')).toBeVisible()
+    await expect(page.getByText('hello-world')).toBeVisible()
+    // Preview toggle (icon button)
+    await expect(page.getByTitle(/preview/i)).toBeVisible()
+    // Sidebar toggle (icon button)
+    await expect(page.getByTitle(/sidebar/i)).toBeVisible()
+    // Overflow menu
+    await expect(page.getByTitle('More options')).toBeVisible()
+    // Save button
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+  })
+
+  test('overflow menu contains publish settings, license, cover, layout, delete', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    await page.getByTitle('More options').click()
+
+    await expect(page.getByText('Publish settings')).toBeVisible()
+    await expect(page.getByText('License')).toBeVisible()
+    await expect(page.getByText('Cover image')).toBeVisible()
+    await expect(page.getByText('Layout editor')).toBeVisible()
+    await expect(page.getByText('Move to trash')).toBeVisible()
+  })
+
+  test('publish settings opens as dialog from overflow menu', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    await page.getByTitle('More options').click()
+    await page.getByText('Publish settings').click()
+
+    // Dialog should show with publish controls
+    await expect(page.getByText('Publish Settings')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('input[type="date"]')).toBeVisible()
+    await expect(page.getByText('Sticky (pin to top)')).toBeVisible()
+
+    // Close with the X button
+    const closeBtn = page.locator('.fixed button:has(div.i-carbon-close)')
+    await closeBtn.click()
+    await expect(page.getByText('Publish Settings')).not.toBeVisible()
+  })
+
+  test('status bar shows save state and cursor position', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Status bar should show "Saved" for a clean post
+    await expect(page.getByText('Saved')).toBeVisible()
+    // Should show cursor position
+    await expect(page.getByText(/Ln \d+, Col \d+/)).toBeVisible()
+    // Should show language
+    await expect(page.getByText('Typst')).toBeVisible()
+  })
+
+  test('sidebar toggles with tabbed media/history/library', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open sidebar
+    await page.getByTitle(/sidebar/i).click()
+
+    // Should see tab icons for media, history, library
+    const sidebar = page.locator('.w-76')
+    await expect(sidebar).toBeVisible({ timeout: 5_000 })
+
+    // Media tab should show "Post Media" content by default
+    await expect(page.getByText('Post Media')).toBeVisible()
+
+    // Close sidebar
+    await page.getByTitle('Close sidebar').click()
+    await expect(sidebar).not.toBeVisible()
+  })
+
+  test('preview and sidebar can be open simultaneously', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.getByTitle(/preview/i).click()
+    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+
+    // Open sidebar while preview is open
+    await page.getByTitle(/sidebar/i).click()
+    await expect(page.locator('.w-76')).toBeVisible({ timeout: 5_000 })
+
+    // Both should be visible
+    await expect(page.locator('iframe')).toBeVisible()
+    await expect(page.locator('.w-76')).toBeVisible()
+  })
+
+  test('preview fullscreen button hides editor', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.getByTitle(/preview/i).click()
+    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+
+    // Click fullscreen button
+    await page.getByTitle('Fullscreen preview').click()
+
+    // Editor should be hidden, preview takes full width
+    await expect(page.locator('.cm-editor')).not.toBeVisible()
+    await expect(page.locator('iframe')).toBeVisible()
+
+    // Click minimize to restore
+    await page.getByTitle('Exit fullscreen').click()
+    await expect(page.locator('.cm-editor')).toBeVisible()
+  })
+
+  test('resizable split has drag handle between editor and preview', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.getByTitle(/preview/i).click()
+    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+
+    // Drag handle should be visible (the circle with draggable icon)
+    const handle = page.locator('.cursor-col-resize')
+    await expect(handle).toBeVisible()
+    await expect(handle.locator('.i-carbon-draggable')).toBeVisible()
+  })
+
+  test('import button visible in format bar', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Import button should be in the format bar
+    await expect(page.locator('button[title="Import .typ file"]')).toBeVisible()
   })
 })
