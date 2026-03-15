@@ -349,15 +349,20 @@ function ensureSakkaImport(symbol: string) {
   ensureSakkaImportUtil(editorView.value, symbol)
 }
 
+/** Strip the /media/ prefix so #media() receives a bare filename. */
+function mediaFilename(url: string): string {
+  return url.replace(/^\/media\//, '')
+}
+
 function handleMediaSelect(url: string) {
   ensureSakkaImport('media')
-  insertSnippet(`#media("${url}")`)
+  insertSnippet(`#media("${mediaFilename(url)}")`)
   showMediaPicker.value = false
 }
 
 function handleMediaInsert(url: string) {
   ensureSakkaImport('media')
-  insertSnippet(`#media("${url}")`)
+  insertSnippet(`#media("${mediaFilename(url)}")`)
 }
 
 function handleMediaFind(media: MediaEntry) {
