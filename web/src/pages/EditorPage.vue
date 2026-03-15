@@ -142,7 +142,7 @@ const {
 const {
   draggingFile,
   onEditorDragEnter, onEditorDragLeave, onEditorDragOver, onEditorDrop,
-} = useMediaDragDrop(editorView, selectedSpace, handleMediaChanged)
+} = useMediaDragDrop(editorView, selectedSpace, handleMediaChanged, handleImportFile)
 
 // --- Save ---
 const {
@@ -163,6 +163,17 @@ const {
   },
   reloadHistory() { if (showHistory.value) loadHistory() },
 })
+
+// --- Import .typ file ---
+function handleImportFile(content: string) {
+  body.value = content
+  const view = editorView.value
+  if (view) {
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: content },
+    })
+  }
+}
 
 // --- Panel / UI ---
 function togglePanel(id: string) {
@@ -368,7 +379,7 @@ async function loadHistory() {
     </div>
 
     <!-- Insert toolbar -->
-    <InsertToolbar :editor-view="editorView" @open-media-picker="showMediaPicker = true" />
+    <InsertToolbar :editor-view="editorView" @open-media-picker="showMediaPicker = true" @import-file="handleImportFile" />
 
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden">

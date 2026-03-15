@@ -10,6 +10,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'open-media-picker': []
+  'import-file': [content: string]
 }>()
 
 const builtinSnippets = ref<SnippetDef[]>([])
@@ -112,6 +113,26 @@ function insertItalic() {
   view.focus()
 }
 
+const fileInputRef = ref<HTMLInputElement | null>(null)
+
+function triggerImport() {
+  fileInputRef.value?.click()
+}
+
+function handleFileImport(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  input.value = '' // reset so same file can be re-imported
+  const reader = new FileReader()
+  reader.onload = () => {
+    if (typeof reader.result === 'string') {
+      emit('import-file', reader.result)
+    }
+  }
+  reader.readAsText(file)
+}
+
 function insertLink() {
   const view = props.editorView.value
   if (!view) return
@@ -177,6 +198,22 @@ function insertLink() {
       <div class="i-carbon-link text-sm"></div>
       Link
     </button>
+
+    <button
+      class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
+      title="Import .typ file"
+      @click="triggerImport"
+    >
+      <div class="i-carbon-document-import text-sm"></div>
+      Import
+    </button>
+    <input
+      ref="fileInputRef"
+      type="file"
+      accept=".typ"
+      class="hidden"
+      @change="handleFileImport"
+    />
 
     <div v-if="builtinSnippets.length" class="w-px h-4 bg-gray-300 mx-1"></div>
 

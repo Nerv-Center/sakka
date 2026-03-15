@@ -7,6 +7,7 @@ export function useMediaDragDrop(
   editorView: Ref<EditorView | null>,
   selectedSpace: Ref<string>,
   onUploaded?: () => void,
+  onTypImport?: (content: string) => void,
 ) {
   const draggingFile = ref(false)
   let dragCounter = 0
@@ -38,6 +39,14 @@ export function useMediaDragDrop(
 
     const files = e.dataTransfer?.files
     if (!files?.length || !editorView.value) return
+
+    // Intercept .typ files — read as text instead of uploading
+    const typFile = Array.from(files).find(f => f.name.endsWith('.typ'))
+    if (typFile && onTypImport) {
+      const text = await typFile.text()
+      onTypImport(text)
+      return
+    }
 
     const pos = editorView.value.posAtCoords({ x: e.clientX, y: e.clientY })
     const insertAt = pos ?? editorView.value.state.selection.main.from
