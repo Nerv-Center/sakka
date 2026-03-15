@@ -11,10 +11,11 @@ Cargo.lock
 /test-build
 .sakka-cache
 
-# Runtime DB (created in project root by `sakka serve`)
+# Runtime DB + LSP stub (created in project root by `sakka serve`)
 sakka.sqlite
 sakka.sqlite-shm
 sakka.sqlite-wal
+sakka.typ
 
 # Frontend (when added)
 web/node_modules
@@ -47,5 +48,6 @@ engine/sakka.db-wal
 engine/sakka.sqlite
 engine/sakka.sqlite-shm
 engine/sakka.sqlite-wal
+engine/sakka.typ
 mockups/
 SECURITY_ARCHITECTURE.md
