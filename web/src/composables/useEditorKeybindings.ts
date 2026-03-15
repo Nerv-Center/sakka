@@ -4,13 +4,14 @@ interface UseEditorKeybindingsOptions {
   isEditing: ComputedRef<boolean>
   isDirty: ComputedRef<boolean>
   postStatus: ComputedRef<string>
+  showPreview: Ref<boolean>
+  showSidebar: Ref<boolean>
   activePanel: Ref<string | null>
   layoutEditMode: Ref<boolean>
   showMediaPicker: Ref<boolean>
   diffMode: Ref<boolean>
   saveDraft: () => void
   updatePublished: () => void
-  togglePanel: (id: string) => void
   toggleLayoutMode: () => void
   exitDiffMode: () => void
 }
@@ -29,13 +30,13 @@ export function useEditorKeybindings(opts: UseEditorKeybindingsOptions) {
 
     if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
       e.preventDefault()
-      opts.togglePanel('preview')
+      opts.showPreview.value = !opts.showPreview.value
       return
     }
 
     if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
       e.preventDefault()
-      if (opts.isEditing.value) opts.togglePanel('history')
+      if (opts.isEditing.value) opts.showSidebar.value = !opts.showSidebar.value
       return
     }
 
@@ -59,7 +60,8 @@ export function useEditorKeybindings(opts: UseEditorKeybindingsOptions) {
       }
       if (opts.showMediaPicker.value) { opts.showMediaPicker.value = false; return }
       if (opts.diffMode.value) { opts.exitDiffMode(); return }
-      if (opts.activePanel.value) { opts.activePanel.value = null; return }
+      if (opts.showPreview.value) { opts.showPreview.value = false; return }
+      if (opts.showSidebar.value) { opts.showSidebar.value = false; return }
     }
   }
 

@@ -173,13 +173,6 @@ function handleImportFile(content: string) {
 }
 
 // --- Panel / UI ---
-function togglePanel(id: string) {
-  if (id !== 'layout' && layoutEditMode.value) {
-    layoutEditMode.value = false
-  }
-  activePanel.value = activePanel.value === id ? null : id
-}
-
 function toggleLayoutMode() {
   layoutEditMode.value = !layoutEditMode.value
   if (layoutEditMode.value) {
@@ -192,8 +185,8 @@ function toggleLayoutMode() {
 // --- Keyboard shortcuts ---
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
-  activePanel, layoutEditMode, showMediaPicker, diffMode,
-  saveDraft, updatePublished, togglePanel, toggleLayoutMode, exitDiffMode,
+  showPreview, showSidebar, activePanel, layoutEditMode, showMediaPicker, diffMode,
+  saveDraft, updatePublished, toggleLayoutMode, exitDiffMode,
 })
 
 // --- Load ---
@@ -305,16 +298,16 @@ async function loadHistory() {
   <template v-else>
     <!-- Toolbar -->
     <EditorToolbar
-      :save-status="saveStatus"
-      :is-dirty="isDirty"
       :saving="saving"
       :can-save="canSave"
       :is-editing="isEditing"
-      :active-panel="activePanel"
+      :show-preview="showPreview"
+      :show-sidebar="showSidebar"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
       @go-back="router.push('/posts')"
-      @toggle-panel="togglePanel"
+      @toggle-preview="showPreview = !showPreview"
+      @toggle-sidebar="showSidebar = !showSidebar"
       @toggle-layout="toggleLayoutMode"
       @delete="handleDelete"
       @save-draft="saveDraft"
