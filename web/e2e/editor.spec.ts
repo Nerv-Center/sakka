@@ -1459,6 +1459,32 @@ test.describe('Editor toolbar redesign', () => {
     await expect(handle.locator('.i-carbon-draggable')).toBeVisible()
   })
 
+  test('split lock toggle hides drag handle and prevents resize', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.getByTitle(/preview/i).click()
+    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+
+    // Drag handle circle should be visible (unlocked)
+    const handle = page.locator('.cursor-col-resize')
+    await expect(handle).toBeVisible()
+    await expect(handle.locator('.i-carbon-draggable')).toBeVisible()
+
+    // Lock the split via the lock button in preview header
+    await page.getByTitle('Lock split ratio').click()
+
+    // Circle should disappear, handle should become inert
+    await expect(page.locator('.i-carbon-draggable')).not.toBeVisible()
+    // Lock button should now show locked state
+    await expect(page.getByTitle('Unlock split ratio')).toBeVisible()
+
+    // Unlock again
+    await page.getByTitle('Unlock split ratio').click()
+    await expect(handle.locator('.i-carbon-draggable')).toBeVisible()
+  })
+
   test('import button visible in format bar', async ({ page }) => {
     await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
