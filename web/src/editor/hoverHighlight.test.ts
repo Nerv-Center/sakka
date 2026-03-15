@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import fc from 'fast-check'
 import { tokenize } from './hoverHighlight'
 
 /** Extract the text content from a span, stripping HTML tags. */
@@ -90,5 +91,36 @@ describe('tokenize', () => {
     const html = tokenize('"<script>"')
     expect(html).not.toContain('<script>')
     expect(html).toContain('&lt;script&gt;')
+  })
+
+  // ── Property tests ────────────────────────────────────────────────
+
+  it('prop: never produces unescaped < or > outside span tags', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      const html = tokenize(s)
+      // Strip our own span tags, then check no raw < > remain
+      const stripped = html.replace(/<\/?span[^>]*>/g, '')
+      expect(stripped).not.toMatch(/<(?!&)/)
+    }))
+  })
+
+  it('prop: never throws on arbitrary input', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      expect(() => tokenize(s)).not.toThrow()
+    }))
+  })
+
+  it('prop: text content is preserved (no characters lost)', () => {
+    fc.assert(fc.property(
+      fc.stringMatching(/^[a-zA-Z0-9 ]+$/),
+      (s) => {
+        const html = tokenize(s)
+        const text = html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+        // All original alphanumeric chars should be in the output
+        for (const ch of s) {
+          if (ch.trim()) expect(text).toContain(ch)
+        }
+      },
+    ))
   })
 })

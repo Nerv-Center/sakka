@@ -9,6 +9,7 @@ import { bracketMatching } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { gutterDiffExtension, setBaseline } from '@/editor/gutterDiff'
 import { ensureSakkaImport as ensureSakkaImportUtil } from '@/editor/ensureImport'
+import { mediaFilename } from '@/utils/mediaPath'
 import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighlight'
 import { typstLanguage } from '@/editor/typstHighlight'
 import { typstAutocomplete, setLibCompletions } from '@/editor/typstAutocomplete'
@@ -350,11 +351,6 @@ function insertSnippet(snippet: string) {
 function ensureSakkaImport(symbol: string) {
   if (!editorView.value) return
   ensureSakkaImportUtil(editorView.value, symbol)
-}
-
-/** Strip the /media/ prefix so #media() receives a bare filename. */
-function mediaFilename(url: string): string {
-  return url.replace(/^\/media\//, '')
 }
 
 function handleMediaSelect(url: string) {
