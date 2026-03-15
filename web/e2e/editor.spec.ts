@@ -286,7 +286,7 @@ test.describe('Publishing settings', () => {
     await pickSearchSelect(page, 'Public', 'Unlisted')
 
     // Close dialog before saving (overlay blocks pointer events)
-    await page.keyboard.press('Escape')
+    await page.locator('.fixed button:has(div.i-carbon-close)').click()
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
@@ -335,7 +335,7 @@ test.describe('Publishing settings', () => {
     await expect(page.locator('button.rounded-full.bg-indigo-500')).toBeVisible()
 
     // Close dialog before saving (overlay blocks pointer events)
-    await page.keyboard.press('Escape')
+    await page.locator('.fixed button:has(div.i-carbon-close)').click()
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
@@ -578,9 +578,8 @@ test.describe('MergeView diff', () => {
     await page.locator('.w-76 button[title="History"]').click()
     await expect(page.getByText('Version History')).toBeVisible({ timeout: 5000 })
 
-    // Version entries are buttons inside the sidebar
-    const historyPanel = page.locator('.w-76').filter({ hasText: 'Version History' })
-    const versionEntry = historyPanel.locator('button').first()
+    // Version entries are buttons inside the scrollable history list
+    const versionEntry = page.locator('.overflow-y-auto button.w-full').first()
     await expect(versionEntry).toBeVisible({ timeout: 5000 })
     await versionEntry.click()
 
@@ -635,13 +634,14 @@ test.describe('MergeView diff', () => {
     await page.keyboard.press('Control+s')
     await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
 
-    // Open history — should have multiple versions
-    await page.keyboard.press('Control+Shift+h')
+    // Open sidebar + history tab
+    await page.getByTitle(/sidebar/i).click()
+    await expect(page.locator('.w-76')).toBeVisible({ timeout: 5000 })
+    await page.locator('.w-76 button[title="History"]').click()
     await expect(page.getByText('Version History')).toBeVisible({ timeout: 5000 })
 
     // Click an older version (not the latest)
-    const historyPanel = page.locator('.w-76').filter({ hasText: 'Version History' })
-    const versionEntries = historyPanel.locator('button')
+    const versionEntries = page.locator('.overflow-y-auto button.w-full')
     await expect(versionEntries.first()).toBeVisible({ timeout: 5000 })
     const count = await versionEntries.count()
     await versionEntries.nth(Math.min(1, count - 1)).click()
@@ -1347,8 +1347,8 @@ test.describe('Editor toolbar redesign', () => {
 
     // Back button
     await expect(page.getByTitle('Back to posts')).toBeVisible()
-    // Breadcrumb shows space/category/slug
-    await expect(page.getByText('hello-world')).toBeVisible({ timeout: 10_000 })
+    // Breadcrumb shows slug
+    await expect(page.locator('text=hello-world')).toBeVisible({ timeout: 10_000 })
     // Preview toggle (icon button)
     await expect(page.getByTitle(/preview/i)).toBeVisible()
     // Sidebar toggle (icon button)
@@ -1390,16 +1390,17 @@ test.describe('Editor toolbar redesign', () => {
     await expect(page.getByText('Publish Settings')).not.toBeVisible()
   })
 
-  test('status bar shows save state and cursor position', async ({ page }) => {
+  test('status bar shows cursor position and language', async ({ page }) => {
     await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Status bar should show "Saved" for a clean post
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
-    // Should show cursor position
-    await expect(page.getByText(/Ln \d+, Col \d+/)).toBeVisible()
-    // Should show language
+    // Status bar should show cursor position and language
+    await expect(page.getByText(/Ln \d+, Col \d+/)).toBeVisible({ timeout: 5_000 })
     await expect(page.getByText('Typst')).toBeVisible()
+
+    // No save indicator on fresh load (saveStatus is idle)
+    await expect(page.getByText('Saved', { exact: true })).not.toBeVisible()
+    await expect(page.getByText('Unsaved')).not.toBeVisible()
   })
 
   test('sidebar toggles with tabbed media/history/library', async ({ page }) => {
