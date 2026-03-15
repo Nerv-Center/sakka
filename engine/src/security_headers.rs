@@ -1,6 +1,11 @@
 use axum::http::{HeaderName, HeaderValue};
 use sakka_content::config::HeadersConfig;
 
+/// CSP with a hash allowlist for the inline theme-init script.
+/// The hash corresponds to the minified output of theme-init.js that gets
+/// inlined into base.html.  Update this when the script content changes.
+const THEME_INIT_CSP: &str = "default-src 'self'; script-src 'self' 'sha256-1AHf4F0eCfxmkHl0mUh+ct33avue2+Peoai7pfVZsFU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'";
+
 pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
     let mut headers = Vec::new();
 
@@ -8,7 +13,7 @@ pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(
         (
             &config.content_security_policy,
             "content-security-policy",
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'",
+            THEME_INIT_CSP,
         ),
         (&config.x_frame_options, "x-frame-options", "SAMEORIGIN"),
         (

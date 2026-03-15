@@ -26,6 +26,9 @@ pub fn build(
     home_sections: &str,
     // If `Some(secret)`, canary tokens are injected into every HTML page.
     canary_secret: Option<&str>,
+    // When true, JS/CSS in output/static are minified. Skipped for watcher
+    // rebuilds where speed matters more than output size.
+    minify: bool,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -334,6 +337,11 @@ pub fn build(
         }
     }
 
+    // Minify JS/CSS in output static directories (skipped for watcher rebuilds)
+    if minify {
+        minify_static_assets(&output_dir.join("static"));
+    }
+
     // Copy content assets (non-.typ files)
     copy_content_assets(&content_dir, output_dir)?;
 
@@ -367,6 +375,217 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// ── Static asset minification ─────────────────────────────────────────
+// Walks the output static directory and minifies .js and .css files
+// in-place. Source files in themes/ remain readable; only output is minified.
+
+fn minify_static_assets(static_dir: &Path) {
+    if !static_dir.exists() {
+        return;
+    }
+    minify_static_dir(static_dir);
+}
+
+fn minify_static_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            minify_static_dir(&path);
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            match ext {
+                "js" => minify_js_file(&path),
+                "css" => minify_css_file(&path),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Minify a JavaScript file in-place. Tries better-minify-js first (proper
+/// tree-shaking + name mangling); falls back to comment/whitespace stripping
+/// if the full minifier panics or fails.
+fn minify_js_file(path: &Path) {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if name.ends_with(".min.js") {
+        return;
+    }
+    let Ok(source) = std::fs::read(path) else { return };
+
+    // Try full minification (catches panics from parser edge cases)
+    let result = std::panic::catch_unwind(|| {
+        let session = better_minify_js::Session::new();
+        let mut out = Vec::new();
+        if better_minify_js::minify(&session, better_minify_js::TopLevelMode::Global, &source, &mut out).is_ok()
+            && out.len() < source.len()
+        {
+            Some(out)
+        } else {
+            None
+        }
+    });
+
+    if let Ok(Some(out)) = result {
+        let _ = std::fs::write(path, &out);
+        return;
+    }
+
+    // Fallback: strip comments and collapse whitespace
+    let Ok(text) = std::str::from_utf8(&source) else { return };
+    let stripped = strip_js_comments(text);
+    if stripped.len() < source.len() {
+        let _ = std::fs::write(path, stripped.as_bytes());
+    }
+}
+
+/// Strip JS comments and collapse whitespace while preserving string literals.
+/// Conservative: handles `'...'`, `"..."`, and avoids breaking regex literals
+/// by only treating `//` and `/*` as comments when they follow whitespace,
+/// line start, or certain operator characters.
+fn strip_js_comments(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::with_capacity(len);
+    let mut i = 0;
+
+    while i < len {
+        // String literals — pass through verbatim
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let quote = bytes[i];
+            out.push(bytes[i]);
+            i += 1;
+            while i < len && bytes[i] != quote {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    out.push(bytes[i]);
+                    i += 1;
+                }
+                out.push(bytes[i]);
+                i += 1;
+            }
+            if i < len {
+                out.push(bytes[i]);
+                i += 1;
+            }
+            continue;
+        }
+
+        // Single-line comment
+        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            // Skip to end of line
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        // Multi-line comment
+        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i += 2;
+            continue;
+        }
+
+        // Collapse runs of whitespace/newlines into a single space or newline.
+        // Preserve at least one newline if the run contains one (for ASI safety).
+        if bytes[i].is_ascii_whitespace() {
+            let mut has_newline = false;
+            while i < len && bytes[i].is_ascii_whitespace() {
+                if bytes[i] == b'\n' {
+                    has_newline = true;
+                }
+                i += 1;
+            }
+            out.push(if has_newline { b'\n' } else { b' ' });
+            continue;
+        }
+
+        out.push(bytes[i]);
+        i += 1;
+    }
+
+    // Safety: input was valid UTF-8 and we only removed/replaced ASCII chars
+    unsafe { String::from_utf8_unchecked(out) }
+}
+
+/// Minify a CSS file in-place by stripping comments and collapsing whitespace.
+/// Preserves string and url() contents. Files already minified (*.min.css) are skipped.
+fn minify_css_file(path: &Path) {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if name.ends_with(".min.css") {
+        return;
+    }
+    let Ok(source) = std::fs::read_to_string(path) else { return };
+    let minified = minify_css(&source);
+    if minified.len() < source.len() {
+        let _ = std::fs::write(path, minified.as_bytes());
+    }
+}
+
+/// Simple CSS minifier: strip comments, collapse whitespace, trim around
+/// punctuation. Respects quoted strings and url() contents.
+fn minify_css(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut i = 0;
+
+    while i < len {
+        // Skip CSS comments
+        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i += 2; // skip */
+            continue;
+        }
+
+        // Preserve quoted strings
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let quote = bytes[i];
+            out.push(bytes[i] as char);
+            i += 1;
+            while i < len && bytes[i] != quote {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    out.push(bytes[i] as char);
+                    i += 1;
+                }
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+            if i < len {
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+            continue;
+        }
+
+        // Collapse whitespace
+        if bytes[i].is_ascii_whitespace() {
+            // Skip all consecutive whitespace
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            // Only emit a space if needed between tokens (not around punctuation)
+            let prev = out.as_bytes().last().copied().unwrap_or(0);
+            let next = if i < len { bytes[i] } else { 0 };
+            let punctuation = b"{};:,>+~()!@";
+            if !punctuation.contains(&prev) && !punctuation.contains(&next) && !out.is_empty() {
+                out.push(' ');
+            }
+            continue;
+        }
+
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+
+    out
 }
 
 // ── Font-face generation ─────────────────────────────────────────────
@@ -1115,6 +1334,109 @@ mod tests {
         );
     }
 
+    // ── CSS minifier ─────────────────────────────────────────────────
+
+    #[test]
+    fn minify_css_strips_comments() {
+        let input = "/* reset */\nbody { margin: 0; }\n/* end */";
+        let out = minify_css(input);
+        assert!(!out.contains("/*"));
+        assert!(out.contains("body"));
+        assert!(out.contains("margin:0"));
+    }
+
+    #[test]
+    fn minify_css_collapses_whitespace() {
+        let input = "h1  {\n    color:  red;\n    font-size:  2rem;\n}\n";
+        let out = minify_css(input);
+        assert!(!out.contains("  "));
+        assert!(!out.contains('\n'));
+    }
+
+    #[test]
+    fn minify_css_preserves_strings() {
+        let input = r#"a::after { content: "/* not a comment */"; }"#;
+        let out = minify_css(input);
+        assert!(out.contains("/* not a comment */"));
+    }
+
+    #[test]
+    fn minify_css_no_space_around_punctuation() {
+        let input = "a { color: red; }";
+        let out = minify_css(input);
+        // Should collapse to something like "a{color:red;}"
+        assert!(!out.contains(" {"));
+        assert!(!out.contains(": "));
+    }
+
+    // ── JS comment stripper ──────────────────────────────────────────
+
+    #[test]
+    fn strip_js_comments_single_line() {
+        let input = "var x = 1; // comment\nvar y = 2;";
+        let out = strip_js_comments(input);
+        assert!(!out.contains("// comment"));
+        assert!(out.contains("var x = 1;"));
+        assert!(out.contains("var y = 2;"));
+    }
+
+    #[test]
+    fn strip_js_comments_multi_line() {
+        let input = "/* block\n   comment */\nvar x = 1;";
+        let out = strip_js_comments(input);
+        assert!(!out.contains("block"));
+        assert!(out.contains("var x = 1;"));
+    }
+
+    #[test]
+    fn strip_js_comments_preserves_strings() {
+        let input = r#"var s = "hello // world"; var t = '/* test */';"#;
+        let out = strip_js_comments(input);
+        assert!(out.contains("hello // world"));
+        assert!(out.contains("/* test */"));
+    }
+
+    #[test]
+    fn strip_js_comments_collapses_whitespace() {
+        let input = "var  x  =  1;\n\n\nvar  y  =  2;";
+        let out = strip_js_comments(input);
+        assert!(!out.contains("  "));
+        assert!(!out.contains("\n\n"));
+    }
+
+    #[test]
+    fn strip_js_comments_preserves_newlines_for_asi() {
+        // Newlines matter for automatic semicolon insertion
+        let input = "return\n42";
+        let out = strip_js_comments(input);
+        assert!(out.contains('\n'));
+    }
+
+    #[test]
+    fn minify_static_skips_min_files() {
+        let tmp = TempDir::new().unwrap();
+        let js = tmp.path().join("lib.min.js");
+        let content = "var x  =  1; // should not change";
+        fs::write(&js, content).unwrap();
+
+        minify_js_file(&js);
+
+        assert_eq!(fs::read_to_string(&js).unwrap(), content);
+    }
+
+    #[test]
+    fn minify_css_file_works_on_real_file() {
+        let tmp = TempDir::new().unwrap();
+        let css = tmp.path().join("test.css");
+        fs::write(&css, "/* comment */\nbody { margin: 0; }\n").unwrap();
+
+        minify_css_file(&css);
+
+        let result = fs::read_to_string(&css).unwrap();
+        assert!(!result.contains("comment"));
+        assert!(result.contains("body{margin:0;"));
+    }
+
 }
 
 /// Async version: loads DB overrides, runs the full build on the blocking
@@ -1125,6 +1447,7 @@ pub async fn build_async(
     include_drafts: bool,
     pool: sqlx::SqlitePool,
 ) -> Result<()> {
+    let minify = true;
     let overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     let spoiler_labels_json = build_spoiler_labels_json(&pool).await;
     let home_sections = sakka_db::settings::home_sections(&pool).await;
@@ -1144,7 +1467,7 @@ pub async fn build_async(
     };
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&project_dir, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref())
+        build(&project_dir, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref(), minify)
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;

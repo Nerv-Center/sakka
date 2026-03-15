@@ -89,7 +89,7 @@ pub fn watch_and_rebuild(
                     None
                 }
             };
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref()) {
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref(), false) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");

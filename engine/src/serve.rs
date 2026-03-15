@@ -538,11 +538,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     for (name, value) in hdrs.iter() {
                         res.headers_mut().insert(name.clone(), value.clone());
                     }
-                    // Cache static assets and media for 1 day; skip API/CMS/HTML
+                    // Cache static assets and media; skip API/CMS/HTML.
+                    // Static assets are rebuilt on every `sakka build`, so 1 year
+                    // is safe — a rebuild produces fresh files at the same paths.
                     if path.starts_with("/static/") || path.starts_with("/media/") {
                         res.headers_mut().insert(
                             header::CACHE_CONTROL,
-                            HeaderValue::from_static("public, max-age=86400"),
+                            HeaderValue::from_static("public, max-age=31536000, immutable"),
                         );
                     }
                     res

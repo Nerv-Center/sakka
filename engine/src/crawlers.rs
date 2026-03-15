@@ -391,8 +391,8 @@ pub fn generate_robots_txt(flags: &CrawlerFlags, base_url: &str) -> String {
         }
     }
 
-    // Sitemap (only if search engines can see the site)
-    if flags.seo_index {
+    // Sitemap (only if search engines can see the site and base_url is absolute)
+    if flags.seo_index && base_url.starts_with("http") {
         out.push_str(&format!("\nSitemap: {}/sitemap.xml\n", base_url));
     }
 

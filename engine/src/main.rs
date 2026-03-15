@@ -35,6 +35,7 @@ fn main() -> Result<()> {
             &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
             r#"[{"type":"spaces"}]"#,
             None, // No canary in CLI build (no DB access)
+            true, // minify
         ),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {

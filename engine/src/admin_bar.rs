@@ -143,8 +143,11 @@ pub fn inject_admin_bar(
             ap,
         ));
     }
+    // Preload admin-bar CSS without render-blocking. The bar starts hidden,
+    // so we hint the browser to fetch early but don't block first paint.
+    // admin-bar.js applies the stylesheet once it runs.
     head_inject.push_str(&format!(
-        r#"    <link rel="stylesheet" href="{}/static/admin-bar.css">
+        r#"    <link rel="preload" href="{}/static/admin-bar.css" as="style">
 "#,
         base_url,
     ));

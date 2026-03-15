@@ -4,9 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{{ site.title }}{% endblock %}</title>
+    <link rel="preload" href="{{ theme_static }}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ theme_static }}/style.css">
     <!-- Runs synchronously before first paint to prevent flash of wrong theme -->
-    <script src="{{ theme_static }}/theme-init.js"></script>
+    <script>(()=>{var a=document.documentElement;var b=localStorage.getItem(`theme`);b&&a.setAttribute(`data-theme`,b);try{var c=JSON.parse(localStorage.getItem(`reader-settings`)||`{}`);c.font===`serif`&&a.setAttribute(`data-font`,`serif`);c.fontsize&&c.fontsize!==`medium`&&a.setAttribute(`data-fontsize`,c.fontsize);c.width&&c.width!==`normal`&&a.setAttribute(`data-width`,c.width)}catch(a){}})()</script>
     <link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.base_url }}/feed.xml">
     <meta property="og:site_name" content="{{ site.title }}">
     <meta name="base-url" content="{{ site.base_url }}">
@@ -86,7 +87,6 @@
     <script src="{{ theme_static }}/theme.js" defer></script>
     <script src="{{ theme_static }}/components.js" defer></script>
     <script src="{{ site.base_url }}/static/search.js" defer></script>
-    <script src="{{ theme_static }}/reader.js" defer></script>
     {% block scripts %}{% endblock %}
     <a href="{{ site.base_url }}/.well-known/traffic-advice" aria-hidden="true" tabindex="-1" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">traffic policy</a>
 </body>

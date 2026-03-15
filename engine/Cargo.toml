@@ -27,6 +27,7 @@ sakka-media = { path = "crates/sakka-media", optional = true }
 
 # Binary-layer deps: CLI, auth handlers, API middleware
 rayon              = "1"
+better-minify-js   = "0.7"
 include_dir        = "0.7"
 clap               = { version = "4", features = ["derive"] }
 serde              = { version = "1", features = ["derive"] }

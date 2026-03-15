@@ -21,6 +21,11 @@
         });
 
     function activateBar(user, authToken) {
+        // Apply the preloaded admin-bar stylesheet (preloaded in <head> to
+        // avoid render-blocking, applied here only when the admin is verified).
+        var preloaded = document.querySelector('link[rel="preload"][href$="admin-bar.css"]');
+        if (preloaded) preloaded.rel = 'stylesheet';
+
         // Determine bar style from meta tag
         var styleMeta = document.querySelector('meta[name="sakka-bar-style"]');
         var style = styleMeta ? styleMeta.content : 'floating';
