@@ -34,7 +34,6 @@ pub fn to_jxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
 /// Shell out to `cjxl` for high-quality JXL encoding.
 /// Returns `Ok(None)` if cjxl isn't installed or the output is larger.
 fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
-    use std::io::Write;
     use std::process::{Command, Stdio};
 
     // Quick check: is cjxl on PATH?

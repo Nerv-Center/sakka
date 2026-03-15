@@ -47,12 +47,6 @@ impl BuildCache {
     }
 }
 
-pub fn content_hash(content: &str) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    content.hash(&mut hasher);
-    hasher.finish()
-}
-
 /// Hash multiple parts without allocating a single merged String.
 /// Each part is hashed with a null separator for domain separation.
 pub fn multi_hash(parts: &[&str]) -> u64 {
@@ -97,20 +91,6 @@ mod tests {
         cache.insert("k".into(), 2, "new".into());
         assert_eq!(cache.get("k", 1), None);
         assert_eq!(cache.get("k", 2), Some("new"));
-    }
-
-    #[test]
-    fn content_hash_deterministic() {
-        let a = content_hash("hello world");
-        let b = content_hash("hello world");
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn content_hash_differs_for_different_input() {
-        let a = content_hash("hello");
-        let b = content_hash("world");
-        assert_ne!(a, b);
     }
 
     #[test]
