@@ -11,7 +11,6 @@ import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import EditorToolbar from '@/components/editor/EditorToolbar.vue'
 import InsertToolbar from '@/components/editor/InsertToolbar.vue'
 import DiffBanner from '@/components/editor/DiffBanner.vue'
-import LayoutPanel from '@/components/editor/LayoutPanel.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
@@ -186,11 +185,6 @@ const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDr
 // --- Panel / UI ---
 function toggleLayoutMode() {
   layoutEditMode.value = !layoutEditMode.value
-  if (layoutEditMode.value) {
-    activePanel.value = 'layout'
-  } else if (activePanel.value === 'layout') {
-    activePanel.value = null
-  }
 }
 
 // --- Keyboard shortcuts ---
@@ -508,11 +502,6 @@ async function loadHistory() {
         @close="showSidebar = false"
       />
 
-      <!-- Layout panel -->
-      <LayoutPanel
-        v-if="activePanel === 'layout' && !diffMode"
-        class="w-80 border-l border-gray-200 bg-white shrink-0"
-      />
     </div>
 
     <!-- Status bar -->
