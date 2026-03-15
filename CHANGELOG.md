@@ -2,6 +2,40 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.31.0 - 2026-03-15
+#### Features
+- (**web**) floating format bar on text selection - (160a4df) - 0xdev
+- (**web**) convert Publishing/License/Cover to dialog modals - (c1df5b9) - 0xdev
+- (**web**) tabbed editor sidebar (Media / History / Library) - (b91a625) - 0xdev
+- (**web**) add editor status bar with save state and cursor position - (cb8ca7d) - 0xdev
+- (**web**) import .typ files into editor - (3724f8d) - 0xdev
+- (**web**) remember last open side panel via localStorage - (d5d1fe1) - 0xdev
+#### Tests
+- (**web**) add fast-check property tests for ensureImport + licenseName - (f13c5f6) - 0xdev
+#### Refactoring
+- (**web**) redesign editor top bar — 14 items down to 7 - (e1d6c1d) - 0xdev
+- (**web**) extract editor composables from EditorPage - (07dc2c5) - 0xdev
+
+- - -
+
+## engine-0.35.1 - 2026-03-15
+#### Bug Fixes
+- (**engine**) write sakka.typ stub for tinymist LSP import resolution - (f5ae850) - 0xdev
+#### Tests
+- (**engine**) complete proptest coverage — 50 property tests total - (196a011) - 0xdev
+
+- - -
+
+## 0.34.0 - 2026-03-15
+### Package updates
+- engine bumped to engine-0.35.1
+- web bumped to web-0.31.0
+### Global changes
+#### Miscellaneous Chores
+- gitignore sakka.typ LSP stub - (06e427a) - 0xdev
+
+- - -
+
 ## engine-0.35.0 - 2026-03-15
 #### Features
 - (**engine**) add proptest property-based testing across 3 crates - (7a4217a) - 0xdev
