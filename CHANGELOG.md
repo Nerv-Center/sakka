@@ -2,6 +2,34 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.35.0 - 2026-03-15
+#### Features
+- (**engine**) add proptest property-based testing across 3 crates - (7a4217a) - 0xdev
+- (**engine**) #media() accepts native Typst values for width/height - (6ce7c6a) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) check in proptest regression seeds - (9857381) - 0xdev
+
+- - -
+
+## web-0.30.0 - 2026-03-15
+#### Features
+- (**web**) syntax-highlighted Typst code blocks in LSP hover tooltips - (c32537a) - 0xdev
+#### Tests
+- (**web**) add fast-check property tests + mediaPath regression test - (35ca697) - 0xdev
+- (**web**) add 14 tests for hover tooltip Typst syntax tokenizer - (10a79aa) - 0xdev
+
+- - -
+
+## 0.33.0 - 2026-03-15
+### Package updates
+- web bumped to web-0.30.0
+- engine bumped to engine-0.35.0
+### Global changes
+#### Features
+- (**engine**) add proptest property-based testing across 3 crates - (7a4217a) - 0xdev
+
+- - -
+
 ## web-0.29.1 - 2026-03-15
 #### Bug Fixes
 - (**web**) render markdown in LSP hover tooltips - (c455389) - 0xdev
