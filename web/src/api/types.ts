@@ -13,6 +13,7 @@ export interface SpaceInfo {
   cover_display: string | null
   visibility: string
   default_visibility: string | null
+  default_license: string | null
 }
 
 export interface CreateSpace {
@@ -23,6 +24,7 @@ export interface CreateSpace {
   layout?: string
   visibility?: string
   default_visibility?: string
+  default_license?: string
 }
 
 export interface UpdateSpace {
@@ -35,6 +37,7 @@ export interface UpdateSpace {
   cover_display?: string
   visibility?: string
   default_visibility?: string
+  default_license?: string
 }
 
 // --- Categories ---

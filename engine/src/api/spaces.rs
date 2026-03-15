@@ -25,6 +25,7 @@ pub struct SpaceInfo {
     cover_display: Option<String>,
     visibility: String,
     default_visibility: Option<String>,
+    default_license: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +40,7 @@ pub struct CreateSpace {
     cover_display: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
+    default_license: Option<String>,
 }
 
 fn space_info_from_config(slug: String, config: sakka_content::content::space::SpaceConfig) -> SpaceInfo {
@@ -54,6 +56,7 @@ fn space_info_from_config(slug: String, config: sakka_content::content::space::S
         cover_display: config.cover_display,
         visibility: config.visibility,
         default_visibility: config.default_visibility,
+        default_license: config.default_license,
     }
 }
 
@@ -77,6 +80,7 @@ fn load_config(
             cover_display: None,
             visibility: "public".to_string(),
             default_visibility: None,
+            default_license: None,
         })
     }
 }
@@ -141,6 +145,7 @@ pub struct UpdateSpace {
     cover_display: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
+    default_license: Option<String>,
 }
 
 pub async fn update(
@@ -198,6 +203,9 @@ pub async fn update(
     if let Some(dv) = payload.default_visibility {
         config.default_visibility = if dv.is_empty() { None } else { Some(dv) };
     }
+    if let Some(dl) = payload.default_license {
+        config.default_license = if dl.is_empty() { None } else { Some(dl) };
+    }
 
     // Write back using proper TOML serialization (prevents injection)
     let toml_str = toml::to_string_pretty(&config)?;
@@ -252,6 +260,7 @@ pub async fn create(
         cover_display: payload.cover_display,
         visibility: payload.visibility.unwrap_or_else(|| "public".to_string()),
         default_visibility: payload.default_visibility,
+        default_license: payload.default_license,
     };
     let toml_str = toml::to_string_pretty(&config)?;
     std::fs::write(dir.join("_space.toml"), toml_str)?;

@@ -22,6 +22,7 @@ import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import LayoutPicker from '@/components/LayoutPicker.vue'
+import { LICENSE_OPTIONS } from '@/data/licenses'
 import { toErrorMessage } from '@/utils/error'
 
 const route = useRoute()
@@ -42,10 +43,11 @@ const spaceCover = ref('')
 const spaceCoverDisplay = ref('dominant')
 const spaceVisibility = ref('public')
 const spaceDefaultVisibility = ref('')
+const spaceDefaultLicense = ref('')
 const showCoverPicker = ref(false)
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
-  spaceVisibility.value, spaceDefaultVisibility.value,
+  spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value,
 ])
 
 // Categories
@@ -125,6 +127,7 @@ const { loading } = usePageLoad(async () => {
   spaceCoverDisplay.value = spaceData.cover_display ?? 'dominant'
   spaceVisibility.value = spaceData.visibility ?? 'public'
   spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
+  spaceDefaultLicense.value = spaceData.default_license ?? ''
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'default'
   categories.value = cats
@@ -160,6 +163,7 @@ function saveSpace() {
       cover_display: spaceCover.value ? spaceCoverDisplay.value : undefined,
       visibility: spaceVisibility.value,
       default_visibility: spaceDefaultVisibility.value || undefined,
+      default_license: spaceDefaultLicense.value || undefined,
     })
     takeSnapshot()
   })
@@ -366,6 +370,22 @@ async function handleDeleteCategory(
                 New posts inherit this visibility unless overridden.
               </p>
             </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard>
+          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">License</h3>
+          <div>
+            <label class="text-xs text-gray-500 block mb-1">Default license for posts</label>
+            <SearchSelect
+              v-model="spaceDefaultLicense"
+              :options="[{ name: 'Site default', slug: '' }, ...LICENSE_OPTIONS.filter(o => o.slug)]"
+              secondary-key="desc"
+              placeholder="Use site default"
+            />
+            <p class="text-xs text-gray-400 mt-1">
+              Posts in this space use this license unless overridden per-post.
+            </p>
           </div>
         </SectionCard>
 

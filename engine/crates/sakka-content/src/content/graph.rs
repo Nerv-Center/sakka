@@ -172,6 +172,7 @@ impl ContentGraph {
                     cover_display: None,
                     visibility: "public".to_string(),
                     default_visibility: None,
+                    default_license: None,
                 }
             };
 
@@ -720,6 +721,7 @@ mod tests {
                 cover_display: None,
                 visibility: "public".to_string(),
                 default_visibility: None,
+                default_license: None,
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);

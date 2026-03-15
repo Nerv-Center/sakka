@@ -29,6 +29,10 @@ pub struct SpaceConfig {
     /// When set, new posts inherit this instead of "public".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_visibility: Option<String>,
+    /// Default content license for posts in this space (e.g. "CC-BY-4.0").
+    /// Falls back to the global `default_license` if unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_license: Option<String>,
 }
 
 pub const SPACE_VISIBILITIES: &[&str] = &["public", "unlisted", "private"];
@@ -207,6 +211,7 @@ mod tests {
             cover_display: None,
             visibility: "public".into(),
             default_visibility: None,
+            default_license: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -226,6 +231,7 @@ mod tests {
             cover_display: None,
             visibility: "public".into(),
             default_visibility: None,
+            default_license: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 3);
@@ -245,6 +251,7 @@ mod tests {
             cover_display: None,
             visibility: "public".into(),
             default_visibility: None,
+            default_license: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -264,6 +271,7 @@ mod tests {
             cover_display: None,
             visibility: "public".into(),
             default_visibility: None,
+            default_license: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 2);
@@ -368,6 +376,7 @@ default_visibility = "unlisted"
             cover_display: None,
             visibility: "public".into(),
             default_visibility: None,
+            default_license: None,
         };
         let serialized = toml::to_string_pretty(&config).unwrap();
         assert!(!serialized.contains("default_visibility"));

@@ -386,15 +386,17 @@ fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
 fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostView {
     let data = graph.content(content_id);
     let url = graph.url_path(content_id, &graph.config().base_url);
+    let (cat_id, cat) = graph.parent_category(content_id);
+    let (_, sub) = graph.parent_space_of_category(cat_id);
+    // License cascade: post frontmatter → space default → site default → none
     let effective_license = data
         .frontmatter
         .license
         .clone()
+        .or_else(|| sub.config.default_license.clone())
         .or_else(|| graph.config().default_license.clone())
         .unwrap_or_default();
     let (lic_name, lic_badge, lic_url) = license_meta(&effective_license);
-    let (cat_id, cat) = graph.parent_category(content_id);
-    let (_, sub) = graph.parent_space_of_category(cat_id);
     let prefix = type_prefix(&sub.config.space_type);
     let og_image = format!("{}/{}/{}/{}/og-image.png", prefix, sub.slug, cat.slug, data.slug);
     let raw_html = data.compiled_html.clone().unwrap_or_default();
