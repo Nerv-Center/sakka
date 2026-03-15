@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Dev runner for Sakka — build, serve, and hot-reload.
+
+Usage:
+    python devrun.py               # build backend + start Vite HMR (default dev workflow)
+    python devrun.py --static      # build everything into binary, no Vite (production-like)
+    python devrun.py --kill        # kill everything (backend + Vite)
+    python devrun.py --kill ui     # kill only Vite dev server
+    python devrun.py --kill server # kill only backend
+    python devrun.py [port]        # specify backend port (default 4444)
+"""
+
+import datetime
+import json
+import os
+import subprocess
+import sys
+import time
+
+PORT = "4444"
+VITE_PORT = "5173"
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+ENGINE_DIR = os.path.join(ROOT_DIR, "engine")
+WEB_DIR = os.path.join(ROOT_DIR, "web")
+
+
+# ── Process management ──────────────────────────────────────────────────
+
+def kill_sakka():
+    """Kill any running sakka process."""
+    if sys.platform == "win32":
+        result = subprocess.run(
+            ["taskkill", "/F", "/IM", "sakka.exe"],
+            capture_output=True, text=True,
+        )
+        if result.returncode == 0:
+            print("Stopped sakka server")
+            time.sleep(1)
+        else:
+            print("No running sakka found")
+    else:
+        result = subprocess.run(["pkill", "-f", "sakka serve"], capture_output=True)
+        if result.returncode == 0:
+            print("Stopped sakka server")
+            time.sleep(0.5)
+        else:
+            print("No running sakka found")
+
+
+def kill_vite():
+    """Kill any running Vite dev server (by process name + by port)."""
+    killed = False
+    if sys.platform == "win32":
+        subprocess.run(
+            ["powershell", "-Command",
+             "Get-Process -Name node -ErrorAction SilentlyContinue | "
+             "Where-Object { $_.CommandLine -like '*vite*' } | "
+             "Stop-Process -Force -ErrorAction SilentlyContinue"],
+            capture_output=True,
+        )
+        # Also kill anything listening on common Vite ports (5173-5180)
+        for port in range(5173, 5181):
+            result = subprocess.run(
+                ["powershell", "-Command",
+                 f"$p = Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | "
+                 f"Select-Object -ExpandProperty OwningProcess -Unique; "
+                 f"if ($p) {{ Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }}"],
+                capture_output=True,
+            )
+            if result.returncode == 0:
+                killed = True
+    else:
+        result = subprocess.run(["pkill", "-f", "vite"], capture_output=True)
+        killed = result.returncode == 0
+    print("Stopped Vite" if killed else "No running Vite found")
+
+
+# ── Build helpers ───────────────────────────────────────────────────────
+
+def find_binary():
+    """Find the built binary using cargo metadata."""
+    try:
+        result = subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--no-deps"],
+            capture_output=True, text=True, cwd=ENGINE_DIR,
+        )
+        meta = json.loads(result.stdout)
+        target_dir = meta["target_directory"]
+    except Exception:
+        target_dir = os.path.join(ENGINE_DIR, "target")
+
+    ext = ".exe" if sys.platform == "win32" else ""
+    return os.path.join(target_dir, "release", f"sakka{ext}")
+
+
+def ensure_tinymist():
+    """Install tinymist if not already on PATH (one-time, skipped once found)."""
+    try:
+        result = subprocess.run(["tinymist", "--version"], capture_output=True)
+        if result.returncode == 0:
+            return
+    except FileNotFoundError:
+        pass
+
+    print("tinymist not found — installing (one-time setup)...")
+    url = "https://github.com/Myriad-Dreamin/tinymist/releases/latest/download"
+    if sys.platform == "win32":
+        result = subprocess.run([
+            "powershell", "-ExecutionPolicy", "Bypass", "-Command",
+            f"irm {url}/tinymist-installer.ps1 | iex",
+        ])
+    else:
+        result = subprocess.run(
+            f"curl --proto '=https' --tlsv1.2 -LsSf {url}/tinymist-installer.sh | sh",
+            shell=True,
+        )
+    if result.returncode != 0:
+        print("Warning: tinymist install failed — LSP features will be unavailable")
+    else:
+        print("tinymist installed")
+
+
+def build_backend():
+    """Build release binary."""
+    print("Building backend...")
+    result = subprocess.run(["cargo", "build", "--release"], cwd=ENGINE_DIR)
+    if result.returncode != 0:
+        print("Build failed!")
+        sys.exit(1)
+    print("Backend built")
+
+
+# ── Server / Vite start ────────────────────────────────────────────────
+
+def start_server(binary):
+    """Start the sakka server as a detached process."""
+    log_path = os.path.join(ROOT_DIR, "sakka.log")
+    log_file = open(log_path, "w")
+    log_file.write(f"=== sakka started at {datetime.datetime.now().isoformat()} ===\n")
+    log_file.flush()
+
+    env = os.environ.copy()
+    env.setdefault("RUST_LOG", "info")
+
+    kwargs = dict(
+        cwd=ENGINE_DIR,
+        stdout=log_file,
+        stderr=log_file,
+        env=env,
+    )
+    if sys.platform == "win32":
+        kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED + NEW_GROUP
+    else:
+        kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen([binary, "serve", "--port", PORT], **kwargs)
+
+    time.sleep(1)
+    if proc.poll() is not None:
+        print(f"ERROR: Server exited with code {proc.returncode}")
+        print(f"Check {log_path} for details")
+        sys.exit(1)
+
+    return proc, log_path
+
+
+def start_vite():
+    """Start Vite dev server in the same terminal."""
+    vite_bin = os.path.join(WEB_DIR, "node_modules", ".bin", "vite")
+    if sys.platform == "win32":
+        vite_bin += ".cmd"
+
+    proc = subprocess.Popen([vite_bin], cwd=WEB_DIR)
+    time.sleep(2)
+    return proc
+
+
+# ── Main ────────────────────────────────────────────────────────────────
+
+def main():
+    args = sys.argv[1:]
+
+    # --kill [ui|server]
+    if "--kill" in args:
+        kill_idx = args.index("--kill")
+        target = args[kill_idx + 1] if kill_idx + 1 < len(args) else None
+        if target == "ui":
+            kill_vite()
+        elif target == "server":
+            kill_sakka()
+        else:
+            kill_sakka()
+            kill_vite()
+        return
+
+    static_mode = "--static" in args
+
+    # Parse port from args
+    global PORT
+    for arg in args:
+        if arg.isdigit():
+            PORT = arg
+
+    # Kill everything before restarting
+    kill_sakka()
+    kill_vite()
+
+    ensure_tinymist()
+    build_backend()
+
+    binary = find_binary()
+    if not os.path.isfile(binary):
+        print(f"ERROR: Binary not found at {binary}")
+        sys.exit(1)
+
+    proc, log_path = start_server(binary)
+    print(f"\nsakka running (PID {proc.pid}) on port {PORT}")
+    print(f"  Site: http://localhost:{PORT}/")
+    print(f"  Log:  {log_path}")
+
+    if static_mode:
+        print(f"\n--- STATIC MODE (production-like) ---")
+        print(f"  CMS:  http://localhost:{PORT}/_kanri/")
+        print(f"\nStop: python devrun.py --kill")
+    else:
+        print(f"\n--- Starting Vite HMR ---")
+        print(f"  CMS will be at http://localhost:{VITE_PORT}/_kanri/")
+        print(f"  Press Ctrl+C to stop everything\n")
+
+        vite_proc = start_vite()
+        if vite_proc:
+            try:
+                vite_proc.wait()
+            except KeyboardInterrupt:
+                print("\n\nShutting down...")
+                vite_proc.terminate()
+                kill_sakka()
+                print("Done.")
+        else:
+            print(f"\nVite failed — use built files at http://localhost:{PORT}/_kanri/")
+            print(f"Stop: python devrun.py --kill")
+
+
+if __name__ == "__main__":
+    main()
