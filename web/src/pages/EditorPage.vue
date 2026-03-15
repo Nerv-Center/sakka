@@ -10,11 +10,10 @@ import { toErrorMessage } from '@/utils/error'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import EditorToolbar from '@/components/editor/EditorToolbar.vue'
 import InsertToolbar from '@/components/editor/InsertToolbar.vue'
-import HistoryPanel from '@/components/editor/HistoryPanel.vue'
 import DiffBanner from '@/components/editor/DiffBanner.vue'
-import PostMediaPanel from '@/components/editor/PostMediaPanel.vue'
 import LayoutPanel from '@/components/editor/LayoutPanel.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
+import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
 import { useEditorLayout } from '@/composables/useEditorLayout'
@@ -78,13 +77,10 @@ if (isNew.value) body.value = defaultBody
 // --- UI state ---
 const loading = ref(!isNew.value)
 const error = ref('')
-const PANEL_STORAGE_KEY = 'sakka-editor-panel'
-const activePanel = ref<string | null>(localStorage.getItem(PANEL_STORAGE_KEY))
-
-// --- Composables ---
-const showPreview = computed(() => activePanel.value === 'preview')
-const showHistory = computed(() => activePanel.value === 'history')
-const showPostMedia = computed(() => activePanel.value === 'media')
+const showPreview = ref(localStorage.getItem('sakka-editor-preview') === '1')
+const showSidebar = ref(localStorage.getItem('sakka-editor-sidebar') === '1')
+// Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
+const activePanel = ref<string | null>(null)
 
 const {
   previewSrcdoc, previewStatus,
@@ -162,7 +158,7 @@ const {
     setServerHash: draftAutosave.setServerHash,
     clearDraft: draftAutosave.clearDraft,
   },
-  reloadHistory() { if (showHistory.value) loadHistory() },
+  reloadHistory() { if (showSidebar.value) loadHistory() },
 })
 
 // --- Import .typ file ---
@@ -272,13 +268,13 @@ watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, custo
 })
 
 // --- Panel switching ---
-watch(activePanel, (id, oldId) => {
-  if (id) localStorage.setItem(PANEL_STORAGE_KEY, id)
-  else localStorage.removeItem(PANEL_STORAGE_KEY)
-  if (id === 'preview') compilePreview()
-  if (id === 'history') loadHistory()
-  if (oldId === 'history') exitDiffMode()
-  if (id === 'media') loadMediaPanel()
+watch(showPreview, (on) => {
+  localStorage.setItem('sakka-editor-preview', on ? '1' : '0')
+  if (on) compilePreview()
+})
+
+watch(showSidebar, (on) => {
+  localStorage.setItem('sakka-editor-sidebar', on ? '1' : '0')
 })
 
 async function loadHistory() {
@@ -437,42 +433,30 @@ async function loadHistory() {
         ></iframe>
       </div>
 
-      <!-- Post Media pane -->
-      <PostMediaPanel
-        v-if="showPostMedia && !diffMode"
+      <!-- Tabbed sidebar (Media / History / Library) -->
+      <EditorSidebar
+        v-if="showSidebar && !diffMode"
         :body="body"
+        :is-editing="isEditing"
         :media-items="allMedia"
-        :loading="mediaLoading"
-        @insert="handleMediaInsert"
-        @find="handleMediaFind"
+        :media-loading="mediaLoading"
+        :history-entries="historyEntries"
+        :history-loading="historyLoading"
+        :active-version-id="diffVersionId"
+        :diff-loading="diffLoading"
+        @media-insert="handleMediaInsert"
+        @media-find="handleMediaFind"
         @media-changed="handleMediaChanged"
+        @enter-diff="enterDiffMode"
+        @load-history="loadHistory"
+        @load-media="loadMediaPanel"
+        @close="showSidebar = false"
       />
-
-      <!-- Block panel (for panel-zone blocks) -->
-      <div
-        v-if="activePanel && !['preview', 'history', 'media', 'layout'].includes(activePanel) && !diffMode"
-        class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0 overflow-y-auto"
-      >
-        <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 shrink-0">
-          {{ getBlockDef(activePanel)?.label }}
-        </div>
-        <component :is="getBlockComponent(activePanel)" zone="panel" />
-      </div>
 
       <!-- Layout panel -->
       <LayoutPanel
         v-if="activePanel === 'layout' && !diffMode"
         class="w-80 border-l border-gray-200 bg-white shrink-0"
-      />
-
-      <!-- History pane -->
-      <HistoryPanel
-        v-if="showHistory"
-        :entries="historyEntries"
-        :loading="historyLoading"
-        :active-version-id="diffVersionId"
-        :diff-loading="diffLoading"
-        @enter-diff="enterDiffMode"
       />
     </div>
 

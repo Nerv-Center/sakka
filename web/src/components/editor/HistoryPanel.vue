@@ -42,7 +42,7 @@ function tagStyle(tag: string): string {
 </script>
 
 <template>
-  <div class="w-80 border-l border-gray-200 bg-white flex flex-col shrink-0">
+  <div class="bg-white flex flex-col overflow-hidden">
     <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 shrink-0">
       Version History
     </div>
