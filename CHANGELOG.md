@@ -2,6 +2,33 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.32.0 - 2026-03-15
+#### Features
+- (**engine**) custom crawler policy with individual flag control - (988a8f7) - 0xdev
+
+- - -
+
+## web-0.28.0 - 2026-03-15
+#### Features
+- (**web**) custom tier UI for bot protection settings - (c3ecb99) - 0xdev
+- (**web**) DisclosureSection, reactive discard, themes page improvements - (ad5e572) - 0xdev
+#### Refactoring
+- (**web**) eliminate code smells — type safety, named constants, DRY patterns - (df97977) - 0xdev
+- (**web**) extract EditorPage into focused composables - (0a16f19) - 0xdev
+- (**web**) centralize auth token and error message handling - (77e0027) - 0xdev
+- (**web**) replace relative imports with @/ path alias - (4fd42bf) - 0xdev
+- (**web**) standardize loading and save patterns across pages - (6782676) - 0xdev
+
+- - -
+
+## 0.30.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.28.0
+- engine bumped to engine-0.32.0
+### Global changes
+
+- - -
+
 ## engine-0.31.0 - 2026-03-14
 #### Features
 - robots.txt preview, canary verification API + UI - (6564ac5) - 0xdev
