@@ -1131,7 +1131,13 @@ pub async fn build_async(
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::crawler_policy(&pool).await;
     let policy = crate::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
-    let canary = if crate::crawlers::canary_active(policy) {
+    let flags = if policy == crate::crawlers::CrawlerPolicy::Custom {
+        let settings = sakka_db::settings::crawler_custom_flags(&pool).await;
+        crate::crawlers::CrawlerFlags::from_db_settings(&settings)
+    } else {
+        crate::crawlers::CrawlerFlags::from_policy(policy)
+    };
+    let canary = if crate::crawlers::canary_active(&flags) {
         Some(sakka_db::settings::canary_secret(&pool).await)
     } else {
         None

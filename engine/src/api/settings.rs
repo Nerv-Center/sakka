@@ -46,6 +46,13 @@ pub struct UpdateSettings {
     pub admin_bar_style: Option<String>,
     // Crawler defense (stored in DB)
     pub crawler_policy: Option<String>,
+    // Custom crawler flags (only stored when policy = "custom")
+    pub crawler_seo_index: Option<bool>,
+    pub crawler_ai_robots: Option<bool>,
+    pub crawler_ai_403: Option<bool>,
+    pub crawler_ai_xrobots: Option<bool>,
+    pub crawler_honeypot: Option<bool>,
+    pub crawler_tarpit: Option<bool>,
 }
 
 pub async fn get_settings(
@@ -155,9 +162,32 @@ pub async fn update_settings(
             s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await?;
         }
     }
-    if let Some(policy) = payload.crawler_policy {
-        if matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown") {
-            s::set(&state.pool, s::CRAWLER_POLICY, &policy).await?;
+    if let Some(ref policy) = payload.crawler_policy {
+        if matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown" | "custom") {
+            s::set(&state.pool, s::CRAWLER_POLICY, policy).await?;
+        }
+    }
+    // Store custom crawler flags when policy is "custom"
+    let is_custom = payload.crawler_policy.as_deref() == Some("custom");
+    if is_custom {
+        let bool_str = |v: bool| if v { "true" } else { "false" };
+        if let Some(v) = payload.crawler_seo_index {
+            s::set(&state.pool, s::CRAWLER_SEO_INDEX, bool_str(v)).await?;
+        }
+        if let Some(v) = payload.crawler_ai_robots {
+            s::set(&state.pool, s::CRAWLER_AI_ROBOTS, bool_str(v)).await?;
+        }
+        if let Some(v) = payload.crawler_ai_403 {
+            s::set(&state.pool, s::CRAWLER_AI_403, bool_str(v)).await?;
+        }
+        if let Some(v) = payload.crawler_ai_xrobots {
+            s::set(&state.pool, s::CRAWLER_AI_XROBOTS, bool_str(v)).await?;
+        }
+        if let Some(v) = payload.crawler_honeypot {
+            s::set(&state.pool, s::CRAWLER_HONEYPOT, bool_str(v)).await?;
+        }
+        if let Some(v) = payload.crawler_tarpit {
+            s::set(&state.pool, s::CRAWLER_TARPIT, bool_str(v)).await?;
         }
     }
 

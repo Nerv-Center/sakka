@@ -22,7 +22,7 @@ use sakka_content::config::SiteConfig;
 use sakka_db as db;
 use sakka_media as media;
 use sakka_media::MediaBackend;
-use crate::crawlers::{self, CrawlerPolicy};
+use crate::crawlers::{self, CrawlerFlags, CrawlerPolicy};
 use crate::rate_limit::RateLimiter;
 
 #[derive(Embed)]
@@ -551,9 +551,15 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             .layer(axum::middleware::from_fn(move |connect_info: axum::extract::ConnectInfo<std::net::SocketAddr>, req: Request, next: Next| {
                 let pool = crawler_pool.clone();
                 async move {
-                    // Read crawler policy from DB (fast indexed lookup)
+                    // Read crawler policy and resolve flags
                     let policy_str = db::settings::crawler_policy(&pool).await;
                     let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+                    let flags = if policy == CrawlerPolicy::Custom {
+                        let settings = db::settings::crawler_custom_flags(&pool).await;
+                        CrawlerFlags::from_db_settings(&settings)
+                    } else {
+                        CrawlerFlags::from_policy(policy)
+                    };
 
                     // Skip bot checks for API and CMS routes
                     let path = req.uri().path().to_owned();
@@ -563,9 +569,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         let ip = connect_info.0.ip().to_string();
 
                         // 1. Check honeypot blocklist first (any policy — once caught, always blocked)
-                        if crawlers::honeypot_active(policy) && db::honeypot::is_blocked(&pool, &ip).await {
+                        if crawlers::honeypot_active(&flags) && db::honeypot::is_blocked(&pool, &ip).await {
                             tracing::debug!(ip = %ip, "blocked by honeypot");
-                            if crawlers::should_tarpit(policy) {
+                            if crawlers::should_tarpit(&flags) {
                                 return tarpit_response(&path).await;
                             }
                             return StatusCode::FORBIDDEN.into_response();
@@ -577,9 +583,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             .and_then(|v| v.to_str().ok())
                             .unwrap_or("");
 
-                        if crawlers::should_block(policy, ua) {
+                        if crawlers::should_block(&flags, ua) {
                             tracing::debug!(ua, "blocked bot (policy={policy_str})");
-                            if crawlers::should_tarpit(policy) {
+                            if crawlers::should_tarpit(&flags) {
                                 return tarpit_response(&path).await;
                             }
                             return StatusCode::FORBIDDEN.into_response();
@@ -587,7 +593,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
                         // 3. JS challenge: serve a tiny page that sets a cookie via JS.
                         //    Blocks scrapers that don't execute JavaScript.
-                        if crawlers::js_challenge_active(policy) && !crawlers::js_challenge_exempt(&path) {
+                        if crawlers::js_challenge_active(&flags) && !crawlers::js_challenge_exempt(&path) {
                             let has_cookie = req.headers()
                                 .get(header::COOKIE)
                                 .and_then(|v| v.to_str().ok())
@@ -609,7 +615,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
                     // Add X-Robots-Tag header to public pages
                     if is_public {
-                        if let Some(tag) = crawlers::x_robots_tag(policy) {
+                        if let Some(tag) = crawlers::x_robots_tag(&flags) {
                             if let Ok(val) = HeaderValue::from_str(tag) {
                                 res.headers_mut().insert(
                                     HeaderName::from_static("x-robots-tag"),
@@ -653,15 +659,14 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 async fn serve_robots_txt(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
 ) -> impl IntoResponse {
-    let policy_str = db::settings::crawler_policy(&state.pool).await;
-    let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+    let flags = resolve_crawler_flags(&state.pool).await;
 
     let base_url = SiteConfig::load(&state.project_dir)
         .map(|c| c.base_url)
         .unwrap_or_default();
     let base_url = base_url.trim_end_matches('/');
 
-    let body = crawlers::generate_robots_txt(policy, base_url);
+    let body = crawlers::generate_robots_txt(&flags, base_url);
 
     (
         StatusCode::OK,
@@ -673,20 +678,31 @@ async fn serve_robots_txt(
     )
 }
 
+/// Resolve crawler flags from DB, handling preset vs custom policies.
+async fn resolve_crawler_flags(pool: &sqlx::SqlitePool) -> CrawlerFlags {
+    let policy_str = db::settings::crawler_policy(pool).await;
+    let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+    if policy == CrawlerPolicy::Custom {
+        let settings = db::settings::crawler_custom_flags(pool).await;
+        CrawlerFlags::from_db_settings(&settings)
+    } else {
+        CrawlerFlags::from_policy(policy)
+    }
+}
+
 /// Honeypot trap: any client hitting this is a confirmed bot.
 /// Humans never see this link (it's invisible via CSS).
-/// Only records + blocks when honeypot is active (Restrictive/Lockdown).
-/// On Open/Standard, returns an innocuous JSON response (the path looks
+/// Only records + blocks when honeypot is active.
+/// Otherwise returns an innocuous JSON response (the path looks
 /// like a real well-known endpoint, so it won't raise suspicion).
 async fn honeypot_trap(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     req: Request,
 ) -> impl IntoResponse {
-    let policy_str = db::settings::crawler_policy(&state.pool).await;
-    let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+    let flags = resolve_crawler_flags(&state.pool).await;
 
-    if !crawlers::honeypot_active(policy) {
+    if !crawlers::honeypot_active(&flags) {
         // Innocuous response — don't reveal this is a trap
         return (
             StatusCode::OK,

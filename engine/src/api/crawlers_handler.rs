@@ -29,13 +29,19 @@ pub async fn robots_preview(
 
     let policy_str = sakka_db::settings::crawler_policy(&state.pool).await;
     let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+    let flags = if policy == CrawlerPolicy::Custom {
+        let settings = sakka_db::settings::crawler_custom_flags(&state.pool).await;
+        crawlers::CrawlerFlags::from_db_settings(&settings)
+    } else {
+        crawlers::CrawlerFlags::from_policy(policy)
+    };
 
     let base_url = SiteConfig::load(&state.project_dir)
         .map(|c| c.base_url)
         .unwrap_or_default();
     let base_url = base_url.trim_end_matches('/');
 
-    let robots_txt = crawlers::generate_robots_txt(policy, base_url);
+    let robots_txt = crawlers::generate_robots_txt(&flags, base_url);
 
     Ok(Json(RobotsPreviewResponse {
         policy: policy.as_str().to_string(),

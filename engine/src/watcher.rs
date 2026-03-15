@@ -76,8 +76,14 @@ pub fn watch_and_rebuild(
             );
             let canary = {
                 let ps = handle.block_on(db::settings::crawler_policy(&pool));
-                let p = CrawlerPolicy::from_str_lossy(&ps);
-                if crate::crawlers::canary_active(p) {
+                let policy = CrawlerPolicy::from_str_lossy(&ps);
+                let flags = if policy == CrawlerPolicy::Custom {
+                    let settings = handle.block_on(db::settings::crawler_custom_flags(&pool));
+                    crate::crawlers::CrawlerFlags::from_db_settings(&settings)
+                } else {
+                    crate::crawlers::CrawlerFlags::from_policy(policy)
+                };
+                if crate::crawlers::canary_active(&flags) {
                     Some(handle.block_on(db::settings::canary_secret(&pool)))
                 } else {
                     None

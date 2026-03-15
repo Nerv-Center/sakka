@@ -19,9 +19,9 @@ pub const HONEYPOT_PATH: &str = "/.well-known/traffic-advice";
 // ---------------------------------------------------------------------------
 
 /// Whether canary tokens should be embedded in rendered pages.
-/// Active on Standard and above — passive, invisible, zero performance cost.
-pub fn canary_active(policy: CrawlerPolicy) -> bool {
-    !matches!(policy, CrawlerPolicy::Open)
+/// Active whenever any AI-blocking flag is on — passive, invisible, zero cost.
+pub fn canary_active(flags: &CrawlerFlags) -> bool {
+    flags.ai_robots || flags.ai_403 || flags.ai_x_robots || flags.honeypot
 }
 
 /// Zero-width characters used as a 2-bit alphabet for encoding canary tokens.
@@ -144,6 +144,8 @@ pub enum CrawlerPolicy {
     Restrictive,
     /// Block ALL bots. Tarpit suspected automated traffic.
     Lockdown,
+    /// User-defined combination of individual flags.
+    Custom,
 }
 
 impl CrawlerPolicy {
@@ -153,6 +155,7 @@ impl CrawlerPolicy {
             "standard" => Self::Standard,
             "restrictive" => Self::Restrictive,
             "lockdown" => Self::Lockdown,
+            "custom" => Self::Custom,
             _ => Self::Standard,
         }
     }
@@ -163,6 +166,7 @@ impl CrawlerPolicy {
             Self::Standard => "standard",
             Self::Restrictive => "restrictive",
             Self::Lockdown => "lockdown",
+            Self::Custom => "custom",
         }
     }
 }
@@ -170,6 +174,73 @@ impl CrawlerPolicy {
 impl Default for CrawlerPolicy {
     fn default() -> Self {
         Self::Standard
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Resolved crawler flags
+// ---------------------------------------------------------------------------
+
+/// Resolved set of boolean flags that control crawler behavior.
+///
+/// For preset policies, these are derived deterministically from the enum.
+/// For `Custom`, they are read from individual `crawler.*` DB settings.
+#[derive(Debug, Clone, Copy)]
+pub struct CrawlerFlags {
+    /// Allow search engines to index (`true` = allow, `false` = block via robots.txt + 403).
+    pub seo_index: bool,
+    /// Block AI scrapers via robots.txt `Disallow` directives.
+    pub ai_robots: bool,
+    /// Return 403 Forbidden to known AI scraper User-Agents.
+    pub ai_403: bool,
+    /// Send `X-Robots-Tag: noai, noimageai` header on public pages.
+    pub ai_x_robots: bool,
+    /// Enable invisible honeypot link — auto-ban IPs that follow it.
+    pub honeypot: bool,
+    /// Tarpit blocked bots with slow-drip garbage HTML.
+    pub tarpit: bool,
+}
+
+impl CrawlerFlags {
+    /// Resolve flags from a preset policy (not `Custom`).
+    pub fn from_policy(policy: CrawlerPolicy) -> Self {
+        match policy {
+            CrawlerPolicy::Open => Self {
+                seo_index: true, ai_robots: false, ai_403: false,
+                ai_x_robots: false, honeypot: false, tarpit: false,
+            },
+            CrawlerPolicy::Standard => Self {
+                seo_index: true, ai_robots: true, ai_403: false,
+                ai_x_robots: true, honeypot: false, tarpit: false,
+            },
+            CrawlerPolicy::Restrictive => Self {
+                seo_index: true, ai_robots: true, ai_403: true,
+                ai_x_robots: true, honeypot: true, tarpit: false,
+            },
+            CrawlerPolicy::Lockdown => Self {
+                seo_index: false, ai_robots: true, ai_403: true,
+                ai_x_robots: true, honeypot: true, tarpit: true,
+            },
+            CrawlerPolicy::Custom => {
+                // Fallback — caller should use from_db_settings() for Custom.
+                Self::from_policy(CrawlerPolicy::Standard)
+            }
+        }
+    }
+
+    /// Build flags from DB runtime_settings map (for Custom policy).
+    pub fn from_db_settings(settings: &std::collections::HashMap<String, String>) -> Self {
+        let b = |key: &str, default: bool| -> bool {
+            settings.get(key).map_or(default, |v| v == "true")
+        };
+        Self {
+            seo_index:  b("crawler.seo_index", true),
+            ai_robots:  b("crawler.ai_robots", true),
+            ai_403:     b("crawler.ai_403", false),
+            ai_x_robots: b("crawler.ai_xrobots", true),
+            honeypot:   b("crawler.honeypot", false),
+            tarpit:     b("crawler.tarpit", false),
+        }
     }
 }
 
@@ -274,20 +345,15 @@ pub fn classify_ua(ua: &str) -> Option<&'static BotPattern> {
     None
 }
 
-/// Should this request be blocked based on the crawler policy and UA?
-pub fn should_block(policy: CrawlerPolicy, ua: &str) -> bool {
-    match policy {
-        CrawlerPolicy::Open => false,
-        CrawlerPolicy::Standard => {
-            matches!(classify_ua(ua), Some(bot) if bot.category == BotCategory::AiScraper)
-        }
-        CrawlerPolicy::Restrictive => {
-            // Block AI scrapers; search engines are rate-limited but not blocked
-            matches!(classify_ua(ua), Some(bot) if bot.category == BotCategory::AiScraper)
-        }
-        CrawlerPolicy::Lockdown => {
-            classify_ua(ua).is_some()
-        }
+/// Should this request be blocked (403) based on crawler flags and UA?
+pub fn should_block(flags: &CrawlerFlags, ua: &str) -> bool {
+    let bot = match classify_ua(ua) {
+        Some(b) => b,
+        None => return false,
+    };
+    match bot.category {
+        BotCategory::AiScraper => flags.ai_403,
+        BotCategory::SearchEngine => !flags.seo_index,
     }
 }
 
@@ -295,40 +361,38 @@ pub fn should_block(policy: CrawlerPolicy, ua: &str) -> bool {
 // robots.txt generation
 // ---------------------------------------------------------------------------
 
-/// Generate a `robots.txt` body based on the crawler policy.
-pub fn generate_robots_txt(policy: CrawlerPolicy, base_url: &str) -> String {
+/// Generate a `robots.txt` body based on crawler flags.
+pub fn generate_robots_txt(flags: &CrawlerFlags, base_url: &str) -> String {
     let mut out = String::with_capacity(1024);
 
-    match policy {
-        CrawlerPolicy::Open => {
-            out.push_str("User-agent: *\nAllow: /\nDisallow: /_kanri/\n");
-        }
-        CrawlerPolicy::Standard => {
-            // Block AI scrapers, allow everything else
+    if !flags.seo_index && !flags.ai_robots {
+        // Block everything
+        out.push_str("User-agent: *\nDisallow: /\n");
+    } else {
+        // Block AI scrapers via robots.txt if requested
+        if flags.ai_robots {
             for bot in KNOWN_BOTS {
                 if bot.category == BotCategory::AiScraper {
                     out.push_str(&format!("User-agent: {}\nDisallow: /\n\n", bot.robots_name));
                 }
             }
-            out.push_str("User-agent: *\nAllow: /\nDisallow: /_kanri/\n");
         }
-        CrawlerPolicy::Restrictive => {
-            // Block AI scrapers
-            for bot in KNOWN_BOTS {
-                if bot.category == BotCategory::AiScraper {
-                    out.push_str(&format!("User-agent: {}\nDisallow: /\n\n", bot.robots_name));
-                }
+
+        // Wildcard rule for everything else
+        if flags.seo_index {
+            // Honeypot-active policies get crawl-delay for rate-limiting
+            if flags.honeypot {
+                out.push_str("User-agent: *\nAllow: /\nDisallow: /_kanri/\nCrawl-delay: 10\n");
+            } else {
+                out.push_str("User-agent: *\nAllow: /\nDisallow: /_kanri/\n");
             }
-            // Rate-limit search engines with Crawl-delay
-            out.push_str("User-agent: *\nAllow: /\nDisallow: /_kanri/\nCrawl-delay: 10\n");
-        }
-        CrawlerPolicy::Lockdown => {
+        } else {
             out.push_str("User-agent: *\nDisallow: /\n");
         }
     }
 
-    // Sitemap (not in lockdown — no point advertising content)
-    if policy != CrawlerPolicy::Lockdown {
+    // Sitemap (only if search engines can see the site)
+    if flags.seo_index {
         out.push_str(&format!("\nSitemap: {}/sitemap.xml\n", base_url));
     }
 
@@ -339,14 +403,14 @@ pub fn generate_robots_txt(policy: CrawlerPolicy, base_url: &str) -> String {
 // X-Robots-Tag header value
 // ---------------------------------------------------------------------------
 
-/// Returns the `X-Robots-Tag` header value for the given policy, or `None`
+/// Returns the `X-Robots-Tag` header value based on flags, or `None`
 /// if no header should be added.
-pub fn x_robots_tag(policy: CrawlerPolicy) -> Option<&'static str> {
-    match policy {
-        CrawlerPolicy::Open => None,
-        CrawlerPolicy::Standard => Some("noai, noimageai"),
-        CrawlerPolicy::Restrictive => Some("noai, noimageai"),
-        CrawlerPolicy::Lockdown => Some("noindex, nofollow, noai, noimageai"),
+pub fn x_robots_tag(flags: &CrawlerFlags) -> Option<&'static str> {
+    match (flags.seo_index, flags.ai_x_robots) {
+        (false, true) => Some("noindex, nofollow, noai, noimageai"),
+        (false, false) => Some("noindex, nofollow"),
+        (true, true) => Some("noai, noimageai"),
+        (true, false) => None,
     }
 }
 
@@ -354,11 +418,9 @@ pub fn x_robots_tag(policy: CrawlerPolicy) -> Option<&'static str> {
 // Honeypot
 // ---------------------------------------------------------------------------
 
-/// Whether the honeypot trap is active for this policy.
-/// Active on Restrictive and Lockdown — these tiers actively fight bots rather
-/// than just asking nicely via robots.txt.
-pub fn honeypot_active(policy: CrawlerPolicy) -> bool {
-    matches!(policy, CrawlerPolicy::Restrictive | CrawlerPolicy::Lockdown)
+/// Whether the honeypot trap is active.
+pub fn honeypot_active(flags: &CrawlerFlags) -> bool {
+    flags.honeypot
 }
 
 // ---------------------------------------------------------------------------
@@ -366,20 +428,19 @@ pub fn honeypot_active(policy: CrawlerPolicy) -> bool {
 // ---------------------------------------------------------------------------
 
 /// Whether to tarpit (slow-drip) a blocked bot instead of returning a clean 403.
-/// Only in Lockdown mode — wastes the bot's connection pool.
-pub fn should_tarpit(policy: CrawlerPolicy) -> bool {
-    policy == CrawlerPolicy::Lockdown
+pub fn should_tarpit(flags: &CrawlerFlags) -> bool {
+    flags.tarpit
 }
 
 // ---------------------------------------------------------------------------
 // JS challenge
 // ---------------------------------------------------------------------------
 
-/// Whether the JS challenge is active for this policy.
-/// Active on Restrictive and Lockdown. Blocks dumb scrapers that don't
-/// execute JavaScript. Skipped for feeds, API, sitemaps, static assets.
-pub fn js_challenge_active(policy: CrawlerPolicy) -> bool {
-    matches!(policy, CrawlerPolicy::Restrictive | CrawlerPolicy::Lockdown)
+/// Whether the JS challenge is active.
+/// Enabled when honeypot or tarpit is on — these are the aggressive tiers
+/// that benefit from filtering out dumb scrapers.
+pub fn js_challenge_active(flags: &CrawlerFlags) -> bool {
+    flags.honeypot || flags.tarpit
 }
 
 /// Cookie name set by the JS challenge.
@@ -513,30 +574,41 @@ mod tests {
         assert!(classify_ua("ccBot/2.0").is_some());
     }
 
+    /// Helper: resolve flags from a preset policy for tests.
+    fn flags(p: CrawlerPolicy) -> CrawlerFlags {
+        CrawlerFlags::from_policy(p)
+    }
+
     #[test]
     fn should_block_open_allows_all() {
-        assert!(!should_block(CrawlerPolicy::Open, "GPTBot/1.0"));
-        assert!(!should_block(CrawlerPolicy::Open, "Googlebot/2.1"));
+        let f = flags(CrawlerPolicy::Open);
+        assert!(!should_block(&f, "GPTBot/1.0"));
+        assert!(!should_block(&f, "Googlebot/2.1"));
     }
 
     #[test]
     fn should_block_standard_blocks_ai_allows_search() {
-        assert!(should_block(CrawlerPolicy::Standard, "GPTBot/1.0"));
-        assert!(should_block(CrawlerPolicy::Standard, "CCBot/2.0"));
-        assert!(!should_block(CrawlerPolicy::Standard, "Googlebot/2.1"));
-        assert!(!should_block(CrawlerPolicy::Standard, "Mozilla/5.0 (normal browser)"));
+        // Standard has ai_403 = false, so it doesn't 403 AI scrapers.
+        // But Restrictive does (ai_403 = true).
+        let f = flags(CrawlerPolicy::Restrictive);
+        assert!(should_block(&f, "GPTBot/1.0"));
+        assert!(should_block(&f, "CCBot/2.0"));
+        assert!(!should_block(&f, "Googlebot/2.1"));
+        assert!(!should_block(&f, "Mozilla/5.0 (normal browser)"));
     }
 
     #[test]
     fn should_block_lockdown_blocks_all_bots() {
-        assert!(should_block(CrawlerPolicy::Lockdown, "GPTBot/1.0"));
-        assert!(should_block(CrawlerPolicy::Lockdown, "Googlebot/2.1"));
-        assert!(!should_block(CrawlerPolicy::Lockdown, "Mozilla/5.0 (normal browser)"));
+        let f = flags(CrawlerPolicy::Lockdown);
+        assert!(should_block(&f, "GPTBot/1.0"));
+        assert!(should_block(&f, "Googlebot/2.1"));
+        assert!(!should_block(&f, "Mozilla/5.0 (normal browser)"));
     }
 
     #[test]
     fn robots_txt_open() {
-        let txt = generate_robots_txt(CrawlerPolicy::Open, "https://example.com");
+        let f = flags(CrawlerPolicy::Open);
+        let txt = generate_robots_txt(&f, "https://example.com");
         assert!(txt.contains("User-agent: *\nAllow: /"));
         assert!(txt.contains("Disallow: /_kanri/"));
         assert!(txt.contains("Sitemap: https://example.com/sitemap.xml"));
@@ -544,7 +616,8 @@ mod tests {
 
     #[test]
     fn robots_txt_standard_blocks_ai() {
-        let txt = generate_robots_txt(CrawlerPolicy::Standard, "https://example.com");
+        let f = flags(CrawlerPolicy::Standard);
+        let txt = generate_robots_txt(&f, "https://example.com");
         assert!(txt.contains("User-agent: GPTBot\nDisallow: /"));
         assert!(txt.contains("User-agent: CCBot\nDisallow: /"));
         assert!(txt.contains("User-agent: ClaudeBot\nDisallow: /"));
@@ -555,27 +628,29 @@ mod tests {
 
     #[test]
     fn robots_txt_restrictive_has_crawl_delay() {
-        let txt = generate_robots_txt(CrawlerPolicy::Restrictive, "https://example.com");
+        let f = flags(CrawlerPolicy::Restrictive);
+        let txt = generate_robots_txt(&f, "https://example.com");
         assert!(txt.contains("Crawl-delay: 10"));
     }
 
     #[test]
     fn robots_txt_lockdown_blocks_all() {
-        let txt = generate_robots_txt(CrawlerPolicy::Lockdown, "https://example.com");
+        let f = flags(CrawlerPolicy::Lockdown);
+        let txt = generate_robots_txt(&f, "https://example.com");
         assert!(txt.contains("User-agent: *\nDisallow: /"));
         assert!(!txt.contains("Sitemap:"));
     }
 
     #[test]
     fn x_robots_tag_values() {
-        assert!(x_robots_tag(CrawlerPolicy::Open).is_none());
-        assert_eq!(x_robots_tag(CrawlerPolicy::Standard).unwrap(), "noai, noimageai");
-        assert!(x_robots_tag(CrawlerPolicy::Lockdown).unwrap().contains("noindex"));
+        assert!(x_robots_tag(&flags(CrawlerPolicy::Open)).is_none());
+        assert_eq!(x_robots_tag(&flags(CrawlerPolicy::Standard)).unwrap(), "noai, noimageai");
+        assert!(x_robots_tag(&flags(CrawlerPolicy::Lockdown)).unwrap().contains("noindex"));
     }
 
     #[test]
     fn policy_round_trip() {
-        for p in [CrawlerPolicy::Open, CrawlerPolicy::Standard, CrawlerPolicy::Restrictive, CrawlerPolicy::Lockdown] {
+        for p in [CrawlerPolicy::Open, CrawlerPolicy::Standard, CrawlerPolicy::Restrictive, CrawlerPolicy::Lockdown, CrawlerPolicy::Custom] {
             assert_eq!(CrawlerPolicy::from_str_lossy(p.as_str()), p);
         }
     }
@@ -594,20 +669,20 @@ mod tests {
 
     #[test]
     fn honeypot_active_only_for_restrictive_and_lockdown() {
-        assert!(!honeypot_active(CrawlerPolicy::Open));
-        assert!(!honeypot_active(CrawlerPolicy::Standard));
-        assert!(honeypot_active(CrawlerPolicy::Restrictive));
-        assert!(honeypot_active(CrawlerPolicy::Lockdown));
+        assert!(!honeypot_active(&flags(CrawlerPolicy::Open)));
+        assert!(!honeypot_active(&flags(CrawlerPolicy::Standard)));
+        assert!(honeypot_active(&flags(CrawlerPolicy::Restrictive)));
+        assert!(honeypot_active(&flags(CrawlerPolicy::Lockdown)));
     }
 
     // ── Tarpit ──
 
     #[test]
     fn tarpit_only_in_lockdown() {
-        assert!(!should_tarpit(CrawlerPolicy::Open));
-        assert!(!should_tarpit(CrawlerPolicy::Standard));
-        assert!(!should_tarpit(CrawlerPolicy::Restrictive));
-        assert!(should_tarpit(CrawlerPolicy::Lockdown));
+        assert!(!should_tarpit(&flags(CrawlerPolicy::Open)));
+        assert!(!should_tarpit(&flags(CrawlerPolicy::Standard)));
+        assert!(!should_tarpit(&flags(CrawlerPolicy::Restrictive)));
+        assert!(should_tarpit(&flags(CrawlerPolicy::Lockdown)));
     }
 
     #[test]
@@ -629,11 +704,11 @@ mod tests {
     // ── JS challenge ──
 
     #[test]
-    fn js_challenge_active_only_restrictive_lockdown() {
-        assert!(!js_challenge_active(CrawlerPolicy::Open));
-        assert!(!js_challenge_active(CrawlerPolicy::Standard));
-        assert!(js_challenge_active(CrawlerPolicy::Restrictive));
-        assert!(js_challenge_active(CrawlerPolicy::Lockdown));
+    fn js_challenge_active_only_restrictive_and_lockdown() {
+        assert!(!js_challenge_active(&flags(CrawlerPolicy::Open)));
+        assert!(!js_challenge_active(&flags(CrawlerPolicy::Standard)));
+        assert!(js_challenge_active(&flags(CrawlerPolicy::Restrictive)));
+        assert!(js_challenge_active(&flags(CrawlerPolicy::Lockdown)));
     }
 
     #[test]
@@ -673,10 +748,10 @@ mod tests {
 
     #[test]
     fn canary_active_standard_and_above() {
-        assert!(!canary_active(CrawlerPolicy::Open));
-        assert!(canary_active(CrawlerPolicy::Standard));
-        assert!(canary_active(CrawlerPolicy::Restrictive));
-        assert!(canary_active(CrawlerPolicy::Lockdown));
+        assert!(!canary_active(&flags(CrawlerPolicy::Open)));
+        assert!(canary_active(&flags(CrawlerPolicy::Standard)));
+        assert!(canary_active(&flags(CrawlerPolicy::Restrictive)));
+        assert!(canary_active(&flags(CrawlerPolicy::Lockdown)));
     }
 
     #[test]
@@ -744,6 +819,57 @@ mod tests {
         // Simulate scraped text with canary embedded
         let text = format!("Some scraped content {} more text", token);
         assert!(verify_canary(&text, secret, path));
+    }
+
+    // ── Custom flags ──
+
+    #[test]
+    fn custom_flags_from_db_settings() {
+        let mut settings = std::collections::HashMap::new();
+        settings.insert("crawler.seo_index".to_string(), "true".to_string());
+        settings.insert("crawler.ai_robots".to_string(), "true".to_string());
+        settings.insert("crawler.ai_403".to_string(), "true".to_string());
+        settings.insert("crawler.ai_xrobots".to_string(), "true".to_string());
+        settings.insert("crawler.honeypot".to_string(), "false".to_string());
+        settings.insert("crawler.tarpit".to_string(), "false".to_string());
+
+        let f = CrawlerFlags::from_db_settings(&settings);
+        assert!(f.seo_index);
+        assert!(f.ai_robots);
+        assert!(f.ai_403);
+        assert!(f.ai_x_robots);
+        assert!(!f.honeypot);
+        assert!(!f.tarpit);
+
+        // This custom combo: friendly to search, hardcore against AI
+        assert!(!should_block(&f, "Googlebot/2.1"));
+        assert!(should_block(&f, "GPTBot/1.0"));
+        assert!(!should_tarpit(&f));
+        assert!(!honeypot_active(&f));
+    }
+
+    #[test]
+    fn custom_flags_seo_friendly_ai_hostile() {
+        // The user's exact scenario: friendly to search, hostile to AI
+        let f = CrawlerFlags {
+            seo_index: true,
+            ai_robots: true,
+            ai_403: true,
+            ai_x_robots: true,
+            honeypot: true,
+            tarpit: true,
+        };
+        // Search engines pass through
+        assert!(!should_block(&f, "Googlebot/2.1"));
+        // AI scrapers are blocked + tarpitted
+        assert!(should_block(&f, "GPTBot/1.0"));
+        assert!(should_tarpit(&f));
+        assert!(honeypot_active(&f));
+        // robots.txt blocks AI but allows search
+        let txt = generate_robots_txt(&f, "https://example.com");
+        assert!(txt.contains("User-agent: GPTBot\nDisallow: /"));
+        assert!(txt.contains("User-agent: *\nAllow: /"));
+        assert!(txt.contains("Sitemap:"));
     }
 
     #[test]

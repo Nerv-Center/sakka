@@ -56,6 +56,14 @@ pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 pub const CRAWLER_POLICY: &str = "crawler.policy";
 pub const CANARY_SECRET:  &str = "crawler.canary_secret";
 
+// Custom crawler flags (only used when policy = "custom")
+pub const CRAWLER_SEO_INDEX:  &str = "crawler.seo_index";
+pub const CRAWLER_AI_ROBOTS:  &str = "crawler.ai_robots";
+pub const CRAWLER_AI_403:     &str = "crawler.ai_403";
+pub const CRAWLER_AI_XROBOTS: &str = "crawler.ai_xrobots";
+pub const CRAWLER_HONEYPOT:   &str = "crawler.honeypot";
+pub const CRAWLER_TARPIT:     &str = "crawler.tarpit";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
@@ -227,6 +235,18 @@ pub async fn crawler_policy(pool: &SqlitePool) -> String {
         .ok()
         .flatten()
         .unwrap_or_else(|| "standard".to_string())
+}
+
+/// Load all `crawler.*` settings needed for custom flag resolution.
+/// Returns a map of key→value for the crawler namespace.
+pub async fn crawler_custom_flags(pool: &SqlitePool) -> HashMap<String, String> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT key, value FROM settings WHERE key LIKE 'crawler.%'"
+    )
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+    rows.into_iter().collect()
 }
 
 /// Get or auto-generate the canary secret (site-specific key for watermarking).
