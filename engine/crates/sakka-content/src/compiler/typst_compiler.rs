@@ -730,6 +730,61 @@ Some body text
         assert!(!html.contains("<video"), "jpg should NOT emit <video>");
     }
 
+    // --- #media() fit / height / scaling tests ---
+
+    #[test]
+    fn test_media_explicit_height() {
+        let source = r#"
+#import "sakka.typ": media
+#media("hero.jpg", height: "400px")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("height:400px"), "height style missing, got: {}", html);
+        assert!(html.contains("object-fit:cover"), "object-fit should be set with explicit height");
+    }
+
+    #[test]
+    fn test_media_fit_contain() {
+        let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg", fit: "contain", height: "300px")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("object-fit:contain"), "contain fit missing, got: {}", html);
+    }
+
+    #[test]
+    fn test_media_fit_stretch() {
+        let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg", fit: "stretch", height: "200px")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        // CSS uses "fill" for stretch semantics
+        assert!(html.contains("object-fit:fill"), "stretch should map to fill, got: {}", html);
+    }
+
+    #[test]
+    fn test_media_scaling_pixelated() {
+        let source = r#"
+#import "sakka.typ": media
+#media("pixel-art.png", scaling: "pixelated")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("image-rendering:pixelated"), "pixelated rendering missing, got: {}", html);
+    }
+
+    #[test]
+    fn test_media_default_no_object_fit() {
+        let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg")
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        // Default (width:100%, height:auto, fit:cover) should NOT emit object-fit
+        assert!(!html.contains("object-fit"), "default should not include object-fit, got: {}", html);
+    }
+
     /// External @preview package imports must fail with a compile error —
     /// the package resolver is intentionally disabled to prevent untrusted
     /// code execution via the Typst registry.

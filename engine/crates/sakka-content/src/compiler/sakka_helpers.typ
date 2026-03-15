@@ -62,33 +62,61 @@
 /// Unlike Typst's native `#image()`, this outputs HTML tags directly
 /// with no base64 embedding — much better for web performance.
 ///
+/// Parameters mirror Typst's `#image()` where applicable:
+/// - `width`: CSS width (default "100%")
+/// - `height`: CSS height (default "auto")
+/// - `fit`: "cover" | "contain" | "stretch" — maps to CSS object-fit (default "cover")
+/// - `scaling`: "smooth" | "pixelated" — maps to CSS image-rendering (default none)
+/// - `alt`: alt text for images
+/// - `caption`: wraps in <figure> with <figcaption>
+///
 /// ```typst
 /// #import "sakka.typ": media
 ///
-/// #media("photo.jpg")                                    // image
-/// #media("clip.mp4")                                     // video
-/// #media("https://example.com/photo.jpg", alt: "A photo") // external URL
-/// #media("photo.jpg", alt: "A scenic view", caption: [Photo by Someone])
-/// #media("banner.png", width: "60%")
+/// #media("photo.jpg")                                      // basic
+/// #media("clip.mp4")                                       // video
+/// #media("photo.jpg", alt: "A scenic view")                // with alt
+/// #media("photo.jpg", caption: [Photo by Someone])         // with caption
+/// #media("banner.png", width: "60%", height: "300px")      // sized
+/// #media("banner.png", fit: "contain")                     // contain
+/// #media("pixel-art.png", scaling: "pixelated")            // crisp pixels
+/// #media("hero.jpg", width: "100%", height: "400px", fit: "cover") // hero
 /// ```
-#let media(src, alt: "", caption: none, width: "100%") = {
+#let media(src, alt: "", caption: none, width: "100%", height: "auto", fit: "cover", scaling: none) = {
   let url = if src.starts-with("http://") or src.starts-with("https://") {
     src
   } else {
     "__MEDIA_BASE__/" + src
   }
+
+  // Build style string from parameters
+  let style = "width:" + width + "; height:" + height + "; border-radius:8px"
+  if fit != "cover" or height != "auto" {
+    // Only emit object-fit when it matters (non-default fit, or explicit height)
+    let css-fit = if fit == "stretch" { "fill" } else { fit }
+    style = style + "; object-fit:" + css-fit
+  }
+  if scaling == "pixelated" {
+    style = style + "; image-rendering:pixelated"
+  }
+
   let elem = if _is-video(src) {
+    let video-style = "width:" + width + "; height:" + height + "; border-radius:8px"
+    if fit != "cover" or height != "auto" {
+      let css-fit = if fit == "stretch" { "fill" } else { fit }
+      video-style = video-style + "; object-fit:" + css-fit
+    }
     html.elem("video", attrs: (
       src: url,
       controls: "",
       preload: "metadata",
-      style: "width:" + width + "; border-radius:8px",
+      style: video-style,
     ))
   } else {
     html.elem("img", attrs: (
       src: url,
       alt: alt,
-      style: "width:" + width + "; border-radius:8px",
+      style: style,
       loading: "lazy",
     ))
   }
