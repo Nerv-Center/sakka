@@ -1,26 +1,11 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount, nextTick, type Component } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { EditorState } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { bracketMatching } from '@codemirror/language'
-import { oneDark } from '@codemirror/theme-one-dark'
-import { gutterDiffExtension, setBaseline } from '@/editor/gutterDiff'
-import { ensureSakkaImport as ensureSakkaImportUtil } from '@/editor/ensureImport'
-import { mediaFilename } from '@/utils/mediaPath'
-import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighlight'
-import { typstLanguage } from '@/editor/typstHighlight'
-import { typstAutocomplete, setLibCompletions } from '@/editor/typstAutocomplete'
-import { lintGutter } from '@codemirror/lint'
-import { typstLspExtension } from '@/editor/lspClient'
 import {
-  getPost, createPost, updatePost, deletePost,
-  listSpaces, listCategories, listTags, listLibModules,
-  getPostHistory, listMedia, getSettings,
+  getPost, listSpaces, listCategories, listTags,
+  getPostHistory, getSettings,
 } from '@/api/client'
-import type { VersionEntry, MediaEntry } from '@/api/types'
+import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import EditorToolbar from '@/components/editor/EditorToolbar.vue'
@@ -37,6 +22,10 @@ import { useEditorPreview } from '@/composables/useEditorPreview'
 import { useDraftAutosave } from '@/composables/useDraftAutosave'
 import { useDiffMode } from '@/composables/useDiffMode'
 import { useMediaDragDrop } from '@/composables/useMediaDragDrop'
+import { useCodemirror } from '@/composables/useCodemirror'
+import { useEditorSave } from '@/composables/useEditorSave'
+import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
+import { useEditorMedia } from '@/composables/useEditorMedia'
 import { EDITOR_BLOCKS } from '@/editor/blocks'
 
 const { formatRelative } = useLocale()
@@ -60,7 +49,10 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
 ])
 
 // --- Block layout ---
-const { headerBlocks, panelBlocks, layoutEditMode, reorderBlock } = useEditorLayout()
+const {
+  headerBlocks, panelBlocks, layoutEditMode,
+  handleHeaderDragStart, handleHeaderDragOver, handleHeaderDrop, handleHeaderDragEnd,
+} = useEditorLayout()
 
 function getBlockComponent(key: string): Component | undefined {
   return EDITOR_BLOCKS.find(b => b.key === key)?.component
@@ -84,9 +76,7 @@ if (isNew.value) body.value = defaultBody
 
 // --- UI state ---
 const loading = ref(!isNew.value)
-const saving = ref(false)
 const error = ref('')
-const saveStatus = ref<'idle' | 'saved'>('idle')
 const PANEL_STORAGE_KEY = 'sakka-editor-panel'
 const activePanel = ref<string | null>(localStorage.getItem(PANEL_STORAGE_KEY))
 
@@ -124,18 +114,55 @@ const draftAutosave = useDraftAutosave({
 })
 const { pendingDraft, scheduleAutosave } = draftAutosave
 
-const showMediaPicker = ref(false)
-const allMedia = ref<MediaEntry[]>([])
-const mediaLoading = ref(false)
+// --- CodeMirror ---
+const { editorRef, editorView, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
+  body,
+  onDocChanged() {
+    scheduleAutosave()
+    schedulePreview()
+  },
+  onSave() {
+    if (!isEditing.value || isDirty.value) {
+      if (postStatus.value === 'draft') saveDraft()
+      else updatePublished()
+    }
+    return true
+  },
+})
 
-function handleMediaChanged() {
-  listMedia().then(m => { allMedia.value = m }).catch(() => {})
-}
+// Sync editorView into shared state
+watch(editorView, (v) => { es.editorView.value = v })
+
+// --- Media ---
+const {
+  showMediaPicker, allMedia, mediaLoading,
+  handleMediaSelect, handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
+} = useEditorMedia({ editorView })
 
 const {
   draggingFile,
   onEditorDragEnter, onEditorDragLeave, onEditorDragOver, onEditorDrop,
-} = useMediaDragDrop(es.editorView, selectedSpace, handleMediaChanged)
+} = useMediaDragDrop(editorView, selectedSpace, handleMediaChanged)
+
+// --- Save ---
+const {
+  saving, saveStatus, canSave, hasScheduledDate,
+  saveDraft, publish, schedule, updatePublished, handleDelete,
+} = useEditorSave({
+  title, summary, tags, body, draft, date, versionNote,
+  publishAt, visibility, sticky, license, cover,
+  slug, customSlug, slugEditing, slugManuallyEdited,
+  selectedSpace, selectedCategory, effectiveSlug,
+  isEditing, postStatus, error,
+  takeSnapshot, resetBaseline,
+  draftAutosave: {
+    cancelPending: draftAutosave.cancelPending,
+    draftKey: draftAutosave.draftKey,
+    setServerHash: draftAutosave.setServerHash,
+    clearDraft: draftAutosave.clearDraft,
+  },
+  reloadHistory() { if (showHistory.value) loadHistory() },
+})
 
 // --- Panel / UI ---
 function togglePanel(id: string) {
@@ -154,57 +181,17 @@ function toggleLayoutMode() {
   }
 }
 
-// --- Header drag (layout edit mode) ---
-let headerDragKey = ''
-let headerDragOverIndex = -1
-
-function handleHeaderDragStart(key: string, e: DragEvent) {
-  headerDragKey = key
-  e.dataTransfer!.effectAllowed = 'move'
-  e.dataTransfer!.setData('text/plain', key)
-}
-
-function handleHeaderDragOver(index: number, e: DragEvent) {
-  if (!headerDragKey) return
-  e.preventDefault()
-  e.dataTransfer!.dropEffect = 'move'
-  headerDragOverIndex = index
-}
-
-function handleHeaderDrop(index: number) {
-  if (!headerDragKey) return
-  reorderBlock(headerDragKey, 'header', index)
-  headerDragKey = ''
-  headerDragOverIndex = -1
-}
-
-function handleHeaderDragEnd() {
-  headerDragKey = ''
-  headerDragOverIndex = -1
-}
-
-// --- CodeMirror ---
-const editorRef = ref<HTMLElement | null>(null)
-const editorView = shallowRef<EditorView | null>(null)
-let ready = false
-let lspEnabled = false
-let projectRootUri = ''
-
-const canSave = computed(() =>
-  title.value.trim() !== '' &&
-  selectedSpace.value !== '' &&
-  selectedCategory.value !== '' &&
-  effectiveSlug.value !== '' &&
-  !saving.value
-)
+// --- Keyboard shortcuts ---
+useEditorKeybindings({
+  isEditing, isDirty, postStatus,
+  activePanel, layoutEditMode, showMediaPicker, diffMode,
+  saveDraft, updatePublished, togglePanel, toggleLayoutMode, exitDiffMode,
+})
 
 // --- Load ---
+let ready = false
 onMounted(async () => {
-  startHoverHighlighter()
-  // Non-blocking: fetch tags and lib modules for autocomplete
   listTags().then(t => { allTags.value = t }).catch(() => {})
-  listLibModules().then(mods => { setLibCompletions(mods) }).catch(() => {})
-
   const settingsPromise = getSettings().catch(() => null)
 
   try {
@@ -227,15 +214,17 @@ onMounted(async () => {
     error.value = toErrorMessage(e, 'Failed to load')
   } finally {
     const settings = await settingsPromise
-    lspEnabled = settings?.config.editor?.tinymist_lsp ?? false
-    projectRootUri = settings?.project_root_uri ?? ''
     loading.value = false
     await nextTick()
-    await initEditor()
+    await initCM({
+      enabled: settings?.config.editor?.tinymist_lsp ?? false,
+      projectRootUri: settings?.project_root_uri ?? '',
+      space: paramSpace ?? '',
+      category: paramCategory ?? '',
+      slug: paramSlug ?? '',
+    })
     ready = true
   }
-
-  window.addEventListener('keydown', handleKeydown)
 })
 
 // When space changes, reload categories
@@ -255,57 +244,9 @@ watch(selectedSpace, async (sb) => {
   }
 })
 
-// --- CodeMirror init ---
-async function initEditor() {
-  if (!editorRef.value || editorView.value) return
-
-  const lspExt = lspEnabled && paramSpace && paramCategory && paramSlug
-    ? [lintGutter(), await typstLspExtension(projectRootUri, paramSpace, paramCategory, paramSlug)]
-    : [typstAutocomplete()]
-
-  const state = EditorState.create({
-    doc: body.value,
-    extensions: [
-      lineNumbers(),
-      history(),
-      keymap.of([
-        { key: 'Mod-s', run: () => { if (!isEditing.value || isDirty.value) { if (postStatus.value === 'draft') saveDraft(); else updatePublished() } return true }, preventDefault: true },
-        ...defaultKeymap,
-        ...historyKeymap,
-      ]),
-      ...typstLanguage(),
-      bracketMatching(),
-      closeBrackets(),
-      keymap.of(closeBracketsKeymap),
-      ...lspExt,
-      oneDark,
-      EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          body.value = update.state.doc.toString()
-          scheduleAutosave()
-          schedulePreview()
-        }
-      }),
-      gutterDiffExtension(),
-      EditorView.theme({
-        '&': { height: '100%' },
-        '.cm-scroller': { overflow: 'auto' },
-      }),
-    ],
-  })
-
-  editorView.value = new EditorView({
-    state,
-    parent: editorRef.value,
-  })
-  es.editorView.value = editorView.value
-}
-
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown)
-  stopHoverHighlighter()
   layoutEditMode.value = false
-  editorView.value?.destroy()
+  destroyCM()
   es.editorView.value = null
   destroyMergeView()
   cleanupPreview()
@@ -337,214 +278,6 @@ async function loadHistory() {
     historyEntries.value = []
   } finally {
     historyLoading.value = false
-  }
-}
-
-// --- Media panel helpers ---
-function insertSnippet(snippet: string) {
-  if (!editorView.value) return
-  const { from, to } = editorView.value.state.selection.main
-  editorView.value.dispatch({
-    changes: { from, to, insert: snippet },
-    selection: { anchor: from + snippet.length },
-  })
-  editorView.value.focus()
-}
-
-function ensureSakkaImport(symbol: string) {
-  if (!editorView.value) return
-  ensureSakkaImportUtil(editorView.value, symbol)
-}
-
-function handleMediaSelect(url: string) {
-  ensureSakkaImport('media')
-  insertSnippet(`#media("${mediaFilename(url)}")`)
-  showMediaPicker.value = false
-}
-
-function handleMediaInsert(url: string) {
-  ensureSakkaImport('media')
-  insertSnippet(`#media("${mediaFilename(url)}")`)
-}
-
-function handleMediaFind(media: MediaEntry) {
-  if (!editorView.value) return
-  const doc = editorView.value.state.doc.toString()
-  const urlIdx = doc.indexOf(media.url)
-  const idx = urlIdx !== -1 ? urlIdx : doc.indexOf(media.name)
-  if (idx === -1) return
-  const len = urlIdx !== -1 ? media.url.length : media.name.length
-  editorView.value.dispatch({
-    selection: { anchor: idx, head: idx + len },
-    scrollIntoView: true,
-  })
-  editorView.value.focus()
-}
-
-async function loadMediaPanel() {
-  mediaLoading.value = true
-  try {
-    allMedia.value = await listMedia()
-  } catch { /* ignore */ }
-  mediaLoading.value = false
-}
-
-// --- Save ---
-const hasScheduledDate = computed(() => {
-  if (!publishAt.value) return false
-  const dt = new Date(publishAt.value)
-  return !isNaN(dt.getTime()) && dt > new Date()
-})
-
-async function doSave() {
-  if (!canSave.value) return
-  draftAutosave.cancelPending()
-
-  saving.value = true
-  error.value = ''
-
-  try {
-    if (isEditing.value) {
-      const slugPayload = slugEditing.value && customSlug.value !== slug.value
-        ? customSlug.value : undefined
-      const oldDraftKey = draftAutosave.draftKey()
-      const result = await updatePost(selectedSpace.value, selectedCategory.value, slug.value, {
-        title: title.value,
-        slug: slugPayload,
-        tags: tags.value,
-        summary: summary.value || undefined,
-        draft: draft.value,
-        body: body.value,
-        note: versionNote.value || undefined,
-        date: date.value,
-        publish_at: publishAt.value ?? '',
-        visibility: visibility.value,
-        sticky: sticky.value,
-        license: license.value ?? undefined,
-        cover: cover.value ?? undefined,
-      })
-      if (result.slug !== slug.value) {
-        localStorage.removeItem(oldDraftKey)
-        slug.value = result.slug
-        slugEditing.value = false
-        customSlug.value = ''
-        router.replace(`/editor/${selectedSpace.value}/${selectedCategory.value}/${result.slug}`)
-      }
-    } else {
-      const result = await createPost(selectedSpace.value, selectedCategory.value, {
-        title: title.value,
-        slug: slugManuallyEdited.value ? effectiveSlug.value : undefined,
-        tags: tags.value,
-        summary: summary.value || undefined,
-        draft: draft.value,
-        body: body.value,
-        publish_at: publishAt.value ?? undefined,
-        visibility: visibility.value,
-        sticky: sticky.value,
-        license: license.value ?? undefined,
-        cover: cover.value ?? undefined,
-      })
-      slug.value = result.slug
-      slugManuallyEdited.value = false
-      customSlug.value = ''
-      router.replace(`/editor/${selectedSpace.value}/${selectedCategory.value}/${result.slug}`)
-    }
-    saveStatus.value = 'saved'
-    versionNote.value = ''
-    takeSnapshot()
-
-    draftAutosave.setServerHash(title.value, body.value)
-    draftAutosave.clearDraft()
-
-    if (editorView.value) {
-      editorView.value.dispatch({ effects: setBaseline.of(editorView.value.state.doc.toString()) })
-    }
-
-    if (showHistory.value) loadHistory()
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Save failed')
-  } finally {
-    saving.value = false
-  }
-}
-
-function saveDraft() {
-  draft.value = true
-  publishAt.value = null
-  doSave()
-}
-
-function publish() {
-  draft.value = false
-  publishAt.value = null
-  doSave()
-}
-
-function schedule() {
-  draft.value = false
-  doSave()
-}
-
-function updatePublished() {
-  doSave()
-}
-
-// --- Keyboard shortcuts ---
-function handleKeydown(e: KeyboardEvent) {
-  const mod = e.ctrlKey || e.metaKey
-
-  if (mod && !e.shiftKey && e.key === 's') {
-    e.preventDefault()
-    if (isEditing.value && !isDirty.value) return
-    if (postStatus.value === 'draft') saveDraft()
-    else updatePublished()
-    return
-  }
-
-  if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
-    e.preventDefault()
-    togglePanel('preview')
-    return
-  }
-
-  if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
-    e.preventDefault()
-    if (isEditing.value) togglePanel('history')
-    return
-  }
-
-  if (mod && !e.shiftKey && e.key.toLowerCase() === 'm') {
-    e.preventDefault()
-    showMediaPicker.value = !showMediaPicker.value
-    return
-  }
-
-  if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
-    e.preventDefault()
-    toggleLayoutMode()
-    return
-  }
-
-  if (e.key === 'Escape') {
-    if (layoutEditMode.value) { layoutEditMode.value = false; activePanel.value = activePanel.value === 'layout' ? null : activePanel.value; return }
-    if (showMediaPicker.value) { showMediaPicker.value = false; return }
-    if (diffMode.value) { exitDiffMode(); return }
-    if (activePanel.value) { activePanel.value = null; return }
-  }
-}
-
-// --- Delete ---
-async function handleDelete() {
-  if (!isEditing.value) return
-  if (!confirm(`Move "${title.value}" to trash?`)) return
-
-  saving.value = true
-  try {
-    await deletePost(selectedSpace.value, selectedCategory.value, slug.value)
-    router.push('/posts')
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Delete failed')
-    saving.value = false
   }
 }
 </script>

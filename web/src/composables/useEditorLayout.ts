@@ -133,9 +133,35 @@ export function useEditorLayout() {
     persist()
   }
 
+  // --- Header drag/drop helpers ---
+  let headerDragKey = ''
+
+  function handleHeaderDragStart(key: string, e: DragEvent) {
+    headerDragKey = key
+    e.dataTransfer!.effectAllowed = 'move'
+    e.dataTransfer!.setData('text/plain', key)
+  }
+
+  function handleHeaderDragOver(index: number, e: DragEvent) {
+    if (!headerDragKey) return
+    e.preventDefault()
+    e.dataTransfer!.dropEffect = 'move'
+  }
+
+  function handleHeaderDrop(index: number) {
+    if (!headerDragKey) return
+    reorderBlock(headerDragKey, 'header', index)
+    headerDragKey = ''
+  }
+
+  function handleHeaderDragEnd() {
+    headerDragKey = ''
+  }
+
   return {
     placements, headerBlocks, panelBlocks,
     allHeaderBlocks, allPanelBlocks,
     layoutEditMode, moveBlock, reorderBlock, toggleVisibility, resetToDefaults,
+    handleHeaderDragStart, handleHeaderDragOver, handleHeaderDrop, handleHeaderDragEnd,
   }
 }
