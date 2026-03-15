@@ -211,6 +211,12 @@ export interface UpdateSettings {
   editor_tinymist_path?: string
   admin_bar_style?: string
   crawler_policy?: string
+  crawler_seo_index?: boolean
+  crawler_ai_robots?: boolean
+  crawler_ai_403?: boolean
+  crawler_ai_xrobots?: boolean
+  crawler_honeypot?: boolean
+  crawler_tarpit?: boolean
 }
 
 // --- Honeypot ---
