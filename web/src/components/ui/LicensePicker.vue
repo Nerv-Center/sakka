@@ -1,0 +1,77 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { LICENSE_OPTIONS, licenseName } from '@/data/licenses'
+import SearchSelect from '@/components/SearchSelect.vue'
+
+const props = withDefaults(defineProps<{
+  modelValue: string
+  /** "small" = just the dropdown. "medium" = dropdown + description + custom input. */
+  size?: 'small' | 'medium'
+  /** Label for the empty/default option. */
+  placeholder?: string
+}>(), {
+  size: 'small',
+  placeholder: 'None',
+})
+
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+}>()
+
+const options = computed(() => [
+  { name: props.placeholder, slug: '', desc: props.placeholder === 'None' ? 'No license displayed on posts' : `Uses the license set in ${props.placeholder === 'Site default' ? 'site settings' : 'a parent scope'}` },
+  ...LICENSE_OPTIONS.filter(o => o.slug !== ''),
+])
+
+const description = computed(() => {
+  if (!props.modelValue) return options.value[0].desc
+  const opt = options.value.find(o => o.slug === props.modelValue)
+  return opt?.desc ?? 'Custom license'
+})
+
+const isCustom = computed(() => {
+  if (!props.modelValue) return false
+  return !options.value.some(o => o.slug === props.modelValue)
+})
+
+function handleSelect(val: string) {
+  emit('update:modelValue', val)
+}
+</script>
+
+<template>
+  <div>
+    <SearchSelect
+      :model-value="modelValue"
+      :options="options"
+      secondary-key="desc"
+      :placeholder="placeholder"
+      @update:model-value="handleSelect($event as string)"
+    />
+
+    <template v-if="size === 'medium'">
+      <p class="text-xs text-gray-400 mt-1.5 leading-relaxed">
+        {{ description }}
+      </p>
+
+      <div v-if="isCustom" class="mt-2">
+        <label class="text-xs font-medium text-gray-500 mb-1 block">Custom License</label>
+        <input
+          type="text"
+          :value="modelValue"
+          placeholder="e.g. MIT, Apache-2.0"
+          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300 placeholder:text-gray-300"
+          @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
+        />
+      </div>
+
+      <button
+        v-if="modelValue && !isCustom"
+        class="text-xs text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 mt-1.5"
+        @click="emit('update:modelValue', 'custom')"
+      >
+        Use a custom license instead
+      </button>
+    </template>
+  </div>
+</template>

@@ -11,7 +11,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
-import { LICENSE_OPTIONS } from '@/data/licenses'
+import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const postsPerPage = ref(10)
@@ -19,11 +19,6 @@ const siteLocale = ref('')
 const siteDateFormat = ref('short')
 const defaultLicense = ref('')
 const adminBarStyle = ref('floating')
-
-const licenseDescription = computed(() => {
-  const opt = LICENSE_OPTIONS.find(o => o.slug === defaultLicense.value)
-  return opt?.desc ?? ''
-})
 
 const error = ref('')
 const { setLocale, setDateFormat } = useLocale()
@@ -177,8 +172,7 @@ async function saveSettings() {
             </div>
             <div class="flex-1">
               <FormField label="Default License" hint="Copyright license shown on posts unless overridden">
-                <SearchSelect v-model="defaultLicense" :options="LICENSE_OPTIONS" secondary-key="desc" placeholder="None" />
-                <p v-if="licenseDescription" class="text-[10px] text-gray-400 mt-1">{{ licenseDescription }}</p>
+                <LicensePicker v-model="defaultLicense" size="small" />
               </FormField>
             </div>
           </div>

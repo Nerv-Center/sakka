@@ -4,7 +4,7 @@ import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import SearchSelect from '@/components/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import DateInput from '@/components/ui/DateInput.vue'
-import { LICENSE_OPTIONS } from '@/data/licenses'
+import LicensePicker from '@/components/ui/LicensePicker.vue'
 
 const props = defineProps<{
   post: PostEntry
@@ -149,7 +149,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 
           <div class="flex flex-col gap-1 w-48">
             <label class="text-xs font-medium text-gray-500">License</label>
-            <SearchSelect v-model="editLicense" :options="LICENSE_OPTIONS" secondary-key="desc" placeholder="Site default" />
+            <LicensePicker v-model="editLicense" size="small" placeholder="Site default" />
           </div>
 
           <div class="flex-1"></div>

@@ -22,7 +22,7 @@ import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import LayoutPicker from '@/components/LayoutPicker.vue'
-import { LICENSE_OPTIONS } from '@/data/licenses'
+import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const route = useRoute()
@@ -377,12 +377,7 @@ async function handleDeleteCategory(
           <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">License</h3>
           <div>
             <label class="text-xs text-gray-500 block mb-1">Default license for posts</label>
-            <SearchSelect
-              v-model="spaceDefaultLicense"
-              :options="[{ name: 'Site default', slug: '' }, ...LICENSE_OPTIONS.filter(o => o.slug)]"
-              secondary-key="desc"
-              placeholder="Use site default"
-            />
+            <LicensePicker v-model="spaceDefaultLicense" size="small" placeholder="Site default" />
             <p class="text-xs text-gray-400 mt-1">
               Posts in this space use this license unless overridden per-post.
             </p>
