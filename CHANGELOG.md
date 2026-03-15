@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.33.0 - 2026-03-15
+#### Features
+- (**engine**) automatic WebP/JXL image conversion with content negotiation - (f5a8ff7) - 0xdev
+- (**engine**) replace background-image with <img> for LCP discovery - (c71ba95) - 0xdev
+- (**engine**) Lighthouse performance optimizations (87 → 92+) - (9b64707) - 0xdev
+- (**engine,web**) per-space default license with cascade - (f7deae6) - 0xdev
+
+- - -
+
+## web-0.29.0 - 2026-03-15
+#### Features
+- (**engine,web**) per-space default license with cascade - (f7deae6) - 0xdev
+#### Refactoring
+- (**web**) extract LicensePicker component from 4 duplicate implementations - (b389d28) - 0xdev
+
+- - -
+
+## 0.31.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.29.0
+- engine bumped to engine-0.33.0
+### Global changes
+
+- - -
+
 ## engine-0.32.0 - 2026-03-15
 #### Features
 - (**engine**) custom crawler policy with individual flag control - (988a8f7) - 0xdev
