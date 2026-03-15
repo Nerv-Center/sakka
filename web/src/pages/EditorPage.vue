@@ -14,6 +14,10 @@ import DiffBanner from '@/components/editor/DiffBanner.vue'
 import LayoutPanel from '@/components/editor/LayoutPanel.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import EditorSidebar from '@/components/editor/EditorSidebar.vue'
+import EditorDialog from '@/components/ui/EditorDialog.vue'
+import PublishingBlock from '@/components/editor/PublishingBlock.vue'
+import LicenseBlock from '@/components/editor/LicenseBlock.vue'
+import CoverBlock from '@/components/editor/CoverBlock.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
 import { useEditorLayout } from '@/composables/useEditorLayout'
@@ -172,6 +176,9 @@ function handleImportFile(content: string) {
   }
 }
 
+// --- Dialogs (from ··· menu) ---
+const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
+
 // --- Panel / UI ---
 function toggleLayoutMode() {
   layoutEditMode.value = !layoutEditMode.value
@@ -309,6 +316,9 @@ async function loadHistory() {
       @toggle-preview="showPreview = !showPreview"
       @toggle-sidebar="showSidebar = !showSidebar"
       @toggle-layout="toggleLayoutMode"
+      @open-publish-settings="openDialog = 'publish'"
+      @open-license="openDialog = 'license'"
+      @open-cover="openDialog = 'cover'"
       @delete="handleDelete"
       @save-draft="saveDraft"
       @publish="publish"
@@ -462,6 +472,19 @@ async function loadHistory() {
       @select="handleMediaSelect"
       @close="showMediaPicker = false"
     />
+
+    <!-- Settings dialogs (from ··· menu) -->
+    <EditorDialog v-if="openDialog === 'publish'" title="Publish Settings" @close="openDialog = null">
+      <PublishingBlock zone="panel" />
+    </EditorDialog>
+
+    <EditorDialog v-if="openDialog === 'license'" title="License" @close="openDialog = null">
+      <LicenseBlock zone="panel" />
+    </EditorDialog>
+
+    <EditorDialog v-if="openDialog === 'cover'" title="Cover Image" @close="openDialog = null">
+      <CoverBlock zone="panel" />
+    </EditorDialog>
   </template>
 </template>
 
