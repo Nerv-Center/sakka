@@ -87,7 +87,8 @@ const loading = ref(!isNew.value)
 const saving = ref(false)
 const error = ref('')
 const saveStatus = ref<'idle' | 'saved'>('idle')
-const activePanel = ref<string | null>(null)
+const PANEL_STORAGE_KEY = 'sakka-editor-panel'
+const activePanel = ref<string | null>(localStorage.getItem(PANEL_STORAGE_KEY))
 
 // --- Composables ---
 const showPreview = computed(() => activePanel.value === 'preview')
@@ -319,6 +320,8 @@ watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, custo
 
 // --- Panel switching ---
 watch(activePanel, (id, oldId) => {
+  if (id) localStorage.setItem(PANEL_STORAGE_KEY, id)
+  else localStorage.removeItem(PANEL_STORAGE_KEY)
   if (id === 'preview') compilePreview()
   if (id === 'history') loadHistory()
   if (oldId === 'history') exitDiffMode()
