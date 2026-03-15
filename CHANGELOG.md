@@ -2,6 +2,34 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.29.1 - 2026-03-15
+#### Bug Fixes
+- (**web**) render markdown in LSP hover tooltips - (c455389) - 0xdev
+- (**web**) strip /media/ prefix when inserting #media() from panel - (b328f41) - 0xdev
+- (**web**) auto-import sakka.typ helpers when inserting via toolbar - (f9a81ab) - 0xdev
+
+- - -
+
+## engine-0.34.0 - 2026-03-15
+#### Features
+- (**engine**) add fit, height, scaling params to #media() helper - (c3d6300) - 0xdev
+#### Bug Fixes
+- (**engine**) fetchpriority=high on first cover image, not first card - (44ba35b) - 0xdev
+#### Tests
+- (**engine**) verify Typst #figure() works with #media() - (5491be3) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) remove dead code — unused content_hash and stale import - (94ceac5) - 0xdev
+
+- - -
+
+## 0.32.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.34.0
+- web bumped to web-0.29.1
+### Global changes
+
+- - -
+
 ## engine-0.33.0 - 2026-03-15
 #### Features
 - (**engine**) automatic WebP/JXL image conversion with content negotiation - (f5a8ff7) - 0xdev
