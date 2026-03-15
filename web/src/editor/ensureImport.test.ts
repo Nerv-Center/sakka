@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import fc from 'fast-check'
 import { ensureSakkaImport } from './ensureImport'
 
 /** Minimal mock of EditorView that tracks dispatched changes. */
@@ -58,5 +59,39 @@ describe('ensureSakkaImport', () => {
     const view = mockView('#import "sakka.typ": media\n')
     ensureSakkaImport(view as any, 'sort-table')
     expect(view.doc).toContain('media, sort-table')
+  })
+
+  // ── Property tests ────────────────────────────────────────────────
+
+  it('prop: never throws on arbitrary symbol names', () => {
+    fc.assert(fc.property(fc.string(), (symbol) => {
+      const view = mockView('#import "sakka.typ": media\nHello')
+      expect(() => ensureSakkaImport(view as any, symbol)).not.toThrow()
+    }))
+  })
+
+  it('prop: import always present after call', () => {
+    fc.assert(fc.property(
+      fc.stringMatching(/^[a-z][a-z-]{0,15}$/),
+      (symbol) => {
+        const view = mockView('Hello world\n')
+        ensureSakkaImport(view as any, symbol)
+        expect(view.doc).toContain(symbol)
+        expect(view.doc).toContain('#import "sakka.typ"')
+      },
+    ))
+  })
+
+  it('prop: idempotent — calling twice doesn\'t duplicate', () => {
+    fc.assert(fc.property(
+      fc.stringMatching(/^[a-z][a-z-]{0,10}$/),
+      (symbol) => {
+        const view = mockView('#import "sakka.typ": media\n')
+        ensureSakkaImport(view as any, symbol)
+        const afterFirst = view.doc
+        ensureSakkaImport(view as any, symbol)
+        expect(view.doc).toBe(afterFirst)
+      },
+    ))
   })
 })
