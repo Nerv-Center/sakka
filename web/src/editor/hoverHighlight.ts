@@ -26,7 +26,8 @@ function sp(cls: string, text: string): string {
   return `<span class="typ-${cls}">${esc(text)}</span>`
 }
 
-function tokenize(code: string): string {
+/** Exported for testing. */
+export function tokenize(code: string): string {
   let out = ''
   let i = 0
 
