@@ -4,18 +4,27 @@ import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 
 /**
- * Patch codemirror-languageserver's hover tooltip to appear *below* the cursor
- * instead of above it. With `above: true` the user must move the mouse upward to
- * read the tooltip, which immediately exits the hover range and dismisses it.
- * With `above: false` the tooltip appears below; the mouse stays on the text and
- * the hover range remains valid for as long as the user keeps reading.
+ * Patch codemirror-languageserver's hover tooltip:
+ * 1. Position below cursor (not above) so the mouse stays in hover range.
+ * 2. Render plain-string hover content as markdown. tinymist sends hover
+ *    docs as bare strings instead of {kind:"markdown", value:"..."}, so
+ *    formatContents skips marked.parse(). This patch treats plain strings
+ *    as markdown so doc comments render with proper formatting.
  */
-function patchLspHoverPosition(): Plugin {
+function patchLspHover(): Plugin {
   return {
     name: 'patch-lsp-hover-position',
     transform(code, id) {
       if (id.includes('codemirror-languageserver')) {
-        return { code: code.replace('above: true,', 'above: false,') }
+        code = code.replace('above: true,', 'above: false,')
+        // tinymist sends hover content as a plain string instead of
+        // { kind: "markdown", value: "..." }, so formatContents skips
+        // markdown rendering.  Patch: treat plain strings as markdown.
+        code = code.replace(
+          `else if (typeof contents === 'string') {\n        return contents;\n    }`,
+          `else if (typeof contents === 'string') {\n        return await marked.parse(contents);\n    }`
+        )
+        return { code }
       }
     },
   }
@@ -24,7 +33,7 @@ function patchLspHoverPosition(): Plugin {
 export default defineConfig({
   base: '/_kanri/',
   plugins: [
-    patchLspHoverPosition(),
+    patchLspHover(),
     vue(),
     UnoCSS(),
   ],
