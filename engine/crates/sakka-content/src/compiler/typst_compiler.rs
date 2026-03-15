@@ -785,6 +785,18 @@ Some body text
         assert!(!html.contains("object-fit"), "default should not include object-fit, got: {}", html);
     }
 
+    #[test]
+    fn test_typst_figure_with_media() {
+        let source = r#"
+#import "sakka.typ": media
+#figure(media("photo.jpg"), caption: [A beautiful photo])
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("src=\"/media/photo.jpg\""), "media src missing, got: {}", html);
+        assert!(html.contains("A beautiful photo"), "caption missing, got: {}", html);
+        assert!(html.contains("Figure"), "Typst figure numbering missing, got: {}", html);
+    }
+
     /// External @preview package imports must fail with a compile error —
     /// the package resolver is intentionally disabled to prevent untrusted
     /// code execution via the Typst registry.
