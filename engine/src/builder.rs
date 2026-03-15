@@ -545,23 +545,22 @@ fn minify_css(input: &str) -> String {
             continue;
         }
 
-        // Preserve quoted strings
+        // Preserve quoted strings — copy verbatim from source to preserve
+        // multi-byte UTF-8 sequences inside string literals.
         if bytes[i] == b'"' || bytes[i] == b'\'' {
             let quote = bytes[i];
-            out.push(bytes[i] as char);
+            let start = i;
             i += 1;
             while i < len && bytes[i] != quote {
                 if bytes[i] == b'\\' && i + 1 < len {
-                    out.push(bytes[i] as char);
                     i += 1;
                 }
-                out.push(bytes[i] as char);
                 i += 1;
             }
             if i < len {
-                out.push(bytes[i] as char);
-                i += 1;
+                i += 1; // closing quote
             }
+            out.push_str(&input[start..i]);
             continue;
         }
 
@@ -581,8 +580,19 @@ fn minify_css(input: &str) -> String {
             continue;
         }
 
-        out.push(bytes[i] as char);
-        i += 1;
+        // Non-ASCII: copy the full UTF-8 sequence to avoid expanding
+        // multi-byte characters (e.g. emoji) into multiple code points.
+        if !bytes[i].is_ascii() {
+            let start = i;
+            i += 1;
+            while i < len && (bytes[i] & 0xC0) == 0x80 {
+                i += 1; // skip continuation bytes
+            }
+            out.push_str(&input[start..i]);
+        } else {
+            out.push(bytes[i] as char);
+            i += 1;
+        }
     }
 
     out
@@ -1435,6 +1445,58 @@ mod tests {
         let result = fs::read_to_string(&css).unwrap();
         assert!(!result.contains("comment"));
         assert!(result.contains("body{margin:0;"));
+    }
+
+    // ── Property-based tests ─────────────────────────────────────────
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn minify_css_never_panics(s in "\\PC*") {
+                let _ = minify_css(&s);
+            }
+
+            #[test]
+            fn minify_css_output_no_larger(s in "\\PC{0,500}") {
+                let out = minify_css(&s);
+                prop_assert!(out.len() <= s.len(), "output {} > input {}", out.len(), s.len());
+            }
+
+            #[test]
+            fn minify_css_idempotent(s in "\\PC{0,200}") {
+                let once = minify_css(&s);
+                let twice = minify_css(&once);
+                prop_assert_eq!(once, twice);
+            }
+
+            #[test]
+            fn minify_css_preserves_strings(content in "[a-zA-Z0-9 ]{1,30}") {
+                let input = format!(r#"a {{ content: "{}"; }}"#, content);
+                let out = minify_css(&input);
+                prop_assert!(out.contains(&content), "string content lost: {}", out);
+            }
+
+            #[test]
+            fn strip_js_comments_never_panics(s in "\\PC*") {
+                let _ = strip_js_comments(&s);
+            }
+
+            #[test]
+            fn strip_js_comments_output_no_larger(s in "\\PC{0,500}") {
+                let out = strip_js_comments(&s);
+                prop_assert!(out.len() <= s.len(), "output {} > input {}", out.len(), s.len());
+            }
+
+            #[test]
+            fn strip_js_comments_preserves_strings(content in "[a-zA-Z0-9 ]{1,30}") {
+                let input = format!(r#"var s = "{}"; var x = 1;"#, content);
+                let out = strip_js_comments(&input);
+                prop_assert!(out.contains(&content), "string content lost: {}", out);
+            }
+        }
     }
 
 }

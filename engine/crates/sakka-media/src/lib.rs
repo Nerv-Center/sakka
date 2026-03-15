@@ -174,6 +174,49 @@ mod tests {
         assert_eq!(scoped_prefix("photo.png"), None);
         assert_eq!(scoped_prefix("_meta/categories/icon.png"), None);
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn is_meta_path_never_panics(s in "\\PC*") {
+                let _ = is_meta_path(&s);
+            }
+
+            #[test]
+            fn is_scoped_path_never_panics(s in "\\PC*") {
+                let _ = is_scoped_path(&s);
+            }
+
+            #[test]
+            fn meta_and_scoped_mutually_exclusive(s in "\\PC*") {
+                // A path cannot be both _meta and scoped
+                prop_assert!(!(is_meta_path(&s) && is_scoped_path(&s)));
+            }
+
+            #[test]
+            fn meta_path_always_starts_with_prefix(s in "\\PC*") {
+                if is_meta_path(&s) {
+                    prop_assert!(s.starts_with("_meta/"));
+                }
+            }
+
+            #[test]
+            fn scoped_path_has_exactly_one_slash(s in "\\PC*") {
+                if is_scoped_path(&s) {
+                    prop_assert_eq!(s.matches('/').count(), 1);
+                }
+            }
+
+            #[test]
+            fn scoped_path_rejects_underscore_prefix(prefix in "_[a-z]{1,10}", file in "[a-z]{1,10}\\.[a-z]{2,4}") {
+                let path = format!("{}/{}", prefix, file);
+                prop_assert!(!is_scoped_path(&path));
+            }
+        }
+    }
 }
 
 pub fn create_backend(

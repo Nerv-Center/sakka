@@ -1023,4 +1023,41 @@ mod tests {
         assert_eq!(resp.0.username, "diana");
         assert_eq!(resp.0.id, auth.user.id);
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn validate_username_never_panics(s in "\\PC*") {
+                let _ = validate_username(&s);
+            }
+
+            #[test]
+            fn validate_password_never_panics(s in "\\PC*") {
+                let _ = validate_password(&s);
+            }
+
+            #[test]
+            fn valid_usernames_accepted(s in "[a-zA-Z0-9_-]{3,64}") {
+                prop_assert!(validate_username(&s).is_ok());
+            }
+
+            #[test]
+            fn short_usernames_rejected(s in ".{0,2}") {
+                prop_assert!(validate_username(&s).is_err());
+            }
+
+            #[test]
+            fn valid_passwords_accepted(s in "[a-zA-Z0-9!@#$%]{8,72}") {
+                prop_assert!(validate_password(&s).is_ok());
+            }
+
+            #[test]
+            fn short_passwords_rejected(s in "[a-zA-Z0-9]{0,7}") {
+                prop_assert!(validate_password(&s).is_err());
+            }
+        }
+    }
 }

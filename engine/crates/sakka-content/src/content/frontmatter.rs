@@ -349,4 +349,31 @@ Content"#;
         let (fm, _) = parse_frontmatter(raw).unwrap();
         assert!(fm.cover.is_none());
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn parse_frontmatter_never_panics(s in "\\PC*") {
+                let _ = parse_frontmatter(&s);
+            }
+
+            #[test]
+            fn valid_frontmatter_roundtrips(title in "[a-zA-Z0-9 ]{1,30}", body in "[a-zA-Z0-9 \n]{0,100}") {
+                let raw = format!("---\ntitle = \"{}\"\ndate = \"2026-01-01\"\n---\n{}", title, body);
+                let result = parse_frontmatter(&raw);
+                prop_assert!(result.is_ok(), "parse failed: {:?}", result.err());
+                let (fm, _) = result.unwrap();
+                prop_assert_eq!(fm.title, title);
+            }
+
+            #[test]
+            fn no_delimiters_returns_error(s in "[a-zA-Z0-9 ]{0,100}") {
+                // Input without --- should always fail
+                prop_assert!(parse_frontmatter(&s).is_err());
+            }
+        }
+    }
 }

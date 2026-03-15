@@ -721,4 +721,32 @@ mod tests {
         let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
         assert!(require_owner_or_editor(&u, None).is_err());
     }
+
+    // ── Property-based tests ─────────────────────────────────────────
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn validate_slug_never_panics(s in "\\PC*") {
+                let _ = validate_slug(&s);
+            }
+
+            #[test]
+            fn validate_slug_rejects_path_traversal(s in "\\PC*") {
+                if s.contains('/') || s.contains('\\') || s.contains('\0')
+                    || s.is_empty() || s == "." || s == ".."
+                {
+                    prop_assert!(validate_slug(&s).is_err());
+                }
+            }
+
+            #[test]
+            fn validate_slug_accepts_alphanumeric(s in "[a-zA-Z0-9_-]{1,50}") {
+                prop_assert!(validate_slug(&s).is_ok());
+            }
+        }
+    }
 }

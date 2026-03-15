@@ -60,6 +60,7 @@ zip                = { version = "2", default-features = false, features = ["def
 
 [dev-dependencies]
 tempfile = "3"
+proptest  = "1"
 
 [features]
 default = ["serve"]

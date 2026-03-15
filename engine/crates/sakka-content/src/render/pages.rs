@@ -338,7 +338,7 @@ fn group_notes_by_month(notes: Vec<NoteView>) -> Vec<NoteGroup> {
 fn slugify(text: &str) -> String {
     text.to_lowercase()
         .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect::<String>()
         .split('-')
         .filter(|s| !s.is_empty())
@@ -1834,6 +1834,66 @@ mod tests {
             url: String::new(),
             backlinks: vec![],
             backlink_count: 0,
+        }
+    }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn slugify_never_panics(s in "\\PC*") {
+                let _ = slugify(&s);
+            }
+
+            #[test]
+            fn slugify_output_is_lowercase_alphanumeric_hyphens(s in "\\PC{1,100}") {
+                let out = slugify(&s);
+                if !out.is_empty() {
+                    prop_assert!(out.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                        "non-slug char in: {}", out);
+                    prop_assert!(!out.starts_with('-'), "starts with hyphen: {}", out);
+                    prop_assert!(!out.ends_with('-'), "ends with hyphen: {}", out);
+                    prop_assert!(!out.contains("--"), "consecutive hyphens: {}", out);
+                }
+            }
+
+            #[test]
+            fn slugify_idempotent(s in "\\PC{1,100}") {
+                let once = slugify(&s);
+                let twice = slugify(&once);
+                prop_assert_eq!(once, twice);
+            }
+
+            #[test]
+            fn license_meta_never_panics(s in "\\PC*") {
+                let (name, badge, url) = license_meta(&s);
+                // Unknown slugs return empty strings
+                if !["CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-NC-4.0", "CC-BY-NC-SA-4.0",
+                     "CC-BY-ND-4.0", "CC-BY-NC-ND-4.0", "CC0-1.0", "GFDL-1.3"].contains(&s.as_str()) {
+                    prop_assert!(name.is_empty() && badge.is_empty() && url.is_empty());
+                }
+            }
+
+            #[test]
+            fn month_label_never_panics(s in "\\PC*") {
+                let _ = month_label(&s);
+            }
+
+            #[test]
+            fn month_label_valid_dates_format(y in 1000u32..9999, m in 1usize..=12) {
+                let date = format!("{}-{:02}-01", y, m);
+                let label = month_label(&date);
+                prop_assert!(label.contains(&y.to_string()), "year missing: {}", label);
+                prop_assert!(!label.contains('-'), "raw date leaked: {}", label);
+            }
+
+            #[test]
+            fn month_label_invalid_returns_input(s in "[^0-9-]{1,20}") {
+                let label = month_label(&s);
+                prop_assert_eq!(label, s);
+            }
         }
     }
 }
