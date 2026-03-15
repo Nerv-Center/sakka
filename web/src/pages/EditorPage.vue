@@ -270,7 +270,7 @@ watch(showPreview, (on) => {
   localStorage.setItem('sakka-editor-preview', on ? '1' : '0')
   if (on) compilePreview()
   else previewFullscreen.value = false
-})
+}, { immediate: true })
 
 watch(showSidebar, (on) => {
   localStorage.setItem('sakka-editor-sidebar', on ? '1' : '0')
@@ -306,6 +306,7 @@ async function loadHistory() {
     <EditorToolbar
       :saving="saving"
       :can-save="canSave"
+      :is-dirty="isDirty"
       :is-editing="isEditing"
       :show-preview="showPreview"
       :show-sidebar="showSidebar"
@@ -484,7 +485,7 @@ async function loadHistory() {
 
       <!-- Tabbed sidebar (Media / History / Library) -->
       <EditorSidebar
-        v-if="showSidebar && !diffMode"
+        v-if="showSidebar"
         :body="body"
         :is-editing="isEditing"
         :media-items="allMedia"

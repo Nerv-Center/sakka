@@ -5,6 +5,7 @@ import { useEditorState } from '@/composables/useEditorState'
 defineProps<{
   saving: boolean
   canSave: boolean
+  isDirty: boolean
   isEditing: boolean
   showPreview: boolean
   showSidebar: boolean
@@ -151,7 +152,7 @@ function menuAction(action: string) {
     <template v-if="postStatus === 'draft'">
       <button
         class="btn-secondary text-xs! flex items-center gap-1.5"
-        :disabled="!canSave || (isEditing && false)"
+        :disabled="!canSave || (isEditing && !isDirty)"
         @click="emit('save-draft')"
       >
         <div v-if="saving" class="i-carbon-renew text-sm animate-spin"></div>
@@ -168,7 +169,7 @@ function menuAction(action: string) {
     <template v-else>
       <button
         class="btn-primary text-xs! flex items-center gap-1.5"
-        :disabled="!canSave"
+        :disabled="!canSave || !isDirty"
         @click="emit('update')"
       >
         <div v-if="saving" class="i-carbon-renew text-sm animate-spin"></div>

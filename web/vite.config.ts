@@ -50,6 +50,7 @@ export default defineConfig({
         target: 'http://localhost:4444',
         ws: true,
       },
+      '/media': 'http://localhost:4444',
     },
   },
   build: {
