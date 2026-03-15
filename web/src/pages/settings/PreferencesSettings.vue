@@ -32,9 +32,7 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   defaultLicense.value, adminBarStyle.value,
 ])
 
-useSettingsSave(isDirty, saveSettings)
-
-const { loading } = usePageLoad(async () => {
+async function loadSettings() {
   const settings = await getSettings()
   postsPerPage.value = settings.config.posts_per_page ?? 10
   siteLocale.value = settings.config.locale ?? ''
@@ -44,7 +42,11 @@ const { loading } = usePageLoad(async () => {
   setLocale(siteLocale.value)
   setDateFormat(siteDateFormat.value)
   takeSnapshot()
-}, error)
+}
+
+useSettingsSave(isDirty, saveSettings, loadSettings)
+
+const { loading } = usePageLoad(loadSettings, error)
 
 // --- Export / Import ---
 const exporting = ref(false)

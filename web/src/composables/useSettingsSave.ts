@@ -5,12 +5,14 @@ import { toErrorMessage } from '@/utils/error'
 // ── Types ──
 
 export interface SettingsSaveContext {
-  /** Child tab registers its dirty state and save function */
-  register(isDirty: Ref<boolean>, saveFn: () => Promise<void>): void
+  /** Child tab registers its dirty state, save function, and optional discard function */
+  register(isDirty: Ref<boolean>, saveFn: () => Promise<void>, discardFn?: () => Promise<void>): void
   /** Child tab unregisters (called on unmount) */
   unregister(): void
   /** Parent triggers save — calls the currently registered save fn */
   save(): void
+  /** Parent triggers discard — reloads data without page reload */
+  discard(): void
   /** Reactive state exposed to the footer */
   isDirty: Ref<boolean>
   saving: Ref<boolean>
@@ -25,17 +27,20 @@ export const settingsSaveKey: InjectionKey<SettingsSaveContext> = Symbol('settin
 export function provideSettingsSave(): SettingsSaveContext {
   const childDirty = ref<Ref<boolean> | null>(null)
   const childSave = ref<(() => Promise<void>) | null>(null)
+  const childDiscard = ref<(() => Promise<void>) | null>(null)
 
   const saving = ref(false)
+  const discarding = ref(false)
   const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
   const error = ref('')
   let timer: ReturnType<typeof setTimeout> | null = null
 
   const isDirty = computed(() => childDirty.value?.value ?? false)
 
-  function register(dirty: Ref<boolean>, saveFn: () => Promise<void>) {
+  function register(dirty: Ref<boolean>, saveFn: () => Promise<void>, discardFn?: () => Promise<void>) {
     childDirty.value = dirty
     childSave.value = saveFn
+    childDiscard.value = discardFn ?? null
     // Reset status when switching tabs
     saveStatus.value = 'idle'
     error.value = ''
@@ -44,6 +49,7 @@ export function provideSettingsSave(): SettingsSaveContext {
   function unregister() {
     childDirty.value = null
     childSave.value = null
+    childDiscard.value = null
   }
 
   async function save() {
@@ -62,6 +68,21 @@ export function provideSettingsSave(): SettingsSaveContext {
       saveStatus.value = 'error'
     } finally {
       saving.value = false
+    }
+  }
+
+  async function discard() {
+    const fn = childDiscard.value
+    if (!fn) return
+    discarding.value = true
+    error.value = ''
+    try {
+      await fn()
+      saveStatus.value = 'idle'
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to reload settings')
+    } finally {
+      discarding.value = false
     }
   }
 
@@ -91,19 +112,19 @@ export function provideSettingsSave(): SettingsSaveContext {
     }
   })
 
-  const ctx: SettingsSaveContext = { register, unregister, save, isDirty, saving, saveStatus, error }
+  const ctx: SettingsSaveContext = { register, unregister, save, discard, isDirty, saving, saveStatus, error }
   provide(settingsSaveKey, ctx)
   return ctx
 }
 
 // ── Consumer (used by child settings tabs) ──
 
-export function useSettingsSave(isDirty: Ref<boolean>, saveFn: () => Promise<void>) {
+export function useSettingsSave(isDirty: Ref<boolean>, saveFn: () => Promise<void>, discardFn?: () => Promise<void>) {
   const ctx = inject(settingsSaveKey)
   if (!ctx) {
     // Fallback: not inside SettingsPage — shouldn't happen but be safe
     return
   }
-  ctx.register(isDirty, saveFn)
+  ctx.register(isDirty, saveFn, discardFn)
   onBeforeUnmount(() => ctx.unregister())
 }

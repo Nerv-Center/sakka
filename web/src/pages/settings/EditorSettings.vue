@@ -18,14 +18,18 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   tinymistPath.value,
 ])
 
-useSettingsSave(isDirty, saveSettings)
+async function loadSettings() {
+  const settings = await getSettings()
+  tinymistLsp.value = settings.config.editor?.tinymist_lsp ?? true
+  tinymistPath.value = settings.config.editor?.tinymist_path ?? ''
+  takeSnapshot()
+}
+
+useSettingsSave(isDirty, saveSettings, loadSettings)
 
 onMounted(async () => {
   try {
-    const settings = await getSettings()
-    tinymistLsp.value = settings.config.editor?.tinymist_lsp ?? true
-    tinymistPath.value = settings.config.editor?.tinymist_path ?? ''
-    takeSnapshot()
+    await loadSettings()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to load settings')
   } finally {

@@ -21,9 +21,7 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   title.value, baseUrl.value, description.value, defaultTheme.value,
 ])
 
-useSettingsSave(isDirty, saveSettings)
-
-const { loading } = usePageLoad(async () => {
+async function loadSettings() {
   const settings = await getSettings()
   title.value = settings.config.title
   baseUrl.value = settings.config.base_url
@@ -31,7 +29,11 @@ const { loading } = usePageLoad(async () => {
   defaultTheme.value = settings.config.default_theme ?? ''
   themes.value = settings.themes
   takeSnapshot()
-}, error)
+}
+
+useSettingsSave(isDirty, saveSettings, loadSettings)
+
+const { loading } = usePageLoad(loadSettings, error)
 
 const themeOptions = computed(() => [
   { name: 'Default', slug: '' },

@@ -27,7 +27,19 @@ const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
 ])
 const isDirty = computed(() => formDirty.value || token.value !== '')
 
-useSettingsSave(isDirty, saveConfig)
+async function loadConfig() {
+  const [s, c] = await Promise.all([getGitStatus(), getGitConfig()])
+  status.value = s
+  config.value = c
+  enabled.value = c.enabled
+  remoteUrl.value = c.remote_url ?? ''
+  authMethod.value = c.auth_method ?? 'none'
+  username.value = c.username ?? ''
+  token.value = ''
+  takeSnapshot()
+}
+
+useSettingsSave(isDirty, saveConfig, loadConfig)
 const syncing = ref(false)
 const syncMessage = ref('')
 const syncError = ref('')
@@ -37,16 +49,7 @@ const authOptions = [
   { name: 'Personal Access Token', slug: 'token' },
 ]
 
-const { loading } = usePageLoad(async () => {
-  const [s, c] = await Promise.all([getGitStatus(), getGitConfig()])
-  status.value = s
-  config.value = c
-  enabled.value = c.enabled
-  remoteUrl.value = c.remote_url ?? ''
-  authMethod.value = c.auth_method ?? 'none'
-  username.value = c.username ?? ''
-  takeSnapshot()
-}, error)
+const { loading } = usePageLoad(loadConfig, error)
 
 async function saveConfig() {
   config.value = await updateGitConfig({

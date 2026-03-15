@@ -36,10 +36,11 @@ const { loading } = usePageLoad(async () => {
   spaces.value = sbs
 }, error)
 
-function isThemeInUse(slug: string): boolean {
+function themeUsage(slug: string): { inUse: boolean; isSiteDefault: boolean; spaceCount: number } {
   const siteTheme = defaultTheme.value || 'default'
-  if (siteTheme === slug) return true
-  return spaces.value.some(s => s.theme === slug)
+  const isSiteDefault = siteTheme === slug
+  const spaceCount = spaces.value.filter(s => s.theme === slug).length
+  return { inUse: isSiteDefault || spaceCount > 0, isSiteDefault, spaceCount }
 }
 
 async function handleCreateTheme() {
@@ -136,7 +137,7 @@ const themeFromOptions = computed(() => [
             <ItemRow v-for="t in themeList" :key="t.slug">
               <router-link
                 :to="`/themes/${t.slug}`"
-                class="flex-1 min-w-0 cursor-pointer hover:text-indigo-600 transition-colors"
+                class="flex-1 min-w-0 cursor-pointer no-underline hover:text-indigo-600 transition-colors"
               >
                 <div class="text-sm font-medium text-gray-900 flex items-center gap-1.5">
                   {{ t.slug }}
@@ -144,17 +145,32 @@ const themeFromOptions = computed(() => [
                     <span class="i-carbon-locked text-[10px]"></span>built-in
                   </span>
                 </div>
-                <div class="text-xs text-gray-400">{{ t.templates.length }} templates</div>
+                <div class="text-xs text-gray-400 flex items-center gap-2">
+                  <span>{{ t.templates.length }} templates</span>
+                  <span v-if="themeUsage(t.slug).spaceCount > 0" class="text-gray-300">&middot;</span>
+                  <span v-if="themeUsage(t.slug).spaceCount > 0">
+                    {{ themeUsage(t.slug).spaceCount }} {{ themeUsage(t.slug).spaceCount === 1 ? 'space' : 'spaces' }}
+                  </span>
+                </div>
               </router-link>
-              <button
-                v-if="t.slug !== 'default'"
-                class="btn-danger"
-                :disabled="isThemeInUse(t.slug) || deletingTheme === t.slug"
-                :title="isThemeInUse(t.slug) ? 'Theme is in use' : 'Delete theme'"
-                @click.stop="handleDeleteTheme(t.slug)"
-              >
-                {{ deletingTheme === t.slug ? 'Deleting...' : 'Delete' }}
-              </button>
+              <template v-if="t.slug !== 'default'">
+                <span
+                  v-if="themeUsage(t.slug).inUse"
+                  class="text-[10px] text-gray-400 flex items-center gap-1 shrink-0"
+                >
+                  <span class="i-carbon-locked text-[10px]"></span>
+                  {{ themeUsage(t.slug).isSiteDefault ? 'site default' : 'in use' }}
+                </span>
+                <button
+                  v-else
+                  title="Delete theme"
+                  class="btn-danger"
+                  :disabled="deletingTheme === t.slug"
+                  @click.stop="handleDeleteTheme(t.slug)"
+                >
+                  {{ deletingTheme === t.slug ? 'Deleting...' : 'Delete' }}
+                </button>
+              </template>
             </ItemRow>
           </template>
         </SectionCard>

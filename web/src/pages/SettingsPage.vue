@@ -5,7 +5,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import { provideSettingsSave } from '@/composables/useSettingsSave'
 
 const route = useRoute()
-const { isDirty, saving, saveStatus, save } = provideSettingsSave()
+const { isDirty, saving, saveStatus, save, discard } = provideSettingsSave()
 
 function isActive(sectionId: string): boolean {
   return route.path.endsWith(`/${sectionId}`)
@@ -55,8 +55,8 @@ function isActive(sectionId: string): boolean {
       <span v-if="saveStatus === 'error'" class="text-xs text-red-500 ml-1">Save failed</span>
       <div class="ml-auto flex items-center gap-3">
         <button
-          class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer underline"
-          @click="$router.go(0)"
+          class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer"
+          @click="discard()"
         >Discard</button>
         <button
           class="btn-primary"

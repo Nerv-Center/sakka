@@ -29,9 +29,7 @@ const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
 ])
 const isDirty = computed(() => formDirty.value || accessKey.value !== '' || secretKey.value !== '')
 
-useSettingsSave(isDirty, saveConfig)
-
-const { loading } = usePageLoad(async () => {
+async function loadConfig() {
   const c = await getMediaConfig()
   config.value = c
   backend.value = c.backend
@@ -40,8 +38,14 @@ const { loading } = usePageLoad(async () => {
   region.value = c.region ?? ''
   publicUrl.value = c.public_url ?? ''
   pathStyle.value = c.path_style
+  accessKey.value = ''
+  secretKey.value = ''
   takeSnapshot()
-}, error)
+}
+
+useSettingsSave(isDirty, saveConfig, loadConfig)
+
+const { loading } = usePageLoad(loadConfig, error)
 
 const backendOptions = computed(() => [
   { name: 'Local filesystem', slug: 'local' },
