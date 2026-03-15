@@ -11,6 +11,7 @@ import { typstLanguage } from '@/editor/typstHighlight'
 import { typstAutocomplete, setLibCompletions } from '@/editor/typstAutocomplete'
 import { typstLspExtension } from '@/editor/lspClient'
 import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighlight'
+import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToolbar'
 import { listLibModules } from '@/api/client'
 
 interface UseCodemirrorOptions {
@@ -83,6 +84,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
           }
         }),
         gutterDiffExtension(),
+        floatingToolbar(),
         EditorView.theme({
           '&': { height: '100%' },
           '.cm-scroller': { overflow: 'auto' },
@@ -91,6 +93,64 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     })
 
     editorView.value = new EditorView({ state, parent: editorRef.value })
+
+    // Wire floating toolbar actions
+    setFloatingToolbarActions({
+      bold() {
+        const v = editorView.value
+        if (!v) return
+        const { from, to } = v.state.selection.main
+        const sel = v.state.sliceDoc(from, to)
+        v.dispatch({
+          changes: { from, to, insert: `*${sel}*` },
+          selection: { anchor: from + 1, head: from + 1 + sel.length },
+        })
+        v.focus()
+      },
+      italic() {
+        const v = editorView.value
+        if (!v) return
+        const { from, to } = v.state.selection.main
+        const sel = v.state.sliceDoc(from, to)
+        v.dispatch({
+          changes: { from, to, insert: `_${sel}_` },
+          selection: { anchor: from + 1, head: from + 1 + sel.length },
+        })
+        v.focus()
+      },
+      link() {
+        const v = editorView.value
+        if (!v) return
+        const { from, to } = v.state.selection.main
+        const sel = v.state.sliceDoc(from, to)
+        const snippet = `#link("url")[${sel}]`
+        v.dispatch({
+          changes: { from, to, insert: snippet },
+          selection: { anchor: from + 7, head: from + 10 },
+        })
+        v.focus()
+      },
+      heading(level: number) {
+        const v = editorView.value
+        if (!v) return
+        const { head } = v.state.selection.main
+        const line = v.state.doc.lineAt(head)
+        const prefix = '='.repeat(level) + ' '
+        // Remove existing heading prefix if any
+        const existing = line.text.match(/^(=+)\s/)
+        if (existing) {
+          v.dispatch({
+            changes: { from: line.from, to: line.from + existing[0].length, insert: prefix },
+          })
+        } else {
+          v.dispatch({
+            changes: { from: line.from, insert: prefix },
+          })
+        }
+        v.focus()
+      },
+    })
+
     startHoverHighlighter()
   }
 
