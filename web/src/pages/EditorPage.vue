@@ -30,6 +30,7 @@ import { useCodemirror } from '@/composables/useCodemirror'
 import { useEditorSave } from '@/composables/useEditorSave'
 import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
+import { useResizableSplit } from '@/composables/useResizableSplit'
 import { EDITOR_BLOCKS } from '@/editor/blocks'
 
 const { formatRelative } = useLocale()
@@ -178,6 +179,9 @@ function handleImportFile(content: string) {
 
 // --- Dialogs (from ··· menu) ---
 const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
+const previewFullscreen = ref(false)
+const editorBodyRef = ref<HTMLElement | null>(null)
+const { ratio: splitRatio, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio } = useResizableSplit()
 
 // --- Panel / UI ---
 function toggleLayoutMode() {
@@ -271,6 +275,7 @@ watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, custo
 watch(showPreview, (on) => {
   localStorage.setItem('sakka-editor-preview', on ? '1' : '0')
   if (on) compilePreview()
+  else previewFullscreen.value = false
 })
 
 watch(showSidebar, (on) => {
@@ -382,10 +387,12 @@ async function loadHistory() {
     <InsertToolbar :editor-view="editorView" @open-media-picker="showMediaPicker = true" @import-file="handleImportFile" />
 
     <!-- Editor + Panels -->
-    <div class="flex-1 flex overflow-hidden">
-      <!-- Normal editor (hidden in diff mode, preserved) -->
+    <div ref="editorBodyRef" class="flex-1 flex overflow-hidden">
+      <!-- Normal editor (hidden in diff mode or fullscreen preview) -->
       <div
-        class="flex-1 overflow-hidden relative"
+        class="overflow-hidden relative min-w-0"
+        :class="previewFullscreen ? 'hidden' : ''"
+        :style="showPreview && !previewFullscreen && !diffMode ? { width: splitRatio + '%', flexShrink: 0 } : { flex: 1 }"
         v-show="!diffMode"
         @dragenter="onEditorDragEnter"
         @dragleave="onEditorDragLeave"
@@ -402,6 +409,16 @@ async function loadHistory() {
           </span>
         </div>
       </div>
+
+      <!-- Drag handle between editor and preview -->
+      <div
+        v-if="showPreview && !diffMode && !previewFullscreen"
+        class="w-1 bg-gray-200 hover:bg-indigo-400 cursor-col-resize shrink-0 transition-colors"
+        :class="splitDragging ? 'bg-indigo-500' : ''"
+        @mousedown="editorBodyRef && startSplitDrag($event, editorBodyRef)"
+        @dblclick="resetSplitRatio"
+        title="Drag to resize, double-click to reset"
+      ></div>
 
       <!-- Diff view -->
       <DiffBanner
@@ -422,12 +439,21 @@ async function loadHistory() {
       <!-- Preview pane (hidden in diff mode) -->
       <div
         v-if="showPreview && !diffMode"
-        class="w-1/2 border-l border-gray-200 bg-white flex flex-col"
+        class="bg-white flex flex-col min-w-0"
+        :style="previewFullscreen ? { flex: 1 } : { width: (100 - splitRatio) + '%', flexShrink: 0 }"
       >
         <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
           Preview
           <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
           <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
+          <div class="flex-1"></div>
+          <button
+            class="text-gray-300 hover:text-gray-500 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
+            :title="previewFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'"
+            @click="previewFullscreen = !previewFullscreen"
+          >
+            <div :class="previewFullscreen ? 'i-carbon-minimize' : 'i-carbon-maximize'" class="text-sm"></div>
+          </button>
         </div>
         <iframe
           :srcdoc="previewSrcdoc"
