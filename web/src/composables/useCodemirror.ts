@@ -29,9 +29,17 @@ interface LspConfig {
   slug: string
 }
 
+export interface CursorPosition {
+  line: number
+  col: number
+  /** Length of selection, 0 if no selection */
+  selected: number
+}
+
 export function useCodemirror(opts: UseCodemirrorOptions) {
   const editorRef = ref<HTMLElement | null>(null)
   const editorView = shallowRef<EditorView | null>(null)
+  const cursorPos = ref<CursorPosition>({ line: 1, col: 1, selected: 0 })
 
   // Pre-fetch lib completions (fire-and-forget)
   listLibModules().then(mods => setLibCompletions(mods)).catch(() => {})
@@ -64,6 +72,15 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
             opts.body.value = update.state.doc.toString()
             opts.onDocChanged()
           }
+          if (update.selectionSet || update.docChanged) {
+            const sel = update.state.selection.main
+            const line = update.state.doc.lineAt(sel.head)
+            cursorPos.value = {
+              line: line.number,
+              col: sel.head - line.from + 1,
+              selected: Math.abs(sel.to - sel.from),
+            }
+          }
         }),
         gutterDiffExtension(),
         EditorView.theme({
@@ -90,5 +107,5 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     editorView.value = null
   }
 
-  return { editorRef, editorView, init, resetBaseline, destroy }
+  return { editorRef, editorView, cursorPos, init, resetBaseline, destroy }
 }

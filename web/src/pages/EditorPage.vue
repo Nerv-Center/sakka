@@ -14,6 +14,7 @@ import HistoryPanel from '@/components/editor/HistoryPanel.vue'
 import DiffBanner from '@/components/editor/DiffBanner.vue'
 import PostMediaPanel from '@/components/editor/PostMediaPanel.vue'
 import LayoutPanel from '@/components/editor/LayoutPanel.vue'
+import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
 import { useEditorLayout } from '@/composables/useEditorLayout'
@@ -115,7 +116,7 @@ const draftAutosave = useDraftAutosave({
 const { pendingDraft, scheduleAutosave } = draftAutosave
 
 // --- CodeMirror ---
-const { editorRef, editorView, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
+const { editorRef, editorView, cursorPos, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
   body,
   onDocChanged() {
     scheduleAutosave()
@@ -474,6 +475,9 @@ async function loadHistory() {
         @enter-diff="enterDiffMode"
       />
     </div>
+
+    <!-- Status bar -->
+    <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" />
 
     <!-- Media picker modal -->
     <MediaPickerModal
