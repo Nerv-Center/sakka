@@ -214,4 +214,49 @@ mod tests {
         // JXL encoding may fail or produce larger output for tiny images — that's OK
         assert!(result.is_ok());
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn variant_paths_always_contain_variants_dir(name in "[a-z]{1,20}\\.[a-z]{2,4}") {
+                let (jxl, webp) = variant_paths(&name);
+                prop_assert!(jxl.contains(VARIANTS_DIR));
+                prop_assert!(webp.contains(VARIANTS_DIR));
+            }
+
+            #[test]
+            fn variant_paths_end_with_correct_extension(name in "[a-z]{1,20}\\.[a-z]{2,4}") {
+                let (jxl, webp) = variant_paths(&name);
+                prop_assert!(jxl.ends_with(".jxl"), "jxl path: {}", jxl);
+                prop_assert!(webp.ends_with(".webp"), "webp path: {}", webp);
+            }
+
+            #[test]
+            fn variant_paths_scoped_preserve_directory(
+                dir in "[a-z]{1,10}",
+                file in "[a-z]{1,10}\\.[a-z]{2,4}"
+            ) {
+                let name = format!("{}/{}", dir, file);
+                let (jxl, webp) = variant_paths(&name);
+                prop_assert!(jxl.starts_with(&format!("{}/", dir)), "jxl: {}", jxl);
+                prop_assert!(webp.starts_with(&format!("{}/", dir)), "webp: {}", webp);
+            }
+
+            #[test]
+            fn is_convertible_never_panics(s in "\\PC*") {
+                let _ = is_convertible(&s);
+            }
+
+            #[test]
+            fn is_convertible_only_jpeg_png(ext in "[a-z]{1,5}") {
+                let name = format!("file.{}", ext);
+                let expected = ["jpg", "jpeg", "png"].contains(&ext.as_str());
+                prop_assert_eq!(is_convertible(&name), expected,
+                    "ext={} expected={}", ext, expected);
+            }
+        }
+    }
 }

@@ -134,3 +134,50 @@ pub fn render_space_feed(graph: &ContentGraph, space: SpaceId) -> String {
         rendered,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn rss_date_never_panics(s in "\\PC*") {
+            let _ = rss_date(&s);
+        }
+
+        #[test]
+        fn rss_date_valid_dates_produce_rfc2822(y in 2000u32..2100, m in 1u32..=12, d in 1u32..=28) {
+            let iso = format!("{}-{:02}-{:02}", y, m, d);
+            let result = rss_date(&iso);
+            prop_assert!(result.contains("GMT"), "missing GMT: {}", result);
+            prop_assert!(!result.contains('-'), "raw date leaked: {}", result);
+        }
+
+        #[test]
+        fn rss_date_invalid_returns_input(s in "[^0-9-]{1,20}") {
+            let result = rss_date(&s);
+            prop_assert_eq!(result, s);
+        }
+
+        #[test]
+        fn xml_escape_never_panics(s in "\\PC*") {
+            let _ = xml_escape(&s);
+        }
+
+        #[test]
+        fn xml_escape_no_raw_special_chars(s in "\\PC{0,100}") {
+            let escaped = xml_escape(&s);
+            // After escaping, no raw &, <, >, " should remain
+            // (& only as &amp; prefix, < only as &lt; etc.)
+            let without_entities = escaped
+                .replace("&amp;", "")
+                .replace("&lt;", "")
+                .replace("&gt;", "")
+                .replace("&quot;", "");
+            prop_assert!(!without_entities.contains('&'), "unescaped & in: {}", escaped);
+            prop_assert!(!without_entities.contains('<'), "unescaped < in: {}", escaped);
+            prop_assert!(!without_entities.contains('>'), "unescaped > in: {}", escaped);
+        }
+    }
+}

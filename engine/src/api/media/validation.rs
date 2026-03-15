@@ -394,4 +394,47 @@ mod tests {
         assert_eq!(sanitize_filename("my-photo_2024.jpg").unwrap(), "my-photo_2024.jpg");
         assert_eq!(sanitize_filename("日本語.png").unwrap(), "日本語.png");
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn sanitize_filename_never_panics(s in "\\PC*") {
+                let _ = sanitize_filename(&s);
+            }
+
+            #[test]
+            fn sanitize_strips_directories(dir in "[a-z]{1,10}", file in "[a-z]{1,10}\\.[a-z]{2,4}") {
+                let input = format!("{}/{}", dir, file);
+                let result = sanitize_filename(&input).unwrap();
+                prop_assert!(!result.contains('/'), "slash in output: {}", result);
+                prop_assert_eq!(result, file);
+            }
+
+            #[test]
+            fn sanitize_output_no_longer_than_input(s in "\\PC{1,300}") {
+                if let Ok(result) = sanitize_filename(&s) {
+                    prop_assert!(result.len() <= s.len());
+                }
+            }
+
+            #[test]
+            fn sanitize_rejects_control_chars(prefix in "[a-z]{1,5}", ctrl in "[\\x00-\\x1f]", suffix in "[a-z]{1,5}") {
+                let input = format!("{}{}{}.txt", prefix, ctrl, suffix);
+                prop_assert!(sanitize_filename(&input).is_err());
+            }
+
+            #[test]
+            fn sanitize_rejects_dot_prefix(name in "\\.[a-z]{1,10}") {
+                prop_assert!(sanitize_filename(&name).is_err());
+            }
+
+            #[test]
+            fn sanitize_valid_names_accepted(name in "[a-zA-Z0-9_-]{1,50}\\.[a-z]{2,4}") {
+                prop_assert!(sanitize_filename(&name).is_ok());
+            }
+        }
+    }
 }

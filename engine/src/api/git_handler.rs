@@ -552,4 +552,53 @@ mod tests {
         assert!(validate_commit_id("xyz!@#").is_err());
         assert!(validate_commit_id(&"a".repeat(41)).is_err());
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn validate_commit_id_never_panics(s in "\\PC*") {
+                let _ = validate_commit_id(&s);
+            }
+
+            #[test]
+            fn valid_hex_ids_accepted(s in "[0-9a-f]{1,40}") {
+                prop_assert!(validate_commit_id(&s).is_ok());
+            }
+
+            #[test]
+            fn too_long_hex_rejected(s in "[0-9a-f]{41,80}") {
+                prop_assert!(validate_commit_id(&s).is_err());
+            }
+
+            #[test]
+            fn validate_remote_url_never_panics(s in "\\PC*") {
+                let _ = validate_remote_url(&s);
+            }
+
+            #[test]
+            fn https_urls_accepted(host in "[a-z]{3,10}\\.[a-z]{2,3}", path in "[a-z]{1,10}/[a-z]{1,10}") {
+                let url = format!("https://{}/{}.git", host, path);
+                prop_assert!(validate_remote_url(&url).is_ok());
+            }
+
+            #[test]
+            fn scp_urls_accepted(host in "[a-z]{3,10}\\.[a-z]{2,3}", path in "[a-z]{1,10}/[a-z]{1,10}") {
+                let url = format!("git@{}:{}.git", host, path);
+                prop_assert!(validate_remote_url(&url).is_ok());
+            }
+
+            #[test]
+            fn http_with_credentials_rejected(
+                user in "[a-z]{3,8}",
+                pass in "[a-z]{3,8}",
+                host in "[a-z]{3,10}\\.[a-z]{2,3}"
+            ) {
+                let url = format!("https://{}:{}@{}/repo.git", user, pass, host);
+                prop_assert!(validate_remote_url(&url).is_err());
+            }
+        }
+    }
 }
