@@ -1,4 +1,5 @@
-<section class="home-hero{% if section.bg_image %} home-hero--bg{% endif %}"{% if section.bg_image %} style="background-image: url('/media/{{ section.bg_image }}')"{% endif %}>
+<section class="home-hero{% if section.bg_image %} home-hero--bg{% endif %}">
+    {% if section.bg_image %}<img src="/media/{{ section.bg_image }}" alt="" class="home-hero-bg-img" fetchpriority="high">{% endif %}
     <div class="home-hero-inner">
         {% if section.title %}<h1>{{ section.title }}</h1>{% endif %}
         {% if section.subtitle %}<p class="home-hero-subtitle">{{ section.subtitle }}</p>{% endif %}
