@@ -30,6 +30,12 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     let toml_content = std::fs::read_to_string(&toml_path)?;
     std::fs::write(&toml_path, toml_content.replace("{{site_name}}", &site_name))?;
 
+    // Write sakka.typ so tinymist (Typst LSP) can resolve #import "sakka.typ"
+    std::fs::write(
+        project_dir.join("sakka.typ"),
+        sakka_content::compiler::typst_compiler::SAKKA_HELPERS,
+    )?;
+
     println!("Initialized Sakka site: {}", site_name);
     println!("\nNext steps:");
     println!("  sakka build       # Build the site");

@@ -166,6 +166,17 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let content_dir = project_dir.join("content");
         db::posts::sync_from_dir(&pool, &content_dir).await?;
 
+        // Write sakka.typ stub so tinymist can resolve `#import "sakka.typ"`.
+        // The real content is injected at compile time by the Typst compiler,
+        // but the LSP needs a real file on disk for import resolution.
+        let stub_path = project_dir.join("sakka.typ");
+        if let Err(e) = std::fs::write(
+            &stub_path,
+            sakka_content::compiler::typst_compiler::SAKKA_HELPERS,
+        ) {
+            tracing::warn!("Failed to write sakka.typ stub (non-fatal): {}", e);
+        }
+
         // Run initial build (uses DB overrides after seeding above).
         tracing::info!("Building site...");
         if let Err(e) = builder::build_async(
