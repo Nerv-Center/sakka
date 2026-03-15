@@ -46,7 +46,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://localhost:4444',
+      '/api': {
+        target: 'http://localhost:4444',
+        ws: true,
+      },
     },
   },
   build: {

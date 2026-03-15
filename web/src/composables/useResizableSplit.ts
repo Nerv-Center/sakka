@@ -1,7 +1,8 @@
-import { ref, watch, onBeforeUnmount, type Ref, type ShallowRef } from 'vue'
+import { ref, watch, onBeforeUnmount, type ShallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
 
 const STORAGE_KEY = 'sakka-editor-split'
+const LOCK_KEY = 'sakka-editor-split-locked'
 const MIN_RATIO = 15 // minimum % for either side
 const MAX_RATIO = 85
 
@@ -14,14 +15,19 @@ const MAX_RATIO = 85
  */
 export function useResizableSplit(editorView: ShallowRef<EditorView | null>) {
   const ratio = ref(parseFloat(localStorage.getItem(STORAGE_KEY) ?? '50'))
+  const locked = ref(localStorage.getItem(LOCK_KEY) === '1')
   const dragging = ref(false)
 
-  // The splitZone is the element that contains ONLY the editor + handle + preview
-  // (not the sidebar). We measure relative to this.
   let splitZoneLeft = 0
   let splitZoneWidth = 0
 
+  function toggleLock() {
+    locked.value = !locked.value
+    localStorage.setItem(LOCK_KEY, locked.value ? '1' : '0')
+  }
+
   function startDrag(e: MouseEvent, splitZone: HTMLElement) {
+    if (locked.value) return
     e.preventDefault()
     const rect = splitZone.getBoundingClientRect()
     splitZoneLeft = rect.left
@@ -54,7 +60,6 @@ export function useResizableSplit(editorView: ShallowRef<EditorView | null>) {
     localStorage.setItem(STORAGE_KEY, '50')
   }
 
-  // Tell CM6 to remeasure when the ratio changes
   watch(ratio, () => {
     editorView.value?.requestMeasure()
   })
@@ -64,5 +69,5 @@ export function useResizableSplit(editorView: ShallowRef<EditorView | null>) {
     document.removeEventListener('mouseup', stopDrag)
   })
 
-  return { ratio, dragging, startDrag, resetRatio }
+  return { ratio, locked, dragging, startDrag, resetRatio, toggleLock }
 }

@@ -181,7 +181,7 @@ function handleImportFile(content: string) {
 const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
 const previewFullscreen = ref(false)
 const splitZoneRef = ref<HTMLElement | null>(null)
-const { ratio: splitRatio, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio } = useResizableSplit(editorView)
+const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
 
 // --- Panel / UI ---
 function toggleLayoutMode() {
@@ -394,14 +394,14 @@ async function loadHistory() {
         <div
           class="overflow-hidden relative min-w-0"
           :class="previewFullscreen ? 'hidden' : ''"
-          :style="showPreview && !previewFullscreen && !diffMode ? { width: splitRatio + '%', flexShrink: 0 } : { flex: 1 }"
+          :style="showPreview && !previewFullscreen && !diffMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
           v-show="!diffMode"
           @dragenter="onEditorDragEnter"
           @dragleave="onEditorDragLeave"
           @dragover="onEditorDragOver"
           @drop="onEditorDrop"
         >
-          <div ref="editorRef" class="w-full h-full"></div>
+          <div ref="editorRef" class="w-full h-full" :class="splitDragging ? 'pointer-events-none' : ''"></div>
           <div
             v-if="draggingFile"
             class="absolute inset-0 bg-indigo-500/10 border-2 border-dashed border-indigo-400 rounded-lg flex items-center justify-center z-10 pointer-events-none"
@@ -415,15 +415,18 @@ async function loadHistory() {
         <!-- Drag handle between editor and preview -->
         <div
           v-if="showPreview && !diffMode && !previewFullscreen"
-          class="w-1.5 cursor-col-resize shrink-0 relative group flex items-center justify-center"
-          :class="splitDragging ? 'bg-indigo-400' : 'bg-gray-200 hover:bg-indigo-300'"
+          class="w-1.5 shrink-0 relative group flex items-center justify-center"
+          :class="splitLocked
+            ? 'cursor-default bg-gray-100'
+            : splitDragging ? 'cursor-col-resize bg-indigo-400' : 'cursor-col-resize bg-gray-200 hover:bg-indigo-300'"
           style="transition: background-color 0.15s"
-          @mousedown="splitZoneRef && startSplitDrag($event, splitZoneRef)"
-          @dblclick="resetSplitRatio"
-          title="Drag to resize, double-click to reset"
+          @mousedown="!splitLocked && splitZoneRef && startSplitDrag($event, splitZoneRef)"
+          @dblclick="splitLocked ? undefined : resetSplitRatio()"
+          :title="splitLocked ? 'Split locked' : 'Drag to resize, double-click to reset'"
         >
-          <!-- Circle grab handle -->
+          <!-- Circle grab handle (hidden when locked) -->
           <div
+            v-if="!splitLocked"
             class="absolute w-5 h-5 rounded-full border-2 flex items-center justify-center z-10 transition-colors"
             :class="splitDragging
               ? 'bg-indigo-500 border-indigo-600 text-white'
@@ -453,13 +456,21 @@ async function loadHistory() {
         <div
           v-if="showPreview && !diffMode"
           class="bg-white flex flex-col min-w-0"
-          :style="previewFullscreen ? { flex: 1 } : { width: (100 - splitRatio) + '%', flexShrink: 0 }"
+          :style="previewFullscreen ? { flex: 1 } : { flex: (100 - splitRatio) + ' 1 0%' }"
         >
           <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
             Preview
             <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
             <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
             <div class="flex-1"></div>
+            <button
+              class="bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
+              :class="splitLocked ? 'text-amber-400 hover:text-amber-500' : 'text-gray-300 hover:text-gray-500'"
+              :title="splitLocked ? 'Unlock split ratio' : 'Lock split ratio'"
+              @click="toggleSplitLock"
+            >
+              <div :class="splitLocked ? 'i-carbon-locked' : 'i-carbon-unlocked'" class="text-sm"></div>
+            </button>
             <button
               class="text-gray-300 hover:text-gray-500 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
               :title="previewFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'"
@@ -472,6 +483,7 @@ async function loadHistory() {
             :srcdoc="previewSrcdoc"
             sandbox="allow-same-origin"
             class="w-full flex-1 border-none bg-white"
+            :class="splitDragging ? 'pointer-events-none' : ''"
           ></iframe>
         </div>
       </div>
