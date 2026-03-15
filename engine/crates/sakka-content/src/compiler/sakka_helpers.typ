@@ -49,6 +49,15 @@
   _video-exts.any(ext => lower.ends-with(ext))
 }
 
+/// Convert a Typst value to a CSS string.
+/// Accepts: str ("100%"), ratio (100%), length (300pt), relative (100% + 2pt),
+/// or auto. Returns a CSS-compatible string.
+#let _to-css(val) = {
+  if type(val) == str { val }
+  else if val == auto { "auto" }
+  else { repr(val) }
+}
+
 /// Include an image or video from the media library or an external URL.
 ///
 /// Accepts a media filename *or* a full URL. Filenames are resolved to the
@@ -77,22 +86,27 @@
 /// #media("clip.mp4")                                       // video
 /// #media("photo.jpg", alt: "A scenic view")                // with alt
 /// #media("photo.jpg", caption: [Photo by Someone])         // with caption
-/// #media("banner.png", width: "60%", height: "300px")      // sized
-/// #media("banner.png", fit: "contain")                     // contain
+/// #media("banner.png", width: 60%, height: 300pt)          // sized (native)
+/// #media("banner.png", width: "60%", height: "300px")      // sized (strings)
+/// #media("banner.png", fit: "contain", height: 200pt)      // contain
 /// #media("pixel-art.png", scaling: "pixelated")            // crisp pixels
-/// #media("hero.jpg", width: "100%", height: "400px", fit: "cover") // hero
+/// #media("hero.jpg", width: 100%, height: 400pt, fit: "cover") // hero
 /// ```
-#let media(src, alt: "", caption: none, width: "100%", height: "auto", fit: "cover", scaling: none) = {
+#let media(src, alt: "", caption: none, width: 100%, height: auto, fit: "cover", scaling: none) = {
   let url = if src.starts-with("http://") or src.starts-with("https://") {
     src
   } else {
     "__MEDIA_BASE__/" + src
   }
 
-  // Build style string from parameters
-  let style = "width:" + width + "; height:" + height + "; border-radius:8px"
-  if fit != "cover" or height != "auto" {
-    // Only emit object-fit when it matters (non-default fit, or explicit height)
+  // Convert Typst native values to CSS strings
+  let w = _to-css(width)
+  let h = _to-css(height)
+  let has-height = h != "auto"
+
+  // Build style string
+  let style = "width:" + w + "; height:" + h + "; border-radius:8px"
+  if fit != "cover" or has-height {
     let css-fit = if fit == "stretch" { "fill" } else { fit }
     style = style + "; object-fit:" + css-fit
   }
@@ -101,16 +115,11 @@
   }
 
   let elem = if _is-video(src) {
-    let video-style = "width:" + width + "; height:" + height + "; border-radius:8px"
-    if fit != "cover" or height != "auto" {
-      let css-fit = if fit == "stretch" { "fill" } else { fit }
-      video-style = video-style + "; object-fit:" + css-fit
-    }
     html.elem("video", attrs: (
       src: url,
       controls: "",
       preload: "metadata",
-      style: video-style,
+      style: style,
     ))
   } else {
     html.elem("img", attrs: (

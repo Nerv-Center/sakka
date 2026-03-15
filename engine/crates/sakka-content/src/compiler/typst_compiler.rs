@@ -797,6 +797,30 @@ Some body text
         assert!(html.contains("Figure"), "Typst figure numbering missing, got: {}", html);
     }
 
+    #[test]
+    fn test_media_native_typst_values() {
+        let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg", width: 60%, height: 300pt)
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("width:60%"), "native ratio width missing, got: {}", html);
+        assert!(html.contains("height:300pt"), "native length height missing, got: {}", html);
+        assert!(html.contains("object-fit:cover"), "object-fit should be set with explicit height, got: {}", html);
+    }
+
+    #[test]
+    fn test_media_native_auto_height() {
+        let source = r#"
+#import "sakka.typ": media
+#media("photo.jpg", width: 100%)
+"#;
+        let html = compile_typst(source, &[], "", "/media").unwrap();
+        assert!(html.contains("width:100%"), "native 100% width missing, got: {}", html);
+        assert!(html.contains("height:auto"), "default auto height missing, got: {}", html);
+        assert!(!html.contains("object-fit"), "no object-fit for default height, got: {}", html);
+    }
+
     /// External @preview package imports must fail with a compile error —
     /// the package resolver is intentionally disabled to prevent untrusted
     /// code execution via the Typst registry.
