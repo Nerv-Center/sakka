@@ -8,6 +8,7 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { bracketMatching } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { gutterDiffExtension, setBaseline } from '@/editor/gutterDiff'
+import { ensureSakkaImport as ensureSakkaImportUtil } from '@/editor/ensureImport'
 import { typstLanguage } from '@/editor/typstHighlight'
 import { typstAutocomplete, setLibCompletions } from '@/editor/typstAutocomplete'
 import { lintGutter } from '@codemirror/lint'
@@ -343,12 +344,19 @@ function insertSnippet(snippet: string) {
   editorView.value.focus()
 }
 
+function ensureSakkaImport(symbol: string) {
+  if (!editorView.value) return
+  ensureSakkaImportUtil(editorView.value, symbol)
+}
+
 function handleMediaSelect(url: string) {
+  ensureSakkaImport('media')
   insertSnippet(`#media("${url}")`)
   showMediaPicker.value = false
 }
 
 function handleMediaInsert(url: string) {
+  ensureSakkaImport('media')
   insertSnippet(`#media("${url}")`)
 }
 

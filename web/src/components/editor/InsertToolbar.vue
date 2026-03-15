@@ -2,6 +2,7 @@
 import { type EditorView } from '@codemirror/view'
 import { type ShallowRef, ref, onMounted } from 'vue'
 import { getSnippets, type SnippetDef } from '@/api/client'
+import { ensureSakkaImport } from '@/editor/ensureImport'
 
 const props = defineProps<{
   editorView: ShallowRef<EditorView | null>
@@ -29,9 +30,20 @@ onMounted(async () => {
   }
 })
 
+/** Known sakka.typ helpers — snippet templates starting with these
+ *  will auto-add the import if missing. */
+const SAKKA_HELPERS = ['accordion', 'spoiler', 'sort-table', 'media', 'youtube', 'carousel', 'compare', 'web-img', 'wikilink']
+
 function insertSnippet(snippet: string, cursorOffset?: number) {
   const view = props.editorView.value
   if (!view) return
+
+  // Auto-import: if snippet uses a sakka.typ helper, ensure the import exists
+  const fnMatch = snippet.match(/^#([\w-]+)/)
+  if (fnMatch && SAKKA_HELPERS.includes(fnMatch[1])) {
+    ensureSakkaImport(view, fnMatch[1])
+  }
+
   const { from, to } = view.state.selection.main
   view.dispatch({
     changes: { from, to, insert: snippet },
