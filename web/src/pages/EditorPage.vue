@@ -180,8 +180,8 @@ function handleImportFile(content: string) {
 // --- Dialogs (from ··· menu) ---
 const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
 const previewFullscreen = ref(false)
-const editorBodyRef = ref<HTMLElement | null>(null)
-const { ratio: splitRatio, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio } = useResizableSplit()
+const splitZoneRef = ref<HTMLElement | null>(null)
+const { ratio: splitRatio, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio } = useResizableSplit(editorView)
 
 // --- Panel / UI ---
 function toggleLayoutMode() {
@@ -387,79 +387,93 @@ async function loadHistory() {
     <InsertToolbar :editor-view="editorView" @open-media-picker="showMediaPicker = true" @import-file="handleImportFile" />
 
     <!-- Editor + Panels -->
-    <div ref="editorBodyRef" class="flex-1 flex overflow-hidden">
-      <!-- Normal editor (hidden in diff mode or fullscreen preview) -->
-      <div
-        class="overflow-hidden relative min-w-0"
-        :class="previewFullscreen ? 'hidden' : ''"
-        :style="showPreview && !previewFullscreen && !diffMode ? { width: splitRatio + '%', flexShrink: 0 } : { flex: 1 }"
-        v-show="!diffMode"
-        @dragenter="onEditorDragEnter"
-        @dragleave="onEditorDragLeave"
-        @dragover="onEditorDragOver"
-        @drop="onEditorDrop"
-      >
-        <div ref="editorRef" class="w-full h-full"></div>
+    <div class="flex-1 flex overflow-hidden">
+      <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
+      <div ref="splitZoneRef" class="flex-1 flex overflow-hidden min-w-0">
+        <!-- Normal editor (hidden in diff mode or fullscreen preview) -->
         <div
-          v-if="draggingFile"
-          class="absolute inset-0 bg-indigo-500/10 border-2 border-dashed border-indigo-400 rounded-lg flex items-center justify-center z-10 pointer-events-none"
+          class="overflow-hidden relative min-w-0"
+          :class="previewFullscreen ? 'hidden' : ''"
+          :style="showPreview && !previewFullscreen && !diffMode ? { width: splitRatio + '%', flexShrink: 0 } : { flex: 1 }"
+          v-show="!diffMode"
+          @dragenter="onEditorDragEnter"
+          @dragleave="onEditorDragLeave"
+          @dragover="onEditorDragOver"
+          @drop="onEditorDrop"
         >
-          <span class="text-indigo-600 font-medium text-sm bg-white/90 px-4 py-2 rounded-lg shadow-sm">
-            Drop to upload &amp; insert
-          </span>
-        </div>
-      </div>
-
-      <!-- Drag handle between editor and preview -->
-      <div
-        v-if="showPreview && !diffMode && !previewFullscreen"
-        class="w-1 bg-gray-200 hover:bg-indigo-400 cursor-col-resize shrink-0 transition-colors"
-        :class="splitDragging ? 'bg-indigo-500' : ''"
-        @mousedown="editorBodyRef && startSplitDrag($event, editorBodyRef)"
-        @dblclick="resetSplitRatio"
-        title="Drag to resize, double-click to reset"
-      ></div>
-
-      <!-- Diff view -->
-      <DiffBanner
-        v-if="diffMode"
-        :version-label="diffVersionLabel"
-        :can-go-newer="diffCanGoNewer"
-        :can-go-older="diffCanGoOlder"
-        :restoring="restoringVersion"
-        :swapped="!diffOldLeft"
-        @navigate="navigateDiffVersion"
-        @restore="handleRestore"
-        @swap="toggleDiffSide"
-        @close="exitDiffMode"
-      >
-        <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
-      </DiffBanner>
-
-      <!-- Preview pane (hidden in diff mode) -->
-      <div
-        v-if="showPreview && !diffMode"
-        class="bg-white flex flex-col min-w-0"
-        :style="previewFullscreen ? { flex: 1 } : { width: (100 - splitRatio) + '%', flexShrink: 0 }"
-      >
-        <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
-          Preview
-          <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
-          <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
-          <div class="flex-1"></div>
-          <button
-            class="text-gray-300 hover:text-gray-500 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
-            :title="previewFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'"
-            @click="previewFullscreen = !previewFullscreen"
+          <div ref="editorRef" class="w-full h-full"></div>
+          <div
+            v-if="draggingFile"
+            class="absolute inset-0 bg-indigo-500/10 border-2 border-dashed border-indigo-400 rounded-lg flex items-center justify-center z-10 pointer-events-none"
           >
-            <div :class="previewFullscreen ? 'i-carbon-minimize' : 'i-carbon-maximize'" class="text-sm"></div>
-          </button>
+            <span class="text-indigo-600 font-medium text-sm bg-white/90 px-4 py-2 rounded-lg shadow-sm">
+              Drop to upload &amp; insert
+            </span>
+          </div>
         </div>
-        <iframe
-          :srcdoc="previewSrcdoc"
-          sandbox="allow-same-origin"
-          class="w-full flex-1 border-none bg-white"
-        ></iframe>
+
+        <!-- Drag handle between editor and preview -->
+        <div
+          v-if="showPreview && !diffMode && !previewFullscreen"
+          class="w-1.5 cursor-col-resize shrink-0 relative group flex items-center justify-center"
+          :class="splitDragging ? 'bg-indigo-400' : 'bg-gray-200 hover:bg-indigo-300'"
+          style="transition: background-color 0.15s"
+          @mousedown="splitZoneRef && startSplitDrag($event, splitZoneRef)"
+          @dblclick="resetSplitRatio"
+          title="Drag to resize, double-click to reset"
+        >
+          <!-- Circle grab handle -->
+          <div
+            class="absolute w-5 h-5 rounded-full border-2 flex items-center justify-center z-10 transition-colors"
+            :class="splitDragging
+              ? 'bg-indigo-500 border-indigo-600 text-white'
+              : 'bg-white border-gray-300 text-gray-400 group-hover:border-indigo-400 group-hover:text-indigo-500'"
+          >
+            <div class="i-carbon-draggable text-[10px]"></div>
+          </div>
+        </div>
+
+        <!-- Diff view -->
+        <DiffBanner
+          v-if="diffMode"
+          :version-label="diffVersionLabel"
+          :can-go-newer="diffCanGoNewer"
+          :can-go-older="diffCanGoOlder"
+          :restoring="restoringVersion"
+          :swapped="!diffOldLeft"
+          @navigate="navigateDiffVersion"
+          @restore="handleRestore"
+          @swap="toggleDiffSide"
+          @close="exitDiffMode"
+        >
+          <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
+        </DiffBanner>
+
+        <!-- Preview pane (hidden in diff mode) -->
+        <div
+          v-if="showPreview && !diffMode"
+          class="bg-white flex flex-col min-w-0"
+          :style="previewFullscreen ? { flex: 1 } : { width: (100 - splitRatio) + '%', flexShrink: 0 }"
+        >
+          <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
+            Preview
+            <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
+            <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
+            <div class="flex-1"></div>
+            <button
+              class="text-gray-300 hover:text-gray-500 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
+              :title="previewFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'"
+              @click="previewFullscreen = !previewFullscreen"
+            >
+              <div :class="previewFullscreen ? 'i-carbon-minimize' : 'i-carbon-maximize'" class="text-sm"></div>
+            </button>
+          </div>
+          <iframe
+            :srcdoc="previewSrcdoc"
+            sandbox="allow-same-origin"
+            class="w-full flex-1 border-none bg-white"
+          ></iframe>
+        </div>
       </div>
 
       <!-- Tabbed sidebar (Media / History / Library) -->

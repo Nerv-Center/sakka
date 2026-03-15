@@ -1,4 +1,5 @@
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, watch, onBeforeUnmount, type Ref, type ShallowRef } from 'vue'
+import type { EditorView } from '@codemirror/view'
 
 const STORAGE_KEY = 'sakka-editor-split'
 const MIN_RATIO = 15 // minimum % for either side
@@ -6,17 +7,25 @@ const MAX_RATIO = 85
 
 /**
  * Draggable split ratio between two flex panes.
- * Ratio represents the left pane's width as a percentage.
+ * Ratio represents the left (editor) pane's width as a percentage
+ * of the editor+preview area only (excludes sidebar).
+ *
+ * Pass `editorView` so CM6 gets remeasured on resize.
  */
-export function useResizableSplit() {
+export function useResizableSplit(editorView: ShallowRef<EditorView | null>) {
   const ratio = ref(parseFloat(localStorage.getItem(STORAGE_KEY) ?? '50'))
   const dragging = ref(false)
 
-  let containerEl: HTMLElement | null = null
+  // The splitZone is the element that contains ONLY the editor + handle + preview
+  // (not the sidebar). We measure relative to this.
+  let splitZoneLeft = 0
+  let splitZoneWidth = 0
 
-  function startDrag(e: MouseEvent, container: HTMLElement) {
+  function startDrag(e: MouseEvent, splitZone: HTMLElement) {
     e.preventDefault()
-    containerEl = container
+    const rect = splitZone.getBoundingClientRect()
+    splitZoneLeft = rect.left
+    splitZoneWidth = rect.width
     dragging.value = true
     document.addEventListener('mousemove', onDrag)
     document.addEventListener('mouseup', stopDrag)
@@ -25,16 +34,14 @@ export function useResizableSplit() {
   }
 
   function onDrag(e: MouseEvent) {
-    if (!containerEl) return
-    const rect = containerEl.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const pct = Math.round((x / rect.width) * 100)
+    if (!splitZoneWidth) return
+    const x = e.clientX - splitZoneLeft
+    const pct = Math.round((x / splitZoneWidth) * 100)
     ratio.value = Math.max(MIN_RATIO, Math.min(MAX_RATIO, pct))
   }
 
   function stopDrag() {
     dragging.value = false
-    containerEl = null
     document.removeEventListener('mousemove', onDrag)
     document.removeEventListener('mouseup', stopDrag)
     document.body.style.cursor = ''
@@ -46,6 +53,11 @@ export function useResizableSplit() {
     ratio.value = 50
     localStorage.setItem(STORAGE_KEY, '50')
   }
+
+  // Tell CM6 to remeasure when the ratio changes
+  watch(ratio, () => {
+    editorView.value?.requestMeasure()
+  })
 
   onBeforeUnmount(() => {
     document.removeEventListener('mousemove', onDrag)
