@@ -2,6 +2,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.33.0 - 2026-03-16
+#### Features
+- (**web**) sidebar inline/floating mode with position toggle - (4a6d9b9) - 0xdev
+- (**web**) focus mode — full-pane editor or preview with tab switching - (7d189f5) - 0xdev
+
+- - -
+
+## 0.36.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.33.0
+### Global changes
+
+- - -
+
 ## web-0.32.0 - 2026-03-16
 #### Features
 - (**web**) resizable editor/preview split + fullscreen preview - (af918ce) - 0xdev
