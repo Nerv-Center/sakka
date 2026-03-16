@@ -1101,6 +1101,16 @@ table.sortable th:hover { background: var(--border); }
     display: block;
 }
 
+/* Carousel fit modes — set via class on .carousel-slide */
+.carousel-fit-cover img,
+.carousel-fit-cover video { object-fit: cover; }
+.carousel-fit-contain img,
+.carousel-fit-contain video { object-fit: contain; }
+.carousel-fit-stretch img,
+.carousel-fit-stretch video { object-fit: fill; }
+.carousel-fit-original img,
+.carousel-fit-original video { object-fit: none; }
+
 .carousel-prev,
 .carousel-next {
     position: absolute;
