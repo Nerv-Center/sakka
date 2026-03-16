@@ -4,6 +4,8 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
   retries: 0,
+  fullyParallel: true,
+  workers: 4,
   use: {
     baseURL: `http://localhost:${process.env.TEST_PORT || 4445}`,
     headless: true,
