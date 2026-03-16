@@ -120,6 +120,12 @@
   if scaling == "pixelated" {
     style = style + "; image-rendering:pixelated"
   }
+  // Alignment via margin (works inside any container, including spoilers)
+  if css-align == "center" {
+    style = style + "; display:block; margin-left:auto; margin-right:auto"
+  } else if css-align == "right" {
+    style = style + "; display:block; margin-left:auto"
+  }
 
   let elem = if _is-video(src) {
     html.elem("video", attrs: (
@@ -143,11 +149,7 @@
   } else {
     elem
   }
-  if css-align != "left" {
-    html.elem("div", attrs: (style: "text-align:" + css-align), result)
-  } else {
-    result
-  }
+  result
 }
 
 /// Deprecated — use #media() instead, which handles both URLs and filenames.
