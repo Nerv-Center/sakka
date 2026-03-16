@@ -162,7 +162,7 @@ function enhanceComponents(root: Element) {
     })
   })
 
-  // Carousel
+  // Carousel — infinite loop via clone slides
   root.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach((carousel) => {
     const el = carousel as HTMLElement
     el.dataset.enhanced = '1'
@@ -173,13 +173,30 @@ function enhanceComponents(root: Element) {
     const dotsEl = el.querySelector('.carousel-dots')
     if (!track || slides.length < 2) return
 
-    let current = 0
     const total = slides.length
     const loop = el.dataset.loop !== 'false'
     const autoplay = el.dataset.autoplay === 'true'
     const interval = parseInt(el.dataset.interval || '') || 5000
     let timer: ReturnType<typeof setInterval> | null = null
+    let transitioning = false
 
+    // Clone first and last slides for seamless infinite loop
+    if (loop) {
+      const firstClone = slides[0].cloneNode(true) as HTMLElement
+      const lastClone = slides[total - 1].cloneNode(true) as HTMLElement
+      firstClone.classList.add('carousel-clone')
+      lastClone.classList.add('carousel-clone')
+      track.appendChild(firstClone)
+      track.insertBefore(lastClone, slides[0])
+    }
+
+    // Position: in loop mode, offset by 1 to account for prepended clone
+    let pos = loop ? 1 : 0
+
+    track.style.transition = 'transform 0.4s ease'
+    track.style.transform = `translateX(-${pos * 100}%)`
+
+    // Build dots
     const dots: HTMLElement[] = []
     if (dotsEl) {
       slides.forEach((_, i) => {
@@ -192,32 +209,83 @@ function enhanceComponents(root: Element) {
       })
     }
 
-    function goTo(idx: number) {
-      current = loop ? ((idx % total) + total) % total : Math.max(0, Math.min(total - 1, idx))
-      track!.style.transform = `translateX(-${current * 100}%)`
-      dots.forEach((d, i) => d.classList.toggle('carousel-dot-active', i === current))
+    function updateDots() {
+      const realIdx = loop ? pos - 1 : pos
+      dots.forEach((d, i) => d.classList.toggle('carousel-dot-active', i === realIdx))
+    }
+
+    function goTo(realIdx: number) {
+      if (transitioning) return
+      if (loop) {
+        pos = realIdx + 1 // offset for prepended clone
+      } else {
+        pos = Math.max(0, Math.min(total - 1, realIdx))
+      }
+      transitioning = true
+      track!.style.transition = 'transform 0.4s ease'
+      track!.style.transform = `translateX(-${pos * 100}%)`
+      updateDots()
       resetAutoplay()
     }
 
-    prevBtn?.addEventListener('click', () => goTo(current - 1))
-    nextBtn?.addEventListener('click', () => goTo(current + 1))
+    function next() {
+      if (transitioning) return
+      pos++
+      transitioning = true
+      track!.style.transition = 'transform 0.4s ease'
+      track!.style.transform = `translateX(-${pos * 100}%)`
+      updateDots()
+      resetAutoplay()
+    }
+
+    function prev() {
+      if (transitioning) return
+      pos--
+      transitioning = true
+      track!.style.transition = 'transform 0.4s ease'
+      track!.style.transform = `translateX(-${pos * 100}%)`
+      updateDots()
+      resetAutoplay()
+    }
+
+    // After transition ends, silently jump if we're on a clone
+    track.addEventListener('transitionend', () => {
+      transitioning = false
+      if (!loop) return
+      // Landed on the appended first-clone (past the last real slide)
+      if (pos >= total + 1) {
+        pos = 1
+        track!.style.transition = 'none'
+        track!.style.transform = `translateX(-${pos * 100}%)`
+      }
+      // Landed on the prepended last-clone (before the first real slide)
+      if (pos <= 0) {
+        pos = total
+        track!.style.transition = 'none'
+        track!.style.transform = `translateX(-${pos * 100}%)`
+      }
+      updateDots()
+    })
+
+    prevBtn?.addEventListener('click', prev)
+    nextBtn?.addEventListener('click', next)
 
     el.setAttribute('tabindex', '0')
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(current - 1) }
-      if (e.key === 'ArrowRight') { e.preventDefault(); goTo(current + 1) }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); prev() }
+      if (e.key === 'ArrowRight') { e.preventDefault(); next() }
     })
 
     let startX = 0
     el.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX }, { passive: true })
     el.addEventListener('touchend', (e) => {
       const dx = e.changedTouches[0].clientX - startX
-      if (Math.abs(dx) > 40) goTo(current + (dx < 0 ? 1 : -1))
+      if (Math.abs(dx) > 40) { dx < 0 ? next() : prev() }
     }, { passive: true })
 
     function resetAutoplay() {
       if (timer) clearInterval(timer)
-      if (autoplay) timer = setInterval(() => goTo(current + 1), interval)
+      if (autoplay) timer = setInterval(next, interval)
     }
     resetAutoplay()
   })

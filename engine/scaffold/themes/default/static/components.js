@@ -106,17 +106,31 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
     carousel.dataset.enhanced = '1';
     var track  = carousel.querySelector('.carousel-track');
     var slides = Array.from(carousel.querySelectorAll('.carousel-slide'));
-    var prev   = carousel.querySelector('.carousel-prev');
-    var next   = carousel.querySelector('.carousel-next');
+    var prevBtn = carousel.querySelector('.carousel-prev');
+    var nextBtn = carousel.querySelector('.carousel-next');
     var dotsEl = carousel.querySelector('.carousel-dots');
     if (!track || slides.length < 2) return;
 
-    var current  = 0;
     var total    = slides.length;
     var loop     = carousel.dataset.loop !== 'false';
     var autoplay = carousel.dataset.autoplay === 'true';
     var interval = parseInt(carousel.dataset.interval) || 5000;
     var timer    = null;
+    var transitioning = false;
+
+    // Clone first and last slides for seamless infinite loop
+    if (loop) {
+        var firstClone = slides[0].cloneNode(true);
+        var lastClone  = slides[total - 1].cloneNode(true);
+        firstClone.classList.add('carousel-clone');
+        lastClone.classList.add('carousel-clone');
+        track.appendChild(firstClone);
+        track.insertBefore(lastClone, slides[0]);
+    }
+
+    var pos = loop ? 1 : 0;
+    track.style.transition = 'transform 0.4s ease';
+    track.style.transform = 'translateX(-' + (pos * 100) + '%)';
 
     // Build dots
     var dots = [];
@@ -131,27 +145,68 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
         });
     }
 
-    function goTo(idx) {
-        if (loop) {
-            current = ((idx % total) + total) % total;
-        } else {
-            current = Math.max(0, Math.min(total - 1, idx));
-        }
-        track.style.transform = 'translateX(-' + (current * 100) + '%)';
+    function updateDots() {
+        var realIdx = loop ? pos - 1 : pos;
         dots.forEach(function(d, i) {
-            d.classList.toggle('carousel-dot-active', i === current);
+            d.classList.toggle('carousel-dot-active', i === realIdx);
         });
+    }
+
+    function goTo(realIdx) {
+        if (transitioning) return;
+        pos = loop ? realIdx + 1 : Math.max(0, Math.min(total - 1, realIdx));
+        transitioning = true;
+        track.style.transition = 'transform 0.4s ease';
+        track.style.transform = 'translateX(-' + (pos * 100) + '%)';
+        updateDots();
         resetAutoplay();
     }
 
-    if (prev) prev.addEventListener('click', function() { goTo(current - 1); });
-    if (next) next.addEventListener('click', function() { goTo(current + 1); });
+    function slideNext() {
+        if (transitioning) return;
+        pos++;
+        transitioning = true;
+        track.style.transition = 'transform 0.4s ease';
+        track.style.transform = 'translateX(-' + (pos * 100) + '%)';
+        updateDots();
+        resetAutoplay();
+    }
+
+    function slidePrev() {
+        if (transitioning) return;
+        pos--;
+        transitioning = true;
+        track.style.transition = 'transform 0.4s ease';
+        track.style.transform = 'translateX(-' + (pos * 100) + '%)';
+        updateDots();
+        resetAutoplay();
+    }
+
+    // After transition ends, silently jump if on a clone
+    track.addEventListener('transitionend', function() {
+        transitioning = false;
+        if (!loop) return;
+        if (pos >= total + 1) {
+            pos = 1;
+            track.style.transition = 'none';
+            track.style.transform = 'translateX(-' + (pos * 100) + '%)';
+        }
+        if (pos <= 0) {
+            pos = total;
+            track.style.transition = 'none';
+            track.style.transform = 'translateX(-' + (pos * 100) + '%)';
+        }
+        updateDots();
+    });
+
+    if (prevBtn) prevBtn.addEventListener('click', slidePrev);
+    if (nextBtn) nextBtn.addEventListener('click', slideNext);
 
     // Keyboard
     carousel.setAttribute('tabindex', '0');
     carousel.addEventListener('keydown', function(e) {
-        if (e.key === 'ArrowLeft')  { e.preventDefault(); goTo(current - 1); }
-        if (e.key === 'ArrowRight') { e.preventDefault(); goTo(current + 1); }
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); slidePrev(); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); slideNext(); }
     });
 
     // Swipe
@@ -161,13 +216,13 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
     }, { passive: true });
     carousel.addEventListener('touchend', function(e) {
         var dx = e.changedTouches[0].clientX - startX;
-        if (Math.abs(dx) > 40) goTo(current + (dx < 0 ? 1 : -1));
+        if (Math.abs(dx) > 40) { dx < 0 ? slideNext() : slidePrev(); }
     }, { passive: true });
 
     // Autoplay
     function resetAutoplay() {
         if (timer) clearInterval(timer);
-        if (autoplay) timer = setInterval(function() { goTo(current + 1); }, interval);
+        if (autoplay) timer = setInterval(slideNext, interval);
     }
     resetAutoplay();
 });

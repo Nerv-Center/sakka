@@ -318,16 +318,19 @@
 /// autoplay: start sliding automatically (default false)
 /// interval: seconds between slides when autoplay is on (default 5)
 /// loop:     wrap around at edges (default true)
-#let carousel(..slides, autoplay: false, interval: 5, loop: true) = {
+#let carousel(..slides, autoplay: false, interval: 5, loop: true, fit: "cover") = {
   _cr-counter.step()
   context {
     let id = "cr-" + str(_cr-counter.at(here()).first())
     let items = slides.pos()
     let n = items.len()
 
+    // Resolve fit to CSS class
+    let fit-class = if type(fit) == str { fit } else { "cover" }
+
     // Build slides
     let track-children = items.map(slide =>
-      html.elem("div", attrs: (class: "carousel-slide"), slide)
+      html.elem("div", attrs: (class: "carousel-slide carousel-fit-" + fit-class), slide)
     ).join()
     let track = html.elem("div", attrs: (class: "carousel-track"), track-children)
 
@@ -345,9 +348,9 @@
     let attrs = (
       class: "sakka-carousel",
       id: id,
-      "data-autoplay": str(autoplay),
+      "data-autoplay": if autoplay { "true" } else { "false" },
       "data-interval": str(interval * 1000),
-      "data-loop": str(loop),
+      "data-loop": if loop { "true" } else { "false" },
     )
     html.elem("div", attrs: attrs, track + prev + next + dots)
   }
