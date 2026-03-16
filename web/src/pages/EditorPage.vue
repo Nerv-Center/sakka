@@ -113,8 +113,13 @@ const {
   previewHtml, previewStatus,
   schedulePreview, compilePreview,
   clearCache: clearPreviewCache,
+  clearAllCaches: clearAllPreviewCaches,
+  loadPersistentCache: loadPreviewCache,
   cleanup: cleanupPreview,
-} = useEditorPreview(body, showPreview)
+} = useEditorPreview(
+  body, showPreview,
+  paramSpace && paramCategory && paramSlug ? `${paramSpace}/${paramCategory}/${paramSlug}` : undefined,
+)
 
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
@@ -375,6 +380,12 @@ onMounted(async () => {
       slug: paramSlug ?? '',
     })
     ready = true
+    // Load cached preview from IndexedDB (instant if body matches)
+    // then compile fresh if needed
+    if (showPreview.value) {
+      await loadPreviewCache()
+      compilePreview()
+    }
   }
 })
 
@@ -419,7 +430,7 @@ watch(showPreview, (on) => {
     focusMode.value = null
     previewTabActive.value = 'editor' // reset tab so it opens on editor next time
   }
-}, { immediate: true })
+})
 
 watch(showSidebar, (on) => {
   localStorage.setItem('sakka-editor-sidebar', on ? '1' : '0')
@@ -761,7 +772,7 @@ async function loadHistory() {
       <CoverBlock zone="panel" />
     </EditorDialog>
 
-    <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearPreviewCache(); compilePreview()" @close="syncSettings(); openDialog = null" />
+    <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
     <!-- Floating sidebar lives here (covers full editor area) -->
     <EditorSidebar

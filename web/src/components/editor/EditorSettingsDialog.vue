@@ -236,16 +236,6 @@ const activeTab = ref<SettingsTab>('layout')
                 <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('tab')">Tab</button>
               </div>
             </div>
-            <div class="flex items-center justify-between">
-              <div>
-                <div class="text-sm text-gray-700">Preview cache</div>
-                <div class="text-xs text-gray-400 mt-0.5">Cached previews skip recompilation.</div>
-              </div>
-              <button
-                class="px-3 py-1.5 text-xs rounded-md border border-gray-200 text-gray-500 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
-                @click="emit('clear-cache')"
-              >Clear cache</button>
-            </div>
           </div>
         </div>
 
@@ -300,6 +290,21 @@ const activeTab = ref<SettingsTab>('layout')
                 <span>24px</span>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Cache -->
+        <div>
+          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Cache</h3>
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-gray-700">Preview cache</div>
+              <div class="text-xs text-gray-400 mt-0.5">Cached previews load instantly. Max 20 posts.</div>
+            </div>
+            <button
+              class="px-3 py-1.5 text-xs rounded-md border border-gray-200 text-gray-500 bg-white hover:bg-gray-50 hover:border-red-200 hover:text-red-500 cursor-pointer transition-colors"
+              @click="emit('clear-cache')"
+            >Clear all</button>
           </div>
         </div>
       </div>

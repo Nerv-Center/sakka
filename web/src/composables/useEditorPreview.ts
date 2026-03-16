@@ -3,22 +3,111 @@ import { preview as apiPreview } from '@/api/client'
 import { toErrorMessage } from '@/utils/error'
 import { buildMediaLineMap, injectMediaLineAttrs } from '@/editor/mediaLineMap'
 
-export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>) {
+const DB_NAME = 'sakka-preview-cache'
+const STORE_NAME = 'previews'
+
+// ── IndexedDB helpers ──────────────────────────────────────────────────
+
+function openDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1)
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(STORE_NAME)
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+async function idbGet(key: string): Promise<{ hash: string; html: string } | undefined> {
+  try {
+    const db = await openDB()
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly')
+      const req = tx.objectStore(STORE_NAME).get(key)
+      req.onsuccess = () => resolve(req.result ?? undefined)
+      req.onerror = () => resolve(undefined)
+    })
+  } catch { return undefined }
+}
+
+const MAX_CACHED_POSTS = 20
+
+async function idbSet(key: string, value: { hash: string; html: string }): Promise<void> {
+  try {
+    const db = await openDB()
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const store = tx.objectStore(STORE_NAME)
+    store.put(value, key)
+
+    // Evict oldest entries if over the cap
+    const countReq = store.count()
+    countReq.onsuccess = () => {
+      if (countReq.result > MAX_CACHED_POSTS) {
+        const cursorReq = store.openCursor()
+        let toDelete = countReq.result - MAX_CACHED_POSTS
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result
+          if (cursor && toDelete > 0) {
+            cursor.delete()
+            toDelete--
+            cursor.continue()
+          }
+        }
+      }
+    }
+  } catch { /* quota / error — ignore */ }
+}
+
+async function idbDelete(key: string): Promise<void> {
+  try {
+    const db = await openDB()
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.objectStore(STORE_NAME).delete(key)
+  } catch { /* ignore */ }
+}
+
+async function idbClearAll(): Promise<void> {
+  try {
+    const db = await openDB()
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.objectStore(STORE_NAME).clear()
+  } catch { /* ignore */ }
+}
+
+// ── Preview composable ─────────────────────────────────────────────────
+
+export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, cacheKey?: string) {
   const previewHtml = ref('')
   const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
   let previewTimer: ReturnType<typeof setTimeout> | null = null
 
-  // Cache: skip recompile if body hasn't changed since last successful compile
   let cachedBodyHash = ''
   let cachedHtml = ''
 
   function simpleHash(s: string): string {
-    // Fast non-crypto hash — just needs to detect changes
     let h = 0
     for (let i = 0; i < s.length; i++) {
       h = ((h << 5) - h + s.charCodeAt(i)) | 0
     }
     return String(h)
+  }
+
+  /** Load persistent cache from IndexedDB. Call after body is loaded. */
+  async function loadPersistentCache() {
+    if (!cacheKey) return
+    const cached = await idbGet(cacheKey)
+    if (!cached) return
+
+    cachedBodyHash = cached.hash
+    cachedHtml = cached.html
+
+    // If the body hasn't changed, show cached preview immediately
+    const currentHash = simpleHash(body.value)
+    if (currentHash === cachedBodyHash && cachedHtml) {
+      previewHtml.value = cachedHtml
+      previewStatus.value = 'ok'
+    }
   }
 
   const previewSrcdoc = computed(() =>
@@ -39,7 +128,6 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>) {
       return
     }
 
-    // Cache hit — use stored result
     const hash = simpleHash(src)
     if (hash === cachedBodyHash && cachedHtml) {
       previewHtml.value = cachedHtml
@@ -54,9 +142,9 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>) {
       const html = injectMediaLineAttrs(result.html, lineMap)
       previewHtml.value = html
 
-      // Store in cache
       cachedBodyHash = hash
       cachedHtml = html
+      if (cacheKey) idbSet(cacheKey, { hash, html })
       previewStatus.value = 'ok'
     } catch (e: unknown) {
       const msg = toErrorMessage(e, 'Preview failed')
@@ -71,6 +159,14 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>) {
   function clearCache() {
     cachedBodyHash = ''
     cachedHtml = ''
+    if (cacheKey) idbDelete(cacheKey)
+  }
+
+  /** Clear all cached previews across all posts */
+  function clearAllCaches() {
+    cachedBodyHash = ''
+    cachedHtml = ''
+    idbClearAll()
   }
 
   function cleanup() {
@@ -84,6 +180,8 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>) {
     schedulePreview,
     compilePreview,
     clearCache,
+    clearAllCaches,
+    loadPersistentCache,
     cleanup,
   }
 }
