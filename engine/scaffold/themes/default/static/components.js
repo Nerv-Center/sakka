@@ -244,7 +244,8 @@ document.querySelectorAll('.sakka-compare:not([data-enhanced])').forEach(functio
 
     function updatePosition(pct) {
         pct = Math.max(0, Math.min(100, pct));
-        afterEl.style.width = pct + '%';
+        afterEl.style.clipPath = 'inset(0 ' + (100 - pct) + '% 0 0)';
+        afterEl.style.width = '100%';
         handle.style.left = pct + '%';
         handle.setAttribute('aria-valuenow', Math.round(pct));
     }

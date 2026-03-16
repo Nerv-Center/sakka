@@ -306,7 +306,9 @@ function enhanceComponents(root: Element) {
 
     function updatePosition(pct: number) {
       pct = Math.max(0, Math.min(100, pct))
-      afterEl!.style.width = pct + '%'
+      // Use clip-path for bulletproof curtain effect
+      afterEl!.style.clipPath = `inset(0 ${100 - pct}% 0 0)`
+      afterEl!.style.width = '100%'
       handle!.style.left = pct + '%'
       handle!.setAttribute('aria-valuenow', String(Math.round(pct)))
     }
@@ -323,6 +325,8 @@ function enhanceComponents(root: Element) {
       if (afterMedia) (afterMedia as HTMLElement).style.width = el.offsetWidth + 'px'
     }
     syncWidth()
+    // Re-sync after layout settles (Shadow DOM may not have dimensions immediately)
+    requestAnimationFrame(syncWidth)
 
     el.addEventListener('mousedown', (e) => {
       if (playBtn?.contains(e.target as Node)) return
