@@ -2,6 +2,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.34.0 - 2026-03-16
+#### Features
+- (**web**) editor settings — tabbed dialog, word wrap, font size - (4773048) - 0xdev
+- (**web**) editor settings dialog + preview tab mode - (c908609) - 0xdev
+
+- - -
+
+## 0.37.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.34.0
+### Global changes
+
+- - -
+
 ## web-0.33.0 - 2026-03-16
 #### Features
 - (**web**) sidebar inline/floating mode with position toggle - (4a6d9b9) - 0xdev
