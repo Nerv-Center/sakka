@@ -7,8 +7,8 @@
 export function buildMediaLineMap(source: string): Map<string, number> {
   const map = new Map<string, number>()
   const lines = source.split('\n')
-  // Match #media("filename" — captures the filename
-  const re = /#media\(\s*"([^"]+)"/g
+  // Match #media("filename" or media("filename" (inside function calls like #figure)
+  const re = /#?media\(\s*"([^"]+)"/g
 
   for (let i = 0; i < lines.length; i++) {
     let match: RegExpExecArray | null

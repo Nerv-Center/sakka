@@ -35,6 +35,7 @@ import { EDITOR_BLOCKS } from '@/editor/blocks'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
 import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
+import PreviewPane from '@/components/editor/PreviewPane.vue'
 
 const { formatRelative } = useLocale()
 
@@ -109,7 +110,7 @@ const imageEditorIsDocked = computed(() =>
 )
 
 const {
-  previewSrcdoc, previewStatus,
+  previewHtml, previewStatus,
   schedulePreview, compilePreview,
   clearCache: clearPreviewCache,
   cleanup: cleanupPreview,
@@ -189,10 +190,7 @@ const {
 })
 
 // --- Image editor ---
-function handleImageClick(event: MessageEvent) {
-  if (event.data?.type !== 'sakka-media-click') return
-  const { line, top, left } = event.data as { line: number; top?: number; left?: number }
-
+function handleImageClick(line: number) {
   const view = editorView.value
   if (!view) return
 
@@ -200,7 +198,7 @@ function handleImageClick(event: MessageEvent) {
   const params = parseMediaCall(docLine.text)
   if (!params) return
 
-  editingImage.value = { line, params, top, left }
+  editingImage.value = { line, params }
 }
 
 function handleImageUpdate(params: MediaParams) {
@@ -221,39 +219,56 @@ function closeImageEditor() {
   editingImage.value = null
 }
 
-// Listen for messages from the preview iframe
-if (typeof window !== 'undefined') {
-  window.addEventListener('message', handleImageClick)
+function handleMediaDrag(fromLine: number, toLine: number, position: 'before' | 'after') {
+  const view = editorView.value
+  if (!view) return
+
+  const doc = view.state.doc.toString()
+  const lines = doc.split('\n')
+
+  const fromIdx = fromLine - 1
+  let toIdx = toLine === -1 ? lines.length - 1 : toLine - 1
+  if (fromIdx < 0 || fromIdx >= lines.length) return
+  if (toIdx < 0 || toIdx >= lines.length) return
+  if (fromIdx === toIdx) return
+
+  // Find the block boundary around the target line.
+  // If toIdx is inside an indented block (like #figure), find the
+  // start/end of that block so we insert outside it.
+  if (position === 'before') {
+    // Scan backwards to find the block start (line starting at column 0)
+    while (toIdx > 0 && lines[toIdx].match(/^\s/) && !lines[toIdx].match(/^\S/)) {
+      toIdx--
+    }
+  } else {
+    // Scan forwards to find the block end
+    let endIdx = toIdx
+    while (endIdx + 1 < lines.length && lines[endIdx + 1].match(/^\s+\S/)) {
+      endIdx++
+    }
+    toIdx = endIdx
+  }
+
+  // Don't move into ourselves
+  if (fromIdx === toIdx) return
+
+  // Remove the source line
+  const [movedLine] = lines.splice(fromIdx, 1)
+
+  // Calculate new insertion index (adjusted after removal)
+  let insertIdx = toIdx
+  if (fromIdx < toIdx) insertIdx--
+  if (position === 'after') insertIdx++
+
+  lines.splice(insertIdx, 0, movedLine)
+
+  const newDoc = lines.join('\n')
+  view.dispatch({
+    changes: { from: 0, to: doc.length, insert: newDoc },
+  })
 }
 
-// Preview srcdoc with edit mode script injected
-const previewSrcdocWithEditMode = computed(() => {
-  if (!previewEditMode.value) return previewSrcdoc.value
 
-  // Inject a script that highlights media elements and handles clicks
-  const editScript = `<script>
-    document.addEventListener('DOMContentLoaded', function() {
-      var style = document.createElement('style');
-      style.textContent = '[data-media-line]{cursor:pointer;outline:2px solid transparent;transition:outline-color 0.15s;border-radius:8px}[data-media-line]:hover{outline-color:#818cf8}';
-      document.head.appendChild(style);
-
-      document.addEventListener('click', function(e) {
-        var el = e.target.closest('[data-media-line]');
-        if (!el) return;
-        e.preventDefault();
-        var rect = el.getBoundingClientRect();
-        window.parent.postMessage({
-          type: 'sakka-media-click',
-          line: parseInt(el.dataset.mediaLine, 10),
-          top: rect.bottom + window.scrollY,
-          left: rect.left,
-        }, '*');
-      });
-    });
-  <\/script>`
-
-  return previewSrcdoc.value.replace('</head>', editScript + '</head>')
-})
 
 // --- Import .typ file ---
 function handleImportFile(content: string) {
@@ -381,7 +396,6 @@ watch(selectedSpace, async (sb) => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('message', handleImageClick)
   layoutEditMode.value = false
   destroyCM()
   es.editorView.value = null
@@ -675,12 +689,14 @@ async function loadHistory() {
               <div class="i-carbon-maximize text-sm"></div>
             </button>
           </div>
-          <iframe
-            :srcdoc="previewSrcdocWithEditMode"
-            sandbox="allow-same-origin allow-scripts"
-            class="w-full flex-1 border-none bg-white"
+          <PreviewPane
+            :html="previewHtml"
+            :edit-mode="previewEditMode"
+            class="flex-1"
             :class="splitDragging ? 'pointer-events-none' : ''"
-          ></iframe>
+            @media-click="handleImageClick"
+            @media-drag="handleMediaDrag"
+          />
 
           <!-- Image editor: docked bottom panel in split mode, floating popover in focus/tab -->
           <ImageEditPanel
