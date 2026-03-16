@@ -178,7 +178,17 @@ function handleImportFile(content: string) {
 
 // --- Dialogs (from ··· menu) ---
 const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
-const previewFullscreen = ref(false)
+
+// --- Focus mode (full-pane editor or preview with tab switching) ---
+type FocusMode = null | 'editor' | 'preview'
+const focusMode = ref<FocusMode>(null)
+
+function enterFocus(mode: 'editor' | 'preview') {
+  focusMode.value = mode
+}
+function exitFocus() {
+  focusMode.value = null
+}
 const splitZoneRef = ref<HTMLElement | null>(null)
 const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
 
@@ -190,7 +200,7 @@ function toggleLayoutMode() {
 // --- Keyboard shortcuts ---
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
-  showPreview, showSidebar, activePanel, layoutEditMode, showMediaPicker, diffMode,
+  showPreview, showSidebar, activePanel, layoutEditMode, showMediaPicker, diffMode, focusMode,
   saveDraft, updatePublished, toggleLayoutMode, exitDiffMode,
 })
 
@@ -269,7 +279,7 @@ watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, custo
 watch(showPreview, (on) => {
   localStorage.setItem('sakka-editor-preview', on ? '1' : '0')
   if (on) compilePreview()
-  else previewFullscreen.value = false
+  else focusMode.value = null
 }, { immediate: true })
 
 watch(showSidebar, (on) => {
@@ -354,8 +364,8 @@ async function loadHistory() {
       </button>
     </div>
 
-    <!-- Header-zone blocks -->
-    <div class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
+    <!-- Header-zone blocks (hidden in focus mode) -->
+    <div v-if="!focusMode" class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
       <template v-for="(bp, index) in headerBlocks" :key="bp.key">
         <div
           class="flex items-start gap-2"
@@ -378,19 +388,50 @@ async function loadHistory() {
       </template>
     </div>
 
-    <!-- Insert toolbar -->
-    <InsertToolbar :editor-view="editorView" @open-media-picker="showMediaPicker = true" @import-file="handleImportFile" />
+    <!-- Insert toolbar (hidden in focus mode) -->
+    <InsertToolbar v-if="!focusMode" :editor-view="editorView" @open-media-picker="showMediaPicker = true" @import-file="handleImportFile" />
+
+    <!-- Focus mode tab bar -->
+    <div v-if="focusMode" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">
+      <button
+        class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
+        :class="focusMode === 'editor'
+          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          : 'border-b-transparent text-gray-400 hover:text-gray-600'"
+        @click="focusMode = 'editor'"
+      >
+        Editor
+      </button>
+      <button
+        class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
+        :class="focusMode === 'preview'
+          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          : 'border-b-transparent text-gray-400 hover:text-gray-600'"
+        @click="focusMode = 'preview'; compilePreview()"
+      >
+        Preview
+      </button>
+      <div class="flex-1"></div>
+      <button
+        class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer px-2 py-1 rounded hover:bg-gray-100 transition-colors flex items-center gap-1"
+        title="Exit focus mode (Escape)"
+        @click="exitFocus"
+      >
+        <div class="i-carbon-minimize text-sm"></div>
+        Exit focus
+      </button>
+    </div>
 
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden">
       <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
       <div ref="splitZoneRef" class="flex-1 flex overflow-hidden min-w-0">
-        <!-- Normal editor (hidden in diff mode or fullscreen preview) -->
+        <!-- Editor pane -->
         <div
           class="overflow-hidden relative min-w-0"
-          :class="previewFullscreen ? 'hidden' : ''"
-          :style="showPreview && !previewFullscreen && !diffMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
-          v-show="!diffMode"
+          :class="focusMode === 'preview' ? 'hidden' : ''"
+          :style="showPreview && !focusMode && !diffMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
+          v-show="!diffMode || focusMode === 'editor'"
           @dragenter="onEditorDragEnter"
           @dragleave="onEditorDragLeave"
           @dragover="onEditorDragOver"
@@ -407,9 +448,9 @@ async function loadHistory() {
           </div>
         </div>
 
-        <!-- Drag handle between editor and preview -->
+        <!-- Drag handle (only in normal split mode) -->
         <div
-          v-if="showPreview && !diffMode && !previewFullscreen"
+          v-if="showPreview && !diffMode && !focusMode"
           class="w-1.5 shrink-0 relative group flex items-center justify-center"
           :class="splitLocked
             ? 'cursor-default bg-gray-100'
@@ -419,7 +460,6 @@ async function loadHistory() {
           @dblclick="splitLocked ? undefined : resetSplitRatio()"
           :title="splitLocked ? 'Split locked' : 'Drag to resize, double-click to reset'"
         >
-          <!-- Circle grab handle (hidden when locked) -->
           <div
             v-if="!splitLocked"
             class="absolute w-5 h-5 rounded-full border-2 flex items-center justify-center z-10 transition-colors"
@@ -433,7 +473,7 @@ async function loadHistory() {
 
         <!-- Diff view -->
         <DiffBanner
-          v-if="diffMode"
+          v-if="diffMode && !focusMode"
           :version-label="diffVersionLabel"
           :can-go-newer="diffCanGoNewer"
           :can-go-older="diffCanGoOlder"
@@ -447,13 +487,14 @@ async function loadHistory() {
           <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
         </DiffBanner>
 
-        <!-- Preview pane (hidden in diff mode) -->
+        <!-- Preview pane (split mode or focus:preview) -->
         <div
-          v-if="showPreview && !diffMode"
+          v-if="(showPreview && !diffMode && !focusMode) || focusMode === 'preview'"
           class="bg-white flex flex-col min-w-0"
-          :style="previewFullscreen ? { flex: 1 } : { flex: (100 - splitRatio) + ' 1 0%' }"
+          :style="focusMode === 'preview' ? { flex: 1 } : { flex: (100 - splitRatio) + ' 1 0%' }"
         >
-          <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
+          <!-- Preview header (only in split mode, not focus) -->
+          <div v-if="!focusMode" class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
             Preview
             <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
             <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
@@ -468,10 +509,10 @@ async function loadHistory() {
             </button>
             <button
               class="text-gray-300 hover:text-gray-500 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
-              :title="previewFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'"
-              @click="previewFullscreen = !previewFullscreen"
+              title="Focus preview"
+              @click="enterFocus('preview')"
             >
-              <div :class="previewFullscreen ? 'i-carbon-minimize' : 'i-carbon-maximize'" class="text-sm"></div>
+              <div class="i-carbon-maximize text-sm"></div>
             </button>
           </div>
           <iframe
@@ -483,9 +524,9 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Tabbed sidebar (Media / History / Library) -->
+      <!-- Tabbed sidebar (hidden in focus mode) -->
       <EditorSidebar
-        v-if="showSidebar"
+        v-if="showSidebar && !focusMode"
         :body="body"
         :is-editing="isEditing"
         :media-items="allMedia"

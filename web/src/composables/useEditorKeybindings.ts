@@ -10,6 +10,7 @@ interface UseEditorKeybindingsOptions {
   layoutEditMode: Ref<boolean>
   showMediaPicker: Ref<boolean>
   diffMode: Ref<boolean>
+  focusMode: Ref<null | 'editor' | 'preview'>
   saveDraft: () => void
   updatePublished: () => void
   toggleLayoutMode: () => void
@@ -58,6 +59,7 @@ export function useEditorKeybindings(opts: UseEditorKeybindingsOptions) {
         opts.activePanel.value = opts.activePanel.value === 'layout' ? null : opts.activePanel.value
         return
       }
+      if (opts.focusMode.value) { opts.focusMode.value = null; return }
       if (opts.showMediaPicker.value) { opts.showMediaPicker.value = false; return }
       if (opts.diffMode.value) { opts.exitDiffMode(); return }
       if (opts.showPreview.value) { opts.showPreview.value = false; return }
