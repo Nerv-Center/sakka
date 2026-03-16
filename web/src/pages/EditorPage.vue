@@ -184,17 +184,22 @@ function openMediaPicker(mode: 'single' | 'carousel' | 'compare' = 'single') {
   loadMediaPanel()
 }
 
-function handleMultiMediaSelect(urls: string[]) {
+function handleMultiMediaSelect(urls: string[], options?: { fit?: string }) {
   showMediaPicker.value = false
   const view = editorView.value
   if (!view || urls.length < 2) return
 
-  const filenames = urls.map(u => u.split('/').pop() ?? u)
+  const filenames = urls.map(u => {
+    if (u.startsWith('/media/')) return u.slice(7)
+    if (u.startsWith('media/')) return u.slice(6)
+    return u
+  })
 
   let snippet: string
   if (mediaPickerMode.value === 'carousel') {
-    const slides = filenames.map(f => `media("${f}")`).join(', ')
-    snippet = `#carousel(${slides})\n`
+    const slides = filenames.map(f => `  media("${f}"),`).join('\n')
+    const fitParam = options?.fit && options.fit !== 'cover' ? `  fit: "${options.fit}",\n` : ''
+    snippet = `#carousel(\n${fitParam}${slides}\n)\n`
   } else {
     snippet = `#compare("${filenames[0]}", "${filenames[1]}")\n`
   }
@@ -203,15 +208,14 @@ function handleMultiMediaSelect(urls: string[]) {
   ensureSakkaImport(view, mediaPickerMode.value === 'carousel' ? 'carousel' : 'compare')
   if (mediaPickerMode.value === 'carousel') ensureSakkaImport(view, 'media')
 
-  // Insert on a new line after the current line (not mid-expression)
+  // Insert before the current line (carousel/compare goes above the cursor position)
   const cursor = view.state.selection.main.head
   const line = view.state.doc.lineAt(cursor)
-  const insertAt = line.to
-  const prefix = line.text.trim() ? '\n' : '' // add newline if current line has content
+  const insertAt = line.from
 
   view.dispatch({
-    changes: { from: insertAt, insert: prefix + snippet },
-    selection: { anchor: insertAt + prefix.length + snippet.length },
+    changes: { from: insertAt, insert: snippet + '\n' },
+    selection: { anchor: insertAt + snippet.length },
   })
   view.focus()
 }
@@ -822,6 +826,7 @@ async function loadHistory() {
         :space="selectedSpace"
         :multi-select="mediaPickerMode !== 'single'"
         :min-select="mediaPickerMode === 'compare' ? 2 : 2"
+        :snippet-type="mediaPickerMode !== 'single' ? mediaPickerMode : undefined"
         class="h-full"
         @select="handleMediaSelect"
         @multi-select="handleMultiMediaSelect"

@@ -72,8 +72,16 @@ function insertSnippet(snippet: string, cursorOffset?: number) {
     const line = view.state.doc.lineAt(from)
     const lineText = line.text.trim()
     if (lineText) {
-      // Current line has content — insert after the line
-      const insertAt = line.to
+      // Current line has content — skip past multi-line expression, insert after
+      let lineNum = line.number
+      const totalLines = view.state.doc.lines
+      while (lineNum < totalLines) {
+        const nextLine = view.state.doc.line(lineNum + 1)
+        if (!nextLine.text.trim() || !nextLine.text.match(/^\s/)) break
+        lineNum++
+      }
+      const endLine = view.state.doc.line(lineNum)
+      const insertAt = endLine.to
       view.dispatch({
         changes: { from: insertAt, insert: '\n' + finalSnippet },
         selection: cursorOffset != null

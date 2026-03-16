@@ -18,13 +18,15 @@ const props = defineProps<{
   title?: string
   /** Current space slug — filters to show space media first */
   space?: string
+  /** Snippet type — enables extra options (e.g. fit selector for carousel) */
+  snippetType?: 'carousel' | 'compare'
 }>()
 
 const emit = defineEmits<{
   /** Single image selected (single-select mode) */
   select: [url: string]
   /** Multiple images selected (multi-select mode) */
-  'multi-select': [urls: string[]]
+  'multi-select': [urls: string[], options?: { fit?: string }]
   /** Find this media in the editor */
   find: [media: MediaEntry]
   /** Media list changed (after upload) */
@@ -32,8 +34,9 @@ const emit = defineEmits<{
 }>()
 
 const search = ref('')
-const selectedUrls = ref<Set<string>>(new Set())
+const selectedUrls = ref<string[]>([])
 const mediaTab = ref<'space' | 'all'>(props.space ? 'space' : 'all')
+const carouselFit = ref('cover')
 
 // Sections collapsed state
 const inPostCollapsed = ref(false)
@@ -76,20 +79,25 @@ const mediaAvailable = computed(() =>
 
 function handleClick(file: MediaEntry) {
   if (props.multiSelect) {
-    if (selectedUrls.value.has(file.url)) {
-      selectedUrls.value.delete(file.url)
+    const idx = selectedUrls.value.indexOf(file.url)
+    if (idx !== -1) {
+      selectedUrls.value.splice(idx, 1)
     } else {
-      selectedUrls.value.add(file.url)
+      selectedUrls.value.push(file.url)
     }
-    // Force reactivity
-    selectedUrls.value = new Set(selectedUrls.value)
   } else {
     emit('select', file.url)
   }
 }
 
 function confirmMultiSelect() {
-  emit('multi-select', Array.from(selectedUrls.value))
+  const options = props.snippetType === 'carousel' ? { fit: carouselFit.value } : undefined
+  emit('multi-select', [...selectedUrls.value], options)
+}
+
+/** Get the 1-based selection order number, or 0 if not selected */
+function selectionOrder(url: string): number {
+  return selectedUrls.value.indexOf(url) + 1
 }
 
 function handleFind(file: MediaEntry) {
@@ -110,7 +118,7 @@ async function handleUpload(event: Event) {
 }
 
 function isSelected(url: string) {
-  return selectedUrls.value.has(url)
+  return selectedUrls.value.includes(url)
 }
 </script>
 
@@ -120,8 +128,8 @@ function isSelected(url: string) {
     <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
       {{ title || (multiSelect ? 'Select Images' : 'Media') }}
       <span v-if="loading" class="text-amber-500">Loading...</span>
-      <span v-if="multiSelect && selectedUrls.size > 0" class="text-indigo-500 font-medium">
-        {{ selectedUrls.size }} selected
+      <span v-if="multiSelect && selectedUrls.length > 0" class="text-indigo-500 font-medium">
+        {{ selectedUrls.length }} selected
       </span>
     </div>
 
@@ -178,7 +186,9 @@ function isSelected(url: string) {
                 <img v-if="isImageFile(file.name)" :src="file.url" :alt="file.name" class="w-full h-full object-cover" loading="lazy">
                 <div v-else class="i-carbon-document text-2xl text-gray-300"></div>
                 <div v-if="isSelected(file.url)" class="absolute inset-0 bg-indigo-500/20 flex items-center justify-center">
-                  <div class="i-carbon-checkmark-filled text-xl text-indigo-600"></div>
+                  <span class="w-6 h-6 rounded-full bg-indigo-500 text-white text-xs font-bold flex items-center justify-center shadow">
+                    {{ selectionOrder(file.url) }}
+                  </span>
                 </div>
               </div>
               <div class="px-1.5 py-1">
@@ -212,7 +222,9 @@ function isSelected(url: string) {
                 <img v-if="isImageFile(file.name)" :src="file.url" :alt="file.name" class="w-full h-full object-cover" loading="lazy">
                 <div v-else class="i-carbon-document text-2xl text-gray-300"></div>
                 <div v-if="isSelected(file.url)" class="absolute inset-0 bg-indigo-500/20 flex items-center justify-center">
-                  <div class="i-carbon-checkmark-filled text-xl text-indigo-600"></div>
+                  <span class="w-6 h-6 rounded-full bg-indigo-500 text-white text-xs font-bold flex items-center justify-center shadow">
+                    {{ selectionOrder(file.url) }}
+                  </span>
                 </div>
               </div>
               <div class="px-1.5 py-1">
@@ -235,17 +247,29 @@ function isSelected(url: string) {
         Upload
         <input type="file" class="hidden" multiple accept="image/*,video/*" @change="handleUpload">
       </label>
+      <!-- Carousel fit selector -->
+      <div v-if="snippetType === 'carousel'" class="flex items-center gap-1.5">
+        <span class="text-[10px] text-gray-400">Fit</span>
+        <div class="flex rounded border border-gray-200 overflow-hidden">
+          <button v-for="f in ['cover', 'contain', 'stretch', 'original']" :key="f"
+            class="px-2 py-0.5 text-[10px] border-none cursor-pointer transition-colors capitalize"
+            :class="carouselFit === f ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-400 hover:bg-gray-50'"
+            @click="carouselFit = f"
+          >{{ f }}</button>
+        </div>
+      </div>
+
       <div class="flex-1"></div>
       <button
         v-if="multiSelect"
         class="px-3 py-1.5 text-xs rounded-md border-none cursor-pointer transition-colors"
-        :class="selectedUrls.size >= (minSelect || 2)
+        :class="selectedUrls.length >= (minSelect || 2)
           ? 'bg-indigo-500 text-white hover:bg-indigo-600'
           : 'bg-gray-200 text-gray-400 cursor-not-allowed'"
-        :disabled="selectedUrls.size < (minSelect || 2)"
+        :disabled="selectedUrls.length < (minSelect || 2)"
         @click="confirmMultiSelect"
       >
-        Insert {{ selectedUrls.size }} images
+        Insert {{ selectedUrls.length }} images
       </button>
     </div>
   </div>
