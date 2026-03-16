@@ -2,6 +2,33 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.32.0 - 2026-03-16
+#### Features
+- (**web**) resizable editor/preview split + fullscreen preview - (af918ce) - 0xdev
+#### Bug Fixes
+- (**web**) toolbar isDirty, preview on mount, media proxy, sidebar in diff - (09bb81b) - 0xdev
+- (**web**) split resize — flex overflow, iframe drag, lockable ratio - (6cb02b9) - 0xdev
+- (**web**) split resize bugs — wrong container, no CM6 reflow, tiny handle - (d64863c) - 0xdev
+#### Tests
+- (**web**) isolate E2E tests with unique posts + parallel execution - (15f0a4b) - 0xdev
+- (**web**) fix E2E tests for editor toolbar redesign - (c94a2d4) - 0xdev
+- (**web**) update E2E tests for toolbar redesign (partial) - (7f544e9) - 0xdev
+- (**web**) add E2E test for split lock toggle - (2e96aaa) - 0xdev
+- (**web**) update E2E tests for editor toolbar redesign - (f943edb) - 0xdev
+#### Refactoring
+- (**web**) remove Layout panel from editor - (29c168e) - 0xdev
+
+- - -
+
+## 0.35.0 - 2026-03-16
+### Package updates
+- web bumped to web-0.32.0
+### Global changes
+#### Refactoring
+- rename reload.py to devrun.py with Vite HMR workflow - (3f68245) - 0xdev
+
+- - -
+
 ## web-0.31.0 - 2026-03-15
 #### Features
 - (**web**) floating format bar on text selection - (160a4df) - 0xdev
