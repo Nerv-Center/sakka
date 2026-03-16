@@ -9,7 +9,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'open-media-picker': []
+  'open-media-picker': [mode?: 'single' | 'carousel' | 'compare']
   'import-file': [content: string]
 }>()
 
@@ -72,6 +72,13 @@ function insertSnippet(snippet: string, cursorOffset?: number) {
       : { anchor: from + finalSnippet.length },
   })
   view.focus()
+}
+
+function handleSnippetClick(s: SnippetDef) {
+  // Carousel and Compare open media picker in multi-select mode
+  if (s.label === 'Carousel') { emit('open-media-picker', 'carousel'); return }
+  if (s.label === 'Compare') { emit('open-media-picker', 'compare'); return }
+  insertSnippet(s.template, s.cursor)
 }
 
 function insertHeading() {
@@ -242,7 +249,7 @@ function insertLink() {
       :key="s.label"
       class="text-xs px-2 py-1 rounded bg-transparent border-none cursor-pointer text-gray-500 hover:text-gray-900 hover:bg-gray-200 transition-colors flex items-center gap-1"
       :title="`Insert ${s.label.toLowerCase()}`"
-      @click="insertSnippet(s.template, s.cursor)"
+      @click="handleSnippetClick(s)"
     >
       <div :class="`i-carbon-${s.icon} text-sm`"></div>
       {{ s.label }}

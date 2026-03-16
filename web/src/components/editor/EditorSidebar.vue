@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import type { VersionEntry, MediaEntry } from '@/api/types'
-import PostMediaPanel from './PostMediaPanel.vue'
+import MediaBrowser from './MediaBrowser.vue'
 import HistoryPanel from './HistoryPanel.vue'
 import LibraryBlock from './LibraryBlock.vue'
+import { useEditorState } from '@/composables/useEditorState'
+
+const { selectedSpace } = useEditorState()
 
 const TAB_KEY = 'sakka-sidebar-tab'
 const SIDE_KEY = 'sakka-sidebar-side'
@@ -125,7 +128,7 @@ const isFloating = computed(() => props.forceFloating || mode.value === 'floatin
       </div>
       <!-- Content -->
       <div class="flex-1 overflow-hidden flex flex-col">
-        <PostMediaPanel v-if="activeTab === 'media'" :body="body" :media-items="mediaItems" :loading="mediaLoading" class="flex-1" @insert="emit('media-insert', $event)" @find="emit('media-find', $event)" @media-changed="emit('media-changed')" />
+        <MediaBrowser v-if="activeTab === 'media'" :body="body" :media-items="mediaItems" :loading="mediaLoading" :space="selectedSpace" class="flex-1" @select="emit('media-insert', $event)" @find="emit('media-find', $event)" @media-changed="emit('media-changed')" />
         <HistoryPanel v-if="activeTab === 'history' && isEditing" :entries="historyEntries" :loading="historyLoading" :active-version-id="activeVersionId" :diff-loading="diffLoading" class="flex-1" @enter-diff="emit('enter-diff', $event)" />
         <LibraryBlock v-if="activeTab === 'library'" zone="panel" class="flex-1 overflow-y-auto" />
       </div>

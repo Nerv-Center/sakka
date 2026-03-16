@@ -7,7 +7,8 @@ import {
 } from '@/api/client'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
-import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
+import MediaBrowser from '@/components/editor/MediaBrowser.vue'
 import EditorToolbar from '@/components/editor/EditorToolbar.vue'
 import InsertToolbar from '@/components/editor/InsertToolbar.vue'
 import DiffBanner from '@/components/editor/DiffBanner.vue'
@@ -33,6 +34,7 @@ import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
 import { EDITOR_BLOCKS } from '@/editor/blocks'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
+import { ensureSakkaImport } from '@/editor/ensureImport'
 import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
 import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
 import PreviewPane from '@/components/editor/PreviewPane.vue'
@@ -171,6 +173,43 @@ const {
   showMediaPicker, allMedia, mediaLoading,
   handleMediaSelect, handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
 } = useEditorMedia({ editorView })
+
+// Media picker mode: 'single' for normal insert, 'carousel' or 'compare' for multi-select
+const mediaPickerMode = ref<'single' | 'carousel' | 'compare'>('single')
+
+function openMediaPicker(mode: 'single' | 'carousel' | 'compare' = 'single') {
+  mediaPickerMode.value = mode
+  showMediaPicker.value = true
+  // Load media if not already loaded
+  loadMediaPanel()
+}
+
+function handleMultiMediaSelect(urls: string[]) {
+  showMediaPicker.value = false
+  const view = editorView.value
+  if (!view || urls.length < 2) return
+
+  const filenames = urls.map(u => u.split('/').pop() ?? u)
+
+  let snippet: string
+  if (mediaPickerMode.value === 'carousel') {
+    const slides = filenames.map(f => `media("${f}")`).join(', ')
+    snippet = `#carousel(${slides})\n`
+  } else {
+    snippet = `#compare("${filenames[0]}", "${filenames[1]}")\n`
+  }
+
+  // Ensure imports
+  ensureSakkaImport(view, mediaPickerMode.value === 'carousel' ? 'carousel' : 'compare')
+  if (mediaPickerMode.value === 'carousel') ensureSakkaImport(view, 'media')
+
+  const { from, to } = view.state.selection.main
+  view.dispatch({
+    changes: { from, to, insert: snippet },
+    selection: { anchor: from + snippet.length },
+  })
+  view.focus()
+}
 
 const {
   draggingFile,
@@ -550,7 +589,7 @@ async function loadHistory() {
     </div>
 
     <!-- Insert toolbar (hidden in focus mode) -->
-    <InsertToolbar v-if="!focusMode" :editor-view="editorView" @open-media-picker="showMediaPicker = true" @import-file="handleImportFile" />
+    <InsertToolbar v-if="!focusMode" :editor-view="editorView" @open-media-picker="openMediaPicker($event || 'single')" @import-file="handleImportFile" />
 
     <!-- Focus mode tab bar -->
     <div v-if="focusMode" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">
@@ -764,11 +803,27 @@ async function loadHistory() {
     <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
 
     <!-- Media picker modal -->
-    <MediaPickerModal
+    <BaseModal
       v-if="showMediaPicker"
-      @select="handleMediaSelect"
+      :title="mediaPickerMode === 'carousel' ? 'Select Carousel Images' : mediaPickerMode === 'compare' ? 'Select Before & After' : 'Select Image'"
+      width="640px"
+      max-height="80vh"
       @close="showMediaPicker = false"
-    />
+    >
+      <MediaBrowser
+        :media-items="allMedia"
+        :loading="mediaLoading"
+        :body="body"
+        :space="selectedSpace"
+        :multi-select="mediaPickerMode !== 'single'"
+        :min-select="mediaPickerMode === 'compare' ? 2 : 2"
+        class="h-full"
+        @select="handleMediaSelect"
+        @multi-select="handleMultiMediaSelect"
+        @find="handleMediaFind"
+        @media-changed="handleMediaChanged"
+      />
+    </BaseModal>
 
     <!-- Settings dialogs (from ··· menu) -->
     <EditorDialog v-if="openDialog === 'publish'" title="Publish Settings" @close="openDialog = null">
