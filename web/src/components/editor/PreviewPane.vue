@@ -161,6 +161,157 @@ function enhanceComponents(root: Element) {
       })
     })
   })
+
+  // Carousel
+  root.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach((carousel) => {
+    const el = carousel as HTMLElement
+    el.dataset.enhanced = '1'
+    const track = el.querySelector('.carousel-track') as HTMLElement | null
+    const slides = Array.from(el.querySelectorAll('.carousel-slide'))
+    const prevBtn = el.querySelector('.carousel-prev')
+    const nextBtn = el.querySelector('.carousel-next')
+    const dotsEl = el.querySelector('.carousel-dots')
+    if (!track || slides.length < 2) return
+
+    let current = 0
+    const total = slides.length
+    const loop = el.dataset.loop !== 'false'
+    const autoplay = el.dataset.autoplay === 'true'
+    const interval = parseInt(el.dataset.interval || '') || 5000
+    let timer: ReturnType<typeof setInterval> | null = null
+
+    const dots: HTMLElement[] = []
+    if (dotsEl) {
+      slides.forEach((_, i) => {
+        const dot = document.createElement('button')
+        dot.className = 'carousel-dot' + (i === 0 ? ' carousel-dot-active' : '')
+        dot.setAttribute('aria-label', `Go to slide ${i + 1}`)
+        dot.addEventListener('click', () => goTo(i))
+        dotsEl.appendChild(dot)
+        dots.push(dot)
+      })
+    }
+
+    function goTo(idx: number) {
+      current = loop ? ((idx % total) + total) % total : Math.max(0, Math.min(total - 1, idx))
+      track!.style.transform = `translateX(-${current * 100}%)`
+      dots.forEach((d, i) => d.classList.toggle('carousel-dot-active', i === current))
+      resetAutoplay()
+    }
+
+    prevBtn?.addEventListener('click', () => goTo(current - 1))
+    nextBtn?.addEventListener('click', () => goTo(current + 1))
+
+    el.setAttribute('tabindex', '0')
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(current - 1) }
+      if (e.key === 'ArrowRight') { e.preventDefault(); goTo(current + 1) }
+    })
+
+    let startX = 0
+    el.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX }, { passive: true })
+    el.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].clientX - startX
+      if (Math.abs(dx) > 40) goTo(current + (dx < 0 ? 1 : -1))
+    }, { passive: true })
+
+    function resetAutoplay() {
+      if (timer) clearInterval(timer)
+      if (autoplay) timer = setInterval(() => goTo(current + 1), interval)
+    }
+    resetAutoplay()
+  })
+
+  // Compare slider
+  root.querySelectorAll('.sakka-compare:not([data-enhanced])').forEach((compare) => {
+    const el = compare as HTMLElement
+    el.dataset.enhanced = '1'
+    const afterEl = el.querySelector('.compare-after') as HTMLElement | null
+    const handle = el.querySelector('.compare-handle') as HTMLElement | null
+    if (!afterEl || !handle) return
+
+    const beforeMedia = el.querySelector('.compare-before') as HTMLVideoElement | null
+    const afterMedia = afterEl.querySelector('video, img') as HTMLElement | null
+    const playBtn = el.querySelector('.compare-play') as HTMLElement | null
+    const isVideo = beforeMedia?.tagName === 'VIDEO'
+    let dragging = false
+
+    function updatePosition(pct: number) {
+      pct = Math.max(0, Math.min(100, pct))
+      afterEl!.style.width = pct + '%'
+      handle!.style.left = pct + '%'
+      handle!.setAttribute('aria-valuenow', String(Math.round(pct)))
+    }
+
+    function pctFromEvent(e: MouseEvent | TouchEvent) {
+      const x = 'touches' in e ? e.touches[0].clientX : e.clientX
+      const rect = el.getBoundingClientRect()
+      return ((x - rect.left) / rect.width) * 100
+    }
+
+    updatePosition(parseFloat(el.dataset.position || '') || 50)
+
+    function syncWidth() {
+      if (afterMedia) (afterMedia as HTMLElement).style.width = el.offsetWidth + 'px'
+    }
+    syncWidth()
+
+    el.addEventListener('mousedown', (e) => {
+      if (playBtn?.contains(e.target as Node)) return
+      dragging = true
+      updatePosition(pctFromEvent(e))
+    })
+    // Use shadow root's host for document-level listeners
+    const docTarget = containerRef.value ?? document
+    docTarget.addEventListener('mousemove', ((e: Event) => {
+      if (dragging) updatePosition(pctFromEvent(e as MouseEvent))
+    }) as EventListener)
+    docTarget.addEventListener('mouseup', () => { dragging = false })
+
+    el.addEventListener('touchstart', (e) => {
+      if (playBtn?.contains(e.target as Node)) return
+      dragging = true
+      updatePosition(pctFromEvent(e))
+    }, { passive: true })
+    docTarget.addEventListener('touchmove', ((e: Event) => {
+      if (dragging) updatePosition(pctFromEvent(e as TouchEvent))
+    }) as EventListener, { passive: true })
+    docTarget.addEventListener('touchend', () => { dragging = false })
+
+    handle.addEventListener('keydown', (e) => {
+      const cur = parseFloat(handle.getAttribute('aria-valuenow') || '50')
+      if (e.key === 'ArrowLeft') { e.preventDefault(); updatePosition(cur - 5) }
+      if (e.key === 'ArrowRight') { e.preventDefault(); updatePosition(cur + 5) }
+    })
+
+    if (isVideo && playBtn && beforeMedia) {
+      const afterVideo = afterEl.querySelector('video')
+      let playing = false
+
+      function togglePlay() {
+        if (playing) {
+          beforeMedia!.pause()
+          afterVideo?.pause()
+          playBtn!.classList.remove('is-playing')
+        } else {
+          beforeMedia!.play()
+          afterVideo?.play()
+          playBtn!.classList.add('is-playing')
+        }
+        playing = !playing
+      }
+
+      playBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay() })
+
+      setInterval(() => {
+        if (playing && afterVideo && Math.abs(beforeMedia!.currentTime - afterVideo.currentTime) > 0.1) {
+          afterVideo.currentTime = beforeMedia!.currentTime
+        }
+      }, 500)
+    } else if (playBtn) {
+      playBtn.style.display = 'none'
+    }
+  })
 }
 
 function setupEditMode() {
