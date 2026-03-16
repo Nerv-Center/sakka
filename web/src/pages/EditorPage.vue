@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, type Compon
 import { useRoute, useRouter } from 'vue-router'
 import {
   getPost, listSpaces, listCategories, listTags,
-  getPostHistory, getSettings,
+  getPostHistory, getSettings, getThemeFile,
 } from '@/api/client'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -94,6 +94,9 @@ const previewLayout = ref<'split' | 'tab'>(
 const previewTabActive = ref<'editor' | 'preview'>('editor')
 // Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
 const activePanel = ref<string | null>(null)
+
+// --- Theme CSS for preview ---
+const previewThemeCss = ref('')
 
 // --- Image editor ---
 const previewEditMode = ref(false)
@@ -380,6 +383,13 @@ onMounted(async () => {
       slug: paramSlug ?? '',
     })
     ready = true
+
+    // Load theme CSS for preview (non-blocking)
+    const themeName = settings?.config.default_theme ?? 'default'
+    getThemeFile(themeName, 'static/style.css')
+      .then(f => { previewThemeCss.value = f.content })
+      .catch(() => {})
+
     // Load cached preview from IndexedDB (instant if body matches)
     // then compile fresh if needed
     if (showPreview.value) {
@@ -703,6 +713,7 @@ async function loadHistory() {
           <PreviewPane
             :html="previewHtml"
             :edit-mode="previewEditMode"
+            :theme-css="previewThemeCss"
             class="flex-1"
             :class="splitDragging ? 'pointer-events-none' : ''"
             @media-click="handleImageClick"

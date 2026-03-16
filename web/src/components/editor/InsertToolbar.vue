@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { type EditorView } from '@codemirror/view'
-import { type ShallowRef, ref, onMounted } from 'vue'
+import { ref, onMounted, type ShallowRef } from 'vue'
 import { getSnippets, type SnippetDef } from '@/api/client'
 import { ensureSakkaImport } from '@/editor/ensureImport'
 
 const props = defineProps<{
-  editorView: ShallowRef<EditorView | null>
+  editorView: EditorView | ShallowRef<EditorView | null> | null
 }>()
 
 const emit = defineEmits<{
@@ -27,6 +27,9 @@ onMounted(async () => {
       { label: 'Table', icon: 'table', template: '#sort-table(\n  headers: ([Col 1], [Col 2]),\n  (\n    ([Data], [Data]),\n  ),\n)\n', cursor: 23, builtin: true },
       { label: 'Accordion', icon: 'list', template: '#accordion("Title")[Content]\n', cursor: 12, builtin: true },
       { label: 'Spoiler', icon: 'view-off', template: '#spoiler[Content]\n', cursor: 9, builtin: true },
+      { label: 'Carousel', icon: 'carousel-horizontal', template: '#carousel(media("image1.jpg"), media("image2.jpg"), media("image3.jpg"))\n', cursor: 16, builtin: true },
+      { label: 'Compare', icon: 'compare', template: '#compare("before.jpg", "after.jpg")\n', cursor: 10, builtin: true },
+      { label: 'Media+Text', icon: 'split-screen', template: '#grid(\n  columns: (auto, 1fr),\n  gutter: 12pt,\n  media("image.jpg", width: 100%),\n  [\n    *Title*\\\n    _Description_\n\n    Content\n  ],\n)\n', cursor: 66, builtin: true },
     ]
   }
 })
@@ -35,8 +38,16 @@ onMounted(async () => {
  *  will auto-add the import if missing. */
 const SAKKA_HELPERS = ['accordion', 'spoiler', 'sort-table', 'media', 'youtube', 'carousel', 'compare', 'web-img', 'wikilink']
 
+function getView(): EditorView | null {
+  const ev = props.editorView
+  if (!ev) return null
+  // Handle both ShallowRef and raw EditorView
+  if ('value' in ev) return ev.value
+  return ev
+}
+
 function insertSnippet(snippet: string, cursorOffset?: number) {
-  const view = props.editorView.value
+  const view = getView()
   if (!view) return
 
   // Auto-import: if snippet uses a sakka.typ helper, ensure the import exists
@@ -46,17 +57,25 @@ function insertSnippet(snippet: string, cursorOffset?: number) {
   }
 
   const { from, to } = view.state.selection.main
+  const selected = view.state.sliceDoc(from, to)
+
+  // If text is selected and the snippet has a content placeholder, wrap the selection
+  let finalSnippet = snippet
+  if (selected && snippet.includes('Content')) {
+    finalSnippet = snippet.replace('Content', selected)
+  }
+
   view.dispatch({
-    changes: { from, to, insert: snippet },
+    changes: { from, to, insert: finalSnippet },
     selection: cursorOffset != null
       ? { anchor: from + cursorOffset }
-      : { anchor: from + snippet.length },
+      : { anchor: from + finalSnippet.length },
   })
   view.focus()
 }
 
 function insertHeading() {
-  const view = props.editorView.value
+  const view = getView()
   if (!view) return
   const { from } = view.state.selection.main
   const line = view.state.doc.lineAt(from)
@@ -74,7 +93,7 @@ function insertHeading() {
 }
 
 function insertBold() {
-  const view = props.editorView.value
+  const view = getView()
   if (!view) return
   const { from, to } = view.state.selection.main
   const selected = view.state.sliceDoc(from, to)
@@ -94,7 +113,7 @@ function insertBold() {
 }
 
 function insertItalic() {
-  const view = props.editorView.value
+  const view = getView()
   if (!view) return
   const { from, to } = view.state.selection.main
   const selected = view.state.sliceDoc(from, to)
@@ -134,7 +153,7 @@ function handleFileImport(e: Event) {
 }
 
 function insertLink() {
-  const view = props.editorView.value
+  const view = getView()
   if (!view) return
   const { from, to } = view.state.selection.main
   const selected = view.state.sliceDoc(from, to)

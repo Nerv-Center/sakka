@@ -4,6 +4,8 @@ import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 const props = defineProps<{
   html: string
   editMode: boolean
+  /** Theme CSS to inject into the Shadow DOM for accurate preview */
+  themeCss?: string
 }>()
 
 const emit = defineEmits<{
@@ -55,13 +57,110 @@ const baseStyles = `
 
 function render() {
   if (!shadowRoot) return
+  // Update theme CSS if changed
+  let themeEl = shadowRoot.querySelector('#theme-css') as HTMLStyleElement | null
+  if (props.themeCss) {
+    if (!themeEl) {
+      themeEl = document.createElement('style')
+      themeEl.id = 'theme-css'
+      shadowRoot.insertBefore(themeEl, shadowRoot.querySelector('.preview-root'))
+    }
+    themeEl.textContent = props.themeCss
+      .replace(/:root/g, ':host')
+      + '\n:host { --spoiler-blur: 12px; --spoiler-placeholder-bg: #111; --spoiler-placeholder-fg: #fff; }'
+  }
   const wrapper = shadowRoot.querySelector('.preview-root')
   if (wrapper) {
     wrapper.innerHTML = props.html
+    // Run component enhancements (spoiler labels, sortable tables, etc.)
+    enhanceComponents(wrapper)
   }
   if (props.editMode) {
     setupEditMode()
   }
+}
+
+/** Enhance interactive components inside the preview (scoped to the wrapper, not document) */
+function enhanceComponents(root: Element) {
+  // Spoiler: resolve i18n labels
+  const lang = (navigator.language || 'en').split('-')[0].toLowerCase()
+  root.querySelectorAll('.sakka-spoiler:not([data-label-set])').forEach((spoiler) => {
+    (spoiler as HTMLElement).dataset.labelSet = '1'
+    const raw = spoiler.getAttribute('data-labels')
+    if (!raw) return
+    try {
+      const labels = JSON.parse(raw)
+      const text = labels[lang] || labels['en'] || labels[Object.keys(labels)[0]] || ''
+      if (text) {
+        spoiler.querySelectorAll('.sp-btn-label').forEach((el) => { el.textContent = text })
+      }
+    } catch { /* ignore */ }
+  })
+
+  // Spoiler: wire checkbox + ARIA + click-to-rehide
+  root.querySelectorAll('.sp-toggle:not([data-enhanced])').forEach((checkbox) => {
+    const cb = checkbox as HTMLInputElement
+    cb.dataset.enhanced = '1'
+    const spoiler = cb.closest('.sakka-spoiler')
+    const wrap = spoiler ? spoiler.querySelector('.sp-wrap') : cb.nextElementSibling
+    const btn = wrap ? wrap.querySelector('.sp-btn') as HTMLElement | null : null
+    const body = wrap ? wrap.querySelector('.sp-body') as HTMLElement | null : null
+
+    if (btn) {
+      btn.setAttribute('role', 'button')
+      btn.setAttribute('tabindex', '0')
+      btn.setAttribute('aria-expanded', 'false')
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          cb.checked = true
+          cb.dispatchEvent(new Event('change'))
+        }
+      })
+      cb.addEventListener('change', () => {
+        btn.setAttribute('aria-expanded', cb.checked ? 'true' : 'false')
+      })
+    }
+
+    if (body && !body.querySelector('video')) {
+      body.addEventListener('click', () => {
+        if (!cb.checked) return
+        cb.checked = false
+        cb.dispatchEvent(new Event('change'))
+      })
+    }
+  })
+
+  // Sortable tables
+  root.querySelectorAll('table.sortable:not([data-enhanced])').forEach((table) => {
+    (table as HTMLElement).dataset.enhanced = '1'
+    const headerRow = table.querySelector('thead tr')
+    if (!headerRow) return
+    const ths = Array.from(headerRow.children) as HTMLElement[]
+    const baseText = ths.map(th => th.textContent || '')
+
+    ths.forEach((th, colIdx) => {
+      th.style.cursor = 'pointer'
+      th.style.userSelect = 'none'
+      th.addEventListener('click', () => {
+        const tbody = table.querySelector('tbody')
+        if (!tbody) return
+        const rows = Array.from(tbody.querySelectorAll('tr'))
+        const asc = th.dataset.sort !== 'asc'
+        ths.forEach((h, i) => { h.dataset.sort = ''; h.textContent = baseText[i] })
+        th.dataset.sort = asc ? 'asc' : 'desc'
+        th.textContent = baseText[colIdx] + (asc ? ' ▲' : ' ▼')
+        rows.sort((a, b) => {
+          const aText = (a.children[colIdx]?.textContent || '').trim()
+          const bText = (b.children[colIdx]?.textContent || '').trim()
+          const aNum = parseFloat(aText), bNum = parseFloat(bText)
+          if (!isNaN(aNum) && !isNaN(bNum)) return asc ? aNum - bNum : bNum - aNum
+          return asc ? aText.localeCompare(bText) : bText.localeCompare(aText)
+        })
+        rows.forEach(row => tbody.appendChild(row))
+      })
+    })
+  })
 }
 
 function setupEditMode() {
@@ -246,6 +345,7 @@ onMounted(() => {
 })
 
 watch(() => props.html, render)
+watch(() => props.themeCss, render)
 watch(() => props.editMode, (on) => {
   if (on) setupEditMode()
   else clearEditMode()

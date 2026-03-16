@@ -43,6 +43,27 @@ fn builtin_snippets() -> Vec<Snippet> {
             cursor: Some(9),
             builtin: true,
         },
+        Snippet {
+            label: "Carousel".into(),
+            icon: "carousel-horizontal".into(),
+            template: "#carousel(media(\"image1.jpg\"), media(\"image2.jpg\"), media(\"image3.jpg\"))\n".into(),
+            cursor: Some(16),
+            builtin: true,
+        },
+        Snippet {
+            label: "Compare".into(),
+            icon: "compare".into(),
+            template: "#compare(\"before.jpg\", \"after.jpg\")\n".into(),
+            cursor: Some(10),
+            builtin: true,
+        },
+        Snippet {
+            label: "Media+Text".into(),
+            icon: "split-screen".into(),
+            template: "#grid(\n  columns: (auto, 1fr),\n  gutter: 12pt,\n  media(\"image.jpg\", width: 100%),\n  [\n    *Title*\\\n    _Description_\n\n    Content\n  ],\n)\n".into(),
+            cursor: Some(66),
+            builtin: true,
+        },
     ]
 }
 
