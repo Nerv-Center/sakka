@@ -65,6 +65,26 @@ function insertSnippet(snippet: string, cursorOffset?: number) {
     finalSnippet = snippet.replace('Content', selected)
   }
 
+  // Block-level snippets (starting with #) should go on a new line
+  // to avoid inserting inside an existing expression
+  const isBlock = finalSnippet.startsWith('#')
+  if (isBlock && !selected) {
+    const line = view.state.doc.lineAt(from)
+    const lineText = line.text.trim()
+    if (lineText) {
+      // Current line has content — insert after the line
+      const insertAt = line.to
+      view.dispatch({
+        changes: { from: insertAt, insert: '\n' + finalSnippet },
+        selection: cursorOffset != null
+          ? { anchor: insertAt + 1 + cursorOffset }
+          : { anchor: insertAt + 1 + finalSnippet.length },
+      })
+      view.focus()
+      return
+    }
+  }
+
   view.dispatch({
     changes: { from, to, insert: finalSnippet },
     selection: cursorOffset != null

@@ -203,10 +203,15 @@ function handleMultiMediaSelect(urls: string[]) {
   ensureSakkaImport(view, mediaPickerMode.value === 'carousel' ? 'carousel' : 'compare')
   if (mediaPickerMode.value === 'carousel') ensureSakkaImport(view, 'media')
 
-  const { from, to } = view.state.selection.main
+  // Insert on a new line after the current line (not mid-expression)
+  const cursor = view.state.selection.main.head
+  const line = view.state.doc.lineAt(cursor)
+  const insertAt = line.to
+  const prefix = line.text.trim() ? '\n' : '' // add newline if current line has content
+
   view.dispatch({
-    changes: { from, to, insert: snippet },
-    selection: { anchor: from + snippet.length },
+    changes: { from: insertAt, insert: prefix + snippet },
+    selection: { anchor: insertAt + prefix.length + snippet.length },
   })
   view.focus()
 }
