@@ -1,5 +1,5 @@
-import { ref, shallowRef, type Ref } from 'vue'
-import { EditorState } from '@codemirror/state'
+import { ref, shallowRef, watch, type Ref } from 'vue'
+import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
@@ -41,6 +41,12 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const editorRef = ref<HTMLElement | null>(null)
   const editorView = shallowRef<EditorView | null>(null)
   const cursorPos = ref<CursorPosition>({ line: 1, col: 1, selected: 0 })
+
+  // Dynamic settings via CM6 compartments
+  const wordWrap = ref(localStorage.getItem('sakka-editor-wordwrap') === '1')
+  const fontSize = ref(parseInt(localStorage.getItem('sakka-editor-fontsize') ?? '13', 10))
+  const wrapCompartment = new Compartment()
+  const fontSizeCompartment = new Compartment()
 
   // Pre-fetch lib completions (fire-and-forget)
   listLibModules().then(mods => setLibCompletions(mods)).catch(() => {})
@@ -85,6 +91,11 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         }),
         gutterDiffExtension(),
         floatingToolbar(),
+        wrapCompartment.of(wordWrap.value ? EditorView.lineWrapping : []),
+        fontSizeCompartment.of(EditorView.theme({
+          '.cm-content': { fontSize: fontSize.value + 'px' },
+          '.cm-gutters': { fontSize: fontSize.value + 'px' },
+        })),
         EditorView.theme({
           '&': { height: '100%' },
           '.cm-scroller': { overflow: 'auto' },
@@ -154,6 +165,24 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     startHoverHighlighter()
   }
 
+  // Reconfigure compartments when settings change
+  watch(wordWrap, (wrap) => {
+    editorView.value?.dispatch({
+      effects: wrapCompartment.reconfigure(wrap ? EditorView.lineWrapping : []),
+    })
+    localStorage.setItem('sakka-editor-wordwrap', wrap ? '1' : '0')
+  })
+
+  watch(fontSize, (size) => {
+    editorView.value?.dispatch({
+      effects: fontSizeCompartment.reconfigure(EditorView.theme({
+        '.cm-content': { fontSize: size + 'px' },
+        '.cm-gutters': { fontSize: size + 'px' },
+      })),
+    })
+    localStorage.setItem('sakka-editor-fontsize', String(size))
+  })
+
   function resetBaseline() {
     if (!editorView.value) return
     editorView.value.dispatch({
@@ -167,5 +196,5 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     editorView.value = null
   }
 
-  return { editorRef, editorView, cursorPos, init, resetBaseline, destroy }
+  return { editorRef, editorView, cursorPos, wordWrap, fontSize, init, resetBaseline, destroy }
 }

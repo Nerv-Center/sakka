@@ -121,7 +121,7 @@ const draftAutosave = useDraftAutosave({
 const { pendingDraft, scheduleAutosave } = draftAutosave
 
 // --- CodeMirror ---
-const { editorRef, editorView, cursorPos, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
+const { editorRef, editorView, cursorPos, wordWrap, fontSize, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
   body,
   onDocChanged() {
     scheduleAutosave()
@@ -213,6 +213,8 @@ function syncSettings() {
   splitLocked.value = localStorage.getItem('sakka-editor-split-locked') === '1'
   splitRatio.value = parseFloat(localStorage.getItem('sakka-editor-split') ?? '50')
   sidebarModeRef.value = (localStorage.getItem('sakka-sidebar-mode') as 'inline' | 'floating') || 'inline'
+  wordWrap.value = localStorage.getItem('sakka-editor-wordwrap') === '1'
+  fontSize.value = parseInt(localStorage.getItem('sakka-editor-fontsize') ?? '13', 10)
 }
 
 // Sidebar mode
