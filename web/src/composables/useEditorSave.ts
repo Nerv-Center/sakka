@@ -45,6 +45,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   const router = useRouter()
   const saving = ref(false)
   const saveStatus = ref<'idle' | 'saved'>('idle')
+  const lastSavedAt = ref<number | null>(null)
 
   const canSave = computed(() =>
     opts.title.value.trim() !== '' &&
@@ -114,6 +115,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         router.replace(`/editor/${opts.selectedSpace.value}/${opts.selectedCategory.value}/${result.slug}`)
       }
       saveStatus.value = 'saved'
+      lastSavedAt.value = Date.now()
       opts.versionNote.value = ''
       opts.takeSnapshot()
       opts.draftAutosave.setServerHash(opts.title.value, opts.body.value)
@@ -163,7 +165,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   }
 
   return {
-    saving, saveStatus, canSave, hasScheduledDate,
+    saving, saveStatus, lastSavedAt, canSave, hasScheduledDate,
     saveDraft, publish, schedule, updatePublished, handleDelete,
   }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
+import { useLocale } from '@/composables/useLocale'
 
 defineProps<{
   saving: boolean
@@ -29,7 +30,8 @@ const emit = defineEmits<{
   'open-editor-settings': []
 }>()
 
-const { selectedSpace, selectedCategory, slug } = useEditorState()
+const { selectedSpace, selectedCategory, slug, date } = useEditorState()
+const { formatDate } = useLocale()
 
 const menuOpen = ref(false)
 
@@ -63,6 +65,8 @@ function menuAction(action: string) {
         <span>/</span>
         <span class="text-gray-600 font-medium truncate">{{ slug }}</span>
       </template>
+      <span v-if="date" class="text-gray-300 ml-1">&middot;</span>
+      <span v-if="date" class="text-gray-300 shrink-0">{{ formatDate(date) }}</span>
     </div>
 
     <div class="flex-1"></div>

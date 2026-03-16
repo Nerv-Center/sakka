@@ -152,7 +152,7 @@ const {
 
 // --- Save ---
 const {
-  saving, saveStatus, canSave, hasScheduledDate,
+  saving, saveStatus, lastSavedAt, canSave, hasScheduledDate,
   saveDraft, publish, schedule, updatePublished, handleDelete,
 } = useEditorSave({
   title, summary, tags, body, draft, date, versionNote,
@@ -313,8 +313,12 @@ watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, custo
 // --- Panel switching ---
 watch(showPreview, (on) => {
   localStorage.setItem('sakka-editor-preview', on ? '1' : '0')
-  if (on) compilePreview()
-  else focusMode.value = null
+  if (on) {
+    compilePreview()
+  } else {
+    focusMode.value = null
+    previewTabActive.value = 'editor' // reset tab so it opens on editor next time
+  }
 }, { immediate: true })
 
 watch(showSidebar, (on) => {
@@ -608,7 +612,7 @@ async function loadHistory() {
     </div>
 
     <!-- Status bar -->
-    <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" />
+    <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
 
     <!-- Media picker modal -->
     <MediaPickerModal

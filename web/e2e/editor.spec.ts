@@ -1700,3 +1700,39 @@ test.describe('Editor settings', () => {
     await page.evaluate(() => localStorage.setItem('sakka-editor-wordwrap', '0'))
   })
 })
+
+test.describe('Editor metadata display', () => {
+  test('breadcrumb shows creation date', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+
+    // Breadcrumb should contain the creation date (formatted)
+    const breadcrumb = page.locator('.flex.items-center.gap-1.text-xs.text-gray-400')
+    await expect(breadcrumb).toBeVisible()
+    // Date should be present as a subtle gray span after the slug
+    await expect(breadcrumb.locator('.text-gray-300').last()).toBeVisible()
+  })
+
+  test('status bar shows relative save time after saving', async ({ page }) => {
+    const slug = 'save-time-test'
+    await createTestPost(slug)
+    try {
+      await page.goto(`/_kanri/editor/example/general/${slug}`)
+      await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+      // Edit to make dirty
+      const titleInput = page.locator('input[placeholder="Post title"]')
+      await titleInput.fill('Save Time Test Modified')
+
+      // Save
+      await page.keyboard.press('Control+s')
+
+      // Status bar should show "Saved just now"
+      const statusBar = page.locator('.bg-\\[\\#1e1e2e\\]')
+      await expect(statusBar.getByText(/Saved just now/)).toBeVisible({ timeout: 5_000 })
+    } finally {
+      await deleteTestPost(slug)
+    }
+  })
+})
