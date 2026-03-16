@@ -189,6 +189,14 @@ function enterFocus(mode: 'editor' | 'preview') {
 function exitFocus() {
   focusMode.value = null
 }
+
+// Sidebar is floating when user preference is floating OR in focus mode
+const SIDEBAR_MODE_KEY = 'sakka-sidebar-mode'
+const sidebarIsFloating = computed(() =>
+  !!focusMode.value || (localStorage.getItem(SIDEBAR_MODE_KEY) ?? 'inline') === 'floating'
+)
+
+
 const splitZoneRef = ref<HTMLElement | null>(null)
 const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
 
@@ -311,7 +319,7 @@ async function loadHistory() {
   </template>
 
   <!-- Editor -->
-  <template v-else>
+  <div v-else class="flex-1 flex flex-col overflow-hidden relative">
     <!-- Toolbar -->
     <EditorToolbar
       :saving="saving"
@@ -423,7 +431,7 @@ async function loadHistory() {
     </div>
 
     <!-- Editor + Panels -->
-    <div class="flex-1 flex overflow-hidden">
+    <div class="flex-1 flex overflow-hidden relative">
       <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
       <div ref="splitZoneRef" class="flex-1 flex overflow-hidden min-w-0">
         <!-- Editor pane -->
@@ -524,9 +532,9 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Tabbed sidebar (hidden in focus mode) -->
+      <!-- Inline sidebar (only when not floating) -->
       <EditorSidebar
-        v-if="showSidebar && !focusMode"
+        v-if="showSidebar && !sidebarIsFloating"
         :body="body"
         :is-editing="isEditing"
         :media-items="allMedia"
@@ -568,7 +576,28 @@ async function loadHistory() {
     <EditorDialog v-if="openDialog === 'cover'" title="Cover Image" @close="openDialog = null">
       <CoverBlock zone="panel" />
     </EditorDialog>
-  </template>
+
+    <!-- Floating sidebar lives here (covers full editor area) -->
+    <EditorSidebar
+      v-if="showSidebar && sidebarIsFloating"
+      :body="body"
+      :is-editing="isEditing"
+      :force-floating="!!focusMode"
+      :media-items="allMedia"
+      :media-loading="mediaLoading"
+      :history-entries="historyEntries"
+      :history-loading="historyLoading"
+      :active-version-id="diffVersionId"
+      :diff-loading="diffLoading"
+      @media-insert="handleMediaInsert"
+      @media-find="handleMediaFind"
+      @media-changed="handleMediaChanged"
+      @enter-diff="enterDiffMode"
+      @load-history="loadHistory"
+      @load-media="loadMediaPanel"
+      @close="showSidebar = false"
+    />
+  </div>
 </template>
 
 <style>
