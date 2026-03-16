@@ -2,6 +2,33 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.37.0 - 2026-03-16
+#### Features
+- (**web**) snippet fixes, new snippets, themed preview with component JS - (e8a22d9) - 0xdev
+#### Bug Fixes
+- (**engine**) image alignment works inside spoilers and all containers - (b746d7f) - 0xdev
+
+- - -
+
+## web-0.36.0 - 2026-03-16
+#### Features
+- (**web**) unified MediaBrowser with space tabs + multi-select - (c7a38bb) - 0xdev
+- (**web**) port carousel + compare slider JS to Shadow DOM preview - (c1f4da8) - 0xdev
+- (**web**) snippet fixes, new snippets, themed preview with component JS - (e8a22d9) - 0xdev
+- (**web**) persistent preview cache with IndexedDB - (e360ada) - 0xdev
+#### Bug Fixes
+- (**web**) block snippets insert on new line, not mid-expression - (378d8ca) - 0xdev
+
+- - -
+
+## 0.39.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.36.0
+- engine bumped to engine-0.37.0
+### Global changes
+
+- - -
+
 ## web-0.35.0 - 2026-03-16
 #### Features
 - (**engine,web**) preview image editor with align/fit/width/height/scaling - (c368802) - 0xdev
