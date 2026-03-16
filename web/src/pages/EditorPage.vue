@@ -17,6 +17,7 @@ import EditorDialog from '@/components/ui/EditorDialog.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import CoverBlock from '@/components/editor/CoverBlock.vue'
+import EditorSettingsDialog from '@/components/editor/EditorSettingsDialog.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
 import { useEditorLayout } from '@/composables/useEditorLayout'
@@ -83,6 +84,10 @@ const loading = ref(!isNew.value)
 const error = ref('')
 const showPreview = ref(localStorage.getItem('sakka-editor-preview') === '1')
 const showSidebar = ref(localStorage.getItem('sakka-editor-sidebar') === '1')
+const previewLayout = ref<'split' | 'tab'>(
+  (localStorage.getItem('sakka-editor-preview-layout') as 'split' | 'tab') || 'split'
+)
+const previewTabActive = ref<'editor' | 'preview'>('editor')
 // Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
 const activePanel = ref<string | null>(null)
 
@@ -177,7 +182,7 @@ function handleImportFile(content: string) {
 }
 
 // --- Dialogs (from ··· menu) ---
-const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
+const openDialog = ref<'publish' | 'license' | 'cover' | 'editor-settings' | null>(null)
 
 // --- Focus mode (full-pane editor or preview with tab switching) ---
 type FocusMode = null | 'editor' | 'preview'
@@ -190,11 +195,31 @@ function exitFocus() {
   focusMode.value = null
 }
 
-// Sidebar is floating when user preference is floating OR in focus mode
-const SIDEBAR_MODE_KEY = 'sakka-sidebar-mode'
-const sidebarIsFloating = computed(() =>
-  !!focusMode.value || (localStorage.getItem(SIDEBAR_MODE_KEY) ?? 'inline') === 'floating'
+// Preview visibility: accounts for split, tab, and focus modes
+const previewVisible = computed(() => {
+  if (focusMode.value === 'preview') return true
+  if (!showPreview.value || diffMode.value) return false
+  if (previewLayout.value === 'tab') return previewTabActive.value === 'preview'
+  return true // split mode
+})
+
+const previewIsFullWidth = computed(() =>
+  focusMode.value === 'preview' || previewLayout.value === 'tab'
 )
+
+/** Re-read settings from localStorage after the settings dialog closes */
+function syncSettings() {
+  previewLayout.value = (localStorage.getItem('sakka-editor-preview-layout') as 'split' | 'tab') || 'split'
+  splitLocked.value = localStorage.getItem('sakka-editor-split-locked') === '1'
+  splitRatio.value = parseFloat(localStorage.getItem('sakka-editor-split') ?? '50')
+  sidebarModeRef.value = (localStorage.getItem('sakka-sidebar-mode') as 'inline' | 'floating') || 'inline'
+}
+
+// Sidebar mode
+const sidebarModeRef = ref<'inline' | 'floating'>(
+  (localStorage.getItem('sakka-sidebar-mode') as 'inline' | 'floating') || 'inline'
+)
+const sidebarIsFloating = computed(() => !!focusMode.value || sidebarModeRef.value === 'floating')
 
 
 const splitZoneRef = ref<HTMLElement | null>(null)
@@ -337,6 +362,7 @@ async function loadHistory() {
       @open-publish-settings="openDialog = 'publish'"
       @open-license="openDialog = 'license'"
       @open-cover="openDialog = 'cover'"
+      @open-editor-settings="openDialog = 'editor-settings'"
       @delete="handleDelete"
       @save-draft="saveDraft"
       @publish="publish"
@@ -430,6 +456,28 @@ async function loadHistory() {
       </button>
     </div>
 
+    <!-- Tab mode tab bar (not focus mode — header/format bar stay visible) -->
+    <div v-if="showPreview && previewLayout === 'tab' && !focusMode" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">
+      <button
+        class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
+        :class="previewTabActive === 'editor'
+          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          : 'border-b-transparent text-gray-400 hover:text-gray-600'"
+        @click="previewTabActive = 'editor'"
+      >
+        Editor
+      </button>
+      <button
+        class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
+        :class="previewTabActive === 'preview'
+          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          : 'border-b-transparent text-gray-400 hover:text-gray-600'"
+        @click="previewTabActive = 'preview'; compilePreview()"
+      >
+        Preview
+      </button>
+    </div>
+
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden relative">
       <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
@@ -437,8 +485,11 @@ async function loadHistory() {
         <!-- Editor pane -->
         <div
           class="overflow-hidden relative min-w-0"
-          :class="focusMode === 'preview' ? 'hidden' : ''"
-          :style="showPreview && !focusMode && !diffMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
+          :class="[
+            focusMode === 'preview' ? 'hidden' : '',
+            showPreview && previewLayout === 'tab' && !focusMode && previewTabActive !== 'editor' ? 'hidden' : '',
+          ]"
+          :style="showPreview && previewLayout === 'split' && !focusMode && !diffMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
           v-show="!diffMode || focusMode === 'editor'"
           @dragenter="onEditorDragEnter"
           @dragleave="onEditorDragLeave"
@@ -458,7 +509,7 @@ async function loadHistory() {
 
         <!-- Drag handle (only in normal split mode) -->
         <div
-          v-if="showPreview && !diffMode && !focusMode"
+          v-if="showPreview && previewLayout === 'split' && !diffMode && !focusMode"
           class="w-1.5 shrink-0 relative group flex items-center justify-center"
           :class="splitLocked
             ? 'cursor-default bg-gray-100'
@@ -495,14 +546,14 @@ async function loadHistory() {
           <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
         </DiffBanner>
 
-        <!-- Preview pane (split mode or focus:preview) -->
+        <!-- Preview pane (split, tab, or focus:preview) -->
         <div
-          v-if="(showPreview && !diffMode && !focusMode) || focusMode === 'preview'"
+          v-if="previewVisible"
           class="bg-white flex flex-col min-w-0"
-          :style="focusMode === 'preview' ? { flex: 1 } : { flex: (100 - splitRatio) + ' 1 0%' }"
+          :style="previewIsFullWidth ? { flex: 1 } : { flex: (100 - splitRatio) + ' 1 0%' }"
         >
-          <!-- Preview header (only in split mode, not focus) -->
-          <div v-if="!focusMode" class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
+          <!-- Preview header (only in split mode) -->
+          <div v-if="previewLayout === 'split' && !focusMode" class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
             Preview
             <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
             <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
@@ -576,6 +627,8 @@ async function loadHistory() {
     <EditorDialog v-if="openDialog === 'cover'" title="Cover Image" @close="openDialog = null">
       <CoverBlock zone="panel" />
     </EditorDialog>
+
+    <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @close="syncSettings(); openDialog = null" />
 
     <!-- Floating sidebar lives here (covers full editor area) -->
     <EditorSidebar

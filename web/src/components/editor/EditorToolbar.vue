@@ -26,6 +26,7 @@ const emit = defineEmits<{
   'open-publish-settings': []
   'open-license': []
   'open-cover': []
+  'open-editor-settings': []
 }>()
 
 const { selectedSpace, selectedCategory, slug } = useEditorState()
@@ -132,6 +133,10 @@ function menuAction(action: string) {
             <button class="dd-item" @click="menuAction('toggle-layout')">
               <div class="i-carbon-settings-adjust text-sm text-gray-400 w-4"></div>
               Layout editor
+            </button>
+            <button class="dd-item" @click="menuAction('open-editor-settings')">
+              <div class="i-carbon-settings text-sm text-gray-400 w-4"></div>
+              Editor settings
             </button>
 
             <template v-if="isEditing">

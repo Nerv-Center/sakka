@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   title: string
+  size?: 'md' | 'lg'
 }>()
 
 const emit = defineEmits<{
@@ -23,7 +24,7 @@ function onKeydown(e: KeyboardEvent) {
       @click="onOverlayClick"
       @keydown="onKeydown"
     >
-      <div class="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden" @click.stop>
+      <div class="bg-white rounded-xl shadow-xl w-full overflow-hidden" :class="size === 'lg' ? 'max-w-lg' : 'max-w-md'" @click.stop>
         <div class="flex items-center px-4 py-3 border-b border-gray-100">
           <span class="text-sm font-semibold text-gray-800">{{ title }}</span>
           <div class="flex-1"></div>
