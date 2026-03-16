@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.35.0 - 2026-03-16
+#### Features
+- (**engine,web**) preview image editor with align/fit/width/height/scaling - (c368802) - 0xdev
+- (**engine,web**) user preferences API with DB persistence - (9f39553) - 0xdev
+- (**web**) replace preview iframe with Shadow DOM - (78704cf) - 0xdev
+- (**web**) creation date in breadcrumb + relative save time in status bar - (48a4fbe) - 0xdev
+
+- - -
+
+## engine-0.36.0 - 2026-03-16
+#### Features
+- (**engine,web**) preview image editor with align/fit/width/height/scaling - (c368802) - 0xdev
+- (**engine,web**) user preferences API with DB persistence - (9f39553) - 0xdev
+
+- - -
+
+## 0.38.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.36.0
+- web bumped to web-0.35.0
+### Global changes
+
+- - -
+
 ## web-0.34.0 - 2026-03-16
 #### Features
 - (**web**) editor settings — tabbed dialog, word wrap, font size - (4773048) - 0xdev
