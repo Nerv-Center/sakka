@@ -1570,3 +1570,133 @@ test.describe('Editor toolbar redesign', () => {
     await expect(page.locator('button[title="Import .typ file"]')).toBeVisible()
   })
 })
+
+test.describe('Editor settings', () => {
+  test('settings dialog opens from overflow menu', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open overflow menu → Editor settings
+    await page.getByTitle('More options').click()
+    await page.getByText('Editor settings').click()
+
+    // Dialog should open with title
+    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+
+    // Should have Layout and Editor tabs
+    await expect(page.getByRole('button', { name: 'Layout' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Editor' })).toBeVisible()
+
+    // Should show sidebar settings on Layout tab by default
+    await expect(page.getByText('Sidebar mode')).toBeVisible()
+    await expect(page.getByText('Preview layout')).toBeVisible()
+  })
+
+  test('editor tab shows word wrap and font size', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    await page.getByTitle('More options').click()
+    await page.getByText('Editor settings').click()
+    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+
+    // Switch to Editor tab
+    await page.getByRole('button', { name: 'Editor' }).click()
+
+    // Should show word wrap and font size controls
+    await expect(page.getByText('Word wrap')).toBeVisible()
+    await expect(page.getByText('Font size')).toBeVisible()
+  })
+
+  test('sidebar mode toggle changes between inline and floating', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    await page.getByTitle('More options').click()
+    await page.getByText('Editor settings').click()
+    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+
+    // Click Floating
+    await page.getByRole('button', { name: 'Floating' }).click()
+
+    // Close dialog
+    await page.locator('.fixed button:has(div.i-carbon-close)').click()
+
+    // Open sidebar — should be floating (has backdrop)
+    await page.getByTitle(/sidebar/i).click()
+    await expect(page.locator('.absolute.inset-0.bg-black\\/8')).toBeVisible({ timeout: 5_000 })
+
+    // Reset to inline for other tests
+    await page.evaluate(() => localStorage.setItem('sakka-sidebar-mode', 'inline'))
+  })
+
+  test('preview layout toggle switches between split and tab', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Set to tab mode via settings
+    await page.getByTitle('More options').click()
+    await page.getByText('Editor settings').click()
+    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+    await page.getByRole('button', { name: 'Tab' }).click()
+    await page.locator('.fixed button:has(div.i-carbon-close)').click()
+
+    // Toggle preview on
+    await page.getByTitle(/preview/i).click()
+
+    // Should show tab bar with Editor/Preview tabs (not a split view)
+    await expect(page.getByRole('button', { name: 'Editor' })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('button', { name: 'Preview' })).toBeVisible()
+
+    // No drag handle in tab mode
+    await expect(page.locator('.cursor-col-resize')).not.toBeVisible()
+
+    // Click Preview tab — should show preview content
+    await page.getByRole('button', { name: 'Preview' }).click()
+    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+
+    // Reset to split for other tests
+    await page.evaluate(() => localStorage.setItem('sakka-editor-preview-layout', 'split'))
+  })
+
+  test('preferences persist to API and reload', async ({ page }) => {
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Set a preference via settings dialog
+    await page.getByTitle('More options').click()
+    await page.getByText('Editor settings').click()
+    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+
+    // Switch to Editor tab and toggle word wrap on
+    await page.getByRole('button', { name: 'Editor' }).click()
+    // Find and click the word wrap toggle (ToggleSwitch)
+    const wordWrapRow = page.locator('div', { hasText: 'Word wrap' }).last()
+    await wordWrapRow.locator('button[role="switch"]').click()
+
+    // Wait for debounced API save
+    await page.waitForTimeout(1000)
+
+    // Close dialog
+    await page.locator('.fixed button:has(div.i-carbon-close)').click()
+
+    // Verify via API that preference was saved
+    const token = await page.evaluate(() => localStorage.getItem('sakka_token'))
+    const res = await fetch(`${API}/user/preferences`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    const data = await res.json() as { preferences: Record<string, string> }
+    expect(data.preferences['word-wrap']).toBe('1')
+
+    // Reset
+    await fetch(`${API}/user/preferences`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ preferences: { 'word-wrap': '0' } }),
+    })
+    await page.evaluate(() => localStorage.setItem('sakka-editor-wordwrap', '0'))
+  })
+})

@@ -805,3 +805,16 @@ export function updateHomeSections(sections: Record<string, unknown>[]): Promise
     body: JSON.stringify({ sections }),
   })
 }
+
+// ── User preferences ───────────────────────────────────────────────────
+
+export function getUserPreferences(): Promise<{ preferences: Record<string, string> }> {
+  return request('/user/preferences')
+}
+
+export function updateUserPreferences(preferences: Record<string, string>): Promise<{ preferences: Record<string, string> }> {
+  return request('/user/preferences', {
+    method: 'PUT',
+    body: JSON.stringify({ preferences }),
+  })
+}

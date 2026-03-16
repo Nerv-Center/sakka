@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import { getUserPreferences, updateUserPreferences } from '@/api/client'
 
 const emit = defineEmits<{ close: []; change: [] }>()
 
@@ -13,19 +14,71 @@ const previewLayout = ref<'split' | 'tab'>('split')
 const wordWrap = ref(false)
 const fontSize = ref(13)
 
-onMounted(() => {
-  sidebarMode.value = (localStorage.getItem('sakka-sidebar-mode') as any) || 'inline'
-  sidebarSide.value = (localStorage.getItem('sakka-sidebar-side') as any) || 'right'
-  splitLocked.value = localStorage.getItem('sakka-editor-split-locked') === '1'
-  splitRatio.value = parseFloat(localStorage.getItem('sakka-editor-split') ?? '50')
-  previewLayout.value = (localStorage.getItem('sakka-editor-preview-layout') as any) || 'split'
-  wordWrap.value = localStorage.getItem('sakka-editor-wordwrap') === '1'
-  fontSize.value = parseInt(localStorage.getItem('sakka-editor-fontsize') ?? '13', 10)
+// Key mapping: localStorage key → preference key (same names for simplicity)
+const PREF_KEYS = {
+  'sakka-sidebar-mode': 'sidebar-mode',
+  'sakka-sidebar-side': 'sidebar-side',
+  'sakka-editor-split-locked': 'split-locked',
+  'sakka-editor-split': 'split-ratio',
+  'sakka-editor-preview-layout': 'preview-layout',
+  'sakka-editor-wordwrap': 'word-wrap',
+  'sakka-editor-fontsize': 'font-size',
+} as const
+
+function loadFromMap(prefs: Record<string, string>) {
+  sidebarMode.value = (prefs['sidebar-mode'] as any) || 'inline'
+  sidebarSide.value = (prefs['sidebar-side'] as any) || 'right'
+  splitLocked.value = prefs['split-locked'] === '1'
+  splitRatio.value = parseFloat(prefs['split-ratio'] ?? '50')
+  previewLayout.value = (prefs['preview-layout'] as any) || 'split'
+  wordWrap.value = prefs['word-wrap'] === '1'
+  fontSize.value = parseInt(prefs['font-size'] ?? '13', 10)
+}
+
+onMounted(async () => {
+  // Load from localStorage first (fast)
+  const local: Record<string, string> = {}
+  for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
+    const val = localStorage.getItem(lsKey)
+    if (val) local[prefKey] = val
+  }
+  loadFromMap(local)
+
+  // Then try to load from API (authoritative, overrides local)
+  try {
+    const { preferences } = await getUserPreferences()
+    if (Object.keys(preferences).length > 0) {
+      loadFromMap(preferences)
+      // Sync API values back to localStorage
+      for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
+        if (preferences[prefKey]) localStorage.setItem(lsKey, preferences[prefKey])
+      }
+      emit('change')
+    }
+  } catch {
+    // API unavailable — localStorage values are fine
+  }
 })
 
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
 function set(key: string, value: string) {
+  // Write to localStorage immediately (fast local cache)
   localStorage.setItem(key, value)
   emit('change')
+
+  // Debounce API save (batch rapid changes like slider drags)
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(saveToApi, 500)
+}
+
+function saveToApi() {
+  const prefs: Record<string, string> = {}
+  for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
+    const val = localStorage.getItem(lsKey)
+    if (val) prefs[prefKey] = val
+  }
+  updateUserPreferences(prefs).catch(() => {})
 }
 
 function setSidebarMode(mode: 'inline' | 'floating') { sidebarMode.value = mode; set('sakka-sidebar-mode', mode) }

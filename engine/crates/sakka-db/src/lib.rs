@@ -17,6 +17,7 @@ pub mod posts;
 pub mod sessions;
 pub mod settings;
 pub mod totp;
+pub mod user_preferences;
 pub mod users;
 
 pub async fn init(project_dir: &Path) -> Result<SqlitePool> {

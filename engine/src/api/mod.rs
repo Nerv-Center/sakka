@@ -17,6 +17,7 @@ pub mod honeypot_handler;
 pub mod invitations_handler;
 pub mod oidc;
 pub mod permissions_handler;
+pub mod preferences_handler;
 pub mod totp_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
@@ -437,6 +438,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/components/{name}/config", axum::routing::put(components::update_config))
         .route("/layout", axum::routing::put(layout::update_layout))
         .route("/home-sections", axum::routing::put(home_sections::update_home_sections))
+        .route("/user/preferences", get(preferences_handler::get_preferences).put(preferences_handler::update_preferences))
         .route("/admin/settings/export",        get(settings::export_settings))
         .route("/admin/settings/import",        post(settings::import_settings))
         .route("/admin/audit",                  get(audit_handler::list))
