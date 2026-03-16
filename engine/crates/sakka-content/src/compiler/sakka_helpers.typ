@@ -92,7 +92,7 @@
 /// #media("pixel-art.png", scaling: "pixelated")            // crisp pixels
 /// #media("hero.jpg", width: 100%, height: 400pt, fit: "cover") // hero
 /// ```
-#let media(src, alt: "", caption: none, width: 100%, height: auto, fit: "cover", scaling: none) = {
+#let media(src, alt: "", caption: none, width: 100%, height: auto, fit: "cover", scaling: none, align: left) = {
   let url = if src.starts-with("http://") or src.starts-with("https://") {
     src
   } else {
@@ -103,6 +103,13 @@
   let w = _to-css(width)
   let h = _to-css(height)
   let has-height = h != "auto"
+
+  // Convert alignment to CSS text-align value.
+  // Accepts native Typst alignment (left, center, right) or string fallback.
+  let css-align = if type(align) == str { align }
+    else if align == center { "center" }
+    else if align == right { "right" }
+    else { "left" }
 
   // Build style string
   let style = "width:" + w + "; height:" + h + "; border-radius:8px"
@@ -129,12 +136,17 @@
       loading: "lazy",
     ))
   }
-  if caption != none {
+  let result = if caption != none {
     html.elem("figure",
       elem + html.elem("figcaption", caption)
     )
   } else {
     elem
+  }
+  if css-align != "left" {
+    html.elem("div", attrs: (style: "text-align:" + css-align), result)
+  } else {
+    result
   }
 }
 

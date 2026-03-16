@@ -4,7 +4,7 @@ import EditorDialog from '@/components/ui/EditorDialog.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { getUserPreferences, updateUserPreferences } from '@/api/client'
 
-const emit = defineEmits<{ close: []; change: [] }>()
+const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
 
 const sidebarMode = ref<'inline' | 'floating'>('inline')
 const sidebarSide = ref<'left' | 'right'>('right')
@@ -225,14 +225,26 @@ const activeTab = ref<SettingsTab>('layout')
         <!-- Preview -->
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Preview</h3>
-          <div class="flex items-center justify-between">
-            <div>
-              <div class="text-sm text-gray-700">Layout</div>
-              <div class="text-xs text-gray-400 mt-0.5">Split: side by side. Tab: full-width swap.</div>
+          <div class="space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Layout</div>
+                <div class="text-xs text-gray-400 mt-0.5">Split: side by side. Tab: full-width swap.</div>
+              </div>
+              <div class="flex rounded-md border border-gray-200 overflow-hidden">
+                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('split')">Split</button>
+                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('tab')">Tab</button>
+              </div>
             </div>
-            <div class="flex rounded-md border border-gray-200 overflow-hidden">
-              <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('split')">Split</button>
-              <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('tab')">Tab</button>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Preview cache</div>
+                <div class="text-xs text-gray-400 mt-0.5">Cached previews skip recompilation.</div>
+              </div>
+              <button
+                class="px-3 py-1.5 text-xs rounded-md border border-gray-200 text-gray-500 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+                @click="emit('clear-cache')"
+              >Clear cache</button>
             </div>
           </div>
         </div>

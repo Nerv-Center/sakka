@@ -4,6 +4,9 @@ import { icons as carbonIcons } from '@iconify-json/carbon'
 export default defineConfig({
   safelist: [
     'i-carbon-color-palette',
+    'i-sakka-img-align-left',
+    'i-sakka-img-align-center',
+    'i-sakka-img-align-right',
     'i-carbon-text-font',
     'i-carbon-grid',
     'i-carbon-image',
@@ -63,6 +66,44 @@ export default defineConfig({
                 '<rect x="-16.97" y="-1.25" width="33.94" height="2.5" rx="1.25" fill="currentColor" transform="translate(20,20) rotate(-45)"/>',
                 '<rect x="-11.31" y="-1.25" width="22.63" height="2.5" rx="1.25" fill="currentColor" transform="translate(24,24) rotate(-45)"/>',
                 '<rect x="-5.66" y="-1.25" width="11.31" height="2.5" rx="1.25" fill="currentColor" transform="translate(28,28) rotate(-45)"/>',
+              ].join(''),
+            },
+            // Image alignment icons (Ant Design style — image block + text lines)
+            'img-align-left': {
+              body: [
+                // Image block (left)
+                '<rect x="2" y="4" width="12" height="10" rx="1.5" fill="currentColor"/>',
+                // Text lines (right of image)
+                '<rect x="16" y="5" width="14" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                '<rect x="16" y="9" width="10" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                // Full-width lines below
+                '<rect x="2" y="17" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                '<rect x="2" y="22" width="22" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                '<rect x="2" y="27" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+              ].join(''),
+            },
+            'img-align-center': {
+              body: [
+                // Text line above
+                '<rect x="2" y="2" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                // Image block (centered)
+                '<rect x="7" y="7" width="18" height="10" rx="1.5" fill="currentColor"/>',
+                // Text lines below
+                '<rect x="2" y="20" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                '<rect x="5" y="25" width="22" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+              ].join(''),
+            },
+            'img-align-right': {
+              body: [
+                // Text lines (left of image)
+                '<rect x="2" y="5" width="14" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                '<rect x="6" y="9" width="10" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                // Image block (right)
+                '<rect x="18" y="4" width="12" height="10" rx="1.5" fill="currentColor"/>',
+                // Full-width lines below
+                '<rect x="2" y="17" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                '<rect x="2" y="22" width="22" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+                '<rect x="2" y="27" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
               ].join(''),
             },
           },

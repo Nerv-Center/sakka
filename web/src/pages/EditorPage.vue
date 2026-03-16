@@ -32,6 +32,9 @@ import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
 import { EDITOR_BLOCKS } from '@/editor/blocks'
+import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
+import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
+import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
 
 const { formatRelative } = useLocale()
 
@@ -91,9 +94,24 @@ const previewTabActive = ref<'editor' | 'preview'>('editor')
 // Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
 const activePanel = ref<string | null>(null)
 
+// --- Image editor ---
+const previewEditMode = ref(false)
+const editingImage = ref<{
+  line: number
+  params: import('@/editor/mediaParams').MediaParams
+  /** Click position for floating popover (focus/tab mode) */
+  top?: number
+  left?: number
+} | null>(null)
+
+const imageEditorIsDocked = computed(() =>
+  !focusMode.value && previewLayout.value === 'split'
+)
+
 const {
   previewSrcdoc, previewStatus,
   schedulePreview, compilePreview,
+  clearCache: clearPreviewCache,
   cleanup: cleanupPreview,
 } = useEditorPreview(body, showPreview)
 
@@ -168,6 +186,73 @@ const {
     clearDraft: draftAutosave.clearDraft,
   },
   reloadHistory() { if (showSidebar.value) loadHistory() },
+})
+
+// --- Image editor ---
+function handleImageClick(event: MessageEvent) {
+  if (event.data?.type !== 'sakka-media-click') return
+  const { line, top, left } = event.data as { line: number; top?: number; left?: number }
+
+  const view = editorView.value
+  if (!view) return
+
+  const docLine = view.state.doc.line(line)
+  const params = parseMediaCall(docLine.text)
+  if (!params) return
+
+  editingImage.value = { line, params, top, left }
+}
+
+function handleImageUpdate(params: MediaParams) {
+  if (!editingImage.value || !editorView.value) return
+
+  const line = editingImage.value.line
+  const docLine = editorView.value.state.doc.line(line)
+  const newText = replaceMediaOnLine(docLine.text, params)
+
+  editorView.value.dispatch({
+    changes: { from: docLine.from, to: docLine.to, insert: newText },
+  })
+
+  editingImage.value = { ...editingImage.value, params }
+}
+
+function closeImageEditor() {
+  editingImage.value = null
+}
+
+// Listen for messages from the preview iframe
+if (typeof window !== 'undefined') {
+  window.addEventListener('message', handleImageClick)
+}
+
+// Preview srcdoc with edit mode script injected
+const previewSrcdocWithEditMode = computed(() => {
+  if (!previewEditMode.value) return previewSrcdoc.value
+
+  // Inject a script that highlights media elements and handles clicks
+  const editScript = `<script>
+    document.addEventListener('DOMContentLoaded', function() {
+      var style = document.createElement('style');
+      style.textContent = '[data-media-line]{cursor:pointer;outline:2px solid transparent;transition:outline-color 0.15s;border-radius:8px}[data-media-line]:hover{outline-color:#818cf8}';
+      document.head.appendChild(style);
+
+      document.addEventListener('click', function(e) {
+        var el = e.target.closest('[data-media-line]');
+        if (!el) return;
+        e.preventDefault();
+        var rect = el.getBoundingClientRect();
+        window.parent.postMessage({
+          type: 'sakka-media-click',
+          line: parseInt(el.dataset.mediaLine, 10),
+          top: rect.bottom + window.scrollY,
+          left: rect.left,
+        }, '*');
+      });
+    });
+  <\/script>`
+
+  return previewSrcdoc.value.replace('</head>', editScript + '</head>')
 })
 
 // --- Import .typ file ---
@@ -296,6 +381,7 @@ watch(selectedSpace, async (sb) => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('message', handleImageClick)
   layoutEditMode.value = false
   destroyCM()
   es.editorView.value = null
@@ -555,7 +641,7 @@ async function loadHistory() {
         <!-- Preview pane (split, tab, or focus:preview) -->
         <div
           v-if="previewVisible"
-          class="bg-white flex flex-col min-w-0"
+          class="bg-white flex flex-col min-w-0 relative"
           :style="previewIsFullWidth ? { flex: 1 } : { flex: (100 - splitRatio) + ' 1 0%' }"
         >
           <!-- Preview header (only in split mode) -->
@@ -564,6 +650,15 @@ async function loadHistory() {
             <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
             <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
             <div class="flex-1"></div>
+            <!-- Edit images mode toggle -->
+            <button
+              class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
+              :class="previewEditMode ? 'text-indigo-500 bg-indigo-50' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
+              :title="previewEditMode ? 'Exit image editing' : 'Edit images'"
+              @click="previewEditMode = !previewEditMode; if (!previewEditMode) closeImageEditor()"
+            >
+              <div class="i-carbon-image-search text-sm"></div>
+            </button>
             <button
               class="bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
               :class="splitLocked ? 'text-amber-400 hover:text-amber-500' : 'text-gray-300 hover:text-gray-500'"
@@ -581,11 +676,27 @@ async function loadHistory() {
             </button>
           </div>
           <iframe
-            :srcdoc="previewSrcdoc"
-            sandbox="allow-same-origin"
+            :srcdoc="previewSrcdocWithEditMode"
+            sandbox="allow-same-origin allow-scripts"
             class="w-full flex-1 border-none bg-white"
             :class="splitDragging ? 'pointer-events-none' : ''"
           ></iframe>
+
+          <!-- Image editor: docked bottom panel in split mode, floating popover in focus/tab -->
+          <ImageEditPanel
+            v-if="editingImage && imageEditorIsDocked"
+            :params="editingImage.params"
+            @update="handleImageUpdate"
+            @close="closeImageEditor"
+          />
+          <ImageEditPopover
+            v-if="editingImage && !imageEditorIsDocked"
+            :params="editingImage.params"
+            :top="editingImage.top ?? 100"
+            :left="editingImage.left ?? 100"
+            @update="handleImageUpdate"
+            @close="closeImageEditor"
+          />
         </div>
       </div>
 
@@ -634,7 +745,7 @@ async function loadHistory() {
       <CoverBlock zone="panel" />
     </EditorDialog>
 
-    <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @close="syncSettings(); openDialog = null" />
+    <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearPreviewCache(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
     <!-- Floating sidebar lives here (covers full editor area) -->
     <EditorSidebar
