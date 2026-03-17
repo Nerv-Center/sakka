@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.38.0 - 2026-03-17
+#### Features
+- (**engine**) add spoiler "redacted" style + rename "black" to "block" - (8f7ea67) - 0xdev
+- (**web**) inline slug editing + hide LocationBlock for existing posts - (135f5d8) - 0xdev
+- (**web**) address-bar breadcrumb with clickable navigation - (95899b5) - 0xdev
+#### Bug Fixes
+- (**web**) inject SVG pixelate filters into preview shadow DOM - (ac12b68) - 0xdev
+
+- - -
+
+## engine-0.39.0 - 2026-03-17
+#### Features
+- (**engine**) add spoiler "redacted" style + rename "black" to "block" - (8f7ea67) - 0xdev
+
+- - -
+
+## 0.41.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.39.0
+- web bumped to web-0.38.0
+### Global changes
+
+- - -
+
 ## web-0.37.0 - 2026-03-17
 #### Features
 - (**web**) carousel fit selector in media picker + snippet fixes - (45208f2) - 0xdev
