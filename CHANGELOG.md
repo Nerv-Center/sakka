@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.40.0 - 2026-03-17
+#### Features
+- (**web**) drag-to-reorder blocks in editor preview - (413fddb) - 0xdev
+#### Bug Fixes
+- (**web**) stable tooltip width across tab switches - (b377307) - 0xdev
+#### Tests
+- (**web**) regression tests for session fixes - (ff2753e) - 0xdev
+- (**web**) regression tests for session fixes - (70c3afe) - 0xdev
+#### Refactoring
+- (**web**) rename preview modes to pan/block - (2649134) - 0xdev
+
+- - -
+
+## 0.43.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.40.0
+### Global changes
+
+- - -
+
 ## engine-0.39.1 - 2026-03-17
 #### Bug Fixes
 - (**engine**) LSP stub without html.elem for proper tinymist diagnostics - (60c1d5e) - 0xdev
