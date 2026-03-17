@@ -74,19 +74,15 @@ const isFloating = computed(() => props.forceFloating || mode.value === 'floatin
 
 <template>
   <!--
-    Single root element. In floating mode it's an absolute overlay container.
-    In inline mode it's the panel itself as a flex child.
+    Floating mode: fixed panel on the viewport edge, below the admin nav sidebar.
+    Teleported to body so it escapes any overflow:hidden ancestors.
   -->
-  <div
-    v-if="isFloating"
-    class="absolute inset-0 z-20"
-  >
-    <!-- Backdrop -->
-    <div class="absolute inset-0 bg-black/8" @click="emit('close')"></div>
-    <!-- Panel -->
+  <Teleport to="body">
+    <div v-if="isFloating" class="floating-sidebar-backdrop" @click="emit('close')"></div>
     <div
-      class="absolute top-0 bottom-0 z-10 w-76 bg-white flex flex-col overflow-hidden shadow-xl"
-      :class="side === 'left' ? 'left-0 border-r border-gray-200' : 'right-0 border-l border-gray-200'"
+      v-if="isFloating"
+      class="floating-sidebar"
+      :class="side === 'left' ? 'floating-sidebar--left' : 'floating-sidebar--right'"
     >
       <!-- Tab strip -->
       <div class="flex border-b border-gray-200 bg-gray-50/80 shrink-0">
@@ -133,11 +129,10 @@ const isFloating = computed(() => props.forceFloating || mode.value === 'floatin
         <LibraryBlock v-if="activeTab === 'library'" zone="panel" class="flex-1 overflow-y-auto" />
       </div>
     </div>
-  </div>
-
+  </Teleport>
   <!-- INLINE MODE: direct flex child -->
   <div
-    v-else
+    v-if="!isFloating"
     class="w-76 bg-white flex flex-col overflow-hidden shrink-0"
     :class="side === 'left' ? 'order-first border-r border-gray-200' : 'order-last border-l border-gray-200'"
   >
@@ -180,9 +175,44 @@ const isFloating = computed(() => props.forceFloating || mode.value === 'floatin
     </div>
     <!-- Content -->
     <div class="flex-1 overflow-hidden flex flex-col">
-      <PostMediaPanel v-if="activeTab === 'media'" :body="body" :media-items="mediaItems" :loading="mediaLoading" class="flex-1" @insert="emit('media-insert', $event)" @find="emit('media-find', $event)" @media-changed="emit('media-changed')" />
+      <MediaBrowser v-if="activeTab === 'media'" :body="body" :media-items="mediaItems" :loading="mediaLoading" :space="selectedSpace" class="flex-1" @select="emit('media-insert', $event)" @find="emit('media-find', $event)" @media-changed="emit('media-changed')" />
       <HistoryPanel v-if="activeTab === 'history' && isEditing" :entries="historyEntries" :loading="historyLoading" :active-version-id="activeVersionId" :diff-loading="diffLoading" class="flex-1" @enter-diff="emit('enter-diff', $event)" />
       <LibraryBlock v-if="activeTab === 'library'" zone="panel" class="flex-1 overflow-y-auto" />
     </div>
   </div>
 </template>
+
+<style scoped>
+.floating-sidebar-backdrop {
+  position: fixed;
+  top: var(--editor-toolbar-bottom, 0);
+  left: 13.75rem;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.08);
+  z-index: 40;
+}
+
+.floating-sidebar {
+  position: fixed;
+  top: var(--editor-toolbar-bottom, 0);
+  bottom: 0;
+  width: 19rem;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.08);
+  z-index: 41;
+}
+
+.floating-sidebar--right {
+  right: 0;
+  border-left: 1px solid #e5e7eb;
+}
+
+.floating-sidebar--left {
+  left: 13.75rem;
+  border-right: 1px solid #e5e7eb;
+}
+</style>

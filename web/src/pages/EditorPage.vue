@@ -97,6 +97,9 @@ const previewTabActive = ref<'editor' | 'preview'>('editor')
 // Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
 const activePanel = ref<string | null>(null)
 
+// --- Toolbar ref (for floating sidebar CSS var) ---
+const toolbarRef = ref<HTMLElement | null>(null)
+
 // --- Theme CSS for preview ---
 const previewThemeCss = ref('')
 
@@ -423,6 +426,13 @@ onMounted(async () => {
     const settings = await settingsPromise
     loading.value = false
     await nextTick()
+
+    // Set CSS var for floating sidebar top offset (below the toolbar)
+    if (toolbarRef.value) {
+      const bottom = toolbarRef.value.getBoundingClientRect().bottom
+      document.documentElement.style.setProperty('--editor-toolbar-bottom', `${bottom}px`)
+    }
+
     await initCM({
       enabled: settings?.config.editor?.tinymist_lsp ?? false,
       projectRootUri: settings?.project_root_uri ?? '',
@@ -465,6 +475,7 @@ watch(selectedSpace, async (sb) => {
 })
 
 onBeforeUnmount(() => {
+  document.documentElement.style.removeProperty('--editor-toolbar-bottom')
   layoutEditMode.value = false
   destroyCM()
   es.editorView.value = null
@@ -521,6 +532,7 @@ async function loadHistory() {
   <!-- Editor -->
   <div v-else class="flex-1 flex flex-col overflow-hidden relative">
     <!-- Toolbar -->
+    <div ref="toolbarRef">
     <EditorToolbar
       :saving="saving"
       :can-save="canSave"
@@ -544,6 +556,7 @@ async function loadHistory() {
       @schedule="schedule"
       @update="updatePublished"
     />
+    </div>
 
     <!-- Error -->
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
@@ -786,7 +799,7 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Inline sidebar (only when not floating) -->
+      <!-- Inline sidebar -->
       <EditorSidebar
         v-if="showSidebar && !sidebarIsFloating"
         :body="body"
@@ -807,6 +820,27 @@ async function loadHistory() {
       />
 
     </div>
+
+    <!-- Floating sidebar (teleports to body) -->
+    <EditorSidebar
+      v-if="showSidebar && sidebarIsFloating"
+      :body="body"
+      :is-editing="isEditing"
+      :force-floating="true"
+      :media-items="allMedia"
+      :media-loading="mediaLoading"
+      :history-entries="historyEntries"
+      :history-loading="historyLoading"
+      :active-version-id="diffVersionId"
+      :diff-loading="diffLoading"
+      @media-insert="handleMediaInsert"
+      @media-find="handleMediaFind"
+      @media-changed="handleMediaChanged"
+      @enter-diff="enterDiffMode"
+      @load-history="loadHistory"
+      @load-media="loadMediaPanel"
+      @close="showSidebar = false"
+    />
 
     <!-- Status bar -->
     <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
@@ -850,26 +884,6 @@ async function loadHistory() {
 
     <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
-    <!-- Floating sidebar lives here (covers full editor area) -->
-    <EditorSidebar
-      v-if="showSidebar && sidebarIsFloating"
-      :body="body"
-      :is-editing="isEditing"
-      :force-floating="!!focusMode"
-      :media-items="allMedia"
-      :media-loading="mediaLoading"
-      :history-entries="historyEntries"
-      :history-loading="historyLoading"
-      :active-version-id="diffVersionId"
-      :diff-loading="diffLoading"
-      @media-insert="handleMediaInsert"
-      @media-find="handleMediaFind"
-      @media-changed="handleMediaChanged"
-      @enter-diff="enterDiffMode"
-      @load-history="loadHistory"
-      @load-media="loadMediaPanel"
-      @close="showSidebar = false"
-    />
   </div>
 </template>
 
