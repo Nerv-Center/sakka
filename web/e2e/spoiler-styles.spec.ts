@@ -134,6 +134,73 @@ Text before #spoiler(style: "redacted")[secret text] text after.
   })
 })
 
+test.describe.serial('Block drag-to-reorder', () => {
+  const SLUG = 'block-drag-test'
+  const body = `#import "sakka.typ": spoiler
+
+= First Section
+
+Paragraph under first.
+
+= Second Section
+
+Paragraph under second.
+`
+
+  test.beforeAll(async () => { await createPost(SLUG, 'Block Drag Test', body) })
+  test.afterAll(async () => { await deletePost(SLUG) })
+
+  test('preview injects data-src-block attributes on block elements', async ({ page }) => {
+    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.locator('button[title*="preview" i]').first().click()
+    await page.waitForTimeout(3_000)
+
+    const blockCount = await page.evaluate(() => {
+      const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+      for (const host of hosts) {
+        const shadow = host.shadowRoot
+        if (shadow) {
+          return shadow.querySelectorAll('[data-src-block]').length
+        }
+      }
+      return 0
+    })
+
+    // Should have blocks: paragraph, heading, paragraph, heading, paragraph = at least 4
+    expect(blockCount).toBeGreaterThanOrEqual(4)
+  })
+
+  test('block mode enables draggable attribute on block elements', async ({ page }) => {
+    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open preview
+    await page.locator('button[title*="preview" i]').first().click()
+    await page.waitForTimeout(3_000)
+
+    // Enable block mode
+    const blockBtn = page.locator('button[title*="Block" i], button[title*="block" i]')
+    await blockBtn.first().click()
+    await page.waitForTimeout(500)
+
+    const draggableCount = await page.evaluate(() => {
+      const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+      for (const host of hosts) {
+        const shadow = host.shadowRoot
+        if (shadow) {
+          return shadow.querySelectorAll('[data-src-block].block-draggable[draggable="true"]').length
+        }
+      }
+      return 0
+    })
+
+    expect(draggableCount).toBeGreaterThanOrEqual(4)
+  })
+})
+
 test.describe('Preview mode buttons', () => {
   test('pan and block mode buttons exist and toggle', async ({ page }) => {
     // Regression: preview modes renamed hand→pan, edit→block.
