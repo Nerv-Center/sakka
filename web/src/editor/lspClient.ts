@@ -1,6 +1,33 @@
 import { languageServer } from 'codemirror-languageserver'
-import type { Extension } from '@codemirror/state'
+import { EditorState, type Extension } from '@codemirror/state'
 import { getToken } from '@/utils/auth'
+
+/**
+ * Strip LSP snippet placeholders from inserted text.
+ * tinymist sends insertTextFormat=Snippet even though we declare
+ * snippetSupport:false. This filter catches the raw `${1:}` etc.
+ * in transaction changes and strips them.
+ */
+const stripSnippets = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged) return tr
+  const changes: { from: number; to: number; insert: string }[] = []
+  let hasSnippet = false
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const text = inserted.toString()
+    if (/\$\{\d+[^}]*\}|\$\d+/.test(text)) {
+      hasSnippet = true
+      const cleaned = text
+        .replace(/\$\{(\d+):([^}]*)}/g, '$2')  // ${1:placeholder} → placeholder
+        .replace(/\$\{(\d+)}/g, '')              // ${1} → empty
+        .replace(/\$(\d+)/g, '')                 // $1 → empty
+      changes.push({ from: fromA, to: toA, insert: cleaned })
+    } else {
+      changes.push({ from: fromA, to: toA, insert: text })
+    }
+  })
+  if (!hasSnippet) return tr
+  return [{ changes, sequential: true }]
+})
 
 /**
  * Returns a CM6 extension that connects to the Sakka LSP proxy
@@ -44,12 +71,15 @@ export async function typstLspExtension(
   // projectRootUri already ends without a trailing slash (e.g. file:///D:/mysite).
   const documentUri = `${projectRootUri}/${space}/posts/${category}/${slug}.typ`
 
-  return languageServer({
-    serverUri: wsUrl,
-    rootUri: projectRootUri,
-    documentUri,
-    languageId: 'typst',
-    // Render tinymist's Markdown hover docs as HTML (uses marked internally)
-    allowHTMLContent: true,
-  })
+  return [
+    languageServer({
+      serverUri: wsUrl,
+      rootUri: projectRootUri,
+      documentUri,
+      languageId: 'typst',
+      // Render tinymist's Markdown hover docs as HTML (uses marked internally)
+      allowHTMLContent: true,
+    }),
+    stripSnippets,
+  ]
 }
