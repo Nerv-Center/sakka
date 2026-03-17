@@ -8,7 +8,7 @@ import { oneDark } from '@codemirror/theme-one-dark'
 import { lintGutter } from '@codemirror/lint'
 import { gutterDiffExtension, setBaseline } from '@/editor/gutterDiff'
 import { typstLanguage } from '@/editor/typstHighlight'
-import { typstAutocomplete, setLibCompletions } from '@/editor/typstAutocomplete'
+import { typstAutocomplete, setLibCompletions, sakkaParamValueSource } from '@/editor/typstAutocomplete'
 import { typstLspExtension } from '@/editor/lspClient'
 import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighlight'
 import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToolbar'
@@ -51,12 +51,48 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   // Pre-fetch lib completions (fire-and-forget)
   listLibModules().then(mods => setLibCompletions(mods)).catch(() => {})
 
+  /**
+   * Walk the LSP extension tree and find the autocompletion config's override
+   * array. Prepend sakkaParamValueSource so our param completions take priority
+   * when the cursor is inside a known param context, while LSP completions
+   * still work for everything else.
+   */
+  function patchLspAutocompletion(ext: any): boolean {
+    if (Array.isArray(ext)) {
+      for (const item of ext) {
+        if (patchLspAutocompletion(item)) return true
+      }
+    } else if (
+      ext?.value?.override &&
+      Array.isArray(ext.value.override) &&
+      typeof ext.value.override[0] === 'function' &&
+      // Ensure this is the autocompletion config, not some other facet.
+      // Autocompletion configs have override + optionally activateOnTyping etc.
+      !ext.value.client && !ext.value.documentUri
+    ) {
+      const originalSource = ext.value.override[0]
+      ext.value.override[0] = async (context: any) => {
+        const sakkaResult = sakkaParamValueSource(context)
+        if (sakkaResult && sakkaResult.options.length > 0) return sakkaResult
+        return originalSource ? originalSource(context) : null
+      }
+      return true // stop after patching
+    }
+    return false
+  }
+
   async function init(lsp: LspConfig) {
     if (!editorRef.value || editorView.value) return
 
-    const lspExt = lsp.enabled && lsp.space && lsp.category && lsp.slug
-      ? [lintGutter(), await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.category, lsp.slug)]
-      : [typstAutocomplete()]
+    let lspExt: Extension[]
+    if (lsp.enabled && lsp.space && lsp.category && lsp.slug) {
+      const ext = await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.category, lsp.slug)
+      // Patch the LSP's autocompletion override to include sakka param values.
+      // patchLspAutocompletion(ext)  // DISABLED: debugging hover regression
+      lspExt = [lintGutter(), ext]
+    } else {
+      lspExt = [typstAutocomplete()]
+    }
 
     const state = EditorState.create({
       doc: opts.body.value,

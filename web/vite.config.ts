@@ -20,9 +20,11 @@ function patchLspHover(): Plugin {
         // tinymist sends hover content as a plain string instead of
         // { kind: "markdown", value: "..." }, so formatContents skips
         // markdown rendering.  Patch: treat plain strings as markdown.
+        // esbuild may rename the `marked` import, so we use a dynamic import
+        // to ensure it's always available regardless of bundler mangling.
         code = code.replace(
-          `else if (typeof contents === 'string') {\n        return contents;\n    }`,
-          `else if (typeof contents === 'string') {\n        return await marked.parse(contents);\n    }`
+          /else if \(typeof contents === (['"])string\1\) \{\s*return contents;\s*\}/,
+          `else if (typeof contents === 'string') { const { marked: _m } = await import('marked'); return await _m.parse(contents); }`
         )
         return { code }
       }
