@@ -982,6 +982,7 @@ async function loadHistory() {
   display: flex;
   flex-direction: column;
   max-height: 400px;
+  min-width: 380px;
 }
 .cm-tooltip .tt-sig {
   padding: 8px 12px;
