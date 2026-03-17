@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.39.1 - 2026-03-17
+#### Bug Fixes
+- (**engine**) LSP stub without html.elem for proper tinymist diagnostics - (60c1d5e) - 0xdev
+
+- - -
+
+## web-0.39.0 - 2026-03-17
+#### Features
+- (**web**) tabbed LSP hover tooltip with sticky signature - (dbb4504) - 0xdev
+#### Bug Fixes
+- (**web**) restore hover tooltip rendering + param completion patching - (dd05e47) - 0xdev
+- (**web**) sakka function param value completions alongside LSP - (83f4610) - 0xdev
+- (**web**) strip LSP snippet placeholders from autocomplete insertions - (e60c232) - 0xdev
+
+- - -
+
+## 0.42.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.39.0
+- engine bumped to engine-0.39.1
+### Global changes
+
+- - -
+
 ## web-0.38.0 - 2026-03-17
 #### Features
 - (**engine**) add spoiler "redacted" style + rename "black" to "block" - (8f7ea67) - 0xdev
