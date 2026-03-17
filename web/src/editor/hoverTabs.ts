@@ -98,7 +98,7 @@ function restructureTooltip(doc: HTMLElement): void {
   bodies.forEach(b => doc.appendChild(b))
 }
 
-interface Sections {
+export interface Sections {
   signature: string | null
   description: string | null
   examples: string | null
@@ -107,6 +107,8 @@ interface Sections {
 
 /**
  * Parse the flat HTML from tinymist's hover content into sections.
+ * Uses DOM parsing internally but exported for testing via jsdom/happy-dom
+ * or by passing a pre-built element.
  *
  * tinymist hover format (after marked.parse):
  *   <pre><code>let fn(params) = type;</code></pre>
@@ -119,7 +121,7 @@ interface Sections {
  *   <h2>Named Parameters</h2>
  *   <p>...</p>
  */
-function parseSections(html: string): Sections | null {
+export function parseSections(html: string): Sections | null {
   const tmp = document.createElement('div')
   tmp.innerHTML = html
 

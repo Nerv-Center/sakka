@@ -192,24 +192,42 @@ function typstCompletionSource(context: CompletionContext) {
 }
 
 /**
+ * Match a sakka function param context from text before the cursor.
+ * Returns { funcName, paramName, partial } or null.
+ * Exported for testing.
+ */
+export function matchParamContext(textBefore: string): { funcName: string; paramName: string; partial: string } | null {
+  const m = textBefore.match(/#([\w-]+)\(.*?(\w+)\s*:\s*"([^"]*)$/)
+  if (!m) return null
+  return { funcName: m[1], paramName: m[2], partial: m[3] }
+}
+
+/**
+ * Look up valid values for a sakka function parameter.
+ * Returns the values array or null if not a known param.
+ * Exported for testing.
+ */
+export function lookupParamValues(funcName: string, paramName: string): string[] | null {
+  return sakkaParamValues[funcName]?.[paramName]?.values ?? null
+}
+
+/**
  * Completes parameter values inside sakka function calls.
  * Detects patterns like `#spoiler(style: "` and offers valid values.
  * Also handles replacing existing values correctly (no double-quote mess).
  */
 function sakkaParamValueSource(context: CompletionContext) {
-  // Look back for: functionName(... paramName: "partial
-  // We need to find: the function name, the param name, and the quoted value
   const line = context.state.doc.lineAt(context.pos)
   const textBefore = line.text.slice(0, context.pos - line.from)
 
-  // Match: #functionName(... paramName: "value
-  // The cursor is after the opening quote, possibly mid-value
-  const paramMatch = textBefore.match(/#([\w-]+)\(.*?(\w+)\s*:\s*"([^"]*)$/)
-  if (!paramMatch) return null
+  const match = matchParamContext(textBefore)
+  if (!match) return null
 
-  const [, funcName, paramName, partial] = paramMatch
-  const paramDef = sakkaParamValues[funcName]?.[paramName]
-  if (!paramDef) return null
+  const { funcName, paramName, partial } = match
+  const values = lookupParamValues(funcName, paramName)
+  if (!values) return null
+
+  const paramDef = sakkaParamValues[funcName][paramName]
 
   // Calculate replacement range: from the opening quote to the closing quote
   // (or end of partial if no closing quote yet)
@@ -221,7 +239,7 @@ function sakkaParamValueSource(context: CompletionContext) {
   return {
     from: quoteStart,
     to: replaceTo,
-    options: paramDef.values.map(v => ({
+    options: values.map(v => ({
       label: v,
       type: 'enum' as const,
       detail: paramDef.detail,

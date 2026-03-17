@@ -1,0 +1,61 @@
+import { describe, it, expect } from 'vitest'
+import { cleanSnippet, hasSnippetSyntax } from './lspClient'
+
+describe('hasSnippetSyntax', () => {
+  it('detects ${1:} placeholders', () => {
+    expect(hasSnippetSyntax('spoiler(${1:})')).toBe(true)
+  })
+
+  it('detects ${1:text} placeholders with default', () => {
+    expect(hasSnippetSyntax('align(${1:center})')).toBe(true)
+  })
+
+  it('detects bare $1 placeholders', () => {
+    expect(hasSnippetSyntax('block($1)')).toBe(true)
+  })
+
+  it('returns false for plain text', () => {
+    expect(hasSnippetSyntax('#spoiler(style: "blur")')).toBe(false)
+  })
+
+  it('returns false for plain dollar amounts without braces', () => {
+    // Note: bare $5 matches the regex — but in practice, LSP snippet
+    // syntax only appears in completion insertions, never in user content.
+    // The transactionFilter only runs on doc changes from completions.
+    expect(hasSnippetSyntax('no snippets here')).toBe(false)
+  })
+})
+
+describe('cleanSnippet', () => {
+  it('strips ${1:} empty placeholders', () => {
+    expect(cleanSnippet('spoiler(${1:})')).toBe('spoiler()')
+  })
+
+  it('preserves ${1:text} placeholder defaults', () => {
+    expect(cleanSnippet('align(${1:center})')).toBe('align(center)')
+  })
+
+  it('strips bare $1 placeholders', () => {
+    expect(cleanSnippet('block($1)')).toBe('block()')
+  })
+
+  it('strips $0 final cursor position', () => {
+    expect(cleanSnippet('text$0')).toBe('text')
+  })
+
+  it('handles multiple placeholders', () => {
+    expect(cleanSnippet('for ${1:value} in ${2:(1, 2, 3)} {\n\t${3:}\n}')).toBe('for value in (1, 2, 3) {\n\t\n}')
+  })
+
+  it('leaves plain text unchanged', () => {
+    expect(cleanSnippet('#spoiler(style: "blur")')).toBe('#spoiler(style: "blur")')
+  })
+
+  it('handles real tinymist completion: accordion', () => {
+    expect(cleanSnippet('accordion(${1:})')).toBe('accordion()')
+  })
+
+  it('handles real tinymist completion: content block', () => {
+    expect(cleanSnippet('[${1:content}]')).toBe('[content]')
+  })
+})

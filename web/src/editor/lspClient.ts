@@ -8,24 +8,33 @@ import { getToken } from '@/utils/auth'
  * snippetSupport:false. This filter catches the raw `${1:}` etc.
  * in transaction changes and strips them.
  */
+/** Strip LSP snippet placeholders from a string. Exported for testing. */
+export function cleanSnippet(text: string): string {
+  return text
+    .replace(/\$\{(\d+):([^}]*)}/g, '$2')  // ${1:placeholder} → placeholder
+    .replace(/\$\{(\d+)}/g, '')              // ${1} → empty
+    .replace(/\$(\d+)/g, '')                 // $1 → empty
+}
+
+/** Returns true if text contains LSP snippet syntax. */
+export function hasSnippetSyntax(text: string): boolean {
+  return /\$\{\d+[^}]*\}|\$\d+/.test(text)
+}
+
 const stripSnippets = EditorState.transactionFilter.of((tr) => {
   if (!tr.docChanged) return tr
   const changes: { from: number; to: number; insert: string }[] = []
-  let hasSnippet = false
+  let found = false
   tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
     const text = inserted.toString()
-    if (/\$\{\d+[^}]*\}|\$\d+/.test(text)) {
-      hasSnippet = true
-      const cleaned = text
-        .replace(/\$\{(\d+):([^}]*)}/g, '$2')  // ${1:placeholder} → placeholder
-        .replace(/\$\{(\d+)}/g, '')              // ${1} → empty
-        .replace(/\$(\d+)/g, '')                 // $1 → empty
-      changes.push({ from: fromA, to: toA, insert: cleaned })
+    if (hasSnippetSyntax(text)) {
+      found = true
+      changes.push({ from: fromA, to: toA, insert: cleanSnippet(text) })
     } else {
       changes.push({ from: fromA, to: toA, insert: text })
     }
   })
-  if (!hasSnippet) return tr
+  if (!found) return tr
   return [{ changes, sequential: true }]
 })
 
