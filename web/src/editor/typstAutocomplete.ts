@@ -142,6 +142,34 @@ export function setLibCompletions(modules: { filename: string; exports: string[]
   )
 }
 
+// --- Sakka parameter value completions ---
+// Maps function names to their parameters and known valid values.
+// This fills the gap where tinymist only knows default values.
+const sakkaParamValues: Record<string, Record<string, { values: string[]; detail?: string }>> = {
+  spoiler: {
+    style: {
+      values: ['blur', 'mosaic', 'censored', 'block', 'redacted'],
+      detail: 'spoiler style',
+    },
+  },
+  media: {
+    fit: {
+      values: ['cover', 'contain', 'stretch', 'pixelated'],
+      detail: 'object-fit',
+    },
+    scaling: {
+      values: ['pixelated'],
+      detail: 'image-rendering',
+    },
+  },
+  carousel: {
+    fit: {
+      values: ['cover', 'contain', 'stretch'],
+      detail: 'slide fit',
+    },
+  },
+}
+
 const staticCompletions = [...sakkaHelpers, ...typstFunctions]
 
 function typstCompletionSource(context: CompletionContext) {
@@ -160,6 +188,45 @@ function typstCompletionSource(context: CompletionContext) {
       apply: c.apply ?? `#${c.label}`,
     })),
     filter: true, // let CM6 fuzzy-filter based on query
+  }
+}
+
+/**
+ * Completes parameter values inside sakka function calls.
+ * Detects patterns like `#spoiler(style: "` and offers valid values.
+ * Also handles replacing existing values correctly (no double-quote mess).
+ */
+function sakkaParamValueSource(context: CompletionContext) {
+  // Look back for: functionName(... paramName: "partial
+  // We need to find: the function name, the param name, and the quoted value
+  const line = context.state.doc.lineAt(context.pos)
+  const textBefore = line.text.slice(0, context.pos - line.from)
+
+  // Match: #functionName(... paramName: "value
+  // The cursor is after the opening quote, possibly mid-value
+  const paramMatch = textBefore.match(/#([\w-]+)\(.*?(\w+)\s*:\s*"([^"]*)$/)
+  if (!paramMatch) return null
+
+  const [, funcName, paramName, partial] = paramMatch
+  const paramDef = sakkaParamValues[funcName]?.[paramName]
+  if (!paramDef) return null
+
+  // Calculate replacement range: from the opening quote to the closing quote
+  // (or end of partial if no closing quote yet)
+  const quoteStart = context.pos - partial.length
+  const textAfter = line.text.slice(context.pos - line.from)
+  const closingQuote = textAfter.indexOf('"')
+  const replaceTo = closingQuote >= 0 ? context.pos + closingQuote : context.pos
+
+  return {
+    from: quoteStart,
+    to: replaceTo,
+    options: paramDef.values.map(v => ({
+      label: v,
+      type: 'enum' as const,
+      detail: paramDef.detail,
+    })),
+    filter: true,
   }
 }
 
@@ -186,8 +253,11 @@ function importPathCompletionSource(context: CompletionContext) {
 
 export function typstAutocomplete() {
   return autocompletion({
-    override: [importPathCompletionSource, typstCompletionSource],
+    override: [sakkaParamValueSource, importPathCompletionSource, typstCompletionSource],
     activateOnTyping: true,
     icons: true,
   })
 }
+
+/** Standalone param-value completion source for use alongside the LSP. */
+export { sakkaParamValueSource }

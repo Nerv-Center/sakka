@@ -1,6 +1,8 @@
 import { languageServer } from 'codemirror-languageserver'
-import { EditorState, type Extension } from '@codemirror/state'
+import { autocompletion, type CompletionResult } from '@codemirror/autocomplete'
+import { EditorState, type Extension, Compartment } from '@codemirror/state'
 import { getToken } from '@/utils/auth'
+import { sakkaParamValueSource } from './typstAutocomplete'
 
 /**
  * Strip LSP snippet placeholders from inserted text.
@@ -71,15 +73,53 @@ export async function typstLspExtension(
   // projectRootUri already ends without a trailing slash (e.g. file:///D:/mysite).
   const documentUri = `${projectRootUri}/${space}/posts/${category}/${slug}.typ`
 
-  return [
-    languageServer({
-      serverUri: wsUrl,
-      rootUri: projectRootUri,
-      documentUri,
-      languageId: 'typst',
-      // Render tinymist's Markdown hover docs as HTML (uses marked internally)
-      allowHTMLContent: true,
-    }),
-    stripSnippets,
-  ]
+  // Get all extensions from the LSP plugin, then replace its autocompletion
+  // with one that includes our sakka param value source.
+  const lspExtensions = languageServer({
+    serverUri: wsUrl,
+    rootUri: projectRootUri,
+    documentUri,
+    languageId: 'typst',
+    allowHTMLContent: true,
+  })
+
+  // The LSP returns an array of extensions. We need to filter out its
+  // autocompletion and replace it with ours that includes both sources.
+  // The LSP's autocompletion is the one with override — we extract its
+  // completion source and combine it with sakkaParamValueSource.
+  const filtered: Extension[] = []
+  let lspCompletionSource: ((ctx: any) => any) | null = null
+
+  // languageServer() returns Extension[] — walk it to find and extract
+  // the autocompletion config. This is fragile but the library doesn't
+  // expose a better API.
+  function walkExtension(ext: any) {
+    if (Array.isArray(ext)) {
+      ext.forEach(walkExtension)
+    } else if (ext?.value?.override) {
+      // This is the autocompletion config — grab its override source
+      lspCompletionSource = ext.value.override[0]
+    } else {
+      filtered.push(ext)
+    }
+  }
+  walkExtension(lspExtensions)
+
+  // Combine LSP completions with sakka param completions.
+  // sakkaParamValueSource runs first — if it returns results, those take
+  // priority (correct param values). Otherwise fall through to LSP.
+  const combinedCompletion = autocompletion({
+    override: [
+      async (context: any): Promise<CompletionResult | null> => {
+        // Try sakka param values first
+        const sakkaResult = sakkaParamValueSource(context)
+        if (sakkaResult && sakkaResult.options.length > 0) return sakkaResult
+        // Fall through to LSP completions
+        if (lspCompletionSource) return lspCompletionSource(context)
+        return null
+      },
+    ],
+  })
+
+  return [...filtered, combinedCompletion, stripSnippets]
 }
