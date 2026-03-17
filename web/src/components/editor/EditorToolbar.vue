@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, nextTick } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
 
@@ -31,8 +31,28 @@ const emit = defineEmits<{
   'open-editor-settings': []
 }>()
 
-const { selectedSpace, selectedCategory, slug, date } = useEditorState()
+const { selectedSpace, selectedCategory, slug, customSlug, slugEditing, date, clientSlugify } = useEditorState()
 const { formatDate } = useLocale()
+
+const slugInputRef = ref<HTMLInputElement | null>(null)
+
+async function startSlugEdit() {
+  customSlug.value = slug.value
+  slugEditing.value = true
+  await nextTick()
+  slugInputRef.value?.focus()
+  slugInputRef.value?.select()
+}
+
+function confirmSlugEdit() {
+  // Keep slugEditing true — the actual rename happens on save
+  // customSlug is already set via the input binding
+}
+
+function cancelSlugEdit() {
+  slugEditing.value = false
+  customSlug.value = ''
+}
 
 const menuOpen = ref(false)
 
@@ -79,7 +99,36 @@ function menuAction(action: string) {
 
       <template v-if="slug">
         <span class="path-sep">/</span>
-        <span class="path-seg-text path-seg-current">{{ slug }}</span>
+        <!-- Slug: inline edit mode -->
+        <template v-if="slugEditing">
+          <input
+            ref="slugInputRef"
+            :value="customSlug"
+            class="slug-input"
+            placeholder="slug"
+            @input="customSlug = clientSlugify(($event.target as HTMLInputElement).value)"
+            @keydown.enter="confirmSlugEdit"
+            @keydown.escape="cancelSlugEdit"
+          >
+          <button class="slug-action slug-ok" title="Confirm" @click="confirmSlugEdit">
+            <div class="i-carbon-checkmark text-[11px]"></div>
+          </button>
+          <button class="slug-action slug-cancel" title="Cancel" @click="cancelSlugEdit">
+            <div class="i-carbon-close text-[11px]"></div>
+          </button>
+        </template>
+        <!-- Slug: display mode -->
+        <template v-else>
+          <span class="path-seg-text path-seg-current">{{ slug }}</span>
+          <button
+            v-if="isEditing"
+            class="slug-edit-btn"
+            title="Rename slug"
+            @click="startSlugEdit"
+          >
+            <div class="i-carbon-edit text-[11px]"></div>
+          </button>
+        </template>
       </template>
     </div>
 
@@ -247,6 +296,69 @@ function menuAction(action: string) {
   color: #d1d5db;
   font-size: 12px;
   user-select: none;
+}
+
+.slug-edit-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #d1d5db;
+  background: transparent;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+.slug-edit-btn:hover {
+  color: #6366f1;
+  background: #eef2ff;
+}
+
+.slug-input {
+  font-size: 12px;
+  font-weight: 500;
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #fbbf24;
+  background: #fffbeb;
+  outline: none;
+  color: #374151;
+  min-width: 60px;
+  max-width: 200px;
+}
+.slug-input:focus {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15);
+}
+
+.slug-action {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.1s;
+}
+.slug-ok {
+  background: #dcfce7;
+  color: #16a34a;
+}
+.slug-ok:hover {
+  background: #bbf7d0;
+}
+.slug-cancel {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.slug-cancel:hover {
+  background: #fecaca;
 }
 
 .dd-item {

@@ -590,7 +590,9 @@ async function loadHistory() {
     <!-- Header-zone blocks (hidden in focus mode) -->
     <div v-if="!focusMode" class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
       <template v-for="(bp, index) in headerBlocks" :key="bp.key">
+        <!-- Hide LocationBlock for existing posts (slug editing is in the toolbar address bar) -->
         <div
+          v-if="!(bp.key === 'location' && isEditing)"
           class="flex items-start gap-2"
           :draggable="layoutEditMode"
           @dragstart="layoutEditMode && handleHeaderDragStart(bp.key, $event)"

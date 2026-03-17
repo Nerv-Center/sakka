@@ -1,0 +1,164 @@
+import { test, expect } from '@playwright/test'
+
+const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
+async function createPost(slug: string, title: string) {
+  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+  // Retry up to 3 times (SQLite busy under parallel workers)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await new Promise(r => setTimeout(r, 200 * (attempt + 1)))
+    const res = await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, slug, body: `= ${title}\n\nContent.\n`, draft: false }),
+    })
+    if (res.ok) return
+    if (res.status === 409) {
+      // Already exists — delete and retry
+      await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+      continue
+    }
+    if (attempt === 2) throw new Error(`createPost(${slug}) failed: ${res.status}`)
+  }
+}
+
+async function deletePost(slug: string) {
+  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+}
+
+async function openEditor(page: import('@playwright/test').Page, slug: string) {
+  await page.goto(`/_kanri/editor/example/general/${slug}`)
+  await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+}
+
+// --- Address bar navigation ---
+
+test.describe.serial('Editor toolbar address bar', () => {
+  const SLUG = 'pathbar-e2e'
+
+  test.beforeAll(async () => { await createPost(SLUG, 'Pathbar E2E') })
+  test.afterAll(async () => { await deletePost(SLUG) })
+
+  test('shows space, category, and slug in toolbar', async ({ page }) => {
+    await openEditor(page, SLUG)
+    // Use title attributes to verify path-seg buttons exist
+    await expect(page.locator(`button[title="All posts in example"]`)).toBeVisible()
+    await expect(page.locator(`button[title*="general posts"]`)).toBeVisible()
+    // Slug text (not a button)
+    await expect(page.getByText(SLUG).first()).toBeVisible()
+  })
+
+  test('clicking space navigates to filtered posts', async ({ page }) => {
+    await openEditor(page, SLUG)
+    await page.locator('button[title="All posts in example"]').click()
+    await expect(page).toHaveURL(/\/posts\?space=example/, { timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+  })
+
+  test('clicking category navigates to filtered posts', async ({ page }) => {
+    await openEditor(page, SLUG)
+    await page.locator('button[title*="general posts"]').click()
+    await expect(page).toHaveURL(/\/posts\?space=example&category=general/, { timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+  })
+
+  test('back button navigates to unfiltered posts', async ({ page }) => {
+    await openEditor(page, SLUG)
+    await page.locator('button[title="Back to posts"]').click()
+    await expect(page).toHaveURL(/\/posts$/, { timeout: 5_000 })
+    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+  })
+})
+
+// --- Content page query param filters ---
+
+test.describe('Content page query param filters', () => {
+  test('space query param pre-filters', async ({ page }) => {
+    await page.goto('/_kanri/posts?space=example')
+    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+    await expect(page.getByText('Hello World')).toBeVisible({ timeout: 5_000 })
+  })
+
+  test('space+category query params pre-filter', async ({ page }) => {
+    await page.goto('/_kanri/posts?space=example&category=general')
+    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+    await expect(page.getByText('Hello World')).toBeVisible({ timeout: 5_000 })
+  })
+})
+
+// --- Inline slug editing (uses the toolbar's Rename slug button) ---
+
+test.describe.serial('Inline slug editing', () => {
+  const SLUG = 'slug-edit-e2e'
+
+  test.beforeAll(async () => { await createPost(SLUG, 'Slug Edit E2E') })
+  test.afterAll(async () => {
+    await deletePost(SLUG)
+    await deletePost('slug-edit-renamed')
+  })
+
+  test('rename button appears and opens inline input', async ({ page }) => {
+    await openEditor(page, SLUG)
+
+    // Click "Rename slug" button (there should only be one in the toolbar now
+    // since LocationBlock is hidden for existing posts)
+    const pencil = page.locator('button[title="Rename slug"]').first()
+    await expect(pencil).toBeVisible()
+    await pencil.click()
+
+    // The slug input should appear — find by placeholder
+    const slugInput = page.getByPlaceholder('slug')
+    await expect(slugInput).toBeVisible({ timeout: 3_000 })
+    await expect(slugInput).toHaveValue(SLUG)
+  })
+
+  test('cancel button reverts to display mode', async ({ page }) => {
+    await openEditor(page, SLUG)
+    await page.locator('button[title="Rename slug"]').first().click()
+    await expect(page.getByPlaceholder('slug')).toBeVisible({ timeout: 3_000 })
+
+    // Cancel — could be toolbar's or LocationBlock's
+    await page.locator('button[title="Cancel"]').first().click()
+
+    await expect(page.getByPlaceholder('slug')).not.toBeVisible()
+  })
+
+  test('escape key cancels slug edit', async ({ page }) => {
+    await openEditor(page, SLUG)
+    await page.locator('button[title="Rename slug"]').first().click()
+
+    const slugInput = page.getByPlaceholder('slug')
+    await expect(slugInput).toBeVisible({ timeout: 3_000 })
+    await slugInput.press('Escape')
+
+    await expect(slugInput).not.toBeVisible()
+  })
+
+  test('slug rename persists after save', async ({ page }) => {
+    await openEditor(page, SLUG)
+
+    await page.locator('button[title="Rename slug"]').first().click()
+    const input = page.getByPlaceholder('slug')
+    await expect(input).toBeVisible({ timeout: 3_000 })
+    await input.fill('slug-edit-renamed')
+    await page.locator('button[title="Confirm"]').first().click()
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page).toHaveURL(/slug-edit-renamed/, { timeout: 10_000 })
+
+    // Verify after reload
+    await page.reload()
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('slug-edit-renamed')).toBeVisible()
+  })
+})
+
+// --- LocationBlock visibility ---
+
+test.describe('LocationBlock visibility', () => {
+  test('LocationBlock visible for new posts with space selector', async ({ page }) => {
+    await page.goto('/_kanri/editor')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('button:has-text("Space...")')).toBeVisible({ timeout: 5_000 })
+  })
+})
