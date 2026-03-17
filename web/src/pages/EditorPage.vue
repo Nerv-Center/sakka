@@ -131,7 +131,7 @@ function setPreviewMode(m: PreviewMode) {
 }
 
 const {
-  previewHtml, previewStatus,
+  previewHtml, previewBlocks, previewStatus,
   schedulePreview, compilePreview,
   clearCache: clearPreviewCache,
   clearAllCaches: clearAllPreviewCaches,
@@ -289,6 +289,54 @@ function handleImageUpdate(params: MediaParams) {
 
 function closeImageEditor() {
   editingImage.value = null
+}
+
+function handleBlockDrag(fromIndex: number, toIndex: number, position: 'before' | 'after') {
+  const view = editorView.value
+  const blocks = previewBlocks.value
+  if (!view || !blocks.length) return
+
+  const fromBlock = blocks[fromIndex]
+  const toBlock = blocks[toIndex]
+  if (!fromBlock || !toBlock || fromIndex === toIndex) return
+
+
+  const doc = view.state.doc
+  const lines = doc.toString().split('\n')
+
+  // Extract the block lines (0-based indices)
+  const fromStart = fromBlock.startLine - 1
+  const fromEnd = fromBlock.endLine - 1
+  const blockLines = lines.slice(fromStart, fromEnd + 1)
+
+  // Include trailing blank line if it exists (visual spacing)
+  const hasTrailingBlank = fromEnd + 1 < lines.length && lines[fromEnd + 1].trim() === ''
+
+  // Remove the block from the array
+  const removeCount = (fromEnd - fromStart + 1) + (hasTrailingBlank ? 1 : 0)
+  lines.splice(fromStart, removeCount)
+
+  // Calculate insertion point (adjusted after removal)
+  let insertAt: number
+  if (position === 'before') {
+    insertAt = toBlock.startLine - 1
+  } else {
+    insertAt = toBlock.endLine // after the last line of the target block
+  }
+
+  // Adjust for the removal if it was before the insertion point
+  if (fromStart < insertAt) {
+    insertAt -= removeCount
+  }
+
+  // Ensure blank line separation
+  const insertLines = [...blockLines, '']
+  lines.splice(insertAt, 0, ...insertLines)
+
+  const newDoc = lines.join('\n')
+  view.dispatch({
+    changes: { from: 0, to: doc.length, insert: newDoc },
+  })
 }
 
 function handleMediaDrag(fromLine: number, toLine: number, position: 'before' | 'after') {
@@ -798,11 +846,13 @@ async function loadHistory() {
           <PreviewPane
             :html="previewHtml"
             :mode="previewMode"
+            :blocks="previewBlocks"
             :theme-css="previewThemeCss"
             class="flex-1"
             :class="splitDragging ? 'pointer-events-none' : ''"
             @media-click="handleImageClick"
             @media-drag="handleMediaDrag"
+            @block-drag="handleBlockDrag"
           />
 
           <!-- Image editor: docked bottom panel in split mode, floating popover in focus/tab -->

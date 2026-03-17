@@ -2,6 +2,7 @@ import { ref, computed, type Ref } from 'vue'
 import { preview as apiPreview } from '@/api/client'
 import { toErrorMessage } from '@/utils/error'
 import { buildMediaLineMap, injectMediaLineAttrs } from '@/editor/mediaLineMap'
+import { buildBlockMap, type SourceBlock } from '@/editor/blockMap'
 
 const DB_NAME = 'sakka-preview-cache'
 const STORE_NAME = 'previews'
@@ -79,6 +80,7 @@ async function idbClearAll(): Promise<void> {
 
 export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, cacheKey?: string) {
   const previewHtml = ref('')
+  const previewBlocks = ref<SourceBlock[]>([])
   const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
   let previewTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -106,6 +108,7 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
     const currentHash = simpleHash(body.value)
     if (currentHash === cachedBodyHash && cachedHtml) {
       previewHtml.value = cachedHtml
+      previewBlocks.value = buildBlockMap(body.value)
       previewStatus.value = 'ok'
     }
   }
@@ -131,6 +134,7 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
     const hash = simpleHash(src)
     if (hash === cachedBodyHash && cachedHtml) {
       previewHtml.value = cachedHtml
+      previewBlocks.value = buildBlockMap(src)
       previewStatus.value = 'ok'
       return
     }
@@ -139,8 +143,10 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
     try {
       const result = await apiPreview({ body: src })
       const lineMap = buildMediaLineMap(src)
+      const blocks = buildBlockMap(src)
       const html = injectMediaLineAttrs(result.html, lineMap)
       previewHtml.value = html
+      previewBlocks.value = blocks
 
       cachedBodyHash = hash
       cachedHtml = html
@@ -175,6 +181,7 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
 
   return {
     previewHtml,
+    previewBlocks,
     previewSrcdoc,
     previewStatus,
     schedulePreview,

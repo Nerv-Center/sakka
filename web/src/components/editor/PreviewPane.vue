@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { injectBlockAttrs, type SourceBlock } from '@/editor/blockMap'
 
 export type PreviewMode = 'browse' | 'pan' | 'block'
 
 const props = defineProps<{
   html: string
   mode: PreviewMode
+  /** Source blocks for drag-to-reorder annotation */
+  blocks?: SourceBlock[]
   /** Theme CSS to inject into the Shadow DOM for accurate preview */
   themeCss?: string
 }>()
@@ -13,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'media-click': [line: number]
   'media-drag': [fromLine: number, toLine: number, position: 'before' | 'after']
+  'block-drag': [fromIndex: number, toIndex: number, position: 'before' | 'after']
 }>()
 
 const containerRef = ref<HTMLDivElement | null>(null)
@@ -64,8 +68,9 @@ const baseStyles = `
     [data-media-line].media-draggable {
       cursor: grab;
     }
-    [data-media-line].media-dragging {
-      opacity: 0.4;
+    [data-media-line].media-dragging,
+    [data-src-block].block-dragging {
+      opacity: 0.3;
     }
     .drop-indicator {
       height: 3px;
@@ -73,6 +78,31 @@ const baseStyles = `
       border-radius: 2px;
       margin: 4px 0;
       pointer-events: none;
+    }
+    /* Block drag-to-reorder */
+    [data-src-block].block-draggable {
+      position: relative;
+      cursor: grab;
+      outline: 2px solid transparent;
+      transition: outline-color 0.15s;
+      border-radius: 4px;
+    }
+    [data-src-block].block-draggable:hover {
+      outline-color: rgba(129, 140, 248, 0.4);
+    }
+    [data-src-block].block-draggable::before {
+      content: '⠿';
+      position: absolute;
+      left: -22px;
+      top: 4px;
+      font-size: 14px;
+      color: #818cf8;
+      opacity: 0;
+      transition: opacity 0.15s;
+      pointer-events: none;
+    }
+    [data-src-block].block-draggable:hover::before {
+      opacity: 0.6;
     }
     /* Hand mode: grab-to-scroll, all content interactions disabled */
     :host(.pan-mode) {
@@ -112,9 +142,13 @@ function render() {
       .replace(/:root/g, ':host')
       + '\n:host { --spoiler-blur: 12px; --spoiler-placeholder-bg: #111; --spoiler-placeholder-fg: #fff; }'
   }
-  const wrapper = shadowRoot.querySelector('.preview-root')
+  const wrapper = shadowRoot.querySelector('.preview-root') as HTMLElement | null
   if (wrapper) {
     wrapper.innerHTML = props.html
+    // Inject source block attributes for drag-to-reorder
+    if (props.blocks?.length) {
+      injectBlockAttrs(wrapper, props.blocks)
+    }
     // Run component enhancements (spoiler labels, sortable tables, etc.)
     enhanceComponents(wrapper)
   }
@@ -443,27 +477,33 @@ function enhanceComponents(root: Element) {
 
 function setupEditMode() {
   if (!shadowRoot) return
-  const mediaEls = shadowRoot.querySelectorAll('[data-media-line]')
-  mediaEls.forEach((el) => {
+  // Media elements: clickable for editing
+  shadowRoot.querySelectorAll('[data-media-line]').forEach((el) => {
     el.classList.add('media-editable')
-    // Drag-to-reorder disabled until engine provides block boundaries
-    // ;(el as HTMLElement).draggable = true
+  })
+  // Block elements: draggable for reordering
+  shadowRoot.querySelectorAll('[data-src-block]').forEach((el) => {
+    el.classList.add('block-draggable')
+    ;(el as HTMLElement).draggable = true
   })
 }
 
 function clearEditMode() {
   if (!shadowRoot) return
-  const mediaEls = shadowRoot.querySelectorAll('[data-media-line]')
-  mediaEls.forEach((el) => {
+  shadowRoot.querySelectorAll('[data-media-line]').forEach((el) => {
     el.classList.remove('media-editable', 'media-draggable')
     ;(el as HTMLElement).draggable = false
   })
-  // Remove any leftover drop indicators
+  shadowRoot.querySelectorAll('[data-src-block]').forEach((el) => {
+    el.classList.remove('block-draggable', 'block-dragging')
+    ;(el as HTMLElement).draggable = false
+  })
   shadowRoot.querySelectorAll('.drop-indicator').forEach(el => el.remove())
 }
 
 // --- Event handlers (attached to shadow root) ---
-let dragFromLine: number | null = null
+let dragFromBlockIndex: number | null = null
+let dragFromMediaLine: number | null = null
 let lastDragOverBlock: HTMLElement | null = null
 let lastDragOverPosition: 'before' | 'after' = 'after'
 
@@ -472,41 +512,81 @@ function handleClick(e: Event) {
   const target = (e.target as HTMLElement).closest('[data-media-line]') as HTMLElement | null
   if (!target) return
   e.preventDefault()
+  e.stopPropagation()
   const line = parseInt(target.dataset.mediaLine!, 10)
   emit('media-click', line)
 }
 
-function handleDragStart(e: DragEvent) {
+// Media elements inside draggable blocks: use mousedown+mouseup to detect
+// clicks without triggering drag. draggable=true swallows click events when
+// there's any mouse movement.
+let mediaClickTarget: HTMLElement | null = null
+
+function handleMouseDown(e: MouseEvent) {
   if (props.mode !== 'block') return
   const target = (e.target as HTMLElement).closest('[data-media-line]') as HTMLElement | null
-  if (!target) return
-  dragFromLine = parseInt(target.dataset.mediaLine!, 10)
-  target.classList.add('media-dragging')
-  e.dataTransfer!.effectAllowed = 'move'
-  e.dataTransfer!.setData('text/plain', String(dragFromLine))
+  if (target) {
+    mediaClickTarget = target
+  }
+}
+
+function handleMouseUp(e: MouseEvent) {
+  if (props.mode !== 'block' || !mediaClickTarget) return
+  const target = (e.target as HTMLElement).closest('[data-media-line]') as HTMLElement | null
+  if (target === mediaClickTarget) {
+    e.preventDefault()
+    e.stopPropagation()
+    const line = parseInt(target.dataset.mediaLine!, 10)
+    emit('media-click', line)
+  }
+  mediaClickTarget = null
+}
+
+function handleDragStart(e: DragEvent) {
+  if (props.mode !== 'block') return
+  const target = e.target as HTMLElement
+
+  // Block drag (data-src-block)
+  const blockEl = target.closest('[data-src-block]') as HTMLElement | null
+  if (blockEl) {
+    dragFromBlockIndex = parseInt(blockEl.dataset.srcBlock!, 10)
+    dragFromMediaLine = null
+    blockEl.classList.add('block-dragging')
+    e.dataTransfer!.effectAllowed = 'move'
+    e.dataTransfer!.setData('text/plain', `block:${dragFromBlockIndex}`)
+    return
+  }
+
+  // Legacy media drag
+  const mediaEl = target.closest('[data-media-line]') as HTMLElement | null
+  if (mediaEl) {
+    dragFromMediaLine = parseInt(mediaEl.dataset.mediaLine!, 10)
+    dragFromBlockIndex = null
+    mediaEl.classList.add('media-dragging')
+    e.dataTransfer!.effectAllowed = 'move'
+    e.dataTransfer!.setData('text/plain', `media:${dragFromMediaLine}`)
+  }
 }
 
 function handleDragOver(e: DragEvent) {
   if (props.mode !== 'block' || !shadowRoot) return
-  // MUST preventDefault on every dragover for drop to work
+  if (dragFromBlockIndex === null && dragFromMediaLine === null) return
   e.preventDefault()
   e.stopPropagation()
-  if (dragFromLine === null) return
 
-  // Find the closest block-level element to show drop indicator
+  // Find the closest block element with data-src-block
   const target = e.target as HTMLElement
-  const block = target.closest('p, h1, h2, h3, h4, h5, h6, figure, div[style], [data-media-line]') as HTMLElement | null
+  const block = target.closest('[data-src-block]') as HTMLElement | null
   if (!block) return
 
   // Remove existing indicators
   shadowRoot.querySelectorAll('.drop-indicator').forEach(el => el.remove())
 
-  // Determine if we're in the top or bottom half
+  // Determine before/after based on cursor position
   const rect = block.getBoundingClientRect()
   const midY = rect.top + rect.height / 2
   const position = e.clientY < midY ? 'before' : 'after'
 
-  // Track for the drop handler
   lastDragOverBlock = block
   lastDragOverPosition = position
 
@@ -519,87 +599,38 @@ function handleDragOver(e: DragEvent) {
   }
 }
 
-function handleDragEnd(e: DragEvent) {
+function handleDragEnd() {
   if (!shadowRoot) return
-  dragFromLine = null
-  shadowRoot.querySelectorAll('.media-dragging').forEach(el => el.classList.remove('media-dragging'))
+  dragFromBlockIndex = null
+  dragFromMediaLine = null
+  shadowRoot.querySelectorAll('.block-dragging, .media-dragging').forEach(el =>
+    el.classList.remove('block-dragging', 'media-dragging'))
   shadowRoot.querySelectorAll('.drop-indicator').forEach(el => el.remove())
+  lastDragOverBlock = null
 }
 
 function handleDrop(e: DragEvent) {
-  if (dragFromLine === null || !shadowRoot) return
+  if (!shadowRoot) return
   e.preventDefault()
+  e.stopPropagation()
 
-  // Clean up indicators
-  shadowRoot.querySelectorAll('.drop-indicator').forEach(el => el.remove())
-  shadowRoot.querySelectorAll('.media-dragging').forEach(el => el.classList.remove('media-dragging'))
+  // Capture values before cleanup resets them
+  const fromBlock = dragFromBlockIndex
+  const target = lastDragOverBlock
+  const position = lastDragOverPosition
 
-  // Get all media elements
-  const allMedia = Array.from(shadowRoot.querySelectorAll('[data-media-line]')) as HTMLElement[]
+  // Clean up immediately to prevent double-fire
+  handleDragEnd()
 
-  const block = lastDragOverBlock
-  if (!block) { dragFromLine = null; return }
+  if (fromBlock === null || !target) return
 
-  // Check if the drop target is directly a media element
-  const directMedia = block.closest('[data-media-line]') as HTMLElement | null
-  let toLine: number
-  let bestPosition = lastDragOverPosition
+  const toBlockIndex = target.dataset.srcBlock != null
+    ? parseInt(target.dataset.srcBlock, 10)
+    : null
 
-  if (directMedia && parseInt(directMedia.dataset.mediaLine!, 10) !== dragFromLine) {
-    toLine = parseInt(directMedia.dataset.mediaLine!, 10)
-  } else {
-    // Dropped on a non-media element — find nearest other media by Y position
-    const blockRect = block.getBoundingClientRect()
-    const dropY = blockRect.top + (lastDragOverPosition === 'before' ? 0 : blockRect.height)
-
-    let bestTarget: HTMLElement | null = null
-    let bestDist = Infinity
-
-    for (const m of allMedia) {
-      const line = parseInt(m.dataset.mediaLine!, 10)
-      if (line === dragFromLine) continue
-      const mRect = m.getBoundingClientRect()
-
-      const distBefore = Math.abs(dropY - mRect.top)
-      if (distBefore < bestDist) {
-        bestDist = distBefore
-        bestTarget = m
-        bestPosition = 'before'
-      }
-      const distAfter = Math.abs(dropY - mRect.bottom)
-      if (distAfter < bestDist) {
-        bestDist = distAfter
-        bestTarget = m
-        bestPosition = 'after'
-      }
-    }
-
-    if (!bestTarget) {
-      // Only one image and dropped elsewhere — use line count to determine position
-      // Move to the end of the document if dropped below, or beginning if above
-      const wrapper = shadowRoot.querySelector('.preview-root') as HTMLElement
-      if (wrapper) {
-        const wrapperRect = wrapper.getBoundingClientRect()
-        const midY = wrapperRect.top + wrapperRect.height / 2
-        const dropMidY = blockRect.top + blockRect.height / 2
-        // Emit with a synthetic target: line 1 (before) or last line (after)
-        const doc = dragFromLine // we only know the from line
-        toLine = dropMidY < midY ? 1 : -1 // -1 = end of document
-        bestPosition = dropMidY < midY ? 'before' : 'after'
-      } else {
-        dragFromLine = null; lastDragOverBlock = null; return
-      }
-    } else {
-      toLine = parseInt(bestTarget.dataset.mediaLine!, 10)
-    }
+  if (toBlockIndex !== null && fromBlock !== toBlockIndex) {
+    emit('block-drag', fromBlock, toBlockIndex, position)
   }
-
-  if (dragFromLine !== toLine) {
-    emit('media-drag', dragFromLine, toLine, bestPosition)
-  }
-
-  dragFromLine = null
-  lastDragOverBlock = null
 }
 
 // --- Hand mode (grab-to-scroll) ---
@@ -661,6 +692,8 @@ onMounted(() => {
   previewRoot.addEventListener('dragover', handleDragOver as EventListener)
   previewRoot.addEventListener('dragend', handleDragEnd as EventListener)
   previewRoot.addEventListener('drop', handleDrop as EventListener)
+  previewRoot.addEventListener('mousedown', handleMouseDown as EventListener)
+  previewRoot.addEventListener('mouseup', handleMouseUp as EventListener)
 
   render()
 })
