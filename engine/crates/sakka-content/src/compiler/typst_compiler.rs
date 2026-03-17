@@ -923,4 +923,45 @@ Some body text
         assert!(!html.contains("sakka-spoiler"), "redacted should NOT use block wrapper");
         assert!(!html.contains("sp-toggle"), "redacted should NOT have checkbox");
     }
+
+    /// Regression: tinymist couldn't analyze sakka.typ because it uses html.elem()
+    /// which tinymist's Typst analyzer doesn't support. The LSP stub replaces
+    /// html.elem() with dummy bodies so tinymist can check function signatures.
+    /// This test verifies the stub exports the same public functions as the real helpers.
+    #[test]
+    fn test_lsp_stub_has_matching_public_functions() {
+        let real = SAKKA_HELPERS;
+        let stub = SAKKA_HELPERS_LSP;
+
+        // Extract only public function names (skip _private helpers and assignments)
+        fn public_fns(src: &str) -> Vec<&str> {
+            src.lines()
+                .filter(|l| l.starts_with("#let ") && l.contains('('))
+                .map(|l| l.trim_start_matches("#let ").split('(').next().unwrap().trim())
+                .filter(|name| !name.starts_with('_') && !name.contains('='))
+                .collect()
+        }
+
+        let real_fns = public_fns(real);
+        let stub_fns = public_fns(stub);
+
+        assert_eq!(real_fns, stub_fns,
+            "LSP stub public functions must match real helpers.\n  Real: {:?}\n  Stub: {:?}",
+            real_fns, stub_fns);
+    }
+
+    /// The LSP stub must NOT call html.elem() in code — that's the whole point.
+    /// Comments mentioning html.elem are fine.
+    #[test]
+    fn test_lsp_stub_does_not_call_html_elem() {
+        let stub = SAKKA_HELPERS_LSP;
+        for line in stub.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") { continue; }
+            assert!(
+                !trimmed.contains("html.elem"),
+                "LSP stub code line must not call html.elem: {}", trimmed
+            );
+        }
+    }
 }

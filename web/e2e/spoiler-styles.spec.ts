@@ -99,4 +99,66 @@ Text before #spoiler(style: "redacted")[secret text] text after.
     expect(hasSpoiler.hasToggle).toBe(true)
     expect(hasSpoiler.hasBtn).toBe(true)
   })
+
+  test('SVG pixelate filters are injected into preview shadow DOM', async ({ page }) => {
+    // Regression: mosaic/censored spoiler styles use url(#sp-pixelate) which
+    // references SVG filter elements that only existed in base.html — not in
+    // the editor preview's shadow DOM. Filters silently did nothing.
+    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await page.locator('button[title*="preview" i]').first().click()
+    await page.waitForTimeout(3_000)
+
+    const filters = await page.evaluate(() => {
+      const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+      for (const host of hosts) {
+        const shadow = host.shadowRoot
+        if (shadow) {
+          const pixelate = shadow.querySelector('#sp-pixelate')
+          const censored = shadow.querySelector('#sp-pixelate-censored')
+          return {
+            hasPixelate: !!pixelate,
+            hasCensored: !!censored,
+            pixelateTag: pixelate?.tagName.toLowerCase() ?? '',
+            censoredTag: censored?.tagName.toLowerCase() ?? '',
+          }
+        }
+      }
+      return { hasPixelate: false, hasCensored: false, pixelateTag: '', censoredTag: '' }
+    })
+
+    expect(filters.hasPixelate).toBe(true)
+    expect(filters.hasCensored).toBe(true)
+    expect(filters.pixelateTag).toBe('filter')
+    expect(filters.censoredTag).toBe('filter')
+  })
+})
+
+test.describe('Preview mode buttons', () => {
+  test('pan and block mode buttons exist and toggle', async ({ page }) => {
+    // Regression: preview modes renamed hand→pan, edit→block.
+    // Verify the buttons exist with correct titles and toggle correctly.
+    await page.goto(`/_kanri/editor/example/general/traits`)
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+
+    // Open split preview
+    await page.locator('button[title*="preview" i]').first().click()
+    await page.waitForTimeout(1_000)
+
+    // Pan button should exist
+    const panBtn = page.locator('button[title*="Pan" i], button[title*="pan" i]')
+    await expect(panBtn.first()).toBeVisible()
+
+    // Block button should exist
+    const blockBtn = page.locator('button[title*="Block" i], button[title*="block" i]')
+    await expect(blockBtn.first()).toBeVisible()
+
+    // Click pan — should activate (get indigo color class)
+    await panBtn.first().click()
+    await expect(panBtn.first()).toHaveClass(/text-indigo/)
+
+    // Click pan again — should deactivate (toggle back to browse)
+    await panBtn.first().click()
+    await expect(panBtn.first()).not.toHaveClass(/text-indigo/)
+  })
 })
