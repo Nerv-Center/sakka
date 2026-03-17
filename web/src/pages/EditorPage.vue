@@ -543,6 +543,7 @@ async function loadHistory() {
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
       @go-back="router.push('/posts')"
+      @navigate="q => router.push({ path: '/posts', query: q })"
       @toggle-preview="showPreview = !showPreview"
       @toggle-sidebar="showSidebar = !showSidebar"
       @toggle-layout="toggleLayoutMode"

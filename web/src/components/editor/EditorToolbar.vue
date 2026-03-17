@@ -16,6 +16,7 @@ defineProps<{
 
 const emit = defineEmits<{
   'go-back': []
+  'navigate': [query: { space?: string; category?: string }]
   'toggle-preview': []
   'toggle-sidebar': []
   'toggle-layout': []
@@ -56,18 +57,33 @@ function menuAction(action: string) {
       <div class="i-carbon-arrow-left text-lg"></div>
     </button>
 
-    <!-- Breadcrumb -->
-    <div class="flex items-center gap-1 text-xs text-gray-400 min-w-0">
-      <span class="truncate">{{ selectedSpace || '…' }}</span>
-      <span>/</span>
-      <span class="truncate">{{ selectedCategory || '…' }}</span>
+    <!-- Address bar breadcrumb -->
+    <div class="path-bar">
+      <button
+        v-if="selectedSpace"
+        class="path-seg"
+        :title="`All posts in ${selectedSpace}`"
+        @click="emit('navigate', { space: selectedSpace })"
+      >{{ selectedSpace }}</button>
+      <span v-else class="path-seg-text">…</span>
+
+      <span class="path-sep">/</span>
+
+      <button
+        v-if="selectedCategory"
+        class="path-seg"
+        :title="`${selectedSpace} / ${selectedCategory} posts`"
+        @click="emit('navigate', { space: selectedSpace, category: selectedCategory })"
+      >{{ selectedCategory }}</button>
+      <span v-else class="path-seg-text">…</span>
+
       <template v-if="slug">
-        <span>/</span>
-        <span class="text-gray-600 font-medium truncate">{{ slug }}</span>
+        <span class="path-sep">/</span>
+        <span class="path-seg-text path-seg-current">{{ slug }}</span>
       </template>
-      <span v-if="date" class="text-gray-300 ml-1">&middot;</span>
-      <span v-if="date" class="text-gray-300 shrink-0">{{ formatDate(date) }}</span>
     </div>
+
+    <span v-if="date" class="text-xs text-gray-300 shrink-0">&middot; {{ formatDate(date) }}</span>
 
     <div class="flex-1"></div>
 
@@ -189,6 +205,50 @@ function menuAction(action: string) {
 </template>
 
 <style scoped>
+.path-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 2px 4px;
+  min-width: 0;
+}
+
+.path-seg {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.path-seg:hover {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.path-seg-text {
+  font-size: 12px;
+  padding: 2px 8px;
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.path-seg-current {
+  color: #374151;
+  font-weight: 500;
+}
+
+.path-sep {
+  color: #d1d5db;
+  font-size: 12px;
+  user-select: none;
+}
+
 .dd-item {
   display: flex;
   align-items: center;

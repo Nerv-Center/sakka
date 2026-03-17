@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { listAllPosts, listSpaces, listTags, deletePost, movePost, updatePost } from '@/api/client'
 import type { PostEntry, SpaceInfo, TagInfo, UpdatePost } from '@/api/types'
 import { useConfirmAction } from '@/composables/useConfirmAction'
@@ -19,6 +19,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
+const route = useRoute()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
@@ -26,10 +27,10 @@ const spaces = ref<SpaceInfo[]>([])
 const allTags = ref<TagInfo[]>([])
 const error = ref('')
 
-// Filters
+// Filters (seeded from query params if present)
 const search = ref('')
-const filterSpace = ref('')
-const filterCategory = ref('')
+const filterSpace = ref((route.query.space as string) || '')
+const filterCategory = ref((route.query.category as string) || '')
 const filterStatus = ref<'' | 'published' | 'draft'>('')
 const filterType = ref('')
 const includeTags = ref<string[]>([])
