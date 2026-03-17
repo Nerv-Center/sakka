@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 
+export type PreviewMode = 'browse' | 'pan' | 'block'
+
 const props = defineProps<{
   html: string
-  editMode: boolean
+  mode: PreviewMode
   /** Theme CSS to inject into the Shadow DOM for accurate preview */
   themeCss?: string
 }>()
@@ -72,6 +74,17 @@ const baseStyles = `
       margin: 4px 0;
       pointer-events: none;
     }
+    /* Hand mode: grab-to-scroll, all content interactions disabled */
+    :host(.pan-mode) {
+      cursor: grab;
+      user-select: none;
+    }
+    :host(.pan-mode) .preview-root {
+      pointer-events: none;
+    }
+    :host(.pan-mode.grabbing) {
+      cursor: grabbing;
+    }
     /* Spoiler fallback styles (in case theme CSS is outdated) */
     .sp-redacted { display: inline; position: relative; cursor: pointer; }
     .sp-redacted > .sp-redacted-text {
@@ -105,7 +118,7 @@ function render() {
     // Run component enhancements (spoiler labels, sortable tables, etc.)
     enhanceComponents(wrapper)
   }
-  if (props.editMode) {
+  if (props.mode === 'block') {
     setupEditMode()
   }
 }
@@ -455,7 +468,7 @@ let lastDragOverBlock: HTMLElement | null = null
 let lastDragOverPosition: 'before' | 'after' = 'after'
 
 function handleClick(e: Event) {
-  if (!props.editMode) return
+  if (props.mode !== 'block') return
   const target = (e.target as HTMLElement).closest('[data-media-line]') as HTMLElement | null
   if (!target) return
   e.preventDefault()
@@ -464,7 +477,7 @@ function handleClick(e: Event) {
 }
 
 function handleDragStart(e: DragEvent) {
-  if (!props.editMode) return
+  if (props.mode !== 'block') return
   const target = (e.target as HTMLElement).closest('[data-media-line]') as HTMLElement | null
   if (!target) return
   dragFromLine = parseInt(target.dataset.mediaLine!, 10)
@@ -474,7 +487,7 @@ function handleDragStart(e: DragEvent) {
 }
 
 function handleDragOver(e: DragEvent) {
-  if (!props.editMode || !shadowRoot) return
+  if (props.mode !== 'block' || !shadowRoot) return
   // MUST preventDefault on every dragover for drop to work
   e.preventDefault()
   e.stopPropagation()
@@ -589,6 +602,43 @@ function handleDrop(e: DragEvent) {
   lastDragOverBlock = null
 }
 
+// --- Hand mode (grab-to-scroll) ---
+let handActive = false
+let handStartX = 0
+let handStartY = 0
+let handScrollX = 0
+let handScrollY = 0
+
+function handleHandDown(e: MouseEvent) {
+  if (props.mode !== 'pan') return
+  const host = containerRef.value
+  if (!host) return
+  handActive = true
+  handStartX = e.clientX
+  handStartY = e.clientY
+  handScrollX = host.scrollLeft
+  handScrollY = host.scrollTop
+  host.shadowRoot?.host.classList.add('grabbing')
+}
+
+function handleHandMove(e: MouseEvent) {
+  if (!handActive) return
+  const host = containerRef.value
+  if (!host) return
+  // Scroll the shadow root host (which has overflow: auto via :host)
+  // The shadow root's scrollable container is the host element itself
+  const dx = e.clientX - handStartX
+  const dy = e.clientY - handStartY
+  host.scrollLeft = handScrollX - dx
+  host.scrollTop = handScrollY - dy
+}
+
+function handleHandUp() {
+  if (!handActive) return
+  handActive = false
+  containerRef.value?.shadowRoot?.host.classList.remove('grabbing')
+}
+
 let previewRoot: HTMLElement | null = null
 
 onMounted(() => {
@@ -599,6 +649,12 @@ onMounted(() => {
 
   // Attach click to shadow root (works for non-draggable clicks)
   shadowRoot.addEventListener('click', handleClick)
+
+  // Hand mode: grab-to-scroll (active when NOT in edit mode)
+  containerRef.value.addEventListener('mousedown', handleHandDown)
+  document.addEventListener('mousemove', handleHandMove)
+  document.addEventListener('mouseup', handleHandUp)
+  applyModeClass(props.mode)
 
   // Attach drag events to the preview-root div for reliable delegation
   previewRoot.addEventListener('dragstart', handleDragStart as EventListener)
@@ -611,13 +667,26 @@ onMounted(() => {
 
 watch(() => props.html, render)
 watch(() => props.themeCss, render)
-watch(() => props.editMode, (on) => {
-  if (on) setupEditMode()
-  else clearEditMode()
-})
+function applyModeClass(mode: PreviewMode) {
+  if (!shadowRoot) return
+  const host = shadowRoot.host
+  host.classList.remove('pan-mode', 'browse-mode')
+  clearEditMode()
+  if (mode === 'pan') {
+    host.classList.add('pan-mode')
+  } else if (mode === 'block') {
+    setupEditMode()
+  }
+  // browse mode: no special class, normal interaction
+}
+
+watch(() => props.mode, applyModeClass)
 
 onBeforeUnmount(() => {
   if (shadowRoot) shadowRoot.removeEventListener('click', handleClick)
+  containerRef.value?.removeEventListener('mousedown', handleHandDown)
+  document.removeEventListener('mousemove', handleHandMove)
+  document.removeEventListener('mouseup', handleHandUp)
   if (previewRoot) {
     previewRoot.removeEventListener('dragstart', handleDragStart as EventListener)
     previewRoot.removeEventListener('dragover', handleDragOver as EventListener)

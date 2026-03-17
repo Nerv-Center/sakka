@@ -103,8 +103,9 @@ const toolbarRef = ref<HTMLElement | null>(null)
 // --- Theme CSS for preview ---
 const previewThemeCss = ref('')
 
-// --- Image editor ---
-const previewEditMode = ref(false)
+// --- Preview mode ---
+type PreviewMode = 'browse' | 'pan' | 'block'
+const previewMode = ref<PreviewMode>('browse')
 const editingImage = ref<{
   line: number
   params: import('@/editor/mediaParams').MediaParams
@@ -116,6 +117,18 @@ const editingImage = ref<{
 const imageEditorIsDocked = computed(() =>
   !focusMode.value && previewLayout.value === 'split'
 )
+
+function cyclePreviewMode() {
+  const modes: PreviewMode[] = ['browse', 'pan', 'block']
+  const idx = modes.indexOf(previewMode.value)
+  previewMode.value = modes[(idx + 1) % modes.length]
+}
+
+function setPreviewMode(m: PreviewMode) {
+  if (previewMode.value === m) previewMode.value = 'browse'
+  else previewMode.value = m
+  if (previewMode.value !== 'block') closeImageEditor()
+}
 
 const {
   previewHtml, previewStatus,
@@ -749,14 +762,22 @@ async function loadHistory() {
             <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
             <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
             <div class="flex-1"></div>
-            <!-- Edit images mode toggle -->
+            <!-- Preview mode toggles: hand (grab-scroll) and edit (image editing) -->
             <button
               class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
-              :class="previewEditMode ? 'text-indigo-500 bg-indigo-50' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
-              :title="previewEditMode ? 'Exit image editing' : 'Edit images'"
-              @click="previewEditMode = !previewEditMode; if (!previewEditMode) closeImageEditor()"
+              :class="previewMode === 'pan' ? 'text-indigo-500 bg-indigo-50' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
+              :title="previewMode === 'pan' ? 'Exit pan mode' : 'Pan (grab to scroll)'"
+              @click="setPreviewMode('pan')"
             >
-              <div class="i-carbon-image-search text-sm"></div>
+              <div class="i-carbon-move text-sm"></div>
+            </button>
+            <button
+              class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
+              :class="previewMode === 'block' ? 'text-indigo-500 bg-indigo-50' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
+              :title="previewMode === 'block' ? 'Exit block editing' : 'Block mode (edit elements)'"
+              @click="setPreviewMode('block')"
+            >
+              <div class="i-carbon-select-window text-sm"></div>
             </button>
             <button
               class="bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
@@ -776,7 +797,7 @@ async function loadHistory() {
           </div>
           <PreviewPane
             :html="previewHtml"
-            :edit-mode="previewEditMode"
+            :mode="previewMode"
             :theme-css="previewThemeCss"
             class="flex-1"
             :class="splitDragging ? 'pointer-events-none' : ''"
