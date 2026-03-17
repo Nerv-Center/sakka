@@ -894,14 +894,27 @@ Some body text
     }
 
     #[test]
-    fn test_spoiler_black_style_with_labels() {
+    fn test_spoiler_block_style_with_labels() {
         let labels = r#"{"en":"NSFW"}"#;
         let source = r#"
 #import "sakka.typ": spoiler
-#spoiler(style: "black")[Sensitive content.]
+#spoiler(style: "block")[Sensitive content.]
 "#;
         let html = compile_typst(source, &[], labels, "/media").unwrap();
-        assert!(html.contains("sp-btn-dark"), "black style should have dark button");
+        assert!(html.contains("sp-btn-dark"), "block style should have dark button");
         assert!(html.contains("sakka-spoiler"), "wrapper should be present");
+    }
+
+    #[test]
+    fn test_spoiler_redacted_emits_inline_span() {
+        let source = r#"
+#import "sakka.typ": spoiler
+#spoiler(style: "redacted")[Secret text.]
+"#;
+        let html = compile_typst(source, &[], "{}", "/media").unwrap();
+        assert!(html.contains("sp-redacted"), "should have redacted class");
+        assert!(html.contains("sp-redacted-text"), "should have inner text span");
+        assert!(!html.contains("sakka-spoiler"), "redacted should NOT use block wrapper");
+        assert!(!html.contains("sp-toggle"), "redacted should NOT have checkbox");
     }
 }

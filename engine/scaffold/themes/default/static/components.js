@@ -98,6 +98,25 @@ document.querySelectorAll('.sp-toggle:not([data-enhanced])').forEach(function(ch
     }
 });
 
+// ── Redacted (inline spoiler) — click to toggle ────────────────────────────
+document.querySelectorAll('.sp-redacted:not([data-enhanced])').forEach(function(el) {
+    el.dataset.enhanced = '1';
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', 'Redacted — click to reveal');
+    el.addEventListener('click', function() {
+        el.classList.toggle('revealed');
+        el.setAttribute('aria-label',
+            el.classList.contains('revealed') ? 'Click to re-hide' : 'Redacted — click to reveal');
+    });
+    el.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            el.click();
+        }
+    });
+});
+
 // ── Carousel — progressive enhancement ─────────────────────────────────────
 // Without JS slides stack vertically (graceful degradation via CSS).
 // JS adds sliding, dots, arrows, swipe, keyboard, and optional autoplay.

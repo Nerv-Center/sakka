@@ -249,15 +249,16 @@
 /// #spoiler[Snape kills Dumbledore.]
 /// #spoiler(style: "mosaic")[#media("reveal.png")]
 /// #spoiler(style: "censored")[#media("sensitive.png")]
-/// #spoiler(style: "black")[Trigger warning content.]
-/// #spoiler(style: "black",
+/// #spoiler(style: "block")[Trigger warning content.]
+/// #spoiler(style: "block",
 ///          bg: "radial-gradient(circle, rgba(255,255,255,.25) 2px, transparent 2px) center/18px 18px, #111",
 ///          label: "⚠ NSFW")[#media("nsfw.png")]
+/// #spoiler(style: "redacted")[Inline censored text.]
 /// ```
 ///
-/// Styles: "blur" (default) | "mosaic" | "censored" | "black"
-/// bg:    CSS background value for the black-box overlay (e.g. gradient or
-///        pattern). Only used when style is "black". Defaults to
+/// Styles: "blur" (default) | "mosaic" | "censored" | "block" | "redacted"
+/// bg:    CSS background value for the block overlay (e.g. gradient or
+///        pattern). Only used when style is "block". Defaults to
 ///        --spoiler-placeholder-bg.
 #let spoiler(body, style: "blur", label: none, bg: "") = {
   _sp-counter.step()
@@ -268,14 +269,22 @@
       type: "checkbox", id: id, class: "sp-toggle",
     ))
 
+    // ── Redacted style: inline <span>, no checkbox/button ──
+    if style == "redacted" {
+      return html.elem("span", attrs: (class: "sp-redacted"),
+        html.elem("span", attrs: (class: "sp-redacted-text"), body)
+      )
+    }
+
+    // ── Block styles: checkbox + wrapper + overlay button ──
     let content-body = html.elem("div", attrs: (class: "sp-body"), body)
-    let inner = if style == "black" {
+    let inner = if style == "block" {
       content-body
     } else {
       html.elem("div", attrs: (class: "sp-" + style), content-body)
     }
 
-    let btn-class = if style == "black" { "sp-btn sp-btn-dark" } else { "sp-btn" }
+    let btn-class = if style == "block" { "sp-btn sp-btn-dark" } else { "sp-btn" }
     let btn-attrs = if bg != "" {
       ("for": id, class: btn-class, style: "background:" + bg)
     } else {

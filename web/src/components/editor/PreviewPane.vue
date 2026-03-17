@@ -52,6 +52,16 @@ const baseStyles = `
       margin: 4px 0;
       pointer-events: none;
     }
+    /* Spoiler fallback styles (in case theme CSS is outdated) */
+    .sp-redacted { display: inline; position: relative; cursor: pointer; }
+    .sp-redacted > .sp-redacted-text {
+      background: currentColor; border-radius: 2px; padding: 0 2px;
+      transition: background 0.25s ease; user-select: none;
+    }
+    .sp-redacted.revealed > .sp-redacted-text {
+      background: transparent; user-select: auto;
+    }
+    .sp-redacted:not(.revealed):hover > .sp-redacted-text { opacity: 0.7; }
   </style>
 `
 
@@ -129,6 +139,18 @@ function enhanceComponents(root: Element) {
         cb.dispatchEvent(new Event('change'))
       })
     }
+  })
+
+  // Redacted (inline spoiler): click to toggle
+  root.querySelectorAll('.sp-redacted:not([data-enhanced])').forEach((el) => {
+    const htmlEl = el as HTMLElement
+    htmlEl.dataset.enhanced = '1'
+    htmlEl.setAttribute('role', 'button')
+    htmlEl.setAttribute('tabindex', '0')
+    htmlEl.addEventListener('click', () => { htmlEl.classList.toggle('revealed') })
+    htmlEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); htmlEl.click() }
+    })
   })
 
   // Sortable tables
