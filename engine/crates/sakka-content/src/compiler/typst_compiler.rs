@@ -7,6 +7,12 @@ use typst_as_lib::{TypstAsLibError, TypstEngine};
 /// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table, wikilink
 pub const SAKKA_HELPERS: &str = include_str!("sakka_helpers.typ");
 
+/// LSP-friendly stub with identical function signatures but without html.elem()
+/// calls. tinymist can't resolve the Typst HTML module, so the real helpers
+/// cause "unknown variable: html" errors that break all type checking.
+/// This stub is used for the tinymist didOpen injection and the on-disk sakka.typ.
+pub const SAKKA_HELPERS_LSP: &str = include_str!("sakka_helpers_lsp.typ");
+
 /// Convert `[[slug]]` and `[[slug|Display Text]]` wikilink syntax into
 /// Typst `html.elem` calls with a placeholder href. The builder resolves
 /// the placeholders to real URLs after all content is compiled.

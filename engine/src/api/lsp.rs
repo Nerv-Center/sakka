@@ -12,10 +12,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-/// The Sakka helper library, embedded at compile time.
+/// LSP-friendly stub of the Sakka helper library (no html.elem calls).
 /// Injected into tinymist's workspace via `textDocument/didOpen` so that
-/// `#import "sakka.typ": …` resolves without errors.
-use sakka_content::compiler::typst_compiler::SAKKA_HELPERS;
+/// `#import "sakka.typ": …` resolves without errors and function signatures
+/// are available for type checking.
+use sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP;
 
 /// Maximum LSP message size forwarded from WebSocket to tinymist stdin.
 /// Legitimate LSP messages (completions, hover, diagnostics) are well under
@@ -293,7 +294,7 @@ fn maybe_inject_sakka(json: &[u8]) -> Option<Vec<u8>> {
                 "uri": sakka_uri,
                 "languageId": "typst",
                 "version": 1,
-                "text": SAKKA_HELPERS,
+                "text": SAKKA_HELPERS_LSP,
             }
         }
     });

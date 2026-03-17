@@ -167,12 +167,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         db::posts::sync_from_dir(&pool, &content_dir).await?;
 
         // Write sakka.typ stub so tinymist can resolve `#import "sakka.typ"`.
-        // The real content is injected at compile time by the Typst compiler,
-        // but the LSP needs a real file on disk for import resolution.
+        // Uses the LSP-specific stub (no html.elem calls) so tinymist can
+        // fully analyze function signatures for type checking and diagnostics.
+        // The real implementation (with html.elem) is injected at compile time.
         let stub_path = project_dir.join("sakka.typ");
         if let Err(e) = std::fs::write(
             &stub_path,
-            sakka_content::compiler::typst_compiler::SAKKA_HELPERS,
+            sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP,
         ) {
             tracing::warn!("Failed to write sakka.typ stub (non-fatal): {}", e);
         }
