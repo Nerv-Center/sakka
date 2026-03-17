@@ -17,6 +17,26 @@ const containerRef = ref<HTMLDivElement | null>(null)
 let shadowRoot: ShadowRoot | null = null
 
 const baseStyles = `
+  <svg xmlns="http://www.w3.org/2000/svg"
+       style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+    <filter id="sp-pixelate" x="0%" y="0%" width="100%" height="100%"
+            color-interpolation-filters="sRGB">
+      <feFlood x="4" y="4" height="2" width="2"/>
+      <feComposite width="10" height="10"/>
+      <feTile result="a"/>
+      <feComposite in="SourceGraphic" in2="a" operator="in"/>
+      <feMorphology operator="dilate" radius="5"/>
+    </filter>
+    <filter id="sp-pixelate-censored" x="0%" y="0%" width="100%" height="100%"
+            color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blurred"/>
+      <feFlood x="4" y="4" height="2" width="2"/>
+      <feComposite width="10" height="10"/>
+      <feTile result="a"/>
+      <feComposite in="blurred" in2="a" operator="in"/>
+      <feMorphology operator="dilate" radius="5"/>
+    </filter>
+  </svg>
   <style>
     :host { display: block; height: 100%; overflow: auto; background: #fff; }
     body, .preview-root {
