@@ -90,6 +90,7 @@ const loading = ref(!isNew.value)
 const error = ref('')
 const showPreview = ref(localStorage.getItem('sakka-editor-preview') === '1')
 const showSidebar = ref(localStorage.getItem('sakka-editor-sidebar') === '1')
+const showMetadata = ref(localStorage.getItem('sakka-editor-metadata') !== '0') // visible by default
 const previewLayout = ref<'split' | 'tab'>(
   (localStorage.getItem('sakka-editor-preview-layout') as 'split' | 'tab') || 'split'
 )
@@ -566,6 +567,11 @@ watch(showSidebar, (on) => {
   localStorage.setItem('sakka-editor-sidebar', on ? '1' : '0')
 })
 
+function toggleMetadata() {
+  showMetadata.value = !showMetadata.value
+  localStorage.setItem('sakka-editor-metadata', showMetadata.value ? '1' : '0')
+}
+
 async function loadHistory() {
   if (!selectedSpace.value || !selectedCategory.value || !slug.value) return
   historyLoading.value = true
@@ -601,12 +607,14 @@ async function loadHistory() {
       :is-editing="isEditing"
       :show-preview="showPreview"
       :show-sidebar="showSidebar"
+      :show-metadata="showMetadata"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
       @go-back="router.push('/posts')"
       @navigate="q => router.push({ path: '/posts', query: q })"
       @toggle-preview="showPreview = !showPreview"
       @toggle-sidebar="showSidebar = !showSidebar"
+      @toggle-metadata="toggleMetadata"
       @toggle-layout="toggleLayoutMode"
       @open-publish-settings="openDialog = 'publish'"
       @open-license="openDialog = 'license'"
@@ -648,8 +656,8 @@ async function loadHistory() {
       </button>
     </div>
 
-    <!-- Header-zone blocks (hidden in focus mode) -->
-    <div v-if="!focusMode" class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
+    <!-- Header-zone blocks (hidden in focus mode or when metadata collapsed) -->
+    <div v-if="!focusMode && showMetadata" class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
       <template v-for="(bp, index) in headerBlocks" :key="bp.key">
         <!-- Hide LocationBlock for existing posts (slug editing is in the toolbar address bar) -->
         <div

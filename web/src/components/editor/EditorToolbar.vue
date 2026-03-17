@@ -10,6 +10,7 @@ defineProps<{
   isEditing: boolean
   showPreview: boolean
   showSidebar: boolean
+  showMetadata: boolean
   postStatus: 'draft' | 'scheduled' | 'published'
   hasScheduledDate: boolean
 }>()
@@ -19,6 +20,7 @@ const emit = defineEmits<{
   'navigate': [query: { space?: string; category?: string }]
   'toggle-preview': []
   'toggle-sidebar': []
+  'toggle-metadata': []
   'toggle-layout': []
   'delete': []
   'save-draft': []
@@ -137,6 +139,18 @@ function menuAction(action: string) {
     <div class="flex-1"></div>
 
     <!-- Preview toggle -->
+    <!-- Metadata toggle -->
+    <button
+      class="w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors"
+      :class="showMetadata
+        ? 'bg-indigo-50 text-indigo-600'
+        : 'bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600'"
+      :title="showMetadata ? 'Hide metadata fields' : 'Show metadata fields'"
+      @click="emit('toggle-metadata')"
+    >
+      <div class="i-carbon-document text-base"></div>
+    </button>
+
     <button
       class="w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors"
       :class="showPreview

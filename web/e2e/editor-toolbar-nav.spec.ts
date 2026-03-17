@@ -162,3 +162,44 @@ test.describe('LocationBlock visibility', () => {
     await expect(page.locator('button:has-text("Space...")')).toBeVisible({ timeout: 5_000 })
   })
 })
+
+// --- Metadata toggle ---
+
+test.describe.serial('Metadata fields toggle', () => {
+  const SLUG = 'metadata-toggle-e2e'
+
+  test.beforeAll(async () => { await createPost(SLUG, 'Metadata Toggle Test') })
+  test.afterAll(async () => { await deletePost(SLUG) })
+
+  test('metadata fields visible by default', async ({ page }) => {
+    await openEditor(page, SLUG)
+    // Title input should be visible in the header zone
+    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).toBeVisible({ timeout: 5_000 })
+  })
+
+  test('clicking metadata toggle hides the fields', async ({ page }) => {
+    await openEditor(page, SLUG)
+    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).toBeVisible({ timeout: 5_000 })
+
+    // Click the metadata toggle button
+    const metaBtn = page.locator('button[title*="metadata" i]')
+    await expect(metaBtn.first()).toBeVisible()
+    await metaBtn.first().click()
+
+    // Title input should now be hidden
+    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).not.toBeVisible({ timeout: 3_000 })
+  })
+
+  test('clicking metadata toggle again shows the fields', async ({ page }) => {
+    await openEditor(page, SLUG)
+
+    // Hide first
+    const metaBtn = page.locator('button[title*="metadata" i]')
+    await metaBtn.first().click()
+    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).not.toBeVisible({ timeout: 3_000 })
+
+    // Show again
+    await metaBtn.first().click()
+    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).toBeVisible({ timeout: 3_000 })
+  })
+})
