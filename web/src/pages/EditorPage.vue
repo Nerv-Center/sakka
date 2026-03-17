@@ -976,6 +976,66 @@ async function loadHistory() {
   color: #cdd6f4;
 }
 
+/* ── Tabbed tooltip layout ──────────────────────────────────────── */
+.cm-tooltip .documentation.tt-tabbed {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 400px;
+}
+.cm-tooltip .tt-sig {
+  padding: 8px 12px;
+  background: #11111b;
+  border-bottom: 1px solid #45475a;
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cdd6f4;
+  overflow-x: auto;
+  white-space: pre;
+  flex-shrink: 0;
+}
+.cm-tooltip .tt-sig .typ-keyword { color: #cba6f7; }
+.cm-tooltip .tt-sig .typ-func { color: #89b4fa; }
+.cm-tooltip .tt-sig .typ-type { color: #f9e2af; }
+.cm-tooltip .tt-sig .typ-string { color: #a6e3a1; }
+.cm-tooltip .tt-sig .typ-number { color: #fab387; }
+.cm-tooltip .tt-sig .typ-comment { color: #6c7086; font-style: italic; }
+.cm-tooltip .tt-sig .typ-punct { color: #9399b2; }
+.cm-tooltip .tt-sig .typ-param { color: #f38ba8; }
+.cm-tooltip .tt-sig .typ-operator { color: #94e2d5; }
+.cm-tooltip .tt-tabs {
+  display: flex;
+  gap: 0;
+  background: #181825;
+  border-bottom: 1px solid #45475a;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+.cm-tooltip .tt-tab {
+  padding: 5px 12px;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #585b70;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+}
+.cm-tooltip .tt-tab:hover { color: #a6adc8; }
+.cm-tooltip .tt-tab.active { color: #89b4fa; border-bottom-color: #89b4fa; }
+.cm-tooltip .tt-body {
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow-y: auto;
+  flex: 1;
+}
+.cm-tooltip .tt-body::-webkit-scrollbar { width: 5px; }
+.cm-tooltip .tt-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+
 /* Typst syntax highlighting in code blocks (typc = expressions, typst = markup) */
 .cm-tooltip .documentation pre code .typ-keyword { color: #cba6f7; }
 .cm-tooltip .documentation pre code .typ-func { color: #89b4fa; }

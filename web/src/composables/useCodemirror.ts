@@ -11,6 +11,7 @@ import { typstLanguage } from '@/editor/typstHighlight'
 import { typstAutocomplete, setLibCompletions, sakkaParamValueSource } from '@/editor/typstAutocomplete'
 import { typstLspExtension } from '@/editor/lspClient'
 import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighlight'
+import { startHoverTabs } from '@/editor/hoverTabs'
 import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToolbar'
 import { listLibModules } from '@/api/client'
 
@@ -47,6 +48,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const fontSize = ref(parseInt(localStorage.getItem('sakka-editor-fontsize') ?? '13', 10))
   const wrapCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
+
+  let stopHoverTabsFn: (() => void) | null = null
 
   // Pre-fetch lib completions (fire-and-forget)
   listLibModules().then(mods => setLibCompletions(mods)).catch(() => {})
@@ -141,6 +144,11 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
 
     editorView.value = new EditorView({ state, parent: editorRef.value })
 
+    // Start hover tooltip tab restructuring (observes .cm-tooltip mutations)
+    if (lsp.enabled) {
+      stopHoverTabsFn = startHoverTabs(editorRef.value)
+    }
+
     // Wire floating toolbar actions
     setFloatingToolbarActions({
       bold() {
@@ -228,6 +236,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
 
   function destroy() {
     stopHoverHighlighter()
+    stopHoverTabsFn?.()
+    stopHoverTabsFn = null
     editorView.value?.destroy()
     editorView.value = null
   }
