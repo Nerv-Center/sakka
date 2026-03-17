@@ -2,6 +2,33 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.37.0 - 2026-03-17
+#### Features
+- (**web**) carousel fit selector in media picker + snippet fixes - (45208f2) - 0xdev
+#### Bug Fixes
+- (**engine**) compare slider uses clip-path for proper curtain reveal - (fd3e672) - 0xdev
+- (**engine**) carousel infinite loop + str(bool) fix + fit parameter - (a5f6800) - 0xdev
+- (**web**) floating sidebar uses position:fixed, no longer eats the toolbar - (e604cd6) - 0xdev
+
+- - -
+
+## engine-0.38.0 - 2026-03-17
+#### Features
+- (**engine**) carousel fit mode CSS classes - (4a0dc8e) - 0xdev
+#### Bug Fixes
+- (**engine**) compare slider uses clip-path for proper curtain reveal - (fd3e672) - 0xdev
+- (**engine**) carousel infinite loop + str(bool) fix + fit parameter - (a5f6800) - 0xdev
+
+- - -
+
+## 0.40.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.38.0
+- web bumped to web-0.37.0
+### Global changes
+
+- - -
+
 ## engine-0.37.0 - 2026-03-16
 #### Features
 - (**web**) snippet fixes, new snippets, themed preview with component JS - (e8a22d9) - 0xdev
