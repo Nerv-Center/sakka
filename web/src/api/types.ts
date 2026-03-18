@@ -215,6 +215,7 @@ export interface UpdateSettings {
   editor_tinymist_lsp?: boolean
   editor_tinymist_path?: string
   admin_bar_style?: string
+  homepage_theme?: string
   crawler_policy?: string
   crawler_seo_index?: boolean
   crawler_ai_robots?: boolean

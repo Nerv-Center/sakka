@@ -14,11 +14,12 @@ const title = ref('')
 const baseUrl = ref('')
 const description = ref('')
 const defaultTheme = ref('')
+const homepageTheme = ref('')
 const themes = ref<string[]>([])
 
 const error = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  title.value, baseUrl.value, description.value, defaultTheme.value,
+  title.value, baseUrl.value, description.value, defaultTheme.value, homepageTheme.value,
 ])
 
 async function loadSettings() {
@@ -27,6 +28,7 @@ async function loadSettings() {
   baseUrl.value = settings.config.base_url
   description.value = settings.config.description ?? ''
   defaultTheme.value = settings.config.default_theme ?? ''
+  homepageTheme.value = settings.runtime_settings['site.homepage_theme'] ?? ''
   themes.value = settings.themes
   takeSnapshot()
 }
@@ -42,6 +44,11 @@ const themeOptions = computed(() => [
     .map(t => ({ name: t, slug: t })),
 ])
 
+const homepageThemeOptions = computed(() => [
+  { name: 'Same as site theme', slug: '' },
+  ...themes.value.map(t => ({ name: t, slug: t })),
+])
+
 const descLength = computed(() => description.value.length)
 
 async function saveSettings() {
@@ -50,6 +57,7 @@ async function saveSettings() {
     base_url: baseUrl.value,
     description: description.value || undefined,
     default_theme: defaultTheme.value || undefined,
+    homepage_theme: homepageTheme.value || undefined,
   })
   await triggerBuild()
   takeSnapshot()
@@ -93,9 +101,12 @@ async function saveSettings() {
             </div>
           </FormField>
 
-          <div class="border-t border-gray-100 pt-3.5">
-            <FormField label="Theme" hint="Active theme for the public site. Manage themes in the Themes page.">
+          <div class="border-t border-gray-100 pt-3.5 space-y-3.5">
+            <FormField label="Site Theme" hint="Default theme for content pages (posts, wikis, spaces).">
               <SearchSelect v-model="defaultTheme" :options="themeOptions" placeholder="Default" />
+            </FormField>
+            <FormField label="Homepage Theme" hint="Theme for the homepage. Falls back to site theme if unset.">
+              <SearchSelect v-model="homepageTheme" :options="homepageThemeOptions" placeholder="Same as site theme" />
             </FormField>
           </div>
         </div>
