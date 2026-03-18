@@ -268,6 +268,7 @@ export interface ThemeInfo {
 export interface CreateTheme {
   name: string
   from?: string
+  theme_type?: 'homepage' | 'content' | 'full'
 }
 
 export interface ThemeFile {
