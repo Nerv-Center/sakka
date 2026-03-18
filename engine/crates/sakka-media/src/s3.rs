@@ -4,7 +4,7 @@ use s3::bucket::Bucket;
 use s3::creds::Credentials;
 use s3::Region;
 
-use sakka_content::config::MediaConfig;
+use sakka_content::config::{BackendConfig, MediaConfig};
 
 use super::{is_meta_path, is_scoped_path, MediaBackend, MediaEntry};
 
@@ -14,28 +14,18 @@ pub struct S3Backend {
 }
 
 impl S3Backend {
-    pub fn new(config: &MediaConfig) -> Result<Self> {
-        let endpoint = config
-            .endpoint
-            .as_deref()
-            .context("media.endpoint is required for S3 backend")?;
-        let bucket_name = config
-            .bucket
-            .as_deref()
-            .context("media.bucket is required for S3 backend")?;
+    /// Create from a named `BackendConfig` entry.
+    pub fn from_backend_config(config: &BackendConfig, name: &str) -> Result<Self> {
+        let ctx = |field: &str| format!("{}.{} is required for S3 backend", name, field);
+        let endpoint = config.endpoint.as_deref().context(ctx("endpoint"))?;
+        let bucket_name = config.bucket.as_deref().context(ctx("bucket"))?;
         let region_name = config.region.as_deref().unwrap_or("us-east-1");
-        let access_key = config
-            .access_key
-            .as_deref()
-            .context("media.access_key is required for S3 backend")?;
-        let secret_key = config
-            .secret_key
-            .as_deref()
-            .context("media.secret_key is required for S3 backend")?;
+        let access_key = config.access_key.as_deref().context(ctx("access_key"))?;
+        let secret_key = config.secret_key.as_deref().context(ctx("secret_key"))?;
         let public_url = config
             .public_url
             .as_deref()
-            .context("media.public_url is required for S3 backend")?
+            .context(ctx("public_url"))?
             .trim_end_matches('/')
             .to_string();
 
@@ -59,6 +49,21 @@ impl S3Backend {
             bucket,
             public_url,
         })
+    }
+
+    /// Legacy constructor from flat `MediaConfig` fields.
+    pub fn new(config: &MediaConfig) -> Result<Self> {
+        let bc = BackendConfig {
+            backend_type: "s3".into(),
+            endpoint: config.endpoint.clone(),
+            bucket: config.bucket.clone(),
+            region: config.region.clone(),
+            access_key: config.access_key.clone(),
+            secret_key: config.secret_key.clone(),
+            public_url: config.public_url.clone(),
+            path_style: config.path_style,
+        };
+        Self::from_backend_config(&bc, "media")
     }
 }
 

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -116,8 +118,27 @@ pub struct HeadersConfig {
     pub permissions_policy: Option<String>,
 }
 
+/// Configuration for a single named media storage backend.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct BackendConfig {
+    /// Backend type: `"local"` or `"s3"`.
+    #[serde(rename = "type")]
+    pub backend_type: String,
+    pub endpoint: Option<String>,
+    pub bucket: Option<String>,
+    pub region: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret_key: Option<String>,
+    pub public_url: Option<String>,
+    #[serde(default)]
+    pub path_style: bool,
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct MediaConfig {
+    /// Legacy single-backend type (kept for backward compat).
     #[serde(default = "default_media_backend")]
     pub backend: String,
     pub endpoint: Option<String>,
@@ -130,6 +151,10 @@ pub struct MediaConfig {
     pub public_url: Option<String>,
     #[serde(default)]
     pub path_style: bool,
+    /// Named backends. When present and non-empty, these take precedence over the
+    /// flat fields above. Each key is a backend name (e.g. "local", "wasabi").
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub backends: HashMap<String, BackendConfig>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -144,13 +169,10 @@ fn default_media_backend() -> String {
     "local".into()
 }
 
-impl MediaConfig {
-    /// Return the base URL prefix for media files.
-    ///
-    /// - Local backend → `/media`
-    /// - S3 backend → the configured `public_url` (falls back to `/media`)
+impl BackendConfig {
+    /// Return the base URL prefix for media files on this backend.
     pub fn base_url(&self) -> String {
-        if self.backend == "s3" {
+        if self.backend_type == "s3" {
             self.public_url
                 .as_deref()
                 .unwrap_or("/media")
@@ -159,6 +181,72 @@ impl MediaConfig {
         } else {
             "/media".to_string()
         }
+    }
+}
+
+impl MediaConfig {
+    /// Return the base URL prefix for media files on the default backend.
+    ///
+    /// - Local backend → `/media`
+    /// - S3 backend → the configured `public_url` (falls back to `/media`)
+    pub fn base_url(&self) -> String {
+        let backends = self.resolved_backends();
+        let default_name = self.default_backend_name();
+        if let Some(b) = backends.get(default_name) {
+            b.base_url()
+        } else {
+            "/media".to_string()
+        }
+    }
+
+    /// Return the base URL for a specific named backend.
+    pub fn backend_base_url(&self, name: &str) -> String {
+        let backends = self.resolved_backends();
+        if let Some(b) = backends.get(name) {
+            b.base_url()
+        } else {
+            "/media".to_string()
+        }
+    }
+
+    /// Resolve the effective set of named backends.
+    ///
+    /// If `backends` map is present and non-empty, returns it.
+    /// Otherwise, synthesizes a single entry from the legacy flat fields.
+    pub fn resolved_backends(&self) -> HashMap<String, BackendConfig> {
+        if !self.backends.is_empty() {
+            return self.backends.clone();
+        }
+        let mut map = HashMap::new();
+        map.insert(
+            self.backend.clone(),
+            BackendConfig {
+                backend_type: self.backend.clone(),
+                endpoint: self.endpoint.clone(),
+                bucket: self.bucket.clone(),
+                region: self.region.clone(),
+                access_key: self.access_key.clone(),
+                secret_key: self.secret_key.clone(),
+                public_url: self.public_url.clone(),
+                path_style: self.path_style,
+            },
+        );
+        map
+    }
+
+    /// Return the name of the default backend (first in the map, or the legacy name).
+    pub fn default_backend_name(&self) -> &str {
+        if !self.backends.is_empty() {
+            // Prefer "local" if it exists, otherwise take the first key alphabetically
+            if self.backends.contains_key("local") {
+                return "local";
+            }
+            // HashMap iteration order is not guaranteed, so sort for determinism
+            if let Some(name) = self.backends.keys().min() {
+                return name;
+            }
+        }
+        &self.backend
     }
 }
 
@@ -173,6 +261,7 @@ impl Default for MediaConfig {
             secret_key: None,
             public_url: None,
             path_style: false,
+            backends: HashMap::new(),
         }
     }
 }
@@ -249,6 +338,21 @@ impl From<&SiteConfig> for SiteConfigPublic {
     }
 }
 
+/// Per-backend secrets stored in `.secrets.toml` under `[media.backends.<name>]`.
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct MediaBackendSecrets {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret_key: Option<String>,
+}
+
+impl MediaBackendSecrets {
+    pub fn is_empty(&self) -> bool {
+        self.access_key.is_none() && self.secret_key.is_none()
+    }
+}
+
 /// Secrets that should live in `.secrets.toml` (gitignored), not `sakka.toml`.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct SecretsConfig {
@@ -281,6 +385,9 @@ pub struct MediaSecrets {
     pub access_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret_key: Option<String>,
+    /// Per-named-backend secrets.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub backends: HashMap<String, MediaBackendSecrets>,
 }
 
 impl GitSecrets {
@@ -291,7 +398,7 @@ impl GitSecrets {
 
 impl MediaSecrets {
     pub fn is_empty(&self) -> bool {
-        self.access_key.is_none() && self.secret_key.is_none()
+        self.access_key.is_none() && self.secret_key.is_none() && self.backends.is_empty()
     }
 }
 
@@ -310,11 +417,23 @@ impl SecretsConfig {
         if self.git.token.is_some() {
             config.git.token = self.git.token.clone();
         }
+        // Legacy flat media secrets
         if self.media.access_key.is_some() {
             config.media.access_key = self.media.access_key.clone();
         }
         if self.media.secret_key.is_some() {
             config.media.secret_key = self.media.secret_key.clone();
+        }
+        // Per-named-backend secrets
+        for (name, secrets) in &self.media.backends {
+            if let Some(backend) = config.media.backends.get_mut(name) {
+                if secrets.access_key.is_some() {
+                    backend.access_key = secrets.access_key.clone();
+                }
+                if secrets.secret_key.is_some() {
+                    backend.secret_key = secrets.secret_key.clone();
+                }
+            }
         }
         // Merge OIDC client_secret by provider name
         for entry in &self.oidc {
@@ -331,6 +450,16 @@ impl SecretsConfig {
                 client_secret: s.clone(),
             }))
             .collect();
+        // Extract per-backend secrets
+        let backend_secrets: HashMap<String, MediaBackendSecrets> = config.media.backends.iter()
+            .filter_map(|(name, b)| {
+                let s = MediaBackendSecrets {
+                    access_key: b.access_key.clone(),
+                    secret_key: b.secret_key.clone(),
+                };
+                if s.is_empty() { None } else { Some((name.clone(), s)) }
+            })
+            .collect();
         SecretsConfig {
             api_token_hash: config.api_token_hash.clone(),
             git: GitSecrets {
@@ -339,6 +468,7 @@ impl SecretsConfig {
             media: MediaSecrets {
                 access_key: config.media.access_key.clone(),
                 secret_key: config.media.secret_key.clone(),
+                backends: backend_secrets,
             },
             oidc,
         }
@@ -374,6 +504,10 @@ impl SiteConfig {
         public_config.git.token = None;
         public_config.media.access_key = None;
         public_config.media.secret_key = None;
+        for backend in public_config.media.backends.values_mut() {
+            backend.access_key = None;
+            backend.secret_key = None;
+        }
         for provider in &mut public_config.oidc {
             provider.client_secret = None;
         }
@@ -413,5 +547,219 @@ impl SiteConfig {
         if let Some(v) = &o.default_license { self.default_license = Some(v.clone()); }
         if let Some(v) = &o.footer_text      { self.footer_text      = Some(v.clone()); }
         if let Some(v) = &o.admin_bar_style  { self.admin_bar_style  = Some(v.clone()); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolved_backends_from_legacy_local() {
+        let config = MediaConfig::default();
+        let resolved = config.resolved_backends();
+        assert_eq!(resolved.len(), 1);
+        let local = resolved.get("local").expect("should have 'local'");
+        assert_eq!(local.backend_type, "local");
+    }
+
+    #[test]
+    fn resolved_backends_from_legacy_s3() {
+        let config = MediaConfig {
+            backend: "s3".into(),
+            endpoint: Some("https://s3.example.com".into()),
+            bucket: Some("bucket".into()),
+            public_url: Some("https://cdn.example.com".into()),
+            ..MediaConfig::default()
+        };
+        let resolved = config.resolved_backends();
+        assert_eq!(resolved.len(), 1);
+        let s3 = resolved.get("s3").expect("should have 's3'");
+        assert_eq!(s3.backend_type, "s3");
+        assert_eq!(s3.endpoint.as_deref(), Some("https://s3.example.com"));
+    }
+
+    #[test]
+    fn resolved_backends_from_named_map() {
+        let mut backends = HashMap::new();
+        backends.insert("local".to_string(), BackendConfig {
+            backend_type: "local".into(),
+            endpoint: None, bucket: None, region: None,
+            access_key: None, secret_key: None, public_url: None,
+            path_style: false,
+        });
+        backends.insert("wasabi".to_string(), BackendConfig {
+            backend_type: "s3".into(),
+            endpoint: Some("https://s3.wasabi.com".into()),
+            bucket: Some("mybucket".into()),
+            region: Some("us-east-1".into()),
+            access_key: None, secret_key: None,
+            public_url: Some("https://cdn.wasabi.com".into()),
+            path_style: false,
+        });
+        let config = MediaConfig { backends, ..MediaConfig::default() };
+        let resolved = config.resolved_backends();
+        assert_eq!(resolved.len(), 2);
+        assert!(resolved.contains_key("local"));
+        assert!(resolved.contains_key("wasabi"));
+    }
+
+    #[test]
+    fn default_backend_name_prefers_local() {
+        let mut backends = HashMap::new();
+        backends.insert("wasabi".to_string(), BackendConfig {
+            backend_type: "s3".into(),
+            endpoint: None, bucket: None, region: None,
+            access_key: None, secret_key: None, public_url: None,
+            path_style: false,
+        });
+        backends.insert("local".to_string(), BackendConfig {
+            backend_type: "local".into(),
+            endpoint: None, bucket: None, region: None,
+            access_key: None, secret_key: None, public_url: None,
+            path_style: false,
+        });
+        let config = MediaConfig { backends, ..MediaConfig::default() };
+        assert_eq!(config.default_backend_name(), "local");
+    }
+
+    #[test]
+    fn default_backend_name_falls_back_alphabetically() {
+        let mut backends = HashMap::new();
+        backends.insert("wasabi".to_string(), BackendConfig {
+            backend_type: "s3".into(),
+            endpoint: None, bucket: None, region: None,
+            access_key: None, secret_key: None, public_url: None,
+            path_style: false,
+        });
+        backends.insert("archive".to_string(), BackendConfig {
+            backend_type: "s3".into(),
+            endpoint: None, bucket: None, region: None,
+            access_key: None, secret_key: None, public_url: None,
+            path_style: false,
+        });
+        let config = MediaConfig { backends, ..MediaConfig::default() };
+        assert_eq!(config.default_backend_name(), "archive");
+    }
+
+    #[test]
+    fn backend_base_url_local() {
+        let config = MediaConfig::default();
+        assert_eq!(config.base_url(), "/media");
+        assert_eq!(config.backend_base_url("local"), "/media");
+    }
+
+    #[test]
+    fn backend_base_url_s3() {
+        let mut backends = HashMap::new();
+        backends.insert("cdn".to_string(), BackendConfig {
+            backend_type: "s3".into(),
+            endpoint: None, bucket: None, region: None,
+            access_key: None, secret_key: None,
+            public_url: Some("https://cdn.example.com/".into()),
+            path_style: false,
+        });
+        let config = MediaConfig { backends, ..MediaConfig::default() };
+        assert_eq!(config.backend_base_url("cdn"), "https://cdn.example.com");
+    }
+
+    #[test]
+    fn toml_round_trip_with_backends() {
+        let toml_str = r#"
+title = "Test Site"
+base_url = "http://localhost:8080"
+
+[media.backends.local]
+type = "local"
+
+[media.backends.wasabi]
+type = "s3"
+endpoint = "https://s3.wasabi.com"
+bucket = "mybucket"
+region = "us-east-1"
+public_url = "https://cdn.wasabi.com"
+"#;
+        let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+        assert_eq!(config.media.backends.len(), 2);
+        let wasabi = config.media.backends.get("wasabi").expect("wasabi");
+        assert_eq!(wasabi.backend_type, "s3");
+        assert_eq!(wasabi.endpoint.as_deref(), Some("https://s3.wasabi.com"));
+    }
+
+    #[test]
+    fn toml_legacy_format_still_works() {
+        let toml_str = r#"
+title = "Test Site"
+base_url = "http://localhost:8080"
+
+[media]
+backend = "local"
+"#;
+        let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+        assert!(config.media.backends.is_empty());
+        assert_eq!(config.media.backend, "local");
+        let resolved = config.media.resolved_backends();
+        assert_eq!(resolved.len(), 1);
+        assert!(resolved.contains_key("local"));
+    }
+
+    #[test]
+    fn secrets_apply_to_named_backends() {
+        let mut config = SiteConfig {
+            title: "Test".into(),
+            base_url: "http://localhost".into(),
+            description: None,
+            default_theme: None,
+            api_token_hash: None,
+            posts_per_page: None,
+            locale: None,
+            date_format: None,
+            headers: HeadersConfig::default(),
+            git: GitConfig::default(),
+            media: MediaConfig {
+                backends: {
+                    let mut m = HashMap::new();
+                    m.insert("wasabi".to_string(), BackendConfig {
+                        backend_type: "s3".into(),
+                        endpoint: Some("https://s3.wasabi.com".into()),
+                        bucket: Some("b".into()),
+                        region: None,
+                        access_key: None,
+                        secret_key: None,
+                        public_url: Some("https://cdn.wasabi.com".into()),
+                        path_style: false,
+                    });
+                    m
+                },
+                ..MediaConfig::default()
+            },
+            hooks: HooksConfig::default(),
+            editor: EditorConfig::default(),
+            default_license: None,
+            icon: None,
+            snippets: vec![],
+            oidc: vec![],
+            footer_text: None,
+            admin_bar_style: None,
+        };
+
+        let mut backend_secrets = HashMap::new();
+        backend_secrets.insert("wasabi".to_string(), MediaBackendSecrets {
+            access_key: Some("AKIA_TEST".into()),
+            secret_key: Some("SECRET_TEST".into()),
+        });
+        let secrets = SecretsConfig {
+            media: MediaSecrets {
+                backends: backend_secrets,
+                ..MediaSecrets::default()
+            },
+            ..SecretsConfig::default()
+        };
+
+        secrets.apply_to(&mut config);
+
+        let wasabi = config.media.backends.get("wasabi").unwrap();
+        assert_eq!(wasabi.access_key.as_deref(), Some("AKIA_TEST"));
+        assert_eq!(wasabi.secret_key.as_deref(), Some("SECRET_TEST"));
     }
 }
