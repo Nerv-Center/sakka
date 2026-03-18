@@ -2,6 +2,9 @@
 // Checks localStorage for sakka_token, validates via /api/auth/me,
 // then shows the appropriate bar style (floating or strip).
 (function () {
+    // Don't show admin bar inside iframes (e.g. homepage preview in admin UI)
+    if (window !== window.top) return;
+
     var token = localStorage.getItem('sakka_token');
     if (!token) return;
 
