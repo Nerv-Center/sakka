@@ -2,6 +2,38 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.41.0 - 2026-03-18
+#### Features
+- (**web**) custom icons for block mode, pan mode, and metadata toggle - (ec2c15e) - 0xdev
+- (**web**) collapsible metadata fields in editor toolbar - (f88be03) - 0xdev
+- posts table column visibility + last modified column - (91f9dc9) - 0xdev
+#### Bug Fixes
+- (**web**) reduce title column width from 40% to 30% - (bc9b6e9) - 0xdev
+- (**web**) unify type filter dropdown to use SearchSelect - (ea8a10a) - 0xdev
+- posts table Modified column + rename Date→Published - (7e56ec4) - 0xdev
+#### Tests
+- (**web**) E2E tests for block drag-to-reorder - (ba4cabf) - 0xdev
+
+- - -
+
+## engine-0.40.0 - 2026-03-18
+#### Features
+- posts table column visibility + last modified column - (91f9dc9) - 0xdev
+#### Bug Fixes
+- posts table Modified column + rename Date→Published - (7e56ec4) - 0xdev
+#### Tests
+- (**web**) regression tests for session fixes - (ff2753e) - 0xdev
+
+- - -
+
+## 0.44.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.40.0
+- web bumped to web-0.41.0
+### Global changes
+
+- - -
+
 ## web-0.40.0 - 2026-03-17
 #### Features
 - (**web**) drag-to-reorder blocks in editor preview - (413fddb) - 0xdev
