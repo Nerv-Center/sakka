@@ -22,6 +22,7 @@ import type {
   RobotsPreviewResponse,
   CanaryVerifyRequest,
   CanaryVerifyResponse,
+  StatsResponse,
 } from './types'
 import { getToken, removeToken } from '@/utils/auth'
 
@@ -277,6 +278,10 @@ export function deleteMedia(
   return request(`/media/${e(filename)}`, {
     method: 'DELETE',
   })
+}
+
+export function getStats(): Promise<StatsResponse> {
+  return request('/admin/stats')
 }
 
 export function listAdminMedia(space?: string): Promise<AdminMediaEntry[]> {

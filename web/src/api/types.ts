@@ -504,3 +504,30 @@ export interface MfaRequiredResponse {
 
 /** Discriminated union returned by login(). */
 export type LoginResult = AuthResponse | MfaRequiredResponse
+
+// --- Stats ---
+
+export interface DiskUsage {
+  media_bytes: number
+  content_bytes: number
+  output_bytes: number
+  db_bytes: number
+  total_bytes: number
+  /** Free space on the disk volume (0 if unavailable). */
+  disk_free: number
+  /** Storage quota in bytes. 0 = unlimited (self-hosted). */
+  quota: number
+}
+
+export interface MediaTypeBreakdown {
+  images: number
+  video: number
+  audio: number
+  other: number
+}
+
+export interface StatsResponse {
+  disk: DiskUsage
+  media_types: MediaTypeBreakdown
+  media_file_count: number
+}

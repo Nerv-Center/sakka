@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia } from '@/api/client'
-import type { AdminMediaEntry, MediaUsage, SpaceInfo } from '@/api/types'
+import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia, getStats } from '@/api/client'
+import type { AdminMediaEntry, MediaUsage, SpaceInfo, StatsResponse } from '@/api/types'
+import StorageWidget from '@/components/ui/StorageWidget.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -84,10 +85,13 @@ const bulkTotalSize = computed(() => {
   return total
 })
 
+const mediaStats = ref<StatsResponse | null>(null)
+
 const { loading } = usePageLoad(async () => {
-  const [mediaList, spaceList] = await Promise.all([listAdminMedia(), listSpaces()])
+  const [mediaList, spaceList, st] = await Promise.all([listAdminMedia(), listSpaces(), getStats()])
   files.value = mediaList
   spaces.value = spaceList
+  mediaStats.value = st
 }, error)
 
 // Sync upload space when switching space tabs
@@ -587,7 +591,16 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       </template>
     </PageHeader>
 
-    <div class="flex-1 overflow-y-auto p-8">
+    <div class="flex-1 overflow-y-auto p-4 sm:p-8">
+      <!-- Storage summary -->
+      <StorageWidget
+        v-if="mediaStats"
+        :stats="mediaStats"
+        size="lg"
+        storage-key="sakka-media-storage"
+        class="mb-4"
+      />
+
       <!-- Space filter: tabs when few, searchable dropdown when many -->
       <template v-if="spaceTabs.length > 2">
         <!-- Tab mode (≤ 8 tabs) -->

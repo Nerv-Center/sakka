@@ -57,6 +57,7 @@ url                = { version = "2", optional = true }
 ureq               = { version = "3", optional = true }
 totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 zip                = { version = "2", default-features = false, features = ["deflate"], optional = true }
+fs2 = "0.4.3"
 
 [dev-dependencies]
 tempfile = "3"

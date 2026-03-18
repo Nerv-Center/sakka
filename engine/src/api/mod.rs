@@ -36,6 +36,7 @@ pub mod media_config;
 pub mod packages;
 pub mod posts;
 pub mod settings;
+pub mod stats;
 pub mod spaces;
 pub mod tags;
 pub mod themes;
@@ -447,6 +448,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/invitations",            get(invitations_handler::list).post(invitations_handler::create))
         .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
         .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
+        .route("/admin/stats",                  get(stats::get_stats))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
         .route("/admin/media/bulk-move",         post(media::bulk_move))
