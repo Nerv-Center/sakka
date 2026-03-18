@@ -138,24 +138,20 @@ function menuAction(action: string) {
 
     <div class="flex-1"></div>
 
-    <!-- Preview toggle -->
     <!-- Metadata toggle -->
     <button
-      class="w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors"
-      :class="showMetadata
-        ? 'bg-indigo-50 text-indigo-600'
-        : 'bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600'"
+      class="icon-btn"
+      :class="showMetadata && 'icon-btn-active'"
       :title="showMetadata ? 'Hide metadata fields' : 'Show metadata fields'"
       @click="emit('toggle-metadata')"
     >
       <div :class="showMetadata ? 'i-sakka-meta-collapse' : 'i-sakka-meta-expand'" class="text-base"></div>
     </button>
 
+    <!-- Preview toggle -->
     <button
-      class="w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors"
-      :class="showPreview
-        ? 'bg-indigo-50 text-indigo-600'
-        : 'bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600'"
+      class="icon-btn"
+      :class="showPreview && 'icon-btn-active'"
       :title="showPreview ? 'Close preview (Ctrl+Shift+P)' : 'Open preview (Ctrl+Shift+P)'"
       @click="emit('toggle-preview')"
     >
@@ -164,10 +160,8 @@ function menuAction(action: string) {
 
     <!-- Sidebar toggle -->
     <button
-      class="w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors"
-      :class="showSidebar
-        ? 'bg-indigo-50 text-indigo-600'
-        : 'bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600'"
+      class="icon-btn"
+      :class="showSidebar && 'icon-btn-active'"
       :title="showSidebar ? 'Close sidebar' : 'Open sidebar'"
       @click="emit('toggle-sidebar')"
     >
