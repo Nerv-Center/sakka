@@ -82,13 +82,7 @@ function clearAllFilters() {
       <div class="i-carbon-filter text-xs text-gray-400"></div>
     </button>
     <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="All status" />
-    <select
-      v-model="filterType"
-      class="input-base w-auto cursor-pointer"
-    >
-      <option value="">All types</option>
-      <option v-for="t in typeOptions" :key="t.value" :value="t.value">{{ t.label }}</option>
-    </select>
+    <SearchSelect v-model="filterType" :options="typeOptions" placeholder="All types" label-key="label" value-key="value" />
   </div>
 
   <!-- Active filter pills -->
