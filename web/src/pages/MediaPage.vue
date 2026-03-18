@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia, getStats, getMediaConfig } from '@/api/client'
-import type { AdminMediaEntry, MediaUsage, SpaceInfo, StatsResponse, MediaConfigResponse } from '@/api/types'
-import StorageWidget from '@/components/ui/StorageWidget.vue'
+import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia, getMediaConfig } from '@/api/client'
+import type { AdminMediaEntry, MediaUsage, SpaceInfo, MediaConfigResponse } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -89,14 +88,6 @@ const bulkTotalSize = computed(() => {
   return total
 })
 
-const mediaStats = ref<StatsResponse | null>(null)
-
-// Storage widget — collapsible, persisted
-const showStorage = ref(localStorage.getItem('sakka-media-show-storage') !== '0')
-function toggleStorage() {
-  showStorage.value = !showStorage.value
-  localStorage.setItem('sakka-media-show-storage', showStorage.value ? '1' : '0')
-}
 
 // Snippet copied feedback
 const snippetCopied = ref(false)
@@ -128,12 +119,11 @@ async function executeSingleMove() {
 }
 
 const { loading } = usePageLoad(async () => {
-  const [mediaList, spaceList, st, mc] = await Promise.all([
-    listAdminMedia(), listSpaces(), getStats(), getMediaConfig(),
+  const [mediaList, spaceList, mc] = await Promise.all([
+    listAdminMedia(), listSpaces(), getMediaConfig(),
   ])
   files.value = mediaList
   spaces.value = spaceList
-  mediaStats.value = st
   mediaConfig.value = mc
 }, error)
 
@@ -169,24 +159,29 @@ function fileSpace(filename: string): string {
 }
 
 const spaceTabs = computed(() => {
-  const counts = new Map<string, number>()
+  const counts = new Map<string, { count: number; size: number }>()
   for (const f of files.value) {
     if (isSystemFile(f.filename)) continue
     const sp = fileSpace(f.filename)
-    counts.set(sp, (counts.get(sp) || 0) + 1)
+    const entry = counts.get(sp) || { count: 0, size: 0 }
+    entry.count++
+    entry.size += f.size
+    counts.set(sp, entry)
   }
-  const tabs: { key: string; label: string; count: number }[] = [
-    { key: 'all', label: 'All', count: files.value.filter(f => !isSystemFile(f.filename)).length },
+  const userFiles = files.value.filter(f => !isSystemFile(f.filename))
+  const totalSize = userFiles.reduce((sum, f) => sum + f.size, 0)
+  const tabs: { key: string; label: string; count: number; size: number }[] = [
+    { key: 'all', label: 'All', count: userFiles.length, size: totalSize },
   ]
-  // Add Shared (root-level) if there are any
   if (counts.has('shared')) {
-    tabs.push({ key: 'shared', label: 'Shared', count: counts.get('shared')! })
+    const s = counts.get('shared')!
+    tabs.push({ key: 'shared', label: 'Shared', count: s.count, size: s.size })
   }
-  // Add space tabs sorted alphabetically
   const spaceKeys = [...counts.keys()].filter(k => k !== 'shared').sort()
   for (const key of spaceKeys) {
     const space = spaces.value.find(s => s.slug === key)
-    tabs.push({ key, label: space?.name || key, count: counts.get(key)! })
+    const s = counts.get(key)!
+    tabs.push({ key, label: space?.name || key, count: s.count, size: s.size })
   }
   return tabs
 })
@@ -245,17 +240,6 @@ const backendCounts = computed(() => {
 })
 
 // Storage summary line
-const storageSummary = computed(() => {
-  if (!mediaStats.value) return ''
-  const total = formatSize(mediaStats.value.disk.total_bytes)
-  if (!hasMultipleBackends.value) {
-    return `${total} used`
-  }
-  const parts = Object.entries(backendCounts.value)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, info]) => `${name} ${formatSize(info.size)}`)
-  return `${total} used · ${parts.join(' · ')}`
-})
 
 const typeFilters = computed(() => {
   const labels: [MediaCategory | 'all', string][] = [
@@ -653,16 +637,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       </div>
     </Transition>
 
-    <PageHeader title="Media" :count="`${files.length} files`">
+    <PageHeader title="Media" :count="`${formatSize(files.reduce((s, f) => s + f.size, 0))} · ${files.length} files`">
       <template #actions>
-        <button
-          class="icon-btn"
-          :class="showStorage && 'icon-btn-active'"
-          :title="showStorage ? 'Hide storage info' : 'Show storage info'"
-          @click="toggleStorage"
-        >
-          <div class="i-sakka-storage text-base"></div>
-        </button>
         <button
           class="btn-primary flex items-center gap-1.5"
           @click="showUpload = !showUpload"
@@ -686,7 +662,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'"
           @click="activeSpace = tab.key"
         >
-          {{ tab.label }} <span class="text-[10px] opacity-50">{{ tab.count }}</span>
+          {{ tab.label }} <span class="text-[10px] opacity-50">{{ tab.count }} · {{ formatSize(tab.size) }}</span>
         </button>
       </div>
 
@@ -698,7 +674,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             @click="spaceDropdownOpen = !spaceDropdownOpen"
           >
             <span class="font-medium text-gray-700 truncate">{{ activeSpaceLabel }}</span>
-            <span class="text-[10px] text-gray-400 ml-2">{{ spaceTabs.find(t => t.key === activeSpace)?.count ?? 0 }} files</span>
+            <span class="text-[10px] text-gray-400 ml-2">{{ spaceTabs.find(t => t.key === activeSpace)?.count ?? 0 }} · {{ formatSize(spaceTabs.find(t => t.key === activeSpace)?.size ?? 0) }}</span>
             <div class="i-carbon-chevron-down text-sm text-gray-400 ml-2 shrink-0 transition-transform" :class="spaceDropdownOpen ? 'rotate-180' : ''"></div>
           </button>
           <Transition name="fade">
@@ -724,7 +700,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   @click="selectSpace(tab.key)"
                 >
                   <span class="truncate">{{ tab.label }}</span>
-                  <span class="text-[10px] text-gray-400 ml-2 shrink-0">{{ tab.count }}</span>
+                  <span class="text-[10px] text-gray-400 ml-2 shrink-0">{{ tab.count }} · {{ formatSize(tab.size) }}</span>
                 </button>
                 <div v-if="filteredSpaceTabs.length === 0" class="px-3 py-3 text-sm text-gray-400 text-center">
                   No matching spaces
@@ -735,46 +711,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         </div>
       </div>
     </template>
-
-    <!-- Storage widget — between space tabs and toolbar -->
-    <div
-      v-if="mediaStats && showStorage"
-      class="bg-white border-b border-gray-200 px-4 sm:px-8 py-3"
-    >
-      <StorageWidget
-        :stats="mediaStats"
-        size="md"
-        storage-key="sakka-media-storage"
-      />
-      <!-- Per-backend breakdown -->
-      <div v-if="hasMultipleBackends && Object.keys(backendCounts).length > 1" class="mt-2 pt-2 border-t border-gray-100">
-        <div class="text-[10px] font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Per backend</div>
-        <div class="flex gap-4 flex-wrap">
-          <div
-            v-for="(info, name) in backendCounts"
-            :key="name"
-            class="flex items-center gap-1.5 text-[11px]"
-          >
-            <span
-              class="w-2 h-2 rounded-full"
-              :class="mediaConfig?.backends.find(b => b.name === name)?.type === 's3' ? 'bg-amber-400' : 'bg-green-400'"
-            ></span>
-            <span class="text-gray-700 font-medium">{{ name }}</span>
-            <span class="text-gray-400">{{ formatSize(info.size) }} · {{ info.count }} files</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <!-- Collapsed storage summary -->
-    <div
-      v-else-if="mediaStats && !showStorage"
-      class="flex items-center gap-2 px-4 sm:px-8 py-2 bg-white border-b border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors"
-      @click="toggleStorage"
-    >
-      <div class="i-sakka-storage text-sm text-gray-400"></div>
-      <span class="text-[11px] text-gray-500">{{ storageSummary }}</span>
-      <div class="i-carbon-chevron-down text-xs text-gray-300 ml-auto"></div>
-    </div>
 
     <!-- Toolbar — consolidated single row -->
     <div class="flex items-center gap-3 px-4 sm:px-8 py-2.5 bg-white border-b border-gray-200 flex-wrap">
