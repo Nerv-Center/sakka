@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import { fileURLToPath, URL } from 'node:url'
+import http from 'node:http'
 import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 
@@ -32,9 +33,44 @@ function patchLspHover(): Plugin {
   }
 }
 
+/**
+ * Proxy all non-SPA requests to the backend in dev mode.
+ * The SPA lives at /_kanri/. Everything else (post pages, space indexes,
+ * feeds, sitemaps) should be served by the Rust backend at :4444.
+ * This makes preview iframes navigate correctly to real content pages.
+ */
+function proxyPublicSite(): Plugin {
+  return {
+    name: 'proxy-public-site',
+    configureServer(server) {
+      // Run BEFORE Vite's own middleware so we catch requests before the SPA fallback
+      server.middlewares.use((req, res, next) => {
+        const url = req.url || ''
+        // Let Vite handle: SPA routes, HMR, node_modules, vite internals, and already-proxied paths
+        if (url.startsWith('/_kanri') || url.startsWith('/@') || url.startsWith('/node_modules')
+            || url.startsWith('/__') || url.startsWith('/api/') || url.startsWith('/media/')
+            || url.startsWith('/static/') || url.startsWith('/_preview/') || url.startsWith('/src/')) {
+          return next()
+        }
+        // Proxy everything else to the backend
+        const proxy = http.request(
+          { hostname: 'localhost', port: 4444, path: url, method: req.method, headers: req.headers },
+          (proxyRes) => {
+            res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers)
+            proxyRes.pipe(res)
+          }
+        )
+        proxy.on('error', () => next())
+        req.pipe(proxy)
+      })
+    },
+  }
+}
+
 export default defineConfig({
   base: '/_kanri/',
   plugins: [
+    proxyPublicSite(),
     patchLspHover(),
     vue(),
     UnoCSS(),
