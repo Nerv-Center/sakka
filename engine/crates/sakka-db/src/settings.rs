@@ -52,6 +52,9 @@ pub const SITE_FOOTER_TEXT: &str = "site.footer_text";
 // Admin bar
 pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 
+// Homepage theme (independent of default_theme)
+pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
+
 // Crawler / bot policy
 pub const CRAWLER_POLICY: &str = "crawler.policy";
 pub const CANARY_SECRET:  &str = "crawler.canary_secret";
@@ -79,6 +82,7 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
         default_license:  non_empty(get(pool, SITE_DEFAULT_LICENSE).await?),
         footer_text:      non_empty(get(pool, SITE_FOOTER_TEXT).await?),
         admin_bar_style:  non_empty(get(pool, ADMIN_BAR_STYLE).await?),
+        homepage_theme:   non_empty(get(pool, HOMEPAGE_THEME).await?),
     })
 }
 

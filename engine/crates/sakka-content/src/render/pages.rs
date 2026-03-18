@@ -906,7 +906,7 @@ pub fn render_home_with_template(
     sections_json: &str,
     template: &str,
 ) -> Result<String> {
-    let theme = graph.config().theme();
+    let theme = graph.config().home_theme();
     let mut ctx = Context::new();
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);

@@ -592,6 +592,7 @@ impl ContentGraph {
     pub fn unique_themes(&self) -> Vec<&str> {
         let mut set = HashSet::new();
         set.insert(self.config().theme());
+        set.insert(self.config().home_theme());
         for (_, sub) in self.spaces() {
             if let Some(ref theme) = sub.config.theme {
                 set.insert(theme.as_str());
@@ -687,6 +688,7 @@ mod tests {
             base_url: "https://example.com".to_string(),
             description: None,
             default_theme: None,
+            homepage_theme: None,
             api_token_hash: None,
             posts_per_page: None,
             locale: None,

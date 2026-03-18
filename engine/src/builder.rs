@@ -1081,6 +1081,7 @@ mod tests {
             base_url: "https://example.com".into(),
             description: None,
             default_theme: None,
+            homepage_theme: None,
             api_token_hash: None,
             posts_per_page: None,
             locale: None,

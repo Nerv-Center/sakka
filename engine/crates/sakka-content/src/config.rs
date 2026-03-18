@@ -10,6 +10,8 @@ pub struct SiteConfig {
     pub base_url: String,
     pub description: Option<String>,
     pub default_theme: Option<String>,
+    /// Theme used for the homepage. Falls back to `default_theme` if unset.
+    pub homepage_theme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_token_hash: Option<String>,
     pub posts_per_page: Option<usize>,
@@ -305,6 +307,7 @@ pub struct SiteOverrides {
     pub default_license: Option<String>,
     pub footer_text:     Option<String>,
     pub admin_bar_style: Option<String>,
+    pub homepage_theme:  Option<String>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -531,6 +534,12 @@ impl SiteConfig {
         self.default_theme.as_deref().unwrap_or("default")
     }
 
+    /// Theme for the homepage. Falls back to default_theme → "default".
+    pub fn home_theme(&self) -> &str {
+        self.homepage_theme.as_deref()
+            .unwrap_or_else(|| self.theme())
+    }
+
     pub fn per_page(&self) -> usize {
         self.posts_per_page.unwrap_or(10)
     }
@@ -547,6 +556,7 @@ impl SiteConfig {
         if let Some(v) = &o.default_license { self.default_license = Some(v.clone()); }
         if let Some(v) = &o.footer_text      { self.footer_text      = Some(v.clone()); }
         if let Some(v) = &o.admin_bar_style  { self.admin_bar_style  = Some(v.clone()); }
+        if let Some(v) = &o.homepage_theme   { self.homepage_theme   = Some(v.clone()); }
     }
 }
 
@@ -710,6 +720,7 @@ backend = "local"
             base_url: "http://localhost".into(),
             description: None,
             default_theme: None,
+            homepage_theme: None,
             api_token_hash: None,
             posts_per_page: None,
             locale: None,

@@ -44,6 +44,7 @@ pub struct UpdateSettings {
     pub invite_ttl_hours: Option<u64>,
     // Reader experience settings (stored in DB)
     pub admin_bar_style: Option<String>,
+    pub homepage_theme: Option<String>,
     // Crawler defense (stored in DB)
     pub crawler_policy: Option<String>,
     // Custom crawler flags (only stored when policy = "custom")
@@ -161,6 +162,9 @@ pub async fn update_settings(
         if matches!(style.as_str(), "floating" | "strip") {
             s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await?;
         }
+    }
+    if let Some(ref theme) = payload.homepage_theme {
+        s::set(&state.pool, s::HOMEPAGE_THEME, theme).await?;
     }
     if let Some(ref policy) = payload.crawler_policy {
         if matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown" | "custom") {
