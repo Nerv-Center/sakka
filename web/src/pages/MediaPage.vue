@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia, getStats } from '@/api/client'
-import type { AdminMediaEntry, MediaUsage, SpaceInfo, StatsResponse } from '@/api/types'
+import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia, getStats, getMediaConfig } from '@/api/client'
+import type { AdminMediaEntry, MediaUsage, SpaceInfo, StatsResponse, MediaConfigResponse } from '@/api/types'
 import StorageWidget from '@/components/ui/StorageWidget.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -30,6 +30,9 @@ const sortAsc = ref(false)
 const spaces = ref<SpaceInfo[]>([])
 const activeSpace = ref<string>('all') // 'all', 'shared', or a space slug
 const uploadSpace = ref<string>('') // space to upload into (empty = shared/root)
+const uploadBackend = ref<string>('') // backend to upload into (empty = default)
+const mediaConfig = ref<MediaConfigResponse | null>(null)
+const hasMultipleBackends = computed(() => (mediaConfig.value?.backends.length ?? 0) > 1)
 const spaceSearchQuery = ref('')
 const spaceDropdownOpen = ref(false)
 
@@ -88,10 +91,13 @@ const bulkTotalSize = computed(() => {
 const mediaStats = ref<StatsResponse | null>(null)
 
 const { loading } = usePageLoad(async () => {
-  const [mediaList, spaceList, st] = await Promise.all([listAdminMedia(), listSpaces(), getStats()])
+  const [mediaList, spaceList, st, mc] = await Promise.all([
+    listAdminMedia(), listSpaces(), getStats(), getMediaConfig(),
+  ])
   files.value = mediaList
   spaces.value = spaceList
   mediaStats.value = st
+  mediaConfig.value = mc
 }, error)
 
 // Sync upload space when switching space tabs
@@ -402,7 +408,7 @@ async function onDrop(e: DragEvent) {
   uploading.value = true
   error.value = ''
   try {
-    await uploadMedia(dt.files, uploadTargetSpace())
+    await uploadMedia(dt.files, uploadTargetSpace(), uploadBackend.value || undefined)
     files.value = await listAdminMedia()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Upload failed')
@@ -422,7 +428,7 @@ async function handleFileSelect(e: Event) {
   uploading.value = true
   error.value = ''
   try {
-    await uploadMedia(input.files, uploadTargetSpace())
+    await uploadMedia(input.files, uploadTargetSpace(), uploadBackend.value || undefined)
     files.value = await listAdminMedia()
     showUpload.value = false
   } catch (e: unknown) {
@@ -674,13 +680,29 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <div class="text-sm font-medium text-gray-700 mb-3">Upload files</div>
         <div class="flex items-end gap-3">
           <div v-if="spaces.length > 0" class="flex flex-col gap-1">
-            <label class="text-[11px] text-gray-500">Upload to</label>
+            <label class="text-[11px] text-gray-500">Space</label>
             <select
               v-model="uploadSpace"
               class="input-base text-sm py-1.5 w-40"
             >
               <option value="">Shared (root)</option>
               <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
+            </select>
+          </div>
+          <div v-if="hasMultipleBackends" class="flex flex-col gap-1">
+            <label class="text-[11px] text-gray-500">Backend</label>
+            <select
+              v-model="uploadBackend"
+              class="input-base text-sm py-1.5 w-36"
+            >
+              <option value="">{{ mediaConfig?.default_backend }} (default)</option>
+              <option
+                v-for="b in mediaConfig?.backends.filter(b => b.name !== mediaConfig?.default_backend)"
+                :key="b.name"
+                :value="b.name"
+              >
+                {{ b.name }}
+              </option>
             </select>
           </div>
           <button
@@ -942,6 +964,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
               <span class="text-gray-400">By</span>
               <span class="text-gray-700 font-medium">{{ selected.uploaded_by_name || '—' }}</span>
+            </div>
+            <div v-if="hasMultipleBackends" class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+              <span class="text-gray-400">Backend</span>
+              <span class="text-gray-700 font-medium">{{ selected.backend }}</span>
             </div>
           </div>
 

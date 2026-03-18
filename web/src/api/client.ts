@@ -9,7 +9,7 @@ import type {
   PreviewRequest, PreviewResult,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
-  MediaConfigResponse, UpdateMediaConfig,
+  MediaConfigResponse, UpsertBackendConfig, DeleteBackendRequest,
   LibModule, LibModuleContent,
   BundleInfo,
   PackageListResponse, PackageQuery,
@@ -242,10 +242,14 @@ export function listMedia(): Promise<MediaEntry[]> {
 export async function uploadMedia(
   files: FileList,
   space?: string,
+  backend?: string,
 ): Promise<MediaEntry[]> {
   const formData = new FormData()
   if (space) {
     formData.append('space', space)
+  }
+  if (backend) {
+    formData.append('backend', backend)
   }
   for (const file of files) {
     formData.append('files', file)
@@ -284,9 +288,10 @@ export function getStats(): Promise<StatsResponse> {
   return request('/admin/stats')
 }
 
-export function listAdminMedia(space?: string): Promise<AdminMediaEntry[]> {
+export function listAdminMedia(space?: string, backend?: string): Promise<AdminMediaEntry[]> {
   const params = new URLSearchParams({ limit: '500' })
   if (space) params.set('space', space)
+  if (backend) params.set('backend', backend)
   return request(`/admin/media?${params}`)
 }
 
@@ -474,9 +479,16 @@ export function getMediaConfig(): Promise<MediaConfigResponse> {
   return request('/media/config')
 }
 
-export function updateMediaConfig(data: UpdateMediaConfig): Promise<MediaConfigResponse> {
+export function upsertBackendConfig(data: UpsertBackendConfig): Promise<MediaConfigResponse> {
   return request('/media/config', {
     method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteBackendConfig(data: DeleteBackendRequest): Promise<MediaConfigResponse> {
+  return request('/media/config', {
+    method: 'DELETE',
     body: JSON.stringify(data),
   })
 }

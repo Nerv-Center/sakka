@@ -167,6 +167,7 @@ export interface AdminMediaEntry {
   uploaded_by: number | null
   uploaded_by_name: string | null
   url: string
+  backend: string
 }
 
 export interface MediaUsage {
@@ -347,8 +348,9 @@ export interface UpdateGitConfig {
 
 // --- Media Config ---
 
-export interface MediaConfigResponse {
-  backend: string
+export interface BackendConfigResponse {
+  name: string
+  type: string
   endpoint: string | null
   bucket: string | null
   region: string | null
@@ -356,11 +358,17 @@ export interface MediaConfigResponse {
   path_style: boolean
   has_access_key: boolean
   has_secret_key: boolean
+}
+
+export interface MediaConfigResponse {
+  default_backend: string
+  backends: BackendConfigResponse[]
   s3_available: boolean
 }
 
-export interface UpdateMediaConfig {
-  backend?: string
+export interface UpsertBackendConfig {
+  name: string
+  type: string
   endpoint?: string
   bucket?: string
   region?: string
@@ -368,6 +376,10 @@ export interface UpdateMediaConfig {
   secret_key?: string
   public_url?: string
   path_style?: boolean
+}
+
+export interface DeleteBackendRequest {
+  name: string
 }
 
 // --- Library ---
