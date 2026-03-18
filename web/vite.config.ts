@@ -54,6 +54,10 @@ export default defineConfig({
       },
       '/media': 'http://localhost:4444',
       '/static': 'http://localhost:4444',
+      '/_preview': {
+        target: 'http://localhost:4444',
+        rewrite: (path: string) => path.replace(/^\/_preview/, ''),
+      },
     },
   },
   build: {

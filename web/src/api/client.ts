@@ -823,6 +823,13 @@ export function updateHomeSections(sections: Record<string, unknown>[]): Promise
   })
 }
 
+export function previewHomeSections(sections: Record<string, unknown>[]): Promise<void> {
+  return request('/home-sections/preview', {
+    method: 'POST',
+    body: JSON.stringify({ sections }),
+  })
+}
+
 // ── User preferences ───────────────────────────────────────────────────
 
 export function getUserPreferences(): Promise<{ preferences: Record<string, string> }> {
