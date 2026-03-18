@@ -2,6 +2,29 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.44.0 - 2026-03-18
+#### Features
+- (**engine**) support theme type on creation (homepage/content/full) - (21ef718) - 0xdev
+- (**engine**) add homepage_theme setting independent of default_theme - (4c58f59) - 0xdev
+
+- - -
+
+## web-0.46.0 - 2026-03-18
+#### Features
+- (**web**) redesign themes page with type selection and cleaner cards - (1653b80) - 0xdev
+- (**web**) add homepage theme selector to site settings - (6700e0a) - 0xdev
+- (**web**) live client-side preview for home sections editor - (d67d953) - 0xdev
+
+- - -
+
+## 0.49.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.46.0
+- engine bumped to engine-0.44.0
+### Global changes
+
+- - -
+
 ## engine-0.43.0 - 2026-03-18
 #### Features
 - (**engine**) make default theme immutable and self-restoring - (efc8aee) - 0xdev
