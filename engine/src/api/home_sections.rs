@@ -141,3 +141,47 @@ pub async fn update_home_sections(
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }
+
+/// `POST /api/home-sections/preview` — render homepage from sections JSON,
+/// write to a temp file in the output directory so the iframe can load it
+/// as a normal static page with all asset paths resolving correctly.
+pub async fn preview_home(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    Json(body): Json<UpdateSections>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&user)?;
+
+    let sections_json = serde_json::to_string(&body.sections)
+        .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
+
+    let project_dir = state.project_dir.clone();
+    let output_dir = state.output_dir.clone();
+
+    tokio::task::spawn_blocking(move || {
+        use sakka_content::config::SiteConfig;
+        use sakka_content::content::graph::ContentGraph;
+        use sakka_content::render::pages;
+        use sakka_content::render::templates::TemplateEngine;
+
+        let config = SiteConfig::load(&project_dir)?;
+        let content_dir = project_dir.join("content");
+        let themes_dir = project_dir.join("themes");
+
+        let graph = ContentGraph::load(&content_dir, config, false)?;
+        let theme_names: Vec<&str> = graph.unique_themes().into_iter().collect();
+        let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
+
+        let html = pages::render_home_with_template(&templates, &graph, &sections_json, "test-home.html")?;
+
+        // Write to output directory so the static file server serves it
+        std::fs::write(output_dir.join("_home-preview.html"), &html)?;
+
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Preview task failed: {}", e)))?
+    .map_err(|e| ApiError::internal(format!("Preview render failed: {}", e)))?;
+
+    Ok(Json(serde_json::json!({ "ok": true })))
+}

@@ -897,6 +897,15 @@ pub fn render_home(
     graph: &ContentGraph,
     sections_json: &str,
 ) -> Result<String> {
+    render_home_with_template(engine, graph, sections_json, "home.html")
+}
+
+pub fn render_home_with_template(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    sections_json: &str,
+    template: &str,
+) -> Result<String> {
     let theme = graph.config().theme();
     let mut ctx = Context::new();
     insert_site(&mut ctx, graph, theme);
@@ -906,7 +915,7 @@ pub fn render_home(
     ctx.insert("sections", &sections);
     // Backward compat: also pass spaces directly for themes that don't use sections
     ctx.insert("spaces", &build_spaces_list(graph));
-    engine.render(theme, "home.html", &ctx)
+    engine.render(theme, template, &ctx)
 }
 
 pub fn render_space_index(

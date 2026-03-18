@@ -439,6 +439,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/components/{name}/config", axum::routing::put(components::update_config))
         .route("/layout", axum::routing::put(layout::update_layout))
         .route("/home-sections", axum::routing::put(home_sections::update_home_sections))
+        .route("/home-sections/preview", post(home_sections::preview_home))
         .route("/user/preferences", get(preferences_handler::get_preferences).put(preferences_handler::update_preferences))
         .route("/admin/settings/export",        get(settings::export_settings))
         .route("/admin/settings/import",        post(settings::import_settings))
