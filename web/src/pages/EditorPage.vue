@@ -825,7 +825,7 @@ async function loadHistory() {
               :title="previewMode === 'pan' ? 'Exit pan mode' : 'Pan (grab to scroll)'"
               @click="setPreviewMode('pan')"
             >
-              <div class="i-carbon-move text-sm"></div>
+              <div class="i-carbon-touch-1 text-base"></div>
             </button>
             <button
               class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
@@ -833,7 +833,7 @@ async function loadHistory() {
               :title="previewMode === 'block' ? 'Exit block editing' : 'Block mode (edit elements)'"
               @click="setPreviewMode('block')"
             >
-              <div class="i-carbon-select-window text-sm"></div>
+              <div class="i-sakka-block-grab text-base"></div>
             </button>
             <button
               class="bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"

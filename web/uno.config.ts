@@ -7,6 +7,9 @@ export default defineConfig({
     'i-sakka-img-align-left',
     'i-sakka-img-align-center',
     'i-sakka-img-align-right',
+    'i-sakka-block-grab',
+    'i-sakka-meta-collapse',
+    'i-sakka-meta-expand',
     'i-carbon-text-font',
     'i-carbon-grid',
     'i-carbon-image',
@@ -104,6 +107,45 @@ export default defineConfig({
                 '<rect x="2" y="17" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
                 '<rect x="2" y="22" width="22" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
                 '<rect x="2" y="27" width="28" height="2" rx="1" fill="currentColor" opacity="0.5"/>',
+              ].join(''),
+            },
+            // Block mode: hand grabbing a dashed image block.
+            // Hand + dashed rect (stroke-to-path via Inkscape).
+            // Scaled to 32x32 viewBox (paths * 1.333 from 24x24 original).
+            'block-grab': {
+              body: [
+                // Hand (fill paths, scaled from 24→32)
+                '<g transform="scale(1.333)" fill="currentColor">',
+                '<path d="m15.889 7c-1.079 0-1.949.876-1.992 1.945-.194-.063-.337-.229-.551-.229-1.105 0-2.023.909-2.023 2.016v2.387l-.617.197c-1.241.394-2.117 1.517-2.193 2.816l-.012.201c-.21 3.606 2.677 6.665 6.289 6.666h2.311c3.25 0 5.9-2.651 5.9-5.9v-4.65c0-1.107-.916-2.016-2.021-2.016-.212 0-.354.165-.547.227-.032-.573-.268-1.095-.645-1.422-.39-.339-.876-.494-1.354-.494-.195 0-.362.148-.553.201-.044-1.069-.914-1.945-1.992-1.945zm0 1.5c.298 0 .521.224.521.516v4.209a.75.75 0 001.5 0v-2.471c.006-.227.07-.311.154-.385.085-.073.222-.125.37-.125.147 0 .284.052.369.125.084.073.145.159.152.381v2.475a.75.75 0 001.5 0v-.775c0-.293.225-.516.523-.516.299 0 .522.224.522.516v4.65c0 2.439-1.962 4.4-4.4 4.4h-2.311c-2.771 0-4.952-2.312-4.791-5.078l.012-.199a.75.75 0 000-.002c.04-.684.495-1.267 1.148-1.475l.164-.053v2.84a.75.75 0 001.5 0v-6.801c0-.291.225-.516.524-.516.298 0 .521.224.521.516v2.492a.75.75 0 001.5 0v-4.209c0-.29.224-.516.522-.516z"/>',
+                // Dashed rectangle
+                '<path d="m6.75 3c-2.062 0-3.75 1.688-3.75 3.75v8.5c0 2.062 1.688 3.75 3.75 3.75a.75.75 0 000-1.5c-1.252 0-2.25-.998-2.25-2.25v-8.5c0-1.252.998-2.25 2.25-2.25h8.5c1.103 0 2.035.787 2.219 1.875a.75.75 0 001.48-.25c-.304-1.8-1.874-3.126-3.699-3.125z"/>',
+                '</g>',
+              ].join(''),
+            },
+            // Metadata collapse: 3 varied-length lines + down chevron (fill-based)
+            'meta-collapse': {
+              body: [
+                // Line 1 — long (title)
+                '<rect x="3" y="7" width="16" height="3" rx="1.5" fill="currentColor"/>',
+                // Line 2 — medium (description)
+                '<rect x="3" y="14.5" width="12" height="3" rx="1.5" fill="currentColor"/>',
+                // Line 3 — short (tags)
+                '<rect x="3" y="22" width="8" height="3" rx="1.5" fill="currentColor"/>',
+                // Down chevron (fill triangle pointing down)
+                '<path d="M22 13h10l-5 6z" fill="currentColor"/>',
+              ].join(''),
+            },
+            // Metadata expand: 3 varied-length lines + left chevron (fill-based)
+            'meta-expand': {
+              body: [
+                // Line 1 — long (title)
+                '<rect x="3" y="7" width="16" height="3" rx="1.5" fill="currentColor"/>',
+                // Line 2 — medium (description)
+                '<rect x="3" y="14.5" width="12" height="3" rx="1.5" fill="currentColor"/>',
+                // Line 3 — short (tags)
+                '<rect x="3" y="22" width="8" height="3" rx="1.5" fill="currentColor"/>',
+                // Left chevron (fill triangle, pointing left = collapsed)
+                '<path d="M29 12l-6 4.5 6 4.5z" fill="currentColor"/>',
               ].join(''),
             },
           },

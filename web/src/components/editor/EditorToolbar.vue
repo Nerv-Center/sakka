@@ -148,7 +148,7 @@ function menuAction(action: string) {
       :title="showMetadata ? 'Hide metadata fields' : 'Show metadata fields'"
       @click="emit('toggle-metadata')"
     >
-      <div class="i-carbon-document text-base"></div>
+      <div :class="showMetadata ? 'i-sakka-meta-collapse' : 'i-sakka-meta-expand'" class="text-base"></div>
     </button>
 
     <button
