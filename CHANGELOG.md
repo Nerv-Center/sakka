@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.42.0 - 2026-03-18
+#### Features
+- (**web**) redesign themes page with card grid layout - (cef8791) - 0xdev
+#### Bug Fixes
+- (**web**) proxy /static to backend in dev mode - (31f4de9) - 0xdev
+- (**web**) remove focus outline on Library page tab buttons - (84fe3b0) - 0xdev
+
+- - -
+
+## 0.45.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.42.0
+### Global changes
+
+- - -
+
 ## web-0.41.0 - 2026-03-18
 #### Features
 - (**web**) custom icons for block mode, pan mode, and metadata toggle - (ec2c15e) - 0xdev
