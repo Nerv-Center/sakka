@@ -173,10 +173,8 @@ function menuAction(action: string) {
     <!-- Overflow menu -->
     <div class="relative">
       <button
-        class="w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors"
-        :class="menuOpen
-          ? 'bg-gray-100 text-gray-700'
-          : 'bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600'"
+        class="icon-btn"
+        :class="menuOpen && 'bg-gray-100! text-gray-700!'"
         title="More options"
         @click="menuOpen = !menuOpen"
       >
