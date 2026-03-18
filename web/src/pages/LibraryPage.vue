@@ -266,13 +266,13 @@ const categoryOptions = computed(() =>
       <!-- Tabs -->
       <div class="flex gap-4 mb-6 border-b border-gray-200">
         <button
-          class="pb-2 text-sm font-medium border-b-2 transition-colors bg-transparent cursor-pointer"
-          :class="tab === 'modules' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'"
+          class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
+          :class="tab === 'modules' ? 'border-b-indigo-500 text-indigo-600' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
           @click="tab = 'modules'"
         >My Modules</button>
         <button
-          class="pb-2 text-sm font-medium border-b-2 transition-colors bg-transparent cursor-pointer"
-          :class="tab === 'browse' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'"
+          class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
+          :class="tab === 'browse' ? 'border-b-indigo-500 text-indigo-600' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
           @click="tab = 'browse'"
         >Browse &amp; Install</button>
       </div>
