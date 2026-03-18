@@ -183,6 +183,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let content_dir = project_dir.join("content");
         db::posts::sync_from_dir(&pool, &content_dir).await?;
 
+        // Restore the default theme from the embedded scaffold on every startup.
+        // The default theme is immutable — always matches the binary version.
+        if let Err(e) = crate::commands::restore_default_theme(&project_dir) {
+            tracing::warn!("Failed to restore default theme (non-fatal): {}", e);
+        }
+
         // Write sakka.typ stub so tinymist can resolve `#import "sakka.typ"`.
         // Uses the LSP-specific stub (no html.elem calls) so tinymist can
         // fully analyze function signatures for type checking and diagnostics.

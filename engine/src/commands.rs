@@ -20,10 +20,17 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
             .to_string()
     });
 
-    // Extract the entire scaffold tree to the project directory
+    // Extract the entire scaffold tree to the project directory.
+    // Uses extract() which skips existing files — safe for content, config, etc.
     SCAFFOLD
         .extract(project_dir)
         .map_err(|e| anyhow!("Failed to extract scaffold: {}", e))?;
+
+    // Always overwrite the default theme from the scaffold.
+    // The default theme is immutable — users who want customization should
+    // create a new theme via `sakka new theme`. This ensures the default
+    // theme stays in sync with the binary and gets bug fixes / new partials.
+    restore_default_theme(project_dir)?;
 
     // Apply template substitutions to sakka.toml
     let toml_path = project_dir.join("sakka.toml");
@@ -43,6 +50,35 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
     println!("  sakka serve       # Start dev server");
     println!("  sakka new space   # Create a new space");
 
+    Ok(())
+}
+
+/// Overwrite the default theme with the scaffold's copy.
+/// The default theme is immutable — always matches the binary's embedded version.
+/// This ensures new partials, bug fixes, and template updates are applied.
+pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
+    let default_theme_scaffold = SCAFFOLD
+        .get_dir("themes/default")
+        .ok_or_else(|| anyhow!("Scaffold missing themes/default directory"))?;
+
+    let target = project_dir.join("themes").join("default");
+    std::fs::create_dir_all(&target)?;
+    extract_dir_overwrite(default_theme_scaffold, &target)?;
+    Ok(())
+}
+
+/// Recursively extract an embedded directory, overwriting existing files.
+fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path) -> Result<()> {
+    for file in dir.files() {
+        let dest = target.join(file.path().strip_prefix(dir.path()).unwrap_or(file.path()));
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&dest, file.contents())?;
+    }
+    for sub in dir.dirs() {
+        extract_dir_overwrite(sub, target)?;
+    }
     Ok(())
 }
 
