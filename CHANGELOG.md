@@ -2,6 +2,38 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.43.0 - 2026-03-18
+#### Features
+- (**engine**) make default theme immutable and self-restoring - (efc8aee) - 0xdev
+- (**engine**) add homepage preview endpoint and template override - (2dc8901) - 0xdev
+#### Bug Fixes
+- hide admin bar inside iframes - (eaf2997) - 0xdev
+
+- - -
+
+## web-0.45.0 - 2026-03-18
+#### Features
+- (**web**) redesign home sections editor with live preview - (24e8103) - 0xdev
+- (**web**) redesign media page with collapsible storage and toolbar - (d75e9b1) - 0xdev
+#### Bug Fixes
+- (**web**) remove duplicate file count from storage summary - (3b0c157) - 0xdev
+#### Refactoring
+- (**web**) use icon-btn for editor overflow menu button - (25e5ce4) - 0xdev
+- (**web**) replace StorageWidget with per-space sizes in tabs - (1f9086a) - 0xdev
+- (**web**) use icon-btn shortcut in editor toolbar - (4a4b409) - 0xdev
+
+- - -
+
+## 0.48.0 - 2026-03-18
+### Package updates
+- web bumped to web-0.45.0
+- engine bumped to engine-0.43.0
+### Global changes
+#### Miscellaneous Chores
+- gitignore preview testbed - (3b8a518) - 0xdev
+
+- - -
+
 ## engine-0.42.0 - 2026-03-18
 #### Features
 - (**db**) add backend column to media table - (f56564b) - 0xdev
