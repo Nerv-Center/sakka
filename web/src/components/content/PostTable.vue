@@ -170,7 +170,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             >
           </th>
           <th
-            class="text-left py-2.5 px-4 font-medium text-gray-500 w-[40%] cursor-pointer select-none hover:text-gray-700 transition-colors"
+            class="text-left py-2.5 px-4 font-medium text-gray-500 w-[30%] cursor-pointer select-none hover:text-gray-700 transition-colors"
             @click="toggleSort('title')"
           >
             Title
