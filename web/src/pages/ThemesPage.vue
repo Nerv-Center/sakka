@@ -7,6 +7,7 @@ import {
 import type { ThemeInfo, SpaceInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -133,70 +134,6 @@ function isDarkTheme(slug: string): boolean {
     <template v-else>
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <!-- New theme form with type selection -->
-      <div v-if="showNewTheme" class="create-form">
-        <div class="create-title">Create new theme</div>
-        <div class="create-row">
-          <div class="create-field grow">
-            <label>Name</label>
-            <input
-              v-model="newThemeName"
-              type="text"
-              placeholder="e.g. cyberpunk-home"
-              class="input-base"
-              @keydown.enter="handleCreateTheme"
-            >
-          </div>
-          <div class="create-field" style="width:140px;">
-            <label>Based on</label>
-            <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="default" />
-          </div>
-        </div>
-        <label class="type-label">Type</label>
-        <div class="type-cards">
-          <div
-            class="type-card"
-            :class="newThemeType === 'homepage' && 'type-card-selected'"
-            @click="newThemeType = 'homepage'"
-          >
-            <div class="type-card-icon">
-              <div class="i-carbon-home text-lg"></div>
-            </div>
-            <div class="type-card-name">Homepage</div>
-            <div class="type-card-desc">Landing page only</div>
-          </div>
-          <div
-            class="type-card"
-            :class="newThemeType === 'content' && 'type-card-selected'"
-            @click="newThemeType = 'content'"
-          >
-            <div class="type-card-icon">
-              <div class="i-carbon-document text-lg"></div>
-            </div>
-            <div class="type-card-name">Content</div>
-            <div class="type-card-desc">Posts, wikis, spaces</div>
-          </div>
-          <div
-            class="type-card"
-            :class="newThemeType === 'full' && 'type-card-selected'"
-            @click="newThemeType = 'full'"
-          >
-            <div class="type-card-icon">
-              <div class="i-carbon-cube text-lg"></div>
-            </div>
-            <div class="type-card-name">Full</div>
-            <div class="type-card-desc">Everything</div>
-          </div>
-        </div>
-        <button
-          class="btn-primary"
-          :disabled="!newThemeName.trim() || creatingTheme"
-          @click="handleCreateTheme"
-        >
-          {{ creatingTheme ? 'Creating...' : 'Create' }}
-        </button>
-      </div>
-
       <!-- Search -->
       <div v-if="themeList.length > 2" class="mb-4 max-w-xs">
         <input
@@ -296,24 +233,79 @@ function isDarkTheme(slug: string): boolean {
       </div>
     </template>
   </div>
+
+  <!-- Create theme modal -->
+  <BaseModal
+    v-if="showNewTheme"
+    title="Create new theme"
+    :width="480"
+    @close="showNewTheme = false"
+  >
+    <div class="px-5 py-4 space-y-3.5">
+      <div class="create-row">
+        <div class="create-field grow">
+          <label>Name</label>
+          <input
+            v-model="newThemeName"
+            type="text"
+            placeholder="e.g. cyberpunk-home"
+            class="input-base"
+            @keydown.enter="handleCreateTheme"
+          >
+        </div>
+        <div class="create-field" style="width:140px;">
+          <label>Based on</label>
+          <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="default" />
+        </div>
+      </div>
+      <div>
+        <label class="type-label">Type</label>
+        <div class="type-cards">
+          <div
+            class="type-card"
+            :class="newThemeType === 'homepage' && 'type-card-selected'"
+            @click="newThemeType = 'homepage'"
+          >
+            <div class="type-card-icon"><div class="i-carbon-home text-lg"></div></div>
+            <div class="type-card-name">Homepage</div>
+            <div class="type-card-desc">Landing page only</div>
+          </div>
+          <div
+            class="type-card"
+            :class="newThemeType === 'content' && 'type-card-selected'"
+            @click="newThemeType = 'content'"
+          >
+            <div class="type-card-icon"><div class="i-carbon-document text-lg"></div></div>
+            <div class="type-card-name">Content</div>
+            <div class="type-card-desc">Posts, wikis, spaces</div>
+          </div>
+          <div
+            class="type-card"
+            :class="newThemeType === 'full' && 'type-card-selected'"
+            @click="newThemeType = 'full'"
+          >
+            <div class="type-card-icon"><div class="i-carbon-cube text-lg"></div></div>
+            <div class="type-card-name">Full</div>
+            <div class="type-card-desc">Everything</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <template #footer>
+      <button class="btn-secondary" @click="showNewTheme = false">Cancel</button>
+      <button
+        class="btn-primary"
+        :disabled="!newThemeName.trim() || creatingTheme"
+        @click="handleCreateTheme"
+      >
+        {{ creatingTheme ? 'Creating...' : 'Create' }}
+      </button>
+    </template>
+  </BaseModal>
 </template>
 
 <style scoped>
-/* ── Create form ─────────────────────────────────────────────── */
-.create-form {
-  max-width: 560px;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 0.625rem;
-  padding: 1rem 1.125rem;
-  margin-bottom: 1.25rem;
-}
-.create-title {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #111;
-  margin-bottom: 0.75rem;
-}
+/* ── Create modal form ────────────────────────────────────────── */
 .create-row {
   display: flex;
   gap: 0.625rem;
