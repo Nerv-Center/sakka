@@ -53,6 +53,7 @@ export default defineConfig({
         ws: true,
       },
       '/media': 'http://localhost:4444',
+      '/static': 'http://localhost:4444',
     },
   },
   build: {
