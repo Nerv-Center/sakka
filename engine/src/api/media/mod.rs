@@ -28,7 +28,7 @@ use validation::{
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
-    let entries = state.media_backend.list().await?;
+    let entries = state.default_media_backend().list().await?;
     Ok(Json(entries))
 }
 
@@ -42,6 +42,7 @@ pub struct AdminMediaEntry {
     pub uploaded_by:      Option<i64>,
     pub uploaded_by_name: Option<String>,
     pub url:              String,
+    pub backend:          String,
 }
 
 /// Default page size for paginated list endpoints.
@@ -51,6 +52,7 @@ const DEFAULT_PAGE_SIZE: i64 = 100;
 pub struct AdminMediaQuery {
     pub uploader: Option<i64>,
     pub space:    Option<String>,
+    pub backend:  Option<String>,
     pub limit:    Option<i64>,
     pub offset:   Option<i64>,
 }
@@ -71,37 +73,44 @@ pub async fn list_admin(
     let offset = query.offset.unwrap_or(0);
 
     let config = SiteConfig::load(&state.project_dir)?;
-    let base_url = config.media.base_url();
 
     let entries: Vec<AdminMediaEntry> = match query.uploader {
         Some(uid) => {
             // Filtered by uploader — use the simple query, no username join needed.
             let rows = sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?;
             rows.into_iter()
-                .map(|r| AdminMediaEntry {
-                    url: format!("{}/{}", base_url, r.filename),
-                    filename:         r.filename,
-                    content_type:     r.content_type,
-                    size:             r.size,
-                    sha256:           r.sha256,
-                    uploaded_at:      r.uploaded_at,
-                    uploaded_by:      r.uploaded_by,
-                    uploaded_by_name: None,
+                .map(|r| {
+                    let url = format!("{}/{}", config.media.backend_base_url(&r.backend), r.filename);
+                    AdminMediaEntry {
+                        url,
+                        backend:          r.backend,
+                        filename:         r.filename,
+                        content_type:     r.content_type,
+                        size:             r.size,
+                        sha256:           r.sha256,
+                        uploaded_at:      r.uploaded_at,
+                        uploaded_by:      r.uploaded_by,
+                        uploaded_by_name: None,
+                    }
                 })
                 .collect()
         }
         None => {
             let rows = sakka_db::media::list_with_usernames(&state.pool, limit, offset).await?;
             rows.into_iter()
-                .map(|r| AdminMediaEntry {
-                    url: format!("{}/{}", base_url, r.row.filename),
-                    filename:         r.row.filename,
-                    content_type:     r.row.content_type,
-                    size:             r.row.size,
-                    sha256:           r.row.sha256,
-                    uploaded_at:      r.row.uploaded_at,
-                    uploaded_by:      r.row.uploaded_by,
-                    uploaded_by_name: r.uploaded_by_name,
+                .map(|r| {
+                    let url = format!("{}/{}", config.media.backend_base_url(&r.row.backend), r.row.filename);
+                    AdminMediaEntry {
+                        url,
+                        backend:          r.row.backend,
+                        filename:         r.row.filename,
+                        content_type:     r.row.content_type,
+                        size:             r.row.size,
+                        sha256:           r.row.sha256,
+                        uploaded_at:      r.row.uploaded_at,
+                        uploaded_by:      r.row.uploaded_by,
+                        uploaded_by_name: r.uploaded_by_name,
+                    }
                 })
                 .collect()
         }
@@ -111,7 +120,6 @@ pub async fn list_admin(
     let entries = if let Some(ref space) = query.space {
         let prefix = format!("{}/", space);
         if space == "shared" {
-            // "shared" = files without any space prefix (root-level, non-system)
             entries.into_iter()
                 .filter(|e| !e.filename.contains('/'))
                 .collect()
@@ -120,6 +128,15 @@ pub async fn list_admin(
                 .filter(|e| e.filename.starts_with(&prefix))
                 .collect()
         }
+    } else {
+        entries
+    };
+
+    // Apply backend filter if requested
+    let entries = if let Some(ref backend) = query.backend {
+        entries.into_iter()
+            .filter(|e| e.backend == *backend)
+            .collect()
     } else {
         entries
     };
@@ -134,6 +151,7 @@ pub async fn upload(
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
     let mut uploaded = Vec::new();
     let mut space_prefix: Option<String> = None;
+    let mut backend_name: Option<String> = None;
 
     while let Some(field) = multipart.next_field().await? {
         // Check for the optional "space" text field
@@ -148,6 +166,22 @@ pub async fn upload(
                     return Err(ApiError::bad_request(format!("Invalid space slug: '{}'", value)));
                 }
                 space_prefix = Some(value);
+            }
+            continue;
+        }
+
+        // Check for the optional "backend" text field
+        if field.name() == Some("backend") {
+            let value = field.text().await.unwrap_or_default();
+            if !value.is_empty() {
+                if state.backend(&value).is_none() {
+                    return Err(ApiError::bad_request(format!(
+                        "Unknown backend: '{}'. Available: {:?}",
+                        value,
+                        state.media_backends.keys().collect::<Vec<_>>()
+                    )));
+                }
+                backend_name = Some(value);
             }
             continue;
         }
@@ -200,8 +234,11 @@ pub async fn upload(
             .collect::<String>();
         let size = data.len() as i64;
 
-        let entry = state
-            .media_backend
+        let target_backend = backend_name.as_deref().unwrap_or(&state.default_backend);
+        let media_backend = state.backend(target_backend)
+            .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", target_backend)))?;
+
+        let entry = media_backend
             .upload(&scoped_name, &data, &content_type)
             .await?;
 
@@ -214,6 +251,7 @@ pub async fn upload(
             sha256,
             uploaded_at:  now,
             uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
+            backend:      target_backend.to_string(),
         }).await {
             eprintln!("DB media upsert failed: {}", e);
         }
@@ -226,7 +264,7 @@ pub async fn upload(
 
         // Generate optimized image variants (JXL + WebP) in the background.
         if media::convert::is_convertible(&scoped_name) {
-            let backend = state.media_backend.clone();
+            let backend = media_backend.clone();
             let name = scoped_name.clone();
             let source = data.to_vec();
             tokio::task::spawn_blocking(move || {
@@ -260,17 +298,21 @@ pub async fn delete(
     // RBAC: admin or editor can delete anything; authors can only delete their
     // own uploads. Files not in the DB (legacy) have uploaded_by = None, which
     // require_owner_or_editor treats as admin/editor-only.
-    let uploaded_by = sakka_db::media::find(&state.pool, &filename)
-        .await?
-        .and_then(|row| row.uploaded_by);
+    let db_row = sakka_db::media::find(&state.pool, &filename).await?;
+    let uploaded_by = db_row.as_ref().and_then(|row| row.uploaded_by);
     require_owner_or_editor(&auth_user, uploaded_by)?;
 
-    state.media_backend.delete(&filename).await?;
+    // Determine which backend holds this file
+    let backend_name = db_row.as_ref().map(|r| r.backend.as_str()).unwrap_or(&state.default_backend);
+    let media_backend = state.backend(backend_name)
+        .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
+
+    media_backend.delete(&filename).await?;
 
     // Clean up optimized variants if they exist
     let (jxl_path, webp_path) = media::convert::variant_paths(&filename);
-    let _ = state.media_backend.delete(&jxl_path).await;
-    let _ = state.media_backend.delete(&webp_path).await;
+    let _ = media_backend.delete(&jxl_path).await;
+    let _ = media_backend.delete(&webp_path).await;
 
     if let Err(e) = sakka_db::media::delete(&state.pool, &filename).await {
         eprintln!("DB media delete failed: {}", e);
@@ -307,7 +349,21 @@ pub async fn bulk_delete(
     let mut failed = Vec::new();
 
     for filename in &body.filenames {
-        match state.media_backend.delete(filename).await {
+        // Look up which backend holds this file
+        let backend_name = sakka_db::media::find(&state.pool, filename)
+            .await
+            .ok()
+            .flatten()
+            .map(|r| r.backend)
+            .unwrap_or_else(|| state.default_backend.clone());
+        let Some(media_backend) = state.backend(&backend_name) else {
+            failed.push(BulkDeleteFailure {
+                filename: filename.clone(),
+                error: format!("Backend '{}' not found", backend_name),
+            });
+            continue;
+        };
+        match media_backend.delete(filename).await {
             Ok(_) => {
                 if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
                     eprintln!("DB media delete failed for {}: {}", filename, e);
@@ -356,7 +412,15 @@ pub async fn download_zip(
         .compression_method(zip::CompressionMethod::Deflated);
 
     for filename in &body.filenames {
-        let data = state.media_backend.get(filename).await.map_err(|e| {
+        let backend_name = sakka_db::media::find(&state.pool, filename)
+            .await
+            .ok()
+            .flatten()
+            .map(|r| r.backend)
+            .unwrap_or_else(|| state.default_backend.clone());
+        let media_backend = state.backend(&backend_name)
+            .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
+        let data = media_backend.get(filename).await.map_err(|e| {
             ApiError::bad_request(format!("Failed to read '{}': {}", filename, e))
         })?;
 

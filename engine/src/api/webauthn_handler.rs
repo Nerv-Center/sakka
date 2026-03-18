@@ -348,17 +348,19 @@ mod tests {
 
     async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
         let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
-        let media_backend = media::create_backend(
+        let media_backends = media::create_backends(
             &sakka_content::config::MediaConfig::default(),
             tmp,
         )
         .unwrap();
+        let default_backend = "local".to_string();
         let origin = url::Url::parse("http://localhost:8080").unwrap();
         Arc::new(crate::serve::AppState {
             project_dir:       tmp.to_path_buf(),
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
-            media_backend,
+            media_backends,
+            default_backend,
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
             auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
             write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),

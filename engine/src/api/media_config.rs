@@ -6,14 +6,17 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use sakka_content::config::SiteConfig;
+use sakka_content::config::{BackendConfig, SiteConfig};
 use crate::serve::AppState;
 
 use super::{require_admin, ApiError};
 
+/// Response for a single named backend's configuration.
 #[derive(Serialize)]
-pub struct MediaConfigResponse {
-    pub backend: String,
+pub struct BackendConfigResponse {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub backend_type: String,
     pub endpoint: Option<String>,
     pub bucket: Option<String>,
     pub region: Option<String>,
@@ -21,12 +24,24 @@ pub struct MediaConfigResponse {
     pub path_style: bool,
     pub has_access_key: bool,
     pub has_secret_key: bool,
+}
+
+#[derive(Serialize)]
+pub struct MediaConfigResponse {
+    /// The name of the default backend.
+    pub default_backend: String,
+    /// All configured backends.
+    pub backends: Vec<BackendConfigResponse>,
+    /// Whether S3 support is compiled in.
     pub s3_available: bool,
 }
 
+/// Payload to add or update a named backend.
 #[derive(Deserialize)]
-pub struct UpdateMediaConfig {
-    pub backend: Option<String>,
+pub struct UpsertBackendConfig {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub backend_type: String,
     pub endpoint: Option<String>,
     pub bucket: Option<String>,
     pub region: Option<String>,
@@ -36,100 +51,148 @@ pub struct UpdateMediaConfig {
     pub path_style: Option<bool>,
 }
 
+#[derive(Deserialize)]
+pub struct DeleteBackendRequest {
+    pub name: String,
+}
+
+fn build_response(config: &SiteConfig) -> MediaConfigResponse {
+    let resolved = config.media.resolved_backends();
+    let default_backend = config.media.default_backend_name().to_string();
+    let mut backends: Vec<BackendConfigResponse> = resolved
+        .iter()
+        .map(|(name, bc)| BackendConfigResponse {
+            name: name.clone(),
+            backend_type: bc.backend_type.clone(),
+            endpoint: bc.endpoint.clone(),
+            bucket: bc.bucket.clone(),
+            region: bc.region.clone(),
+            public_url: bc.public_url.clone(),
+            path_style: bc.path_style,
+            has_access_key: bc.access_key.is_some(),
+            has_secret_key: bc.secret_key.is_some(),
+        })
+        .collect();
+    backends.sort_by(|a, b| a.name.cmp(&b.name));
+
+    MediaConfigResponse {
+        default_backend,
+        backends,
+        s3_available: cfg!(feature = "s3"),
+    }
+}
+
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
     require_admin(&auth_user)?;
     let config = SiteConfig::load(&state.project_dir)?;
-
-    Ok(Json(MediaConfigResponse {
-        backend: config.media.backend,
-        endpoint: config.media.endpoint,
-        bucket: config.media.bucket,
-        region: config.media.region,
-        public_url: config.media.public_url,
-        path_style: config.media.path_style,
-        has_access_key: config.media.access_key.is_some(),
-        has_secret_key: config.media.secret_key.is_some(),
-        s3_available: cfg!(feature = "s3"),
-    }))
+    Ok(Json(build_response(&config)))
 }
 
+/// `PUT /api/admin/media/config` — add or update a named backend.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
-    Json(payload): Json<UpdateMediaConfig>,
+    Json(payload): Json<UpsertBackendConfig>,
 ) -> Result<Json<MediaConfigResponse>, ApiError> {
     require_admin(&auth_user)?;
     let mut config = SiteConfig::load(&state.project_dir)?;
 
-    if let Some(backend) = payload.backend {
-        if backend != "local" && backend != "s3" {
-            return Err(ApiError::bad_request(format!(
-                "Invalid backend: '{}'. Use 'local' or 's3'.",
-                backend
-            )));
-        }
-        config.media.backend = backend;
+    if payload.backend_type != "local" && payload.backend_type != "s3" {
+        return Err(ApiError::bad_request(format!(
+            "Invalid backend type: '{}'. Use 'local' or 's3'.",
+            payload.backend_type
+        )));
     }
-    if let Some(endpoint) = payload.endpoint {
-        config.media.endpoint = if endpoint.is_empty() {
-            None
-        } else {
-            Some(endpoint)
-        };
+
+    // Validate the name — alphanumeric + hyphens + underscores
+    if payload.name.is_empty()
+        || !payload.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::bad_request(format!(
+            "Invalid backend name: '{}'. Use alphanumeric, hyphens, and underscores.",
+            payload.name
+        )));
     }
-    if let Some(bucket) = payload.bucket {
-        config.media.bucket = if bucket.is_empty() {
-            None
-        } else {
-            Some(bucket)
-        };
+
+    // Migrate from flat config to backends map if needed
+    ensure_backends_map(&mut config);
+
+    // Merge into existing backend or create new one
+    let bc = config.media.backends.entry(payload.name).or_insert_with(|| BackendConfig {
+        backend_type: payload.backend_type.clone(),
+        endpoint: None,
+        bucket: None,
+        region: None,
+        access_key: None,
+        secret_key: None,
+        public_url: None,
+        path_style: false,
+    });
+
+    bc.backend_type = payload.backend_type;
+    if let Some(v) = payload.endpoint {
+        bc.endpoint = if v.is_empty() { None } else { Some(v) };
     }
-    if let Some(region) = payload.region {
-        config.media.region = if region.is_empty() {
-            None
-        } else {
-            Some(region)
-        };
+    if let Some(v) = payload.bucket {
+        bc.bucket = if v.is_empty() { None } else { Some(v) };
     }
-    if let Some(access_key) = payload.access_key {
-        config.media.access_key = if access_key.is_empty() {
-            None
-        } else {
-            Some(access_key)
-        };
+    if let Some(v) = payload.region {
+        bc.region = if v.is_empty() { None } else { Some(v) };
     }
-    if let Some(secret_key) = payload.secret_key {
-        config.media.secret_key = if secret_key.is_empty() {
-            None
-        } else {
-            Some(secret_key)
-        };
+    if let Some(v) = payload.access_key {
+        bc.access_key = if v.is_empty() { None } else { Some(v) };
     }
-    if let Some(public_url) = payload.public_url {
-        config.media.public_url = if public_url.is_empty() {
-            None
-        } else {
-            Some(public_url)
-        };
+    if let Some(v) = payload.secret_key {
+        bc.secret_key = if v.is_empty() { None } else { Some(v) };
     }
-    if let Some(path_style) = payload.path_style {
-        config.media.path_style = path_style;
+    if let Some(v) = payload.public_url {
+        bc.public_url = if v.is_empty() { None } else { Some(v) };
+    }
+    if let Some(v) = payload.path_style {
+        bc.path_style = v;
     }
 
     config.save(&state.project_dir)?;
+    Ok(Json(build_response(&config)))
+}
 
-    Ok(Json(MediaConfigResponse {
-        backend: config.media.backend,
-        endpoint: config.media.endpoint,
-        bucket: config.media.bucket,
-        region: config.media.region,
-        public_url: config.media.public_url,
-        path_style: config.media.path_style,
-        has_access_key: config.media.access_key.is_some(),
-        has_secret_key: config.media.secret_key.is_some(),
-        s3_available: cfg!(feature = "s3"),
-    }))
+/// `DELETE /api/admin/media/config` — remove a named backend.
+pub async fn delete_backend(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(payload): Json<DeleteBackendRequest>,
+) -> Result<Json<MediaConfigResponse>, ApiError> {
+    require_admin(&auth_user)?;
+    let mut config = SiteConfig::load(&state.project_dir)?;
+
+    ensure_backends_map(&mut config);
+
+    if config.media.backends.len() <= 1 {
+        return Err(ApiError::bad_request(
+            "Cannot delete the last backend. At least one backend must remain.".to_string()
+        ));
+    }
+
+    if !config.media.backends.contains_key(&payload.name) {
+        return Err(ApiError::bad_request(format!(
+            "Backend '{}' does not exist.",
+            payload.name
+        )));
+    }
+
+    config.media.backends.remove(&payload.name);
+    config.save(&state.project_dir)?;
+    Ok(Json(build_response(&config)))
+}
+
+/// If the config is using legacy flat fields (no `backends` map),
+/// migrate to a named backends map so the API can work uniformly.
+fn ensure_backends_map(config: &mut SiteConfig) {
+    if config.media.backends.is_empty() {
+        let resolved = config.media.resolved_backends();
+        config.media.backends = resolved;
+    }
 }

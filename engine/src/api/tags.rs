@@ -59,15 +59,17 @@ mod tests {
             .await
             .expect("sync");
 
-        let media_backend = media::create_backend(
+        let media_backends = media::create_backends(
             &sakka_content::config::MediaConfig::default(),
             tmp,
         ).unwrap();
+        let default_backend = "local".to_string();
         let state = Arc::new(AppState {
             project_dir:       tmp.to_path_buf(),
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
-            media_backend,
+            media_backends,
+            default_backend,
             rate_limiter:      crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
             auth_rate_limiter:  crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
             write_rate_limiter: crate::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),

@@ -175,10 +175,16 @@ pub async fn move_file(
         return Err(ApiError::bad_request("Source and destination are the same".to_string()));
     }
 
-    let entry = state.media_backend.rename(&body.from, &body.to).await?;
+    // Look up which backend holds this file
+    let db_row = sakka_db::media::find(&state.pool, &body.from).await?;
+    let backend_name = db_row.as_ref().map(|r| r.backend.as_str()).unwrap_or(&state.default_backend);
+    let media_backend = state.backend(backend_name)
+        .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;
+
+    let entry = media_backend.rename(&body.from, &body.to).await?;
 
     // Update the DB: delete old row, insert new one with same metadata
-    if let Some(old_row) = sakka_db::media::find(&state.pool, &body.from).await? {
+    if let Some(old_row) = db_row {
         sakka_db::media::delete(&state.pool, &body.from).await?;
         sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
             filename:     body.to.clone(),
@@ -187,6 +193,7 @@ pub async fn move_file(
             sha256:       old_row.sha256,
             uploaded_at:  old_row.uploaded_at,
             uploaded_by:  old_row.uploaded_by,
+            backend:      old_row.backend,
         }).await?;
     }
 
@@ -253,10 +260,23 @@ pub async fn bulk_move(
             continue;
         }
 
-        match state.media_backend.rename(filename, &new_name).await {
+        // Look up which backend holds this file
+        let db_row = sakka_db::media::find(&state.pool, filename).await.ok().flatten();
+        let backend_name = db_row.as_ref()
+            .map(|r| r.backend.clone())
+            .unwrap_or_else(|| state.default_backend.clone());
+        let Some(media_backend) = state.backend(&backend_name) else {
+            failed.push(BulkDeleteFailure {
+                filename: filename.clone(),
+                error: format!("Backend '{}' not found", backend_name),
+            });
+            continue;
+        };
+
+        match media_backend.rename(filename, &new_name).await {
             Ok(_entry) => {
                 // Update DB
-                if let Ok(Some(old_row)) = sakka_db::media::find(&state.pool, filename).await {
+                if let Some(old_row) = db_row {
                     if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
                         eprintln!("DB delete failed during bulk move for {}: {}", filename, e);
                     }
@@ -267,6 +287,7 @@ pub async fn bulk_move(
                         sha256:       old_row.sha256,
                         uploaded_at:  old_row.uploaded_at,
                         uploaded_by:  old_row.uploaded_by,
+                        backend:      old_row.backend,
                     }).await {
                         eprintln!("DB upsert failed during bulk move for {}: {}", new_name, e);
                     }

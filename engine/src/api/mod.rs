@@ -435,7 +435,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/git/config", get(git_handler::get_config).put(git_handler::update_config))
         .route("/lib/{name}", axum::routing::put(lib_handler::update).delete(lib_handler::delete))
         .route("/bundles/{slug}/freeze", axum::routing::put(bundles::freeze_bundle))
-        .route("/media/config", get(media_config::get_config).put(media_config::update_config))
+        .route("/media/config", get(media_config::get_config).put(media_config::update_config).delete(media_config::delete_backend))
         .route("/components/{name}/config", axum::routing::put(components::update_config))
         .route("/layout", axum::routing::put(layout::update_layout))
         .route("/home-sections", axum::routing::put(home_sections::update_home_sections))

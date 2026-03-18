@@ -15,6 +15,8 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
+use std::collections::HashMap;
+
 use crate::api;
 use crate::api::packages::PackageCache;
 use crate::builder;
@@ -60,7 +62,8 @@ pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
-    pub media_backend: Arc<dyn MediaBackend>,
+    pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
+    pub default_backend: String,
     /// General per-IP rate limiter (600 req/min) applied to all routes.
     pub rate_limiter: RateLimiter,
     /// Strict per-IP rate limiter for auth endpoints (10 req/15 min).
@@ -110,6 +113,19 @@ pub struct AppState {
     pub totp_pending: Arc<std::sync::Mutex<std::collections::HashMap<i64, (String, std::time::Instant)>>>,
 }
 
+impl AppState {
+    /// Get a backend by name, falling back to the default.
+    pub fn backend(&self, name: &str) -> Option<&Arc<dyn MediaBackend>> {
+        self.media_backends.get(name)
+    }
+
+    /// Get the default media backend.
+    pub fn default_media_backend(&self) -> &Arc<dyn MediaBackend> {
+        self.media_backends.get(&self.default_backend)
+            .expect("default media backend must exist")
+    }
+}
+
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
     // Initialise structured logging. RUST_LOG controls verbosity (e.g.
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
@@ -145,7 +161,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             }
         }
 
-        let media_backend = media::create_backend(&config.media, &project_dir)?;
+        let media_backends = media::create_backends(&config.media, &project_dir)?;
+        let default_backend = config.media.default_backend_name().to_string();
 
         // Initialise SQLite index. Runs migrations on first start; no-op on subsequent starts.
         let pool = db::init(&project_dir).await?;
@@ -364,7 +381,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
-            media_backend,
+            media_backends,
+            default_backend,
             rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
             auth_rate_limiter: RateLimiter::new(10, std::time::Duration::from_secs(15 * 60)),
             write_rate_limiter: RateLimiter::new(60, std::time::Duration::from_secs(60)),
