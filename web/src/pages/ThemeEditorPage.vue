@@ -30,7 +30,7 @@ const isReadOnly = computed(() => themeSlug === 'default')
 const building = ref(false)
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 const previewRef = ref<HTMLIFrameElement | null>(null)
-const previewUrl = ref('/')
+const previewUrl = ref(import.meta.env.DEV ? '/_preview/' : '/')
 
 // --- Color picker (shared composable) ---
 const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
@@ -177,7 +177,7 @@ const { loading } = usePageLoad(async () => {
     seedColor.value = accent.value
   }
 
-  previewUrl.value = '/'
+  previewUrl.value = import.meta.env.DEV ? '/_preview/' : '/'
   await loadFonts()
   ensureFontsLoaded()
 }, error)
@@ -300,8 +300,20 @@ function refreshPreview() {
   iframe.src = iframe.src
   iframe.addEventListener('load', () => {
     syncPreviewMode()
+    hideAdminBar()
   }, { once: true })
 }
+
+function hideAdminBar() {
+  try {
+    const doc = previewRef.value?.contentDocument
+    if (!doc) return
+    for (const el of doc.querySelectorAll('[id^="sakka-bar"], [id="reader-settings-btn"], [id="reader-settings-popover"]')) {
+      (el as HTMLElement).style.display = 'none'
+    }
+  } catch { /* cross-origin in production */ }
+}
+
 </script>
 
 <template>
@@ -389,6 +401,7 @@ function refreshPreview() {
             :src="previewUrl"
             sandbox="allow-same-origin allow-scripts"
             class="absolute inset-0 w-full h-full border-none bg-white"
+            @load="hideAdminBar"
           ></iframe>
 
           <!-- Font side panel (overlays preview) -->
