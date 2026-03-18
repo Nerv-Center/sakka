@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { getHomeSections, updateHomeSections, previewHomeSections } from '@/api/client'
+import { ref, computed, watch } from 'vue'
+import { getHomeSections, updateHomeSections, previewHomeSections, listSpaces, listAllPosts } from '@/api/client'
+import type { SpaceInfo, PostEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 
@@ -13,15 +14,30 @@ const sections = ref<Section[]>([])
 const original = ref('')
 const sectionTypes = ref<SectionTypeDef[]>([])
 
-const isDirty = computed(() => JSON.stringify(sections.value) !== original.value)
+// Page-level toggles
+const showHeader = ref(true)
+const showFooter = ref(true)
+
+// Data for client-side preview rendering
+const spacesData = ref<SpaceInfo[]>([])
+const postsData = ref<PostEntry[]>([])
+
+const isDirty = computed(() => JSON.stringify(sections.value) !== original.value
+  || showHeader.value !== originalToggles.header
+  || showFooter.value !== originalToggles.footer)
+const originalToggles = { header: true, footer: true }
 
 const { loading } = usePageLoad(async () => {
-  const data = await getHomeSections()
+  const [data, spaces, posts] = await Promise.all([
+    getHomeSections(),
+    listSpaces(),
+    listAllPosts(),
+  ])
   sections.value = data.sections
   sectionTypes.value = data.types
   original.value = JSON.stringify(data.sections)
-  // Render initial preview after data loads
-  setTimeout(() => renderPreview(), 100)
+  spacesData.value = spaces
+  postsData.value = posts.sort((a, b) => (b.date || '').localeCompare(a.date || ''))
 }, error)
 
 function typeLabel(name: string) {
@@ -73,45 +89,192 @@ function slugsText(sec: Section): string {
   return Array.isArray(slugs) ? slugs.join('\n') : ''
 }
 
+// ── Preview ────────────────────────────────────────────────────────
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const previewLoading = ref(false)
+const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
 
-// Preview origin for opening in new tab
-const previewUrl = import.meta.env.DEV ? 'http://localhost:4444/' : '/'
+// Auto-update preview when sections or toggles change
+watch(sections, () => renderClientPreview(), { deep: true })
+watch([showHeader, showFooter], () => renderClientPreview())
 
-function save() {
-  doSave(async () => {
-    await updateHomeSections(sections.value)
-    original.value = JSON.stringify(sections.value)
-    // Also refresh the preview after saving
-    await renderPreview()
-  })
+function renderClientPreview() {
+  if (!previewRef.value) return
+  const html = buildPreviewPage()
+  const blob = new Blob([html], { type: 'text/html' })
+  previewRef.value.src = URL.createObjectURL(blob)
 }
 
-// The preview endpoint writes _home-preview.html to the output directory.
-// In dev mode, load through /_preview/ proxy to stay same-origin.
-const previewPageUrl = import.meta.env.DEV
-  ? '/_preview/_home-preview.html'
-  : '/_home-preview.html'
-
-async function renderPreview() {
+async function renderServerPreview() {
   previewLoading.value = true
   try {
-    // POST sections → server renders and writes _home-preview.html
     await previewHomeSections(sections.value)
-    // Load the rendered file in the iframe (cache-bust with timestamp)
-    if (previewRef.value) {
-      previewRef.value.src = previewPageUrl + '?_t=' + Date.now()
-    }
+    const url = (import.meta.env.DEV ? '/_preview/' : '/') + '_home-preview.html?_t=' + Date.now()
+    if (previewRef.value) previewRef.value.src = url
   } catch (e) {
-    console.error('Preview render failed:', e)
+    console.error('Server preview failed:', e)
   } finally {
     previewLoading.value = false
   }
 }
 
+function save() {
+  doSave(async () => {
+    await updateHomeSections(sections.value)
+    original.value = JSON.stringify(sections.value)
+  })
+}
+
 function openPreviewTab() {
-  window.open(previewUrl, '_blank')
+  window.open(import.meta.env.DEV ? 'http://localhost:4444/' : '/', '_blank')
+}
+
+// ── Client-side section renderers ──────────────────────────────────
+function esc(s: unknown): string {
+  if (!s) return ''
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function buildPreviewPage(): string {
+  const sectionsHtml = sections.value.map(renderSection).join('\n')
+
+  const headerHtml = showHeader.value ? `
+    <header class="site-header">
+    <nav class="site-nav">
+        <a href="#" class="site-title">Homepage Preview</a>
+        <button class="theme-toggle" aria-label="Toggle dark mode">
+            <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+    </nav>
+    </header>` : ''
+
+  const footerHtml = showFooter.value ? `
+    <footer class="site-footer"><div class="footer-wrap">
+        <p class="footer-title">Homepage Preview</p>
+        <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
+    </div></footer>` : ''
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Homepage Preview</title>
+    <link rel="preload" href="${BACKEND}/static/themes/default/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
+    <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
+</head>
+<body>
+${headerHtml}
+    <main><div class="content-wrap"><div class="home">
+${sectionsHtml}
+    </div></div></main>
+${footerHtml}
+    <script src="${BACKEND}/static/themes/default/theme.js" defer></` + `script>
+</body>
+</html>`
+}
+
+function renderSection(sec: Section): string {
+  switch (sec.type) {
+    case 'hero': return renderHero(sec)
+    case 'recent_posts': return renderRecentPosts(sec)
+    case 'spaces': return renderSpaces(sec)
+    case 'featured_posts': return renderFeaturedPosts(sec)
+    case 'text': return renderText(sec)
+    default: return `<div style="padding:20px;color:#999;">Unknown section: ${sec.type}</div>`
+  }
+}
+
+function renderHero(sec: Section): string {
+  return `<section class="home-hero${sec.bg_image ? ' home-hero--bg' : ''}">
+    ${sec.bg_image ? `<img src="${BACKEND}/media/${esc(sec.bg_image)}" alt="" class="home-hero-bg-img">` : ''}
+    <div class="home-hero-inner">
+        ${sec.title ? '<h1>' + esc(sec.title) + '</h1>' : ''}
+        ${sec.subtitle ? '<p class="home-hero-subtitle">' + esc(sec.subtitle) + '</p>' : ''}
+        ${sec.cta_text && sec.cta_url ? '<a href="' + esc(sec.cta_url) + '" class="home-hero-cta">' + esc(sec.cta_text) + '</a>' : ''}
+    </div>
+</section>`
+}
+
+function renderRecentPosts(sec: Section): string {
+  const count = Number(sec.count) || 6
+  const spaceFilter = sec.space as string | undefined
+  let posts = postsData.value
+  if (spaceFilter) posts = posts.filter(p => p.space === spaceFilter)
+  posts = posts.slice(0, count)
+
+  if (posts.length === 0) return '<section class="home-recent-posts"><h2>Recent Posts</h2><p style="color:#888;padding:1rem 0;">No posts yet.</p></section>'
+
+  const cards = posts.map(p => `
+        <article class="post-card">
+            ${p.cover ? `<div class="post-card-cover"><img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy"></div>` : ''}
+            <div class="post-card-body">
+                <h3><a href="#">${esc(p.title)}</a></h3>
+                <div class="post-card-meta">
+                    <time>${esc(p.date)}</time>
+                    <span class="post-card-space">${esc(p.space)}</span>
+                </div>
+                ${p.summary ? '<p>' + esc(p.summary) + '</p>' : ''}
+            </div>
+        </article>`).join('\n')
+
+  return `<section class="home-recent-posts">
+    <h2>Recent Posts</h2>
+    <div class="post-cards">${cards}
+    </div>
+</section>`
+}
+
+function renderFeaturedPosts(sec: Section): string {
+  const slugs = Array.isArray(sec.slugs) ? sec.slugs as string[] : []
+  const posts = slugs.map(slug => postsData.value.find(p => `${p.space}/${p.category}/${p.slug}` === slug)).filter(Boolean)
+
+  if (posts.length === 0) return '<section class="home-featured-posts"><p style="color:#888;padding:1rem 0;">No featured posts selected.</p></section>'
+
+  const cards = posts.map(p => `
+        <article class="post-card">
+            ${p!.cover ? `<div class="post-card-cover"><img src="${BACKEND}/media/${esc(p!.cover)}" alt="" loading="lazy"></div>` : ''}
+            <div class="post-card-body">
+                <h3><a href="#">${esc(p!.title)}</a></h3>
+                <div class="post-card-meta">
+                    <time>${esc(p!.date)}</time>
+                    <span class="post-card-space">${esc(p!.space)}</span>
+                </div>
+            </div>
+        </article>`).join('\n')
+
+  return `<section class="home-featured-posts">
+    ${sec.title ? '<h2>' + esc(sec.title) + '</h2>' : ''}
+    <div class="post-cards">${cards}
+    </div>
+</section>`
+}
+
+function renderSpaces(sec: Section): string {
+  if (spacesData.value.length === 0) return '<section class="home-spaces"><p style="color:#888;padding:1rem 0;">No spaces yet.</p></section>'
+
+  const cards = spacesData.value.map(s => `
+        <a href="#" class="space-card" data-type="${esc(s.space_type)}">
+            <div class="space-card-header"><h2>${esc(s.name)}</h2></div>
+            ${s.description ? '<p class="space-card-desc">' + esc(s.description) + '</p>' : ''}
+            <div class="space-card-footer">
+                <span class="space-card-type">${esc(s.space_type)}</span>
+            </div>
+        </a>`).join('\n')
+
+  return `<section class="home-spaces">
+    <div class="space-grid">${cards}
+    </div>
+</section>`
+}
+
+function renderText(sec: Section): string {
+  return `<section class="home-text">
+    ${sec.title ? '<h2>' + esc(sec.title) + '</h2>' : ''}
+    ${sec.body ? '<div>' + sec.body + '</div>' : ''}
+</section>`
 }
 </script>
 
@@ -122,16 +285,17 @@ function openPreviewTab() {
       <div class="sections-header">
         <div>
           <h1>Home Page</h1>
-          <p class="sections-subtitle">Configure sections and preview the result live.</p>
+          <p class="sections-subtitle">Editing homepage for the default theme.</p>
         </div>
         <div class="sections-actions">
           <span v-if="saveStatus === 'saved'" class="text-xs text-emerald-600">Saved</span>
           <button
             class="preview-btn"
             :disabled="previewLoading"
-            @click="renderPreview"
+            @click="renderServerPreview"
+            title="Render via server (Tera templates)"
           >
-            {{ previewLoading ? 'Rendering...' : 'Preview' }}
+            {{ previewLoading ? 'Rendering...' : 'Server' }}
           </button>
           <button
             class="btn-primary"
@@ -148,6 +312,18 @@ function openPreviewTab() {
       <div v-if="loading" class="sections-loading">Loading...</div>
 
       <template v-else>
+        <!-- Page toggles -->
+        <div class="page-toggles">
+          <label class="toggle-row">
+            <input type="checkbox" v-model="showHeader">
+            <span>Show header</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" v-model="showFooter">
+            <span>Show footer</span>
+          </label>
+        </div>
+
         <!-- Section list -->
         <div class="section-list">
           <div
@@ -232,9 +408,9 @@ function openPreviewTab() {
     <!-- Live preview panel -->
     <div class="preview-panel">
       <div class="preview-toolbar">
-        <span class="preview-url">Homepage Preview</span>
+        <span class="preview-label">Live Preview</span>
         <div class="preview-actions">
-          <button class="preview-action" @click="renderPreview" title="Re-render preview">
+          <button class="preview-action" @click="renderClientPreview" title="Refresh client preview">
             <div class="i-carbon-renew text-sm"></div>
           </button>
           <button class="preview-action" @click="openPreviewTab" title="Open live site in new tab">
@@ -242,7 +418,7 @@ function openPreviewTab() {
           </button>
         </div>
       </div>
-      <div v-if="previewLoading" class="preview-loading">Rendering preview...</div>
+      <div v-if="previewLoading" class="preview-loading">Rendering server preview...</div>
       <iframe
         ref="previewRef"
         class="preview-iframe"
@@ -260,7 +436,7 @@ function openPreviewTab() {
 }
 
 .editor-panel {
-  width: 420px;
+  width: 380px;
   flex-shrink: 0;
   overflow-y: auto;
   padding: 1.25rem;
@@ -287,9 +463,9 @@ function openPreviewTab() {
   border-bottom: 1px solid #e5e7eb;
   flex-shrink: 0;
 }
-.preview-url {
+.preview-label {
   font-size: 0.72rem;
-  font-family: monospace;
+  font-weight: 500;
   color: #6b7280;
 }
 .preview-actions {
@@ -311,12 +487,9 @@ function openPreviewTab() {
 .preview-action:hover { color: #6366f1; background: #eef2ff; }
 
 .preview-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 500;
-  padding: 0.35rem 0.75rem;
+  padding: 0.3rem 0.6rem;
   border-radius: 0.375rem;
   border: 1px solid #c7d2fe;
   background: #fff;
@@ -390,6 +563,27 @@ function openPreviewTab() {
   color: #9ca3af;
   font-size: 0.875rem;
 }
+
+/* ── Page toggles ──────────────────────────────────────────────── */
+.page-toggles {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.6rem;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.5rem;
+}
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: #4b5563;
+  cursor: pointer;
+  user-select: none;
+}
+.toggle-row input { accent-color: #6366f1; }
 
 /* ── Section cards ─────────────────────────────────────────────── */
 .section-list {
