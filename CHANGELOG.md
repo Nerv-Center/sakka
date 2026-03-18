@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.41.0 - 2026-03-18
+#### Features
+- reusable StorageWidget with disk usage, toggles, and filtering - (8892b67) - 0xdev
+
+- - -
+
+## web-0.43.0 - 2026-03-18
+#### Features
+- reusable StorageWidget with disk usage, toggles, and filtering - (8892b67) - 0xdev
+
+- - -
+
+## 0.46.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.43.0
+- engine bumped to engine-0.41.0
+### Global changes
+
+- - -
+
 ## web-0.42.0 - 2026-03-18
 #### Features
 - (**web**) redesign themes page with card grid layout - (cef8791) - 0xdev
