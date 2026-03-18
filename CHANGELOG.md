@@ -2,6 +2,28 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.42.0 - 2026-03-18
+#### Features
+- (**db**) add backend column to media table - (f56564b) - 0xdev
+- wire multi-backend media into AppState and API handlers - (599773c) - 0xdev
+- add BackendConfig and multi-backend media config support - (39afee3) - 0xdev
+
+- - -
+
+## web-0.44.0 - 2026-03-18
+#### Features
+- (**web**) multi-backend media settings and upload UI - (c1de46a) - 0xdev
+
+- - -
+
+## 0.47.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.44.0
+- engine bumped to engine-0.42.0
+### Global changes
+
+- - -
+
 ## engine-0.41.0 - 2026-03-18
 #### Features
 - reusable StorageWidget with disk usage, toggles, and filtering - (8892b67) - 0xdev
