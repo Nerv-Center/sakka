@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import { useSelection } from '@/composables/useSelection'
@@ -27,9 +27,49 @@ const emit = defineEmits<{
   update: [post: PostEntry, data: UpdatePost]
 }>()
 
+// --- Column visibility ---
+
+type ColumnKey = 'title' | 'location' | 'date' | 'modified' | 'status' | 'tags'
+
+const COLUMNS: { key: ColumnKey; label: string }[] = [
+  { key: 'title', label: 'Title' },
+  { key: 'location', label: 'Location' },
+  { key: 'date', label: 'Date' },
+  { key: 'modified', label: 'Last Modified' },
+  { key: 'status', label: 'Status' },
+  { key: 'tags', label: 'Tags' },
+]
+
+const DEFAULT_VISIBLE: ColumnKey[] = ['title', 'location', 'date', 'status', 'tags']
+
+function loadColumns(): Set<ColumnKey> {
+  try {
+    const raw = localStorage.getItem('sakka-post-columns')
+    if (raw) return new Set(JSON.parse(raw) as ColumnKey[])
+  } catch { /* ignore */ }
+  return new Set(DEFAULT_VISIBLE)
+}
+
+const visibleColumns = ref(loadColumns())
+const columnMenuOpen = ref(false)
+
+function toggleColumn(key: ColumnKey) {
+  // Title is always visible
+  if (key === 'title') return
+  const set = new Set(visibleColumns.value)
+  if (set.has(key)) set.delete(key)
+  else set.add(key)
+  visibleColumns.value = set
+  localStorage.setItem('sakka-post-columns', JSON.stringify([...set]))
+}
+
+function isVisible(key: ColumnKey) {
+  return visibleColumns.value.has(key)
+}
+
 // --- Sort ---
 
-const sortBy = ref<'date' | 'title' | 'location'>('date')
+const sortBy = ref<'date' | 'title' | 'location' | 'modified'>('date')
 const sortDir = ref<'asc' | 'desc'>('desc')
 
 const sortedPosts = computed(() => {
@@ -42,13 +82,15 @@ const sortedPosts = computed(() => {
       cmp = a.title.localeCompare(b.title)
     } else if (sortBy.value === 'location') {
       cmp = `${a.space}/${a.category}`.localeCompare(`${b.space}/${b.category}`)
+    } else if (sortBy.value === 'modified') {
+      cmp = (a.modified ?? '').localeCompare(b.modified ?? '')
     }
     return sortDir.value === 'asc' ? cmp : -cmp
   })
   return result
 })
 
-function toggleSort(col: 'date' | 'title' | 'location') {
+function toggleSort(col: 'date' | 'title' | 'location' | 'modified') {
   if (sortBy.value === col) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -88,6 +130,11 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
   emit('update', post, data)
   editingKey.value = null
 }
+
+// Close column menu on outside click
+function closeColumnMenu() { columnMenuOpen.value = false }
+onMounted(() => document.addEventListener('click', closeColumnMenu))
+onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
 </script>
 
 <template>
@@ -130,6 +177,7 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
             <span v-if="sortBy === 'title'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
           </th>
           <th
+            v-if="isVisible('location')"
             class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
             @click="toggleSort('location')"
           >
@@ -137,15 +185,56 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
             <span v-if="sortBy === 'location'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
           </th>
           <th
+            v-if="isVisible('date')"
             class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
             @click="toggleSort('date')"
           >
             Date
             <span v-if="sortBy === 'date'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
           </th>
-          <th class="text-left py-2.5 px-4 font-medium text-gray-500">Status</th>
-          <th class="text-left py-2.5 px-4 font-medium text-gray-500">Tags</th>
-          <th class="w-12"></th>
+          <th
+            v-if="isVisible('modified')"
+            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
+            @click="toggleSort('modified')"
+          >
+            Modified
+            <span v-if="sortBy === 'modified'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+          </th>
+          <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-gray-500">Status</th>
+          <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-gray-500">Tags</th>
+          <th class="w-12">
+            <!-- Column visibility dropdown -->
+            <div class="relative">
+              <button
+                class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+                title="Toggle columns"
+                @click.stop="columnMenuOpen = !columnMenuOpen"
+              >
+                <div class="i-carbon-column text-sm"></div>
+              </button>
+              <div
+                v-if="columnMenuOpen"
+                class="absolute right-0 top-full mt-1 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50 min-w-36"
+                @click.stop
+              >
+                <label
+                  v-for="col in COLUMNS"
+                  :key="col.key"
+                  class="flex items-center gap-2 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 cursor-pointer select-none"
+                  :class="col.key === 'title' ? 'opacity-50 cursor-not-allowed' : ''"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="isVisible(col.key)"
+                    :disabled="col.key === 'title'"
+                    class="accent-indigo-500"
+                    @change="toggleColumn(col.key)"
+                  >
+                  {{ col.label }}
+                </label>
+              </div>
+            </div>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -176,7 +265,7 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
               {{ post.summary }}
             </div>
           </td>
-          <td class="py-2.5 px-4">
+          <td v-if="isVisible('location')" class="py-2.5 px-4">
             <div class="font-mono text-xs text-gray-500">{{ post.space }}/{{ post.category }}</div>
             <Badge
               v-if="spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
@@ -185,8 +274,11 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
               class="mt-0.5"
             >{{ spaceTypeMap[post.space] }}</Badge>
           </td>
-          <td class="py-2.5 px-4 text-gray-500">{{ formatDate(post.date) }}</td>
-          <td class="py-2.5 px-4">
+          <td v-if="isVisible('date')" class="py-2.5 px-4 text-gray-500">{{ formatDate(post.date) }}</td>
+          <td v-if="isVisible('modified')" class="py-2.5 px-4 text-gray-500">
+            {{ post.modified ? formatDate(post.modified) : '—' }}
+          </td>
+          <td v-if="isVisible('status')" class="py-2.5 px-4">
             <div class="flex items-center gap-1 flex-wrap">
               <Badge
                 :variant="post.draft ? 'draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'scheduled' : 'published'"
@@ -199,7 +291,7 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
               </span>
             </div>
           </td>
-          <td class="py-2.5 px-4">
+          <td v-if="isVisible('tags')" class="py-2.5 px-4">
             <div class="flex flex-wrap gap-1">
               <button
                 v-for="tag in post.tags"

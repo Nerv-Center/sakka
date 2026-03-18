@@ -30,6 +30,9 @@ pub struct PostInfo {
     license: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cover: Option<String>,
+    /// ISO 8601 timestamp of the last file modification.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    modified: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -101,12 +104,19 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         parent: fm.parent.clone(),
         license: fm.license.clone(),
         cover: fm.cover.clone(),
+        modified: None,
     }
 }
 
 impl From<sakka_db::posts::PostRow> for PostEntry {
     fn from(row: sakka_db::posts::PostRow) -> Self {
         let tags: Vec<String> = serde_json::from_str(&row.tags).unwrap_or_default();
+        let modified = if row.file_mtime > 0 {
+            chrono::DateTime::from_timestamp(row.file_mtime, 0)
+                .map(|dt| dt.to_rfc3339())
+        } else {
+            None
+        };
         PostEntry {
             info: PostInfo {
                 slug: row.slug,
@@ -122,6 +132,7 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
                 parent: row.parent,
                 license: row.license,
                 cover: row.cover,
+                modified,
             },
             space: row.space,
             category: row.category,
