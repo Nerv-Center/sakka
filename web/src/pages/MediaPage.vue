@@ -249,12 +249,12 @@ const storageSummary = computed(() => {
   if (!mediaStats.value) return ''
   const total = formatSize(mediaStats.value.disk.total_bytes)
   if (!hasMultipleBackends.value) {
-    return `${total} used · ${files.value.length} files`
+    return `${total} used`
   }
   const parts = Object.entries(backendCounts.value)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, info]) => `${name} ${formatSize(info.size)}`)
-  return `${total} used · ${parts.join(' · ')} · ${files.value.length} files`
+  return `${total} used · ${parts.join(' · ')}`
 })
 
 const typeFilters = computed(() => {
