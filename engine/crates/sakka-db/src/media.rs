@@ -12,18 +12,20 @@ pub struct MediaRow {
     pub sha256:       String,
     pub uploaded_at:  i64,
     pub uploaded_by:  Option<i64>,
+    pub backend:      String,
 }
 
 pub async fn upsert(pool: &SqlitePool, row: &MediaRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by)
-         VALUES (?, ?, ?, ?, ?, ?)
+        "INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(filename) DO UPDATE SET
              content_type = excluded.content_type,
              size         = excluded.size,
              sha256       = excluded.sha256,
              uploaded_at  = excluded.uploaded_at,
-             uploaded_by  = excluded.uploaded_by",
+             uploaded_by  = excluded.uploaded_by,
+             backend      = excluded.backend",
     )
     .bind(&row.filename)
     .bind(&row.content_type)
@@ -31,6 +33,7 @@ pub async fn upsert(pool: &SqlitePool, row: &MediaRow) -> Result<()> {
     .bind(&row.sha256)
     .bind(row.uploaded_at)
     .bind(row.uploaded_by)
+    .bind(&row.backend)
     .execute(pool)
     .await?;
     Ok(())
@@ -84,9 +87,9 @@ pub async fn list_with_usernames(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MediaRowWithUser>> {
-    let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, Option<String>)>(
+    let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, String, Option<String>)>(
         "SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
-                COALESCE(u.display_name, u.username) AS uploader_name
+                m.backend, COALESCE(u.display_name, u.username) AS uploader_name
          FROM media m
          LEFT JOIN users u ON u.id = m.uploaded_by
          ORDER BY m.uploaded_at DESC
@@ -99,9 +102,9 @@ pub async fn list_with_usernames(
 
     Ok(rows
         .into_iter()
-        .map(|(filename, content_type, size, sha256, uploaded_at, uploaded_by, uploader_name)| {
+        .map(|(filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, uploader_name)| {
             MediaRowWithUser {
-                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by },
+                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by, backend },
                 uploaded_by_name: uploader_name,
             }
         })
@@ -172,6 +175,7 @@ pub async fn sync_from_manifest(pool: &SqlitePool, manifest_path: &Path) -> Resu
             sha256:       sha256.clone(),
             uploaded_at:  now,
             uploaded_by:  None,
+            backend:      "local".into(),
         };
 
         upsert(pool, &row).await?;
@@ -200,6 +204,7 @@ mod tests {
             sha256:       "abcdef1234567890".to_string(),
             uploaded_at:  chrono::Utc::now().timestamp(),
             uploaded_by:  None,
+            backend:      "local".into(),
         }
     }
 
@@ -237,6 +242,7 @@ mod tests {
             sha256:       "newsha256".to_string(),
             uploaded_at:  row.uploaded_at + 1,
             uploaded_by:  None,
+            backend:      "local".into(),
         };
         upsert(&pool, &updated).await.unwrap();
 
@@ -273,6 +279,7 @@ mod tests {
                 sha256:       format!("sha{i}"),
                 uploaded_at:  now + i as i64,
                 uploaded_by:  None,
+                backend:      "local".into(),
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -388,6 +395,7 @@ mod tests {
             sha256:       "sha".to_string(),
             uploaded_at:  0,
             uploaded_by:  None,
+            backend:      "local".into(),
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, injection).await.unwrap().expect("must survive");
@@ -406,6 +414,7 @@ mod tests {
             sha256:       "unisha".to_string(),
             uploaded_at:  0,
             uploaded_by:  None,
+            backend:      "local".into(),
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, filename).await.unwrap().unwrap();
@@ -425,6 +434,7 @@ mod tests {
                 sha256:       format!("sha{i}"),
                 uploaded_at:  now + i as i64,
                 uploaded_by:  None,
+                backend:      "local".into(),
             };
             upsert(&pool, &row).await.unwrap();
         }
