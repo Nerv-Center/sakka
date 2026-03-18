@@ -34,13 +34,13 @@ type ColumnKey = 'title' | 'location' | 'date' | 'modified' | 'status' | 'tags'
 const COLUMNS: { key: ColumnKey; label: string }[] = [
   { key: 'title', label: 'Title' },
   { key: 'location', label: 'Location' },
-  { key: 'date', label: 'Date' },
-  { key: 'modified', label: 'Last Modified' },
+  { key: 'modified', label: 'Modified' },
+  { key: 'date', label: 'Published' },
   { key: 'status', label: 'Status' },
   { key: 'tags', label: 'Tags' },
 ]
 
-const DEFAULT_VISIBLE: ColumnKey[] = ['title', 'location', 'date', 'status', 'tags']
+const DEFAULT_VISIBLE: ColumnKey[] = ['title', 'location', 'modified', 'date', 'status', 'tags']
 
 function loadColumns(): Set<ColumnKey> {
   try {
@@ -83,7 +83,7 @@ const sortedPosts = computed(() => {
     } else if (sortBy.value === 'location') {
       cmp = `${a.space}/${a.category}`.localeCompare(`${b.space}/${b.category}`)
     } else if (sortBy.value === 'modified') {
-      cmp = (a.modified ?? '').localeCompare(b.modified ?? '')
+      cmp = (a.modified ?? 0) - (b.modified ?? 0)
     }
     return sortDir.value === 'asc' ? cmp : -cmp
   })
@@ -185,20 +185,20 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             <span v-if="sortBy === 'location'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
           </th>
           <th
-            v-if="isVisible('date')"
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
-            @click="toggleSort('date')"
-          >
-            Date
-            <span v-if="sortBy === 'date'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
-          </th>
-          <th
             v-if="isVisible('modified')"
             class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
             @click="toggleSort('modified')"
           >
             Modified
             <span v-if="sortBy === 'modified'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+          </th>
+          <th
+            v-if="isVisible('date')"
+            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
+            @click="toggleSort('date')"
+          >
+            Published
+            <span v-if="sortBy === 'date'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
           </th>
           <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-gray-500">Status</th>
           <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-gray-500">Tags</th>
@@ -274,9 +274,11 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               class="mt-0.5"
             >{{ spaceTypeMap[post.space] }}</Badge>
           </td>
-          <td v-if="isVisible('date')" class="py-2.5 px-4 text-gray-500">{{ formatDate(post.date) }}</td>
           <td v-if="isVisible('modified')" class="py-2.5 px-4 text-gray-500">
-            {{ post.modified ? formatDate(post.modified) : '—' }}
+            {{ post.modified && post.modified > 0 ? formatDate(new Date(post.modified).toISOString().slice(0, 10)) : '—' }}
+          </td>
+          <td v-if="isVisible('date')" class="py-2.5 px-4 text-gray-500">
+            {{ post.draft ? '—' : formatDate(post.date) }}
           </td>
           <td v-if="isVisible('status')" class="py-2.5 px-4">
             <div class="flex items-center gap-1 flex-wrap">

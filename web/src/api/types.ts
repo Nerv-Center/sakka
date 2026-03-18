@@ -85,7 +85,7 @@ export interface PostInfo {
   parent?: string | null
   license?: string | null
   cover?: string | null
-  modified?: string | null
+  modified?: number | null
 }
 
 export interface PostEntry extends PostInfo {
