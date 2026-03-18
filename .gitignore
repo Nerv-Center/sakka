@@ -51,3 +51,4 @@ engine/sakka.sqlite-wal
 engine/sakka.typ
 mockups/
 SECURITY_ARCHITECTURE.md
+web/public/preview-testbed.html
