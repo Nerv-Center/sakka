@@ -135,6 +135,17 @@ export default defineConfig({
                 '<path d="M22 13h10l-5 6z" fill="currentColor"/>',
               ].join(''),
             },
+            // Storage/server rack icon (48x48 viewBox)
+            'storage': {
+              width: 48,
+              height: 48,
+              body: [
+                '<path stroke="currentColor" stroke-linejoin="round" stroke-width="4" d="M44 29H4v13h40z" fill="none"/>',
+                '<path fill="currentColor" d="M35.5 38a2.5 2.5 0 1 0 0-5a2.5 2.5 0 0 0 0 5"/>',
+                '<path stroke="currentColor" stroke-linejoin="round" stroke-width="4" d="M4 29L9.038 4.999H39.02l4.98 24" fill="none"/>',
+                '<path stroke="currentColor" stroke-linecap="round" stroke-width="4" d="M10 35.5h17" fill="none"/>',
+              ].join(''),
+            },
             // Metadata expand: 3 varied-length lines + left chevron (fill-based)
             'meta-expand': {
               body: [
@@ -160,5 +171,7 @@ export default defineConfig({
     'btn-primary': 'px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer',
     'btn-secondary': 'px-3 py-1.5 text-sm rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer',
     'btn-danger': 'px-3 py-1.5 text-sm rounded-md bg-red-500 text-white hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer',
+    'icon-btn': 'w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600',
+    'icon-btn-active': 'bg-indigo-50! text-indigo-600!',
   },
 })

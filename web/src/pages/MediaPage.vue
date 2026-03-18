@@ -33,6 +33,7 @@ const uploadSpace = ref<string>('') // space to upload into (empty = shared/root
 const uploadBackend = ref<string>('') // backend to upload into (empty = default)
 const mediaConfig = ref<MediaConfigResponse | null>(null)
 const hasMultipleBackends = computed(() => (mediaConfig.value?.backends.length ?? 0) > 1)
+const activeBackend = ref<string>('all')
 const spaceSearchQuery = ref('')
 const spaceDropdownOpen = ref(false)
 
@@ -89,6 +90,42 @@ const bulkTotalSize = computed(() => {
 })
 
 const mediaStats = ref<StatsResponse | null>(null)
+
+// Storage widget — collapsible, persisted
+const showStorage = ref(localStorage.getItem('sakka-media-show-storage') !== '0')
+function toggleStorage() {
+  showStorage.value = !showStorage.value
+  localStorage.setItem('sakka-media-show-storage', showStorage.value ? '1' : '0')
+}
+
+// Snippet copied feedback
+const snippetCopied = ref(false)
+async function copySnippet(filename: string) {
+  try {
+    await navigator.clipboard.writeText(`#media("${filename}")`)
+    snippetCopied.value = true
+    setTimeout(() => { snippetCopied.value = false }, 1500)
+  } catch { /* clipboard API not available */ }
+}
+
+// Single-file move
+const showSingleMoveModal = ref(false)
+const singleMoveTarget = ref('')
+async function executeSingleMove() {
+  if (!selected.value) return
+  bulkMoving.value = true
+  error.value = ''
+  try {
+    await bulkMoveMedia([selected.value.filename], singleMoveTarget.value)
+    files.value = await listAdminMedia()
+    selected.value = null
+    showSingleMoveModal.value = false
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Move failed')
+  } finally {
+    bulkMoving.value = false
+  }
+}
 
 const { loading } = usePageLoad(async () => {
   const [mediaList, spaceList, st, mc] = await Promise.all([
@@ -196,6 +233,30 @@ const typeCounts = computed(() => {
   return counts
 })
 
+// Backend counts (for filter pills + storage breakdown)
+const backendCounts = computed(() => {
+  const counts: Record<string, { count: number; size: number }> = {}
+  for (const f of files.value) {
+    if (!counts[f.backend]) counts[f.backend] = { count: 0, size: 0 }
+    counts[f.backend].count++
+    counts[f.backend].size += f.size
+  }
+  return counts
+})
+
+// Storage summary line
+const storageSummary = computed(() => {
+  if (!mediaStats.value) return ''
+  const total = formatSize(mediaStats.value.disk.total_bytes)
+  if (!hasMultipleBackends.value) {
+    return `${total} used · ${files.value.length} files`
+  }
+  const parts = Object.entries(backendCounts.value)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, info]) => `${name} ${formatSize(info.size)}`)
+  return `${total} used · ${parts.join(' · ')} · ${files.value.length} files`
+})
+
 const typeFilters = computed(() => {
   const labels: [MediaCategory | 'all', string][] = [
     ['all', 'All'],
@@ -228,6 +289,11 @@ const filteredFiles = computed(() => {
   // Type filter
   if (activeType.value !== 'all') {
     result = result.filter(f => classifyMedia(f.filename) === activeType.value)
+  }
+
+  // Backend filter
+  if (activeBackend.value !== 'all') {
+    result = result.filter(f => f.backend === activeBackend.value)
   }
 
   // Search
@@ -580,13 +646,23 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       >
         <div class="bg-white rounded-xl shadow-lg px-8 py-6 text-center border-2 border-dashed border-indigo-400">
           <div class="i-carbon-upload text-3xl text-indigo-500 mx-auto mb-2"></div>
-          <div class="text-sm font-medium text-gray-700">Drop files to upload</div>
+          <div class="text-sm font-medium text-gray-700">
+            Drop files to upload<template v-if="uploadTargetSpace()"> to <strong>{{ uploadTargetSpace() }}</strong></template>
+          </div>
         </div>
       </div>
     </Transition>
 
     <PageHeader title="Media" :count="`${files.length} files`">
       <template #actions>
+        <button
+          class="icon-btn"
+          :class="showStorage && 'icon-btn-active'"
+          :title="showStorage ? 'Hide storage info' : 'Show storage info'"
+          @click="toggleStorage"
+        >
+          <div class="i-sakka-storage text-base"></div>
+        </button>
         <button
           class="btn-primary flex items-center gap-1.5"
           @click="showUpload = !showUpload"
@@ -597,35 +673,26 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       </template>
     </PageHeader>
 
-    <div class="flex-1 overflow-y-auto p-4 sm:p-8">
-      <!-- Storage summary -->
-      <StorageWidget
-        v-if="mediaStats"
-        :stats="mediaStats"
-        size="lg"
-        storage-key="sakka-media-storage"
-        class="mb-4"
-      />
+    <!-- Space tabs — fixed bar between header and content -->
+    <template v-if="spaceTabs.length > 2">
+      <!-- Tab mode (≤ 8 tabs) -->
+      <div v-if="!useSpaceDropdown" class="flex gap-0 px-4 sm:px-8 bg-white border-b border-gray-200 overflow-x-auto">
+        <button
+          v-for="tab in spaceTabs"
+          :key="tab.key"
+          class="px-4 py-2.5 text-xs font-medium transition-all cursor-pointer border-b-2 whitespace-nowrap flex items-center gap-1.5 bg-transparent border-t-0 border-x-0"
+          :class="activeSpace === tab.key
+            ? 'text-indigo-600 border-indigo-600'
+            : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'"
+          @click="activeSpace = tab.key"
+        >
+          {{ tab.label }} <span class="text-[10px] opacity-50">{{ tab.count }}</span>
+        </button>
+      </div>
 
-      <!-- Space filter: tabs when few, searchable dropdown when many -->
-      <template v-if="spaceTabs.length > 2">
-        <!-- Tab mode (≤ 8 tabs) -->
-        <div v-if="!useSpaceDropdown" class="flex gap-1 mb-4 border-b border-gray-200 pb-2">
-          <button
-            v-for="tab in spaceTabs"
-            :key="tab.key"
-            class="px-3 py-1.5 text-xs font-medium rounded-t transition-all cursor-pointer border-b-2"
-            :class="activeSpace === tab.key
-              ? 'text-indigo-600 border-indigo-600 bg-indigo-50/50'
-              : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'"
-            @click="activeSpace = tab.key"
-          >
-            {{ tab.label }} <span class="opacity-50">{{ tab.count }}</span>
-          </button>
-        </div>
-
-        <!-- Dropdown mode (> 8 tabs) -->
-        <div v-else class="relative mb-4 w-64">
+      <!-- Dropdown mode (> 8 tabs) -->
+      <div v-else class="flex items-center gap-2 px-4 sm:px-8 py-2 bg-white border-b border-gray-200">
+        <div class="relative w-64">
           <button
             class="w-full flex items-center justify-between px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white hover:border-gray-300 transition-colors cursor-pointer"
             @click="spaceDropdownOpen = !spaceDropdownOpen"
@@ -634,12 +701,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             <span class="text-[10px] text-gray-400 ml-2">{{ spaceTabs.find(t => t.key === activeSpace)?.count ?? 0 }} files</span>
             <div class="i-carbon-chevron-down text-sm text-gray-400 ml-2 shrink-0 transition-transform" :class="spaceDropdownOpen ? 'rotate-180' : ''"></div>
           </button>
-          <!-- Dropdown panel -->
           <Transition name="fade">
             <div v-if="spaceDropdownOpen" class="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
-              <!-- Backdrop to close -->
               <div class="fixed inset-0 z-[-1]" @click="closeSpaceDropdown"></div>
-              <!-- Search input -->
               <div class="p-2 border-b border-gray-100">
                 <input
                   v-model="spaceSearchQuery"
@@ -649,7 +713,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   @keydown.escape.stop="closeSpaceDropdown"
                 >
               </div>
-              <!-- Options -->
               <div class="max-h-60 overflow-y-auto py-1">
                 <button
                   v-for="tab in filteredSpaceTabs"
@@ -670,8 +733,141 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             </div>
           </Transition>
         </div>
-      </template>
+      </div>
+    </template>
 
+    <!-- Storage widget — between space tabs and toolbar -->
+    <div
+      v-if="mediaStats && showStorage"
+      class="bg-white border-b border-gray-200 px-4 sm:px-8 py-3"
+    >
+      <StorageWidget
+        :stats="mediaStats"
+        size="md"
+        storage-key="sakka-media-storage"
+      />
+      <!-- Per-backend breakdown -->
+      <div v-if="hasMultipleBackends && Object.keys(backendCounts).length > 1" class="mt-2 pt-2 border-t border-gray-100">
+        <div class="text-[10px] font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Per backend</div>
+        <div class="flex gap-4 flex-wrap">
+          <div
+            v-for="(info, name) in backendCounts"
+            :key="name"
+            class="flex items-center gap-1.5 text-[11px]"
+          >
+            <span
+              class="w-2 h-2 rounded-full"
+              :class="mediaConfig?.backends.find(b => b.name === name)?.type === 's3' ? 'bg-amber-400' : 'bg-green-400'"
+            ></span>
+            <span class="text-gray-700 font-medium">{{ name }}</span>
+            <span class="text-gray-400">{{ formatSize(info.size) }} · {{ info.count }} files</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Collapsed storage summary -->
+    <div
+      v-else-if="mediaStats && !showStorage"
+      class="flex items-center gap-2 px-4 sm:px-8 py-2 bg-white border-b border-gray-200 cursor-pointer hover:bg-gray-50 transition-colors"
+      @click="toggleStorage"
+    >
+      <div class="i-sakka-storage text-sm text-gray-400"></div>
+      <span class="text-[11px] text-gray-500">{{ storageSummary }}</span>
+      <div class="i-carbon-chevron-down text-xs text-gray-300 ml-auto"></div>
+    </div>
+
+    <!-- Toolbar — consolidated single row -->
+    <div class="flex items-center gap-3 px-4 sm:px-8 py-2.5 bg-white border-b border-gray-200 flex-wrap">
+      <input
+        v-model="search"
+        type="text"
+        placeholder="Search files..."
+        class="input-base w-48"
+      >
+      <div class="flex gap-1">
+        <button
+          v-for="t in typeFilters"
+          :key="t.key"
+          class="px-2.5 py-1 text-[11px] font-medium rounded-full border transition-all cursor-pointer"
+          :class="activeType === t.key
+            ? 'bg-indigo-600 text-white border-indigo-600'
+            : 'bg-white text-gray-500 border-gray-200 hover:border-indigo-300 hover:text-indigo-600'"
+          @click="activeType = t.key"
+        >
+          {{ t.label }} <span class="opacity-60">{{ t.count }}</span>
+        </button>
+      </div>
+      <!-- Backend filter pills -->
+      <div v-if="hasMultipleBackends" class="flex items-center gap-1 pl-2.5 ml-0.5 border-l border-gray-200">
+        <span class="text-[10px] font-medium text-gray-400 uppercase tracking-wide mr-0.5">Backend</span>
+        <button
+          class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
+          :class="activeBackend === 'all'
+            ? 'bg-indigo-50 text-indigo-600 border-indigo-200'
+            : 'bg-white text-gray-500 border-gray-200 hover:border-indigo-300'"
+          @click="activeBackend = 'all'"
+        >
+          All
+        </button>
+        <button
+          v-for="b in mediaConfig?.backends"
+          :key="b.name"
+          class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1.5"
+          :class="activeBackend === b.name
+            ? (b.type === 's3'
+              ? 'bg-amber-50 text-amber-700 border-amber-200'
+              : 'bg-green-50 text-green-700 border-green-200')
+            : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'"
+          @click="activeBackend = b.name"
+        >
+          <span
+            class="w-1.5 h-1.5 rounded-full"
+            :class="b.type === 's3' ? 'bg-amber-400' : 'bg-green-400'"
+          ></span>
+          {{ b.name }}
+          <span class="opacity-50">{{ backendCounts[b.name]?.count ?? 0 }}</span>
+        </button>
+      </div>
+      <div class="flex-1"></div>
+      <label
+        v-if="systemCount > 0"
+        class="flex items-center gap-1.5 text-[11px] text-gray-500 cursor-pointer select-none"
+      >
+        <input
+          v-model="showSystem"
+          type="checkbox"
+          class="accent-indigo-600"
+        >
+        System <span class="text-gray-300">({{ systemCount }})</span>
+      </label>
+      <button
+        class="px-2.5 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
+        :class="selectMode
+          ? 'bg-indigo-50 text-indigo-600 border-indigo-300'
+          : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
+        @click="toggleSelectMode"
+      >
+        <div class="i-carbon-checkbox-checked text-xs" v-if="selectMode"></div>
+        <div class="i-carbon-checkbox text-xs" v-else></div>
+        Select
+      </button>
+      <div class="flex items-center gap-1">
+        <button
+          v-for="s in (['date', 'name', 'size'] as const)"
+          :key="s"
+          class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer"
+          :class="sortBy === s
+            ? 'bg-gray-100 text-gray-800 border-gray-300'
+            : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
+          @click="toggleSort(s)"
+        >
+          {{ s.charAt(0).toUpperCase() + s.slice(1) }}
+          <template v-if="sortBy === s">{{ sortAsc ? '↑' : '↓' }}</template>
+        </button>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-4 sm:p-8">
       <!-- Error -->
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
@@ -728,66 +924,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         >
       </div>
 
-      <!-- Filters -->
-      <div class="flex items-center gap-3 mb-5 flex-wrap">
-        <input
-          v-model="search"
-          type="text"
-          placeholder="Search files..."
-          class="input-base w-56"
-        >
-        <div class="flex gap-1">
-          <button
-            v-for="t in typeFilters"
-            :key="t.key"
-            class="px-2.5 py-1 text-[11px] font-medium rounded-full border transition-all cursor-pointer"
-            :class="activeType === t.key
-              ? 'bg-indigo-600 text-white border-indigo-600'
-              : 'bg-white text-gray-500 border-gray-200 hover:border-indigo-300 hover:text-indigo-600'"
-            @click="activeType = t.key"
-          >
-            {{ t.label }} <span class="opacity-60">{{ t.count }}</span>
-          </button>
-        </div>
-        <div class="ml-auto flex items-center gap-3">
-          <label
-            v-if="systemCount > 0"
-            class="flex items-center gap-1.5 text-[11px] text-gray-500 cursor-pointer select-none"
-          >
-            <input
-              v-model="showSystem"
-              type="checkbox"
-              class="accent-indigo-600"
-            >
-            System files <span class="text-gray-300">({{ systemCount }})</span>
-          </label>
-          <button
-            class="px-2.5 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
-            :class="selectMode
-              ? 'bg-indigo-50 text-indigo-600 border-indigo-300'
-              : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
-            @click="toggleSelectMode"
-          >
-            <div class="i-carbon-checkbox-checked text-xs" v-if="selectMode"></div>
-            <div class="i-carbon-checkbox text-xs" v-else></div>
-            Select
-          </button>
-          <div class="flex items-center gap-1.5">
-            <button
-              v-for="s in (['date', 'name', 'size'] as const)"
-              :key="s"
-              class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer"
-              :class="sortBy === s
-                ? 'bg-gray-100 text-gray-800 border-gray-300'
-                : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
-              @click="toggleSort(s)"
-            >
-              {{ s.charAt(0).toUpperCase() + s.slice(1) }}
-              <template v-if="sortBy === s">{{ sortAsc ? '↑' : '↓' }}</template>
-            </button>
-          </div>
-        </div>
-      </div>
 
       <!-- Loading -->
       <LoadingPlaceholder v-if="loading" text="Loading media..." />
@@ -834,6 +970,16 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   class="absolute top-1.5 left-1.5 text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
                 >
                   System
+                </span>
+                <!-- Backend badge -->
+                <span
+                  v-if="hasMultipleBackends && !selectMode"
+                  class="absolute top-1.5 right-1.5 text-[9px] font-semibold px-1.5 py-0.5 rounded"
+                  :class="file.backend === 'local'
+                    ? 'bg-green-500/15 text-green-700'
+                    : 'bg-amber-500/15 text-amber-700'"
+                >
+                  {{ file.backend }}
                 </span>
                 <!-- Select mode checkbox -->
                 <div
@@ -915,105 +1061,140 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           </div>
         </div>
 
-        <!-- Detail panel -->
+        <!-- Detail panel (always visible) -->
         <div
-          v-else-if="selected"
-          class="w-[260px] shrink-0 bg-white rounded-lg border border-gray-200 p-4 self-start sticky top-0"
+          v-if="!bulkMode"
+          class="w-[260px] shrink-0 self-start sticky top-0"
         >
-          <!-- Preview -->
-          <div
-            class="aspect-square bg-gray-50 rounded-md flex items-center justify-center overflow-hidden mb-3 relative group"
-            :class="isPreviewable(selected.filename) ? 'cursor-pointer' : ''"
-            @click="isPreviewable(selected.filename) && openPreview()"
-          >
-            <template v-if="isImage(selected.filename)">
-              <img :src="selected.url" :alt="selected.filename" class="w-full h-full object-cover">
-            </template>
-            <template v-else-if="isVideo(selected.filename)">
-              <video :src="selected.url" class="w-full h-full object-contain bg-black rounded-md" muted></video>
-            </template>
-            <template v-else>
-              <div :class="mediaIcon(classifyMedia(selected.filename))" class="text-5xl text-gray-300"></div>
-            </template>
-            <!-- Expand hint for previewable files -->
+          <!-- File selected -->
+          <div v-if="selected" class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+            <!-- Preview -->
             <div
-              v-if="isPreviewable(selected.filename)"
-              class="absolute bottom-2 right-2 w-7 h-7 rounded bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+              class="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden relative group"
+              :class="isPreviewable(selected.filename) ? 'cursor-pointer' : ''"
+              @click="isPreviewable(selected.filename) && openPreview()"
             >
-              <div class="i-carbon-maximize text-sm"></div>
-            </div>
-          </div>
-
-          <!-- Filename -->
-          <div class="text-[13px] font-semibold text-gray-900 break-all">{{ selected.filename }}</div>
-
-          <!-- Metadata -->
-          <div class="mt-2 space-y-0">
-            <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
-              <span class="text-gray-400">Type</span>
-              <span class="text-gray-700 font-medium">{{ selected.content_type }}</span>
-            </div>
-            <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
-              <span class="text-gray-400">Size</span>
-              <span class="text-gray-700 font-medium">{{ formatSize(selected.size) }}</span>
-            </div>
-            <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
-              <span class="text-gray-400">Uploaded</span>
-              <span class="text-gray-700 font-medium">{{ formatDate(selected.uploaded_at) }}</span>
-            </div>
-            <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
-              <span class="text-gray-400">By</span>
-              <span class="text-gray-700 font-medium">{{ selected.uploaded_by_name || '—' }}</span>
-            </div>
-            <div v-if="hasMultipleBackends" class="flex justify-between text-[11px] py-1 border-b border-gray-100">
-              <span class="text-gray-400">Backend</span>
-              <span class="text-gray-700 font-medium">{{ selected.backend }}</span>
-            </div>
-          </div>
-
-          <!-- Usage -->
-          <div class="mt-3">
-            <div v-if="usageLoading" class="text-[11px] text-gray-400 italic">Scanning usage...</div>
-            <template v-else>
-              <div class="text-[11px] font-semibold text-gray-700 mb-1">
-                {{ usage.length === 0 ? 'Not used in any posts' : `Used in ${usage.length} post${usage.length === 1 ? '' : 's'}` }}
-              </div>
-              <ul v-if="usage.length > 0" class="list-none p-0 m-0">
-                <li
-                  v-for="u in usage.slice(0, 2)"
-                  :key="`${u.space}/${u.category}/${u.slug}`"
-                  class="text-[11px] py-0.5 truncate"
-                >
-                  <span class="text-gray-300 mr-1.5">&bull;</span>
-                  <a
-                    class="text-indigo-600 hover:underline cursor-pointer"
-                    @click="router.push(`/editor/${u.space}/${u.category}/${u.slug}`)"
-                  >{{ u.title }}</a>
-                </li>
-              </ul>
-              <button
-                v-if="usage.length > 2"
-                class="text-[10px] text-indigo-600 hover:underline mt-0.5 pl-3 cursor-pointer bg-transparent border-0 p-0"
-                @click="showUsageModal = true"
+              <template v-if="isImage(selected.filename)">
+                <img :src="selected.url" :alt="selected.filename" class="w-full h-full object-cover">
+              </template>
+              <template v-else-if="isVideo(selected.filename)">
+                <video :src="selected.url" class="w-full h-full object-contain bg-black" muted></video>
+              </template>
+              <template v-else>
+                <div :class="mediaIcon(classifyMedia(selected.filename))" class="text-5xl text-gray-300"></div>
+              </template>
+              <div
+                v-if="isPreviewable(selected.filename)"
+                class="absolute bottom-2 right-2 w-7 h-7 rounded bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
               >
-                and {{ usage.length - 2 }} more...
+                <div class="i-carbon-maximize text-sm"></div>
+              </div>
+            </div>
+
+            <div class="p-3.5">
+              <!-- Filename -->
+              <div class="text-[13px] font-semibold text-gray-900 break-all">{{ selected.filename }}</div>
+
+              <!-- Metadata -->
+              <div class="mt-2">
+                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                  <span class="text-gray-400">Type</span>
+                  <span class="text-gray-700 font-medium">{{ selected.content_type }}</span>
+                </div>
+                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                  <span class="text-gray-400">Size</span>
+                  <span class="text-gray-700 font-medium">{{ formatSize(selected.size) }}</span>
+                </div>
+                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                  <span class="text-gray-400">Uploaded</span>
+                  <span class="text-gray-700 font-medium">{{ formatDate(selected.uploaded_at) }}</span>
+                </div>
+                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                  <span class="text-gray-400">By</span>
+                  <span class="text-gray-700 font-medium">{{ selected.uploaded_by_name || '—' }}</span>
+                </div>
+                <div v-if="hasMultipleBackends" class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                  <span class="text-gray-400">Backend</span>
+                  <span class="text-gray-700 font-medium">{{ selected.backend }}</span>
+                </div>
+              </div>
+
+              <!-- Typst snippet -->
+              <div class="flex items-center gap-1.5 mt-2.5">
+                <div class="flex-1 text-[11px] font-mono bg-gray-100 px-2 py-1.5 rounded text-gray-500 truncate">
+                  #media("{{ selected.filename }}")
+                </div>
+                <button
+                  class="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer shrink-0 border-0 bg-transparent"
+                  :title="snippetCopied ? 'Copied!' : 'Copy Typst snippet'"
+                  @click="copySnippet(selected.filename)"
+                >
+                  <div :class="snippetCopied ? 'i-carbon-checkmark' : 'i-carbon-copy'" class="text-sm"></div>
+                </button>
+              </div>
+
+              <!-- Usage -->
+              <div class="mt-3">
+                <div v-if="usageLoading" class="text-[11px] text-gray-400 italic">Scanning usage...</div>
+                <template v-else>
+                  <div class="text-[11px] font-semibold text-gray-700 mb-1">
+                    {{ usage.length === 0 ? 'Not used in any posts' : `Used in ${usage.length} post${usage.length === 1 ? '' : 's'}` }}
+                  </div>
+                  <ul v-if="usage.length > 0" class="list-none p-0 m-0">
+                    <li
+                      v-for="u in usage.slice(0, 2)"
+                      :key="`${u.space}/${u.category}/${u.slug}`"
+                      class="text-[11px] py-0.5 truncate"
+                    >
+                      <span class="text-gray-300 mr-1.5">&bull;</span>
+                      <a
+                        class="text-indigo-600 hover:underline cursor-pointer"
+                        @click="router.push(`/editor/${u.space}/${u.category}/${u.slug}`)"
+                      >{{ u.title }}</a>
+                    </li>
+                  </ul>
+                  <button
+                    v-if="usage.length > 2"
+                    class="text-[10px] text-indigo-600 hover:underline mt-0.5 pl-3 cursor-pointer bg-transparent border-0 p-0"
+                    @click="showUsageModal = true"
+                  >
+                    and {{ usage.length - 2 }} more...
+                  </button>
+                </template>
+              </div>
+
+              <!-- Usage warning -->
+              <div
+                v-if="usage.length > 0"
+                class="mt-3 text-[10px] text-red-600 bg-red-50 px-2.5 py-1.5 rounded"
+              >
+                Referenced in {{ usage.length }} post{{ usage.length === 1 ? '' : 's' }} — deletion will break {{ usage.length === 1 ? 'that reference' : 'those references' }}.
+              </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="flex gap-2 px-3.5 pb-3.5">
+              <button
+                v-if="spaces.length > 0"
+                class="flex-1 px-3 py-1.5 text-xs font-medium rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
+                @click="singleMoveTarget = ''; showSingleMoveModal = true"
+              >
+                Move
               </button>
-            </template>
+              <button
+                class="flex-1 px-3 py-1.5 text-xs font-medium rounded-md border border-gray-200 text-red-500 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
+                @click="confirmDelete = true"
+              >
+                Delete
+              </button>
+            </div>
           </div>
 
-          <!-- Usage warning + Delete -->
-          <div
-            v-if="usage.length > 0"
-            class="mt-3 text-[10px] text-red-600 bg-red-50 px-2.5 py-1.5 rounded"
-          >
-            Referenced in {{ usage.length }} post{{ usage.length === 1 ? '' : 's' }} — deletion will break {{ usage.length === 1 ? 'that reference' : 'those references' }}.
+          <!-- No file selected -->
+          <div v-else class="bg-white rounded-lg border border-gray-200 p-8 text-center">
+            <div class="i-carbon-image text-3xl text-gray-200 mx-auto mb-2"></div>
+            <div class="text-xs text-gray-400">Click a file to see details</div>
           </div>
-          <button
-            class="mt-3 w-full px-3 py-1.5 text-sm rounded-md border border-gray-300 text-red-500 hover:bg-red-50 hover:border-red-300 transition-colors cursor-pointer"
-            @click="confirmDelete = true"
-          >
-            Delete
-          </button>
         </div>
       </div>
     </div>
@@ -1236,6 +1417,42 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           class="btn-primary"
           :disabled="bulkMoving"
           @click="executeBulkMove"
+        >
+          {{ bulkMoving ? 'Moving...' : 'Move' }}
+        </button>
+      </template>
+    </BaseModal>
+
+    <!-- Single-file move modal -->
+    <BaseModal
+      v-if="showSingleMoveModal && selected"
+      title="Move file to space"
+      @close="showSingleMoveModal = false"
+    >
+      <div class="px-5 py-4">
+        <p class="text-sm text-gray-600 mb-1">
+          Move <strong class="font-mono text-xs">{{ selected.filename }}</strong> to:
+        </p>
+        <select
+          v-model="singleMoveTarget"
+          class="input-base w-full text-sm mt-2"
+        >
+          <option value="">Shared (root)</option>
+          <option v-for="s in spaces" :key="s.slug" :value="s.slug">{{ s.name }}</option>
+        </select>
+      </div>
+      <template #footer>
+        <button
+          class="btn-secondary"
+          :disabled="bulkMoving"
+          @click="showSingleMoveModal = false"
+        >
+          Cancel
+        </button>
+        <button
+          class="btn-primary"
+          :disabled="bulkMoving"
+          @click="executeSingleMove"
         >
           {{ bulkMoving ? 'Moving...' : 'Move' }}
         </button>
