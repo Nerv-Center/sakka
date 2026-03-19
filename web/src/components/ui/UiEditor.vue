@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 
 export interface UiEditorGroup {
   key: string
@@ -25,8 +25,11 @@ const emit = defineEmits<{
   'refresh-preview': []
 }>()
 
-// Toggle: clicking active group collapses the panel
+const filterText = ref('')
+
+// Clear filter when switching groups
 function toggleGroup(key: string) {
+  filterText.value = ''
   if (props.activeGroup === key) {
     emit('update:activeGroup', '')
   } else {
@@ -50,6 +53,8 @@ function handleKeydown(e: KeyboardEvent) {
 
 onMounted(() => window.addEventListener('keydown', handleKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
+
+defineExpose({ filterText })
 </script>
 
 <template>
@@ -125,7 +130,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       <div v-if="panelOpen" class="side-panel" data-settings-detail>
         <div class="panel-header">
           <span class="panel-title">{{ activeLabel }}</span>
-          <button class="panel-close" @click="emit('update:activeGroup', '')" title="Close panel">
+          <input
+            v-model="filterText"
+            class="panel-filter"
+            placeholder="Filter..."
+            @keydown.escape="filterText = ''"
+          >
+          <button class="panel-close" @click="emit('update:activeGroup', ''); filterText = ''" title="Close panel">
             <div class="i-carbon-close text-sm"></div>
           </button>
         </div>
@@ -244,6 +255,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   letter-spacing: 0.05em;
   flex: 1;
 }
+.panel-filter {
+  flex: 1;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  outline: none;
+  background: transparent;
+  color: #6b7280;
+  min-width: 0;
+}
+.panel-filter:focus {
+  border-color: #e5e7eb;
+  background: #fafafa;
+}
+.panel-filter::placeholder {
+  color: #d1d5db;
+}
+
 .panel-close {
   width: 22px;
   height: 22px;

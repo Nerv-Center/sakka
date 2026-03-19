@@ -8,7 +8,7 @@ import {
   getSettings, updateSettings,
 } from '@/api/client'
 import type { FontFamily } from '@/api/types'
-import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, RANGE_META, VAR_GROUPS, KIND_OVERRIDES } from '@/utils/css-vars'
+import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, varLabel, RANGE_META, VAR_GROUPS, KIND_OVERRIDES } from '@/utils/css-vars'
 import type { BaseCssVar } from '@/utils/css-vars'
 import { applySeedToCSS } from '@/utils/seed-palette'
 import { useSaveState } from '@/composables/useSaveState'
@@ -238,15 +238,19 @@ const showSeedPicker = ref(false)
 
 // --- Groups ---
 const activeGroup = ref('colors')
+const editorRef = ref<InstanceType<typeof UiEditor> | null>(null)
 
 const activeGroupVars = computed(() => {
   const group = VAR_GROUPS.find(g => g.key === activeGroup.value)
   if (!group) return []
+  const filter = editorRef.value?.filterText?.toLowerCase() ?? ''
   return group.vars
     .map(name => cssVars.value.find(v => v.name === name))
     .filter((v): v is BaseCssVar => !!v)
     // Filter out font vars — typography group handles them with its own UI
     .filter(v => v.kind !== 'font')
+    // Apply panel filter
+    .filter(v => !filter || v.name.includes(filter) || varLabel(v.name).toLowerCase().includes(filter))
 })
 
 // --- Computed ---
@@ -456,6 +460,7 @@ function refreshPreview() {
     </div>
 
     <UiEditor
+      ref="editorRef"
       :groups="VAR_GROUPS"
       v-model:activeGroup="activeGroup"
       :read-only="isReadOnly"
@@ -776,38 +781,41 @@ function refreshPreview() {
           </template>
         </div>
 
-        <!-- Seed palette (shown in Colors group) -->
-        <div
-          v-if="activeGroup === 'colors' && !isReadOnly"
-          class="mb-3 pb-3 border-b border-gray-100"
-        >
-          <div class="flex items-center gap-2">
-            <span class="text-xs text-gray-500 whitespace-nowrap">Seed</span>
+        <!-- Seed section (Colors group only) -->
+        <template v-if="activeGroup === 'colors' && !isReadOnly">
+          <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Seed</h3>
+          <p class="text-[10px] text-gray-400 mb-2">Pick a base color to auto-generate a matching palette.</p>
+          <div class="flex items-center gap-2 mb-3">
             <button
-              class="w-7 h-7 rounded border border-gray-300 cursor-pointer shrink-0 p-0"
+              class="w-7 h-7 rounded-md border border-gray-300 cursor-pointer shrink-0 p-0"
               :style="{ background: seedColor }"
               @click="showSeedPicker = !showSeedPicker"
             ></button>
             <input
               type="text"
               v-model="seedColor"
-              class="w-20 px-1.5 py-1 text-xs font-mono rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+              class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
             >
             <button
-              class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
+              class="px-2 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
               @click="applySeed"
             >
               Generate
             </button>
-            <span class="text-[10px] text-gray-300">Pick a color, generate full palette</span>
           </div>
-          <div v-if="showSeedPicker" class="mt-2">
+          <div v-if="showSeedPicker" class="mb-3">
             <ChromePicker
               :model-value="seedColor"
               @update:model-value="(c: any) => seedColor = colorToHex(typeof c === 'string' ? c : c.hex)"
             />
           </div>
-        </div>
+        </template>
+
+        <!-- Manual colors section header -->
+        <h3
+          v-if="activeGroup === 'colors'"
+          class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2"
+        >Manual</h3>
 
         <!-- Variable fields (groups with custom UI are excluded) -->
         <div v-if="activeGroupVars.length > 0 && activeGroup !== 'background' && activeGroup !== 'effects'">
