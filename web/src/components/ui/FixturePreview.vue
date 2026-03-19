@@ -35,6 +35,10 @@ const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const activeTab = ref(props.tab || 'blog')
 
+const showHeader = ref(true)
+const showBody = ref(true)
+const showFooter = ref(true)
+
 const tabs = [
   { key: 'home', label: 'Homepage' },
   { key: 'blog', label: 'Blog Post' },
@@ -46,6 +50,8 @@ watch(activeTab, (tab) => {
   emit('update:tab', tab)
   renderPreview()
 })
+
+watch([showHeader, showBody, showFooter], () => renderPreview())
 
 watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
@@ -76,6 +82,7 @@ function buildPage(tab: string): string {
     <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
+    <style>${visibilityCSS()}</style>
 </head>
 <body>
     <header class="site-header">
@@ -106,6 +113,14 @@ ${content}
 ${buildBgEffectScripts()}
 </body>
 </html>`
+}
+
+function visibilityCSS(): string {
+  const rules: string[] = []
+  if (!showHeader.value) rules.push('.site-header { display: none !important; }')
+  if (!showBody.value) rules.push('main { display: none !important; }')
+  if (!showFooter.value) rules.push('.site-footer { display: none !important; }')
+  return rules.join('\n')
 }
 
 function buildBgEffectScripts(): string {
@@ -400,16 +415,38 @@ const FIXTURE_HOME = `
 
 <template>
   <div class="theme-preview-container">
-    <div class="preview-tabs">
-      <button
-        v-for="t in tabs"
-        :key="t.key"
-        class="preview-tab"
-        :class="activeTab === t.key && 'preview-tab-active'"
-        @click="activeTab = t.key"
-      >
-        {{ t.label }}
-      </button>
+    <div class="preview-toolbar">
+      <div class="preview-tabs">
+        <button
+          v-for="t in tabs"
+          :key="t.key"
+          class="preview-tab"
+          :class="activeTab === t.key && 'preview-tab-active'"
+          @click="activeTab = t.key"
+        >
+          {{ t.label }}
+        </button>
+      </div>
+      <div class="preview-toggles">
+        <button
+          class="preview-toggle"
+          :class="showHeader && 'preview-toggle-active'"
+          title="Toggle header"
+          @click="showHeader = !showHeader"
+        >H</button>
+        <button
+          class="preview-toggle"
+          :class="showBody && 'preview-toggle-active'"
+          title="Toggle content"
+          @click="showBody = !showBody"
+        >B</button>
+        <button
+          class="preview-toggle"
+          :class="showFooter && 'preview-toggle-active'"
+          title="Toggle footer"
+          @click="showFooter = !showFooter"
+        >F</button>
+      </div>
     </div>
     <iframe
       ref="previewRef"
@@ -426,14 +463,39 @@ const FIXTURE_HOME = `
   height: 100%;
   min-height: 0;
 }
-.preview-tabs {
+.preview-toolbar {
   display: flex;
-  gap: 0;
-  padding: 0 0.75rem;
+  align-items: center;
   background: #f9fafb;
   border-bottom: 1px solid #e5e7eb;
   flex-shrink: 0;
 }
+.preview-tabs {
+  display: flex;
+  gap: 0;
+  padding: 0 0.75rem;
+  flex: 1;
+}
+.preview-toggles {
+  display: flex;
+  gap: 2px;
+  padding: 0 0.5rem;
+}
+.preview-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: #d1d5db;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.preview-toggle:hover { color: #6b7280; background: #f3f4f6; }
+.preview-toggle-active { color: #6366f1; }
 .preview-tab {
   font-size: 0.72rem;
   font-weight: 500;
