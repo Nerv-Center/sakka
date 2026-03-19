@@ -2,6 +2,28 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.47.0 - 2026-03-19
+#### Features
+- (**web**) replace seed color input with ChromePicker - (431b88c) - 0xdev
+- (**web**) wire ThemeEditorPage to FixturePreview - (cddf2f6) - 0xdev
+- (**web**) add FixturePreview component with sample content - (1ab49c0) - 0xdev
+#### Bug Fixes
+- (**web**) proxy all non-SPA requests to backend in dev mode - (7fe4f5a) - 0xdev
+- (**web**) proxy layout page preview and hide admin bar - (6154172) - 0xdev
+- (**web**) proxy theme editor preview and hide admin bar - (de302d6) - 0xdev
+#### Refactoring
+- (**web**) extract proxy preview into composable and component - (33ebdd4) - 0xdev
+- (**web**) move theme creation to modal - (a3628f9) - 0xdev
+
+- - -
+
+## 0.50.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.47.0
+### Global changes
+
+- - -
+
 ## engine-0.44.0 - 2026-03-18
 #### Features
 - (**engine**) support theme type on creation (homepage/content/full) - (21ef718) - 0xdev
