@@ -129,6 +129,10 @@ struct HomeSectionView {
     cta_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bg_image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bg_color: Option<String>,
+    #[serde(default)]
+    full_bleed: bool,
     // Text section
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
@@ -794,6 +798,9 @@ fn resolve_home_sections(
         .into_iter()
         .filter_map(|sec| {
             let section_type = sec.get("type")?.as_str()?.to_string();
+            // Common layout props available on all section types
+            let bg_color = sec.get("bg_color").and_then(|v| v.as_str()).map(String::from);
+            let full_bleed = sec.get("full_bleed").and_then(|v| v.as_bool()).unwrap_or(false);
             match section_type.as_str() {
                 "hero" => Some(HomeSectionView {
                     section_type,
@@ -802,6 +809,8 @@ fn resolve_home_sections(
                     cta_text: sec.get("cta_text").and_then(|v| v.as_str()).map(String::from),
                     cta_url: sec.get("cta_url").and_then(|v| v.as_str()).map(String::from),
                     bg_image: sec.get("bg_image").and_then(|v| v.as_str()).map(String::from),
+                    bg_color,
+                    full_bleed,
                     body: None,
                     posts: vec![],
                     spaces: vec![],
@@ -835,6 +844,8 @@ fn resolve_home_sections(
                         cta_text: None,
                         cta_url: None,
                         bg_image: None,
+                        bg_color,
+                        full_bleed,
                         body: None,
                         posts,
                         spaces: vec![],
@@ -859,6 +870,8 @@ fn resolve_home_sections(
                         cta_text: None,
                         cta_url: None,
                         bg_image: None,
+                        bg_color,
+                        full_bleed,
                         body: None,
                         posts,
                         spaces: vec![],
@@ -871,6 +884,8 @@ fn resolve_home_sections(
                     cta_text: None,
                     cta_url: None,
                     bg_image: None,
+                    bg_color,
+                    full_bleed,
                     body: None,
                     posts: vec![],
                     spaces: build_spaces_list(graph),
@@ -882,6 +897,8 @@ fn resolve_home_sections(
                     cta_text: None,
                     cta_url: None,
                     bg_image: None,
+                    bg_color,
+                    full_bleed,
                     body: sec.get("body").and_then(|v| v.as_str()).map(String::from),
                     posts: vec![],
                     spaces: vec![],

@@ -2385,6 +2385,19 @@ table.sortable th:hover { background: var(--border); }
 }
 
 /* ── Home sections ── */
+/* Section wrapper — full-bleed + background support */
+.section-wrap { position: relative; }
+.section-full-bleed {
+    width: 100vw;
+    margin-left: calc(-50vw + 50%);
+    padding: 2rem 1rem;
+}
+.section-full-bleed > * {
+    max-width: var(--max-width);
+    margin-left: auto;
+    margin-right: auto;
+}
+
 .home > section { margin-bottom: 2.5rem; }
 .home > section:last-child { margin-bottom: 0; }
 .home > section > h2 {

@@ -35,6 +35,10 @@
     {% endif %}
 
     {% for section in sections %}
+        {% set bleed = section.props.full_bleed | default(value=false) %}
+        {% set bg = section.props.background_image | default(value="") %}
+        {% set bg_color = section.props.background_color | default(value="") %}
+        <div class="section-wrap{% if bleed %} section-full-bleed{% endif %}"{% if bg or bg_color %} style="{% if bg %}background-image:url('/media/{{ bg }}');background-size:cover;background-position:center;{% endif %}{% if bg_color %}background-color:{{ bg_color }};{% endif %}"{% endif %}>
         {% if section.section_type == "post_grid" %}
             {% include "partials/section_post_grid.html" %}
         {% elif section.section_type == "post_hero" %}
@@ -50,6 +54,7 @@
         {% elif section.section_type == "masthead" %}
             {% include "partials/section_masthead.html" %}
         {% endif %}
+        </div>
     {% endfor %}
 </div>
 {% endblock %}

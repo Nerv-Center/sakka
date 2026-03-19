@@ -11,6 +11,7 @@
 {% block content %}
 <div class="home">
     {% for section in sections %}
+        <div class="section-wrap{% if section.full_bleed %} section-full-bleed{% endif %}"{% if section.bg_image or section.bg_color %} style="{% if section.bg_image %}background-image:url('/media/{{ section.bg_image }}');background-size:cover;background-position:center;{% endif %}{% if section.bg_color %}background-color:{{ section.bg_color }};{% endif %}"{% endif %}>
         {% if section.section_type == "hero" %}
             {% include "partials/home_hero.html" %}
         {% elif section.section_type == "recent_posts" %}
@@ -22,6 +23,7 @@
         {% elif section.section_type == "text" %}
             {% include "partials/home_text.html" %}
         {% endif %}
+        </div>
     {% endfor %}
 </div>
 {% endblock %}
