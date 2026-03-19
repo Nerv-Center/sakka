@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getLayout, updateLayout, triggerBuild } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
@@ -41,13 +41,30 @@ const { loading } = usePageLoad(async () => {
   originalGridMinWidth.value = data.grid_min_width
 }, loadError)
 
-const previewCss = computed(() => {
-  let css = `:root { --max-width: ${maxWidth.value}rem; --grid-min-width: ${gridMinWidth.value}rem; }`
-  if (stickyNav.value) {
-    css += ' .site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }'
-  }
-  return css
-})
+const fixtureRef = ref<InstanceType<typeof FixturePreview> | null>(null)
+
+function syncLayoutPreview() {
+  try {
+    const doc = fixtureRef.value?.previewRef?.contentDocument
+    if (!doc) return
+    doc.documentElement.style.setProperty('--max-width', `${maxWidth.value}rem`)
+    doc.documentElement.style.setProperty('--grid-min-width', `${gridMinWidth.value}rem`)
+    // Sticky nav
+    let style = doc.getElementById('sakka-sticky-nav')
+    if (stickyNav.value) {
+      if (!style) {
+        style = doc.createElement('style')
+        style.id = 'sakka-sticky-nav'
+        doc.head.appendChild(style)
+      }
+      style.textContent = '.site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }'
+    } else if (style) {
+      style.remove()
+    }
+  } catch { /* iframe not ready */ }
+}
+
+watch([maxWidth, stickyNav, gridMinWidth], () => syncLayoutPreview())
 
 function resetAll() {
   maxWidth.value = originalMaxWidth.value
@@ -69,7 +86,7 @@ function save() {
       originalStickyNav.value = stickyNav.value
       originalGridMinWidth.value = gridMinWidth.value
       await triggerBuild()
-      refreshPreview()
+      fixtureRef.value?.renderPreview()
     } finally {
       building.value = false
     }
@@ -85,7 +102,7 @@ const HIGHLIGHT_SELECTORS: Record<string, string> = {
 
 function setHighlight(setting: string | null) {
   try {
-    const doc = previewRef.value?.contentDocument
+    const doc = fixtureRef.value?.previewRef?.contentDocument
     if (!doc) return
 
     doc.querySelectorAll('[data-sakka-hl]').forEach(el => {
@@ -141,7 +158,7 @@ function setHighlight(setting: string | null) {
       :building="building"
       @save="save"
       @reset="resetAll"
-      @refresh-preview="refreshPreview"
+      @refresh-preview="fixtureRef?.renderPreview()"
     >
       <template #toolbar-start>
         <button
@@ -155,7 +172,7 @@ function setHighlight(setting: string | null) {
       </template>
 
       <template #preview>
-        <FixturePreview theme="default" :custom-css="previewCss" class="flex-1" />
+        <FixturePreview ref="fixtureRef" theme="default" class="flex-1" @loaded="syncLayoutPreview" />
       </template>
 
       <template #config>
@@ -169,7 +186,6 @@ function setHighlight(setting: string | null) {
                 :max="120"
                 :step="1"
                 v-model.number="maxWidth"
-                @input="injectVar('max-width', `${maxWidth}rem`)"
                 class="range-slider"
               />
               <span class="range-value">{{ maxWidth }}<small>rem</small></span>
@@ -182,7 +198,6 @@ function setHighlight(setting: string | null) {
               <input
                 type="checkbox"
                 v-model="stickyNav"
-                @change="injectStickyNav(stickyNav)"
                 class="toggle-input"
               />
               <span class="toggle-label">{{ stickyNav ? 'On' : 'Off' }}</span>
@@ -198,7 +213,6 @@ function setHighlight(setting: string | null) {
                 :max="28"
                 :step="1"
                 v-model.number="gridMinWidth"
-                @input="injectVar('grid-min-width', `${gridMinWidth}rem`)"
                 class="range-slider"
               />
               <span class="range-value">{{ gridMinWidth }}<small>rem</small></span>
