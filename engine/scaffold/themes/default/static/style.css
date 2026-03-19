@@ -2398,6 +2398,37 @@ table.sortable th:hover { background: var(--border); }
     margin-right: auto;
 }
 
+/* Background effect canvas — sits behind section content */
+.sakka-bg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+    max-width: none; /* override section-full-bleed > * max-width */
+}
+[data-sakka-bg] > *:not(.sakka-bg-canvas) {
+    position: relative;
+    z-index: 1;
+}
+
+/* Starfield background preset */
+.sakka-bg-starfield {
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 50% 115%, rgba(0,80,100,0.35) 0%, transparent 45%),
+        radial-gradient(ellipse at 30% 105%, rgba(0,60,90,0.2) 0%, transparent 35%),
+        radial-gradient(ellipse at 70% 110%, rgba(0,50,70,0.15) 0%, transparent 30%),
+        linear-gradient(to bottom, #010308 0%, #020510 20%, #040b16 45%, #06101e 65%, #081828 80%, #0a1e30 92%, #0c2538 100%);
+    min-height: 60vh;
+}
+.sakka-bg-starfield,
+.sakka-bg-starfield h1, .sakka-bg-starfield h2, .sakka-bg-starfield h3,
+.sakka-bg-starfield p, .sakka-bg-starfield a, .sakka-bg-starfield span {
+    color: #e8e8e8;
+}
+
 .home > section { margin-bottom: 2.5rem; }
 .home > section:last-child { margin-bottom: 0; }
 .home > section > h2 {
