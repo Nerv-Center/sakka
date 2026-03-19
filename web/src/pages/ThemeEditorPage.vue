@@ -143,6 +143,7 @@ const cssVars = computed(() =>
 
 // --- Seed palette ---
 const seedColor = ref('#2563eb')
+const showSeedPicker = ref(false)
 
 // --- Groups ---
 const activeGroup = ref('colors')
@@ -476,26 +477,34 @@ function refreshPreview() {
         <!-- Seed palette (shown in Colors group) -->
         <div
           v-if="activeGroup === 'colors' && !isReadOnly"
-          class="flex items-center gap-2 mb-3 pb-3 border-b border-gray-100"
+          class="mb-3 pb-3 border-b border-gray-100"
         >
-          <span class="text-xs text-gray-500 whitespace-nowrap">Seed</span>
-          <input
-            type="color"
-            v-model="seedColor"
-            class="w-7 h-7 p-0 border border-gray-300 rounded cursor-pointer"
-          >
-          <input
-            type="text"
-            v-model="seedColor"
-            class="w-20 px-1.5 py-1 text-xs font-mono rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
-          >
-          <button
-            class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
-            @click="applySeed"
-          >
-            Generate
-          </button>
-          <span class="text-[10px] text-gray-300">Pick a color, generate full palette</span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-gray-500 whitespace-nowrap">Seed</span>
+            <button
+              class="w-7 h-7 rounded border border-gray-300 cursor-pointer shrink-0 p-0"
+              :style="{ background: seedColor }"
+              @click="showSeedPicker = !showSeedPicker"
+            ></button>
+            <input
+              type="text"
+              v-model="seedColor"
+              class="w-20 px-1.5 py-1 text-xs font-mono rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+            >
+            <button
+              class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
+              @click="applySeed"
+            >
+              Generate
+            </button>
+            <span class="text-[10px] text-gray-300">Pick a color, generate full palette</span>
+          </div>
+          <div v-if="showSeedPicker" class="mt-2">
+            <ChromePicker
+              :model-value="seedColor"
+              @update:model-value="(c: any) => seedColor = colorToHex(typeof c === 'string' ? c : c.hex)"
+            />
+          </div>
         </div>
 
         <!-- Variable fields (non-typography groups; typography uses side panel) -->

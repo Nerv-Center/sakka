@@ -60,7 +60,6 @@ function buildPage(tab: string): string {
     <title>Theme Preview</title>
     <link rel="preload" href="${BACKEND}/static/themes/default/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
-    ${props.theme !== 'default' ? `<link rel="stylesheet" href="${themeBase}/style.css" onerror="this.remove()">` : ''}
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
 </head>
