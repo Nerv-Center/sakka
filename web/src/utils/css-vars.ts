@@ -24,7 +24,7 @@ export const RANGE_META: Record<string, RangeMeta> = {
 
 /** Variables whose kind can't be inferred from their default value
  *  (e.g. `var(--bg)` looks like text but is semantically a color). */
-const KIND_OVERRIDES: Record<string, CssVarKind> = {
+export const KIND_OVERRIDES: Record<string, CssVarKind> = {
   'nav-bg': 'color',
   'content-bg': 'color',
   'footer-bg': 'color',

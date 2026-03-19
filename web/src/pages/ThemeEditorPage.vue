@@ -8,7 +8,7 @@ import {
   getSettings, updateSettings,
 } from '@/api/client'
 import type { FontFamily } from '@/api/types'
-import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, RANGE_META, VAR_GROUPS } from '@/utils/css-vars'
+import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, RANGE_META, VAR_GROUPS, KIND_OVERRIDES } from '@/utils/css-vars'
 import type { BaseCssVar } from '@/utils/css-vars'
 import { applySeedToCSS } from '@/utils/seed-palette'
 import { useSaveState } from '@/composables/useSaveState'
@@ -326,7 +326,7 @@ function updateCssVar(name: string, newValue: string) {
   const v = cssVars.value.find(v => v.name === name)
   if (v) {
     v.value = newValue
-    if (!(name in RANGE_META)) {
+    if (!(name in RANGE_META) && !(name in KIND_OVERRIDES)) {
       v.kind = classifyValue(newValue)
     }
   }

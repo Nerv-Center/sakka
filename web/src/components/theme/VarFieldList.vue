@@ -53,6 +53,7 @@ function resetVar(v: BaseCssVar) {
               v-if="isChanged(v) && !readOnly"
               class="text-gray-300 hover:text-indigo-500 bg-transparent border-none cursor-pointer p-0 ml-auto"
               title="Reset to saved value"
+              @mousedown.stop
               @click="resetVar(v)"
             >
               <div class="i-carbon-undo text-xs"></div>
