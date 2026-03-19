@@ -6,7 +6,7 @@ import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
-import { useProxyPreview } from '@/composables/useProxyPreview'
+import FixturePreview from '@/components/ui/FixturePreview.vue'
 
 const router = useRouter()
 
@@ -22,7 +22,6 @@ const gridMinWidth = ref(16)
 const originalMaxWidth = ref(48)
 const originalStickyNav = ref(false)
 const originalGridMinWidth = ref(16)
-const { previewRef, previewSrc, onPreviewLoad, refreshPreview: proxyRefresh } = useProxyPreview()
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 const isDirty = computed(() =>
@@ -42,51 +41,20 @@ const { loading } = usePageLoad(async () => {
   originalGridMinWidth.value = data.grid_min_width
 }, loadError)
 
-function injectVar(name: string, value: string) {
-  try {
-    previewRef.value?.contentDocument
-      ?.documentElement.style.setProperty(`--${name}`, value)
-  } catch {
-    // cross-origin
+const previewCss = computed(() => {
+  let css = `:root { --max-width: ${maxWidth.value}rem; --grid-min-width: ${gridMinWidth.value}rem; }`
+  if (stickyNav.value) {
+    css += ' .site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }'
   }
-}
-
-function injectStickyNav(enabled: boolean) {
-  try {
-    const doc = previewRef.value?.contentDocument
-    if (!doc) return
-    let style = doc.getElementById('sakka-sticky-nav')
-    if (enabled) {
-      if (!style) {
-        style = doc.createElement('style')
-        style.id = 'sakka-sticky-nav'
-        doc.head.appendChild(style)
-      }
-      style.textContent = '.site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }'
-    } else if (style) {
-      style.remove()
-    }
-  } catch {
-    // cross-origin
-  }
-}
-
-function syncPreview() {
-  injectVar('max-width', `${maxWidth.value}rem`)
-  injectVar('grid-min-width', `${gridMinWidth.value}rem`)
-  injectStickyNav(stickyNav.value)
-}
+  return css
+})
 
 function resetAll() {
   maxWidth.value = originalMaxWidth.value
   stickyNav.value = originalStickyNav.value
   gridMinWidth.value = originalGridMinWidth.value
-  syncPreview()
 }
 
-function refreshPreview() {
-  proxyRefresh(syncPreview)
-}
 
 function save() {
   doSave(async () => {
@@ -187,13 +155,7 @@ function setHighlight(setting: string | null) {
       </template>
 
       <template #preview>
-        <iframe
-          ref="previewRef"
-          :src="previewSrc"
-          sandbox="allow-same-origin allow-scripts"
-          class="flex-1 w-full border-none bg-white"
-          @load="() => { onPreviewLoad(); syncPreview() }"
-        ></iframe>
+        <FixturePreview theme="default" :custom-css="previewCss" class="flex-1" />
       </template>
 
       <template #config>
