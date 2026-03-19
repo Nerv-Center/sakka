@@ -12,13 +12,13 @@ import type { BaseCssVar } from '@/utils/css-vars'
 import { applySeedToCSS } from '@/utils/seed-palette'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { useProxyPreview } from '@/composables/useProxyPreview'
 import { useColorPicker } from '@/composables/useColorPicker'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import VarFieldList from '@/components/theme/VarFieldList.vue'
 import FontManager from '@/components/theme/FontManager.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
+import FixturePreview from '@/components/ui/FixturePreview.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,8 +30,8 @@ const isReadOnly = computed(() => themeSlug === 'default')
 // --- Shared state ---
 const building = ref(false)
 const { saving, saveStatus, error, save: doSave } = useSaveState()
-const { previewRef, previewSrc: defaultPreviewSrc, onPreviewLoad: proxyOnLoad, refreshPreview: proxyRefresh } = useProxyPreview()
-const previewUrl = ref(defaultPreviewSrc)
+const fixtureRef = ref<InstanceType<typeof FixturePreview> | null>(null)
+const previewRef = computed(() => fixtureRef.value?.previewRef ?? null)
 
 // --- Color picker (shared composable) ---
 const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
@@ -178,7 +178,6 @@ const { loading } = usePageLoad(async () => {
     seedColor.value = accent.value
   }
 
-  previewUrl.value = import.meta.env.DEV ? '/_preview/' : '/'
   await loadFonts()
   ensureFontsLoaded()
 }, error)
@@ -296,7 +295,12 @@ function save() {
 }
 
 function refreshPreview() {
-  proxyRefresh(syncPreviewMode)
+  fixtureRef.value?.renderPreview()
+  // Wait for iframe load then sync CSS vars
+  const iframe = previewRef.value
+  if (iframe) {
+    iframe.addEventListener('load', () => syncPreviewMode(), { once: true })
+  }
 }
 
 </script>
@@ -381,13 +385,12 @@ function refreshPreview() {
 
       <template #preview>
         <div class="flex-1 relative">
-          <iframe
-            ref="previewRef"
-            :src="previewUrl"
-            sandbox="allow-same-origin allow-scripts"
-            class="absolute inset-0 w-full h-full border-none bg-white"
-            @load="proxyOnLoad"
-          ></iframe>
+          <FixturePreview
+            ref="fixtureRef"
+            :theme="themeSlug"
+            class="absolute inset-0"
+            @loaded="syncPreviewMode"
+          />
 
           <!-- Font side panel (overlays preview) -->
           <Transition name="slide-panel">

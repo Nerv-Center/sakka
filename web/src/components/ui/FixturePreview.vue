@@ -15,6 +15,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:tab': [tab: string]
+  'loaded': []
 }>()
 
 const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
@@ -38,6 +39,8 @@ watch(() => props.customCss, () => renderPreview())
 
 onMounted(() => renderPreview())
 
+defineExpose({ previewRef, renderPreview })
+
 function renderPreview() {
   if (!previewRef.value) return
   const html = buildPage(activeTab.value)
@@ -55,8 +58,9 @@ function buildPage(tab: string): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Theme Preview</title>
-    <link rel="preload" href="${themeBase}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="${themeBase}/style.css">
+    <link rel="preload" href="${BACKEND}/static/themes/default/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
+    ${props.theme !== 'default' ? `<link rel="stylesheet" href="${themeBase}/style.css" onerror="this.remove()">` : ''}
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
 </head>
@@ -85,7 +89,7 @@ ${content}
         <p class="footer-title">Sample Site</p>
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </div></footer>
-    <script src="${themeBase}/theme.js" defer></` + `script>
+    <script src="${BACKEND}/static/themes/default/theme.js" defer></` + `script>
 </body>
 </html>`
 }
@@ -389,6 +393,7 @@ const FIXTURE_HOME = `
     <iframe
       ref="previewRef"
       class="preview-frame"
+      @load="emit('loaded')"
     ></iframe>
   </div>
 </template>
