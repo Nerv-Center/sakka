@@ -45,6 +45,8 @@ pub struct UpdateSettings {
     // Reader experience settings (stored in DB)
     pub admin_bar_style: Option<String>,
     pub homepage_theme: Option<String>,
+    pub custom_css: Option<String>,
+    pub custom_js: Option<String>,
     // Crawler defense (stored in DB)
     pub crawler_policy: Option<String>,
     // Custom crawler flags (only stored when policy = "custom")
@@ -74,6 +76,7 @@ pub async fn get_settings(
         date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
         default_license: overrides.default_license,
         editor:         config.editor.clone(),
+        allow_custom_js: config.security.allow_custom_js,
     };
 
     let themes = list_themes(&state.project_dir);
@@ -166,6 +169,16 @@ pub async fn update_settings(
     if let Some(ref theme) = payload.homepage_theme {
         s::set(&state.pool, s::HOMEPAGE_THEME, theme).await?;
     }
+    if let Some(ref css) = payload.custom_css {
+        s::set(&state.pool, s::SITE_CUSTOM_CSS, css).await?;
+    }
+    if let Some(ref js) = payload.custom_js {
+        // Only allow saving custom JS if the config flag is enabled.
+        let config = SiteConfig::load(&state.project_dir)?;
+        if config.security.allow_custom_js {
+            s::set(&state.pool, s::SITE_CUSTOM_JS, js).await?;
+        }
+    }
     if let Some(ref policy) = payload.crawler_policy {
         if matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown" | "custom") {
             s::set(&state.pool, s::CRAWLER_POLICY, policy).await?;
@@ -214,6 +227,7 @@ pub async fn update_settings(
         date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
         default_license: overrides.default_license,
         editor:         config.editor.clone(),
+        allow_custom_js: config.security.allow_custom_js,
     };
 
     let themes = list_themes(&state.project_dir);

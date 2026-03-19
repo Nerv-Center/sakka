@@ -1528,9 +1528,10 @@ pub async fn build_async(
     } else {
         None
     };
+    let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&project_dir, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref(), minify)
+        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref(), minify)
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
@@ -1538,6 +1539,22 @@ pub async fn build_async(
     // Append component CSS vars to output/static/style.css so they override
     // any hardcoded vars without requiring a template change.
     append_component_vars(&output_dir, &pool).await?;
+
+    // Append custom CSS last so it overrides everything.
+    let custom_css = sakka_db::settings::custom_css(&pool).await;
+    if !custom_css.is_empty() {
+        append_custom_css(&output_dir, &custom_css).await?;
+    }
+
+    // Write custom JS (gated by security.allow_custom_js in sakka.toml).
+    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
+    if config.security.allow_custom_js {
+        let custom_js = sakka_db::settings::custom_js(&pool).await;
+        write_custom_js(&output_dir, &custom_js).await?;
+    } else {
+        // Write empty file so the <script> tag doesn't 404.
+        write_custom_js(&output_dir, "").await?;
+    }
     Ok(())
 }
 
@@ -1669,6 +1686,67 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Append user-supplied custom CSS to all output style.css files.
+/// Called after component vars so custom CSS has highest specificity.
+async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+
+    let block = format!("\n/* custom css */\n{}\n", custom_css);
+
+    let style_path = output_dir.join("static").join("style.css");
+    if style_path.exists() {
+        let mut file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&style_path)
+            .await?;
+        file.write_all(block.as_bytes()).await?;
+    }
+
+    let themes_static = output_dir.join("static").join("themes");
+    if themes_static.exists() {
+        if let Ok(entries) = std::fs::read_dir(&themes_static) {
+            for entry in entries.flatten() {
+                let theme_style = entry.path().join("style.css");
+                if theme_style.exists() {
+                    let mut file = tokio::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&theme_style)
+                        .await?;
+                    file.write_all(block.as_bytes()).await?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Write custom JS to output/static/custom.js.
+/// Always writes the file (empty if disabled) so the base.html <script> tag doesn't 404.
+async fn write_custom_js(output_dir: &Path, custom_js: &str) -> Result<()> {
+    let js_path = output_dir.join("static").join("custom.js");
+    tokio::fs::write(&js_path, custom_js).await?;
+    Ok(())
+}
+
+pub async fn write_custom_js_pub(output_dir: &Path, pool: &sqlx::SqlitePool, project_dir: &Path) -> Result<()> {
+    let config = sakka_content::config::SiteConfig::load(project_dir)?;
+    if config.security.allow_custom_js {
+        let custom_js = sakka_db::settings::custom_js(pool).await;
+        write_custom_js(output_dir, &custom_js).await?;
+    } else {
+        write_custom_js(output_dir, "").await?;
+    }
+    Ok(())
+}
+
+pub async fn append_custom_css_pub(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    let custom_css = sakka_db::settings::custom_css(pool).await;
+    if !custom_css.is_empty() {
+        append_custom_css(output_dir, &custom_css).await?;
     }
     Ok(())
 }

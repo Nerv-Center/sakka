@@ -45,6 +45,18 @@ pub struct SiteConfig {
     /// Admin bar style: "floating" or "strip" (DB-only).
     #[serde(default, skip_serializing)]
     pub admin_bar_style: Option<String>,
+    /// Security settings (e.g. allow_custom_js). Stored in sakka.toml.
+    #[serde(default)]
+    pub security: SecurityConfig,
+}
+
+/// Security configuration. Stored in `[security]` section of sakka.toml.
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct SecurityConfig {
+    /// Allow custom JavaScript injection into rendered pages.
+    /// Default: false. sakka.io hosted instances must keep this false.
+    #[serde(default)]
+    pub allow_custom_js: bool,
 }
 
 /// A custom toolbar snippet defined in `[[snippets]]` in sakka.toml.
@@ -323,6 +335,7 @@ pub struct SiteConfigPublic {
     pub date_format: Option<String>,
     pub default_license: Option<String>,
     pub editor: EditorConfig,
+    pub allow_custom_js: bool,
 }
 
 impl From<&SiteConfig> for SiteConfigPublic {
@@ -337,6 +350,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             date_format: c.date_format.clone(),
             default_license: c.default_license.clone(),
             editor: c.editor.clone(),
+            allow_custom_js: c.security.allow_custom_js,
         }
     }
 }
@@ -752,6 +766,7 @@ backend = "local"
             oidc: vec![],
             footer_text: None,
             admin_bar_style: None,
+            security: SecurityConfig::default(),
         };
 
         let mut backend_secrets = HashMap::new();

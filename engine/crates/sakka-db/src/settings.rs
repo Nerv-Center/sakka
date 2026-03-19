@@ -55,6 +55,12 @@ pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 // Homepage theme (independent of default_theme)
 pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
 
+// Custom CSS (appended to theme style.css on build)
+pub const SITE_CUSTOM_CSS: &str = "site.custom_css";
+
+// Custom JS (injected into pages on build, gated by security.allow_custom_js)
+pub const SITE_CUSTOM_JS: &str = "site.custom_js";
+
 // Crawler / bot policy
 pub const CRAWLER_POLICY: &str = "crawler.policy";
 pub const CANARY_SECRET:  &str = "crawler.canary_secret";
@@ -270,6 +276,22 @@ pub async fn canary_secret(pool: &SqlitePool) -> String {
         .collect();
     let _ = set(pool, CANARY_SECRET, &secret).await;
     secret
+}
+
+pub async fn custom_js(pool: &SqlitePool) -> String {
+    get(pool, SITE_CUSTOM_JS)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+pub async fn custom_css(pool: &SqlitePool) -> String {
+    get(pool, SITE_CUSTOM_CSS)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 pub async fn footer_text(pool: &SqlitePool) -> String {
@@ -499,6 +521,20 @@ mod tests {
         assert_eq!(get(&pool, SITE_TITLE).await.unwrap().unwrap(), "Batch Title");
         assert_eq!(get(&pool, SITE_DESCRIPTION).await.unwrap().unwrap(), "Batch Desc");
         assert_eq!(get(&pool, "custom.batch").await.unwrap().unwrap(), "value");
+    }
+
+    #[tokio::test]
+    async fn test_custom_css_default_empty() {
+        let pool = init_in_memory().await.unwrap();
+        assert_eq!(custom_css(&pool).await, "");
+    }
+
+    #[tokio::test]
+    async fn test_custom_css_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+        let css = ":root { --accent: red; }\n.site-nav { background: blue; }";
+        set(&pool, SITE_CUSTOM_CSS, css).await.unwrap();
+        assert_eq!(custom_css(&pool).await, css);
     }
 
     #[tokio::test]

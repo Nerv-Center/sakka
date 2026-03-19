@@ -704,6 +704,7 @@ mod tests {
             footer_text: None,
             admin_bar_style: None,
             snippets: vec![],
+            security: Default::default(),
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

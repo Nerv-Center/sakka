@@ -194,6 +194,7 @@ export interface SiteConfig {
   date_format: string | null
   default_license: string | null
   editor?: EditorConfig
+  allow_custom_js: boolean
 }
 
 export interface SettingsResponse {
@@ -216,6 +217,8 @@ export interface UpdateSettings {
   editor_tinymist_path?: string
   admin_bar_style?: string
   homepage_theme?: string
+  custom_css?: string
+  custom_js?: string
   crawler_policy?: string
   crawler_seo_index?: boolean
   crawler_ai_robots?: boolean
