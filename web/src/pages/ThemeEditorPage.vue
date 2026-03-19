@@ -129,6 +129,21 @@ const pickerVar = computed(() => {
   return cssVars.value.find(v => v.name === openPicker.value) ?? null
 })
 
+/** Resolve var(--x) references to actual color values from the current vars. */
+function resolveVarRef(value: string): string {
+  const match = value.match(/^var\(--([^)]+)\)$/)
+  if (!match) return value
+  const resolved = cssVars.value.find(v => v.name === match[1])
+  if (!resolved) return value
+  // Recursively resolve in case of chained refs
+  return resolveVarRef(resolved.value)
+}
+
+const pickerColor = computed(() => {
+  if (!pickerVar.value) return '#000000'
+  return colorToHex(resolveVarRef(pickerVar.value.value))
+})
+
 // --- Theme state ---
 const fileContent = ref('')
 const originalContent = ref('')
@@ -826,7 +841,7 @@ function refreshPreview() {
         @mousedown.stop
       >
         <ChromePicker
-          :model-value="colorToHex(pickerVar.value)"
+          :model-value="pickerColor"
           @update:model-value="handlePickerChange(pickerVar.name, $event, updateCssVar)"
         />
       </div>
