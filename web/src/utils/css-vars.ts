@@ -157,4 +157,10 @@ export const VAR_GROUPS: VarGroup[] = [
     icon: 'i-carbon-star',
     vars: ['deco-image', 'deco-x', 'deco-y', 'deco-width', 'deco-scale', 'deco-rotate', 'deco-opacity'],
   },
+  {
+    key: 'effects',
+    label: 'Effects',
+    icon: 'i-carbon-star-filled',
+    vars: [], // Not CSS vars — handled separately in theme editor
+  },
 ]

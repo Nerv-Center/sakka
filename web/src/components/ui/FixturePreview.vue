@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 
+export interface BgEffectConfig {
+  effect: string
+  target?: string
+  stars?: number
+  drift?: string
+  speed?: string
+  shooting?: boolean
+  parallax?: boolean
+}
+
 const props = withDefaults(defineProps<{
   /** Theme slug — used to load CSS from the backend */
   theme?: string
@@ -8,9 +18,12 @@ const props = withDefaults(defineProps<{
   tab?: string
   /** Extra CSS injected into the preview page (for layout overrides etc.) */
   customCss?: string
+  /** Background effect config for live preview */
+  bgEffect?: BgEffectConfig | null
 }>(), {
   theme: 'default',
   customCss: '',
+  bgEffect: null,
 })
 
 const emit = defineEmits<{
@@ -36,10 +49,11 @@ watch(activeTab, (tab) => {
 
 watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
+watch(() => props.bgEffect, () => renderPreview(), { deep: true })
 
 onMounted(() => renderPreview())
 
-defineExpose({ previewRef, renderPreview })
+defineExpose({ previewRef, renderPreview, activeTab })
 
 function renderPreview() {
   if (!previewRef.value) return
@@ -89,8 +103,16 @@ ${content}
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </div></footer>
     <script src="${BACKEND}/static/themes/default/theme.js" defer></` + `script>
+${buildBgEffectScripts()}
 </body>
 </html>`
+}
+
+function buildBgEffectScripts(): string {
+  const cfg = props.bgEffect
+  if (!cfg || cfg.effect === 'none') return ''
+  return `<script>window.__sakka_bg=${JSON.stringify(cfg)};</` + `script>
+<script src="${BACKEND}/static/themes/default/backgrounds.js" defer></` + `script>`
 }
 
 function getFixtureContent(tab: string): string {
