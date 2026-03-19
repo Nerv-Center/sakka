@@ -152,9 +152,15 @@ const originalContent = ref('')
 const editMode = ref<'light' | 'dark'>('light')
 const cssVarsLight = ref<BaseCssVar[]>([])
 const cssVarsDark = ref<BaseCssVar[]>([])
+const originalVarsLight = ref<Record<string, string>>({})
+const originalVarsDark = ref<Record<string, string>>({})
 
 const cssVars = computed(() =>
   editMode.value === 'light' ? cssVarsLight.value : cssVarsDark.value,
+)
+
+const originalVars = computed(() =>
+  editMode.value === 'light' ? originalVarsLight.value : originalVarsDark.value,
 )
 
 // --- Background effect ---
@@ -258,6 +264,7 @@ const { loading } = usePageLoad(async () => {
   fileContent.value = styleFile.content
   originalContent.value = styleFile.content
   reparseVars()
+  snapshotOriginalVars()
 
   // Default seed to current accent
   const accent = cssVarsLight.value.find(v => v.name === 'accent')
@@ -285,6 +292,15 @@ const { loading } = usePageLoad(async () => {
 function reparseVars() {
   cssVarsLight.value = parseCssVars(fileContent.value, 'light')
   cssVarsDark.value = parseCssVars(fileContent.value, 'dark')
+}
+
+function snapshotOriginalVars() {
+  originalVarsLight.value = Object.fromEntries(
+    cssVarsLight.value.map(v => [v.name, v.value])
+  )
+  originalVarsDark.value = Object.fromEntries(
+    cssVarsDark.value.map(v => [v.name, v.value])
+  )
 }
 
 // --- Update CSS var in file content ---
@@ -390,6 +406,7 @@ function save() {
     try {
       await updateThemeFile(themeSlug, 'static/style.css', fileContent.value)
       originalContent.value = fileContent.value
+      snapshotOriginalVars()
       // Save background effect if changed
       if (isBgDirty.value) {
         await updateSettings({
@@ -774,6 +791,7 @@ function refreshPreview() {
               :vars="activeGroupVars"
               :read-only="isReadOnly"
               :has-deco-image="false"
+              :originals="originalVars"
               @update="updateCssVar"
               @pick-color="openPickerAt"
               @pick-image="mediaPickerVar = $event"
@@ -820,6 +838,7 @@ function refreshPreview() {
             :vars="activeGroupVars"
             :read-only="isReadOnly"
             :has-deco-image="hasDecoImage"
+            :originals="originalVars"
             @update="updateCssVar"
             @pick-color="openPickerAt"
             @pick-image="mediaPickerVar = $event"

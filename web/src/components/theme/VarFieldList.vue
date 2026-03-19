@@ -2,10 +2,12 @@
 import type { BaseCssVar } from '@/utils/css-vars'
 import { varLabel, RANGE_META, parseRangeValue, formatRangeValue } from '@/utils/css-vars'
 
-defineProps<{
+const props = defineProps<{
   vars: BaseCssVar[]
   readOnly: boolean
   hasDecoImage: boolean
+  /** Original values keyed by var name — enables per-field reset */
+  originals?: Record<string, string>
 }>()
 
 const emit = defineEmits<{
@@ -13,6 +15,17 @@ const emit = defineEmits<{
   'pick-color': [name: string, event: MouseEvent]
   'pick-image': [name: string]
 }>()
+
+function isChanged(v: BaseCssVar): boolean {
+  if (!props.originals) return false
+  return v.name in props.originals && props.originals[v.name] !== v.value
+}
+
+function resetVar(v: BaseCssVar) {
+  if (props.originals && v.name in props.originals) {
+    emit('update', v.name, props.originals[v.name])
+  }
+}
 </script>
 
 <template>
@@ -31,10 +44,20 @@ const emit = defineEmits<{
       </template>
       <template v-else>
         <div class="min-w-48">
-          <label class="text-xs text-gray-600 block mb-1" :title="varLabel(v.name)">
-            {{ varLabel(v.name) }}
-            <span class="text-[10px] text-gray-300 font-mono ml-1">--{{ v.name }}</span>
-          </label>
+          <div class="flex items-center gap-1 mb-1">
+            <label class="text-xs text-gray-600" :title="varLabel(v.name)">
+              {{ varLabel(v.name) }}
+              <span class="text-[10px] text-gray-300 font-mono ml-1">--{{ v.name }}</span>
+            </label>
+            <button
+              v-if="isChanged(v) && !readOnly"
+              class="text-gray-300 hover:text-indigo-500 bg-transparent border-none cursor-pointer p-0 ml-auto"
+              title="Reset to saved value"
+              @click="resetVar(v)"
+            >
+              <div class="i-carbon-undo text-xs"></div>
+            </button>
+          </div>
 
           <!-- Color input -->
           <template v-if="v.kind === 'color'">
