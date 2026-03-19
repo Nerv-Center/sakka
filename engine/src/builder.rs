@@ -1540,21 +1540,13 @@ pub async fn build_async(
     // any hardcoded vars without requiring a template change.
     append_component_vars(&output_dir, &pool).await?;
 
-    // Append custom CSS last so it overrides everything.
-    let custom_css = sakka_db::settings::custom_css(&pool).await;
-    if !custom_css.is_empty() {
-        append_custom_css(&output_dir, &custom_css).await?;
-    }
-
-    // Write custom JS (gated by security.allow_custom_js in sakka.toml).
+    // Resolve custom code snippets (CSS + JS) from DB.
     let config = sakka_content::config::SiteConfig::load(&project_dir)?;
-    if config.security.allow_custom_js {
-        let custom_js = sakka_db::settings::custom_js(&pool).await;
-        write_custom_js(&output_dir, &custom_js).await?;
-    } else {
-        // Write empty file so the <script> tag doesn't 404.
-        write_custom_js(&output_dir, "").await?;
+    let (css_block, js_block) = resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
+    if !css_block.is_empty() {
+        append_custom_css(&output_dir, &css_block).await?;
     }
+    write_custom_js(&output_dir, &js_block).await?;
     Ok(())
 }
 
@@ -1724,29 +1716,48 @@ async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
     Ok(())
 }
 
+/// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.
+/// Returns `(css_block, js_block)`. JS block is empty if `allow_js` is false.
+async fn resolve_custom_snippets(pool: &sqlx::SqlitePool, allow_js: bool) -> Result<(String, String)> {
+    let json = sakka_db::settings::custom_snippets_migrated(pool).await;
+    let snippets: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+
+    let mut css_parts = Vec::new();
+    let mut js_parts = Vec::new();
+
+    // Sort by sort_order
+    let mut sorted: Vec<&serde_json::Value> = snippets.iter().collect();
+    sorted.sort_by_key(|s| s["sort_order"].as_i64().unwrap_or(0));
+
+    for s in sorted {
+        if s["enabled"].as_bool() != Some(true) { continue; }
+        let code = s["code"].as_str().unwrap_or("");
+        if code.is_empty() { continue; }
+        let name = s["name"].as_str().unwrap_or("untitled");
+        match s["type"].as_str() {
+            Some("css") => css_parts.push(format!("/* snippet: {} */\n{}", name, code)),
+            Some("js") if allow_js => js_parts.push(format!("// snippet: {}\n{}", name, code)),
+            _ => {}
+        }
+    }
+
+    Ok((css_parts.join("\n\n"), js_parts.join("\n\n")))
+}
+
 /// Write custom JS to output/static/custom.js.
-/// Always writes the file (empty if disabled) so the base.html <script> tag doesn't 404.
 async fn write_custom_js(output_dir: &Path, custom_js: &str) -> Result<()> {
     let js_path = output_dir.join("static").join("custom.js");
     tokio::fs::write(&js_path, custom_js).await?;
     Ok(())
 }
 
-pub async fn write_custom_js_pub(output_dir: &Path, pool: &sqlx::SqlitePool, project_dir: &Path) -> Result<()> {
+/// Public entry point for watcher: resolve snippets and write CSS + JS.
+pub async fn write_custom_snippets_pub(output_dir: &Path, pool: &sqlx::SqlitePool, project_dir: &Path) -> Result<()> {
     let config = sakka_content::config::SiteConfig::load(project_dir)?;
-    if config.security.allow_custom_js {
-        let custom_js = sakka_db::settings::custom_js(pool).await;
-        write_custom_js(output_dir, &custom_js).await?;
-    } else {
-        write_custom_js(output_dir, "").await?;
+    let (css_block, js_block) = resolve_custom_snippets(pool, config.security.allow_custom_js).await?;
+    if !css_block.is_empty() {
+        append_custom_css(output_dir, &css_block).await?;
     }
-    Ok(())
-}
-
-pub async fn append_custom_css_pub(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
-    let custom_css = sakka_db::settings::custom_css(pool).await;
-    if !custom_css.is_empty() {
-        append_custom_css(output_dir, &custom_css).await?;
-    }
+    write_custom_js(output_dir, &js_block).await?;
     Ok(())
 }

@@ -217,8 +217,7 @@ export interface UpdateSettings {
   editor_tinymist_path?: string
   admin_bar_style?: string
   homepage_theme?: string
-  custom_css?: string
-  custom_js?: string
+  custom_snippets?: string
   crawler_policy?: string
   crawler_seo_index?: boolean
   crawler_ai_robots?: boolean
@@ -226,6 +225,15 @@ export interface UpdateSettings {
   crawler_ai_xrobots?: boolean
   crawler_honeypot?: boolean
   crawler_tarpit?: boolean
+}
+
+export interface CustomSnippet {
+  id: string
+  name: string
+  type: 'css' | 'js'
+  code: string
+  enabled: boolean
+  sort_order: number
 }
 
 // --- Honeypot ---

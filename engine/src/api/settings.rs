@@ -45,8 +45,7 @@ pub struct UpdateSettings {
     // Reader experience settings (stored in DB)
     pub admin_bar_style: Option<String>,
     pub homepage_theme: Option<String>,
-    pub custom_css: Option<String>,
-    pub custom_js: Option<String>,
+    pub custom_snippets: Option<String>,
     // Crawler defense (stored in DB)
     pub crawler_policy: Option<String>,
     // Custom crawler flags (only stored when policy = "custom")
@@ -169,15 +168,20 @@ pub async fn update_settings(
     if let Some(ref theme) = payload.homepage_theme {
         s::set(&state.pool, s::HOMEPAGE_THEME, theme).await?;
     }
-    if let Some(ref css) = payload.custom_css {
-        s::set(&state.pool, s::SITE_CUSTOM_CSS, css).await?;
-    }
-    if let Some(ref js) = payload.custom_js {
-        // Only allow saving custom JS if the config flag is enabled.
+    if let Some(ref snippets_json) = payload.custom_snippets {
+        // Validate JSON structure
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(snippets_json)
+            .map_err(|e| ApiError::bad_request(format!("invalid snippets JSON: {e}")))?;
+        // If custom JS is not allowed, filter out JS snippets before saving
         let config = SiteConfig::load(&state.project_dir)?;
-        if config.security.allow_custom_js {
-            s::set(&state.pool, s::SITE_CUSTOM_JS, js).await?;
-        }
+        let filtered: Vec<&serde_json::Value> = if config.security.allow_custom_js {
+            parsed.iter().collect()
+        } else {
+            parsed.iter().filter(|s| s["type"].as_str() != Some("js")).collect()
+        };
+        let json = serde_json::to_string(&filtered)
+            .map_err(|e| ApiError::bad_request(format!("failed to serialize snippets: {e}")))?;
+        s::set(&state.pool, s::SITE_CUSTOM_SNIPPETS, &json).await?;
     }
     if let Some(ref policy) = payload.crawler_policy {
         if matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown" | "custom") {

@@ -102,14 +102,9 @@ pub fn watch_and_rebuild(
                         tracing::warn!("Component CSS generation failed: {}", e);
                     }
                     if let Err(e) = handle.block_on(
-                        builder::append_custom_css_pub(output_dir, &pool)
+                        builder::write_custom_snippets_pub(output_dir, &pool, project_dir)
                     ) {
-                        tracing::warn!("Custom CSS generation failed: {}", e);
-                    }
-                    if let Err(e) = handle.block_on(
-                        builder::write_custom_js_pub(output_dir, &pool, project_dir)
-                    ) {
-                        tracing::warn!("Custom JS generation failed: {}", e);
+                        tracing::warn!("Custom snippets generation failed: {}", e);
                     }
                 }
                 Err(e) => tracing::error!("Rebuild failed: {}", e),

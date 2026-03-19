@@ -55,11 +55,14 @@ pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 // Homepage theme (independent of default_theme)
 pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
 
-// Custom CSS (appended to theme style.css on build)
+// Custom CSS (appended to theme style.css on build) — legacy, migrated to snippets
 pub const SITE_CUSTOM_CSS: &str = "site.custom_css";
 
-// Custom JS (injected into pages on build, gated by security.allow_custom_js)
+// Custom JS (injected into pages on build, gated by security.allow_custom_js) — legacy
 pub const SITE_CUSTOM_JS: &str = "site.custom_js";
+
+// Custom code snippets (JSON array of {id, name, type, code, enabled, sort_order})
+pub const SITE_CUSTOM_SNIPPETS: &str = "site.custom_snippets";
 
 // Crawler / bot policy
 pub const CRAWLER_POLICY: &str = "crawler.policy";
@@ -276,6 +279,58 @@ pub async fn canary_secret(pool: &SqlitePool) -> String {
         .collect();
     let _ = set(pool, CANARY_SECRET, &secret).await;
     secret
+}
+
+pub async fn custom_snippets(pool: &SqlitePool) -> String {
+    get(pool, SITE_CUSTOM_SNIPPETS)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "[]".to_string())
+}
+
+/// Load snippets, migrating legacy `site.custom_css` / `site.custom_js` on first call.
+/// If `site.custom_snippets` is already populated, returns it as-is.
+/// Otherwise, creates snippets from legacy values and clears the legacy keys.
+pub async fn custom_snippets_migrated(pool: &SqlitePool) -> String {
+    let existing = custom_snippets(pool).await;
+    if existing != "[]" && !existing.is_empty() {
+        return existing;
+    }
+
+    let legacy_css = custom_css(pool).await;
+    let legacy_js = custom_js(pool).await;
+    if legacy_css.is_empty() && legacy_js.is_empty() {
+        return "[]".to_string();
+    }
+
+    let mut snippets = Vec::new();
+    if !legacy_css.is_empty() {
+        snippets.push(serde_json::json!({
+            "id": uuid::Uuid::new_v4().to_string(),
+            "name": "Legacy CSS",
+            "type": "css",
+            "code": legacy_css,
+            "enabled": true,
+            "sort_order": 0
+        }));
+    }
+    if !legacy_js.is_empty() {
+        snippets.push(serde_json::json!({
+            "id": uuid::Uuid::new_v4().to_string(),
+            "name": "Legacy JS",
+            "type": "js",
+            "code": legacy_js,
+            "enabled": true,
+            "sort_order": 1
+        }));
+    }
+
+    let json = serde_json::to_string(&snippets).unwrap_or_else(|_| "[]".to_string());
+    let _ = set(pool, SITE_CUSTOM_SNIPPETS, &json).await;
+    let _ = set(pool, SITE_CUSTOM_CSS, "").await;
+    let _ = set(pool, SITE_CUSTOM_JS, "").await;
+    json
 }
 
 pub async fn custom_js(pool: &SqlitePool) -> String {
@@ -521,6 +576,71 @@ mod tests {
         assert_eq!(get(&pool, SITE_TITLE).await.unwrap().unwrap(), "Batch Title");
         assert_eq!(get(&pool, SITE_DESCRIPTION).await.unwrap().unwrap(), "Batch Desc");
         assert_eq!(get(&pool, "custom.batch").await.unwrap().unwrap(), "value");
+    }
+
+    #[tokio::test]
+    async fn test_custom_snippets_default_empty() {
+        let pool = init_in_memory().await.unwrap();
+        assert_eq!(custom_snippets(&pool).await, "[]");
+    }
+
+    #[tokio::test]
+    async fn test_custom_snippets_round_trip() {
+        let pool = init_in_memory().await.unwrap();
+        let snippets = r#"[{"id":"1","name":"Test","type":"css","code":"body{}","enabled":true,"sort_order":0}]"#;
+        set(&pool, SITE_CUSTOM_SNIPPETS, snippets).await.unwrap();
+        assert_eq!(custom_snippets(&pool).await, snippets);
+    }
+
+    #[tokio::test]
+    async fn test_custom_snippets_migration_from_css() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, SITE_CUSTOM_CSS, "body { color: red; }").await.unwrap();
+        let result = custom_snippets_migrated(&pool).await;
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0]["name"], "Legacy CSS");
+        assert_eq!(parsed[0]["type"], "css");
+        assert_eq!(parsed[0]["code"], "body { color: red; }");
+        assert_eq!(parsed[0]["enabled"], true);
+        // Legacy key should be cleared
+        assert_eq!(custom_css(&pool).await, "");
+    }
+
+    #[tokio::test]
+    async fn test_custom_snippets_migration_from_both() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, SITE_CUSTOM_CSS, ".foo{}").await.unwrap();
+        set(&pool, SITE_CUSTOM_JS, "alert(1)").await.unwrap();
+        let result = custom_snippets_migrated(&pool).await;
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0]["type"], "css");
+        assert_eq!(parsed[1]["type"], "js");
+        // Both legacy keys cleared
+        assert_eq!(custom_css(&pool).await, "");
+        assert_eq!(custom_js(&pool).await, "");
+    }
+
+    #[tokio::test]
+    async fn test_custom_snippets_migration_idempotent() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, SITE_CUSTOM_CSS, ".test{}").await.unwrap();
+        let first = custom_snippets_migrated(&pool).await;
+        let second = custom_snippets_migrated(&pool).await;
+        assert_eq!(first, second);
+    }
+
+    #[tokio::test]
+    async fn test_custom_snippets_no_migration_when_exists() {
+        let pool = init_in_memory().await.unwrap();
+        let existing = r#"[{"id":"x","name":"Existing","type":"css","code":"ok","enabled":true,"sort_order":0}]"#;
+        set(&pool, SITE_CUSTOM_SNIPPETS, existing).await.unwrap();
+        set(&pool, SITE_CUSTOM_CSS, "should-not-migrate").await.unwrap();
+        let result = custom_snippets_migrated(&pool).await;
+        assert_eq!(result, existing);
+        // Legacy CSS should NOT be cleared since snippets already existed
+        assert_eq!(custom_css(&pool).await, "should-not-migrate");
     }
 
     #[tokio::test]

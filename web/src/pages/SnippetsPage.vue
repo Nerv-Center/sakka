@@ -1,0 +1,296 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { getSettings, updateSettings, triggerBuild } from '@/api/client'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { useSaveState } from '@/composables/useSaveState'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
+import type { CustomSnippet } from '@/api/types'
+
+const snippets = ref<CustomSnippet[]>([])
+const originalJson = ref('[]')
+const allowCustomJs = ref(false)
+const filterType = ref<'all' | 'css' | 'js'>('all')
+
+// Editor modal state
+const editing = ref<CustomSnippet | null>(null)
+const editName = ref('')
+const editType = ref<'css' | 'js'>('css')
+const editCode = ref('')
+
+const loadError = ref('')
+const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
+
+const isDirty = computed(() => JSON.stringify(snippets.value) !== originalJson.value)
+
+const { loading } = usePageLoad(async () => {
+  const settings = await getSettings()
+  const raw = settings.runtime_settings['site.custom_snippets'] ?? '[]'
+  try {
+    snippets.value = JSON.parse(raw)
+  } catch {
+    snippets.value = []
+  }
+  originalJson.value = JSON.stringify(snippets.value)
+  allowCustomJs.value = settings.config.allow_custom_js
+}, loadError)
+
+const filteredSnippets = computed(() => {
+  if (filterType.value === 'all') return snippets.value
+  return snippets.value.filter(s => s.type === filterType.value)
+})
+
+const cssCount = computed(() => snippets.value.filter(s => s.type === 'css').length)
+const jsCount = computed(() => snippets.value.filter(s => s.type === 'js').length)
+
+function addSnippet() {
+  const type: 'css' | 'js' = filterType.value === 'js' ? 'js' : 'css'
+  const s: CustomSnippet = {
+    id: crypto.randomUUID(),
+    name: '',
+    type,
+    code: '',
+    enabled: true,
+    sort_order: snippets.value.length,
+  }
+  snippets.value.push(s)
+  openEditor(s)
+}
+
+function openEditor(s: CustomSnippet) {
+  editing.value = s
+  editName.value = s.name
+  editType.value = s.type
+  editCode.value = s.code
+}
+
+function saveEditor() {
+  if (!editing.value) return
+  const s = snippets.value.find(x => x.id === editing.value!.id)
+  if (s) {
+    s.name = editName.value
+    s.type = editType.value
+    s.code = editCode.value
+  }
+  editing.value = null
+}
+
+function cancelEditor() {
+  if (editing.value && !editing.value.code && !editCode.value) {
+    snippets.value = snippets.value.filter(s => s.id !== editing.value!.id)
+  }
+  editing.value = null
+}
+
+function duplicateSnippet(s: CustomSnippet) {
+  const copy: CustomSnippet = {
+    ...s,
+    id: crypto.randomUUID(),
+    name: s.name + ' (copy)',
+    sort_order: snippets.value.length,
+  }
+  snippets.value.push(copy)
+}
+
+function deleteSnippet(id: string) {
+  snippets.value = snippets.value.filter(s => s.id !== id)
+}
+
+// Drag reorder
+const dragIdx = ref<number | null>(null)
+
+function onDragStart(idx: number, e: DragEvent) {
+  dragIdx.value = idx
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', '')
+  }
+}
+
+function onDragOver(idx: number, e: DragEvent) {
+  e.preventDefault()
+  if (dragIdx.value === null || dragIdx.value === idx) return
+  const item = filteredSnippets.value[dragIdx.value]
+  const fromReal = snippets.value.indexOf(item)
+  const toItem = filteredSnippets.value[idx]
+  const toReal = snippets.value.indexOf(toItem)
+  if (fromReal < 0 || toReal < 0) return
+  snippets.value.splice(fromReal, 1)
+  snippets.value.splice(toReal, 0, item)
+  snippets.value.forEach((s, i) => s.sort_order = i)
+  dragIdx.value = idx
+}
+
+function onDragEnd() {
+  dragIdx.value = null
+}
+
+function save() {
+  doSave(async () => {
+    await updateSettings({
+      custom_snippets: JSON.stringify(snippets.value),
+    })
+    await triggerBuild()
+    originalJson.value = JSON.stringify(snippets.value)
+  })
+}
+</script>
+
+<template>
+  <!-- Loading -->
+  <template v-if="loading">
+    <PageHeader title="Snippets" />
+    <div class="flex-1 flex items-center justify-center">
+      <LoadingPlaceholder text="Loading snippets..." />
+    </div>
+  </template>
+
+  <template v-else>
+    <PageHeader title="Snippets">
+      <template #actions>
+        <span v-if="saveStatus === 'saved'" class="text-xs text-green-600 mr-2">Saved</span>
+        <button
+          class="btn-primary text-xs"
+          :disabled="!isDirty || saving"
+          @click="save"
+        >
+          {{ saving ? 'Saving...' : 'Save & Build' }}
+        </button>
+      </template>
+    </PageHeader>
+
+    <div class="flex-1 overflow-y-auto">
+      <div class="max-w-2xl mx-auto px-6 py-5">
+        <ErrorBanner v-if="loadError" :message="loadError" @dismiss="loadError = ''" />
+        <ErrorBanner v-if="saveError" :message="saveError" @dismiss="saveError = ''" />
+
+        <!-- JS warning -->
+        <div v-if="allowCustomJs" class="px-3 py-2 mb-3 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200 leading-relaxed">
+          <strong>JavaScript enabled.</strong>
+          Custom JS runs on every page. Only add code you trust.
+        </div>
+
+        <!-- Filter tabs -->
+        <div class="flex border-b border-gray-200 mb-4">
+          <button
+            v-for="tab in (['all', 'css', 'js'] as const)"
+            :key="tab"
+            class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors bg-transparent border-none cursor-pointer"
+            :class="filterType === tab
+              ? 'text-indigo-600 border-b-indigo-500!'
+              : 'text-gray-400 border-b-transparent hover:text-gray-600'"
+            @click="filterType = tab"
+          >
+            {{ tab === 'all' ? 'All' : tab.toUpperCase() }}
+            <span
+              class="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full"
+              :class="filterType === tab ? 'bg-indigo-50 text-indigo-600' : 'bg-gray-100 text-gray-400'"
+            >{{ tab === 'all' ? snippets.length : tab === 'css' ? cssCount : jsCount }}</span>
+          </button>
+        </div>
+
+        <!-- Snippet list -->
+        <div v-if="filteredSnippets.length" class="flex flex-col gap-1.5">
+          <div
+            v-for="(s, idx) in filteredSnippets"
+            :key="s.id"
+            class="flex items-center gap-3 px-3 py-2.5 bg-white border border-gray-200 rounded-lg cursor-pointer transition-all hover:border-indigo-400 hover:shadow-sm"
+            :class="{ 'opacity-45': !s.enabled }"
+            draggable="true"
+            @dragstart="onDragStart(idx, $event)"
+            @dragover="onDragOver(idx, $event)"
+            @dragend="onDragEnd"
+            @click="openEditor(s)"
+          >
+            <span class="text-gray-300 text-xs cursor-grab select-none" @click.stop>⠿</span>
+
+            <div @click.stop>
+              <ToggleSwitch v-model="s.enabled" />
+            </div>
+
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-semibold text-gray-900 truncate">{{ s.name || 'Untitled' }}</span>
+                <span
+                  class="px-1.5 py-px text-[10px] font-bold uppercase rounded"
+                  :class="s.type === 'css' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'"
+                >{{ s.type }}</span>
+              </div>
+              <div v-if="s.code" class="text-xs text-gray-400 truncate mt-0.5 font-mono">
+                {{ s.code.split('\n')[0].slice(0, 60) }}
+              </div>
+            </div>
+
+            <div class="flex gap-0.5 shrink-0" @click.stop>
+              <button class="icon-btn" title="Duplicate" @click="duplicateSnippet(s)">
+                <div class="i-carbon-copy text-sm"></div>
+              </button>
+              <button class="icon-btn text-gray-400 hover:text-red-500!" title="Delete" @click="deleteSnippet(s.id)">
+                <div class="i-carbon-trash-can text-sm"></div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Empty state -->
+        <div v-else class="text-center py-10 text-gray-400">
+          <div class="i-carbon-code text-3xl mx-auto mb-2 opacity-40"></div>
+          <p class="text-sm">No {{ filterType === 'all' ? '' : filterType.toUpperCase() + ' ' }}snippets yet</p>
+          <p class="text-xs mt-1">Add custom CSS or JavaScript that gets injected into your site.</p>
+        </div>
+
+        <!-- Add button -->
+        <button
+          class="w-full mt-2 py-2 border border-dashed border-gray-300 rounded-lg bg-transparent text-gray-400 text-sm font-medium cursor-pointer transition-colors hover:border-indigo-400 hover:text-indigo-500"
+          @click="addSnippet"
+        >
+          + Add {{ filterType === 'js' ? 'JS' : filterType === 'css' ? 'CSS' : '' }} snippet
+        </button>
+      </div>
+    </div>
+
+    <!-- Editor modal -->
+    <BaseModal
+      v-if="editing"
+      title="Edit Snippet"
+      width="640px"
+      max-height="85vh"
+      @close="cancelEditor"
+    >
+      <div class="px-5 pt-4 pb-2 flex items-center gap-3">
+        <input
+          v-model="editName"
+          type="text"
+          placeholder="Snippet name..."
+          class="flex-1 border border-gray-200 rounded px-2.5 py-1.5 text-sm font-semibold focus:outline-none focus:border-indigo-400"
+        >
+        <select
+          v-model="editType"
+          class="px-2 py-1.5 text-xs font-semibold border border-gray-200 rounded bg-gray-50 cursor-pointer"
+        >
+          <option value="css">CSS</option>
+          <option v-if="allowCustomJs" value="js">JS</option>
+        </select>
+      </div>
+      <div class="px-5 pb-4">
+        <textarea
+          v-model="editCode"
+          :placeholder="editType === 'css' ? ':root { --accent: #e63946; }' : '// Your custom JavaScript here'"
+          spellcheck="false"
+          class="w-full min-h-[280px] border border-gray-200 rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-indigo-400 bg-gray-900 text-gray-100"
+        ></textarea>
+      </div>
+      <div class="px-5 py-1 text-[11px] text-gray-400">
+        {{ editType === 'css' ? 'Appended to style.css after build' : 'Injected as &lt;script&gt; on every page after build' }}
+      </div>
+
+      <template #footer>
+        <button class="btn-secondary" @click="cancelEditor">Cancel</button>
+        <button class="btn-primary" @click="saveEditor">Save</button>
+      </template>
+    </BaseModal>
+  </template>
+</template>
