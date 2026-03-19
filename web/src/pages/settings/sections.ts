@@ -50,4 +50,10 @@ export const settingsSections: SettingsSection[] = [
     icon: 'i-carbon-bot',
     component: () => import('./BotProtectionSettings.vue'),
   },
+  {
+    id: 'custom',
+    label: 'Custom Code',
+    icon: 'i-carbon-terminal',
+    component: () => import('./CustomSettings.vue'),
+  },
 ]
