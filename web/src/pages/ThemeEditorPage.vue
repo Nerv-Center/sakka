@@ -12,6 +12,7 @@ import type { BaseCssVar } from '@/utils/css-vars'
 import { applySeedToCSS } from '@/utils/seed-palette'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { useProxyPreview } from '@/composables/useProxyPreview'
 import { useColorPicker } from '@/composables/useColorPicker'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import VarFieldList from '@/components/theme/VarFieldList.vue'
@@ -29,8 +30,8 @@ const isReadOnly = computed(() => themeSlug === 'default')
 // --- Shared state ---
 const building = ref(false)
 const { saving, saveStatus, error, save: doSave } = useSaveState()
-const previewRef = ref<HTMLIFrameElement | null>(null)
-const previewUrl = ref(import.meta.env.DEV ? '/_preview/' : '/')
+const { previewRef, previewSrc: defaultPreviewSrc, onPreviewLoad: proxyOnLoad, refreshPreview: proxyRefresh } = useProxyPreview()
+const previewUrl = ref(defaultPreviewSrc)
 
 // --- Color picker (shared composable) ---
 const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
@@ -295,23 +296,7 @@ function save() {
 }
 
 function refreshPreview() {
-  const iframe = previewRef.value
-  if (!iframe) return
-  iframe.src = iframe.src
-  iframe.addEventListener('load', () => {
-    syncPreviewMode()
-    hideAdminBar()
-  }, { once: true })
-}
-
-function hideAdminBar() {
-  try {
-    const doc = previewRef.value?.contentDocument
-    if (!doc) return
-    for (const el of doc.querySelectorAll('[id^="sakka-bar"], [id="reader-settings-btn"], [id="reader-settings-popover"]')) {
-      (el as HTMLElement).style.display = 'none'
-    }
-  } catch { /* cross-origin in production */ }
+  proxyRefresh(syncPreviewMode)
 }
 
 </script>
@@ -401,7 +386,7 @@ function hideAdminBar() {
             :src="previewUrl"
             sandbox="allow-same-origin allow-scripts"
             class="absolute inset-0 w-full h-full border-none bg-white"
-            @load="hideAdminBar"
+            @load="proxyOnLoad"
           ></iframe>
 
           <!-- Font side panel (overlays preview) -->

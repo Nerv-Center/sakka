@@ -6,6 +6,7 @@ import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
+import { useProxyPreview } from '@/composables/useProxyPreview'
 
 const router = useRouter()
 
@@ -21,8 +22,7 @@ const gridMinWidth = ref(16)
 const originalMaxWidth = ref(48)
 const originalStickyNav = ref(false)
 const originalGridMinWidth = ref(16)
-const previewRef = ref<HTMLIFrameElement | null>(null)
-const previewSrc = import.meta.env.DEV ? '/_preview/' : '/'
+const { previewRef, previewSrc, onPreviewLoad, refreshPreview: proxyRefresh } = useProxyPreview()
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 const isDirty = computed(() =>
@@ -85,28 +85,7 @@ function resetAll() {
 }
 
 function refreshPreview() {
-  const iframe = previewRef.value
-  if (!iframe) return
-  iframe.src = iframe.src
-  iframe.addEventListener('load', () => {
-    syncPreview()
-    hideAdminBar()
-  }, { once: true })
-}
-
-function onPreviewLoad() {
-  syncPreview()
-  hideAdminBar()
-}
-
-function hideAdminBar() {
-  try {
-    const doc = previewRef.value?.contentDocument
-    if (!doc) return
-    for (const el of doc.querySelectorAll('[id^="sakka-bar"], [id="reader-settings-btn"], [id="reader-settings-popover"]')) {
-      (el as HTMLElement).style.display = 'none'
-    }
-  } catch { /* cross-origin in production */ }
+  proxyRefresh(syncPreview)
 }
 
 function save() {
@@ -213,7 +192,7 @@ function setHighlight(setting: string | null) {
           :src="previewSrc"
           sandbox="allow-same-origin allow-scripts"
           class="flex-1 w-full border-none bg-white"
-          @load="onPreviewLoad"
+          @load="() => { onPreviewLoad(); syncPreview() }"
         ></iframe>
       </template>
 
