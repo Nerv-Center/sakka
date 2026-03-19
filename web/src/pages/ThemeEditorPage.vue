@@ -43,7 +43,6 @@ const mediaPickerVar = ref<string | null>(null)
 
 // --- Font families ---
 const fontFamilies = ref<FontFamily[]>([])
-const fontPanelOpen = ref(false)
 const fontPanelTab = ref<'select' | 'manage'>('select')
 
 async function loadFonts() {
@@ -381,7 +380,6 @@ watch(editMode, () => {
 })
 
 watch(activeGroup, (group) => {
-  fontPanelOpen.value = group === 'typography'
   // Auto-switch preview to homepage when entering Effects tab
   if (group === 'effects' && fixtureRef.value) {
     fixtureRef.value.activeTab = 'home'
@@ -465,7 +463,7 @@ function refreshPreview() {
       :saving="saving"
       :save-status="saveStatus"
       :building="building"
-      :hide-config="activeGroup === 'typography'"
+      :hide-config="false"
       @save="save"
       @reset="resetAll"
       @refresh-preview="refreshPreview"
@@ -512,96 +510,75 @@ function refreshPreview() {
       </template>
 
       <template #preview>
-        <div class="flex-1 relative">
-          <FixturePreview
-            ref="fixtureRef"
-            :theme="themeSlug"
-            :bg-effect="bgEffect.effect !== 'none' ? bgEffect : null"
-            class="absolute inset-0"
-            @loaded="syncPreviewMode"
-          />
-
-          <!-- Font side panel (overlays preview) -->
-          <Transition name="slide-panel">
-            <div
-              v-if="fontPanelOpen"
-              class="absolute left-0 top-0 bottom-0 w-80 bg-white border-r border-gray-200 shadow-lg z-10 flex flex-col"
-            >
-              <!-- Panel header -->
-              <div class="px-3 py-2 border-b border-gray-100 flex items-center justify-between shrink-0">
-                <div class="flex items-center gap-1">
-                  <button
-                    class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
-                    :class="fontPanelTab === 'select'
-                      ? 'bg-indigo-50 text-indigo-700 font-medium'
-                      : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
-                    @click="fontPanelTab = 'select'"
-                  >Select</button>
-                  <button
-                    class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
-                    :class="fontPanelTab === 'manage'
-                      ? 'bg-indigo-50 text-indigo-700 font-medium'
-                      : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
-                    @click="fontPanelTab = 'manage'"
-                  >
-                    Upload
-                    <span v-if="fontFamilies.length" class="text-[10px] text-gray-300 ml-0.5">{{ fontFamilies.length }}</span>
-                  </button>
-                </div>
-                <button
-                  class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
-                  @click="fontPanelOpen = false; activeGroup = 'colors'"
-                >
-                  <div class="i-carbon-close text-sm"></div>
-                </button>
-              </div>
-
-              <!-- Panel body -->
-              <div class="flex-1 overflow-y-auto px-3 py-3">
-                <!-- Select tab -->
-                <template v-if="fontPanelTab === 'select'">
-                  <label class="text-xs text-gray-500 block mb-1.5">Font family</label>
-                  <SearchSelect
-                    :model-value="currentFontValue"
-                    :options="fontOptions"
-                    :disabled="isReadOnly"
-                    placeholder="Select font..."
-                    @update:model-value="selectFont($event as string)"
-                  />
-
-                  <!-- Live preview -->
-                  <div class="mt-4">
-                    <label class="text-xs text-gray-400 block mb-1.5">Preview</label>
-                    <div
-                      class="px-3 py-3 rounded-md border border-gray-200 bg-gray-50 leading-relaxed"
-                      :style="{ fontFamily: previewFontCss }"
-                    >
-                      <div class="text-base mb-1">The quick brown fox jumps over the lazy dog.</div>
-                      <div class="text-sm text-gray-500 mb-2">ABCDEFGHIJKLM abcdefghijklm 0123456789</div>
-                      <div class="text-xs text-gray-400">
-                        <span class="font-bold">Bold</span> &middot;
-                        <span class="italic">Italic</span> &middot;
-                        <span class="font-bold italic">Bold Italic</span>
-                      </div>
-                    </div>
-                  </div>
-                </template>
-
-                <!-- Upload tab -->
-                <FontManager
-                  v-if="fontPanelTab === 'manage'"
-                  :families="fontFamilies"
-                  :theme-slug="themeSlug"
-                  :read-only="isReadOnly"
-                  @refresh="loadFonts(); refreshPreview()"
-                />
-              </div>
-            </div>
-          </Transition>
-        </div>
+        <FixturePreview
+          ref="fixtureRef"
+          :theme="themeSlug"
+          :bg-effect="bgEffect.effect !== 'none' ? bgEffect : null"
+          class="flex-1"
+          @loaded="syncPreviewMode"
+        />
       </template>
 
       <template #config>
+        <!-- Typography panel -->
+        <div v-if="activeGroup === 'typography'">
+          <div class="flex items-center gap-1 mb-2">
+            <button
+              class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
+              :class="fontPanelTab === 'select'
+                ? 'bg-indigo-50 text-indigo-700 font-medium'
+                : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
+              @click="fontPanelTab = 'select'"
+            >Select</button>
+            <button
+              class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
+              :class="fontPanelTab === 'manage'
+                ? 'bg-indigo-50 text-indigo-700 font-medium'
+                : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
+              @click="fontPanelTab = 'manage'"
+            >
+              Upload
+              <span v-if="fontFamilies.length" class="text-[10px] text-gray-300 ml-0.5">{{ fontFamilies.length }}</span>
+            </button>
+          </div>
+
+          <!-- Select tab -->
+          <template v-if="fontPanelTab === 'select'">
+            <label class="text-xs text-gray-500 block mb-1.5">Font family</label>
+            <SearchSelect
+              :model-value="currentFontValue"
+              :options="fontOptions"
+              :disabled="isReadOnly"
+              placeholder="Select font..."
+              @update:model-value="selectFont($event as string)"
+            />
+            <div class="mt-4">
+              <label class="text-xs text-gray-400 block mb-1.5">Preview</label>
+              <div
+                class="px-3 py-3 rounded-md border border-gray-200 bg-gray-50 leading-relaxed"
+                :style="{ fontFamily: previewFontCss }"
+              >
+                <div class="text-base mb-1">The quick brown fox jumps over the lazy dog.</div>
+                <div class="text-sm text-gray-500 mb-2">ABCDEFGHIJKLM abcdefghijklm 0123456789</div>
+                <div class="text-xs text-gray-400">
+                  <span class="font-bold">Bold</span> &middot;
+                  <span class="italic">Italic</span> &middot;
+                  <span class="font-bold italic">Bold Italic</span>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Upload tab -->
+          <FontManager
+            v-if="fontPanelTab === 'manage'"
+            :families="fontFamilies"
+            :theme-slug="themeSlug"
+            :read-only="isReadOnly"
+            @refresh="loadFonts(); refreshPreview()"
+          />
+        </div>
+
         <!-- Background Effects panel -->
         <div v-if="activeGroup === 'effects'">
           <label class="text-xs text-gray-500 block mb-1.5">Background Effect</label>

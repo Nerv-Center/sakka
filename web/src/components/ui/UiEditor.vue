@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount } from 'vue'
+import { onMounted, onBeforeUnmount, computed } from 'vue'
 
 export interface UiEditorGroup {
   key: string
@@ -25,6 +25,22 @@ const emit = defineEmits<{
   'refresh-preview': []
 }>()
 
+// Toggle: clicking active group collapses the panel
+function toggleGroup(key: string) {
+  if (props.activeGroup === key) {
+    emit('update:activeGroup', '')
+  } else {
+    emit('update:activeGroup', key)
+  }
+}
+
+const panelOpen = computed(() => props.activeGroup !== '' && !props.hideConfig)
+
+const activeLabel = computed(() => {
+  const group = props.groups.find(g => g.key === props.activeGroup)
+  return group?.label ?? ''
+})
+
 function handleKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 's') {
     e.preventDefault()
@@ -37,9 +53,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col overflow-hidden">
+  <div class="ui-editor">
     <!-- Toolbar -->
-    <div class="px-4 py-2 bg-white border-b border-gray-200 flex items-center gap-3 shrink-0">
+    <div class="ui-toolbar">
       <slot name="toolbar-start" />
 
       <div class="flex-1"></div>
@@ -88,47 +104,172 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       </button>
     </div>
 
-    <!-- Body: left group nav + right panel -->
-    <div class="flex-1 flex overflow-hidden">
-      <!-- Left: group nav -->
-      <div v-if="groups.length > 1" class="w-14 border-r border-gray-200 bg-white shrink-0 flex flex-col items-center py-2 gap-1" data-group-tabs>
+    <!-- Body: activity bar + panel + preview -->
+    <div class="ui-body">
+      <!-- Activity bar (icon strip) -->
+      <div v-if="groups.length > 1" class="activity-bar">
         <button
           v-for="group in groups"
           :key="group.key"
-          class="w-10 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors border-none"
-          :class="activeGroup === group.key
-            ? 'bg-indigo-50 text-indigo-700'
-            : 'bg-transparent text-gray-400 hover:bg-gray-50 hover:text-gray-600 cursor-pointer'"
+          class="ab-icon"
+          :class="activeGroup === group.key && 'ab-icon-active'"
           :title="group.label"
-          @click="emit('update:activeGroup', group.key)"
+          @click="toggleGroup(group.key)"
         >
           <div :class="group.icon" class="text-base"></div>
-          <span class="text-[9px] leading-none">{{ group.label }}</span>
+          <span class="ab-label">{{ group.label }}</span>
         </button>
       </div>
 
-      <!-- Right: preview + config panel -->
-      <div class="flex-1 flex flex-col overflow-hidden">
-        <!-- Preview area -->
-        <div class="flex-1 flex flex-col min-h-0">
-          <div class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
-            Preview
-            <span v-if="building" class="text-amber-500">Rebuilding...</span>
-          </div>
-          <slot name="preview" />
+      <!-- Side panel (config) -->
+      <div v-if="panelOpen" class="side-panel" data-settings-detail>
+        <div class="panel-header">
+          <span class="panel-title">{{ activeLabel }}</span>
+          <button class="panel-close" @click="emit('update:activeGroup', '')" title="Close panel">
+            <div class="i-carbon-close text-sm"></div>
+          </button>
         </div>
+        <div class="panel-body">
+          <slot name="config" />
+        </div>
+      </div>
 
-        <!-- Config panel -->
-        <div
-          v-if="!hideConfig"
-          class="h-48 shrink-0 border-t border-gray-200 bg-white overflow-y-auto"
-          data-settings-detail
-        >
-          <div class="px-4 py-3">
-            <slot name="config" />
-          </div>
-        </div>
+      <!-- Preview area -->
+      <div class="preview-area">
+        <slot name="preview" />
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.ui-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 100%;
+}
+
+/* ── Toolbar ── */
+.ui-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: #fff;
+  border-bottom: 1px solid #e5e7eb;
+  flex-shrink: 0;
+  height: 44px;
+}
+
+/* ── Body ── */
+.ui-body {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* ── Activity bar ── */
+.activity-bar {
+  width: 48px;
+  background: #eef0f6;
+  border-right: 1px solid #e0e3ed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.4rem 0;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+
+.ab-icon {
+  width: 38px;
+  height: 38px;
+  border: none;
+  background: none;
+  color: #9ca3af;
+  cursor: pointer;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  transition: all 0.15s;
+  position: relative;
+}
+.ab-icon:hover { color: #4b5563; background: rgba(0,0,0,0.05); }
+.ab-icon-active { color: #6366f1; }
+.ab-icon-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  background: #6366f1;
+  border-radius: 0 2px 2px 0;
+}
+.ab-label {
+  font-size: 0.5rem;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+/* ── Side panel ── */
+.side-panel {
+  width: 280px;
+  min-width: 280px;
+  background: #fff;
+  border-right: 1px solid #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid #e5e7eb;
+  flex-shrink: 0;
+}
+.panel-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #374151;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  flex: 1;
+}
+.panel-close {
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: none;
+  color: #9ca3af;
+  cursor: pointer;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.panel-close:hover { background: #f3f4f6; color: #374151; }
+
+.panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.75rem 0.85rem;
+}
+
+/* ── Preview area ── */
+.preview-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+</style>

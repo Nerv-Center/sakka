@@ -160,7 +160,7 @@ export const VAR_GROUPS: VarGroup[] = [
   {
     key: 'effects',
     label: 'Effects',
-    icon: 'i-carbon-star-filled',
+    icon: 'i-sakka-effects',
     vars: [], // Not CSS vars — handled separately in theme editor
   },
 ]
