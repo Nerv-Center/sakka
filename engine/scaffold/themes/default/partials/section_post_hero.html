@@ -1,5 +1,5 @@
 {% if section.posts | length > 0 %}
-<div class="mag-hero">
+<div class="mag-hero" data-sakka-reveal="fade-in">
     <a href="{{ section.posts.0.url }}" class="mag-hero-card">
         {% if section.posts.0.cover %}
         <img src="{{ section.posts.0.cover }}" alt="" loading="lazy">
