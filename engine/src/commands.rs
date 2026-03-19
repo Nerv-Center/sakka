@@ -70,14 +70,16 @@ pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
 /// Recursively extract an embedded directory, overwriting existing files.
 fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path) -> Result<()> {
     for file in dir.files() {
-        let dest = target.join(file.path().strip_prefix(dir.path()).unwrap_or(file.path()));
+        let rel = file.path().strip_prefix(dir.path()).unwrap_or(file.path());
+        let dest = target.join(rel);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(&dest, file.contents())?;
     }
     for sub in dir.dirs() {
-        extract_dir_overwrite(sub, target)?;
+        let sub_name = sub.path().strip_prefix(dir.path()).unwrap_or(sub.path());
+        extract_dir_overwrite(sub, &target.join(sub_name))?;
     }
     Ok(())
 }

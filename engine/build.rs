@@ -8,6 +8,8 @@ fn main() {
     println!("cargo:rerun-if-changed=../web/package.json");
     println!("cargo:rerun-if-changed=../web/vite.config.ts");
     println!("cargo:rerun-if-changed=../web/index.html");
+    // Scaffold is embedded via include_dir!() — must rebuild when files change
+    println!("cargo:rerun-if-changed=scaffold");
 
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     let web_dir = Path::new(&manifest_dir).join("..").join("web");
