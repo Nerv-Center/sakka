@@ -45,6 +45,7 @@ pub struct UpdateSettings {
     // Reader experience settings (stored in DB)
     pub admin_bar_style: Option<String>,
     pub homepage_theme: Option<String>,
+    pub homepage_bg_effect: Option<String>,
     pub custom_snippets: Option<String>,
     // Crawler defense (stored in DB)
     pub crawler_policy: Option<String>,
@@ -167,6 +168,9 @@ pub async fn update_settings(
     }
     if let Some(ref theme) = payload.homepage_theme {
         s::set(&state.pool, s::HOMEPAGE_THEME, theme).await?;
+    }
+    if let Some(ref bg) = payload.homepage_bg_effect {
+        s::set(&state.pool, s::HOMEPAGE_BG_EFFECT, bg).await?;
     }
     if let Some(ref snippets_json) = payload.custom_snippets {
         // Validate JSON structure

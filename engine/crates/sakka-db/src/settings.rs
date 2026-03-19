@@ -55,6 +55,9 @@ pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 // Homepage theme (independent of default_theme)
 pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
 
+// Homepage background effect (JSON: {effect, stars, drift, speed, shooting, parallax})
+pub const HOMEPAGE_BG_EFFECT: &str = "site.homepage_bg_effect";
+
 // Custom CSS (appended to theme style.css on build) — legacy, migrated to snippets
 pub const SITE_CUSTOM_CSS: &str = "site.custom_css";
 

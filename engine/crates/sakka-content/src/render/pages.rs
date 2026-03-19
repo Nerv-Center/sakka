@@ -846,6 +846,7 @@ fn resolve_home_sections(
                         bg_image: None,
                         bg_color,
                         full_bleed,
+
                         body: None,
                         posts,
                         spaces: vec![],
@@ -872,6 +873,7 @@ fn resolve_home_sections(
                         bg_image: None,
                         bg_color,
                         full_bleed,
+
                         body: None,
                         posts,
                         spaces: vec![],

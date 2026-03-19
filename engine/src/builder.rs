@@ -1547,6 +1547,43 @@ pub async fn build_async(
         append_custom_css(&output_dir, &css_block).await?;
     }
     write_custom_js(&output_dir, &js_block).await?;
+
+    // Inject homepage background effect config into index.html
+    inject_bg_effect(&output_dir, &pool).await?;
+
+    Ok(())
+}
+
+/// Read homepage background effect config from DB and inject a config script
+/// into index.html so backgrounds.js can auto-initialize.
+async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    use sakka_db::settings as s;
+
+    let json = match s::get(pool, s::HOMEPAGE_BG_EFFECT).await? {
+        Some(v) if !v.is_empty() && v != "{}" => v,
+        _ => return Ok(()), // no effect configured
+    };
+
+    // Validate it's valid JSON and has an effect field
+    let parsed: serde_json::Value = serde_json::from_str(&json)
+        .unwrap_or(serde_json::Value::Null);
+    if parsed.get("effect").and_then(|v| v.as_str()).unwrap_or("none") == "none" {
+        return Ok(());
+    }
+
+    let script = format!(
+        "<script>window.__sakka_bg={};</script>",
+        json
+    );
+
+    let index_path = output_dir.join("index.html");
+    if index_path.exists() {
+        let html = tokio::fs::read_to_string(&index_path).await?;
+        // Inject before </body>
+        let injected = html.replace("</body>", &format!("{}\n</body>", script));
+        tokio::fs::write(&index_path, injected).await?;
+    }
+
     Ok(())
 }
 

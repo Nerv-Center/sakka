@@ -217,6 +217,7 @@ export interface UpdateSettings {
   editor_tinymist_path?: string
   admin_bar_style?: string
   homepage_theme?: string
+  homepage_bg_effect?: string
   custom_snippets?: string
   crawler_policy?: string
   crawler_seo_index?: boolean
