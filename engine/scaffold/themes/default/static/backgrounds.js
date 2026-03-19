@@ -23,12 +23,30 @@
   // ── Starfield renderer ──
 
   function initStarfield(container, config) {
+    var isBody = container === document.body || container === document.documentElement;
+
     // Create canvas if not present (auto-init mode)
     var canvas = container.querySelector('.sakka-bg-canvas');
     if (!canvas) {
       canvas = document.createElement('canvas');
       canvas.className = 'sakka-bg-canvas';
+      // For body-level targets, use fixed positioning so canvas covers full viewport.
+      // For other containers, use absolute positioning within the relative parent.
+      if (isBody) {
+        canvas.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:0;pointer-events:none;';
+      } else {
+        canvas.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;';
+        container.style.position = 'relative';
+      }
       container.insertBefore(canvas, container.firstChild);
+      // Ensure all direct children sit above canvas
+      for (var i = 0; i < container.children.length; i++) {
+        var child = container.children[i];
+        if (child !== canvas) {
+          child.style.position = 'relative';
+          child.style.zIndex = '1';
+        }
+      }
     }
     var ctx = canvas.getContext('2d');
 
@@ -69,9 +87,18 @@
     var running = true;
 
     function resize() {
-      canvas.width = container.offsetWidth * devicePixelRatio;
-      canvas.height = container.offsetHeight * devicePixelRatio;
-      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      var w, h;
+      if (isBody) {
+        w = window.innerWidth;
+        h = window.innerHeight;
+      } else {
+        var rect = container.getBoundingClientRect();
+        w = Math.round(rect.width);
+        h = Math.round(rect.height);
+      }
+      if (w < 1 || h < 1) return; // not visible yet
+      canvas.width = w;
+      canvas.height = h;
     }
 
     function initStars() {
@@ -141,8 +168,9 @@
 
     function draw() {
       if (!running) return;
-      var w = container.offsetWidth;
-      var h = container.offsetHeight;
+      var w = canvas.width;
+      var h = canvas.height;
+      if (w < 1 || h < 1) { requestAnimationFrame(draw); return; }
       ctx.clearRect(0, 0, w, h);
 
       // Smooth mouse tracking
@@ -274,12 +302,8 @@
   if (globalCfg && globalCfg.effect && renderers[globalCfg.effect]) {
     var target = document.querySelector(globalCfg.target || '.home');
     if (target) {
-      // Apply classes for CSS styling
+      // Apply classes and attribute for CSS styling
       target.classList.add('sakka-bg-' + globalCfg.effect);
-      if (!target.classList.contains('section-full-bleed')) {
-        target.classList.add('section-full-bleed');
-      }
-      // Ensure content sits above canvas
       target.setAttribute('data-sakka-bg', globalCfg.effect);
       renderers[globalCfg.effect](target, globalCfg);
     }

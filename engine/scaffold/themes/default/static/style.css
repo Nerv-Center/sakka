@@ -2398,7 +2398,10 @@ table.sortable th:hover { background: var(--border); }
     margin-right: auto;
 }
 
-/* Background effect canvas — sits behind section content */
+/* Background effect — canvas sits behind all content */
+[data-sakka-bg] {
+    position: relative;
+}
 .sakka-bg-canvas {
     position: absolute;
     inset: 0;
@@ -2425,8 +2428,22 @@ table.sortable th:hover { background: var(--border); }
 }
 .sakka-bg-starfield,
 .sakka-bg-starfield h1, .sakka-bg-starfield h2, .sakka-bg-starfield h3,
-.sakka-bg-starfield p, .sakka-bg-starfield a, .sakka-bg-starfield span {
+.sakka-bg-starfield p, .sakka-bg-starfield a, .sakka-bg-starfield span,
+.sakka-bg-starfield time, .sakka-bg-starfield .post-card-meta {
     color: #e8e8e8;
+}
+/* Make child elements transparent so the effect shows through */
+.sakka-bg-starfield .post-card,
+.sakka-bg-starfield .space-card,
+.sakka-bg-starfield .home-hero,
+.sakka-bg-starfield section {
+    background: transparent;
+}
+.sakka-bg-starfield .post-card {
+    border-color: rgba(255,255,255,0.1);
+}
+.sakka-bg-starfield .space-card {
+    border-color: rgba(255,255,255,0.1);
 }
 
 .home > section { margin-bottom: 2.5rem; }

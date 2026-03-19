@@ -666,15 +666,15 @@ function refreshPreview() {
               </label>
             </div>
 
-            <label class="text-xs text-gray-500 block mb-1">Target Element</label>
-            <input
-              type="text"
+            <label class="text-xs text-gray-500 block mb-1">Coverage</label>
+            <select
               v-model="bgEffect.target"
               :disabled="isReadOnly"
-              class="w-full px-2 py-1.5 text-xs font-mono rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              placeholder=".home"
+              class="w-full px-2 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
             >
-            <p class="text-[10px] text-gray-300 mt-1">CSS selector for the element to apply the effect to</p>
+              <option value="body">Full page (header + content + footer)</option>
+              <option value=".home">Homepage content only</option>
+            </select>
           </template>
         </div>
 
