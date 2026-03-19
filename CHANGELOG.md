@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.47.1 - 2026-03-19
+#### Bug Fixes
+- (**web**) use DOM injection for layout preview instead of blob re-render - (2275f33) - 0xdev
+
+- - -
+
+## 0.50.1 - 1970-01-01
+### Package updates
+- web bumped to web-0.47.1
+### Global changes
+
+- - -
+
 ## web-0.47.0 - 2026-03-19
 #### Features
 - (**web**) replace seed color input with ChromePicker - (431b88c) - 0xdev
