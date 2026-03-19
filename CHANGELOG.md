@@ -2,6 +2,47 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.48.0 - 2026-03-19
+#### Features
+- (**web**) add category headers and inline filter to theme editor - (d3ddf76) - 0xdev
+- (**web**) add header/body/footer visibility toggles to FixturePreview - (142749c) - 0xdev
+- (**web**) add per-field reset button in theme editor - (7446261) - 0xdev
+- (**web**) add Effects panel and Background tabs to theme editor - (72414e1) - 0xdev
+- wire homepage background effect config through builder - (2074d92) - 0xdev
+- replace custom CSS/JS textareas with snippet gallery - (ade59ba) - 0xdev
+- add custom CSS and custom JS fields - (8f06742) - 0xdev
+#### Bug Fixes
+- (**web**) prevent color picker disappearing on var() value reset - (0a68a47) - 0xdev
+- (**web**) resolve var() references in theme editor color picker - (ab66d24) - 0xdev
+- starfield canvas rendering, layering, and coverage UI - (8338423) - 0xdev
+#### Refactoring
+- (**web**) redesign UiEditor to VS Code activity bar layout - (7c479c5) - 0xdev
+- (**web**) move custom CSS/JS to dedicated Custom Code settings tab - (65bb836) - 0xdev
+
+- - -
+
+## engine-0.45.0 - 2026-03-19
+#### Features
+- wire homepage background effect config through builder - (2074d92) - 0xdev
+- add canvas starfield background renderer - (06cf153) - 0xdev
+- replace custom CSS/JS textareas with snippet gallery - (ade59ba) - 0xdev
+- add full_bleed, background_image, background_color section props - (710a290) - 0xdev
+- add custom CSS and custom JS fields - (8f06742) - 0xdev
+- add scroll-reveal animations to default theme - (4cdd57a) - 0xdev
+#### Bug Fixes
+- starfield canvas rendering, layering, and coverage UI - (8338423) - 0xdev
+- scaffold extraction flattened subdirectory files into root - (f6c0a67) - 0xdev
+
+- - -
+
+## 0.51.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.45.0
+- web bumped to web-0.48.0
+### Global changes
+
+- - -
+
 ## web-0.47.1 - 2026-03-19
 #### Bug Fixes
 - (**web**) use DOM injection for layout preview instead of blob re-render - (2275f33) - 0xdev
