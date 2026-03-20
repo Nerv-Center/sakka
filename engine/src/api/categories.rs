@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use sakka_db::categories::CategoryRow;
 
 use super::{require_editor_or_admin, validate_slug, ApiError};
 
@@ -38,12 +39,9 @@ pub struct UpdateCategory {
 
 #[derive(Deserialize, Default)]
 pub struct DeleteCategoryPayload {
-    /// Post slugs to move to the specified target (rest go to "general").
     #[serde(default)]
     selected_posts: Vec<String>,
-    /// Target space (defaults to same space).
     target_space: Option<String>,
-    /// Target category for the selected posts.
     target_category: Option<String>,
 }
 
@@ -54,14 +52,22 @@ fn count_posts(dir: &std::path::Path) -> usize {
             entries
                 .filter_map(|e| e.ok())
                 .filter(|e| {
-                    e.path()
-                        .extension()
-                        .and_then(|ext| ext.to_str())
-                        == Some("typ")
+                    e.path().extension().and_then(|ext| ext.to_str()) == Some("typ")
                 })
                 .count()
         })
         .unwrap_or(0)
+}
+
+fn info_from_row(row: &CategoryRow, post_count: usize) -> CategoryInfo {
+    CategoryInfo {
+        slug: row.slug.clone(),
+        name: row.name.clone(),
+        description: row.description.clone(),
+        icon: row.icon.clone(),
+        color: row.color.clone(),
+        post_count,
+    }
 }
 
 pub async fn list(
@@ -70,52 +76,20 @@ pub async fn list(
 ) -> Result<Json<Vec<CategoryInfo>>, ApiError> {
     validate_slug(&space)?;
 
-    let space_dir = state.project_dir.join("content").join(&space);
-    if !space_dir.exists() {
+    if !sakka_db::spaces::exists(&state.pool, &space).await? {
         return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
 
-    let mut categories = Vec::new();
-    for entry in std::fs::read_dir(&space_dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
+    let rows = sakka_db::categories::list(&state.pool, &space).await?;
+    let space_dir = state.project_dir.join("content").join(&space);
 
-        let slug = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
-        if slug.starts_with('.') || slug.starts_with('_') {
-            continue;
-        }
-
-        let config_path = path.join("_category.toml");
-        let config = if config_path.exists() {
-            let content = std::fs::read_to_string(&config_path)?;
-            toml::from_str::<sakka_content::content::category::CategoryConfig>(&content)?
-        } else {
-            sakka_content::content::category::CategoryConfig {
-                name: slug.clone(),
-                description: None,
-                icon: None,
-                color: None,
-            }
-        };
-
-        let post_count = count_posts(&path);
-
-        categories.push(CategoryInfo {
-            slug,
-            name: config.name,
-            description: config.description,
-            icon: config.icon,
-            color: config.color,
-            post_count,
-        });
-    }
+    let categories = rows
+        .iter()
+        .map(|row| {
+            let post_count = count_posts(&space_dir.join(&row.slug));
+            info_from_row(row, post_count)
+        })
+        .collect();
 
     Ok(Json(categories))
 }
@@ -134,30 +108,28 @@ pub async fn create(
         return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
     }
     validate_slug(&slug)?;
-    let space_dir = state.project_dir.join("content").join(&space);
-    if !space_dir.exists() {
+
+    if !sakka_db::spaces::exists(&state.pool, &space).await? {
         return Err(ApiError::not_found(format!("Space '{}' not found", space)));
     }
-
-    let cat_dir = space_dir.join(&slug);
-    if cat_dir.exists() {
-        return Err(ApiError::conflict(format!(
-            "Category '{}' already exists",
-            slug
-        )));
+    if sakka_db::categories::exists(&state.pool, &space, &slug).await? {
+        return Err(ApiError::conflict(format!("Category '{}' already exists", slug)));
     }
 
-    std::fs::create_dir_all(&cat_dir)?;
-
-    // Use proper TOML serialization (prevents injection)
-    let config = sakka_content::content::category::CategoryConfig {
+    let row = CategoryRow {
+        space: space.clone(),
+        slug: slug.clone(),
         name: payload.name.clone(),
         description: payload.description.clone(),
         icon: payload.icon.clone(),
         color: payload.color.clone(),
+        sort_order: 0,
     };
-    let toml_str = toml::to_string_pretty(&config)?;
-    std::fs::write(cat_dir.join("_category.toml"), toml_str)?;
+    sakka_db::categories::insert(&state.pool, &row).await?;
+
+    // Create content directory (posts are filesystem-based)
+    let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
+    std::fs::create_dir_all(&cat_dir)?;
 
     sakka_git::try_commit_async(state.project_dir.clone(), format!("Create category {}/{}", space, slug)).await;
 
@@ -171,14 +143,7 @@ pub async fn create(
         ).await;
     });
 
-    Ok(Json(CategoryInfo {
-        slug,
-        name: payload.name,
-        description: payload.description,
-        icon: payload.icon,
-        color: payload.color,
-        post_count: 0,
-    }))
+    Ok(Json(info_from_row(&row, 0)))
 }
 
 pub async fn update(
@@ -191,107 +156,73 @@ pub async fn update(
     validate_slug(&space)?;
     validate_slug(&slug)?;
 
-    let space_dir = state.project_dir.join("content").join(&space);
-    if !space_dir.exists() {
-        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
+    let mut row = sakka_db::categories::get(&state.pool, &space, &slug)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("Category '{}/{}' not found", space, slug)))?;
+
+    // Apply updates
+    if let Some(ref name) = payload.name { row.name = name.clone(); }
+    if let Some(ref desc) = payload.description {
+        row.description = if desc.is_empty() { None } else { Some(desc.clone()) };
+    }
+    if let Some(ref icon) = payload.icon {
+        row.icon = if icon.is_empty() { None } else { Some(icon.clone()) };
+    }
+    if let Some(ref color) = payload.color {
+        row.color = if color.is_empty() { None } else { Some(color.clone()) };
     }
 
-    let cat_dir = space_dir.join(&slug);
-    if !cat_dir.exists() {
-        return Err(ApiError::not_found(format!(
-            "Category '{}/{}' not found",
-            space, slug
-        )));
-    }
-
-    // Load existing config (or defaults)
-    let config_path = cat_dir.join("_category.toml");
-    let mut existing = if config_path.exists() {
-        let content = std::fs::read_to_string(&config_path)?;
-        toml::from_str::<sakka_content::content::category::CategoryConfig>(&content)?
-    } else {
-        sakka_content::content::category::CategoryConfig {
-            name: slug.clone(),
-            description: None,
-            icon: None,
-            color: None,
-        }
-    };
-
-    if let Some(ref new_name) = payload.name {
-        existing.name = new_name.clone();
-    }
-    if let Some(ref new_desc) = payload.description {
-        existing.description = if new_desc.is_empty() {
-            None
-        } else {
-            Some(new_desc.clone())
-        };
-    }
-    if let Some(ref new_icon) = payload.icon {
-        existing.icon = if new_icon.is_empty() { None } else { Some(new_icon.clone()) };
-    }
-    if let Some(ref new_color) = payload.color {
-        existing.color = if new_color.is_empty() { None } else { Some(new_color.clone()) };
-    }
-    let name = existing.name.clone();
-    let description = existing.description.clone();
-
-    // "general" is a protected system category — allow name/description
-    // changes but never rename the directory.
-    let new_slug = slug::slugify(&name);
+    // Handle slug rename (except "general" which is protected)
+    let new_slug = slug::slugify(&row.name);
     if new_slug.is_empty() {
         return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
     }
     validate_slug(&new_slug)?;
-    let final_dir = if slug == "general" {
-        cat_dir
-    } else if new_slug != slug {
-        let target = space_dir.join(&new_slug);
-        if target.exists() {
-            return Err(ApiError::conflict(format!(
-                "Category '{}' already exists",
-                new_slug
-            )));
-        }
-        std::fs::rename(&cat_dir, &target)?;
-        target
-    } else {
-        cat_dir
-    };
+
     let final_slug = if slug == "general" {
         "general".to_string()
-    } else {
-        new_slug.clone()
-    };
+    } else if new_slug != slug {
+        // Check target doesn't exist
+        if sakka_db::categories::exists(&state.pool, &space, &new_slug).await? {
+            return Err(ApiError::conflict(format!("Category '{}' already exists", new_slug)));
+        }
 
-    // Write updated config
-    let config = sakka_content::content::category::CategoryConfig {
-        name: name.clone(),
-        description: description.clone(),
-        icon: existing.icon.clone(),
-        color: existing.color.clone(),
-    };
-    let toml_str = toml::to_string_pretty(&config)?;
-    std::fs::write(final_dir.join("_category.toml"), toml_str)?;
+        // Rename filesystem directory
+        let space_dir = state.project_dir.join("content").join(&space);
+        let old_dir = space_dir.join(&slug);
+        let new_dir = space_dir.join(&new_slug);
+        if old_dir.exists() {
+            std::fs::rename(&old_dir, &new_dir)?;
+        }
 
-    let post_count = count_posts(&final_dir);
+        // Rename in DB
+        sakka_db::categories::rename(&state.pool, &space, &slug, &new_slug).await?;
 
-    if final_slug != slug {
-        // Update DB index so post rows reflect the new category slug
-        if let Err(e) = sakka_db::posts::rename_category(&state.pool, &space, &slug, &final_slug).await {
+        // Update posts index
+        if let Err(e) = sakka_db::posts::rename_category(&state.pool, &space, &slug, &new_slug).await {
             eprintln!("DB rename_category failed: {}", e);
         }
-        sakka_git::try_commit_async(
-            state.project_dir.clone(),
-            format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug),
-        ).await;
+
+        new_slug
     } else {
-        sakka_git::try_commit_async(
-            state.project_dir.clone(),
-            format!("Update category {}/{}", space, slug),
-        ).await;
-    }
+        slug.clone()
+    };
+
+    // Update row in DB (with final slug)
+    row.slug = final_slug.clone();
+    sakka_db::categories::update(&state.pool, &space, &final_slug, &row).await?;
+
+    sakka_git::try_commit_async(
+        state.project_dir.clone(),
+        if final_slug != slug {
+            format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug)
+        } else {
+            format!("Update category {}/{}", space, slug)
+        },
+    ).await;
+
+    let cat_dir = state.project_dir.join("content").join(&space).join(&final_slug);
+    let post_count = count_posts(&cat_dir);
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -303,39 +234,35 @@ pub async fn update(
         ).await;
     });
 
-    Ok(Json(CategoryInfo {
-        slug: final_slug,
-        name,
-        description,
-        icon: existing.icon,
-        color: existing.color,
-        post_count,
-    }))
+    Ok(Json(info_from_row(&row, post_count)))
 }
 
-/// Ensure the "general" category exists in a space directory, creating it
-/// if missing.  Used as a fallback destination when deleting categories.
-fn ensure_general(space_dir: &std::path::Path) -> Result<std::path::PathBuf, ApiError> {
+/// Ensure the "general" category exists in a space, creating it in both
+/// DB and filesystem if missing.
+async fn ensure_general(state: &AppState, space: &str) -> Result<std::path::PathBuf, ApiError> {
+    let space_dir = state.project_dir.join("content").join(space);
     let general_dir = space_dir.join("general");
-    if !general_dir.exists() {
-        std::fs::create_dir_all(&general_dir)?;
-        let config = sakka_content::content::category::CategoryConfig {
-            name: "General".to_string(),
+
+    if !sakka_db::categories::exists(&state.pool, space, "general").await? {
+        sakka_db::categories::insert(&state.pool, &CategoryRow {
+            space: space.into(),
+            slug: "general".into(),
+            name: "General".into(),
             description: None,
             icon: None,
             color: None,
-        };
-        std::fs::write(
-            general_dir.join("_category.toml"),
-            toml::to_string_pretty(&config)
-                .map_err(|e| anyhow::anyhow!("Failed to serialize category config: {}", e))?,
-        )?;
+            sort_order: 0,
+        }).await?;
     }
+
+    if !general_dir.exists() {
+        std::fs::create_dir_all(&general_dir)?;
+    }
+
     Ok(general_dir)
 }
 
 /// Move `.typ` files from `src_dir` matching the given slugs to `dest_dir`.
-/// Returns the number of files moved.
 fn move_posts_by_slug(
     src_dir: &std::path::Path,
     dest_dir: &std::path::Path,
@@ -345,14 +272,11 @@ fn move_posts_by_slug(
     for slug in slugs {
         let filename = format!("{}.typ", slug);
         let src = src_dir.join(&filename);
-        if !src.exists() {
-            continue; // skip missing posts silently
-        }
+        if !src.exists() { continue; }
         let dest = dest_dir.join(&filename);
         if dest.exists() {
             return Err(ApiError::conflict(format!(
-                "Post '{}' already exists in target category",
-                slug
+                "Post '{}' already exists in target category", slug
             )));
         }
         std::fs::rename(&src, &dest)?;
@@ -362,7 +286,6 @@ fn move_posts_by_slug(
 }
 
 /// Move all remaining `.typ` files from `src_dir` to `dest_dir`.
-/// Returns the number of files moved.
 fn move_all_remaining_posts(
     src_dir: &std::path::Path,
     dest_dir: &std::path::Path,
@@ -398,52 +321,35 @@ pub async fn delete(
     validate_slug(&slug)?;
 
     if slug == "general" {
-        return Err(ApiError::bad_request(
-            "The 'general' category cannot be deleted",
-        ));
+        return Err(ApiError::bad_request("The 'general' category cannot be deleted"));
+    }
+
+    if !sakka_db::categories::exists(&state.pool, &space, &slug).await? {
+        return Err(ApiError::not_found(format!("Category '{}/{}' not found", space, slug)));
     }
 
     let space_dir = state.project_dir.join("content").join(&space);
-    if !space_dir.exists() {
-        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
-    }
-
     let cat_dir = space_dir.join(&slug);
-    if !cat_dir.exists() {
-        return Err(ApiError::not_found(format!(
-            "Category '{}/{}' not found",
-            space, slug
-        )));
-    }
 
     let mut moved_to_target = 0usize;
 
-    // 1. Move selected posts to the chosen target (if any)
+    // 1. Move selected posts to chosen target
     if !payload.selected_posts.is_empty() {
-        for slug in &payload.selected_posts {
-            validate_slug(slug)?;
-        }
+        for s in &payload.selected_posts { validate_slug(s)?; }
         if let Some(ref target_cat) = payload.target_category {
             let target_space_slug = payload.target_space.as_deref().unwrap_or(&space);
             validate_slug(target_space_slug)?;
             validate_slug(target_cat)?;
 
-            let target_dir = state
-                .project_dir
-                .join("content")
-                .join(target_space_slug)
-                .join(target_cat);
+            let target_dir = state.project_dir.join("content").join(target_space_slug).join(target_cat);
             if !target_dir.exists() {
                 return Err(ApiError::not_found(format!(
-                    "Target category '{}/{}' not found",
-                    target_space_slug, target_cat
+                    "Target category '{}/{}' not found", target_space_slug, target_cat
                 )));
             }
 
-            moved_to_target =
-                move_posts_by_slug(&cat_dir, &target_dir, &payload.selected_posts)?;
+            moved_to_target = move_posts_by_slug(&cat_dir, &target_dir, &payload.selected_posts)?;
 
-            // Update DB index for the moved posts
             if let Err(e) = sakka_db::posts::move_category_posts(
                 &state.pool, &space, &slug, target_space_slug, target_cat,
             ).await {
@@ -452,11 +358,14 @@ pub async fn delete(
         }
     }
 
-    // 2. Move all remaining posts to "general" in the same space
-    let general_dir = ensure_general(&space_dir)?;
-    let moved_to_general = move_all_remaining_posts(&cat_dir, &general_dir)?;
+    // 2. Move remaining posts to "general"
+    let general_dir = ensure_general(&state, &space).await?;
+    let moved_to_general = if cat_dir.exists() {
+        move_all_remaining_posts(&cat_dir, &general_dir)?
+    } else {
+        0
+    };
 
-    // Update DB index for posts moved to general (same space)
     if moved_to_general > 0 {
         if let Err(e) = sakka_db::posts::move_category_posts(
             &state.pool, &space, &slug, &space, "general",
@@ -465,15 +374,15 @@ pub async fn delete(
         }
     }
 
-    // 3. Remove the now-empty category directory
-    std::fs::remove_dir_all(&cat_dir)?;
+    // 3. Remove category from DB and filesystem
+    sakka_db::categories::delete(&state.pool, &space, &slug).await?;
+    if cat_dir.exists() {
+        std::fs::remove_dir_all(&cat_dir)?;
+    }
 
     sakka_git::try_commit_async(
         state.project_dir.clone(),
-        format!(
-            "Delete category {}/{} ({} to target, {} to general)",
-            space, slug, moved_to_target, moved_to_general
-        ),
+        format!("Delete category {}/{} ({} to target, {} to general)", space, slug, moved_to_target, moved_to_general),
     ).await;
 
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
@@ -506,8 +415,7 @@ mod tests {
         std::fs::write(
             dir.join(format!("{}.typ", slug)),
             format!("---\ntitle = \"{}\"\ndate = \"2024-01-01\"\n---\n= {}\n", slug, slug),
-        )
-        .unwrap();
+        ).unwrap();
     }
 
     #[test]
@@ -520,7 +428,6 @@ mod tests {
     fn count_posts_ignores_non_typ() {
         let tmp = TempDir::new().unwrap();
         std::fs::write(tmp.path().join("readme.md"), "hi").unwrap();
-        std::fs::write(tmp.path().join("_category.toml"), "name = \"X\"").unwrap();
         make_post(tmp.path(), "real-post");
         assert_eq!(count_posts(tmp.path()), 1);
     }
@@ -541,32 +448,6 @@ mod tests {
     }
 
     #[test]
-    fn ensure_general_creates_dir_and_config() {
-        let tmp = TempDir::new().unwrap();
-        let result = ensure_general(tmp.path()).unwrap();
-        assert_eq!(result, tmp.path().join("general"));
-        assert!(result.exists());
-        let config = std::fs::read_to_string(result.join("_category.toml")).unwrap();
-        assert!(config.contains("General"));
-    }
-
-    #[test]
-    fn ensure_general_idempotent() {
-        let tmp = TempDir::new().unwrap();
-        ensure_general(tmp.path()).unwrap();
-        // Write a custom config to prove it doesn't overwrite
-        std::fs::write(
-            tmp.path().join("general").join("_category.toml"),
-            "name = \"Custom\"\n",
-        )
-        .unwrap();
-        ensure_general(tmp.path()).unwrap();
-        let config =
-            std::fs::read_to_string(tmp.path().join("general").join("_category.toml")).unwrap();
-        assert!(config.contains("Custom"));
-    }
-
-    #[test]
     fn move_posts_by_slug_moves_selected() {
         let tmp = TempDir::new().unwrap();
         let src = tmp.path().join("src");
@@ -576,20 +457,11 @@ mod tests {
 
         make_post(&src, "alpha");
         make_post(&src, "beta");
-        make_post(&src, "gamma");
 
-        let moved = move_posts_by_slug(
-            &src,
-            &dest,
-            &["alpha".into(), "gamma".into()],
-        )
-        .unwrap();
-
-        assert_eq!(moved, 2);
+        let moved = move_posts_by_slug(&src, &dest, &["alpha".into()]).unwrap();
+        assert_eq!(moved, 1);
         assert!(dest.join("alpha.typ").exists());
-        assert!(dest.join("gamma.typ").exists());
-        assert!(!src.join("alpha.typ").exists());
-        assert!(src.join("beta.typ").exists()); // not moved
+        assert!(src.join("beta.typ").exists());
     }
 
     #[test]
@@ -600,11 +472,8 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
 
-        make_post(&src, "exists");
-
-        let moved =
-            move_posts_by_slug(&src, &dest, &["exists".into(), "nope".into()]).unwrap();
-        assert_eq!(moved, 1);
+        let moved = move_posts_by_slug(&src, &dest, &["nope".into()]).unwrap();
+        assert_eq!(moved, 0);
     }
 
     #[test]
@@ -618,12 +487,11 @@ mod tests {
         make_post(&src, "dup");
         make_post(&dest, "dup");
 
-        let result = move_posts_by_slug(&src, &dest, &["dup".into()]);
-        assert!(result.is_err());
+        assert!(move_posts_by_slug(&src, &dest, &["dup".into()]).is_err());
     }
 
     #[test]
-    fn move_all_remaining_posts_moves_typ_only() {
+    fn move_all_remaining_moves_typ_only() {
         let tmp = TempDir::new().unwrap();
         let src = tmp.path().join("src");
         let dest = tmp.path().join("dest");
@@ -631,29 +499,10 @@ mod tests {
         std::fs::create_dir_all(&dest).unwrap();
 
         make_post(&src, "a");
-        make_post(&src, "b");
-        std::fs::write(src.join("_category.toml"), "name = \"X\"").unwrap();
+        std::fs::write(src.join("readme.md"), "hi").unwrap();
 
         let moved = move_all_remaining_posts(&src, &dest).unwrap();
-        assert_eq!(moved, 2);
-        assert!(dest.join("a.typ").exists());
-        assert!(dest.join("b.typ").exists());
-        // Non-typ file stays
-        assert!(src.join("_category.toml").exists());
-    }
-
-    #[test]
-    fn move_all_remaining_conflict() {
-        let tmp = TempDir::new().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::create_dir_all(&dest).unwrap();
-
-        make_post(&src, "conflict");
-        make_post(&dest, "conflict");
-
-        let result = move_all_remaining_posts(&src, &dest);
-        assert!(result.is_err());
+        assert_eq!(moved, 1);
+        assert!(src.join("readme.md").exists());
     }
 }

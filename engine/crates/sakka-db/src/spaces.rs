@@ -130,6 +130,137 @@ pub async fn exists(pool: &SqlitePool, slug: &str) -> Result<bool, sqlx::Error> 
     Ok(row.0 > 0)
 }
 
+/// Ingest existing _space.toml and _category.toml files into DB on first boot.
+/// Idempotent: skips spaces/categories that already exist in DB.
+pub async fn ingest_from_filesystem(
+    pool: &SqlitePool,
+    content_dir: &std::path::Path,
+) -> Result<(usize, usize), sqlx::Error> {
+    let mut spaces_added = 0usize;
+    let mut cats_added = 0usize;
+
+    if !content_dir.exists() {
+        return Ok((0, 0));
+    }
+
+    let entries: Vec<_> = std::fs::read_dir(content_dir)
+        .map(|rd| rd.filter_map(|e| e.ok()).collect())
+        .unwrap_or_default();
+
+    for entry in entries {
+        let path = entry.path();
+        if !path.is_dir() { continue; }
+        let slug = match path.file_name().and_then(|n| n.to_str()) {
+            Some(s) if !s.starts_with('.') => s.to_string(),
+            _ => continue,
+        };
+
+        // Skip if space already in DB
+        if exists(pool, &slug).await? { continue; }
+
+        // Try to load _space.toml
+        let config_path = path.join("_space.toml");
+        let (name, description, theme, space_type, layout, sections_json, cover,
+             cover_display, visibility, default_visibility, default_license) =
+            if config_path.exists() {
+                if let Ok(content) = std::fs::read_to_string(&config_path) {
+                    if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
+                        let t = cfg.as_table().cloned().unwrap_or_default();
+                        let sections_json = t.get("sections").and_then(|v| serde_json::to_string(v).ok());
+                        (
+                            t.get("name").and_then(|v| v.as_str()).unwrap_or(&slug).to_string(),
+                            t.get("description").and_then(|v| v.as_str()).map(String::from),
+                            t.get("theme").and_then(|v| v.as_str()).map(String::from),
+                            t.get("space_type").and_then(|v| v.as_str()).unwrap_or("blog").to_string(),
+                            t.get("layout").and_then(|v| v.as_str()).map(String::from),
+                            sections_json,
+                            t.get("cover").and_then(|v| v.as_str()).map(String::from),
+                            t.get("cover_display").and_then(|v| v.as_str()).map(String::from),
+                            t.get("visibility").and_then(|v| v.as_str()).unwrap_or("public").to_string(),
+                            t.get("default_visibility").and_then(|v| v.as_str()).map(String::from),
+                            t.get("default_license").and_then(|v| v.as_str()).map(String::from),
+                        )
+                    } else {
+                        (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None)
+                    }
+                } else {
+                    (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None)
+                }
+            } else {
+                (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None)
+            };
+
+        let row = SpaceRow {
+            slug: slug.clone(),
+            name,
+            description,
+            theme,
+            space_type,
+            layout,
+            sections_json,
+            cover,
+            cover_display,
+            visibility,
+            default_visibility,
+            default_license,
+            sort_order: 0,
+        };
+        insert(pool, &row).await?;
+        spaces_added += 1;
+
+        // Ingest categories
+        let sub_entries: Vec<_> = std::fs::read_dir(&path)
+            .map(|rd| rd.filter_map(|e| e.ok()).collect())
+            .unwrap_or_default();
+
+        for sub in sub_entries {
+            let sub_path = sub.path();
+            if !sub_path.is_dir() { continue; }
+            let cat_slug = match sub_path.file_name().and_then(|n| n.to_str()) {
+                Some(s) if !s.starts_with('.') && !s.starts_with('_') => s.to_string(),
+                _ => continue,
+            };
+
+            if super::categories::exists(pool, &slug, &cat_slug).await? { continue; }
+
+            let cat_config_path = sub_path.join("_category.toml");
+            let (cat_name, cat_desc, cat_icon, cat_color) =
+                if cat_config_path.exists() {
+                    if let Ok(content) = std::fs::read_to_string(&cat_config_path) {
+                        if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
+                            let t = cfg.as_table().cloned().unwrap_or_default();
+                            (
+                                t.get("name").and_then(|v| v.as_str()).unwrap_or(&cat_slug).to_string(),
+                                t.get("description").and_then(|v| v.as_str()).map(String::from),
+                                t.get("icon").and_then(|v| v.as_str()).map(String::from),
+                                t.get("color").and_then(|v| v.as_str()).map(String::from),
+                            )
+                        } else {
+                            (cat_slug.clone(), None, None, None)
+                        }
+                    } else {
+                        (cat_slug.clone(), None, None, None)
+                    }
+                } else {
+                    (cat_slug.clone(), None, None, None)
+                };
+
+            super::categories::insert(pool, &super::categories::CategoryRow {
+                space: slug.clone(),
+                slug: cat_slug,
+                name: cat_name,
+                description: cat_desc,
+                icon: cat_icon,
+                color: cat_color,
+                sort_order: 0,
+            }).await?;
+            cats_added += 1;
+        }
+    }
+
+    Ok((spaces_added, cats_added))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,6 +428,93 @@ mod tests {
         let fetched = get(&pool, "cafe").await.unwrap().unwrap();
         assert_eq!(fetched.name, "カフェ日記");
         assert_eq!(fetched.description.as_deref(), Some("日本語の説明 🍵"));
+    }
+
+    #[tokio::test]
+    async fn ingest_from_filesystem_basic() {
+        let pool = setup().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        // Create a space directory with _space.toml
+        let blog_dir = content.join("blog");
+        std::fs::create_dir_all(&blog_dir).unwrap();
+        std::fs::write(
+            blog_dir.join("_space.toml"),
+            "name = \"My Blog\"\nspace_type = \"blog\"\nvisibility = \"public\"\n",
+        ).unwrap();
+
+        // Create a category directory with _category.toml
+        let cat_dir = blog_dir.join("tutorials");
+        std::fs::create_dir_all(&cat_dir).unwrap();
+        std::fs::write(
+            cat_dir.join("_category.toml"),
+            "name = \"Tutorials\"\nicon = \"📚\"\ncolor = \"#6366f1\"\n",
+        ).unwrap();
+
+        let (spaces, cats) = ingest_from_filesystem(&pool, content).await.unwrap();
+        assert_eq!(spaces, 1);
+        assert_eq!(cats, 1);
+
+        let space = get(&pool, "blog").await.unwrap().unwrap();
+        assert_eq!(space.name, "My Blog");
+        assert_eq!(space.space_type, "blog");
+
+        let cat = crate::categories::get(&pool, "blog", "tutorials").await.unwrap().unwrap();
+        assert_eq!(cat.name, "Tutorials");
+        assert_eq!(cat.icon.as_deref(), Some("📚"));
+        assert_eq!(cat.color.as_deref(), Some("#6366f1"));
+    }
+
+    #[tokio::test]
+    async fn ingest_idempotent() {
+        let pool = setup().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        let blog_dir = content.join("wiki");
+        std::fs::create_dir_all(&blog_dir).unwrap();
+        std::fs::write(blog_dir.join("_space.toml"), "name = \"Wiki\"\n").unwrap();
+
+        let (s1, _) = ingest_from_filesystem(&pool, content).await.unwrap();
+        assert_eq!(s1, 1);
+
+        // Second call should skip existing
+        let (s2, _) = ingest_from_filesystem(&pool, content).await.unwrap();
+        assert_eq!(s2, 0);
+    }
+
+    #[tokio::test]
+    async fn ingest_no_toml_uses_defaults() {
+        let pool = setup().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let content = tmp.path();
+
+        // Space directory with NO _space.toml
+        let dir = content.join("bare-space");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Category directory with NO _category.toml
+        let cat_dir = dir.join("general");
+        std::fs::create_dir_all(&cat_dir).unwrap();
+
+        let (spaces, cats) = ingest_from_filesystem(&pool, content).await.unwrap();
+        assert_eq!(spaces, 1);
+        assert_eq!(cats, 1);
+
+        let space = get(&pool, "bare-space").await.unwrap().unwrap();
+        assert_eq!(space.name, "bare-space"); // slug used as fallback name
+        assert_eq!(space.space_type, "blog");
+        assert_eq!(space.visibility, "public");
+    }
+
+    #[tokio::test]
+    async fn ingest_nonexistent_dir() {
+        let pool = setup().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let (s, c) = ingest_from_filesystem(&pool, &tmp.path().join("nope")).await.unwrap();
+        assert_eq!(s, 0);
+        assert_eq!(c, 0);
     }
 
     #[tokio::test]

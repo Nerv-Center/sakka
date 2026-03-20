@@ -181,6 +181,16 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         }
 
         let content_dir = project_dir.join("content");
+
+        // Ingest space/category TOML config into DB on first boot (idempotent).
+        match db::spaces::ingest_from_filesystem(&pool, &content_dir).await {
+            Ok((s, c)) if s > 0 || c > 0 => {
+                tracing::info!("Ingested {s} spaces and {c} categories from TOML into DB");
+            }
+            Err(e) => tracing::warn!("Space/category TOML ingestion failed (non-fatal): {e}"),
+            _ => {}
+        }
+
         db::posts::sync_from_dir(&pool, &content_dir).await?;
 
         // Restore the default theme from the embedded scaffold on every startup.
