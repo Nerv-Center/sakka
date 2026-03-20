@@ -3,7 +3,7 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { bracketMatching } from '@codemirror/language'
+import { bracketMatching, foldGutter, foldKeymap } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { lintGutter } from '@codemirror/lint'
 import { gutterDiffExtension, setBaseline } from '@/editor/gutterDiff'
@@ -101,11 +101,13 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
       doc: opts.body.value,
       extensions: [
         lineNumbers(),
+        foldGutter(),
         history(),
         keymap.of([
           { key: 'Mod-s', run: () => opts.onSave(), preventDefault: true },
           ...defaultKeymap,
           ...historyKeymap,
+          ...foldKeymap,
         ]),
         ...typstLanguage(),
         bracketMatching(),
