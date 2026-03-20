@@ -20,6 +20,8 @@ struct SiteView {
     default_license: String,
     footer_text: String,
     admin_bar_style: String,
+    show_license_footer: bool,
+    show_license_badge: bool,
 }
 
 #[derive(Serialize)]
@@ -243,6 +245,8 @@ impl SiteView {
             default_license: config.default_license.clone().unwrap_or_default(),
             footer_text: config.footer_text.clone().unwrap_or_default(),
             admin_bar_style: config.admin_bar_style.clone().unwrap_or_else(|| "floating".to_string()),
+            show_license_footer: config.show_license_footer,
+            show_license_badge: config.show_license_badge,
         }
     }
 }

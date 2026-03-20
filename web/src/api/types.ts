@@ -195,6 +195,8 @@ export interface SiteConfig {
   default_license: string | null
   editor?: EditorConfig
   allow_custom_js: boolean
+  show_license_footer: boolean
+  show_license_badge: boolean
 }
 
 export interface SettingsResponse {
@@ -216,6 +218,8 @@ export interface UpdateSettings {
   editor_tinymist_lsp?: boolean
   editor_tinymist_path?: string
   admin_bar_style?: string
+  show_license_footer?: boolean
+  show_license_badge?: boolean
   homepage_theme?: string
   homepage_bg_effect?: string
   custom_snippets?: string

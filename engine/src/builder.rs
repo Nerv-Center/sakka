@@ -1096,7 +1096,10 @@ mod tests {
             oidc: vec![],
             footer_text: None,
             admin_bar_style: None,
+            show_license_footer: true,
+            show_license_badge: true,
             snippets: vec![],
+            security: Default::default(),
         }
     }
 

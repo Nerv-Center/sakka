@@ -76,18 +76,22 @@
             {{ post.body | safe }}
         </div>
 
+        {% if site.show_license_footer %}
         {% if post.license_badge %}
         <footer class="post-license">
+            {% if site.show_license_badge %}
             <a href="{{ post.license_url }}" rel="license">
                 <img src="{{ theme_static }}/licenses/{{ post.license_badge }}"
                      alt="{{ post.license_name }}" width="88" height="31" loading="lazy">
             </a>
+            {% endif %}
             <span>Licensed under <a href="{{ post.license_url }}" rel="license">{{ post.license_name }}</a></span>
         </footer>
         {% elif post.license %}
         <footer class="post-license">
             <span>{{ post.license }}</span>
         </footer>
+        {% endif %}
         {% endif %}
 
         {% if children | length > 0 %}

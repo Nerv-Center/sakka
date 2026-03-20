@@ -44,6 +44,8 @@ pub struct UpdateSettings {
     pub invite_ttl_hours: Option<u64>,
     // Reader experience settings (stored in DB)
     pub admin_bar_style: Option<String>,
+    pub show_license_footer: Option<bool>,
+    pub show_license_badge: Option<bool>,
     pub homepage_theme: Option<String>,
     pub homepage_bg_effect: Option<String>,
     pub custom_snippets: Option<String>,
@@ -77,6 +79,8 @@ pub async fn get_settings(
         default_license: overrides.default_license,
         editor:         config.editor.clone(),
         allow_custom_js: config.security.allow_custom_js,
+        show_license_footer: overrides.show_license_footer.unwrap_or(true),
+        show_license_badge:  overrides.show_license_badge.unwrap_or(true),
     };
 
     let themes = list_themes(&state.project_dir);
@@ -166,6 +170,12 @@ pub async fn update_settings(
             s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await?;
         }
     }
+    if let Some(v) = payload.show_license_footer {
+        s::set(&state.pool, s::SHOW_LICENSE_FOOTER, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.show_license_badge {
+        s::set(&state.pool, s::SHOW_LICENSE_BADGE, if v { "true" } else { "false" }).await?;
+    }
     if let Some(ref theme) = payload.homepage_theme {
         s::set(&state.pool, s::HOMEPAGE_THEME, theme).await?;
     }
@@ -236,6 +246,8 @@ pub async fn update_settings(
         default_license: overrides.default_license,
         editor:         config.editor.clone(),
         allow_custom_js: config.security.allow_custom_js,
+        show_license_footer: overrides.show_license_footer.unwrap_or(true),
+        show_license_badge:  overrides.show_license_badge.unwrap_or(true),
     };
 
     let themes = list_themes(&state.project_dir);

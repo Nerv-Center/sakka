@@ -16,6 +16,8 @@ const homepageTheme = ref('')
 const themes = ref<string[]>([])
 const postsPerPage = ref(10)
 const defaultLicense = ref('')
+const showLicenseFooter = ref(true)
+const showLicenseBadge = ref(true)
 const tinymistLsp = ref(true)
 const tinymistPath = ref('')
 
@@ -23,6 +25,7 @@ const error = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   defaultTheme.value, homepageTheme.value,
   postsPerPage.value, defaultLicense.value,
+  showLicenseFooter.value, showLicenseBadge.value,
   tinymistLsp.value, tinymistPath.value,
 ])
 
@@ -33,6 +36,8 @@ async function loadSettings() {
   themes.value = settings.themes
   postsPerPage.value = settings.config.posts_per_page ?? 10
   defaultLicense.value = settings.config.default_license ?? ''
+  showLicenseFooter.value = settings.config.show_license_footer ?? true
+  showLicenseBadge.value = settings.config.show_license_badge ?? true
   tinymistLsp.value = settings.config.editor?.tinymist_lsp ?? true
   tinymistPath.value = settings.config.editor?.tinymist_path ?? ''
   takeSnapshot()
@@ -60,6 +65,8 @@ async function saveSettings() {
     homepage_theme: homepageTheme.value || undefined,
     posts_per_page: postsPerPage.value,
     default_license: defaultLicense.value || undefined,
+    show_license_footer: showLicenseFooter.value,
+    show_license_badge: showLicenseBadge.value,
     editor_tinymist_lsp: tinymistLsp.value,
     editor_tinymist_path: tinymistPath.value || undefined,
   })
@@ -106,6 +113,33 @@ async function saveSettings() {
                 <LicensePicker v-model="defaultLicense" size="small" />
               </FormField>
             </div>
+          </div>
+
+          <div class="border-t border-gray-100 pt-3.5 space-y-3">
+            <label class="flex items-center gap-3 cursor-pointer">
+              <input
+                v-model="showLicenseFooter"
+                type="checkbox"
+                class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+              >
+              <div>
+                <span class="text-sm text-gray-900">Show license in post footer</span>
+                <p class="text-xs text-gray-400 mt-0.5">Display the license name and link at the bottom of each post.</p>
+              </div>
+            </label>
+
+            <label class="flex items-center gap-3 cursor-pointer" :class="{ 'op-40 pointer-events-none': !showLicenseFooter }">
+              <input
+                v-model="showLicenseBadge"
+                type="checkbox"
+                class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+                :disabled="!showLicenseFooter"
+              >
+              <div>
+                <span class="text-sm text-gray-900">Show license badge</span>
+                <p class="text-xs text-gray-400 mt-0.5">Show the license icon (e.g. Creative Commons badge) alongside the text.</p>
+              </div>
+            </label>
           </div>
         </div>
       </SectionCard>

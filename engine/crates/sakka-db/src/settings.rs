@@ -58,6 +58,10 @@ pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
 // Homepage background effect (JSON: {effect, stars, drift, speed, shooting, parallax})
 pub const HOMEPAGE_BG_EFFECT: &str = "site.homepage_bg_effect";
 
+// License display
+pub const SHOW_LICENSE_FOOTER: &str = "site.show_license_footer";
+pub const SHOW_LICENSE_BADGE:  &str = "site.show_license_badge";
+
 // Custom CSS (appended to theme style.css on build) — legacy, migrated to snippets
 pub const SITE_CUSTOM_CSS: &str = "site.custom_css";
 
@@ -95,6 +99,8 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
         footer_text:      non_empty(get(pool, SITE_FOOTER_TEXT).await?),
         admin_bar_style:  non_empty(get(pool, ADMIN_BAR_STYLE).await?),
         homepage_theme:   non_empty(get(pool, HOMEPAGE_THEME).await?),
+        show_license_footer: get(pool, SHOW_LICENSE_FOOTER).await?.map(|v| v != "false"),
+        show_license_badge:  get(pool, SHOW_LICENSE_BADGE).await?.map(|v| v != "false"),
     })
 }
 

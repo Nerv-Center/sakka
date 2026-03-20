@@ -45,6 +45,12 @@ pub struct SiteConfig {
     /// Admin bar style: "floating" or "strip" (DB-only).
     #[serde(default, skip_serializing)]
     pub admin_bar_style: Option<String>,
+    /// Show license footer on posts (DB-only). Defaults to true.
+    #[serde(default = "default_true", skip_serializing)]
+    pub show_license_footer: bool,
+    /// Show license badge/icon in the license footer (DB-only). Defaults to true.
+    #[serde(default = "default_true", skip_serializing)]
+    pub show_license_badge: bool,
     /// Security settings (e.g. allow_custom_js). Stored in sakka.toml.
     #[serde(default)]
     pub security: SecurityConfig,
@@ -320,6 +326,8 @@ pub struct SiteOverrides {
     pub footer_text:     Option<String>,
     pub admin_bar_style: Option<String>,
     pub homepage_theme:  Option<String>,
+    pub show_license_footer: Option<bool>,
+    pub show_license_badge:  Option<bool>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -336,6 +344,8 @@ pub struct SiteConfigPublic {
     pub default_license: Option<String>,
     pub editor: EditorConfig,
     pub allow_custom_js: bool,
+    pub show_license_footer: bool,
+    pub show_license_badge: bool,
 }
 
 impl From<&SiteConfig> for SiteConfigPublic {
@@ -351,6 +361,8 @@ impl From<&SiteConfig> for SiteConfigPublic {
             default_license: c.default_license.clone(),
             editor: c.editor.clone(),
             allow_custom_js: c.security.allow_custom_js,
+            show_license_footer: c.show_license_footer,
+            show_license_badge: c.show_license_badge,
         }
     }
 }
@@ -571,6 +583,8 @@ impl SiteConfig {
         if let Some(v) = &o.footer_text      { self.footer_text      = Some(v.clone()); }
         if let Some(v) = &o.admin_bar_style  { self.admin_bar_style  = Some(v.clone()); }
         if let Some(v) = &o.homepage_theme   { self.homepage_theme   = Some(v.clone()); }
+        if let Some(v) = o.show_license_footer { self.show_license_footer = v; }
+        if let Some(v) = o.show_license_badge  { self.show_license_badge  = v; }
     }
 }
 
@@ -766,6 +780,8 @@ backend = "local"
             oidc: vec![],
             footer_text: None,
             admin_bar_style: None,
+            show_license_footer: true,
+            show_license_badge: true,
             security: SecurityConfig::default(),
         };
 
