@@ -1,0 +1,390 @@
+use sqlx::SqlitePool;
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct CategoryRow {
+    pub space: String,
+    pub slug: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: i32,
+}
+
+pub async fn list(pool: &SqlitePool, space: &str) -> Result<Vec<CategoryRow>, sqlx::Error> {
+    sqlx::query_as::<_, CategoryRow>(
+        "SELECT space, slug, name, description, icon, color, sort_order
+         FROM categories WHERE space = ? ORDER BY sort_order, name",
+    )
+    .bind(space)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn get(
+    pool: &SqlitePool,
+    space: &str,
+    slug: &str,
+) -> Result<Option<CategoryRow>, sqlx::Error> {
+    sqlx::query_as::<_, CategoryRow>(
+        "SELECT space, slug, name, description, icon, color, sort_order
+         FROM categories WHERE space = ? AND slug = ?",
+    )
+    .bind(space)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn insert(pool: &SqlitePool, row: &CategoryRow) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO categories (space, slug, name, description, icon, color, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&row.space)
+    .bind(&row.slug)
+    .bind(&row.name)
+    .bind(&row.description)
+    .bind(&row.icon)
+    .bind(&row.color)
+    .bind(row.sort_order)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn update(
+    pool: &SqlitePool,
+    space: &str,
+    slug: &str,
+    row: &CategoryRow,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE categories SET name = ?, description = ?, icon = ?, color = ?, sort_order = ?
+         WHERE space = ? AND slug = ?",
+    )
+    .bind(&row.name)
+    .bind(&row.description)
+    .bind(&row.icon)
+    .bind(&row.color)
+    .bind(row.sort_order)
+    .bind(space)
+    .bind(slug)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete(pool: &SqlitePool, space: &str, slug: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM categories WHERE space = ? AND slug = ?")
+        .bind(space)
+        .bind(slug)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn rename(
+    pool: &SqlitePool,
+    space: &str,
+    old_slug: &str,
+    new_slug: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE categories SET slug = ? WHERE space = ? AND slug = ?")
+        .bind(new_slug)
+        .bind(space)
+        .bind(old_slug)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Delete all categories for a space (used when deleting the space).
+pub async fn delete_all_for_space(pool: &SqlitePool, space: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM categories WHERE space = ?")
+        .bind(space)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Move categories when a space is renamed.
+pub async fn move_to_space(
+    pool: &SqlitePool,
+    old_space: &str,
+    new_space: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE categories SET space = ? WHERE space = ?")
+        .bind(new_space)
+        .bind(old_space)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn exists(pool: &SqlitePool, space: &str, slug: &str) -> Result<bool, sqlx::Error> {
+    let row: (i32,) =
+        sqlx::query_as("SELECT COUNT(*) FROM categories WHERE space = ? AND slug = ?")
+            .bind(space)
+            .bind(slug)
+            .fetch_one(pool)
+            .await?;
+    Ok(row.0 > 0)
+}
+
+/// Count categories in a space.
+pub async fn count(pool: &SqlitePool, space: &str) -> Result<i64, sqlx::Error> {
+    let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM categories WHERE space = ?")
+        .bind(space)
+        .fetch_one(pool)
+        .await?;
+    Ok(row.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::init_in_memory;
+
+    async fn setup() -> SqlitePool {
+        let pool = init_in_memory().await.unwrap();
+        // Insert a space first (FK constraint)
+        crate::spaces::insert(
+            &pool,
+            &crate::spaces::SpaceRow {
+                slug: "blog".into(),
+                name: "Blog".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_display: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+            },
+        )
+        .await
+        .unwrap();
+        pool
+    }
+
+    fn test_cat(slug: &str, name: &str) -> CategoryRow {
+        CategoryRow {
+            space: "blog".into(),
+            slug: slug.into(),
+            name: name.into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn insert_and_get() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+
+        let fetched = get(&pool, "blog", "general").await.unwrap().unwrap();
+        assert_eq!(fetched.name, "General");
+    }
+
+    #[tokio::test]
+    async fn get_nonexistent_returns_none() {
+        let pool = setup().await;
+        let fetched = get(&pool, "blog", "nope").await.unwrap();
+        assert!(fetched.is_none());
+    }
+
+    #[tokio::test]
+    async fn list_returns_space_categories() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        insert(&pool, &test_cat("tutorials", "Tutorials")).await.unwrap();
+
+        let all = list(&pool, "blog").await.unwrap();
+        assert_eq!(all.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn list_filters_by_space() {
+        let pool = setup().await;
+        crate::spaces::insert(
+            &pool,
+            &crate::spaces::SpaceRow {
+                slug: "wiki".into(),
+                name: "Wiki".into(),
+                description: None,
+                theme: None,
+                space_type: "wiki".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_display: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+            },
+        )
+        .await
+        .unwrap();
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        insert(&pool, &CategoryRow {
+            space: "wiki".into(),
+            slug: "guides".into(),
+            name: "Guides".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        }).await.unwrap();
+
+        let blog_cats = list(&pool, "blog").await.unwrap();
+        assert_eq!(blog_cats.len(), 1);
+        let wiki_cats = list(&pool, "wiki").await.unwrap();
+        assert_eq!(wiki_cats.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn update_fields() {
+        let pool = setup().await;
+        let mut cat = test_cat("general", "General");
+        insert(&pool, &cat).await.unwrap();
+
+        cat.name = "Updated".into();
+        cat.icon = Some("📝".into());
+        cat.color = Some("#ff0000".into());
+        update(&pool, "blog", "general", &cat).await.unwrap();
+
+        let fetched = get(&pool, "blog", "general").await.unwrap().unwrap();
+        assert_eq!(fetched.name, "Updated");
+        assert_eq!(fetched.icon.as_deref(), Some("📝"));
+        assert_eq!(fetched.color.as_deref(), Some("#ff0000"));
+    }
+
+    #[tokio::test]
+    async fn delete_removes_category() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        assert!(exists(&pool, "blog", "general").await.unwrap());
+
+        delete(&pool, "blog", "general").await.unwrap();
+        assert!(!exists(&pool, "blog", "general").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn rename_changes_slug() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("old", "Old")).await.unwrap();
+
+        rename(&pool, "blog", "old", "new").await.unwrap();
+        assert!(!exists(&pool, "blog", "old").await.unwrap());
+        assert!(exists(&pool, "blog", "new").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn cascade_delete_on_space_removal() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        assert_eq!(count(&pool, "blog").await.unwrap(), 1);
+
+        crate::spaces::delete(&pool, "blog").await.unwrap();
+        assert_eq!(count(&pool, "blog").await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn move_to_space_updates_all() {
+        let pool = setup().await;
+        crate::spaces::insert(
+            &pool,
+            &crate::spaces::SpaceRow {
+                slug: "new-blog".into(),
+                name: "New Blog".into(),
+                description: None,
+                theme: None,
+                space_type: "blog".into(),
+                layout: None,
+                sections_json: None,
+                cover: None,
+                cover_display: None,
+                visibility: "public".into(),
+                default_visibility: None,
+                default_license: None,
+                sort_order: 0,
+            },
+        )
+        .await
+        .unwrap();
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        insert(&pool, &test_cat("tutorials", "Tutorials")).await.unwrap();
+
+        move_to_space(&pool, "blog", "new-blog").await.unwrap();
+        assert_eq!(count(&pool, "blog").await.unwrap(), 0);
+        assert_eq!(count(&pool, "new-blog").await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn count_empty_space() {
+        let pool = setup().await;
+        assert_eq!(count(&pool, "blog").await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn duplicate_space_slug_fails() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        let result = insert(&pool, &test_cat("general", "Different")).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn insert_nonexistent_space_fails() {
+        let pool = setup().await;
+        let cat = CategoryRow {
+            space: "nonexistent".into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        };
+        let result = insert(&pool, &cat).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn unicode_icon_and_name() {
+        let pool = setup().await;
+        let mut cat = test_cat("guides", "ガイド");
+        cat.icon = Some("📚".into());
+        insert(&pool, &cat).await.unwrap();
+
+        let fetched = get(&pool, "blog", "guides").await.unwrap().unwrap();
+        assert_eq!(fetched.name, "ガイド");
+        assert_eq!(fetched.icon.as_deref(), Some("📚"));
+    }
+
+    #[tokio::test]
+    async fn delete_all_for_space_removes_all() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        insert(&pool, &test_cat("tutorials", "Tutorials")).await.unwrap();
+        assert_eq!(count(&pool, "blog").await.unwrap(), 2);
+
+        delete_all_for_space(&pool, "blog").await.unwrap();
+        assert_eq!(count(&pool, "blog").await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn exists_false_for_wrong_space() {
+        let pool = setup().await;
+        insert(&pool, &test_cat("general", "General")).await.unwrap();
+        assert!(!exists(&pool, "wiki", "general").await.unwrap());
+    }
+}

@@ -7,6 +7,7 @@ use sqlx::SqlitePool;
 
 pub mod api_tokens;
 pub mod audit;
+pub mod categories;
 pub mod honeypot;
 pub mod invitations;
 pub mod media;
@@ -16,6 +17,7 @@ pub mod permissions;
 pub mod posts;
 pub mod sessions;
 pub mod settings;
+pub mod spaces;
 pub mod totp;
 pub mod user_preferences;
 pub mod users;
