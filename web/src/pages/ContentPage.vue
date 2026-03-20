@@ -30,7 +30,7 @@ const error = ref('')
 // Filters (seeded from query params if present)
 const search = ref('')
 const filterSpace = ref((route.query.space as string) || '')
-const filterCategory = ref((route.query.category as string) || '')
+const filterCategory = ref<string[]>(route.query.category ? [route.query.category as string] : [])
 const filterStatus = ref<'' | 'published' | 'draft'>('')
 const filterType = ref('')
 const includeTags = ref<string[]>([])
@@ -46,7 +46,7 @@ const { loading } = usePageLoad(async () => {
 
 // Reset category when space changes
 watch(filterSpace, () => {
-  filterCategory.value = ''
+  filterCategory.value = []
 })
 
 const uniqueSpaces = computed(() => {
@@ -92,10 +92,9 @@ const spaceOptions = computed(() => [
   ...uniqueSpaces.value.map(s => ({ name: s, slug: s })),
 ])
 
-const categoryOptions = computed(() => [
-  { name: 'All categories', slug: '' },
-  ...uniqueCategories.value.map(c => ({ name: c, slug: c })),
-])
+const categoryOptions = computed(() =>
+  uniqueCategories.value.map(c => ({ name: c, slug: c }))
+)
 
 const statusOptions = [
   { name: 'All status', slug: '' },
@@ -116,7 +115,7 @@ const filteredPosts = computed(() => {
       if (!matches) return false
     }
     if (filterSpace.value && post.space !== filterSpace.value) return false
-    if (filterCategory.value && post.category !== filterCategory.value) return false
+    if (filterCategory.value.length > 0 && !filterCategory.value.includes(post.category)) return false
     if (filterStatus.value === 'published' && post.draft) return false
     if (filterStatus.value === 'draft' && !post.draft) return false
     if (filterType.value && spaceTypeMap.value[post.space] !== filterType.value) return false
@@ -127,7 +126,7 @@ const filteredPosts = computed(() => {
 })
 
 const hasActiveFilters = computed(() =>
-  search.value || filterSpace.value || filterCategory.value || filterStatus.value || filterType.value
+  search.value || filterSpace.value || filterCategory.value.length > 0 || filterStatus.value || filterType.value
   || includeTags.value.length > 0 || excludeTags.value.length > 0
 )
 
@@ -348,7 +347,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
   <NewPostModal
     v-if="showNewPost"
     :initial-space="filterSpace"
-    :initial-category="filterCategory"
+    :initial-category="filterCategory[0] ?? ''"
     @confirm="handleNewPostConfirm"
     @close="showNewPost = false"
   />

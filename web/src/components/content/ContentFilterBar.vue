@@ -14,7 +14,7 @@ defineEmits<{
 
 const search = defineModel<string>('search', { required: true })
 const filterSpace = defineModel<string>('filterSpace', { required: true })
-const filterCategory = defineModel<string>('filterCategory', { required: true })
+const filterCategory = defineModel<string[]>('filterCategory', { required: true })
 const filterStatus = defineModel<string>('filterStatus', { required: true })
 const filterType = defineModel<string>('filterType', { required: true })
 const includeTags = defineModel<string[]>('includeTags', { required: true })
@@ -23,14 +23,14 @@ const excludeTags = defineModel<string[]>('excludeTags', { required: true })
 const tagFilterCount = computed(() => includeTags.value.length + excludeTags.value.length)
 
 const hasActiveFilters = computed(() =>
-  search.value || filterSpace.value || filterCategory.value || filterStatus.value || filterType.value
+  search.value || filterSpace.value || filterCategory.value.length > 0 || filterStatus.value || filterType.value
   || includeTags.value.length > 0 || excludeTags.value.length > 0
 )
 
 function clearFilter(key: 'search' | 'space' | 'category' | 'status' | 'type') {
   if (key === 'search') search.value = ''
-  else if (key === 'space') { filterSpace.value = ''; filterCategory.value = '' }
-  else if (key === 'category') filterCategory.value = ''
+  else if (key === 'space') { filterSpace.value = ''; filterCategory.value = [] }
+  else if (key === 'category') filterCategory.value = []
   else if (key === 'status') filterStatus.value = ''
   else if (key === 'type') filterType.value = ''
 }
@@ -52,7 +52,7 @@ const typeOptions = [
 function clearAllFilters() {
   search.value = ''
   filterSpace.value = ''
-  filterCategory.value = ''
+  filterCategory.value = []
   filterStatus.value = ''
   filterType.value = ''
   includeTags.value = []
@@ -73,7 +73,7 @@ function clearAllFilters() {
       >
     </div>
     <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="All spaces" />
-    <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="All categories" :disabled="!filterSpace" />
+    <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="All categories" :disabled="!filterSpace" multiple />
     <button
       class="input-base w-auto flex items-center gap-1.5 cursor-pointer"
       @click="$emit('open-tag-filter')"
@@ -102,11 +102,12 @@ function clearAllFilters() {
       <button class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="clearFilter('space')">&times;</button>
     </span>
     <span
-      v-if="filterCategory"
+      v-for="cat in filterCategory"
+      :key="'cat-' + cat"
       class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700"
     >
-      category: {{ filterCategory }}
-      <button class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="clearFilter('category')">&times;</button>
+      {{ cat }}
+      <button class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none" @click="filterCategory = filterCategory.filter(c => c !== cat)">&times;</button>
     </span>
     <span
       v-for="tag in includeTags"
