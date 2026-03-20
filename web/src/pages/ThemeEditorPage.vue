@@ -19,6 +19,7 @@ import VarFieldList from '@/components/theme/VarFieldList.vue'
 import FontManager from '@/components/theme/FontManager.vue'
 import BackgroundPanel from '@/components/theme/BackgroundPanel.vue'
 import type { BgEffect } from '@/components/theme/BackgroundPanel.vue'
+import BodyPanel from '@/components/theme/BodyPanel.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
@@ -189,6 +190,11 @@ const currentBgColor = computed(() => {
 const currentBgImage = computed(() => {
   const v = cssVars.value.find(v => v.name === 'bg-image')
   return v?.value ?? 'none'
+})
+
+const currentContentBg = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'content-bg')
+  return v?.value ?? 'var(--bg)'
 })
 
 // --- Seed palette ---
@@ -557,6 +563,16 @@ function refreshPreview() {
           @update:bg-effect="bgEffect = $event"
         />
 
+        <!-- Body panel (content area background) -->
+        <BodyPanel
+          v-if="activeGroup === 'body'"
+          :content-bg="currentContentBg"
+          :resolved-bg="currentBgColor"
+          :read-only="isReadOnly"
+          :original-content-bg="originalVars['content-bg']"
+          @update:content-bg="updateCssVar('content-bg', $event)"
+        />
+
         <!-- Seed section (Colors group only) -->
         <template v-if="activeGroup === 'colors' && !isReadOnly">
           <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Seed</h3>
@@ -594,7 +610,7 @@ function refreshPreview() {
         >Manual</h3>
 
         <!-- Variable fields (groups with custom UI are excluded) -->
-        <div v-if="activeGroupVars.length > 0 && activeGroup !== 'background'">
+        <div v-if="activeGroupVars.length > 0 && activeGroup !== 'background' && activeGroup !== 'body'">
           <VarFieldList
             :vars="activeGroupVars"
             :read-only="isReadOnly"
@@ -605,7 +621,7 @@ function refreshPreview() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="activeGroup !== 'background' && activeGroupVars.length === 0" class="text-sm text-gray-400">
+        <div v-else-if="activeGroup !== 'background' && activeGroup !== 'body' && activeGroupVars.length === 0" class="text-sm text-gray-400">
           No {{ editMode }} mode overrides for this group.
         </div>
       </template>

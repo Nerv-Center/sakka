@@ -146,10 +146,16 @@ export const VAR_GROUPS: VarGroup[] = [
     vars: ['bg', 'bg-image'], // Rendered by BackgroundPanel, not VarFieldList
   },
   {
+    key: 'body',
+    label: 'Body',
+    icon: 'i-carbon-content-view',
+    vars: ['content-bg'], // Rendered by BodyPanel, not VarFieldList
+  },
+  {
     key: 'sections',
     label: 'Sections',
     icon: 'i-carbon-template',
-    vars: ['nav-bg', 'content-bg', 'footer-bg'],
+    vars: ['nav-bg', 'footer-bg'],
   },
   {
     key: 'decoration',

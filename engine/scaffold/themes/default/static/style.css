@@ -88,10 +88,6 @@ body {
     pointer-events: none;
 }
 
-/* Homepage: let the page background show through */
-body.page-home main {
-    background: transparent;
-}
 
 body::after {
     content: '';
@@ -282,7 +278,6 @@ a.broadsheet-col-article:hover, a.wiki-lane-page:hover {
 a.wikilink { font-style: italic; }
 
 main {
-    background: var(--content-bg);
     position: relative;
     z-index: 2;
 }
@@ -292,6 +287,8 @@ main {
     margin: 2rem auto;
     padding: 0 1rem;
     transition: max-width 0.3s ease;
+    background: var(--content-bg);
+    border-radius: var(--radius);
 }
 
 .site-footer {

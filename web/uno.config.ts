@@ -15,7 +15,7 @@ export default defineConfig({
     'i-carbon-image',
     'i-carbon-star',
     'i-carbon-template',
-    'i-sakka-effects',
+    'i-carbon-content-view',
     'i-carbon-fit-to-width',
     // Block registry icons (applied via dynamic :class)
     'i-carbon-folder',
