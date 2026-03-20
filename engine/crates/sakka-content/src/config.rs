@@ -84,6 +84,19 @@ pub struct SiteConfig {
     /// Security settings (e.g. allow_custom_js). Stored in sakka.toml.
     #[serde(default)]
     pub security: SecurityConfig,
+    /// Error reporting config. Stored in sakka.toml.
+    #[serde(default)]
+    pub monitoring: MonitoringConfig,
+}
+
+/// `[monitoring]` section — error reporting backend config.
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+#[serde(default)]
+pub struct MonitoringConfig {
+    pub enabled: bool,
+    pub dsn: String,
+    pub environment: Option<String>,
+    pub sample_rate: Option<f32>,
 }
 
 /// Security configuration. Stored in `[security]` section of sakka.toml.

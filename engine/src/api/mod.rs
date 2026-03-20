@@ -332,6 +332,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(oidc_routes)
         .route("/auth/oidc/providers", get(oidc::list_providers))
         .route("/auth/bootstrap", get(auth::bootstrap_status))
+        .route("/health", get(|| async { (StatusCode::OK, "ok") }))
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
         .route("/spaces/{space}", get(spaces::get_one))

@@ -5,6 +5,7 @@ members = [
     "crates/sakka-git",
     "crates/sakka-media",
     "crates/sakka-analytics",
+    "crates/sakka-monitor",
 ]
 
 [workspace.package]
@@ -28,6 +29,9 @@ sakka-media = { path = "crates/sakka-media", optional = true }
 
 # Opt-in analytics injection (--features analytics)
 sakka-analytics = { path = "crates/sakka-analytics", optional = true }
+
+# Opt-in error reporting (--features monitor)
+sakka-monitor = { path = "crates/sakka-monitor", optional = true }
 
 # Binary-layer deps: CLI, auth handlers, API middleware
 rayon              = "1"
@@ -90,3 +94,5 @@ serve = [
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]
+monitor = ["dep:sakka-monitor"]
+monitor-sentry = ["monitor", "sakka-monitor/sentry"]
