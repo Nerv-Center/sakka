@@ -2,6 +2,26 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.51.0 - 2026-03-20
+#### Features
+- add custom navigation and split home editor into Header/Content/Footer tabs - (a1218ef) - 0xdev
+
+- - -
+
+## engine-0.49.0 - 2026-03-20
+#### Features
+- add custom navigation and split home editor into Header/Content/Footer tabs - (a1218ef) - 0xdev
+
+- - -
+
+## 0.55.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.49.0
+- web bumped to web-0.51.0
+### Global changes
+
+- - -
+
 ## engine-0.48.0 - 2026-03-20
 #### Features
 - add sakka-analytics crate for opt-in visitor analytics - (3384001) - 0xdev
