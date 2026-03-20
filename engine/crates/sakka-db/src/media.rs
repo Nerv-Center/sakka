@@ -111,6 +111,16 @@ pub async fn list_with_usernames(
         .collect())
 }
 
+pub async fn list_by_backend(pool: &SqlitePool, backend: &str) -> Result<Vec<MediaRow>> {
+    let rows = sqlx::query_as::<_, MediaRow>(
+        "SELECT * FROM media WHERE backend = ? ORDER BY filename",
+    )
+    .bind(backend)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn delete(pool: &SqlitePool, filename: &str) -> Result<()> {
     sqlx::query("DELETE FROM media WHERE filename = ?")
         .bind(filename)

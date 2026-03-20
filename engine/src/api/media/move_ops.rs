@@ -6,6 +6,8 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use sha2::{Digest, Sha256};
+
 use crate::api::auth::AuthUser;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
@@ -313,6 +315,148 @@ pub async fn bulk_move(
     }
 
     Ok(Json(BulkMoveResponse { moved, failed }))
+}
+
+// ── Backend migration ────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct MigrateRequest {
+    pub source: String,
+    pub destination: String,
+    /// Specific filenames to migrate. If empty, migrates all files from source.
+    #[serde(default)]
+    pub filenames: Vec<String>,
+    /// Delete files from source backend after successful transfer.
+    #[serde(default)]
+    pub delete_source: bool,
+}
+
+#[derive(Serialize)]
+pub struct MigrateResponse {
+    pub migrated: usize,
+    pub skipped: usize,
+    pub failed: Vec<BulkDeleteFailure>,
+}
+
+/// `POST /api/admin/media/migrate`
+///
+/// Copy files from one storage backend to another, updating DB records.
+/// Optionally deletes source files after successful transfer.
+pub async fn migrate(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<MigrateRequest>,
+) -> Result<Json<MigrateResponse>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if body.source == body.destination {
+        return Err(ApiError::bad_request("Source and destination backends must be different"));
+    }
+
+    let src = state.backend(&body.source)
+        .ok_or_else(|| ApiError::bad_request(format!("Source backend '{}' not found", body.source)))?
+        .clone();
+    let dst = state.backend(&body.destination)
+        .ok_or_else(|| ApiError::bad_request(format!("Destination backend '{}' not found", body.destination)))?
+        .clone();
+
+    // Determine which files to migrate
+    let files: Vec<sakka_db::media::MediaRow> = if body.filenames.is_empty() {
+        sakka_db::media::list_by_backend(&state.pool, &body.source).await
+            .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?
+    } else {
+        let mut rows = Vec::new();
+        for name in &body.filenames {
+            if let Some(row) = sakka_db::media::find(&state.pool, name).await
+                .map_err(|e| ApiError::internal(format!("DB lookup failed: {e}")))? {
+                if row.backend == body.source {
+                    rows.push(row);
+                }
+                // If file is on a different backend, it's silently skipped
+            }
+        }
+        rows
+    };
+
+    let mut migrated = 0usize;
+    let skipped = 0usize;
+    let mut failed = Vec::new();
+
+    for row in &files {
+        // Read from source
+        let data = match src.get(&row.filename).await {
+            Ok(d) => d,
+            Err(e) => {
+                failed.push(BulkDeleteFailure {
+                    filename: row.filename.clone(),
+                    error: format!("read failed: {e}"),
+                });
+                continue;
+            }
+        };
+
+        // Verify checksum
+        let hash = format!("{:x}", Sha256::digest(&data));
+        if hash != row.sha256 {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: format!("checksum mismatch: expected {} got {}", row.sha256, hash),
+            });
+            continue;
+        }
+
+        // Write to destination
+        if let Err(e) = dst.upload(&row.filename, &data, &row.content_type).await {
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: format!("upload failed: {e}"),
+            });
+            continue;
+        }
+
+        // Update DB to point to new backend
+        if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     row.filename.clone(),
+            content_type: row.content_type.clone(),
+            size:         row.size,
+            sha256:       row.sha256.clone(),
+            uploaded_at:  row.uploaded_at,
+            uploaded_by:  row.uploaded_by,
+            backend:      body.destination.clone(),
+        }).await {
+            // Uploaded but DB update failed — try to clean up
+            let _ = dst.delete(&row.filename).await;
+            failed.push(BulkDeleteFailure {
+                filename: row.filename.clone(),
+                error: format!("DB update failed: {e}"),
+            });
+            continue;
+        }
+
+        // Delete from source if requested
+        if body.delete_source {
+            if let Err(e) = src.delete(&row.filename).await {
+                // File is migrated and DB updated — source delete is best-effort
+                eprintln!("migrate: source delete failed for {}: {e}", row.filename);
+            }
+        }
+
+        migrated += 1;
+    }
+
+    let detail = format!(
+        "migrated {} files from {} to {}{}",
+        migrated, body.source, body.destination,
+        if body.delete_source { " (source deleted)" } else { "" },
+    );
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::SETTINGS_UPDATE,
+        Some("media"), None,
+        Some(&detail), None,
+    ).await;
+
+    Ok(Json(MigrateResponse { migrated, skipped, failed }))
 }
 
 #[cfg(test)]

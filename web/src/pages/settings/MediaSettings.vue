@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getMediaConfig, upsertBackendConfig, deleteBackendConfig } from '@/api/client'
+import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/client'
 import type { MediaConfigResponse, BackendConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { toErrorMessage } from '@/utils/error'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -140,6 +141,36 @@ async function addBackend() {
 
 function backendInfo(b: BackendConfigResponse): BackendConfigResponse {
   return b
+}
+
+// --- Migration ---
+const migrateSource = ref('')
+const migrateDest = ref('')
+const migrateDeleteSource = ref(false)
+const migrating = ref(false)
+const migrateResult = ref<{ migrated: number; failed: { filename: string; error: string }[] } | null>(null)
+
+const hasMultipleBackends = computed(() => (config.value?.backends.length ?? 0) >= 2)
+
+const migrateBackendOptions = computed(() =>
+  (config.value?.backends ?? []).map(b => ({ name: b.name, slug: b.name }))
+)
+
+async function runMigration() {
+  if (!migrateSource.value || !migrateDest.value) return
+  migrating.value = true
+  migrateResult.value = null
+  error.value = ''
+  try {
+    const result = await migrateMedia(migrateSource.value, migrateDest.value, {
+      deleteSource: migrateDeleteSource.value,
+    })
+    migrateResult.value = result
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Migration failed')
+  } finally {
+    migrating.value = false
+  }
 }
 </script>
 
@@ -300,6 +331,71 @@ function backendInfo(b: BackendConfigResponse): BackendConfigResponse {
             <button class="text-xs text-gray-400 hover:text-gray-600" @click="showNewForm = false">
               Cancel
             </button>
+          </div>
+        </div>
+      </SectionCard>
+
+      <!-- Migration -->
+      <SectionCard v-if="hasMultipleBackends" title="Migrate Files">
+        <p class="text-xs text-gray-400 -mt-3 mb-4">
+          Copy all files from one backend to another. Useful when switching storage providers.
+        </p>
+
+        <div class="space-y-3.5">
+          <div class="flex gap-4">
+            <div class="flex-1">
+              <FormField label="From">
+                <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" placeholder="Source backend" />
+              </FormField>
+            </div>
+            <div class="flex items-center pt-5 text-gray-300">
+              <div class="i-carbon-arrow-right text-lg" />
+            </div>
+            <div class="flex-1">
+              <FormField label="To">
+                <SearchSelect v-model="migrateDest" :options="migrateBackendOptions" placeholder="Destination backend" />
+              </FormField>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-3 cursor-pointer">
+            <input
+              v-model="migrateDeleteSource"
+              type="checkbox"
+              class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+            >
+            <div>
+              <span class="text-sm text-gray-900">Delete from source after transfer</span>
+              <p class="text-xs text-gray-400 mt-0.5">Remove files from the source backend once copied successfully.</p>
+            </div>
+          </label>
+
+          <div class="flex items-center gap-3">
+            <button
+              class="btn-primary text-xs"
+              :disabled="migrating || !migrateSource || !migrateDest || migrateSource === migrateDest"
+              @click="runMigration"
+            >
+              {{ migrating ? 'Migrating...' : 'Migrate' }}
+            </button>
+            <span v-if="migrateSource === migrateDest && migrateSource" class="text-xs text-orange-400">
+              Source and destination must be different
+            </span>
+          </div>
+
+          <!-- Result -->
+          <div v-if="migrateResult" class="rounded-lg p-3 text-sm" :class="migrateResult.failed.length ? 'bg-amber-50 border border-amber-200' : 'bg-green-50 border border-green-200'">
+            <p :class="migrateResult.failed.length ? 'text-amber-800' : 'text-green-800'">
+              {{ migrateResult.migrated }} file{{ migrateResult.migrated === 1 ? '' : 's' }} migrated
+              <template v-if="migrateResult.failed.length">
+                · {{ migrateResult.failed.length }} failed
+              </template>
+            </p>
+            <ul v-if="migrateResult.failed.length" class="mt-2 space-y-1">
+              <li v-for="f in migrateResult.failed" :key="f.filename" class="text-xs text-amber-700">
+                <span class="font-mono">{{ f.filename }}</span> — {{ f.error }}
+              </li>
+            </ul>
           </div>
         </div>
       </SectionCard>

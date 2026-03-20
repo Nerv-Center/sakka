@@ -454,6 +454,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
         .route("/admin/media/bulk-move",         post(media::bulk_move))
         .route("/admin/media/move",              post(media::move_file))
+        .route("/admin/media/migrate",            post(media::migrate))
         .route("/admin/media/download-zip",      post(media::download_zip))
         .route("/admin/media/usage/{*filename}", get(media::usage))
         .route("/admin/honeypot",             get(honeypot_handler::list))

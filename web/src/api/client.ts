@@ -348,6 +348,19 @@ export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise
   })
 }
 
+export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[] }> {
+  return request('/admin/media/migrate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source,
+      destination,
+      filenames: options?.filenames ?? [],
+      delete_source: options?.deleteSource ?? false,
+    }),
+  })
+}
+
 // --- Themes ---
 
 export function listThemes(): Promise<ThemeInfo[]> {

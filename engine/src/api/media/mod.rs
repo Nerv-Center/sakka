@@ -19,7 +19,7 @@ use crate::serve::AppState;
 
 use super::{require_admin, require_owner_or_editor, ApiError};
 
-pub use move_ops::{move_file, bulk_move};
+pub use move_ops::{move_file, bulk_move, migrate};
 use validation::{
     has_allowed_extension, validate_magic_bytes, validate_svg_safe, sanitize_filename,
     MAX_FILE_SIZE,
