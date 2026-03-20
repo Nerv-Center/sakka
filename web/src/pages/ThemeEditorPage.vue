@@ -17,6 +17,7 @@ import { useColorPicker } from '@/composables/useColorPicker'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import VarFieldList from '@/components/theme/VarFieldList.vue'
 import FontManager from '@/components/theme/FontManager.vue'
+import GradientEditor from '@/components/theme/GradientEditor.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
@@ -204,22 +205,12 @@ const gradientPreview = computed(() => {
   return `linear-gradient(${gradientDirection.value}, ${stops})`
 })
 
-function addGradientStop() {
-  const last = gradientStops.value[gradientStops.value.length - 1]
-  gradientStops.value.push({
-    color: last?.color ?? '#000000',
-    position: Math.min((last?.position ?? 50) + 20, 100),
-  })
-}
-
-function removeGradientStop(index: number) {
-  if (gradientStops.value.length > 2) {
-    gradientStops.value.splice(index, 1)
-  }
-}
-
 function applyGradient() {
-  updateCssVar('bg-image', gradientPreview.value)
+  applyBgImage(gradientPreview.value)
+}
+
+function applyBgImage(value: string) {
+  updateCssVar('bg-image', value)
 }
 
 const CSS_BG_PRESETS = [
@@ -697,74 +688,19 @@ function refreshPreview() {
                 class="h-8 rounded border border-gray-200 cursor-pointer transition-all hover:border-indigo-400 hover:scale-105 p-0"
                 :style="{ background: preset.value }"
                 :title="preset.name"
-                @click="updateCssVar('bg-image', preset.value)"
+                @click="applyBgImage(preset.value)"
               ></button>
             </div>
 
             <!-- Gradient builder -->
             <label class="text-xs text-gray-500 block mb-1.5">Custom Gradient</label>
-            <div
-              class="h-10 rounded-md border border-gray-200 mb-2"
-              :style="{ background: gradientPreview }"
-            ></div>
-
-            <label class="text-xs text-gray-400 block mb-1">Direction</label>
-            <select
-              v-model="gradientDirection"
-              :disabled="isReadOnly"
-              class="w-full px-2 py-1 text-xs rounded border border-gray-300 bg-white outline-none focus:border-indigo-400 mb-2"
-            >
-              <option value="to bottom">Top → Bottom</option>
-              <option value="to top">Bottom → Top</option>
-              <option value="to right">Left → Right</option>
-              <option value="135deg">Diagonal ↘</option>
-              <option value="45deg">Diagonal ↗</option>
-              <option value="to bottom right">Corner ↘</option>
-            </select>
-
-            <label class="text-xs text-gray-400 block mb-1">Color Stops</label>
-            <div v-for="(stop, i) in gradientStops" :key="i" class="flex items-center gap-1.5 mb-1.5">
-              <input
-                type="color"
-                v-model="stop.color"
-                :disabled="isReadOnly"
-                class="w-6 h-6 rounded border border-gray-300 cursor-pointer p-0"
-              >
-              <input
-                type="text"
-                v-model="stop.color"
-                :disabled="isReadOnly"
-                class="flex-1 px-1.5 py-0.5 text-xs font-mono rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
-              >
-              <input
-                type="number"
-                v-model.number="stop.position"
-                :disabled="isReadOnly"
-                min="0" max="100"
-                class="w-12 px-1 py-0.5 text-xs rounded border border-gray-300 bg-white outline-none focus:border-indigo-400 text-center"
-              >
-              <span class="text-[10px] text-gray-300">%</span>
-              <button
-                v-if="gradientStops.length > 2"
-                :disabled="isReadOnly"
-                class="text-gray-300 hover:text-red-400 bg-transparent border-none cursor-pointer p-0.5"
-                @click="removeGradientStop(i)"
-              >
-                <div class="i-carbon-close text-xs"></div>
-              </button>
-            </div>
-            <div class="flex gap-2 mt-2">
-              <button
-                :disabled="isReadOnly"
-                class="px-2 py-1 text-xs rounded bg-gray-100 text-gray-600 hover:bg-gray-200 border-none cursor-pointer transition-colors"
-                @click="addGradientStop"
-              >+ Stop</button>
-              <button
-                :disabled="isReadOnly"
-                class="px-2.5 py-1 text-xs rounded bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors"
-                @click="applyGradient"
-              >Apply</button>
-            </div>
+            <GradientEditor
+              v-model:stops="gradientStops"
+              v-model:direction="gradientDirection"
+              :read-only="isReadOnly"
+              :original-value="originalVars['bg-image']"
+              @apply="applyGradient"
+            />
           </template>
 
           <!-- Wallpaper tab -->
