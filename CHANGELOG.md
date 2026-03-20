@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.50.0 - 2026-03-20
+#### Features
+- add contacts page with linktree-style layout - (badb392) - 0xdev
+- add media migration tool for cross-backend file transfer - (a09672c) - 0xdev
+
+- - -
+
+## engine-0.47.0 - 2026-03-20
+#### Features
+- add contacts page with linktree-style layout - (badb392) - 0xdev
+- add media migration tool for cross-backend file transfer - (a09672c) - 0xdev
+
+- - -
+
+## 0.53.0 - 2026-03-20
+### Package updates
+- engine bumped to engine-0.47.0
+- web bumped to web-0.50.0
+### Global changes
+#### Miscellaneous Chores
+- add Dockerfile with S3 and CJXL build args - (2176c98) - 0xdev
+
+- - -
+
 ## web-0.49.0 - 2026-03-20
 #### Features
 - add license footer and badge display toggles - (111b6ef) - 0xdev
