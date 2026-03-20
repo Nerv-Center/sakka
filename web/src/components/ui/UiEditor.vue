@@ -50,6 +50,34 @@ const activeLabel = computed(() => {
   return group?.label ?? ''
 })
 
+// --- Resizable side panel ---
+const PANEL_MIN = 200
+const PANEL_MAX = 400
+const PANEL_DEFAULT = 280
+const panelWidth = ref(PANEL_DEFAULT)
+const isResizing = ref(false)
+
+function onResizeStart(e: MouseEvent) {
+  e.preventDefault()
+  isResizing.value = true
+  const startX = e.clientX
+  const startWidth = panelWidth.value
+
+  function onMove(e: MouseEvent) {
+    const delta = e.clientX - startX
+    panelWidth.value = Math.min(PANEL_MAX, Math.max(PANEL_MIN, startWidth + delta))
+  }
+
+  function onUp() {
+    isResizing.value = false
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+  }
+
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
 // --- Preview area width tracking (ResizeObserver) ---
 const previewAreaRef = ref<HTMLElement | null>(null)
 const previewWidth = ref(0)
@@ -154,25 +182,35 @@ defineExpose({ filterText, previewWidth })
         </button>
       </div>
 
-      <!-- Side panel (config) -->
-      <div v-if="panelOpen" class="side-panel" data-settings-detail>
-        <div class="panel-header">
-          <span class="panel-title">{{ activeLabel }}</span>
-          <input
-            v-if="!hideFilter"
-            v-model="filterText"
-            class="panel-filter"
-            placeholder="Filter..."
-            @keydown.escape="filterText = ''"
-          >
-          <button class="panel-close" @click="emit('update:activeGroup', ''); filterText = ''" title="Close panel">
-            <div class="i-carbon-close text-sm"></div>
-          </button>
+      <!-- Side panel (config) with slide transition -->
+      <Transition name="panel-slide">
+        <div
+          v-if="panelOpen"
+          class="side-panel"
+          :class="{ 'side-panel-resizing': isResizing }"
+          :style="{ width: panelWidth + 'px', minWidth: panelWidth + 'px' }"
+          data-settings-detail
+        >
+          <div class="panel-header">
+            <span class="panel-title">{{ activeLabel }}</span>
+            <input
+              v-if="!hideFilter"
+              v-model="filterText"
+              class="panel-filter"
+              placeholder="Filter..."
+              @keydown.escape="filterText = ''"
+            >
+            <button class="panel-close" @click="emit('update:activeGroup', ''); filterText = ''" title="Close panel">
+              <div class="i-carbon-close text-sm"></div>
+            </button>
+          </div>
+          <div class="panel-body">
+            <slot name="config" />
+          </div>
+          <!-- Resize handle -->
+          <div class="panel-resize-handle" @mousedown="onResizeStart"></div>
         </div>
-        <div class="panel-body">
-          <slot name="config" />
-        </div>
-      </div>
+      </Transition>
 
       <!-- Single-group reopen tab — visible when panel is closed and no activity bar -->
       <button
@@ -280,13 +318,29 @@ defineExpose({ filterText, previewWidth })
 
 /* ── Side panel ── */
 .side-panel {
-  width: 280px;
-  min-width: 280px;
   background: #fff;
   border-right: 1px solid #e5e7eb;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+}
+.side-panel-resizing {
+  user-select: none;
+}
+
+/* Slide transition */
+.panel-slide-enter-active,
+.panel-slide-leave-active {
+  transition: width 0.15s ease, min-width 0.15s ease, opacity 0.15s ease;
+  overflow: hidden;
+}
+.panel-slide-enter-from,
+.panel-slide-leave-to {
+  width: 0px !important;
+  min-width: 0px !important;
+  opacity: 0;
 }
 
 .panel-header {
@@ -406,5 +460,20 @@ defineExpose({ filterText, previewWidth })
 
 .bottom-panel-collapsed .bottom-panel-toggle {
   border-bottom: none;
+}
+
+/* ── Panel resize handle ── */
+.panel-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 10;
+}
+.panel-resize-handle:hover,
+.side-panel-resizing .panel-resize-handle {
+  background: rgba(99, 102, 241, 0.15);
 }
 </style>
