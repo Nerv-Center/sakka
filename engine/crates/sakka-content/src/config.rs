@@ -4,6 +4,15 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+/// A custom navigation link entry.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct NavLink {
+    pub label: String,
+    pub url: String,
+    #[serde(default)]
+    pub icon: String,
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct SiteConfig {
     pub title: String,
@@ -57,6 +66,9 @@ pub struct SiteConfig {
     /// Contacts page nav label (DB-only).
     #[serde(default, skip_serializing)]
     pub contacts_label: String,
+    /// Custom navigation links (DB-only, JSON deserialized).
+    #[serde(default, skip_serializing)]
+    pub nav_links: Vec<NavLink>,
     /// Security settings (e.g. allow_custom_js). Stored in sakka.toml.
     #[serde(default)]
     pub security: SecurityConfig,
@@ -334,6 +346,7 @@ pub struct SiteOverrides {
     pub homepage_theme:  Option<String>,
     pub show_license_footer: Option<bool>,
     pub show_license_badge:  Option<bool>,
+    pub nav_links:           Option<Vec<NavLink>>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -591,6 +604,7 @@ impl SiteConfig {
         if let Some(v) = &o.homepage_theme   { self.homepage_theme   = Some(v.clone()); }
         if let Some(v) = o.show_license_footer { self.show_license_footer = v; }
         if let Some(v) = o.show_license_badge  { self.show_license_badge  = v; }
+        if let Some(v) = &o.nav_links          { self.nav_links = v.clone(); }
     }
 }
 
@@ -790,6 +804,7 @@ backend = "local"
             show_license_badge: true,
             contacts_path: String::new(),
             contacts_label: String::new(),
+            nav_links: vec![],
             security: SecurityConfig::default(),
         };
 

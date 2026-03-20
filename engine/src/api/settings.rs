@@ -49,6 +49,10 @@ pub struct UpdateSettings {
     pub homepage_theme: Option<String>,
     pub homepage_bg_effect: Option<String>,
     pub custom_snippets: Option<String>,
+    // Custom navigation links (JSON array, stored in DB)
+    pub nav_links: Option<String>,
+    // Footer text (stored in DB)
+    pub footer_text: Option<String>,
     // Contacts page (linktree-style, stored in DB)
     pub contacts_links: Option<String>,
     pub contacts_path: Option<String>,
@@ -187,6 +191,16 @@ pub async fn update_settings(
     }
     if let Some(ref bg) = payload.homepage_bg_effect {
         s::set(&state.pool, s::HOMEPAGE_BG_EFFECT, bg).await?;
+    }
+    // --- Custom nav links ---
+    if let Some(ref links_json) = payload.nav_links {
+        let _: Vec<serde_json::Value> = serde_json::from_str(links_json)
+            .map_err(|e| ApiError::bad_request(format!("invalid nav links JSON: {e}")))?;
+        s::set(&state.pool, s::NAV_LINKS, links_json).await?;
+    }
+    // --- Footer text ---
+    if let Some(ref text) = payload.footer_text {
+        s::set(&state.pool, s::SITE_FOOTER_TEXT, text).await?;
     }
     // --- Contacts page ---
     if let Some(ref links_json) = payload.contacts_links {

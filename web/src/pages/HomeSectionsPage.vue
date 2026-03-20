@@ -1,11 +1,45 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { getHomeSections, updateHomeSections, previewHomeSections, listSpaces, listAllPosts } from '@/api/client'
+import { getHomeSections, updateHomeSections, previewHomeSections, listSpaces, listAllPosts, getSettings, updateSettings, triggerBuild } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
+import { toErrorMessage } from '@/utils/error'
 
 const { saving, saveStatus, error, save: doSave } = useSaveState()
+
+// ── Tabs ──────────────────────────────────────────────────────────────
+const activeTab = ref<'header' | 'content' | 'footer'>('content')
+
+// ── Nav links (Header tab) ────────────────────────────────────────────
+interface NavLinkEntry {
+  label: string
+  url: string
+  icon: string
+}
+const navLinks = ref<NavLinkEntry[]>([])
+const originalNavLinks = ref('')
+
+function addNavLink() {
+  navLinks.value.push({ label: '', url: '', icon: '' })
+}
+function removeNavLink(i: number) {
+  navLinks.value.splice(i, 1)
+}
+function moveNavLink(i: number, dir: -1 | 1) {
+  const j = i + dir
+  if (j < 0 || j >= navLinks.value.length) return
+  const tmp = navLinks.value[i]
+  navLinks.value[i] = navLinks.value[j]
+  navLinks.value[j] = tmp
+}
+const validNavLinks = computed(() =>
+  navLinks.value.filter(l => l.label.trim() && l.url.trim())
+)
+
+// ── Footer (Footer tab) ──────────────────────────────────────────────
+const footerText = ref('')
+const originalFooterText = ref('')
 
 type Section = Record<string, unknown>
 type SectionTypeDef = { name: string; label: string; fields: { name: string; label: string; field_type: string; default?: unknown }[] }
@@ -24,20 +58,32 @@ const postsData = ref<PostEntry[]>([])
 
 const isDirty = computed(() => JSON.stringify(sections.value) !== original.value
   || showHeader.value !== originalToggles.header
-  || showFooter.value !== originalToggles.footer)
+  || showFooter.value !== originalToggles.footer
+  || JSON.stringify(validNavLinks.value) !== originalNavLinks.value
+  || footerText.value !== originalFooterText.value)
 const originalToggles = { header: true, footer: true }
 
 const { loading } = usePageLoad(async () => {
-  const [data, spaces, posts] = await Promise.all([
+  const [data, spaces, posts, settings] = await Promise.all([
     getHomeSections(),
     listSpaces(),
     listAllPosts(),
+    getSettings(),
   ])
   sections.value = data.sections
   sectionTypes.value = data.types
   original.value = JSON.stringify(data.sections)
   spacesData.value = spaces
   postsData.value = posts.sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+  // Nav links
+  try {
+    const parsed = JSON.parse(settings.runtime_settings['site.nav_links'] || '[]')
+    navLinks.value = parsed.length ? parsed : []
+  } catch { navLinks.value = [] }
+  originalNavLinks.value = JSON.stringify(validNavLinks.value)
+  // Footer text
+  footerText.value = settings.runtime_settings['site.footer_text'] || ''
+  originalFooterText.value = footerText.value
 }, error)
 
 function typeLabel(name: string) {
@@ -97,6 +143,8 @@ const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
 // Auto-update preview when sections or toggles change
 watch(sections, () => renderClientPreview(), { deep: true })
 watch([showHeader, showFooter], () => renderClientPreview())
+watch(navLinks, () => renderClientPreview(), { deep: true })
+watch(footerText, () => renderClientPreview())
 
 function renderClientPreview() {
   if (!previewRef.value) return
@@ -122,6 +170,14 @@ function save() {
   doSave(async () => {
     await updateHomeSections(sections.value)
     original.value = JSON.stringify(sections.value)
+    // Save nav links + footer text
+    await updateSettings({
+      nav_links: JSON.stringify(validNavLinks.value),
+      footer_text: footerText.value,
+    })
+    originalNavLinks.value = JSON.stringify(validNavLinks.value)
+    originalFooterText.value = footerText.value
+    await triggerBuild()
   })
 }
 
@@ -138,10 +194,17 @@ function esc(s: unknown): string {
 function buildPreviewPage(): string {
   const sectionsHtml = sections.value.map(renderSection).join('\n')
 
+  const navLinksHtml = validNavLinks.value.map(l =>
+    `<li><a href="${esc(l.url)}">${l.icon ? esc(l.icon) + ' ' : ''}${esc(l.label)}</a></li>`
+  ).join('\n            ')
+
   const headerHtml = showHeader.value ? `
     <header class="site-header">
     <nav class="site-nav">
         <a href="#" class="site-title">Homepage Preview</a>
+        <ul>
+            ${navLinksHtml}
+        </ul>
         <button class="theme-toggle" aria-label="Toggle dark mode">
             <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
             <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -149,10 +212,14 @@ function buildPreviewPage(): string {
     </nav>
     </header>` : ''
 
+  const footerContent = footerText.value.trim()
+    ? `<p class="footer-custom">${esc(footerText.value)}</p>`
+    : `<p class="footer-title">Homepage Preview</p>
+        <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>`
+
   const footerHtml = showFooter.value ? `
     <footer class="site-footer"><div class="footer-wrap">
-        <p class="footer-title">Homepage Preview</p>
-        <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
+        ${footerContent}
     </div></footer>` : ''
 
   return `<!DOCTYPE html>
@@ -290,14 +357,6 @@ function renderText(sec: Section): string {
         <div class="sections-actions">
           <span v-if="saveStatus === 'saved'" class="text-xs text-emerald-600">Saved</span>
           <button
-            class="preview-btn"
-            :disabled="previewLoading"
-            @click="renderServerPreview"
-            title="Render via server (Tera templates)"
-          >
-            {{ previewLoading ? 'Rendering...' : 'Server' }}
-          </button>
-          <button
             class="btn-primary"
             :disabled="!isDirty || saving"
             @click="save"
@@ -312,18 +371,61 @@ function renderText(sec: Section): string {
       <div v-if="loading" class="sections-loading">Loading...</div>
 
       <template v-else>
-        <!-- Page toggles -->
-        <div class="page-toggles">
-          <label class="toggle-row">
-            <input type="checkbox" v-model="showHeader">
-            <span>Show header</span>
-          </label>
-          <label class="toggle-row">
-            <input type="checkbox" v-model="showFooter">
-            <span>Show footer</span>
-          </label>
+        <!-- Tabs -->
+        <div class="editor-tabs">
+          <button
+            v-for="tab in [
+              { id: 'header', label: 'Header' },
+              { id: 'content', label: 'Content' },
+              { id: 'footer', label: 'Footer' },
+            ]"
+            :key="tab.id"
+            class="editor-tab"
+            :class="{ 'editor-tab--active': activeTab === tab.id }"
+            @click="activeTab = tab.id as typeof activeTab"
+          >{{ tab.label }}</button>
         </div>
 
+        <!-- ─── Header tab ──────────────────────────────────── -->
+        <template v-if="activeTab === 'header'">
+          <div class="tab-section">
+            <p class="tab-hint">Custom links added to the site navigation bar, alongside auto-generated space links.</p>
+            <div class="nav-link-list">
+              <div
+                v-for="(link, i) in navLinks"
+                :key="i"
+                class="nav-link-row"
+              >
+                <input
+                  v-model="link.icon"
+                  type="text"
+                  class="nav-link-icon"
+                  placeholder="🔗"
+                  title="Emoji icon (optional)"
+                >
+                <div class="nav-link-fields">
+                  <input v-model="link.label" type="text" placeholder="Label" class="nav-link-input">
+                  <input v-model="link.url" type="text" placeholder="https://..." class="nav-link-input nav-link-url">
+                </div>
+                <div class="nav-link-controls">
+                  <button class="ctrl-btn" :disabled="i === 0" @click="moveNavLink(i, -1)" title="Move up">
+                    <div class="i-carbon-chevron-up"></div>
+                  </button>
+                  <button class="ctrl-btn" :disabled="i === navLinks.length - 1" @click="moveNavLink(i, 1)" title="Move down">
+                    <div class="i-carbon-chevron-down"></div>
+                  </button>
+                  <button class="ctrl-btn ctrl-btn--danger" @click="removeNavLink(i)" title="Remove">
+                    <div class="i-carbon-close"></div>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button class="add-nav-link" @click="addNavLink">+ Add link</button>
+          </div>
+        </template>
+
+        <!-- ─── Content tab ─────────────────────────────────── -->
+        <template v-if="activeTab === 'content'">
         <!-- Section list -->
         <div class="section-list">
           <div
@@ -402,18 +504,57 @@ function renderText(sec: Section): string {
             </button>
           </div>
         </div>
+        </template>
+
+        <!-- ─── Footer tab ──────────────────────────────────── -->
+        <template v-if="activeTab === 'footer'">
+          <div class="tab-section">
+            <p class="tab-hint">Custom footer text replaces the default "Powered by Sakka" footer.</p>
+            <div class="footer-editor">
+              <label class="footer-label">Footer text</label>
+              <textarea
+                v-model="footerText"
+                rows="3"
+                placeholder="© 2026 My Site. All rights reserved."
+                class="footer-textarea"
+              ></textarea>
+              <p class="footer-note">Leave empty to show the default footer with your site title.</p>
+            </div>
+          </div>
+        </template>
       </template>
     </div>
 
     <!-- Live preview panel -->
     <div class="preview-panel">
       <div class="preview-toolbar">
-        <span class="preview-label">Live Preview</span>
+        <span class="preview-label">Preview</span>
         <div class="preview-actions">
-          <button class="preview-action" @click="renderClientPreview" title="Refresh client preview">
+          <button
+            class="preview-toggle"
+            :class="{ active: showHeader }"
+            @click="showHeader = !showHeader"
+            title="Toggle header"
+          >Header</button>
+          <button
+            class="preview-toggle"
+            :class="{ active: showFooter }"
+            @click="showFooter = !showFooter"
+            title="Toggle footer"
+          >Footer</button>
+          <span class="preview-divider"></span>
+          <button
+            class="preview-action"
+            :disabled="previewLoading"
+            @click="renderServerPreview"
+            title="Full server-side render — shows exactly what visitors see"
+          >
+            <div class="i-carbon-cloud text-sm"></div>
+          </button>
+          <button class="preview-action" @click="renderClientPreview" title="Refresh preview">
             <div class="i-carbon-renew text-sm"></div>
           </button>
-          <button class="preview-action" @click="openPreviewTab" title="Open live site in new tab">
+          <button class="preview-action" @click="openPreviewTab" title="Open in new tab">
             <div class="i-carbon-launch text-sm"></div>
           </button>
         </div>
@@ -486,19 +627,6 @@ function renderText(sec: Section): string {
 }
 .preview-action:hover { color: #6366f1; background: #eef2ff; }
 
-.preview-btn {
-  font-size: 0.72rem;
-  font-weight: 500;
-  padding: 0.3rem 0.6rem;
-  border-radius: 0.375rem;
-  border: 1px solid #c7d2fe;
-  background: #fff;
-  color: #6366f1;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.preview-btn:hover { background: #eef2ff; border-color: #a5b4fc; }
-.preview-btn:disabled { opacity: 0.5; cursor: default; }
 
 .preview-loading {
   display: flex;
@@ -564,26 +692,161 @@ function renderText(sec: Section): string {
   font-size: 0.875rem;
 }
 
-/* ── Page toggles ──────────────────────────────────────────────── */
-.page-toggles {
+/* ── Editor tabs ──────────────────────────────────────────────── */
+.editor-tabs {
   display: flex;
-  gap: 1rem;
+  gap: 0;
   margin-bottom: 0.75rem;
-  padding: 0.5rem 0.6rem;
-  background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 0.5rem;
+  overflow: hidden;
+  background: #fff;
 }
-.toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
+.editor-tab {
+  flex: 1;
+  padding: 0.4rem 0;
   font-size: 0.72rem;
-  color: #4b5563;
+  font-weight: 500;
+  color: #6b7280;
+  background: #fff;
+  border: none;
   cursor: pointer;
-  user-select: none;
+  transition: all 0.15s;
 }
-.toggle-row input { accent-color: #6366f1; }
+.editor-tab:not(:last-child) { border-right: 1px solid #e5e7eb; }
+.editor-tab--active {
+  color: #4338ca;
+  background: #eef2ff;
+  font-weight: 600;
+}
+.editor-tab:hover:not(.editor-tab--active) { background: #f9fafb; }
+
+/* ── Tab content ──────────────────────────────────────────────── */
+.tab-section { margin-bottom: 1rem; }
+.tab-hint {
+  font-size: 0.72rem;
+  color: #6b7280;
+  margin: 0 0 0.75rem;
+  line-height: 1.4;
+}
+
+/* ── Nav link editor ──────────────────────────────────────────── */
+.nav-link-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.nav-link-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.375rem;
+}
+.nav-link-icon {
+  width: 2.2rem;
+  padding: 0.3rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.25rem;
+  font-size: 0.85rem;
+  text-align: center;
+  background: #fff;
+  outline: none;
+  flex-shrink: 0;
+}
+.nav-link-icon:focus { border-color: #6366f1; }
+.nav-link-fields {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.nav-link-input {
+  width: 100%;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.25rem;
+  font-size: 0.78rem;
+  background: #fff;
+  outline: none;
+  box-sizing: border-box;
+}
+.nav-link-input:focus { border-color: #6366f1; }
+.nav-link-url { font-family: monospace; font-size: 0.7rem; }
+.nav-link-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-top: 0.1rem;
+}
+.add-nav-link {
+  margin-top: 0.5rem;
+  font-size: 0.72rem;
+  color: #6366f1;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+.add-nav-link:hover { color: #4338ca; }
+
+/* ── Footer editor ────────────────────────────────────────────── */
+.footer-editor { }
+.footer-label {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 500;
+  color: #6b7280;
+  margin-bottom: 0.25rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.footer-textarea {
+  width: 100%;
+  padding: 0.45rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.375rem;
+  font-size: 0.8rem;
+  font-family: inherit;
+  background: #fff;
+  outline: none;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.footer-textarea:focus { border-color: #6366f1; }
+.footer-note {
+  font-size: 0.65rem;
+  color: #9ca3af;
+  margin: 0.35rem 0 0;
+}
+
+/* ── Preview visibility toggles ───────────────────────────────── */
+.preview-toggle {
+  font-size: 0.62rem;
+  font-weight: 500;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.25rem;
+  background: #fff;
+  color: #9ca3af;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.preview-toggle.active {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #4338ca;
+}
+.preview-toggle:hover { border-color: #a5b4fc; }
+.preview-divider {
+  width: 1px;
+  height: 1rem;
+  background: #e5e7eb;
+  margin: 0 0.15rem;
+  align-self: center;
+}
 
 /* ── Section cards ─────────────────────────────────────────────── */
 .section-list {

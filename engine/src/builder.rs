@@ -49,6 +49,7 @@ pub fn build(
             config.contacts_label = cp.title.clone();
         }
     }
+    // Custom nav links are set on config by build_async before calling build()
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
     let lib_sources = load_lib_files(project_dir);
@@ -1132,6 +1133,7 @@ mod tests {
             show_license_badge: true,
             contacts_path: String::new(),
             contacts_label: String::new(),
+            nav_links: vec![],
             snippets: vec![],
             security: Default::default(),
         }
@@ -1548,7 +1550,7 @@ pub async fn build_async(
     pool: sqlx::SqlitePool,
 ) -> Result<()> {
     let minify = true;
-    let overrides = sakka_db::settings::get_site_overrides(&pool).await?;
+    let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     let spoiler_labels_json = build_spoiler_labels_json(&pool).await;
     let home_sections = sakka_db::settings::home_sections(&pool).await;
     // Read canary secret + policy to decide whether to inject canary tokens
@@ -1565,6 +1567,18 @@ pub async fn build_async(
     } else {
         None
     };
+    // Custom nav links — read from DB, passed via overrides
+    {
+        use sakka_db::settings as s;
+        if let Ok(Some(json)) = s::get(&pool, s::NAV_LINKS).await {
+            if !json.is_empty() && json != "[]" {
+                if let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
+                    overrides.nav_links = Some(links);
+                }
+            }
+        }
+    }
+
     // Contacts page data
     let contacts_data = {
         use sakka_db::settings as s;

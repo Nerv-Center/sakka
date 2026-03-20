@@ -220,6 +220,8 @@ export interface UpdateSettings {
   admin_bar_style?: string
   show_license_footer?: boolean
   show_license_badge?: boolean
+  nav_links?: string
+  footer_text?: string
   contacts_links?: string
   contacts_path?: string
   contacts_title?: string

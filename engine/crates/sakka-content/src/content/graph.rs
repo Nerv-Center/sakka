@@ -707,6 +707,7 @@ mod tests {
             show_license_badge: true,
             contacts_path: String::new(),
             contacts_label: String::new(),
+            nav_links: vec![],
             snippets: vec![],
             security: Default::default(),
         };

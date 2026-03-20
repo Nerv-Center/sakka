@@ -12,6 +12,8 @@ use crate::content::space::{resolve_cover_display, resolve_sections, section_pos
 
 use super::templates::TemplateEngine;
 
+use crate::config::NavLink;
+
 #[derive(Serialize)]
 struct SiteView {
     title: String,
@@ -26,6 +28,8 @@ struct SiteView {
     contacts_path: String,
     /// Contacts page nav label (e.g. "Contact").
     contacts_label: String,
+    /// Custom navigation links (rendered in site header alongside auto-generated space links).
+    nav_links: Vec<NavLink>,
 }
 
 #[derive(Serialize)]
@@ -253,6 +257,7 @@ impl SiteView {
             show_license_badge: config.show_license_badge,
             contacts_path: config.contacts_path.clone(),
             contacts_label: config.contacts_label.clone(),
+            nav_links: config.nav_links.clone(),
         }
     }
 }

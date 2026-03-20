@@ -49,6 +49,9 @@ pub const LAYOUT_GRID_MIN_WIDTH:  &str = "layout.grid_min_width";
 pub const HOME_SECTIONS:    &str = "home.sections";
 pub const SITE_FOOTER_TEXT: &str = "site.footer_text";
 
+// Custom navigation links (JSON array of {label, url, icon?})
+pub const NAV_LINKS: &str = "site.nav_links";
+
 // Admin bar
 pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 
@@ -108,6 +111,7 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
         homepage_theme:   non_empty(get(pool, HOMEPAGE_THEME).await?),
         show_license_footer: get(pool, SHOW_LICENSE_FOOTER).await?.map(|v| v != "false"),
         show_license_badge:  get(pool, SHOW_LICENSE_BADGE).await?.map(|v| v != "false"),
+        nav_links:           None, // Nav links are read separately in build_async
     })
 }
 
