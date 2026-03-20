@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.48.0 - 2026-03-20
+#### Features
+- add sakka-analytics crate for opt-in visitor analytics - (3384001) - 0xdev
+
+- - -
+
+## 0.54.0 - 2026-03-20
+### Package updates
+- engine bumped to engine-0.48.0
+### Global changes
+#### Features
+- add sakka-analytics crate for opt-in visitor analytics - (3384001) - 0xdev
+
+- - -
+
 ## web-0.50.0 - 2026-03-20
 #### Features
 - add contacts page with linktree-style layout - (badb392) - 0xdev
