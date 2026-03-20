@@ -16,6 +16,7 @@ export default defineConfig({
     'i-carbon-star',
     'i-carbon-template',
     'i-sakka-body',
+    'i-sakka-figure',
     'i-carbon-open-panel-top',
     'i-carbon-open-panel-bottom',
     'i-carbon-fit-to-width',
@@ -64,6 +65,25 @@ export default defineConfig({
         sakka: () => ({
           prefix: 'sakka',
           icons: {
+            // Figure component icon — framed image (mountain+sun) with caption lines (16x16)
+            'figure': {
+              body: [
+                // Outer frame
+                '<rect x="1" y="1" width="14" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+                // Sun
+                '<circle cx="11" cy="4.5" r="1.2" fill="currentColor"/>',
+                // Mountains
+                '<path d="M3 9l2.5-3.5L8 9z" fill="currentColor" opacity="0.7"/>',
+                '<path d="M6 9l3-4.5L13 9z" fill="currentColor"/>',
+                // Divider
+                '<rect x="3" y="10.2" width="10" height="0.8" rx="0.4" fill="currentColor" opacity="0.3"/>',
+                // Caption lines
+                '<rect x="3" y="11.8" width="8" height="0.9" rx="0.45" fill="currentColor" opacity="0.5"/>',
+                '<rect x="3" y="13.3" width="5.5" height="0.9" rx="0.45" fill="currentColor" opacity="0.5"/>',
+              ].join(''),
+              width: 16,
+              height: 16,
+            },
             // Body/content panel icon — card with image block + text lines (16x16 viewBox)
             'body': {
               body: '<path fill="currentColor" d="M2 4.5A2.5 2.5 0 0 1 4.5 2h7A2.5 2.5 0 0 1 14 4.5v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 11.5zM4.5 3A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 11.5 3zM4 11.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5M4.5 9a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1zM4 5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm7 0H5v2h6zm-1 4a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1a1 1 0 0 0-1-1zm0 1h1v1h-1z"/>',

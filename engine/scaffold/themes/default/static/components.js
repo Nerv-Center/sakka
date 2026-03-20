@@ -426,6 +426,22 @@ window.addEventListener('message', function(e) {
         return;
     }
 
+    // Set figure style class.
+    if (e.data.type === 'set-figure-style') {
+        document.querySelectorAll('figure').forEach(function(f) {
+            f.className = e.data.value ? 'figure-' + e.data.value : '';
+        });
+        return;
+    }
+
+    // Set figure caption alignment.
+    if (e.data.type === 'set-caption-align') {
+        document.querySelectorAll('figcaption').forEach(function(fc) {
+            fc.style.textAlign = e.data.value;
+        });
+        return;
+    }
+
     // Update mosaic SVG filter block size.
     if (e.data.type === 'set-mosaic') {
         var v    = Math.max(4, Math.min(40, parseInt(e.data.size) || 10));
@@ -445,6 +461,27 @@ window.addEventListener('message', function(e) {
         });
     }
 });
+
+// ── Figure lightbox — click figure images to view fullscreen ──────────────
+
+(function() {
+    document.addEventListener('click', function(e) {
+        var img = e.target;
+        if (img.tagName !== 'IMG' || !img.closest('figure')) return;
+        e.preventDefault();
+        var overlay = document.createElement('div');
+        overlay.className = 'figure-lightbox';
+        overlay.innerHTML = '<img src="' + img.src + '" alt="' + (img.alt || '') + '">';
+        overlay.addEventListener('click', function() { overlay.remove(); });
+        document.body.appendChild(overlay);
+    });
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+            var lb = document.querySelector('.figure-lightbox');
+            if (lb) lb.remove();
+        }
+    });
+})();
 
 // ── Code copy button — adds a "Copy" button to every <pre> block ─────────
 

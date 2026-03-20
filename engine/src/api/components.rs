@@ -160,6 +160,17 @@ static COMPONENTS: &[ComponentDef] = &[
             KeyDef { key: "show_labels",  kind: ValueKind::Enum { variants: &["true", "false"] },      default: "true"    },
         ],
     },
+    ComponentDef {
+        name:        "figure",
+        label:       "Figure",
+        icon:        "i-sakka-figure",
+        description: "Visual frame treatment for images with captions.",
+        db_prefix:   "component.figure.",
+        keys: &[
+            KeyDef { key: "style",        kind: ValueKind::Enum { variants: &["none", "shadow", "polaroid", "editorial", "vintage"] }, default: "none" },
+            KeyDef { key: "caption_align", kind: ValueKind::Enum { variants: &["center", "left", "right"] }, default: "center" },
+        ],
+    },
 ];
 
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
@@ -265,6 +276,7 @@ pub async fn fixture(
         "spoiler"  => spoiler_fixture(&state).await,
         "carousel" => carousel_fixture(&state).await,
         "compare"  => compare_fixture(&state).await,
+        "figure"   => figure_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -693,6 +705,87 @@ async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
         before_tag = before.replacen(">", " class=\"compare-before\">", 1),
         after_tag = after,
     );
+
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    )
+        .into_response())
+}
+
+// ── Figure fixture ───────────────────────────────────────────────────────────
+
+async fn figure_fixture(state: &AppState) -> Result<Response, ApiError> {
+    let def = find_component("figure").expect("figure is always in COMPONENTS");
+
+    let mut cfg: HashMap<&str, String> = HashMap::new();
+    for kd in def.keys {
+        let db_key = format!("{}{}", def.db_prefix, kd.key);
+        let val = sakka_db::settings::get(&state.pool, &db_key).await?
+            .unwrap_or_else(|| kd.default.to_string());
+        cfg.insert(kd.key, val);
+    }
+
+    let style        = cfg.get("style").map(|s| s.as_str()).unwrap_or("none");
+    let caption_align = cfg.get("caption_align").map(|s| s.as_str()).unwrap_or("center");
+
+    let img1 = preview_img(
+        "venus.jpg", "A landscape photo",
+        "linear-gradient(135deg,#43e97b,#38f9d7)", "Image 1",
+    );
+    let img2 = preview_img(
+        "goyo.jpg", "A portrait photo",
+        "linear-gradient(135deg,#667eea,#764ba2)", "Image 2",
+    );
+
+    let style_class = if style == "none" { String::new() } else { format!(" figure-{style}") };
+
+    let html = format!(r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Figure preview</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    body {{ padding: 2rem; font-family: system-ui, sans-serif; max-width: 40rem; margin: 0 auto; }}
+    .preview-label {{
+      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: #999; margin-bottom: 0.75rem;
+    }}
+    figure img, figure > div {{ width: 100%; height: auto; display: block; }}
+    figure {{ margin: 1.5rem 0; }}
+    figcaption {{ text-align: center; font-size: 0.875rem; color: #999; margin-top: 0.5rem; }}
+    .figure-shadow {{ box-shadow: 0 4px 16px rgba(0,0,0,0.12), 0 1px 4px rgba(0,0,0,0.08); border-radius: 0.5rem; overflow: hidden; background: #fff; }}
+    .figure-shadow figcaption {{ padding: 0.5rem 0.75rem; }}
+    .figure-polaroid {{ background: #fff; padding: 0.75rem 0.75rem 0; box-shadow: 0 2px 12px rgba(0,0,0,0.1); transform: rotate(-1deg); }}
+    .figure-polaroid img {{ border-radius: 0; }}
+    .figure-polaroid figcaption {{ padding: 0.75rem 0 1rem; font-family: Georgia, serif; font-style: italic; color: #555; }}
+    .figure-editorial {{ border: 1px solid #e5e5e5; padding: 1rem; }}
+    .figure-editorial figcaption {{ margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid #e5e5e5; font-family: Georgia, serif; font-size: 0.8rem; }}
+    .figure-vintage {{ padding: 0.6rem; background: linear-gradient(145deg, #f5f0e8, #e8e0d0, #f2ece2); border: 2px solid #c4b89c; box-shadow: inset 0 0 40px rgba(0,0,0,0.08), inset 0 0 4px rgba(0,0,0,0.04), 0 2px 8px rgba(0,0,0,0.1); position: relative; }}
+    .figure-vintage::before {{ content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.08) 100%); z-index: 1; }}
+    .figure-vintage img {{ filter: sepia(0.25) contrast(0.9) brightness(0.95) saturate(0.85); border-radius: 0; border: 1px solid rgba(0,0,0,0.1); }}
+    .figure-vintage figcaption {{ color: #7a6e5a; font-family: Georgia, serif; font-style: italic; letter-spacing: 0.01em; }}
+  </style>
+</head>
+<body>
+
+<p class="preview-label">Figure — with caption</p>
+<figure class="{style_class}">
+  {img1}
+  <figcaption style="text-align:{caption_align}">Sandro Botticelli, The Birth of Venus (detail), c. 1485</figcaption>
+</figure>
+
+<p class="preview-label" style="margin-top:2rem">Figure — without caption</p>
+<figure class="{style_class}">
+  {img2}
+</figure>
+
+<script src="/static/components.js?v=7" defer></script>
+</body>
+</html>"#);
 
     Ok((
         StatusCode::OK,

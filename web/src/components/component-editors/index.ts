@@ -6,6 +6,8 @@ import CarouselConfig from './CarouselConfig.vue'
 import * as carousel from './carousel'
 import CompareConfig from './CompareConfig.vue'
 import * as compare from './compare'
+import FigureConfig from './FigureConfig.vue'
+import * as figure from './figure'
 
 export type { ComponentEditor } from './types'
 
@@ -28,5 +30,11 @@ export const EDITORS: Record<string, ComponentEditor> = {
     component: markRaw(CompareConfig),
     syncPreview: compare.syncPreview,
     onConfigChange: compare.onConfigChange,
+  },
+  figure: {
+    groups: figure.groups,
+    component: markRaw(FigureConfig),
+    syncPreview: figure.syncPreview,
+    onConfigChange: figure.onConfigChange,
   },
 }

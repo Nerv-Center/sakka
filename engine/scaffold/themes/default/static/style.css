@@ -571,13 +571,106 @@ main {
     font-style: italic;
 }
 .post-body blockquote p:last-child { margin-bottom: 0; }
-.post-body figure { margin: 1.5rem 0; }
-.post-body figcaption {
+.post-body figure, figure { margin: 1.5rem 0; }
+.post-body figcaption, figure figcaption {
     text-align: center;
     font-size: 0.875rem;
     color: var(--muted);
     margin-top: 0.5rem;
 }
+figure img { width: 100%; height: auto; display: block; }
+
+/* Figure style: shadow */
+.figure-shadow {
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12), 0 1px 4px rgba(0,0,0,0.08);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--card-bg);
+}
+.figure-shadow figcaption { padding: 0.5rem 0.75rem; }
+
+/* Figure style: polaroid */
+.figure-polaroid {
+    background: #fff;
+    padding: 0.75rem 0.75rem 0;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+    transform: rotate(-1deg);
+}
+.figure-polaroid img { border-radius: 0; }
+.figure-polaroid figcaption {
+    padding: 0.75rem 0 1rem;
+    font-family: var(--font-serif);
+    font-style: italic;
+    color: #555;
+}
+
+/* Figure style: editorial */
+.figure-editorial {
+    border: 1px solid var(--border);
+    padding: 1rem;
+}
+.figure-editorial figcaption {
+    margin-top: 0.75rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+    font-family: var(--font-serif);
+    font-size: 0.8rem;
+}
+
+/* Figure style: vintage */
+.figure-vintage {
+    padding: 0.6rem;
+    background: linear-gradient(145deg, #f5f0e8, #e8e0d0, #f2ece2);
+    border: 2px solid #c4b89c;
+    box-shadow:
+        inset 0 0 40px rgba(0,0,0,0.08),
+        inset 0 0 4px rgba(0,0,0,0.04),
+        0 2px 8px rgba(0,0,0,0.1);
+    position: relative;
+}
+.figure-vintage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.08) 100%);
+    z-index: 1;
+}
+.figure-vintage img {
+    filter: sepia(0.25) contrast(0.9) brightness(0.95) saturate(0.85);
+    border-radius: 0;
+    border: 1px solid rgba(0,0,0,0.1);
+}
+.figure-vintage figcaption {
+    color: #7a6e5a;
+    font-family: var(--font-serif);
+    font-style: italic;
+    margin-top: 0.6rem;
+    letter-spacing: 0.01em;
+}
+
+/* Figure lightbox overlay */
+.figure-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(0,0,0,0.9);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: zoom-out;
+    padding: 2rem;
+}
+.figure-lightbox img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 0;
+    filter: none;
+}
+figure img { cursor: zoom-in; }
+
 .post-body hr {
     border: none;
     border-top: 1px solid var(--border);
