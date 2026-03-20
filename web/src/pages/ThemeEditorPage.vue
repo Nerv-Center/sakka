@@ -17,7 +17,8 @@ import { useColorPicker } from '@/composables/useColorPicker'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import VarFieldList from '@/components/theme/VarFieldList.vue'
 import FontManager from '@/components/theme/FontManager.vue'
-import GradientEditor from '@/components/theme/GradientEditor.vue'
+import BackgroundPanel from '@/components/theme/BackgroundPanel.vue'
+import type { BgEffect } from '@/components/theme/BackgroundPanel.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
@@ -164,15 +165,6 @@ const originalVars = computed(() =>
 )
 
 // --- Background effect ---
-interface BgEffect {
-  effect: string
-  target: string
-  stars: number
-  drift: string
-  speed: string
-  shooting: boolean
-  parallax: boolean
-}
 const bgEffect = ref<BgEffect>({
   effect: 'none',
   target: '.home',
@@ -188,40 +180,16 @@ const isBgDirty = computed(() =>
   JSON.stringify(bgEffect.value) !== bgEffectOriginal.value
 )
 
-// --- Background sub-tabs ---
-const bgTab = ref<'generate' | 'wallpaper'>('generate')
-
-// --- Gradient builder ---
-const gradientDirection = ref('to bottom')
-const gradientStops = ref([
-  { color: '#020510', position: 0 },
-  { color: '#0c2538', position: 100 },
-])
-
-const gradientPreview = computed(() => {
-  const stops = gradientStops.value
-    .map(s => `${s.color} ${s.position}%`)
-    .join(', ')
-  return `linear-gradient(${gradientDirection.value}, ${stops})`
+// --- Background panel helpers ---
+const currentBgColor = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg')
+  return v?.value ?? '#fafafa'
 })
 
-function applyGradient() {
-  applyBgImage(gradientPreview.value)
-}
-
-function applyBgImage(value: string) {
-  updateCssVar('bg-image', value)
-}
-
-const CSS_BG_PRESETS = [
-  { name: 'Night Sky', value: 'linear-gradient(to bottom, #010308 0%, #020510 20%, #06101e 65%, #0a1e30 92%, #0c2538 100%)' },
-  { name: 'Sunset', value: 'linear-gradient(to bottom, #0f0c29, #302b63, #24243e)' },
-  { name: 'Ocean', value: 'linear-gradient(135deg, #0c3547, #1a5276, #2980b9)' },
-  { name: 'Forest', value: 'linear-gradient(to bottom, #0a1a0f, #1a3a2a, #2d5a3e)' },
-  { name: 'Warm', value: 'linear-gradient(135deg, #2c1810, #4a2520, #6b3a30)' },
-  { name: 'Dots', value: 'radial-gradient(circle, rgba(255,255,255,0.05) 1px, transparent 1px)' },
-  { name: 'Grid', value: 'linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)' },
-]
+const currentBgImage = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-image')
+  return v?.value ?? 'none'
+})
 
 // --- Seed palette ---
 const seedColor = ref('#2563eb')
@@ -375,8 +343,8 @@ watch(editMode, () => {
 })
 
 watch(activeGroup, (group) => {
-  // Auto-switch preview to homepage when entering Effects tab
-  if (group === 'effects' && fixtureRef.value) {
+  // Auto-switch preview to homepage when entering Background tab
+  if (group === 'background' && fixtureRef.value) {
     fixtureRef.value.activeTab = 'home'
   }
 })
@@ -575,147 +543,19 @@ function refreshPreview() {
           />
         </div>
 
-        <!-- Background Effects panel -->
-        <div v-if="activeGroup === 'effects'">
-          <label class="text-xs text-gray-500 block mb-1.5">Background Effect</label>
-          <select
-            v-model="bgEffect.effect"
-            :disabled="isReadOnly"
-            class="w-full px-2 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 mb-3"
-          >
-            <option value="none">None</option>
-            <option value="starfield">Starfield</option>
-          </select>
-
-          <template v-if="bgEffect.effect !== 'none'">
-            <label class="text-xs text-gray-500 block mb-1">Drift Direction</label>
-            <div class="flex rounded-md border border-gray-200 overflow-hidden mb-3">
-              <button
-                v-for="dir in ['left', 'right', 'up', 'down', 'none']"
-                :key="dir"
-                :disabled="isReadOnly"
-                class="flex-1 px-2 py-1.5 text-xs border-none cursor-pointer transition-colors capitalize"
-                :class="bgEffect.drift === dir
-                  ? 'bg-indigo-50 text-indigo-700 font-medium'
-                  : 'bg-white text-gray-500 hover:bg-gray-50'"
-                @click="bgEffect.drift = dir"
-              >{{ dir }}</button>
-            </div>
-
-            <label class="text-xs text-gray-500 block mb-1">Speed</label>
-            <div class="flex rounded-md border border-gray-200 overflow-hidden mb-3">
-              <button
-                v-for="sp in ['slow', 'normal', 'fast']"
-                :key="sp"
-                :disabled="isReadOnly"
-                class="flex-1 px-2 py-1.5 text-xs border-none cursor-pointer transition-colors capitalize"
-                :class="bgEffect.speed === sp
-                  ? 'bg-indigo-50 text-indigo-700 font-medium'
-                  : 'bg-white text-gray-500 hover:bg-gray-50'"
-                @click="bgEffect.speed = sp"
-              >{{ sp }}</button>
-            </div>
-
-            <label class="text-xs text-gray-500 block mb-1">
-              Star Density
-              <span class="text-gray-300 ml-1">{{ bgEffect.stars }}</span>
-            </label>
-            <input
-              type="range"
-              v-model.number="bgEffect.stars"
-              :disabled="isReadOnly"
-              min="100" max="1500" step="50"
-              class="w-full mb-3"
-            >
-
-            <div class="flex flex-col gap-2 mb-3">
-              <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-                <input type="checkbox" v-model="bgEffect.shooting" :disabled="isReadOnly" class="accent-indigo-500">
-                Shooting stars
-              </label>
-              <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-                <input type="checkbox" v-model="bgEffect.parallax" :disabled="isReadOnly" class="accent-indigo-500">
-                Mouse parallax
-              </label>
-            </div>
-
-            <label class="text-xs text-gray-500 block mb-1">Coverage</label>
-            <select
-              v-model="bgEffect.target"
-              :disabled="isReadOnly"
-              class="w-full px-2 py-1.5 text-sm rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-            >
-              <option value="body">Full page (header + content + footer)</option>
-              <option value=".home">Homepage content only</option>
-            </select>
-          </template>
-        </div>
-
-        <!-- Background panel with Generate / Wallpaper tabs -->
-        <div v-if="activeGroup === 'background'">
-          <div class="flex rounded-md border border-gray-200 overflow-hidden mb-3">
-            <button
-              class="flex-1 px-3 py-1.5 text-xs border-none cursor-pointer transition-colors"
-              :class="bgTab === 'generate'
-                ? 'bg-indigo-50 text-indigo-700 font-medium'
-                : 'bg-white text-gray-500 hover:bg-gray-50'"
-              @click="bgTab = 'generate'"
-            >
-              <div class="i-carbon-gradient inline-block text-sm align-middle mr-0.5"></div>
-              Generate
-            </button>
-            <button
-              class="flex-1 px-3 py-1.5 text-xs border-none cursor-pointer transition-colors"
-              :class="bgTab === 'wallpaper'
-                ? 'bg-indigo-50 text-indigo-700 font-medium'
-                : 'bg-white text-gray-500 hover:bg-gray-50'"
-              @click="bgTab = 'wallpaper'"
-            >
-              <div class="i-carbon-image inline-block text-sm align-middle mr-0.5"></div>
-              Wallpaper
-            </button>
-          </div>
-
-          <!-- Generate tab -->
-          <template v-if="bgTab === 'generate'">
-            <!-- Presets -->
-            <label class="text-xs text-gray-500 block mb-1.5">Presets</label>
-            <div class="grid grid-cols-4 gap-1.5 mb-3">
-              <button
-                v-for="preset in CSS_BG_PRESETS"
-                :key="preset.name"
-                :disabled="isReadOnly"
-                class="h-8 rounded border border-gray-200 cursor-pointer transition-all hover:border-indigo-400 hover:scale-105 p-0"
-                :style="{ background: preset.value }"
-                :title="preset.name"
-                @click="applyBgImage(preset.value)"
-              ></button>
-            </div>
-
-            <!-- Gradient builder -->
-            <label class="text-xs text-gray-500 block mb-1.5">Custom Gradient</label>
-            <GradientEditor
-              v-model:stops="gradientStops"
-              v-model:direction="gradientDirection"
-              :read-only="isReadOnly"
-              :original-value="originalVars['bg-image']"
-              @apply="applyGradient"
-            />
-          </template>
-
-          <!-- Wallpaper tab -->
-          <template v-if="bgTab === 'wallpaper'">
-            <VarFieldList
-              :vars="activeGroupVars"
-              :read-only="isReadOnly"
-              :has-deco-image="false"
-              :originals="originalVars"
-              @update="updateCssVar"
-              @pick-color="openPickerAt"
-              @pick-image="mediaPickerVar = $event"
-            />
-          </template>
-        </div>
+        <!-- Background panel (consolidated: solid + gradient + image + effect) -->
+        <BackgroundPanel
+          v-if="activeGroup === 'background'"
+          :bg-color="currentBgColor"
+          :bg-image="currentBgImage"
+          :bg-effect="bgEffect"
+          :read-only="isReadOnly"
+          :original-bg-color="originalVars['bg']"
+          :original-bg-image="originalVars['bg-image']"
+          @update:bg-color="updateCssVar('bg', $event)"
+          @update:bg-image="updateCssVar('bg-image', $event)"
+          @update:bg-effect="bgEffect = $event"
+        />
 
         <!-- Seed section (Colors group only) -->
         <template v-if="activeGroup === 'colors' && !isReadOnly">
@@ -754,7 +594,7 @@ function refreshPreview() {
         >Manual</h3>
 
         <!-- Variable fields (groups with custom UI are excluded) -->
-        <div v-if="activeGroupVars.length > 0 && activeGroup !== 'background' && activeGroup !== 'effects'">
+        <div v-if="activeGroupVars.length > 0 && activeGroup !== 'background'">
           <VarFieldList
             :vars="activeGroupVars"
             :read-only="isReadOnly"
@@ -765,7 +605,7 @@ function refreshPreview() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="activeGroup !== 'background' && activeGroup !== 'effects' && activeGroupVars.length === 0" class="text-sm text-gray-400">
+        <div v-else-if="activeGroup !== 'background' && activeGroupVars.length === 0" class="text-sm text-gray-400">
           No {{ editMode }} mode overrides for this group.
         </div>
       </template>

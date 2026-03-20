@@ -131,7 +131,7 @@ export const VAR_GROUPS: VarGroup[] = [
     key: 'colors',
     label: 'Colors',
     icon: 'i-carbon-color-palette',
-    vars: ['bg', 'fg', 'accent', 'muted', 'border', 'card-bg'],
+    vars: ['fg', 'accent', 'muted', 'border', 'card-bg'],
   },
   {
     key: 'typography',
@@ -140,27 +140,21 @@ export const VAR_GROUPS: VarGroup[] = [
     vars: ['font-family'],
   },
   {
+    key: 'background',
+    label: 'Background',
+    icon: 'i-carbon-image',
+    vars: ['bg', 'bg-image'], // Rendered by BackgroundPanel, not VarFieldList
+  },
+  {
     key: 'sections',
     label: 'Sections',
     icon: 'i-carbon-template',
     vars: ['nav-bg', 'content-bg', 'footer-bg'],
   },
   {
-    key: 'background',
-    label: 'Background',
-    icon: 'i-carbon-image',
-    vars: ['bg-image'],
-  },
-  {
     key: 'decoration',
     label: 'Decoration',
     icon: 'i-carbon-star',
     vars: ['deco-image', 'deco-x', 'deco-y', 'deco-width', 'deco-scale', 'deco-rotate', 'deco-opacity'],
-  },
-  {
-    key: 'effects',
-    label: 'Effects',
-    icon: 'i-sakka-effects',
-    vars: [], // Not CSS vars — handled separately in theme editor
   },
 ]
