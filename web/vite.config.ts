@@ -98,6 +98,29 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-codemirror': [
+            '@codemirror/state',
+            '@codemirror/view',
+            '@codemirror/commands',
+            '@codemirror/autocomplete',
+            '@codemirror/language',
+            '@codemirror/lint',
+            '@codemirror/theme-one-dark',
+            'codemirror',
+          ],
+          'vendor-lsp': [
+            'codemirror-languageserver',
+            'marked',
+          ],
+          'vendor-color': [
+            'vue-color',
+          ],
+        },
+      },
+    },
   },
   test: {
     exclude: ['e2e/**', 'node_modules/**'],
