@@ -75,9 +75,22 @@
 body {
     font-family: var(--font-family);
     background: var(--bg);
-    background-image: var(--bg-image);
     color: var(--fg);
     line-height: 1.6;
+}
+
+.page-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background-image: var(--bg-image);
+    background-size: cover;
+    pointer-events: none;
+}
+
+/* Homepage: let the page background show through */
+body.page-home main {
+    background: transparent;
 }
 
 body::after {

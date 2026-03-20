@@ -85,9 +85,14 @@ function buildPage(tab: string): string {
     <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
-    <style>${visibilityCSS()}</style>
+    <style>
+    .page-bg { position:fixed; inset:0; z-index:0; background-image:var(--bg-image); background-size:cover; pointer-events:none; }
+    body.page-home main { background:transparent; }
+    ${visibilityCSS()}
+    </style>
 </head>
-<body>
+<body${tab === 'home' ? ' class="page-home"' : ''}>
+    <div class="page-bg" aria-hidden="true"></div>
     <header class="site-header">
     <nav class="site-nav">
         <a href="#" class="site-title">Sample Site</a>
