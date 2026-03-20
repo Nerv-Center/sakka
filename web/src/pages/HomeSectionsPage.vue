@@ -435,7 +435,7 @@ function renderText(sec: Section): string {
                 >
                 <img
                   v-if="logoUrl"
-                  :src="(import.meta.env.DEV ? 'http://localhost:4444' : '') + '/media/' + logoUrl"
+                  :src="BACKEND + '/media/' + logoUrl"
                   class="logo-thumb"
                   alt="Logo preview"
                 >
