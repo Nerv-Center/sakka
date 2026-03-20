@@ -149,7 +149,7 @@ export const VAR_GROUPS: VarGroup[] = [
     key: 'body',
     label: 'Body',
     icon: 'i-carbon-content-view',
-    vars: ['content-bg', 'main-bg', 'wrap-bg', 'content-radius'], // Rendered by BodyPanel, not VarFieldList
+    vars: ['content-bg'], // Rendered by BodyPanel, not VarFieldList
   },
   {
     key: 'sections',

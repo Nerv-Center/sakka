@@ -27,9 +27,6 @@
     --deco-opacity: 1;
     --nav-bg: var(--bg);
     --content-bg: var(--bg);
-    --main-bg: var(--content-bg);
-    --wrap-bg: none;
-    --content-radius: 0;
     --footer-bg: var(--bg);
 }
 
@@ -281,7 +278,7 @@ a.broadsheet-col-article:hover, a.wiki-lane-page:hover {
 a.wikilink { font-style: italic; }
 
 main {
-    background: var(--main-bg);
+    background: var(--content-bg);
     position: relative;
     z-index: 2;
 }
@@ -291,8 +288,6 @@ main {
     margin: 2rem auto;
     padding: 0 1rem;
     transition: max-width 0.3s ease;
-    background: var(--wrap-bg);
-    border-radius: var(--content-radius);
 }
 
 .site-footer {

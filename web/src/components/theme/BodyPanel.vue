@@ -8,9 +8,6 @@ export type ContentLayout = 'full' | 'contained'
 
 const props = defineProps<{
   contentBg: string
-  mainBg: string
-  wrapBg: string
-  contentRadius: string
   /** Resolved --bg color (hex) for fallback display when contentBg is var(--bg) */
   resolvedBg?: string
   readOnly?: boolean
@@ -19,9 +16,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:contentBg': [value: string]
-  'update:mainBg': [value: string]
-  'update:wrapBg': [value: string]
-  'update:contentRadius': [value: string]
+  'preview-layout': [mode: ContentLayout, rounded: boolean]
 }>()
 
 const showPicker = ref(false)
@@ -31,13 +26,9 @@ const isTransparent = computed(() =>
   props.contentBg === 'transparent'
 )
 
-const contentLayout = computed<ContentLayout>(() =>
-  props.wrapBg !== 'none' ? 'contained' : 'full'
-)
-
-const isRounded = computed(() =>
-  props.contentRadius !== '0' && props.contentRadius !== '0px'
-)
+// Preview-only state (not persisted to CSS)
+const contentLayout = ref<ContentLayout>('full')
+const isRounded = ref(false)
 
 /** Resolve var(--bg) references to actual displayable hex color */
 const displayColor = computed(() => {
@@ -69,18 +60,13 @@ function toggleTransparent() {
 }
 
 function setLayout(mode: ContentLayout) {
-  if (mode === 'full') {
-    emit('update:mainBg', 'var(--content-bg)')
-    emit('update:wrapBg', 'none')
-    emit('update:contentRadius', '0')
-  } else {
-    emit('update:mainBg', 'none')
-    emit('update:wrapBg', 'var(--content-bg)')
-  }
+  contentLayout.value = mode
+  emit('preview-layout', mode, isRounded.value)
 }
 
 function toggleRounded() {
-  emit('update:contentRadius', isRounded.value ? '0' : 'var(--radius)')
+  isRounded.value = !isRounded.value
+  emit('preview-layout', contentLayout.value, isRounded.value)
 }
 
 function reset() {

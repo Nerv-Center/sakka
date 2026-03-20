@@ -87,8 +87,6 @@ function buildPage(tab: string): string {
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
     <style>
     .page-bg { position:fixed; inset:0; z-index:0; background-image:var(--bg-image); background-size:cover; pointer-events:none; }
-    main { background:var(--main-bg, var(--content-bg)); }
-    .content-wrap { background:var(--wrap-bg, none); border-radius:var(--content-radius, 0); }
     ${visibilityCSS()}
     </style>
 </head>

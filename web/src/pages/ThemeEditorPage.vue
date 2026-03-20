@@ -197,20 +197,24 @@ const currentContentBg = computed(() => {
   return v?.value ?? 'var(--bg)'
 })
 
-const currentMainBg = computed(() => {
-  const v = cssVars.value.find(v => v.name === 'main-bg')
-  return v?.value ?? 'var(--content-bg)'
-})
-
-const currentWrapBg = computed(() => {
-  const v = cssVars.value.find(v => v.name === 'wrap-bg')
-  return v?.value ?? 'none'
-})
-
-const currentContentRadius = computed(() => {
-  const v = cssVars.value.find(v => v.name === 'content-radius')
-  return v?.value ?? '0'
-})
+/** Inject preview-only layout CSS into the iframe (not persisted) */
+function injectContentLayout(mode: 'full' | 'contained', rounded: boolean) {
+  try {
+    const doc = previewRef.value?.contentDocument
+    if (!doc) return
+    let style = doc.getElementById('sakka-body-layout')
+    if (!style) {
+      style = doc.createElement('style')
+      style.id = 'sakka-body-layout'
+      doc.head.appendChild(style)
+    }
+    if (mode === 'contained') {
+      style.textContent = `main { background: none !important; } .content-wrap { background: var(--content-bg) !important; ${rounded ? 'border-radius: var(--radius) !important;' : ''} }`
+    } else {
+      style.textContent = `main { background: var(--content-bg) !important; } .content-wrap { background: none !important; border-radius: 0 !important; }`
+    }
+  } catch { /* iframe not ready */ }
+}
 
 // --- Seed palette ---
 const seedColor = ref('#2563eb')
@@ -582,16 +586,11 @@ function refreshPreview() {
         <BodyPanel
           v-if="activeGroup === 'body'"
           :content-bg="currentContentBg"
-          :main-bg="currentMainBg"
-          :wrap-bg="currentWrapBg"
-          :content-radius="currentContentRadius"
           :resolved-bg="currentBgColor"
           :read-only="isReadOnly"
           :original-content-bg="originalVars['content-bg']"
           @update:content-bg="updateCssVar('content-bg', $event)"
-          @update:main-bg="updateCssVar('main-bg', $event)"
-          @update:wrap-bg="updateCssVar('wrap-bg', $event)"
-          @update:content-radius="updateCssVar('content-radius', $event)"
+          @preview-layout="injectContentLayout"
         />
 
         <!-- Seed section (Colors group only) -->
