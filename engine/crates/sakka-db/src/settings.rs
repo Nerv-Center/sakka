@@ -81,6 +81,12 @@ pub const SITE_CUSTOM_JS: &str = "site.custom_js";
 // Custom code snippets (JSON array of {id, name, type, code, enabled, sort_order})
 pub const SITE_CUSTOM_SNIPPETS: &str = "site.custom_snippets";
 
+// Header branding (logo, title visibility)
+pub const HEADER_LOGO_URL:      &str = "header.logo_url";
+pub const HEADER_LOGO_POSITION: &str = "header.logo_position";
+pub const HEADER_LOGO_SIZE:     &str = "header.logo_size";
+pub const HEADER_SHOW_TITLE:    &str = "header.show_title";
+
 // Crawler / bot policy
 pub const CRAWLER_POLICY: &str = "crawler.policy";
 pub const CANARY_SECRET:  &str = "crawler.canary_secret";
@@ -112,6 +118,10 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
         show_license_footer: get(pool, SHOW_LICENSE_FOOTER).await?.map(|v| v != "false"),
         show_license_badge:  get(pool, SHOW_LICENSE_BADGE).await?.map(|v| v != "false"),
         nav_links:           None, // Nav links are read separately in build_async
+        logo_url:         non_empty(get(pool, HEADER_LOGO_URL).await?),
+        logo_position:    non_empty(get(pool, HEADER_LOGO_POSITION).await?),
+        logo_size:        non_empty(get(pool, HEADER_LOGO_SIZE).await?),
+        show_title:       get(pool, HEADER_SHOW_TITLE).await?.map(|v| v != "false"),
     })
 }
 

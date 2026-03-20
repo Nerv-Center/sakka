@@ -227,6 +227,10 @@ export interface UpdateSettings {
   contacts_title?: string
   contacts_bio?: string
   contacts_in_nav?: boolean
+  logo_url?: string
+  logo_position?: string
+  logo_size?: string
+  show_title?: boolean
   homepage_theme?: string
   homepage_bg_effect?: string
   custom_snippets?: string

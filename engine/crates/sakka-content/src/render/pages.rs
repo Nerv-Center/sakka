@@ -30,6 +30,14 @@ struct SiteView {
     contacts_label: String,
     /// Custom navigation links (rendered in site header alongside auto-generated space links).
     nav_links: Vec<NavLink>,
+    /// Logo image URL (relative to /media/). Empty = no logo.
+    logo_url: String,
+    /// Logo position: "left" or "right" (relative to title).
+    logo_position: String,
+    /// Logo size: "small", "medium", "large".
+    logo_size: String,
+    /// Whether to show the site title text.
+    show_title: bool,
 }
 
 #[derive(Serialize)]
@@ -258,6 +266,10 @@ impl SiteView {
             contacts_path: config.contacts_path.clone(),
             contacts_label: config.contacts_label.clone(),
             nav_links: config.nav_links.clone(),
+            logo_url: config.logo_url.clone(),
+            logo_position: config.logo_position.clone(),
+            logo_size: config.logo_size.clone(),
+            show_title: config.show_title,
         }
     }
 }

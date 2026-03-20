@@ -69,6 +69,18 @@ pub struct SiteConfig {
     /// Custom navigation links (DB-only, JSON deserialized).
     #[serde(default, skip_serializing)]
     pub nav_links: Vec<NavLink>,
+    /// Logo image URL, relative to /media/ (DB-only).
+    #[serde(default, skip_serializing)]
+    pub logo_url: String,
+    /// Logo position: "left" (default) or "right" relative to site title.
+    #[serde(default, skip_serializing)]
+    pub logo_position: String,
+    /// Logo display size: "small", "medium" (default), "large".
+    #[serde(default, skip_serializing)]
+    pub logo_size: String,
+    /// Whether to show the site title text alongside the logo. Default true.
+    #[serde(default = "default_true", skip_serializing)]
+    pub show_title: bool,
     /// Security settings (e.g. allow_custom_js). Stored in sakka.toml.
     #[serde(default)]
     pub security: SecurityConfig,
@@ -347,6 +359,14 @@ pub struct SiteOverrides {
     pub show_license_footer: Option<bool>,
     pub show_license_badge:  Option<bool>,
     pub nav_links:           Option<Vec<NavLink>>,
+    /// Logo image URL (relative to /media/). Empty = no logo.
+    pub logo_url:         Option<String>,
+    /// Logo position relative to title: "left" (default) or "right".
+    pub logo_position:    Option<String>,
+    /// Logo size: "small" (24px), "medium" (32px, default), or "large" (48px).
+    pub logo_size:        Option<String>,
+    /// Whether to show the site title text alongside the logo. Default true.
+    pub show_title:       Option<bool>,
 }
 
 /// API-safe projection of SiteConfig. Has no token field at all —
@@ -605,6 +625,10 @@ impl SiteConfig {
         if let Some(v) = o.show_license_footer { self.show_license_footer = v; }
         if let Some(v) = o.show_license_badge  { self.show_license_badge  = v; }
         if let Some(v) = &o.nav_links          { self.nav_links = v.clone(); }
+        if let Some(v) = &o.logo_url          { self.logo_url = v.clone(); }
+        if let Some(v) = &o.logo_position     { self.logo_position = v.clone(); }
+        if let Some(v) = &o.logo_size         { self.logo_size = v.clone(); }
+        if let Some(v) = o.show_title         { self.show_title = v; }
     }
 }
 
@@ -805,6 +829,10 @@ backend = "local"
             contacts_path: String::new(),
             contacts_label: String::new(),
             nav_links: vec![],
+            logo_url: String::new(),
+            logo_position: String::new(),
+            logo_size: String::new(),
+            show_title: true,
             security: SecurityConfig::default(),
         };
 

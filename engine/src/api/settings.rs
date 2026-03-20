@@ -59,6 +59,11 @@ pub struct UpdateSettings {
     pub contacts_title: Option<String>,
     pub contacts_bio: Option<String>,
     pub contacts_in_nav: Option<bool>,
+    // Header branding (stored in DB)
+    pub logo_url: Option<String>,
+    pub logo_position: Option<String>,
+    pub logo_size: Option<String>,
+    pub show_title: Option<bool>,
     // Crawler defense (stored in DB)
     pub crawler_policy: Option<String>,
     // Custom crawler flags (only stored when policy = "custom")
@@ -225,6 +230,23 @@ pub async fn update_settings(
         s::set(&state.pool, s::CONTACTS_IN_NAV, if v { "true" } else { "false" }).await?;
     }
 
+    // --- Header branding ---
+    if let Some(ref url) = payload.logo_url {
+        s::set(&state.pool, s::HEADER_LOGO_URL, url).await?;
+    }
+    if let Some(ref pos) = payload.logo_position {
+        if matches!(pos.as_str(), "left" | "right" | "") {
+            s::set(&state.pool, s::HEADER_LOGO_POSITION, pos).await?;
+        }
+    }
+    if let Some(ref size) = payload.logo_size {
+        if matches!(size.as_str(), "small" | "medium" | "large" | "") {
+            s::set(&state.pool, s::HEADER_LOGO_SIZE, size).await?;
+        }
+    }
+    if let Some(v) = payload.show_title {
+        s::set(&state.pool, s::HEADER_SHOW_TITLE, if v { "true" } else { "false" }).await?;
+    }
     if let Some(ref snippets_json) = payload.custom_snippets {
         // Validate JSON structure
         let parsed: Vec<serde_json::Value> = serde_json::from_str(snippets_json)

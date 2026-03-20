@@ -37,6 +37,17 @@ const validNavLinks = computed(() =>
   navLinks.value.filter(l => l.label.trim() && l.url.trim())
 )
 
+// ── Logo / branding (Header tab) ─────────────────────────────────────
+const logoUrl = ref('')
+const logoPosition = ref('left')
+const logoSize = ref('medium')
+const showTitle = ref(true)
+const originalBranding = ref('')
+
+function brandingSnapshot() {
+  return JSON.stringify({ logoUrl: logoUrl.value, logoPosition: logoPosition.value, logoSize: logoSize.value, showTitle: showTitle.value })
+}
+
 // ── Footer (Footer tab) ──────────────────────────────────────────────
 const footerText = ref('')
 const originalFooterText = ref('')
@@ -60,7 +71,8 @@ const isDirty = computed(() => JSON.stringify(sections.value) !== original.value
   || showHeader.value !== originalToggles.header
   || showFooter.value !== originalToggles.footer
   || JSON.stringify(validNavLinks.value) !== originalNavLinks.value
-  || footerText.value !== originalFooterText.value)
+  || footerText.value !== originalFooterText.value
+  || brandingSnapshot() !== originalBranding.value)
 const originalToggles = { header: true, footer: true }
 
 const { loading } = usePageLoad(async () => {
@@ -84,6 +96,12 @@ const { loading } = usePageLoad(async () => {
   // Footer text
   footerText.value = settings.runtime_settings['site.footer_text'] || ''
   originalFooterText.value = footerText.value
+  // Logo / branding
+  logoUrl.value = settings.runtime_settings['header.logo_url'] || ''
+  logoPosition.value = settings.runtime_settings['header.logo_position'] || 'left'
+  logoSize.value = settings.runtime_settings['header.logo_size'] || 'medium'
+  showTitle.value = settings.runtime_settings['header.show_title'] !== 'false'
+  originalBranding.value = brandingSnapshot()
 }, error)
 
 function typeLabel(name: string) {
@@ -145,6 +163,7 @@ watch(sections, () => renderClientPreview(), { deep: true })
 watch([showHeader, showFooter], () => renderClientPreview())
 watch(navLinks, () => renderClientPreview(), { deep: true })
 watch(footerText, () => renderClientPreview())
+watch([logoUrl, logoPosition, logoSize, showTitle], () => renderClientPreview())
 
 function renderClientPreview() {
   if (!previewRef.value) return
@@ -170,13 +189,18 @@ function save() {
   doSave(async () => {
     await updateHomeSections(sections.value)
     original.value = JSON.stringify(sections.value)
-    // Save nav links + footer text
+    // Save nav links + footer text + branding
     await updateSettings({
       nav_links: JSON.stringify(validNavLinks.value),
       footer_text: footerText.value,
+      logo_url: logoUrl.value,
+      logo_position: logoPosition.value,
+      logo_size: logoSize.value,
+      show_title: showTitle.value,
     })
     originalNavLinks.value = JSON.stringify(validNavLinks.value)
     originalFooterText.value = footerText.value
+    originalBranding.value = brandingSnapshot()
     await triggerBuild()
   })
 }
@@ -198,10 +222,19 @@ function buildPreviewPage(): string {
     `<li><a href="${esc(l.url)}">${l.icon ? esc(l.icon) + ' ' : ''}${esc(l.label)}</a></li>`
   ).join('\n            ')
 
+  const logoSizeMap: Record<string, string> = { small: '24px', medium: '32px', large: '48px' }
+  const logoHtml = logoUrl.value
+    ? `<img src="${BACKEND}/media/${esc(logoUrl.value)}" alt="Logo" style="width:${logoSizeMap[logoSize.value] || '32px'};height:auto;object-fit:contain;">`
+    : ''
+  const titleSpan = showTitle.value ? `<span>Homepage Preview</span>` : ''
+  const titleContent = logoUrl.value
+    ? (logoPosition.value === 'right' ? titleSpan + logoHtml : logoHtml + titleSpan)
+    : titleSpan || 'Homepage Preview'
+
   const headerHtml = showHeader.value ? `
     <header class="site-header">
     <nav class="site-nav">
-        <a href="#" class="site-title">Homepage Preview</a>
+        <a href="#" class="site-title${logoUrl.value ? ' site-title--has-logo' : ''}" style="${logoUrl.value ? 'display:flex;align-items:center;gap:0.5rem;' : ''}">${titleContent}</a>
         <ul>
             ${navLinksHtml}
         </ul>
@@ -388,7 +421,63 @@ function renderText(sec: Section): string {
 
         <!-- ─── Header tab ──────────────────────────────────── -->
         <template v-if="activeTab === 'header'">
+          <!-- Branding -->
           <div class="tab-section">
+            <h3 class="tab-section-title">Branding</h3>
+            <div class="branding-field">
+              <label class="field-label">Logo image</label>
+              <div class="logo-input-row">
+                <input
+                  v-model="logoUrl"
+                  type="text"
+                  class="nav-link-input"
+                  placeholder="filename.png (from media library)"
+                >
+                <img
+                  v-if="logoUrl"
+                  :src="(import.meta.env.DEV ? 'http://localhost:4444' : '') + '/media/' + logoUrl"
+                  class="logo-thumb"
+                  alt="Logo preview"
+                >
+              </div>
+            </div>
+            <div class="branding-row">
+              <div class="branding-field">
+                <label class="field-label">Position</label>
+                <div class="segmented">
+                  <button
+                    v-for="opt in ['left', 'right']"
+                    :key="opt"
+                    class="segmented-btn"
+                    :class="{ 'segmented-btn--active': logoPosition === opt }"
+                    @click="logoPosition = opt"
+                  >{{ opt }}</button>
+                </div>
+              </div>
+              <div class="branding-field">
+                <label class="field-label">Size</label>
+                <div class="segmented">
+                  <button
+                    v-for="opt in ['small', 'medium', 'large']"
+                    :key="opt"
+                    class="segmented-btn"
+                    :class="{ 'segmented-btn--active': logoSize === opt }"
+                    @click="logoSize = opt"
+                  >{{ opt }}</button>
+                </div>
+              </div>
+            </div>
+            <div class="branding-field">
+              <label class="toggle-row">
+                <input type="checkbox" v-model="showTitle">
+                <span>Show site title text</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Navigation links -->
+          <div class="tab-section">
+            <h3 class="tab-section-title">Navigation</h3>
             <p class="tab-hint">Custom links added to the site navigation bar, alongside auto-generated space links.</p>
             <div class="nav-link-list">
               <div
@@ -791,6 +880,91 @@ function renderText(sec: Section): string {
   padding: 0;
 }
 .add-nav-link:hover { color: #4338ca; }
+
+/* ── Branding / logo ─────────────────────────────────────────── */
+.tab-section-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #374151;
+  margin: 0 0 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.branding-field {
+  margin-bottom: 0.5rem;
+}
+.branding-row {
+  display: flex;
+  gap: 0.75rem;
+}
+.branding-row .branding-field {
+  flex: 1;
+}
+.field-label {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 500;
+  color: #6b7280;
+  margin-bottom: 0.2rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.logo-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.logo-input-row .nav-link-input {
+  flex: 1;
+}
+.logo-thumb {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.25rem;
+  background: #f9fafb;
+}
+.segmented {
+  display: flex;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.375rem;
+  overflow: hidden;
+}
+.segmented-btn {
+  flex: 1;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.68rem;
+  font-weight: 500;
+  border: none;
+  background: #fff;
+  color: #6b7280;
+  cursor: pointer;
+  text-transform: capitalize;
+  transition: all 0.15s;
+}
+.segmented-btn:not(:last-child) {
+  border-right: 1px solid #e5e7eb;
+}
+.segmented-btn--active {
+  background: #eef2ff;
+  color: #4338ca;
+  font-weight: 600;
+}
+.segmented-btn:hover:not(.segmented-btn--active) {
+  background: #f9fafb;
+}
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: #374151;
+  cursor: pointer;
+}
+.toggle-row input[type="checkbox"] {
+  accent-color: #6366f1;
+}
 
 /* ── Footer editor ────────────────────────────────────────────── */
 .footer-editor { }

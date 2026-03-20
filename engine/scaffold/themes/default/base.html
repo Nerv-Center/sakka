@@ -41,7 +41,10 @@
         <button class="nav-toggle" aria-label="Menu" aria-expanded="false">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-        <a href="{{ site.base_url }}/" class="site-title">{{ site.title }}</a>
+        <a href="{{ site.base_url }}/" class="site-title{% if site.logo_url %} site-title--has-logo{% endif %}{% if site.logo_position == "right" %} site-title--logo-right{% endif %}">
+            {% if site.logo_url %}<img src="{{ site.base_url }}/media/{{ site.logo_url }}" alt="{{ site.title }}" class="site-logo site-logo--{{ site.logo_size | default(value="medium") }}">{% endif %}
+            {% if site.show_title %}<span>{{ site.title }}</span>{% endif %}
+        </a>
         <ul>
         {% if nav_blogs | length == 1 %}
             <li><a href="{{ site.base_url }}{{ nav_blogs.0.base_path }}/">{{ nav_blogs.0.name }} <span class="nav-type">blog</span></a></li>

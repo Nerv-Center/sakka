@@ -125,6 +125,22 @@ a.broadsheet-col-article:hover, a.wiki-lane-page:hover {
     font-size: 1.25rem;
     color: var(--fg);
 }
+.site-title--has-logo {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.site-title--logo-right {
+    flex-direction: row-reverse;
+}
+.site-logo {
+    display: block;
+    height: auto;
+    object-fit: contain;
+}
+.site-logo--small  { width: 24px; }
+.site-logo--medium { width: 32px; }
+.site-logo--large  { width: 48px; }
 
 .site-nav ul {
     display: flex;
