@@ -180,7 +180,17 @@ function setHighlight(setting: string | null) {
       <template #config>
         <div class="layout-config">
           <div class="config-field" @mouseenter="setHighlight('sticky-nav')" @mouseleave="setHighlight(null)">
-            <label class="config-label">Sticky Navigation</label>
+            <div class="config-label-row">
+              <label class="config-label">Sticky Navigation</label>
+              <button
+                v-if="stickyNav !== originalStickyNav"
+                class="config-reset"
+                title="Reset to saved value"
+                @click="stickyNav = originalStickyNav"
+              >
+                <div class="i-carbon-undo text-xs"></div>
+              </button>
+            </div>
             <label class="toggle-row">
               <input
                 type="checkbox"
@@ -232,6 +242,12 @@ function setHighlight(setting: string | null) {
   gap: 0.35rem;
 }
 
+.config-label-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .config-label {
   font-size: 0.75rem;
   font-weight: 600;
@@ -239,6 +255,18 @@ function setHighlight(setting: string | null) {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+.config-reset {
+  color: #d1d5db;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.1rem;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+}
+.config-reset:hover { color: #6366f1; }
 
 .toggle-row {
   display: flex;
