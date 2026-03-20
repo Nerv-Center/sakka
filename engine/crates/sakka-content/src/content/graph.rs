@@ -111,8 +111,24 @@ pub struct ContentGraph {
     space_slug_index: HashMap<(NodeIndex, String), ContentId>,
 }
 
+/// Pre-loaded space/category metadata from DB.
+/// When provided to `load()`, TOML files are not read for metadata.
+pub struct PreloadedConfig {
+    /// space slug → SpaceConfig
+    pub spaces: HashMap<String, SpaceConfig>,
+    /// (space slug, category slug) → CategoryConfig
+    pub categories: HashMap<(String, String), CategoryConfig>,
+}
+
 impl ContentGraph {
-    pub fn load(content_dir: &Path, config: SiteConfig, include_drafts: bool) -> Result<Self> {
+    /// Load the content graph. If `preloaded` is Some, space/category metadata
+    /// comes from the DB instead of _space.toml / _category.toml files.
+    pub fn load(
+        content_dir: &Path,
+        config: SiteConfig,
+        include_drafts: bool,
+        preloaded: Option<&PreloadedConfig>,
+    ) -> Result<Self> {
         let mut graph = DiGraph::new();
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),
@@ -156,12 +172,9 @@ impl ContentGraph {
                 continue;
             }
 
-            let space_config_path = path.join("_space.toml");
-            let space_config: SpaceConfig = if space_config_path.exists() {
-                let content = std::fs::read_to_string(&space_config_path)?;
-                toml::from_str(&content)?
-            } else {
-                SpaceConfig {
+            let space_config: SpaceConfig = if let Some(pre) = preloaded {
+                // Use DB-backed config
+                pre.spaces.get(&slug).cloned().unwrap_or_else(|| SpaceConfig {
                     name: slug.clone(),
                     description: None,
                     theme: None,
@@ -173,6 +186,27 @@ impl ContentGraph {
                     visibility: "public".to_string(),
                     default_visibility: None,
                     default_license: None,
+                })
+            } else {
+                // Fallback: read from TOML file
+                let space_config_path = path.join("_space.toml");
+                if space_config_path.exists() {
+                    let content = std::fs::read_to_string(&space_config_path)?;
+                    toml::from_str(&content)?
+                } else {
+                    SpaceConfig {
+                        name: slug.clone(),
+                        description: None,
+                        theme: None,
+                        space_type: "blog".to_string(),
+                        layout: None,
+                        sections: None,
+                        cover: None,
+                        cover_display: None,
+                        visibility: "public".to_string(),
+                        default_visibility: None,
+                        default_license: None,
+                    }
                 }
             };
 
@@ -208,16 +242,25 @@ impl ContentGraph {
                     continue;
                 }
 
-                let cat_config_path = cat_path.join("_category.toml");
-                let cat_config: CategoryConfig = if cat_config_path.exists() {
-                    let content = std::fs::read_to_string(&cat_config_path)?;
-                    toml::from_str(&content)?
-                } else {
-                    CategoryConfig {
+                let cat_config: CategoryConfig = if let Some(pre) = preloaded {
+                    pre.categories.get(&(slug.clone(), cat_slug.clone())).cloned().unwrap_or_else(|| CategoryConfig {
                         name: cat_slug.clone(),
                         description: None,
                         icon: None,
                         color: None,
+                    })
+                } else {
+                    let cat_config_path = cat_path.join("_category.toml");
+                    if cat_config_path.exists() {
+                        let content = std::fs::read_to_string(&cat_config_path)?;
+                        toml::from_str(&content)?
+                    } else {
+                        CategoryConfig {
+                            name: cat_slug.clone(),
+                            description: None,
+                            icon: None,
+                            color: None,
+                        }
                     }
                 };
 

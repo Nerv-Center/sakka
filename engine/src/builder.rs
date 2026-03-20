@@ -39,6 +39,8 @@ pub fn build(
     // When true, JS/CSS in output/static are minified. Skipped for watcher
     // rebuilds where speed matters more than output size.
     minify: bool,
+    // Pre-loaded space/category metadata from DB.
+    preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -61,7 +63,7 @@ pub fn build(
     run_hooks(&hooks.pre_build, "pre_build", project_dir)?;
 
     println!("Loading content...");
-    let mut graph = ContentGraph::load(&content_dir, config, include_drafts)?;
+    let mut graph = ContentGraph::load(&content_dir, config, include_drafts, preloaded)?;
 
     // Load build cache for incremental compilation
     let mut cache = BuildCache::load(project_dir);
@@ -1140,6 +1142,7 @@ mod tests {
             show_title: true,
             snippets: vec![],
             security: Default::default(),
+            monitoring: Default::default(),
         }
     }
 
@@ -1157,7 +1160,7 @@ mod tests {
             );
             fs::write(dir.join(format!("{stem}.typ")), content).unwrap();
         }
-        let graph = ContentGraph::load(tmp.path(), minimal_config(), false).unwrap();
+        let graph = ContentGraph::load(tmp.path(), minimal_config(), false, None).unwrap();
         (tmp, graph)
     }
 
@@ -1263,7 +1266,7 @@ mod tests {
             );
             fs::write(dir.join(format!("{stem}.typ")), content).unwrap();
         }
-        let graph = ContentGraph::load(tmp.path(), minimal_config(), false).unwrap();
+        let graph = ContentGraph::load(tmp.path(), minimal_config(), false, None).unwrap();
         (tmp, graph)
     }
 
@@ -1601,10 +1604,51 @@ pub async fn build_async(
             _ => None,
         }
     };
+    // Pre-load space/category metadata from DB for the content graph
+    let preloaded = {
+        use sakka_content::content::graph::PreloadedConfig;
+        use sakka_content::content::space::SpaceConfig;
+        use sakka_content::content::category::CategoryConfig;
+
+        let space_rows = sakka_db::spaces::list(&pool).await.unwrap_or_default();
+        let mut spaces = std::collections::HashMap::new();
+        let mut categories = std::collections::HashMap::new();
+
+        for sr in &space_rows {
+            let sections = sr.sections_json.as_deref()
+                .and_then(|json| serde_json::from_str(json).ok());
+            spaces.insert(sr.slug.clone(), SpaceConfig {
+                name: sr.name.clone(),
+                description: sr.description.clone(),
+                theme: sr.theme.clone(),
+                space_type: sr.space_type.clone(),
+                layout: sr.layout.clone(),
+                sections,
+                cover: sr.cover.clone(),
+                cover_display: sr.cover_display.clone(),
+                visibility: sr.visibility.clone(),
+                default_visibility: sr.default_visibility.clone(),
+                default_license: sr.default_license.clone(),
+            });
+
+            let cat_rows = sakka_db::categories::list(&pool, &sr.slug).await.unwrap_or_default();
+            for cr in cat_rows {
+                categories.insert((sr.slug.clone(), cr.slug.clone()), CategoryConfig {
+                    name: cr.name,
+                    description: cr.description,
+                    icon: cr.icon,
+                    color: cr.color,
+                });
+            }
+        }
+
+        PreloadedConfig { spaces, categories }
+    };
+
     let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify)
+        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify, Some(&preloaded))
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;

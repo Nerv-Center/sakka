@@ -37,6 +37,7 @@ fn main() -> Result<()> {
             None, // No contacts page in CLI build (no DB access)
             None, // No canary in CLI build (no DB access)
             true, // minify
+            None, // No preloaded DB data in CLI build (reads TOML)
         ),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {

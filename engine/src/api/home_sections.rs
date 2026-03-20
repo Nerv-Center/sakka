@@ -168,7 +168,7 @@ pub async fn preview_home(
         let content_dir = project_dir.join("content");
         let themes_dir = project_dir.join("themes");
 
-        let graph = ContentGraph::load(&content_dir, config, false)?;
+        let graph = ContentGraph::load(&content_dir, config, false, None)?;
         let theme_names: Vec<&str> = graph.unique_themes().into_iter().collect();
         let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
 

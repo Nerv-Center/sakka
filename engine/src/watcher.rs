@@ -107,7 +107,37 @@ pub fn watch_and_rebuild(
                     _ => None,
                 }
             };
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), false) {
+            // Pre-load space/category metadata from DB
+            let preloaded = {
+                use sakka_content::content::graph::PreloadedConfig;
+                use sakka_content::content::space::SpaceConfig;
+                use sakka_content::content::category::CategoryConfig;
+
+                let space_rows = handle.block_on(db::spaces::list(&pool)).unwrap_or_default();
+                let mut spaces = std::collections::HashMap::new();
+                let mut categories = std::collections::HashMap::new();
+
+                for sr in &space_rows {
+                    let sections = sr.sections_json.as_deref()
+                        .and_then(|json| serde_json::from_str(json).ok());
+                    spaces.insert(sr.slug.clone(), SpaceConfig {
+                        name: sr.name.clone(), description: sr.description.clone(),
+                        theme: sr.theme.clone(), space_type: sr.space_type.clone(),
+                        layout: sr.layout.clone(), sections, cover: sr.cover.clone(),
+                        cover_display: sr.cover_display.clone(), visibility: sr.visibility.clone(),
+                        default_visibility: sr.default_visibility.clone(),
+                        default_license: sr.default_license.clone(),
+                    });
+                    let cat_rows = handle.block_on(db::categories::list(&pool, &sr.slug)).unwrap_or_default();
+                    for cr in cat_rows {
+                        categories.insert((sr.slug.clone(), cr.slug.clone()), CategoryConfig {
+                            name: cr.name, description: cr.description, icon: cr.icon, color: cr.color,
+                        });
+                    }
+                }
+                PreloadedConfig { spaces, categories }
+            };
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), false, Some(&preloaded)) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");
