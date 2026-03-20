@@ -13,6 +13,7 @@ RUN npm run build
 FROM rust:1.87-bookworm AS backend
 
 ARG S3=false
+ARG ANALYTICS=false
 
 # Install build deps for native crates (openssl, libgit2, etc.)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -21,13 +22,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app/engine
 
+# Build feature flags string from build args
+RUN echo -n "" > /tmp/features.txt && \
+    if [ "$S3" = "true" ]; then echo -n "s3," >> /tmp/features.txt; fi && \
+    if [ "$ANALYTICS" = "true" ]; then echo -n "analytics," >> /tmp/features.txt; fi
+
 # Cache dependency compilation: copy manifests first, then build deps
 COPY engine/Cargo.toml engine/Cargo.lock ./
 COPY engine/crates/ crates/
 # Create a dummy main.rs so cargo can resolve the workspace
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && \
-    if [ "$S3" = "true" ]; then \
-        cargo build --release --features s3; \
+    FEATURES=$(cat /tmp/features.txt) && \
+    if [ -n "$FEATURES" ]; then \
+        cargo build --release --features "$FEATURES"; \
     else \
         cargo build --release; \
     fi && \
@@ -42,8 +49,9 @@ COPY --from=frontend /app/web/dist /app/web/dist
 
 # Build the actual binary
 RUN touch src/main.rs && \
-    if [ "$S3" = "true" ]; then \
-        cargo build --release --features s3; \
+    FEATURES=$(cat /tmp/features.txt) && \
+    if [ -n "$FEATURES" ]; then \
+        cargo build --release --features "$FEATURES"; \
     else \
         cargo build --release; \
     fi

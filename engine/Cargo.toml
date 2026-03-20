@@ -4,6 +4,7 @@ members = [
     "crates/sakka-content",
     "crates/sakka-git",
     "crates/sakka-media",
+    "crates/sakka-analytics",
 ]
 
 [workspace.package]
@@ -24,6 +25,9 @@ sakka-git     = { path = "crates/sakka-git" }
 # Serve-only — gated by the serve feature (mirrors current #[cfg] pattern)
 sakka-db    = { path = "crates/sakka-db",    optional = true }
 sakka-media = { path = "crates/sakka-media", optional = true }
+
+# Opt-in analytics injection (--features analytics)
+sakka-analytics = { path = "crates/sakka-analytics", optional = true }
 
 # Binary-layer deps: CLI, auth handlers, API middleware
 rayon              = "1"
@@ -85,3 +89,4 @@ serve = [
     "dep:zip",
 ]
 s3 = ["sakka-media/s3"]
+analytics = ["dep:sakka-analytics"]

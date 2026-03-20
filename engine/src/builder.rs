@@ -1606,6 +1606,45 @@ pub async fn build_async(
     // Inject homepage background effect config into index.html
     inject_bg_effect(&output_dir, &pool).await?;
 
+    // Inject analytics script into all HTML pages (only if feature enabled)
+    #[cfg(feature = "analytics")]
+    inject_analytics(&project_dir, &output_dir)?;
+
+    Ok(())
+}
+
+/// Read `[analytics]` from sakka.toml and inject the script into all HTML files.
+#[cfg(feature = "analytics")]
+fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
+    // Read the raw TOML to extract the [analytics] section
+    let toml_path = project_dir.join("sakka.toml");
+    let toml_str = std::fs::read_to_string(&toml_path)?;
+
+    #[derive(serde::Deserialize)]
+    struct Partial {
+        analytics: Option<sakka_analytics::AnalyticsConfig>,
+    }
+    let parsed: Partial = toml::from_str(&toml_str)
+        .unwrap_or(Partial { analytics: None });
+
+    let Some(config) = parsed.analytics else { return Ok(()) };
+    let snippet = config.snippet();
+    if snippet.is_empty() { return Ok(()) }
+
+    // Walk all .html files in output and inject
+    for entry in walkdir::WalkDir::new(output_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
+    {
+        let path = entry.path();
+        let html = std::fs::read_to_string(path)?;
+        if html.contains("</head>") {
+            let injected = html.replacen("</head>", &format!("{snippet}\n</head>"), 1);
+            std::fs::write(path, injected)?;
+        }
+    }
+
     Ok(())
 }
 
