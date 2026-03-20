@@ -4,8 +4,13 @@ import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { classifyValue } from '@/utils/css-vars'
 
+export type ContentLayout = 'full' | 'contained'
+
 const props = defineProps<{
   contentBg: string
+  mainBg: string
+  wrapBg: string
+  contentRadius: string
   /** Resolved --bg color (hex) for fallback display when contentBg is var(--bg) */
   resolvedBg?: string
   readOnly?: boolean
@@ -14,12 +19,24 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:contentBg': [value: string]
+  'update:mainBg': [value: string]
+  'update:wrapBg': [value: string]
+  'update:contentRadius': [value: string]
 }>()
 
 const showPicker = ref(false)
 
+// --- Derived state ---
 const isTransparent = computed(() =>
   props.contentBg === 'transparent'
+)
+
+const contentLayout = computed<ContentLayout>(() =>
+  props.wrapBg !== 'none' ? 'contained' : 'full'
+)
+
+const isRounded = computed(() =>
+  props.contentRadius !== '0' && props.contentRadius !== '0px'
 )
 
 /** Resolve var(--bg) references to actual displayable hex color */
@@ -29,6 +46,11 @@ const displayColor = computed(() => {
   return v
 })
 
+const isChanged = computed(() =>
+  props.originalContentBg != null && props.contentBg !== props.originalContentBg
+)
+
+// --- Actions ---
 function onPickerChange(c: string | { hex: string; hex8?: string }) {
   const hex = typeof c === 'string' ? c
     : c.hex8 ? c.hex8.slice(0, 7)
@@ -38,17 +60,27 @@ function onPickerChange(c: string | { hex: string; hex8?: string }) {
   }
 }
 
-const isChanged = computed(() =>
-  props.originalContentBg != null && props.contentBg !== props.originalContentBg
-)
-
 function toggleTransparent() {
   if (isTransparent.value) {
-    // Restore to original or default
     emit('update:contentBg', props.originalContentBg ?? 'var(--bg)')
   } else {
     emit('update:contentBg', 'transparent')
   }
+}
+
+function setLayout(mode: ContentLayout) {
+  if (mode === 'full') {
+    emit('update:mainBg', 'var(--content-bg)')
+    emit('update:wrapBg', 'none')
+    emit('update:contentRadius', '0')
+  } else {
+    emit('update:mainBg', 'none')
+    emit('update:wrapBg', 'var(--content-bg)')
+  }
+}
+
+function toggleRounded() {
+  emit('update:contentRadius', isRounded.value ? '0' : 'var(--radius)')
 }
 
 function reset() {
@@ -86,6 +118,42 @@ function reset() {
           @change="toggleTransparent"
         >
         <span>{{ isTransparent ? 'Transparent' : 'Opaque' }}</span>
+      </label>
+    </div>
+
+    <!-- Content layout mode (only when opaque) -->
+    <div v-if="!isTransparent" class="bp-field">
+      <label class="bp-label">Content Width</label>
+      <p class="bp-hint">
+        Full stretches edge-to-edge. Contained matches the content column width.
+      </p>
+      <div class="bp-segmented">
+        <button
+          class="bp-seg-btn"
+          :class="{ 'bp-seg-active': contentLayout === 'full' }"
+          :disabled="readOnly"
+          @click="setLayout('full')"
+        >Full</button>
+        <button
+          class="bp-seg-btn"
+          :class="{ 'bp-seg-active': contentLayout === 'contained' }"
+          :disabled="readOnly"
+          @click="setLayout('contained')"
+        >Contained</button>
+      </div>
+    </div>
+
+    <!-- Rounded edges (only when contained) -->
+    <div v-if="!isTransparent && contentLayout === 'contained'" class="bp-field">
+      <label class="bp-toggle">
+        <input
+          type="checkbox"
+          :checked="isRounded"
+          :disabled="readOnly"
+          class="accent-indigo-500"
+          @change="toggleRounded"
+        >
+        <span>Rounded edges</span>
       </label>
     </div>
 
@@ -158,6 +226,30 @@ function reset() {
   font-size: 0.75rem;
   color: #374151;
   cursor: pointer;
+}
+
+.bp-segmented {
+  display: flex;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bp-seg-btn {
+  flex: 1;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.7rem;
+  border: none;
+  cursor: pointer;
+  transition: all 0.15s;
+  background: #fff;
+  color: #9ca3af;
+}
+.bp-seg-btn:hover { background: #f9fafb; color: #6b7280; }
+.bp-seg-active {
+  background: #eef2ff;
+  color: #6366f1;
+  font-weight: 500;
 }
 
 .bp-swatch {

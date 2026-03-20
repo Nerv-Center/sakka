@@ -197,6 +197,21 @@ const currentContentBg = computed(() => {
   return v?.value ?? 'var(--bg)'
 })
 
+const currentMainBg = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'main-bg')
+  return v?.value ?? 'var(--content-bg)'
+})
+
+const currentWrapBg = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'wrap-bg')
+  return v?.value ?? 'none'
+})
+
+const currentContentRadius = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'content-radius')
+  return v?.value ?? '0'
+})
+
 // --- Seed palette ---
 const seedColor = ref('#2563eb')
 const showSeedPicker = ref(false)
@@ -567,10 +582,16 @@ function refreshPreview() {
         <BodyPanel
           v-if="activeGroup === 'body'"
           :content-bg="currentContentBg"
+          :main-bg="currentMainBg"
+          :wrap-bg="currentWrapBg"
+          :content-radius="currentContentRadius"
           :resolved-bg="currentBgColor"
           :read-only="isReadOnly"
           :original-content-bg="originalVars['content-bg']"
           @update:content-bg="updateCssVar('content-bg', $event)"
+          @update:main-bg="updateCssVar('main-bg', $event)"
+          @update:wrap-bg="updateCssVar('wrap-bg', $event)"
+          @update:content-radius="updateCssVar('content-radius', $event)"
         />
 
         <!-- Seed section (Colors group only) -->
