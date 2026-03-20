@@ -11,28 +11,29 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
-import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { toErrorMessage } from '@/utils/error'
 
-const postsPerPage = ref(10)
+const title = ref('')
+const baseUrl = ref('')
+const description = ref('')
 const siteLocale = ref('')
 const siteDateFormat = ref('short')
-const defaultLicense = ref('')
 const adminBarStyle = ref('floating')
 
 const error = ref('')
 const { setLocale, setDateFormat } = useLocale()
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  postsPerPage.value, siteLocale.value, siteDateFormat.value,
-  defaultLicense.value, adminBarStyle.value,
+  title.value, baseUrl.value, description.value,
+  siteLocale.value, siteDateFormat.value, adminBarStyle.value,
 ])
 
 async function loadSettings() {
   const settings = await getSettings()
-  postsPerPage.value = settings.config.posts_per_page ?? 10
+  title.value = settings.config.title
+  baseUrl.value = settings.config.base_url
+  description.value = settings.config.description ?? ''
   siteLocale.value = settings.config.locale ?? ''
   siteDateFormat.value = settings.config.date_format ?? 'short'
-  defaultLicense.value = settings.config.default_license ?? ''
   adminBarStyle.value = settings.runtime_settings?.['site.admin_bar_style'] || 'floating'
   setLocale(siteLocale.value)
   setDateFormat(siteDateFormat.value)
@@ -42,6 +43,8 @@ async function loadSettings() {
 useSettingsSave(isDirty, saveSettings, loadSettings)
 
 const { loading } = usePageLoad(loadSettings, error)
+
+const descLength = computed(() => description.value.length)
 
 // --- Export / Import ---
 const exporting = ref(false)
@@ -111,10 +114,11 @@ function cancelImport() {
 
 async function saveSettings() {
   await updateSettings({
-    posts_per_page: postsPerPage.value,
+    title: title.value,
+    base_url: baseUrl.value,
+    description: description.value || undefined,
     locale: siteLocale.value || undefined,
     date_format: siteDateFormat.value === 'short' ? undefined : siteDateFormat.value,
-    default_license: defaultLicense.value || undefined,
     admin_bar_style: adminBarStyle.value,
   })
   await triggerBuild()
@@ -131,11 +135,43 @@ async function saveSettings() {
     <div class="max-w-xl">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <SectionCard title="Display">
+      <SectionCard title="Site Identity">
+        <div class="space-y-3.5">
+          <FormField label="Site Title">
+            <input v-model="title" type="text" class="input-base">
+          </FormField>
+
+          <FormField label="Base URL" hint="Used for absolute links in feeds, sitemaps, and social cards">
+            <input
+              v-model="baseUrl"
+              type="text"
+              placeholder="https://example.com"
+              class="input-base font-mono"
+            >
+          </FormField>
+
+          <FormField label="Site Description" hint="Recommended: under 160 characters. Used in RSS feeds and meta description.">
+            <div class="relative">
+              <textarea
+                v-model="description"
+                rows="2"
+                placeholder="A short tagline or description for your site. Appears in feeds and meta tags."
+                class="input-base resize-y pb-6!"
+              ></textarea>
+              <span
+                class="absolute bottom-1.5 right-2.5 text-[10px]"
+                :class="descLength > 160 ? 'text-orange-400' : 'text-gray-300'"
+              >{{ descLength }} / 160</span>
+            </div>
+          </FormField>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Language" class="mt-5">
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">
-              <FormField label="Language & Region" hint="Sets the locale for dates, numbers, and formatting across the site">
+              <FormField label="Site Language" hint="Sets the locale for dates, numbers, and formatting on the public site">
                 <SearchSelect v-model="siteLocale" :options="LOCALE_OPTIONS" placeholder="Auto (browser default)" />
               </FormField>
             </div>
@@ -145,37 +181,17 @@ async function saveSettings() {
               </FormField>
             </div>
           </div>
+        </div>
+      </SectionCard>
 
+      <SectionCard title="Display" class="mt-5">
+        <div class="space-y-3.5">
           <FormField label="Admin Toolbar" hint="How the admin bar appears when you browse your site while logged in">
             <select v-model="adminBarStyle" class="input-base">
               <option value="floating">Floating button — compact overlay with reader controls</option>
               <option value="strip">Top strip — fixed bar like WordPress</option>
             </select>
           </FormField>
-        </div>
-      </SectionCard>
-
-      <SectionCard title="Content Defaults" class="mt-5">
-        <p class="text-xs text-gray-400 -mt-3 mb-4">Default settings applied to new posts. Can be overridden per-post in the editor.</p>
-        <div class="space-y-3.5">
-          <div class="flex gap-4">
-            <div class="w-36">
-              <FormField label="Blog Posts Per Page" hint="Posts shown per page on the public blog index">
-                <input
-                  v-model.number="postsPerPage"
-                  type="number"
-                  min="1"
-                  max="100"
-                  class="input-base"
-                >
-              </FormField>
-            </div>
-            <div class="flex-1">
-              <FormField label="Default License" hint="Copyright license shown on posts unless overridden">
-                <LicensePicker v-model="defaultLicense" size="small" />
-              </FormField>
-            </div>
-          </div>
         </div>
       </SectionCard>
 

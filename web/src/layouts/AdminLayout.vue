@@ -54,7 +54,9 @@ const navSections = [
     { to: '/snippets',      label: 'Snippets',   icon: 'i-carbon-terminal' },
   ]},
   { label: 'Configure', items: [
-    { to: '/settings', label: 'Settings', icon: 'i-carbon-settings' },
+    { to: '/settings',       label: 'Settings',       icon: 'i-carbon-settings' },
+    { to: '/invitations',    label: 'Invitations',    icon: 'i-carbon-send-alt' },
+    { to: '/bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot' },
   ]},
 ]
 

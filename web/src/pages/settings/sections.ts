@@ -9,16 +9,16 @@ export interface SettingsSection {
 
 export const settingsSections: SettingsSection[] = [
   {
-    id: 'site',
-    label: 'Site',
+    id: 'general',
+    label: 'General',
     icon: 'i-carbon-settings',
-    component: () => import('./SiteSettings.vue'),
+    component: () => import('./GeneralSettings.vue'),
   },
   {
-    id: 'preferences',
-    label: 'Preferences',
-    icon: 'i-carbon-settings-adjust',
-    component: () => import('./PreferencesSettings.vue'),
+    id: 'content',
+    label: 'Content',
+    icon: 'i-carbon-document',
+    component: () => import('./ContentSettings.vue'),
   },
   {
     id: 'git',
@@ -31,23 +31,5 @@ export const settingsSections: SettingsSection[] = [
     label: 'Media',
     icon: 'i-carbon-image',
     component: () => import('./MediaSettings.vue'),
-  },
-  {
-    id: 'editor',
-    label: 'Editor',
-    icon: 'i-carbon-code',
-    component: () => import('./EditorSettings.vue'),
-  },
-  {
-    id: 'invitations',
-    label: 'Invitations',
-    icon: 'i-carbon-send-alt',
-    component: () => import('./InvitationsSettings.vue'),
-  },
-  {
-    id: 'crawlers',
-    label: 'Bot Protection',
-    icon: 'i-carbon-bot',
-    component: () => import('./BotProtectionSettings.vue'),
   },
 ]

@@ -111,12 +111,30 @@ const router = createRouter({
     {
       path: '/settings',
       component: () => import('../pages/SettingsPage.vue'),
-      redirect: '/settings/site',
-      children: settingsSections.map(s => ({
-        path: s.id,
-        name: `settings-${s.id}`,
-        component: s.component,
-      })),
+      redirect: '/settings/general',
+      children: [
+        ...settingsSections.map(s => ({
+          path: s.id,
+          name: `settings-${s.id}`,
+          component: s.component,
+        })),
+        // Legacy redirects for old tab URLs
+        { path: 'site', redirect: '/settings/general' },
+        { path: 'preferences', redirect: '/settings/general' },
+        { path: 'editor', redirect: '/settings/content' },
+        { path: 'invitations', redirect: '/invitations' },
+        { path: 'crawlers', redirect: '/bot-protection' },
+      ],
+    },
+    {
+      path: '/invitations',
+      name: 'invitations',
+      component: () => import('../pages/InvitationsPage.vue'),
+    },
+    {
+      path: '/bot-protection',
+      name: 'bot-protection',
+      component: () => import('../pages/BotProtectionPage.vue'),
     },
     {
       path: '/profile',
