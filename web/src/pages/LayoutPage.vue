@@ -42,9 +42,7 @@ const { loading } = usePageLoad(async () => {
   originalGridMinWidth.value = data.grid_min_width
 }, loadError)
 
-const editorRef = ref<InstanceType<typeof UiEditor> | null>(null)
 const fixtureRef = ref<InstanceType<typeof FixturePreview> | null>(null)
-const previewWidth = computed(() => editorRef.value?.previewWidth ?? 0)
 
 function syncLayoutPreview() {
   try {
@@ -153,7 +151,6 @@ function setHighlight(setting: string | null) {
     </div>
 
     <UiEditor
-      ref="editorRef"
       :groups="groups"
       v-model:activeGroup="activeGroup"
       :is-dirty="isDirty"
@@ -205,7 +202,6 @@ function setHighlight(setting: string | null) {
               unit="rem"
               :min="30"
               :max="120"
-              :preview-width="previewWidth"
             />
           </div>
           <div @mouseenter="setHighlight('grid-min-width')" @mouseleave="setHighlight(null)">
@@ -215,7 +211,6 @@ function setHighlight(setting: string | null) {
               unit="rem"
               :min="10"
               :max="28"
-              :preview-width="previewWidth"
             />
           </div>
         </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed, useSlots } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, provide, useSlots } from 'vue'
 
 export interface UiEditorGroup {
   key: string
@@ -42,6 +42,8 @@ function toggleGroup(key: string) {
 
 const panelOpen = computed(() => props.activeGroup !== '' && !props.hideConfig)
 const hasBottomPanel = computed(() => !!slots['bottom-panel'])
+const bottomPanelCollapsed = ref(false)
+const singleGroup = computed(() => props.groups.length === 1)
 
 const activeLabel = computed(() => {
   const group = props.groups.find(g => g.key === props.activeGroup)
@@ -52,6 +54,9 @@ const activeLabel = computed(() => {
 const previewAreaRef = ref<HTMLElement | null>(null)
 const previewWidth = ref(0)
 let resizeObserver: ResizeObserver | null = null
+
+// Provide previewWidth so child components (e.g. CssUnitInput) can inject it
+provide('uiEditorPreviewWidth', previewWidth)
 
 function handleKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 's') {
@@ -134,8 +139,8 @@ defineExpose({ filterText, previewWidth })
 
     <!-- Body: activity bar + panel + preview -->
     <div class="ui-body">
-      <!-- Activity bar (icon strip) -->
-      <div v-if="groups.length > 1" class="activity-bar">
+      <!-- Activity bar (icon strip) — only when multiple groups -->
+      <div v-if="!singleGroup" class="activity-bar">
         <button
           v-for="group in groups"
           :key="group.key"
@@ -169,13 +174,28 @@ defineExpose({ filterText, previewWidth })
         </div>
       </div>
 
+      <!-- Single-group reopen tab — visible when panel is closed and no activity bar -->
+      <button
+        v-if="singleGroup && !panelOpen"
+        class="panel-reopen"
+        :title="`Show ${groups[0]?.label ?? 'panel'}`"
+        @click="emit('update:activeGroup', groups[0]?.key ?? '')"
+      >
+        <div :class="groups[0]?.icon" class="text-sm"></div>
+      </button>
+
       <!-- Preview column: preview + optional bottom panel -->
       <div class="preview-column" ref="previewAreaRef">
         <div class="preview-area">
           <slot name="preview" />
         </div>
-        <div v-if="hasBottomPanel" class="bottom-panel">
-          <slot name="bottom-panel" />
+        <div v-if="hasBottomPanel" class="bottom-panel" :class="{ 'bottom-panel-collapsed': bottomPanelCollapsed }">
+          <button class="bottom-panel-toggle" @click="bottomPanelCollapsed = !bottomPanelCollapsed" :title="bottomPanelCollapsed ? 'Expand panel' : 'Collapse panel'">
+            <div class="text-xs" :class="bottomPanelCollapsed ? 'i-carbon-chevron-up' : 'i-carbon-chevron-down'"></div>
+          </button>
+          <div v-show="!bottomPanelCollapsed" class="bottom-panel-body">
+            <slot name="bottom-panel" />
+          </div>
         </div>
       </div>
     </div>
@@ -323,6 +343,26 @@ defineExpose({ filterText, previewWidth })
   padding: 0.75rem 0.85rem;
 }
 
+/* ── Single-group reopen tab ── */
+.panel-reopen {
+  width: 24px;
+  background: #eef0f6;
+  border: none;
+  border-right: 1px solid #e0e3ed;
+  color: #9ca3af;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 0.6rem;
+  flex-shrink: 0;
+  transition: color 0.15s, background 0.15s;
+}
+.panel-reopen:hover {
+  color: #6366f1;
+  background: #e8eaf4;
+}
+
 /* ── Preview column (preview + bottom panel) ── */
 .preview-column {
   flex: 1;
@@ -345,5 +385,26 @@ defineExpose({ filterText, previewWidth })
   flex-shrink: 0;
   border-top: 1px solid #e5e7eb;
   background: #fff;
+}
+
+.bottom-panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 18px;
+  border: none;
+  background: none;
+  color: #9ca3af;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.bottom-panel-toggle:hover {
+  color: #6366f1;
+  background: #f9fafb;
+}
+
+.bottom-panel-collapsed .bottom-panel-toggle {
+  border-bottom: none;
 }
 </style>

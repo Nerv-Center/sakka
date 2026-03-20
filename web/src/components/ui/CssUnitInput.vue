@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject, type Ref } from 'vue'
 
 export interface ScreenRef {
   label: string
@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
   min: number
   max: number
   step?: number
-  /** Current preview area width in px (from UiEditor.previewWidth) */
+  /** Current preview area width in px — overrides injected value if set */
   previewWidth?: number
   /** Root font size assumption for rem→px conversion */
   rootFontSize?: number
@@ -29,6 +29,12 @@ const props = withDefaults(defineProps<{
   previewWidth: 0,
   rootFontSize: 16,
 })
+
+// Use explicit prop if non-zero, otherwise fall back to UiEditor's provided value
+const injectedPreviewWidth = inject<Ref<number>>('uiEditorPreviewWidth', null as any)
+const resolvedPreviewWidth = computed(() =>
+  props.previewWidth || injectedPreviewWidth?.value || 0
+)
 
 const emit = defineEmits<{
   'update:modelValue': [value: number]
@@ -56,8 +62,9 @@ const screenContext = computed(() => {
 /** How the value fills the current preview area */
 const previewFill = computed(() => {
   const px = pxEquivalent.value
-  if (px === null || !props.previewWidth) return null
-  return Math.round((px / props.previewWidth) * 100)
+  const pw = resolvedPreviewWidth.value
+  if (px === null || !pw) return null
+  return Math.round((px / pw) * 100)
 })
 
 function onSliderInput(e: Event) {
