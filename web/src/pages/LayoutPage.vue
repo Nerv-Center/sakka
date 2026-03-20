@@ -7,6 +7,7 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
+import CssUnitInput from '@/components/ui/CssUnitInput.vue'
 
 const router = useRouter()
 
@@ -41,7 +42,9 @@ const { loading } = usePageLoad(async () => {
   originalGridMinWidth.value = data.grid_min_width
 }, loadError)
 
+const editorRef = ref<InstanceType<typeof UiEditor> | null>(null)
 const fixtureRef = ref<InstanceType<typeof FixturePreview> | null>(null)
+const previewWidth = computed(() => editorRef.value?.previewWidth ?? 0)
 
 function syncLayoutPreview() {
   try {
@@ -150,12 +153,14 @@ function setHighlight(setting: string | null) {
     </div>
 
     <UiEditor
+      ref="editorRef"
       :groups="groups"
       v-model:activeGroup="activeGroup"
       :is-dirty="isDirty"
       :saving="saving"
       :save-status="saveStatus"
       :building="building"
+      hide-filter
       @save="save"
       @reset="resetAll"
       @refresh-preview="fixtureRef?.renderPreview()"
@@ -177,21 +182,6 @@ function setHighlight(setting: string | null) {
 
       <template #config>
         <div class="layout-config">
-          <div class="config-field" @mouseenter="setHighlight('max-width')" @mouseleave="setHighlight(null)">
-            <label class="config-label">Content Max Width</label>
-            <div class="range-row">
-              <input
-                type="range"
-                :min="30"
-                :max="120"
-                :step="1"
-                v-model.number="maxWidth"
-                class="range-slider"
-              />
-              <span class="range-value">{{ maxWidth }}<small>rem</small></span>
-            </div>
-          </div>
-
           <div class="config-field" @mouseenter="setHighlight('sticky-nav')" @mouseleave="setHighlight(null)">
             <label class="config-label">Sticky Navigation</label>
             <label class="toggle-row">
@@ -203,20 +193,30 @@ function setHighlight(setting: string | null) {
               <span class="toggle-label">{{ stickyNav ? 'On' : 'Off' }}</span>
             </label>
           </div>
+        </div>
+      </template>
 
-          <div class="config-field" @mouseenter="setHighlight('grid-min-width')" @mouseleave="setHighlight(null)">
-            <label class="config-label">Card Grid Density</label>
-            <div class="range-row">
-              <input
-                type="range"
-                :min="10"
-                :max="28"
-                :step="1"
-                v-model.number="gridMinWidth"
-                class="range-slider"
-              />
-              <span class="range-value">{{ gridMinWidth }}<small>rem</small></span>
-            </div>
+      <template #bottom-panel>
+        <div class="bottom-controls">
+          <div @mouseenter="setHighlight('max-width')" @mouseleave="setHighlight(null)">
+            <CssUnitInput
+              v-model="maxWidth"
+              label="Content Max Width"
+              unit="rem"
+              :min="30"
+              :max="120"
+              :preview-width="previewWidth"
+            />
+          </div>
+          <div @mouseenter="setHighlight('grid-min-width')" @mouseleave="setHighlight(null)">
+            <CssUnitInput
+              v-model="gridMinWidth"
+              label="Card Grid Density"
+              unit="rem"
+              :min="10"
+              :max="28"
+              :preview-width="previewWidth"
+            />
           </div>
         </div>
       </template>
@@ -245,31 +245,6 @@ function setHighlight(setting: string | null) {
   letter-spacing: 0.04em;
 }
 
-.range-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.range-slider {
-  flex: 1;
-  accent-color: var(--c-accent, #6366f1);
-}
-
-.range-value {
-  min-width: 4rem;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  font-size: 0.875rem;
-}
-
-.range-value small {
-  font-weight: 400;
-  opacity: 0.6;
-  margin-left: 0.15em;
-}
-
 .toggle-row {
   display: flex;
   align-items: center;
@@ -286,5 +261,13 @@ function setHighlight(setting: string | null) {
 .toggle-label {
   font-size: 0.875rem;
   color: var(--c-fg, #1a1a1a);
+}
+
+/* ── Bottom panel controls ── */
+.bottom-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  padding: 0.75rem 1rem;
 }
 </style>

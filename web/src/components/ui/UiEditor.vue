@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, useSlots } from 'vue'
 
 export interface UiEditorGroup {
   key: string
@@ -16,6 +16,7 @@ const props = defineProps<{
   saveStatus: 'idle' | 'saved' | 'error'
   building?: boolean
   hideConfig?: boolean
+  hideFilter?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -24,6 +25,8 @@ const emit = defineEmits<{
   reset: []
   'refresh-preview': []
 }>()
+
+const slots = useSlots()
 
 const filterText = ref('')
 
@@ -38,11 +41,17 @@ function toggleGroup(key: string) {
 }
 
 const panelOpen = computed(() => props.activeGroup !== '' && !props.hideConfig)
+const hasBottomPanel = computed(() => !!slots['bottom-panel'])
 
 const activeLabel = computed(() => {
   const group = props.groups.find(g => g.key === props.activeGroup)
   return group?.label ?? ''
 })
+
+// --- Preview area width tracking (ResizeObserver) ---
+const previewAreaRef = ref<HTMLElement | null>(null)
+const previewWidth = ref(0)
+let resizeObserver: ResizeObserver | null = null
 
 function handleKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 's') {
@@ -51,10 +60,24 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+  if (previewAreaRef.value) {
+    resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        previewWidth.value = Math.round(entry.contentRect.width)
+      }
+    })
+    resizeObserver.observe(previewAreaRef.value)
+  }
+})
 
-defineExpose({ filterText })
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+  resizeObserver?.disconnect()
+})
+
+defineExpose({ filterText, previewWidth })
 </script>
 
 <template>
@@ -131,6 +154,7 @@ defineExpose({ filterText })
         <div class="panel-header">
           <span class="panel-title">{{ activeLabel }}</span>
           <input
+            v-if="!hideFilter"
             v-model="filterText"
             class="panel-filter"
             placeholder="Filter..."
@@ -145,9 +169,14 @@ defineExpose({ filterText })
         </div>
       </div>
 
-      <!-- Preview area -->
-      <div class="preview-area">
-        <slot name="preview" />
+      <!-- Preview column: preview + optional bottom panel -->
+      <div class="preview-column" ref="previewAreaRef">
+        <div class="preview-area">
+          <slot name="preview" />
+        </div>
+        <div v-if="hasBottomPanel" class="bottom-panel">
+          <slot name="bottom-panel" />
+        </div>
       </div>
     </div>
   </div>
@@ -294,12 +323,27 @@ defineExpose({ filterText })
   padding: 0.75rem 0.85rem;
 }
 
-/* ── Preview area ── */
+/* ── Preview column (preview + bottom panel) ── */
+.preview-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .preview-area {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+}
+
+/* ── Bottom panel ── */
+.bottom-panel {
+  flex-shrink: 0;
+  border-top: 1px solid #e5e7eb;
+  background: #fff;
 }
 </style>
