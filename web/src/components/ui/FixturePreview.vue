@@ -38,6 +38,7 @@ const activeTab = ref(props.tab || 'blog')
 const showHeader = ref(true)
 const showBody = ref(true)
 const showFooter = ref(true)
+const containedBody = ref(false)
 
 const tabs = [
   { key: 'home', label: 'Homepage' },
@@ -51,7 +52,8 @@ watch(activeTab, (tab) => {
   renderPreview()
 })
 
-watch([showHeader, showBody, showFooter], () => renderPreview())
+// Visibility/contained toggles inject CSS into existing iframe (no rebuild, no flash)
+watch([showHeader, showBody, showFooter, containedBody], () => syncVisibilityCSS())
 
 watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
@@ -62,7 +64,7 @@ onMounted(async () => {
   renderPreview()
 })
 
-defineExpose({ previewRef, renderPreview, activeTab })
+defineExpose({ previewRef, renderPreview, activeTab, containedBody })
 
 function renderPreview() {
   if (!previewRef.value) return
@@ -127,7 +129,26 @@ function visibilityCSS(): string {
   if (!showHeader.value) rules.push('.site-header { display: none !important; }')
   if (!showBody.value) rules.push('main { display: none !important; }')
   if (!showFooter.value) rules.push('.site-footer { display: none !important; }')
+  if (containedBody.value) {
+    rules.push('main { background: none !important; }')
+    rules.push('.content-wrap { background: var(--content-bg); border-radius: var(--content-radius, 0); }')
+  }
   return rules.join('\n')
+}
+
+/** Inject visibility CSS into existing iframe without rebuilding */
+function syncVisibilityCSS() {
+  try {
+    const doc = previewRef.value?.contentDocument
+    if (!doc) return
+    let style = doc.getElementById('sakka-visibility')
+    if (!style) {
+      style = doc.createElement('style')
+      style.id = 'sakka-visibility'
+      doc.head.appendChild(style)
+    }
+    style.textContent = visibilityCSS()
+  } catch { /* iframe not ready */ }
 }
 
 let _bgScriptCache: string | null = null
@@ -466,6 +487,15 @@ const FIXTURE_HOME = `
           title="Toggle footer"
           @click="showFooter = !showFooter"
         >F</button>
+        <span class="preview-toggle-sep"></span>
+        <button
+          class="preview-toggle"
+          :class="containedBody && 'preview-toggle-active'"
+          title="Contained content width"
+          @click="containedBody = !containedBody"
+        >
+          <div class="i-carbon-fit-to-width text-xs"></div>
+        </button>
       </div>
     </div>
     <iframe
@@ -516,6 +546,12 @@ const FIXTURE_HOME = `
 }
 .preview-toggle:hover { color: #6b7280; background: #f3f4f6; }
 .preview-toggle-active { color: #6366f1; }
+.preview-toggle-sep {
+  width: 1px;
+  height: 16px;
+  background: #e5e7eb;
+  margin: 0 2px;
+}
 .preview-tab {
   font-size: 0.72rem;
   font-weight: 500;

@@ -4,10 +4,9 @@ import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { classifyValue } from '@/utils/css-vars'
 
-export type ContentLayout = 'full' | 'contained'
-
 const props = defineProps<{
   contentBg: string
+  contentRadius: string
   /** Resolved --bg color (hex) for fallback display when contentBg is var(--bg) */
   resolvedBg?: string
   readOnly?: boolean
@@ -16,19 +15,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:contentBg': [value: string]
-  'preview-layout': [mode: ContentLayout, rounded: boolean]
+  'update:contentRadius': [value: string]
 }>()
 
 const showPicker = ref(false)
 
-// --- Derived state ---
 const isTransparent = computed(() =>
   props.contentBg === 'transparent'
 )
 
-// Preview-only state (not persisted to CSS)
-const contentLayout = ref<ContentLayout>('full')
-const isRounded = ref(false)
+const isRounded = computed(() =>
+  props.contentRadius !== '0' && props.contentRadius !== '0px'
+)
 
 /** Resolve var(--bg) references to actual displayable hex color */
 const displayColor = computed(() => {
@@ -41,7 +39,6 @@ const isChanged = computed(() =>
   props.originalContentBg != null && props.contentBg !== props.originalContentBg
 )
 
-// --- Actions ---
 function onPickerChange(c: string | { hex: string; hex8?: string }) {
   const hex = typeof c === 'string' ? c
     : c.hex8 ? c.hex8.slice(0, 7)
@@ -59,14 +56,8 @@ function toggleTransparent() {
   }
 }
 
-function setLayout(mode: ContentLayout) {
-  contentLayout.value = mode
-  emit('preview-layout', mode, isRounded.value)
-}
-
 function toggleRounded() {
-  isRounded.value = !isRounded.value
-  emit('preview-layout', contentLayout.value, isRounded.value)
+  emit('update:contentRadius', isRounded.value ? '0' : 'var(--radius)')
 }
 
 function reset() {
@@ -107,30 +98,8 @@ function reset() {
       </label>
     </div>
 
-    <!-- Content layout mode (only when opaque) -->
+    <!-- Rounded edges -->
     <div v-if="!isTransparent" class="bp-field">
-      <label class="bp-label">Content Width</label>
-      <p class="bp-hint">
-        Full stretches edge-to-edge. Contained matches the content column width.
-      </p>
-      <div class="bp-segmented">
-        <button
-          class="bp-seg-btn"
-          :class="{ 'bp-seg-active': contentLayout === 'full' }"
-          :disabled="readOnly"
-          @click="setLayout('full')"
-        >Full</button>
-        <button
-          class="bp-seg-btn"
-          :class="{ 'bp-seg-active': contentLayout === 'contained' }"
-          :disabled="readOnly"
-          @click="setLayout('contained')"
-        >Contained</button>
-      </div>
-    </div>
-
-    <!-- Rounded edges (only when contained) -->
-    <div v-if="!isTransparent && contentLayout === 'contained'" class="bp-field">
       <label class="bp-toggle">
         <input
           type="checkbox"
@@ -212,30 +181,6 @@ function reset() {
   font-size: 0.75rem;
   color: #374151;
   cursor: pointer;
-}
-
-.bp-segmented {
-  display: flex;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.bp-seg-btn {
-  flex: 1;
-  padding: 0.4rem 0.5rem;
-  font-size: 0.7rem;
-  border: none;
-  cursor: pointer;
-  transition: all 0.15s;
-  background: #fff;
-  color: #9ca3af;
-}
-.bp-seg-btn:hover { background: #f9fafb; color: #6b7280; }
-.bp-seg-active {
-  background: #eef2ff;
-  color: #6366f1;
-  font-weight: 500;
 }
 
 .bp-swatch {

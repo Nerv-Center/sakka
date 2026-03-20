@@ -197,24 +197,10 @@ const currentContentBg = computed(() => {
   return v?.value ?? 'var(--bg)'
 })
 
-/** Inject preview-only layout CSS into the iframe (not persisted) */
-function injectContentLayout(mode: 'full' | 'contained', rounded: boolean) {
-  try {
-    const doc = previewRef.value?.contentDocument
-    if (!doc) return
-    let style = doc.getElementById('sakka-body-layout')
-    if (!style) {
-      style = doc.createElement('style')
-      style.id = 'sakka-body-layout'
-      doc.head.appendChild(style)
-    }
-    if (mode === 'contained') {
-      style.textContent = `main { background: none !important; } .content-wrap { background: var(--content-bg) !important; ${rounded ? 'border-radius: var(--radius) !important;' : ''} }`
-    } else {
-      style.textContent = `main { background: var(--content-bg) !important; } .content-wrap { background: none !important; border-radius: 0 !important; }`
-    }
-  } catch { /* iframe not ready */ }
-}
+const currentContentRadius = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'content-radius')
+  return v?.value ?? '0'
+})
 
 // --- Seed palette ---
 const seedColor = ref('#2563eb')
@@ -586,11 +572,12 @@ function refreshPreview() {
         <BodyPanel
           v-if="activeGroup === 'body'"
           :content-bg="currentContentBg"
+          :content-radius="currentContentRadius"
           :resolved-bg="currentBgColor"
           :read-only="isReadOnly"
           :original-content-bg="originalVars['content-bg']"
           @update:content-bg="updateCssVar('content-bg', $event)"
-          @preview-layout="injectContentLayout"
+          @update:content-radius="updateCssVar('content-radius', $event)"
         />
 
         <!-- Seed section (Colors group only) -->

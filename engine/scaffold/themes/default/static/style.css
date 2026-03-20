@@ -27,6 +27,7 @@
     --deco-opacity: 1;
     --nav-bg: var(--bg);
     --content-bg: var(--bg);
+    --content-radius: 0;
     --footer-bg: var(--bg);
 }
 
@@ -288,6 +289,7 @@ main {
     margin: 2rem auto;
     padding: 0 1rem;
     transition: max-width 0.3s ease;
+    border-radius: var(--content-radius);
 }
 
 .site-footer {
