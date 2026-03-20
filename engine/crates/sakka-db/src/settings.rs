@@ -62,6 +62,13 @@ pub const HOMEPAGE_BG_EFFECT: &str = "site.homepage_bg_effect";
 pub const SHOW_LICENSE_FOOTER: &str = "site.show_license_footer";
 pub const SHOW_LICENSE_BADGE:  &str = "site.show_license_badge";
 
+// Contacts page (linktree-style contact/social page)
+pub const CONTACTS_LINKS:   &str = "contacts.links";
+pub const CONTACTS_PATH:    &str = "contacts.path";
+pub const CONTACTS_TITLE:   &str = "contacts.title";
+pub const CONTACTS_BIO:     &str = "contacts.bio";
+pub const CONTACTS_IN_NAV:  &str = "contacts.in_nav";
+
 // Custom CSS (appended to theme style.css on build) — legacy, migrated to snippets
 pub const SITE_CUSTOM_CSS: &str = "site.custom_css";
 

@@ -49,6 +49,12 @@ pub struct UpdateSettings {
     pub homepage_theme: Option<String>,
     pub homepage_bg_effect: Option<String>,
     pub custom_snippets: Option<String>,
+    // Contacts page (linktree-style, stored in DB)
+    pub contacts_links: Option<String>,
+    pub contacts_path: Option<String>,
+    pub contacts_title: Option<String>,
+    pub contacts_bio: Option<String>,
+    pub contacts_in_nav: Option<bool>,
     // Crawler defense (stored in DB)
     pub crawler_policy: Option<String>,
     // Custom crawler flags (only stored when policy = "custom")
@@ -182,6 +188,29 @@ pub async fn update_settings(
     if let Some(ref bg) = payload.homepage_bg_effect {
         s::set(&state.pool, s::HOMEPAGE_BG_EFFECT, bg).await?;
     }
+    // --- Contacts page ---
+    if let Some(ref links_json) = payload.contacts_links {
+        // Validate JSON array structure
+        let _: Vec<serde_json::Value> = serde_json::from_str(links_json)
+            .map_err(|e| ApiError::bad_request(format!("invalid contacts links JSON: {e}")))?;
+        s::set(&state.pool, s::CONTACTS_LINKS, links_json).await?;
+    }
+    if let Some(ref path) = payload.contacts_path {
+        let clean = path.trim_matches('/');
+        if !clean.is_empty() && clean.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            s::set(&state.pool, s::CONTACTS_PATH, clean).await?;
+        }
+    }
+    if let Some(ref title) = payload.contacts_title {
+        s::set(&state.pool, s::CONTACTS_TITLE, title).await?;
+    }
+    if let Some(ref bio) = payload.contacts_bio {
+        s::set(&state.pool, s::CONTACTS_BIO, bio).await?;
+    }
+    if let Some(v) = payload.contacts_in_nav {
+        s::set(&state.pool, s::CONTACTS_IN_NAV, if v { "true" } else { "false" }).await?;
+    }
+
     if let Some(ref snippets_json) = payload.custom_snippets {
         // Validate JSON structure
         let parsed: Vec<serde_json::Value> = serde_json::from_str(snippets_json)

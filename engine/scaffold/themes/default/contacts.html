@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page_title }} — {{ site.title }}{% endblock %}
+
+{% block content %}
+<div class="contacts">
+    <div class="contacts-card">
+        <h1 class="contacts-title">{{ page_title }}</h1>
+        {% if page_bio %}
+        <p class="contacts-bio">{{ page_bio }}</p>
+        {% endif %}
+
+        <div class="contacts-links">
+            {% for link in links %}
+            <a href="{{ link.url }}" class="contacts-link" target="_blank" rel="noopener noreferrer">
+                {% if link.icon %}<span class="contacts-icon">{{ link.icon }}</span>{% endif %}
+                <span class="contacts-label">{{ link.label }}</span>
+                <svg class="contacts-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

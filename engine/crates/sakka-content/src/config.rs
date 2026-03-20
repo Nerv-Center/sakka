@@ -51,6 +51,12 @@ pub struct SiteConfig {
     /// Show license badge/icon in the license footer (DB-only). Defaults to true.
     #[serde(default = "default_true", skip_serializing)]
     pub show_license_badge: bool,
+    /// Contacts page URL path (DB-only). Empty if not configured or not shown in nav.
+    #[serde(default, skip_serializing)]
+    pub contacts_path: String,
+    /// Contacts page nav label (DB-only).
+    #[serde(default, skip_serializing)]
+    pub contacts_label: String,
     /// Security settings (e.g. allow_custom_js). Stored in sakka.toml.
     #[serde(default)]
     pub security: SecurityConfig,
@@ -782,6 +788,8 @@ backend = "local"
             admin_bar_style: None,
             show_license_footer: true,
             show_license_badge: true,
+            contacts_path: String::new(),
+            contacts_label: String::new(),
             security: SecurityConfig::default(),
         };
 

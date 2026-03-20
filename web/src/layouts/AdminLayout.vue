@@ -52,6 +52,7 @@ const navSections = [
     { to: '/layout',        label: 'Layout',     icon: 'i-carbon-grid' },
     { to: '/components',    label: 'Components', icon: 'i-carbon-settings-adjust' },
     { to: '/snippets',      label: 'Snippets',   icon: 'i-carbon-terminal' },
+    { to: '/contacts',       label: 'Contacts',   icon: 'i-carbon-email' },
   ]},
   { label: 'Configure', items: [
     { to: '/settings',       label: 'Settings',       icon: 'i-carbon-settings' },

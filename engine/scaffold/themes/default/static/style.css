@@ -952,6 +952,68 @@ table.sortable th:hover { background: var(--border); }
 .post-license a { color: var(--muted); }
 .post-license a:hover { color: var(--accent); }
 
+/* ── Linktree page ────────────────────────────────────────────────────────── */
+
+.contacts {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 60vh;
+    padding: 3rem 1rem;
+}
+.contacts-card {
+    width: 100%;
+    max-width: 28rem;
+    text-align: center;
+}
+.contacts-title {
+    font-size: 1.75rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem;
+}
+.contacts-bio {
+    color: var(--muted);
+    font-size: 0.9rem;
+    margin: 0 0 2rem;
+    line-height: 1.5;
+}
+.contacts-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.contacts-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.875rem 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    text-decoration: none;
+    color: var(--fg);
+    font-size: 0.95rem;
+    font-weight: 500;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.contacts-link:hover {
+    border-color: var(--accent);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+.contacts-icon {
+    font-size: 1.25rem;
+    flex-shrink: 0;
+    width: 1.5rem;
+    text-align: center;
+}
+.contacts-label { flex: 1; text-align: left; }
+.contacts-arrow {
+    flex-shrink: 0;
+    color: var(--muted);
+    opacity: 0.4;
+    transition: opacity 0.15s;
+}
+.contacts-link:hover .contacts-arrow { opacity: 1; color: var(--accent); }
+
 /* ── Mobile navigation ─────────────────────────────────────────────────────── */
 
 .nav-toggle {

@@ -89,7 +89,25 @@ pub fn watch_and_rebuild(
                     None
                 }
             };
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref(), false) {
+            // Read contacts page data for watcher rebuilds
+            let contacts_data = {
+                use sakka_db::settings as s;
+                let links = handle.block_on(s::get(&pool, s::CONTACTS_LINKS)).unwrap_or(None);
+                let path = handle.block_on(s::get(&pool, s::CONTACTS_PATH)).unwrap_or(None);
+                match links {
+                    Some(links_json) if !links_json.is_empty() && links_json != "[]" => {
+                        Some(builder::ContactsPageData {
+                            path: path.unwrap_or_else(|| "contact".into()),
+                            title: handle.block_on(s::get(&pool, s::CONTACTS_TITLE)).unwrap_or(None).unwrap_or_else(|| "Contact".into()),
+                            bio: handle.block_on(s::get(&pool, s::CONTACTS_BIO)).unwrap_or(None).unwrap_or_default(),
+                            links_json,
+                            in_nav: handle.block_on(s::get(&pool, s::CONTACTS_IN_NAV)).unwrap_or(None).map(|v| v == "true").unwrap_or(false),
+                        })
+                    }
+                    _ => None,
+                }
+            };
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), false) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");

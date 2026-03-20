@@ -99,6 +99,11 @@ const router = createRouter({
       component: () => import('../pages/SnippetsPage.vue'),
     },
     {
+      path: '/contacts',
+      name: 'contacts',
+      component: () => import('../pages/ContactsPage.vue'),
+    },
+    {
       path: '/media',
       name: 'media',
       component: () => import('../pages/MediaPage.vue'),

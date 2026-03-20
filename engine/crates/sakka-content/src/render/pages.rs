@@ -22,6 +22,10 @@ struct SiteView {
     admin_bar_style: String,
     show_license_footer: bool,
     show_license_badge: bool,
+    /// Contacts page path (e.g. "/contact") — empty if not configured or not in nav.
+    contacts_path: String,
+    /// Contacts page nav label (e.g. "Contact").
+    contacts_label: String,
 }
 
 #[derive(Serialize)]
@@ -247,6 +251,8 @@ impl SiteView {
             admin_bar_style: config.admin_bar_style.clone().unwrap_or_else(|| "floating".to_string()),
             show_license_footer: config.show_license_footer,
             show_license_badge: config.show_license_badge,
+            contacts_path: config.contacts_path.clone(),
+            contacts_label: config.contacts_label.clone(),
         }
     }
 }
@@ -1937,4 +1943,31 @@ pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<Strin
     insert_nav(&mut ctx, graph);
 
     engine.render(theme, "404.html", &ctx)
+}
+
+#[derive(Serialize, serde::Deserialize)]
+pub struct ContactLink {
+    pub label: String,
+    pub url: String,
+    #[serde(default)]
+    pub icon: String,
+}
+
+/// Render the contacts page (linktree-style).
+pub fn render_contacts(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    title: &str,
+    bio: &str,
+    links: &[ContactLink],
+) -> Result<String> {
+    let theme = graph.config().theme();
+    let mut ctx = Context::new();
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
+    ctx.insert("page_title", title);
+    ctx.insert("page_bio", bio);
+    ctx.insert("links", links);
+
+    engine.render(theme, "contacts.html", &ctx)
 }

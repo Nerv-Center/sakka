@@ -17,6 +17,15 @@ use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
 
+/// Contacts page data passed from the async build layer.
+pub struct ContactsPageData {
+    pub path: String,
+    pub title: String,
+    pub bio: String,
+    pub links_json: String,
+    pub in_nav: bool,
+}
+
 pub fn build(
     project_dir: &Path,
     output_dir: &Path,
@@ -24,6 +33,7 @@ pub fn build(
     overrides: &sakka_db::settings::SiteOverrides,
     spoiler_labels_json: &str,
     home_sections: &str,
+    contacts: Option<&ContactsPageData>,
     // If `Some(secret)`, canary tokens are injected into every HTML page.
     canary_secret: Option<&str>,
     // When true, JS/CSS in output/static are minified. Skipped for watcher
@@ -32,6 +42,13 @@ pub fn build(
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
+    // Set contacts page nav info on config so templates can render a nav link
+    if let Some(cp) = contacts {
+        if cp.in_nav {
+            config.contacts_path = format!("/{}", cp.path.trim_matches('/'));
+            config.contacts_label = cp.title.clone();
+        }
+    }
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
     let lib_sources = load_lib_files(project_dir);
@@ -178,6 +195,21 @@ pub fn build(
     // 404 page
     let not_found_html = pages::render_404(&templates, &graph)?;
     std::fs::write(output_dir.join("404.html"), bar(&not_found_html, None, None, "/404"))?;
+
+    // Contacts page (linktree-style)
+    if let Some(cp) = contacts {
+        let links: Vec<pages::ContactLink> = serde_json::from_str(&cp.links_json)
+            .unwrap_or_default();
+        if !links.is_empty() {
+            if let Ok(html) = pages::render_contacts(&templates, &graph, &cp.title, &cp.bio, &links) {
+                let path = cp.path.trim_matches('/');
+                let dir = output_dir.join(path);
+                std::fs::create_dir_all(&dir)?;
+                let page_path = format!("/{}", path);
+                std::fs::write(dir.join("index.html"), bar(&html, None, None, &page_path))?;
+            }
+        }
+    }
 
     // Directory pages (only rendered when spaces of that type exist)
     if let Ok(html) = pages::render_blogs_directory(&templates, &graph) {
@@ -1098,6 +1130,8 @@ mod tests {
             admin_bar_style: None,
             show_license_footer: true,
             show_license_badge: true,
+            contacts_path: String::new(),
+            contacts_label: String::new(),
             snippets: vec![],
             security: Default::default(),
         }
@@ -1531,10 +1565,28 @@ pub async fn build_async(
     } else {
         None
     };
+    // Contacts page data
+    let contacts_data = {
+        use sakka_db::settings as s;
+        let links = s::get(&pool, s::CONTACTS_LINKS).await.ok().flatten();
+        let path = s::get(&pool, s::CONTACTS_PATH).await.ok().flatten();
+        match links {
+            Some(links_json) if !links_json.is_empty() && links_json != "[]" => {
+                Some(ContactsPageData {
+                    path: path.unwrap_or_else(|| "contact".into()),
+                    title: s::get(&pool, s::CONTACTS_TITLE).await.ok().flatten().unwrap_or_else(|| "Contact".into()),
+                    bio: s::get(&pool, s::CONTACTS_BIO).await.ok().flatten().unwrap_or_default(),
+                    links_json,
+                    in_nav: s::get(&pool, s::CONTACTS_IN_NAV).await.ok().flatten().map(|v| v == "true").unwrap_or(false),
+                })
+            }
+            _ => None,
+        }
+    };
     let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
     tokio::task::spawn_blocking(move || {
-        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, canary.as_deref(), minify)
+        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify)
     })
         .await
         .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
