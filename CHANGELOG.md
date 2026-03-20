@@ -2,6 +2,28 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.49.0 - 2026-03-20
+#### Features
+- add license footer and badge display toggles - (111b6ef) - 0xdev
+#### Refactoring
+- (**web**) reorganize settings from 7 tabs to 4 + 2 standalone pages - (0cb235a) - 0xdev
+
+- - -
+
+## engine-0.46.0 - 2026-03-20
+#### Features
+- add license footer and badge display toggles - (111b6ef) - 0xdev
+
+- - -
+
+## 0.52.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.46.0
+- web bumped to web-0.49.0
+### Global changes
+
+- - -
+
 ## web-0.48.0 - 2026-03-19
 #### Features
 - (**web**) add category headers and inline filter to theme editor - (d3ddf76) - 0xdev
