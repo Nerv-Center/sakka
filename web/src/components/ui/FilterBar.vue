@@ -89,6 +89,7 @@ const searchWrapClasses = computed(() => {
 </script>
 
 <template>
+  <div>
   <!-- Bar row -->
   <div class="flex items-center" :class="sz.bar">
     <slot name="prepend" />
@@ -140,5 +141,6 @@ const searchWrapClasses = computed(() => {
   <!-- Pills row -->
   <div v-if="slots.pills">
     <slot name="pills" />
+  </div>
   </div>
 </template>

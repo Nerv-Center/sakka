@@ -60,21 +60,24 @@ function clearAllFilters() {
   <FilterBar
     v-model:search="search"
     expanded-placeholder="Search title, tags, slug..."
-    class="mb-3"
+    class="mb-6"
   >
     <template #filters>
-      <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="Space" />
-      <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="Category" :disabled="!filterSpace" multiple />
+      <!-- Location -->
+      <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="Space" icon="i-carbon-folder" />
+      <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="Category" :disabled="!filterSpace" multiple multi-display="dropdown" icon="i-carbon-category" />
+
+      <!-- Metadata -->
       <button
-        class="appearance-none rounded-md border-none ring-1 ring-gray-300 bg-white px-2 py-1 text-xs flex items-center gap-1 cursor-pointer hover:ring-indigo-300 hover:bg-indigo-50/30 transition-colors"
-        :class="tagFilterCount > 0 ? 'ring-indigo-300 bg-indigo-50 text-indigo-700' : ''"
+        class="select-trigger h-7.5 px-2 text-xs gap-1"
+        :class="tagFilterCount > 0 ? 'select-trigger-active text-indigo-700' : ''"
         @click="$emit('open-tag-filter')"
       >
         <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-indigo-500' : 'text-gray-400'" />
         Tags
         <span v-if="tagFilterCount > 0" class="text-xs font-medium">({{ tagFilterCount }})</span>
       </button>
-      <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="Status" />
+      <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="Status" icon="i-carbon-circle-dash" />
       <SearchSelect
         v-model="filterType"
         :options="[
@@ -85,6 +88,7 @@ function clearAllFilters() {
         placeholder="Type"
         label-key="label"
         value-key="value"
+        icon="i-carbon-document"
       />
     </template>
 
