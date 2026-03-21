@@ -4,14 +4,18 @@ const emit = defineEmits<{ clear: [] }>()
 </script>
 
 <template>
-  <div class="flex items-center gap-3 mb-3 px-3 py-2 bg-indigo-50 rounded-md border border-indigo-200">
-    <span class="text-sm text-indigo-700 font-medium">{{ count }} selected</span>
-    <slot />
-    <button
-      class="px-2.5 py-1 text-xs rounded-md border border-indigo-300 text-indigo-600 bg-white hover:bg-indigo-50 cursor-pointer transition-colors"
-      @click="emit('clear')"
-    >
-      Clear selection
-    </button>
-  </div>
+  <Teleport to="body">
+    <div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 bg-gray-900 text-white rounded-xl shadow-lg shadow-gray-900/30">
+      <span class="text-sm font-medium">{{ count }} selected</span>
+      <div class="w-px h-4 bg-gray-700" />
+      <slot />
+      <div class="w-px h-4 bg-gray-700" />
+      <button
+        class="px-2.5 py-1 text-xs rounded-md text-gray-400 hover:text-white cursor-pointer transition-colors bg-transparent border-none"
+        @click="emit('clear')"
+      >
+        Clear
+      </button>
+    </div>
+  </Teleport>
 </template>

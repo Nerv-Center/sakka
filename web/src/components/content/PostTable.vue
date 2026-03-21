@@ -138,21 +138,20 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
 </script>
 
 <template>
-  <!-- Bulk action bar -->
   <BulkActionBar v-if="selected.size > 0" :count="selected.size" @clear="clearSelection">
     <button
-      class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 cursor-pointer transition-colors border-none flex items-center gap-1"
+      class="px-2.5 py-1 text-xs rounded-md bg-white/15 hover:bg-white/25 cursor-pointer transition-colors border-none flex items-center gap-1 text-white"
       @click="emitMoveSelected"
     >
-      <div class="i-carbon-move text-xs"></div>
+      <div class="i-carbon-move text-xs" />
       Move
     </button>
     <button
-      class="px-2.5 py-1 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 cursor-pointer transition-colors border-none flex items-center gap-1"
+      class="px-2.5 py-1 text-xs rounded-md bg-red-500/80 hover:bg-red-500 cursor-pointer transition-colors border-none flex items-center gap-1 text-white"
       @click="emitDeleteSelected"
     >
-      <div class="i-carbon-trash-can text-xs"></div>
-      Move to Trash
+      <div class="i-carbon-trash-can text-xs" />
+      Trash
     </button>
   </BulkActionBar>
 
