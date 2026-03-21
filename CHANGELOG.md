@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.54.0 - 2026-03-21
+#### Features
+- (**web**) dropdown multi-select mode, trigger icon swap, icon tint - (7851d1e) - 0xdev
+- (**web**) redesign filter bar + floating bulk action bar - (763c4cd) - 0xdev
+- (**web**) floating bulk action bar — no layout shift on selection - (f77ad66) - 0xdev
+#### Bug Fixes
+- (**web**) improve FilterPill visibility and pills row spacing - (2e76e97) - 0xdev
+- (**web**) filter bar spacing and layout polish - (fa48831) - 0xdev
+- (**web**) apply ring-1 border fix to SearchSelect, FilterBar, Tags button - (a3dcf7a) - 0xdev
+- (**web**) replace border with ring-1 in input-base and btn-secondary - (2767c61) - 0xdev
+#### Refactoring
+- (**web**) add select-trigger UnoCSS shortcuts - (1062c5e) - 0xdev
+- (**web**) redesign SearchSelect and move to ui/ - (c5a6727) - 0xdev
+- (**web**) extract FilterBar and FilterPill as reusable UI components - (f8d9f1b) - 0xdev
+
+- - -
+
+## 0.59.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.54.0
+### Global changes
+
+- - -
+
 ## web-0.53.1 - 2026-03-21
 #### Bug Fixes
 - (**web**) tab-btn hover underline not showing due to border-none override - (e539d25) - 0xdev
