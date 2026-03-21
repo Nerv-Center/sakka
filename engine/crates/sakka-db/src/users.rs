@@ -18,16 +18,20 @@ pub struct UserRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Admin,
+    Moderator,
     Editor,
     Author,
+    Viewer,
 }
 
 impl Role {
     pub fn as_str(self) -> &'static str {
         match self {
-            Role::Admin  => "admin",
-            Role::Editor => "editor",
-            Role::Author => "author",
+            Role::Admin     => "admin",
+            Role::Moderator => "moderator",
+            Role::Editor    => "editor",
+            Role::Author    => "author",
+            Role::Viewer    => "viewer",
         }
     }
 }

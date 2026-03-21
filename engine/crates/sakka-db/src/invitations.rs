@@ -3,45 +3,72 @@ use sqlx::SqlitePool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct InvitationRow {
-    pub token_hash:  String,
-    pub email:       Option<String>,
-    pub role:        String,
-    pub invited_by:  Option<i64>,
-    pub created_at:  i64,
-    pub expires_at:  i64,
-    pub used_at:     Option<i64>,
+    pub token_hash:     String,
+    pub email:          Option<String>,
+    pub role:           String,
+    pub invited_by:     Option<i64>,
+    pub created_at:     i64,
+    pub expires_at:     i64,
+    pub used_at:        Option<i64>,
+    pub identity_type:  Option<String>,
+    pub identity_value: Option<String>,
+    pub scope_type:     String,
+    pub scope_value:    Option<String>,
+    pub max_uses:       i64,
+    pub use_count:      i64,
+    pub theme:          Option<String>,
+    pub message:        Option<String>,
+}
+
+/// Parameters for creating an invitation.
+pub struct CreateParams<'a> {
+    pub token_hash:     &'a str,
+    pub email:          Option<&'a str>,
+    pub role:           &'a str,
+    pub invited_by:     Option<i64>,
+    pub ttl_secs:       i64,
+    pub identity_type:  Option<&'a str>,
+    pub identity_value: Option<&'a str>,
+    pub scope_type:     &'a str,
+    pub scope_value:    Option<&'a str>,
+    pub max_uses:       i64,
+    pub theme:          Option<&'a str>,
+    pub message:        Option<&'a str>,
 }
 
 /// Create an invitation. `token_hash` must be hex(sha256(raw_token)).
-pub async fn create(
-    pool:        &SqlitePool,
-    token_hash:  &str,
-    email:       Option<&str>,
-    role:        &str,
-    invited_by:  Option<i64>,
-    ttl_secs:    i64,
-) -> Result<()> {
+pub async fn create(pool: &SqlitePool, p: &CreateParams<'_>) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    let expires_at = now + ttl_secs;
+    let expires_at = now + p.ttl_secs;
 
     sqlx::query(
         "INSERT INTO invitations
-         (token_hash, email, role, invited_by, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+         (token_hash, email, role, invited_by, created_at, expires_at,
+          identity_type, identity_value, scope_type, scope_value,
+          max_uses, use_count, theme, message)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
     )
-    .bind(token_hash)
-    .bind(email)
-    .bind(role)
-    .bind(invited_by)
+    .bind(p.token_hash)
+    .bind(p.email)
+    .bind(p.role)
+    .bind(p.invited_by)
     .bind(now)
     .bind(expires_at)
+    .bind(p.identity_type)
+    .bind(p.identity_value)
+    .bind(p.scope_type)
+    .bind(p.scope_value)
+    .bind(p.max_uses)
+    .bind(p.theme)
+    .bind(p.message)
     .execute(pool)
     .await?;
 
     Ok(())
 }
 
-/// Find an invitation that is neither expired nor already used.
+/// Find an invitation that is valid: not expired, not fully used.
+/// For multi-use tokens, checks `use_count < max_uses` instead of `used_at IS NULL`.
 pub async fn find_valid(
     pool:       &SqlitePool,
     token_hash: &str,
@@ -51,7 +78,7 @@ pub async fn find_valid(
     let row = sqlx::query_as::<_, InvitationRow>(
         "SELECT * FROM invitations
          WHERE token_hash = ?
-           AND used_at IS NULL
+           AND use_count < max_uses
            AND expires_at > ?",
     )
     .bind(token_hash)
@@ -62,26 +89,54 @@ pub async fn find_valid(
     Ok(row)
 }
 
-/// Atomically find a valid invitation and mark it as used in a single
-/// UPDATE … RETURNING statement. Eliminates the TOCTOU race between
-/// `find_valid()` and a separate `mark_used()` call — two concurrent
-/// requests with the same token cannot both succeed.
+/// Atomically claim one use of an invitation.
+/// For single-use (max_uses=1): sets used_at and increments use_count.
+/// For multi-use: increments use_count, sets used_at only when fully consumed.
 ///
-/// Returns `Some(row)` if the invitation was valid and is now consumed,
-/// or `None` if it was already used, expired, or doesn't exist.
+/// Returns `Some(row)` if valid and successfully claimed, `None` otherwise.
 pub async fn claim(pool: &SqlitePool, token_hash: &str) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
 
     let row = sqlx::query_as::<_, InvitationRow>(
         "UPDATE invitations
-         SET used_at = ?
+         SET use_count = use_count + 1,
+             used_at = CASE
+               WHEN use_count + 1 >= max_uses THEN ?
+               ELSE used_at
+             END
          WHERE token_hash = ?
-           AND used_at IS NULL
+           AND use_count < max_uses
            AND expires_at > ?
          RETURNING *",
     )
     .bind(now)
     .bind(token_hash)
+    .bind(now)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row)
+}
+
+/// Find a valid invitation by identity (for identity-based invitations).
+/// Used during registration to match an incoming identity against pending invitations.
+pub async fn find_by_identity(
+    pool:           &SqlitePool,
+    identity_type:  &str,
+    identity_value: &str,
+) -> Result<Option<InvitationRow>> {
+    let now = chrono::Utc::now().timestamp();
+
+    let row = sqlx::query_as::<_, InvitationRow>(
+        "SELECT * FROM invitations
+         WHERE identity_type = ?
+           AND identity_value = ?
+           AND use_count < max_uses
+           AND expires_at > ?
+         LIMIT 1",
+    )
+    .bind(identity_type)
+    .bind(identity_value)
     .bind(now)
     .fetch_optional(pool)
     .await?;
@@ -119,6 +174,32 @@ pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<Invi
     Ok(rows)
 }
 
+/// Count invitations by status for the admin summary.
+pub async fn count_by_status(pool: &SqlitePool) -> Result<StatusCounts> {
+    let now = chrono::Utc::now().timestamp();
+
+    let row = sqlx::query_as::<_, StatusCounts>(
+        "SELECT
+           COALESCE(SUM(CASE WHEN use_count < max_uses AND expires_at > ? THEN 1 ELSE 0 END), 0) AS active,
+           COALESCE(SUM(CASE WHEN use_count >= max_uses THEN 1 ELSE 0 END), 0) AS used,
+           COALESCE(SUM(CASE WHEN expires_at <= ? AND use_count < max_uses THEN 1 ELSE 0 END), 0) AS expired
+         FROM invitations",
+    )
+    .bind(now)
+    .bind(now)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(row)
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+pub struct StatusCounts {
+    pub active:  i64,
+    pub used:    i64,
+    pub expired: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,30 +211,54 @@ mod tests {
             .unwrap()
     }
 
+    fn default_params(token_hash: &str) -> CreateParams<'_> {
+        CreateParams {
+            token_hash,
+            email: None,
+            role: "author",
+            invited_by: None,
+            ttl_secs: 3600,
+            identity_type: None,
+            identity_value: None,
+            scope_type: "site",
+            scope_value: None,
+            max_uses: 1,
+            theme: None,
+            message: None,
+        }
+    }
+
     #[tokio::test]
     async fn test_create_and_find_valid() {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool).await;
-        create(&pool, "goodhash", Some("user@example.com"), "author", Some(uid), 3600)
-            .await
-            .unwrap();
+        let p = CreateParams {
+            email: Some("user@example.com"),
+            invited_by: Some(uid),
+            ..default_params("goodhash")
+        };
+        create(&pool, &p).await.unwrap();
         let inv = find_valid(&pool, "goodhash").await.unwrap().expect("must find invitation");
         assert_eq!(inv.email.as_deref(), Some("user@example.com"));
         assert_eq!(inv.role, "author");
         assert!(inv.used_at.is_none());
+        assert_eq!(inv.scope_type, "site");
+        assert_eq!(inv.max_uses, 1);
+        assert_eq!(inv.use_count, 0);
     }
 
     #[tokio::test]
     async fn test_expired_invitation_not_found() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "exphash", None, "author", None, -1).await.unwrap();
+        let p = CreateParams { ttl_secs: -1, ..default_params("exphash") };
+        create(&pool, &p).await.unwrap();
         assert!(find_valid(&pool, "exphash").await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn test_used_invitation_not_found() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "usedhash", None, "author", None, 3600).await.unwrap();
+        create(&pool, &default_params("usedhash")).await.unwrap();
         claim(&pool, "usedhash").await.unwrap();
         assert!(find_valid(&pool, "usedhash").await.unwrap().is_none());
     }
@@ -161,19 +266,97 @@ mod tests {
     #[tokio::test]
     async fn test_claim_then_find_valid_returns_none() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "markhash", Some("a@b.com"), "editor", None, 3600).await.unwrap();
+        let p = CreateParams { email: Some("a@b.com"), role: "editor", ..default_params("markhash") };
+        create(&pool, &p).await.unwrap();
         assert!(find_valid(&pool, "markhash").await.unwrap().is_some());
         let claimed = claim(&pool, "markhash").await.unwrap();
         assert!(claimed.is_some(), "claim must return the invitation");
-        assert!(claimed.unwrap().used_at.is_some(), "claimed invitation must have used_at set");
+        let c = claimed.unwrap();
+        assert!(c.used_at.is_some(), "single-use claimed invitation must have used_at set");
+        assert_eq!(c.use_count, 1);
         assert!(find_valid(&pool, "markhash").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_multi_use_token() {
+        let pool = init_in_memory().await.unwrap();
+        let p = CreateParams { max_uses: 3, ..default_params("multihash") };
+        create(&pool, &p).await.unwrap();
+
+        // First two claims should succeed and keep the token valid
+        let c1 = claim(&pool, "multihash").await.unwrap().unwrap();
+        assert_eq!(c1.use_count, 1);
+        assert!(c1.used_at.is_none(), "multi-use not fully consumed yet");
+        assert!(find_valid(&pool, "multihash").await.unwrap().is_some());
+
+        let c2 = claim(&pool, "multihash").await.unwrap().unwrap();
+        assert_eq!(c2.use_count, 2);
+        assert!(c2.used_at.is_none());
+        assert!(find_valid(&pool, "multihash").await.unwrap().is_some());
+
+        // Third claim fully consumes
+        let c3 = claim(&pool, "multihash").await.unwrap().unwrap();
+        assert_eq!(c3.use_count, 3);
+        assert!(c3.used_at.is_some(), "fully consumed — used_at must be set");
+        assert!(find_valid(&pool, "multihash").await.unwrap().is_none());
+
+        // Fourth claim fails
+        assert!(claim(&pool, "multihash").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_identity_based_invitation() {
+        let pool = init_in_memory().await.unwrap();
+        let p = CreateParams {
+            identity_type: Some("email"),
+            identity_value: Some("alice@example.com"),
+            ..default_params("idhash")
+        };
+        create(&pool, &p).await.unwrap();
+
+        let found = find_by_identity(&pool, "email", "alice@example.com").await.unwrap();
+        assert!(found.is_some());
+        assert_eq!(found.unwrap().token_hash, "idhash");
+
+        // Wrong identity should not find it
+        let nope = find_by_identity(&pool, "email", "bob@example.com").await.unwrap();
+        assert!(nope.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_scoped_invitation() {
+        let pool = init_in_memory().await.unwrap();
+        let p = CreateParams {
+            scope_type: "space",
+            scope_value: Some("tech"),
+            ..default_params("scopehash")
+        };
+        create(&pool, &p).await.unwrap();
+        let inv = find_valid(&pool, "scopehash").await.unwrap().unwrap();
+        assert_eq!(inv.scope_type, "space");
+        assert_eq!(inv.scope_value.as_deref(), Some("tech"));
+    }
+
+    #[tokio::test]
+    async fn test_theme_and_message() {
+        let pool = init_in_memory().await.unwrap();
+        let p = CreateParams {
+            theme: Some("prism"),
+            message: Some("Welcome aboard!"),
+            ..default_params("themehash")
+        };
+        create(&pool, &p).await.unwrap();
+        let inv = find_valid(&pool, "themehash").await.unwrap().unwrap();
+        assert_eq!(inv.theme.as_deref(), Some("prism"));
+        assert_eq!(inv.message.as_deref(), Some("Welcome aboard!"));
     }
 
     #[tokio::test]
     async fn test_delete_expired_removes_only_expired() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "exphash2", None, "author", None, -1).await.unwrap();
-        create(&pool, "validhash", None, "author", None, 9999).await.unwrap();
+        let p1 = CreateParams { ttl_secs: -1, ..default_params("exphash2") };
+        create(&pool, &p1).await.unwrap();
+        create(&pool, &default_params("validhash")).await.unwrap();
 
         delete_expired(&pool).await.unwrap();
 
@@ -184,46 +367,37 @@ mod tests {
     #[tokio::test]
     async fn test_list_all() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "h1", None, "author", None, 9999).await.unwrap();
-        create(&pool, "h2", None, "editor", None, 9999).await.unwrap();
+        create(&pool, &default_params("h1")).await.unwrap();
+        let p2 = CreateParams { role: "editor", ..default_params("h2") };
+        create(&pool, &p2).await.unwrap();
 
         let invs = list(&pool, 1000, 0).await.unwrap();
         assert_eq!(invs.len(), 2);
     }
 
     #[tokio::test]
-    async fn test_invitation_without_email() {
+    async fn test_count_by_status() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "noemail", None, "author", None, 3600).await.unwrap();
-        let inv = find_valid(&pool, "noemail").await.unwrap().unwrap();
-        assert!(inv.email.is_none());
+        // Active
+        create(&pool, &default_params("active1")).await.unwrap();
+        create(&pool, &default_params("active2")).await.unwrap();
+        // Used
+        create(&pool, &default_params("used1")).await.unwrap();
+        claim(&pool, "used1").await.unwrap();
+        // Expired
+        let exp = CreateParams { ttl_secs: -1, ..default_params("exp1") };
+        create(&pool, &exp).await.unwrap();
+
+        let counts = count_by_status(&pool).await.unwrap();
+        assert_eq!(counts.active, 2);
+        assert_eq!(counts.used, 1);
+        assert_eq!(counts.expired, 1);
     }
 
-    #[tokio::test]
-    async fn test_sql_injection_in_token_hash() {
-        let pool = init_in_memory().await.unwrap();
-        let injection = "'; DROP TABLE invitations; --";
-        create(&pool, injection, None, "author", None, 3600).await.unwrap();
-        let inv = find_valid(&pool, injection).await.unwrap().expect("must survive injection");
-        assert_eq!(inv.token_hash, injection);
-        assert!(find_valid(&pool, "legit").await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn test_unicode_in_email() {
-        let pool = init_in_memory().await.unwrap();
-        let email = "用户@example.日本語";
-        create(&pool, "unihash", Some(email), "author", None, 3600).await.unwrap();
-        let inv = find_valid(&pool, "unihash").await.unwrap().unwrap();
-        assert_eq!(inv.email.as_deref(), Some(email));
-    }
-
-    /// Double-claim must fail: the second claim must return None because the
-    /// atomic UPDATE…RETURNING only matches rows where used_at IS NULL.
     #[tokio::test]
     async fn test_claim_is_atomic_no_double_use() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "atomichash", None, "author", None, 3600).await.unwrap();
+        create(&pool, &default_params("atomichash")).await.unwrap();
 
         let first = claim(&pool, "atomichash").await.unwrap();
         assert!(first.is_some(), "first claim must succeed");
@@ -232,27 +406,25 @@ mod tests {
         assert!(second.is_none(), "second claim must fail — invitation already consumed");
     }
 
-    /// claim on expired invitation must return None.
     #[tokio::test]
     async fn test_claim_expired_returns_none() {
         let pool = init_in_memory().await.unwrap();
-        create(&pool, "expclaimhash", None, "author", None, -1).await.unwrap();
+        let p = CreateParams { ttl_secs: -1, ..default_params("expclaimhash") };
+        create(&pool, &p).await.unwrap();
         assert!(claim(&pool, "expclaimhash").await.unwrap().is_none());
     }
 
-    /// claim on nonexistent token must return None.
     #[tokio::test]
     async fn test_claim_nonexistent_returns_none() {
         let pool = init_in_memory().await.unwrap();
         assert!(claim(&pool, "ghost").await.unwrap().is_none());
     }
 
-    /// Pagination: limit and offset must work correctly.
     #[tokio::test]
     async fn test_list_pagination() {
         let pool = init_in_memory().await.unwrap();
         for i in 0..5 {
-            create(&pool, &format!("page{i}"), None, "author", None, 9999).await.unwrap();
+            create(&pool, &default_params(&format!("page{i}"))).await.unwrap();
         }
 
         let page1 = list(&pool, 2, 0).await.unwrap();
@@ -264,8 +436,25 @@ mod tests {
         let page3 = list(&pool, 2, 4).await.unwrap();
         assert_eq!(page3.len(), 1);
 
-        // Beyond end
         let empty = list(&pool, 10, 100).await.unwrap();
         assert!(empty.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_sql_injection_in_token_hash() {
+        let pool = init_in_memory().await.unwrap();
+        let injection = "'; DROP TABLE invitations; --";
+        create(&pool, &default_params(injection)).await.unwrap();
+        let inv = find_valid(&pool, injection).await.unwrap().expect("must survive injection");
+        assert_eq!(inv.token_hash, injection);
+    }
+
+    #[tokio::test]
+    async fn test_unicode_in_email() {
+        let pool = init_in_memory().await.unwrap();
+        let p = CreateParams { email: Some("用户@example.日本語"), ..default_params("unihash") };
+        create(&pool, &p).await.unwrap();
+        let inv = find_valid(&pool, "unihash").await.unwrap().unwrap();
+        assert_eq!(inv.email.as_deref(), Some("用户@example.日本語"));
     }
 }

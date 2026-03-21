@@ -824,9 +824,20 @@ mod tests {
         // Create invitation
         let raw_token = "invitation-raw-token-12345";
         let hash = sha256_hex(raw_token);
-        sakka_db::invitations::create(&pool, &hash, None, "editor", Some(admin_id), 3600)
-            .await
-            .unwrap();
+        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
+            token_hash: &hash,
+            email: None,
+            role: "editor",
+            invited_by: Some(admin_id),
+            ttl_secs: 3600,
+            identity_type: None,
+            identity_value: None,
+            scope_type: "site",
+            scope_value: None,
+            max_uses: 1,
+            theme: None,
+            message: None,
+        }).await.unwrap();
 
         let resp = register(
             State(state),

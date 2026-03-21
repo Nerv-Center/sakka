@@ -15,6 +15,20 @@ use super::{require_admin, ApiError};
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
 
+/// Valid role strings.
+const VALID_ROLES: &[&str] = &["admin", "moderator", "editor", "author", "viewer"];
+
+/// Valid scope types.
+const VALID_SCOPES: &[&str] = &["site", "space", "category", "post"];
+
+/// Valid identity types.
+const VALID_IDENTITY_TYPES: &[&str] = &["email", "oauth", "euid"];
+
+/// Valid theme names (matching sakka-effects).
+const VALID_THEMES: &[&str] = &[
+    "lava2d", "lava3d", "prism", "mondrian", "topographic", "grain", "pappi",
+];
+
 fn sha256_hex(input: &str) -> String {
     Sha256::digest(input.as_bytes())
         .iter()
@@ -24,42 +38,68 @@ fn sha256_hex(input: &str) -> String {
 
 #[derive(Serialize)]
 pub struct InvitationEntry {
-    pub token_hash: String,
-    pub email:      Option<String>,
-    pub role:       String,
-    pub invited_by: Option<i64>,
-    pub created_at: i64,
-    pub expires_at: i64,
-    pub used_at:    Option<i64>,
+    pub token_hash:     String,
+    pub email:          Option<String>,
+    pub role:           String,
+    pub invited_by:     Option<i64>,
+    pub created_at:     i64,
+    pub expires_at:     i64,
+    pub used_at:        Option<i64>,
+    pub identity_type:  Option<String>,
+    pub identity_value: Option<String>,
+    pub scope_type:     String,
+    pub scope_value:    Option<String>,
+    pub max_uses:       i64,
+    pub use_count:      i64,
+    pub theme:          Option<String>,
+    pub message:        Option<String>,
 }
 
 impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
     fn from(r: sakka_db::invitations::InvitationRow) -> Self {
         InvitationEntry {
-            token_hash: r.token_hash,
-            email:      r.email,
-            role:       r.role,
-            invited_by: r.invited_by,
-            created_at: r.created_at,
-            expires_at: r.expires_at,
-            used_at:    r.used_at,
+            token_hash:     r.token_hash,
+            email:          r.email,
+            role:           r.role,
+            invited_by:     r.invited_by,
+            created_at:     r.created_at,
+            expires_at:     r.expires_at,
+            used_at:        r.used_at,
+            identity_type:  r.identity_type,
+            identity_value: r.identity_value,
+            scope_type:     r.scope_type,
+            scope_value:    r.scope_value,
+            max_uses:       r.max_uses,
+            use_count:      r.use_count,
+            theme:          r.theme,
+            message:        r.message,
         }
     }
 }
 
+#[derive(Serialize)]
+pub struct InvitationListResponse {
+    pub invitations: Vec<InvitationEntry>,
+    pub counts:      sakka_db::invitations::StatusCounts,
+}
+
 /// `GET /api/admin/invitations[?limit=100&offset=0]`
 ///
-/// Returns all invitations (pending and used), newest first. Requires admin.
+/// Returns all invitations (pending and used), newest first, plus status counts.
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
-) -> Result<Json<Vec<InvitationEntry>>, ApiError> {
+) -> Result<Json<InvitationListResponse>, ApiError> {
     require_admin(&auth_user)?;
     let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = params.offset.unwrap_or(0);
     let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
-    Ok(Json(rows.into_iter().map(InvitationEntry::from).collect()))
+    let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
+    Ok(Json(InvitationListResponse {
+        invitations: rows.into_iter().map(InvitationEntry::from).collect(),
+        counts,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -70,8 +110,15 @@ pub struct PaginationParams {
 
 #[derive(Deserialize)]
 pub struct CreateInvitation {
-    pub email:  Option<String>,
-    pub role:   Option<String>,
+    pub email:          Option<String>,
+    pub role:           Option<String>,
+    pub identity_type:  Option<String>,
+    pub identity_value: Option<String>,
+    pub scope_type:     Option<String>,
+    pub scope_value:    Option<String>,
+    pub max_uses:       Option<i64>,
+    pub theme:          Option<String>,
+    pub message:        Option<String>,
 }
 
 #[derive(Serialize)]
@@ -92,10 +139,46 @@ pub async fn create(
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
     require_admin(&auth_user)?;
 
+    // Validate role
     let role = payload.role.as_deref().unwrap_or("author");
-    if !matches!(role, "admin" | "editor" | "author") {
+    if !VALID_ROLES.contains(&role) {
         return Err(ApiError::bad_request(format!("Invalid role: '{role}'")));
     }
+
+    // Validate scope
+    let scope_type = payload.scope_type.as_deref().unwrap_or("site");
+    if !VALID_SCOPES.contains(&scope_type) {
+        return Err(ApiError::bad_request(format!("Invalid scope: '{scope_type}'")));
+    }
+    if scope_type != "site" && payload.scope_value.is_none() {
+        return Err(ApiError::bad_request(
+            "scope_value required for non-site scopes",
+        ));
+    }
+
+    // Validate identity type
+    if let Some(ref id_type) = payload.identity_type {
+        if !VALID_IDENTITY_TYPES.contains(&id_type.as_str()) {
+            return Err(ApiError::bad_request(format!(
+                "Invalid identity_type: '{id_type}'"
+            )));
+        }
+        if payload.identity_value.is_none() {
+            return Err(ApiError::bad_request(
+                "identity_value required when identity_type is set",
+            ));
+        }
+    }
+
+    // Validate theme
+    if let Some(ref theme) = payload.theme {
+        if !VALID_THEMES.contains(&theme.as_str()) {
+            return Err(ApiError::bad_request(format!("Invalid theme: '{theme}'")));
+        }
+    }
+
+    // Validate max_uses
+    let max_uses = payload.max_uses.unwrap_or(1).max(1);
 
     let ttl_hours = sakka_db::settings::invite_ttl_hours(&state.pool)
         .await
@@ -109,11 +192,20 @@ pub async fn create(
 
     sakka_db::invitations::create(
         &state.pool,
-        &token_hash,
-        payload.email.as_deref(),
-        role,
-        Some(auth_user.id).filter(|&id| id != 0),
-        ttl_secs,
+        &sakka_db::invitations::CreateParams {
+            token_hash:     &token_hash,
+            email:          payload.email.as_deref(),
+            role,
+            invited_by:     Some(auth_user.id).filter(|&id| id != 0),
+            ttl_secs,
+            identity_type:  payload.identity_type.as_deref(),
+            identity_value: payload.identity_value.as_deref(),
+            scope_type,
+            scope_value:    payload.scope_value.as_deref(),
+            max_uses,
+            theme:          payload.theme.as_deref(),
+            message:        payload.message.as_deref(),
+        },
     ).await?;
 
     Ok(Json(CreateInvitationResponse {
@@ -150,4 +242,37 @@ pub async fn revoke(
     } else {
         Err(ApiError::not_found("invitation not found"))
     }
+}
+
+/// `GET /api/invite/:token` (public)
+///
+/// Returns invitation details for the landing page (no auth required).
+/// Only returns non-sensitive fields: role, scope, theme, message, site info.
+pub async fn get_public(
+    State(state): State<Arc<AppState>>,
+    Path(token): Path<String>,
+) -> Result<Json<PublicInvitationResponse>, ApiError> {
+    let token_hash = sha256_hex(&token);
+    let inv = sakka_db::invitations::find_valid(&state.pool, &token_hash)
+        .await?
+        .ok_or_else(|| ApiError::not_found("invitation not found or expired"))?;
+
+    Ok(Json(PublicInvitationResponse {
+        role:       inv.role,
+        scope_type: inv.scope_type,
+        scope_value: inv.scope_value,
+        theme:      inv.theme,
+        message:    inv.message,
+        expires_at: inv.expires_at,
+    }))
+}
+
+#[derive(Serialize)]
+pub struct PublicInvitationResponse {
+    pub role:        String,
+    pub scope_type:  String,
+    pub scope_value: Option<String>,
+    pub theme:       Option<String>,
+    pub message:     Option<String>,
+    pub expires_at:  i64,
 }
