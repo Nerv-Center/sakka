@@ -359,7 +359,7 @@ function copyUrl() {
 
           <!-- Type -->
           <FormField label="Delivery">
-            <div class="seg-group">
+            <div class="tab-group">
               <button
                 v-for="t in [
                   { v: 'url', icon: 'i-carbon-link', label: 'Link' },
@@ -367,8 +367,8 @@ function copyUrl() {
                   { v: 'oauth', icon: 'i-carbon-locked', label: 'OAuth' },
                 ]"
                 :key="t.v"
-                class="seg-btn flex items-center justify-center gap-1.5"
-                :class="formType === t.v && 'seg-btn-active'"
+                class="tab-btn tab-btn-sm flex items-center gap-1.5"
+                :class="formType === t.v && 'tab-btn-active'"
                 @click="formType = t.v as any"
               >
                 <div :class="t.icon" class="text-xs" />
