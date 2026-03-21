@@ -1,0 +1,39 @@
+<script setup lang="ts">
+withDefaults(defineProps<{
+  color?: 'gray' | 'indigo' | 'teal' | 'red' | 'amber' | 'emerald'
+}>(), {
+  color: 'gray',
+})
+
+defineEmits<{
+  remove: []
+}>()
+</script>
+
+<template>
+  <span
+    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
+    :class="{
+      'bg-gray-100 text-gray-700': color === 'gray',
+      'bg-indigo-50 text-indigo-700': color === 'indigo',
+      'bg-teal-50 text-teal-700': color === 'teal',
+      'bg-red-50 text-red-700': color === 'red',
+      'bg-amber-50 text-amber-700': color === 'amber',
+      'bg-emerald-50 text-emerald-700': color === 'emerald',
+    }"
+  >
+    <slot />
+    <button
+      class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
+      :class="{
+        'text-gray-400 hover:text-gray-700': color === 'gray',
+        'text-indigo-400 hover:text-indigo-700': color === 'indigo',
+        'text-teal-400 hover:text-teal-700': color === 'teal',
+        'text-red-400 hover:text-red-700': color === 'red',
+        'text-amber-400 hover:text-amber-700': color === 'amber',
+        'text-emerald-400 hover:text-emerald-700': color === 'emerald',
+      }"
+      @click="$emit('remove')"
+    >&times;</button>
+  </span>
+</template>

@@ -9,6 +9,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
 import BundleCard from '@/components/library/BundleCard.vue'
 import PackageCard from '@/components/library/PackageCard.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -410,27 +411,28 @@ const categoryOptions = computed(() =>
             </div>
 
             <!-- Search + Filter -->
-            <div class="flex items-center gap-3 mb-4">
-              <div class="relative flex-1 max-w-xs">
-                <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></div>
-                <input
-                  v-model="searchQuery"
-                  type="text"
-                  placeholder="Search packages..."
-                  class="input-base pl-8 w-full"
-                >
-              </div>
-              <SearchSelect
-                :model-value="categoryFilter"
-                :options="categoryOptions"
-                placeholder="All categories"
-                @update:model-value="categoryFilter = $event as string"
-              />
-              <span v-if="browseLoading" class="text-xs text-gray-400 flex items-center gap-1">
-                <div class="i-carbon-renew text-xs animate-spin"></div>
-                Loading...
-              </span>
-            </div>
+            <FilterBar
+              v-model:search="searchQuery"
+              placeholder="Search packages..."
+              :expandable="false"
+              search-class="flex-1 max-w-xs"
+              class="mb-4"
+            >
+              <template #filters>
+                <SearchSelect
+                  :model-value="categoryFilter"
+                  :options="categoryOptions"
+                  placeholder="All categories"
+                  @update:model-value="categoryFilter = $event as string"
+                />
+              </template>
+              <template #actions>
+                <span v-if="browseLoading" class="text-xs text-gray-400 flex items-center gap-1">
+                  <div class="i-carbon-renew text-xs animate-spin"></div>
+                  Loading...
+                </span>
+              </template>
+            </FilterBar>
 
             <!-- Results -->
             <div v-if="packages.length === 0 && !browseLoading" class="py-12 text-center">

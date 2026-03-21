@@ -1,0 +1,144 @@
+<script setup lang="ts">
+import { ref, computed, useSlots } from 'vue'
+
+const props = withDefaults(defineProps<{
+  size?: 'sm' | 'md' | 'lg'
+  expandable?: boolean
+  placeholder?: string
+  expandedPlaceholder?: string
+  /** Override the search wrapper's default width classes (e.g. "flex-1 max-w-xs") */
+  searchClass?: string
+}>(), {
+  size: 'md',
+  placeholder: 'Search...',
+})
+
+const slots = useSlots()
+
+const search = defineModel<string>('search', { required: true })
+
+const isExpandable = computed(() =>
+  props.expandable !== undefined ? props.expandable : props.size !== 'sm'
+)
+
+const resolvedExpandedPlaceholder = computed(() =>
+  props.expandedPlaceholder || props.placeholder
+)
+
+// Search expand/lock state
+const searchFocused = ref(false)
+const searchLocked = ref(false)
+const searchExpanded = computed(() =>
+  isExpandable.value && (searchFocused.value || searchLocked.value || !!search.value)
+)
+
+function onSearchFocus() { searchFocused.value = true }
+function onSearchBlur() { searchFocused.value = false }
+function toggleLock() { searchLocked.value = !searchLocked.value }
+
+const currentPlaceholder = computed(() =>
+  searchExpanded.value ? resolvedExpandedPlaceholder.value : props.placeholder
+)
+
+// Size configuration
+const sz = computed(() => {
+  switch (props.size) {
+    case 'sm': return {
+      bar: 'gap-1.5',
+      searchWidth: 'w-44',
+      searchExpandedWidth: 'w-44',
+      searchIcon: 'left-2 top-1/2 -translate-y-1/2 text-xs',
+      searchInput: 'py-1 pl-7 pr-2.5 text-xs',
+      searchInputExpanded: 'py-1 pl-7 pr-2.5 text-xs',
+      divider: 'w-px h-4.5 bg-gray-200 mx-0.5',
+      lock: 'w-4 h-4 right-1',
+      lockIcon: 'text-[10px]',
+      actionsGap: 'gap-1',
+    }
+    case 'lg': return {
+      bar: 'gap-2.5',
+      searchWidth: 'w-55',
+      searchExpandedWidth: 'w-80',
+      searchIcon: 'left-3 top-1/2 -translate-y-1/2 text-base',
+      searchInput: 'py-2 pl-9 pr-3.5 text-sm',
+      searchInputExpanded: 'py-2 pl-9 pr-8 text-sm',
+      divider: 'w-px h-7 bg-gray-200 mx-1',
+      lock: 'w-6 h-6 right-1.5',
+      lockIcon: 'text-sm',
+      actionsGap: 'gap-2',
+    }
+    default: return {
+      bar: 'gap-2',
+      searchWidth: 'w-40',
+      searchExpandedWidth: 'w-64',
+      searchIcon: 'left-2.5 top-1/2 -translate-y-1/2 text-sm',
+      searchInput: 'py-1.5 pl-8 pr-3 text-sm',
+      searchInputExpanded: 'py-1.5 pl-8 pr-7 text-sm',
+      divider: 'w-px h-6 bg-gray-200 mx-0.5',
+      lock: 'w-5 h-5 right-1.5',
+      lockIcon: 'text-xs',
+      actionsGap: 'gap-1.5',
+    }
+  }
+})
+
+const searchWrapClasses = computed(() => {
+  if (props.searchClass) return props.searchClass
+  return searchExpanded.value ? sz.value.searchExpandedWidth : sz.value.searchWidth
+})
+</script>
+
+<template>
+  <!-- Bar row -->
+  <div class="flex items-center" :class="sz.bar">
+    <slot name="prepend" />
+
+    <!-- Search -->
+    <div class="relative flex items-center transition-all duration-250" :class="searchWrapClasses">
+      <div
+        class="i-carbon-search absolute pointer-events-none"
+        :class="[sz.searchIcon, searchFocused ? 'text-indigo-500' : 'text-gray-400']"
+      />
+      <input
+        v-model="search"
+        type="text"
+        class="w-full rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 transition-all duration-250"
+        :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
+        :placeholder="currentPlaceholder"
+        @focus="onSearchFocus"
+        @blur="onSearchBlur"
+      />
+      <button
+        v-if="isExpandable"
+        v-show="searchFocused || searchLocked"
+        class="absolute top-1/2 -translate-y-1/2 flex items-center justify-center rounded cursor-pointer border-none transition-all"
+        :class="[
+          sz.lock,
+          searchLocked
+            ? 'text-indigo-500 bg-indigo-50'
+            : 'text-gray-300 bg-transparent hover:text-gray-500 hover:bg-gray-100'
+        ]"
+        :title="searchLocked ? 'Unlock search' : 'Lock search open'"
+        @mousedown.prevent="toggleLock"
+      >
+        <div :class="[searchLocked ? 'i-carbon-locked' : 'i-carbon-unlocked', sz.lockIcon]" />
+      </button>
+    </div>
+
+    <!-- Divider + filters -->
+    <template v-if="slots.filters">
+      <div :class="sz.divider" />
+      <slot name="filters" />
+    </template>
+
+    <!-- Actions (pushed right) -->
+    <div v-if="slots.actions" class="ml-auto flex items-center" :class="sz.actionsGap">
+      <slot name="actions" />
+    </div>
+  </div>
+
+  <!-- Pills row -->
+  <div v-if="slots.pills">
+    <slot name="pills" />
+  </div>
+</template>
