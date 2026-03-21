@@ -1,0 +1,118 @@
+/** Configuration for any effect */
+export interface EffectOptions {
+  /** Canvas element or CSS selector */
+  canvas: HTMLCanvasElement | string
+  /** Max device pixel ratio (default: 1.5) */
+  maxDpr?: number
+}
+
+/** Shared state for a running effect */
+export interface EffectInstance {
+  /** Start the render loop */
+  start(): void
+  /** Stop the render loop and clean up */
+  destroy(): void
+  /** Update options at runtime */
+  update(opts: Partial<Record<string, unknown>>): void
+  /** Force a resize recalculation */
+  resize(): void
+}
+
+/** WebGL effect options (extends base) */
+export interface WebGLEffectOptions extends EffectOptions {
+  canvas: HTMLCanvasElement | string
+}
+
+/** Canvas 2D effect options (extends base) */
+export interface Canvas2DEffectOptions extends EffectOptions {
+  canvas: HTMLCanvasElement | string
+}
+
+// === Per-effect option types ===
+
+export interface Lava2DOptions extends Canvas2DEffectOptions {
+  /** Color scheme index (0-4) */
+  scheme?: number
+}
+
+export interface Lava3DOptions extends WebGLEffectOptions {
+  /** Chromatic aberration strength (0-15) */
+  chroma?: number
+  /** Animation speed (1-20) */
+  speed?: number
+  /** Color scheme index (0-3) */
+  scheme?: number
+}
+
+export interface PrismOptions extends Canvas2DEffectOptions {
+  /** Glow intensity (0-20) */
+  glow?: number
+  /** Seconds between beams in auto mode (default: 4) */
+  beamInterval?: number
+  /** Use strict TIR validation (default: false) */
+  strictValidation?: boolean
+  /** Dispersion exaggeration scale (default: 12) */
+  dispersionScale?: number
+}
+
+export interface MondrianOptions extends Canvas2DEffectOptions {
+  /** Animation speed (1-10) */
+  speed?: number
+  /** Min splits (default: 15) */
+  minSplits?: number
+  /** Max splits (default: 25) */
+  maxSplits?: number
+  /** Card style: 'glass' | 'filled' */
+  cardStyle?: 'glass' | 'filled'
+}
+
+export interface TopographicOptions extends Canvas2DEffectOptions {
+  /** Animation speed (0-10) */
+  speed?: number
+  /** Number of contour lines (8-40) */
+  density?: number
+  /** Color scheme: 'white' | 'green' | 'blue' | 'amber' */
+  colorScheme?: 'white' | 'green' | 'blue' | 'amber'
+}
+
+export interface GrainOptions extends Canvas2DEffectOptions {
+  /** Grain intensity (0-100) */
+  grain?: number
+  /** Which sub-mode to render */
+  mode?: 'still-life' | 'darkroom' | 'spotlight' | 'typography'
+       | 'topographic' | 'moon' | 'video' | 'void' | 'corridor' | 'water-drops'
+  /** Video element for 'video' mode */
+  videoSrc?: string
+  /** Video contrast (50-200) */
+  videoContrast?: number
+  /** Video brightness (-100 to 100) */
+  videoBrightness?: number
+  /** Invert video colors */
+  videoInvert?: boolean
+}
+
+export interface PappiOptions extends Canvas2DEffectOptions {
+  /** Dark or light mode */
+  mode?: 'dark' | 'light'
+}
+
+/** All effect names */
+export type EffectName =
+  | 'lava2d'
+  | 'lava3d'
+  | 'prism'
+  | 'mondrian'
+  | 'topographic'
+  | 'grain'
+  | 'pappi'
+
+/** Map effect names to their option types */
+export interface EffectOptionsMap {
+  lava2d: Lava2DOptions
+  lava3d: Lava3DOptions
+  prism: PrismOptions
+  mondrian: MondrianOptions
+  topographic: TopographicOptions
+  grain: GrainOptions
+  pappi: PappiOptions
+}

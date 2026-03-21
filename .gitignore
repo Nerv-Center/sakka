@@ -17,9 +17,11 @@ sakka.sqlite-shm
 sakka.sqlite-wal
 sakka.typ
 
-# Frontend (when added)
+# Frontend
 web/node_modules
 web/dist
+effects/node_modules
+effects/dist
 web/test-results
 web/playwright-report
 web/e2e/.auth/

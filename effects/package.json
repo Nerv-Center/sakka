@@ -1,0 +1,20 @@
+{
+  "name": "sakka-effects",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Animated background effects for Sakka — lava, prism, mondrian, topographic, film grain, and more.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./debug": "./src/debug/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.1"
+  }
+}
