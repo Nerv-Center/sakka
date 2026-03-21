@@ -197,8 +197,8 @@ function copyUrl() {
         </span>
         <div class="flex-1" />
         <button
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm border transition-colors"
-          :class="showCreate ? 'border-gray-300 text-gray-500 hover:text-gray-700' : 'border-indigo-400 bg-indigo-500 text-white'"
+          :class="showCreate ? 'btn-secondary' : 'btn-primary'"
+          class="flex items-center gap-1.5"
           @click="showCreate = !showCreate; if (!showCreate) resetForm()"
         >
           <div :class="showCreate ? 'i-carbon-close' : 'i-carbon-add'" class="text-sm" />
@@ -207,42 +207,46 @@ function copyUrl() {
       </div>
 
       <!-- Tabs + search -->
-      <div class="flex items-center border-b border-gray-200 bg-white shrink-0">
-        <button
-          v-for="tab in [
-            { key: 'all', label: 'All' },
-            { key: 'active', label: 'Active', count: counts.active },
-            { key: 'used', label: 'Used', count: counts.used },
-            { key: 'expired', label: 'Expired', count: counts.expired },
-          ]"
-          :key="tab.key"
-          class="px-4 py-2.5 text-xs border-b-2 transition-colors"
-          :class="activeTab === tab.key
-            ? 'text-indigo-600 border-indigo-500 font-medium'
-            : 'text-gray-400 border-transparent hover:text-gray-600'"
-          @click="activeTab = tab.key as any"
-        >
-          {{ tab.label }}
-          <span v-if="tab.count != null" class="text-gray-300 ml-0.5">({{ tab.count }})</span>
-        </button>
-        <div class="flex-1" />
-        <div class="flex items-center gap-2 pr-4">
-          <div class="relative">
-            <div class="i-carbon-search absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400" />
-            <input
-              v-model="table.search.value"
-              class="pl-7 pr-2 py-1.5 text-xs border border-gray-200 rounded-md w-44 focus:border-indigo-400 focus:outline-none"
-              placeholder="Search…"
-            />
-          </div>
+      <div class="flex items-center gap-3 px-6 py-2.5 border-b border-gray-200 bg-white shrink-0">
+        <div class="tab-group">
           <button
-            v-if="counts.expired > 0"
-            class="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1"
-            @click="handlePurge"
+            v-for="tab in [
+              { key: 'all', label: 'All' },
+              { key: 'active', label: 'Active', count: counts.active },
+              { key: 'used', label: 'Used', count: counts.used },
+              { key: 'expired', label: 'Expired', count: counts.expired },
+            ]"
+            :key="tab.key"
+            class="tab-btn"
+            :class="activeTab === tab.key && 'tab-btn-active'"
+            @click="activeTab = tab.key as any"
           >
-            <div class="i-carbon-trash-can text-xs" />
+            {{ tab.label }}
+            <span v-if="tab.count != null" class="text-gray-400 ml-0.5">{{ tab.count }}</span>
           </button>
         </div>
+
+        <div class="flex-1" />
+
+        <!-- Search -->
+        <div class="relative">
+          <div class="i-carbon-search absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400" />
+          <input
+            v-model="table.search.value"
+            class="input-base pl-7 py-1 text-xs w-44"
+            placeholder="Search…"
+          />
+        </div>
+
+        <!-- Purge -->
+        <button
+          v-if="counts.expired > 0"
+          class="icon-btn"
+          title="Purge expired"
+          @click="handlePurge"
+        >
+          <div class="i-carbon-trash-can text-sm" />
+        </button>
       </div>
 
       <!-- Error -->
@@ -355,7 +359,7 @@ function copyUrl() {
 
           <!-- Type -->
           <FormField label="Delivery">
-            <div class="flex gap-1">
+            <div class="seg-group">
               <button
                 v-for="t in [
                   { v: 'url', icon: 'i-carbon-link', label: 'Link' },
@@ -363,10 +367,8 @@ function copyUrl() {
                   { v: 'oauth', icon: 'i-carbon-locked', label: 'OAuth' },
                 ]"
                 :key="t.v"
-                class="flex-1 flex items-center justify-center gap-1 py-1.5 rounded text-xs border transition-colors"
-                :class="formType === t.v
-                  ? 'bg-indigo-500 text-white border-indigo-500'
-                  : 'border-gray-200 text-gray-500 hover:border-gray-300'"
+                class="seg-btn flex items-center justify-center gap-1.5"
+                :class="formType === t.v && 'seg-btn-active'"
                 @click="formType = t.v as any"
               >
                 <div :class="t.icon" class="text-xs" />
