@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   size?: 'sm' | 'md' | 'lg'
   icon?: string
   clearable?: boolean
+  /** Multi-select display: 'inline' = tag chips + input, 'dropdown' = trigger button with checkmarks */
+  multiDisplay?: 'inline' | 'dropdown'
 }>(), {
   labelKey: 'name',
   valueKey: 'slug',
@@ -30,6 +32,7 @@ const props = withDefaults(defineProps<{
   size: 'md',
   icon: '',
   clearable: true,
+  multiDisplay: 'inline',
 })
 
 const emit = defineEmits<{
@@ -42,17 +45,50 @@ const highlightIndex = ref(-1)
 const rootEl = ref<HTMLElement | null>(null)
 const searchEl = ref<HTMLInputElement | null>(null)
 
-// --- Single mode ---
+/** Whether to render multi-select as a dropdown trigger (vs inline tag-input) */
+const isDropdownMulti = computed(() => props.multiple && props.multiDisplay === 'dropdown')
+
+/** Whether to use the dropdown trigger template (single mode OR dropdown-multi) */
+const useTrigger = computed(() => !props.multiple || isDropdownMulti.value)
+
+// --- Trigger label ---
 
 const selectedLabel = computed(() => {
+  if (isDropdownMulti.value) {
+    const selected = props.modelValue as string[]
+    if (selected.length === 0) return ''
+    if (selected.length <= 2) {
+      return selected.map(v => {
+        const opt = props.options.find(o => o[props.valueKey] === v)
+        return opt ? opt[props.labelKey] : v
+      }).join(', ')
+    }
+    return `${selected.length} selected`
+  }
   if (props.multiple) return ''
   const opt = props.options.find(o => o[props.valueKey] === props.modelValue)
   return opt ? opt[props.labelKey] : ''
 })
 
+/** Icon to show in the trigger — selected option's icon (via iconKey) if available, else the icon prop */
+const triggerIcon = computed(() => {
+  if (!props.multiple && props.iconKey && props.modelValue) {
+    const opt = props.options.find(o => o[props.valueKey] === props.modelValue)
+    if (opt && opt[props.iconKey]) return String(opt[props.iconKey])
+  }
+  return props.icon
+})
+
+const hasValue = computed(() => {
+  if (props.multiple) return (props.modelValue as string[]).length > 0
+  return !!props.modelValue
+})
+
 const showClear = computed(() =>
-  props.clearable && !props.multiple && !!props.modelValue && !props.disabled
+  props.clearable && hasValue.value && !props.disabled
 )
+
+// --- Toggle / close ---
 
 function toggle() {
   if (props.disabled) return
@@ -66,6 +102,14 @@ function toggle() {
   }
 }
 
+function close() {
+  open.value = false
+  query.value = ''
+  highlightIndex.value = -1
+}
+
+// --- Single select ---
+
 function select(opt: Record<string, any>) {
   emit('update:modelValue', opt[props.valueKey] as string)
   close()
@@ -73,11 +117,29 @@ function select(opt: Record<string, any>) {
 
 function clearSelection(e: Event) {
   e.stopPropagation()
-  emit('update:modelValue', '')
+  if (props.multiple) {
+    emit('update:modelValue', [])
+  } else {
+    emit('update:modelValue', '')
+  }
   close()
 }
 
-// --- Multi mode ---
+// --- Multi: dropdown toggle ---
+
+function toggleMultiOption(opt: Record<string, any>) {
+  const value = opt[props.valueKey] as string
+  const selected = props.modelValue as string[]
+  if (selected.includes(value)) {
+    emit('update:modelValue', selected.filter(v => v !== value))
+  } else {
+    emit('update:modelValue', [...selected, value])
+  }
+  highlightIndex.value = -1
+  // Keep dropdown open for multi-select
+}
+
+// --- Multi: inline tag-input ---
 
 function addTag(value: string) {
   const trimmed = value.trim().replace(/,/g, '')
@@ -97,7 +159,7 @@ function removeTag(index: number) {
 }
 
 function handleBlur() {
-  if (!props.multiple) return
+  if (!props.multiple || isDropdownMulti.value) return
   setTimeout(() => {
     if (props.creatable && query.value.trim()) {
       addTag(query.value)
@@ -109,14 +171,17 @@ function handleBlur() {
 
 // --- Shared ---
 
-function close() {
-  open.value = false
-  query.value = ''
-  highlightIndex.value = -1
+function isSelected(opt: Record<string, any>): boolean {
+  if (props.multiple) {
+    return (props.modelValue as string[]).includes(opt[props.valueKey] as string)
+  }
+  return opt[props.valueKey] === props.modelValue
 }
 
 function selectOption(opt: Record<string, any>) {
-  if (props.multiple) {
+  if (isDropdownMulti.value) {
+    toggleMultiOption(opt)
+  } else if (props.multiple) {
     addTag(opt[props.valueKey])
     nextTick(() => searchEl.value?.focus())
   } else {
@@ -128,13 +193,14 @@ const filtered = computed(() => {
   const q = query.value.toLowerCase().trim()
   let result = props.options
 
-  if (props.multiple) {
+  // Inline multi: hide already-selected from dropdown
+  if (props.multiple && !isDropdownMulti.value) {
     const selected = props.modelValue as string[]
     result = result.filter(o => !selected.includes(o[props.valueKey]))
   }
 
-  // Multi mode: show nothing until user types (TagInput behavior)
-  if (!q) return props.multiple ? [] : result
+  // Inline multi: show nothing until user types (TagInput behavior)
+  if (!q) return (props.multiple && !isDropdownMulti.value) ? [] : result
 
   return result.filter(o =>
     String(o[props.labelKey]).toLowerCase().includes(q)
@@ -158,10 +224,10 @@ function handleKeydown(e: KeyboardEvent) {
     e.preventDefault()
     if (highlightIndex.value >= 0 && highlightIndex.value < filtered.value.length) {
       selectOption(filtered.value[highlightIndex.value])
-    } else if (props.multiple && props.creatable && query.value.trim()) {
+    } else if (props.multiple && !isDropdownMulti.value && props.creatable && query.value.trim()) {
       addTag(query.value)
     }
-  } else if (e.key === ',' && props.multiple) {
+  } else if (e.key === ',' && props.multiple && !isDropdownMulti.value) {
     e.preventDefault()
     if (highlightIndex.value >= 0 && highlightIndex.value < filtered.value.length) {
       selectOption(filtered.value[highlightIndex.value])
@@ -170,7 +236,7 @@ function handleKeydown(e: KeyboardEvent) {
     }
   } else if (e.key === 'Escape') {
     close()
-  } else if (e.key === 'Backspace' && props.multiple && !query.value) {
+  } else if (e.key === 'Backspace' && props.multiple && !isDropdownMulti.value && !query.value) {
     const selected = props.modelValue as string[]
     if (selected.length) removeTag(selected.length - 1)
   }
@@ -178,14 +244,14 @@ function handleKeydown(e: KeyboardEvent) {
 
 function handleInput() {
   highlightIndex.value = -1
-  if (props.multiple) {
+  if (props.multiple && !isDropdownMulti.value) {
     open.value = query.value.trim().length > 0
   }
 }
 
 function handleClickOutside(e: MouseEvent) {
   if (rootEl.value && !rootEl.value.contains(e.target as Node)) {
-    if (props.multiple && props.creatable && query.value.trim()) {
+    if (props.multiple && !isDropdownMulti.value && props.creatable && query.value.trim()) {
       addTag(query.value)
     }
     if (open.value) close()
@@ -239,12 +305,12 @@ const sz = computed(() => {
 <template>
   <div ref="rootEl" class="relative inline-flex">
 
-    <!-- === SINGLE MODE === -->
-    <template v-if="!multiple">
+    <!-- === TRIGGER MODE (single + dropdown-multi) === -->
+    <template v-if="useTrigger">
       <!-- Trigger -->
       <button
         type="button"
-        class="appearance-none rounded-md border-none ring-1 ring-gray-300 bg-white cursor-pointer flex items-center hover:ring-indigo-300 hover:bg-indigo-50/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        class="select-trigger"
         :class="[
           sz.trigger,
           open ? 'ring-indigo-400' : '',
@@ -252,8 +318,8 @@ const sz = computed(() => {
         :disabled="disabled"
         @click="toggle"
       >
-        <div v-if="icon" :class="[icon, sz.icon]" class="text-gray-400 shrink-0" />
-        <span :class="modelValue ? 'text-gray-700' : 'text-gray-400'">
+        <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-indigo-400' : 'text-gray-400']" class="shrink-0" />
+        <span :class="hasValue ? 'text-gray-700' : 'text-gray-400'">
           {{ selectedLabel || placeholder }}
         </span>
         <span
@@ -307,10 +373,10 @@ const sz = computed(() => {
                 secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
                 i === highlightIndex
                   ? 'bg-indigo-50 text-indigo-700'
-                  : opt[valueKey] === modelValue
+                  : isSelected(opt)
                     ? 'bg-gray-50 text-gray-900'
                     : 'text-gray-700 hover:bg-gray-50',
-                opt[valueKey] === modelValue ? 'font-medium' : '',
+                isSelected(opt) ? 'font-medium' : '',
               ]"
               @mousedown.prevent="selectOption(opt)"
             >
@@ -319,7 +385,7 @@ const sz = computed(() => {
                   <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-gray-400 shrink-0" />
                   {{ opt[labelKey] }}
                 </span>
-                <div v-if="opt[valueKey] === modelValue" class="i-carbon-checkmark text-[10px] text-indigo-500" />
+                <div v-if="isSelected(opt)" class="i-carbon-checkmark text-[10px] text-indigo-500" />
               </div>
               <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-gray-400 mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
             </div>
@@ -331,7 +397,7 @@ const sz = computed(() => {
       </Transition>
     </template>
 
-    <!-- === MULTI MODE === -->
+    <!-- === INLINE MULTI MODE (tag chips + input) === -->
     <template v-else>
       <div
         class="flex items-center flex-wrap gap-1.5 cursor-text"
