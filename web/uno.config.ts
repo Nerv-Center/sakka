@@ -210,7 +210,7 @@ export default defineConfig({
     'icon-btn': 'w-7.5 h-7.5 rounded-md border-none cursor-pointer flex items-center justify-center transition-colors bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600',
     'icon-btn-active': 'bg-indigo-50! text-indigo-600!',
     'tab-group': 'flex border-b border-gray-200 px-1',
-    'tab-btn': 'px-3 py-2 text-xs font-medium border-none border-b-2 border-b-transparent rounded-t-md -mb-px cursor-pointer transition-all bg-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700 hover:border-b-gray-300',
+    'tab-btn': 'px-3 py-2 text-xs font-medium border-0 border-b-2 border-b-transparent border-solid rounded-t-md -mb-px cursor-pointer transition-all bg-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700 hover:border-b-gray-300',
     'tab-btn-active': 'text-indigo-700! border-b-indigo-500! font-semibold! hover:bg-indigo-50! hover:border-b-indigo-500!',
     'tab-btn-sm': 'px-2 py-1.5 text-[11px]',
     'tab-btn-lg': 'px-4 py-2.5 text-sm',
