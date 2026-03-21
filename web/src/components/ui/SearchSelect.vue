@@ -244,10 +244,10 @@ const sz = computed(() => {
       <!-- Trigger -->
       <button
         type="button"
-        class="appearance-none rounded-md border border-gray-300 bg-white outline-none cursor-pointer flex items-center hover:border-indigo-300 hover:bg-indigo-50/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+        class="appearance-none rounded-md border-none ring-1 ring-gray-300 bg-white cursor-pointer flex items-center hover:ring-indigo-300 hover:bg-indigo-50/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         :class="[
           sz.trigger,
-          open ? 'border-indigo-400 ring-2 ring-indigo-500/10' : '',
+          open ? 'ring-indigo-400' : '',
         ]"
         :disabled="disabled"
         @click="toggle"
@@ -289,7 +289,7 @@ const sz = computed(() => {
                 v-model="query"
                 type="text"
                 placeholder="Search..."
-                class="w-full rounded-md border border-gray-200 bg-gray-50/80 outline-none placeholder-gray-400 transition-colors focus:border-indigo-300 focus:bg-white"
+                class="w-full rounded-md border-none ring-1 ring-gray-200 bg-gray-50/80 outline-none placeholder-gray-400 transition-colors focus:ring-indigo-300 focus:bg-white"
                 :class="sz.searchPad"
                 @input="handleInput"
                 @keydown="handleKeydown"

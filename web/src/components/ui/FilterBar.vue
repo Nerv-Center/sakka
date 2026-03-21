@@ -102,7 +102,7 @@ const searchWrapClasses = computed(() => {
       <input
         v-model="search"
         type="text"
-        class="w-full rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 transition-all duration-250"
+        class="w-full rounded-md border-none ring-1 ring-gray-300 bg-white outline-none focus:ring-indigo-400 transition-all duration-250"
         :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
         :placeholder="currentPlaceholder"
         @focus="onSearchFocus"

@@ -66,14 +66,13 @@ function clearAllFilters() {
       <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="Space" />
       <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="Category" :disabled="!filterSpace" multiple />
       <button
-        class="input-base w-auto flex items-center gap-1.5 cursor-pointer text-sm"
-        :class="tagFilterCount > 0 ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : ''"
+        class="appearance-none rounded-md border-none ring-1 ring-gray-300 bg-white px-2 py-1 text-xs flex items-center gap-1 cursor-pointer hover:ring-indigo-300 hover:bg-indigo-50/30 transition-colors"
+        :class="tagFilterCount > 0 ? 'ring-indigo-300 bg-indigo-50 text-indigo-700' : ''"
         @click="$emit('open-tag-filter')"
       >
         <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-indigo-500' : 'text-gray-400'" />
         Tags
         <span v-if="tagFilterCount > 0" class="text-xs font-medium">({{ tagFilterCount }})</span>
-        <div class="i-carbon-chevron-down text-[10px]" :class="tagFilterCount > 0 ? 'text-indigo-400' : 'text-gray-400'" />
       </button>
       <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="Status" />
       <SearchSelect
