@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
 import { createCategory } from '@/api/client'
-import SearchSelect from '@/components/SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 defineProps<{ zone: 'header' | 'panel' }>()
 

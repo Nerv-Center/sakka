@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { LICENSE_OPTIONS, licenseName } from '@/data/licenses'
-import SearchSelect from '@/components/SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string

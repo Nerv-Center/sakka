@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
-import SearchSelect from '@/components/SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'

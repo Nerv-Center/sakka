@@ -4,7 +4,7 @@ import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import DateInput from '@/components/ui/DateInput.vue'
-import SearchSelect from '@/components/SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 

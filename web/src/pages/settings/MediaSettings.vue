@@ -8,7 +8,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
-import SearchSelect from '@/components/SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const config = ref<MediaConfigResponse | null>(null)
 const error = ref('')

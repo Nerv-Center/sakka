@@ -20,7 +20,7 @@ import FontManager from '@/components/theme/FontManager.vue'
 import BackgroundPanel from '@/components/theme/BackgroundPanel.vue'
 import type { BgEffect } from '@/components/theme/BackgroundPanel.vue'
 import BodyPanel from '@/components/theme/BodyPanel.vue'
-import SearchSelect from '@/components/SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 

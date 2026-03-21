@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import type { CategoryInfo, PostInfo, SpaceInfo } from '@/api/types'
 import { listCategories } from '@/api/client'
-import SearchSelect from './SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import BaseModal from './ui/BaseModal.vue'
 
 const props = defineProps<{

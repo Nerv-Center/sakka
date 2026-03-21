@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import SearchSelect from '@/components/SearchSelect.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import FilterPill from '@/components/ui/FilterPill.vue'
 
