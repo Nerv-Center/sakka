@@ -214,5 +214,7 @@ export default defineConfig({
     'tab-btn-active': 'text-indigo-700! border-b-indigo-500! font-semibold! hover:bg-indigo-50! hover:border-b-indigo-500!',
     'tab-btn-sm': 'px-2 py-1.5 text-[11px]',
     'tab-btn-lg': 'px-4 py-2.5 text-sm',
+    'select-trigger': 'appearance-none rounded-md border-none ring-1 ring-gray-300 bg-white cursor-pointer flex items-center hover:ring-indigo-300 hover:bg-indigo-50/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
+    'select-trigger-active': 'ring-indigo-300! bg-indigo-50!',
   },
 })
