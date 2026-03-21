@@ -10,14 +10,20 @@ import QuickEditRow from './QuickEditRow.vue'
 
 const { formatDate } = useLocale()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   posts: PostEntry[]
-  includeTags: string[]
-  excludeTags: string[]
+  includeTags?: string[]
+  excludeTags?: string[]
   allTags: TagInfo[]
   spaceTypeMap?: Record<string, string>
   quickEditSaving: boolean
-}>()
+  /** Enable tree mode — indented title column with expand/collapse */
+  tree?: boolean
+}>(), {
+  includeTags: () => [],
+  excludeTags: () => [],
+  tree: false,
+})
 
 const emit = defineEmits<{
   open: [post: PostEntry]
@@ -67,12 +73,135 @@ function isVisible(key: ColumnKey) {
   return visibleColumns.value.has(key)
 }
 
+// --- Tree building (only used when tree prop is true) ---
+
+interface TreeNode {
+  post: PostEntry
+  children: TreeNode[]
+}
+
+interface FlatRow {
+  post: PostEntry
+  depth: number
+  hasChildren: boolean
+  isLastChild: boolean
+  /** For each ancestor depth (0..depth-1), true = show vertical pipe */
+  guides: boolean[]
+}
+
+function postKey(p: PostEntry) {
+  return `${p.space}/${p.category}/${p.slug}`
+}
+
+function buildTree(posts: PostEntry[]): TreeNode[] {
+  const slugSet = new Set(posts.map(p => p.slug))
+  const childrenOf = new Map<string | null, PostEntry[]>()
+
+  for (const post of posts) {
+    const parentKey = post.parent && slugSet.has(post.parent) ? post.parent : null
+    if (!childrenOf.has(parentKey)) childrenOf.set(parentKey, [])
+    childrenOf.get(parentKey)!.push(post)
+  }
+
+  const alpha = (arr: PostEntry[]) =>
+    arr.slice().sort((a, b) => a.title.localeCompare(b.title))
+
+  function makeNodes(parentKey: string | null): TreeNode[] {
+    return alpha(childrenOf.get(parentKey) ?? []).map(post => ({
+      post,
+      children: makeNodes(post.slug),
+    }))
+  }
+
+  return makeNodes(null)
+}
+
+function flattenTree(
+  nodes: TreeNode[],
+  expandedSet: Set<string>,
+  depth: number = 0,
+  guides: boolean[] = [],
+): FlatRow[] {
+  const result: FlatRow[] = []
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    const isLast = i === nodes.length - 1
+    const hasChildren = node.children.length > 0
+    const key = postKey(node.post)
+
+    result.push({
+      post: node.post,
+      depth,
+      hasChildren,
+      isLastChild: isLast,
+      guides: [...guides],
+    })
+
+    if (hasChildren && expandedSet.has(key)) {
+      const childGuides = [...guides, !isLast]
+      result.push(...flattenTree(node.children, expandedSet, depth + 1, childGuides))
+    }
+  }
+  return result
+}
+
+function allParentKeys(nodes: TreeNode[]): string[] {
+  const keys: string[] = []
+  for (const node of nodes) {
+    if (node.children.length > 0) {
+      keys.push(postKey(node.post))
+      keys.push(...allParentKeys(node.children))
+    }
+  }
+  return keys
+}
+
+// --- Tree state ---
+
+const tree = computed(() => props.tree ? buildTree(props.posts) : [])
+const expanded = ref(new Set<string>())
+
+// Initialize expanded state when tree data changes
+const treeInitialized = ref(false)
+computed(() => {
+  if (props.tree && !treeInitialized.value && tree.value.length > 0) {
+    expanded.value = new Set(allParentKeys(tree.value))
+    treeInitialized.value = true
+  }
+})
+
+function toggleExpand(post: PostEntry) {
+  const key = postKey(post)
+  const next = new Set(expanded.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expanded.value = next
+}
+
+function expandAll() {
+  expanded.value = new Set(allParentKeys(tree.value))
+}
+
+function collapseAll() {
+  expanded.value = new Set()
+}
+
+const treeRows = computed(() => props.tree ? flattenTree(tree.value, expanded.value) : [])
+const rootCount = computed(() => tree.value.length)
+const childCount = computed(() => props.posts.length - rootCount.value)
+
 // --- Sort ---
 
-const sortBy = ref<'date' | 'title' | 'location' | 'modified'>('date')
-const sortDir = ref<'asc' | 'desc'>('desc')
+const sortBy = ref<'date' | 'title' | 'location' | 'modified'>(props.tree ? 'title' : 'date')
+const sortDir = ref<'asc' | 'desc'>(props.tree ? 'asc' : 'desc')
+
+/** Whether to actually render tree indentation (tree prop + sorted by title) */
+const showTree = computed(() => props.tree && sortBy.value === 'title')
 
 const sortedPosts = computed(() => {
+  // Tree mode + sorted by title: use tree order
+  if (showTree.value) return treeRows.value.map(r => r.post)
+
   const result = [...props.posts]
   result.sort((a, b) => {
     let cmp = 0
@@ -99,11 +228,17 @@ function toggleSort(col: 'date' | 'title' | 'location' | 'modified') {
   }
 }
 
-// --- Selection ---
+// --- Tree row lookup (for getting FlatRow data by post) ---
 
-function postKey(p: PostEntry) {
-  return `${p.space}/${p.category}/${p.slug}`
-}
+const treeRowMap = computed(() => {
+  const map = new Map<string, FlatRow>()
+  for (const row of treeRows.value) {
+    map.set(postKey(row.post), row)
+  }
+  return map
+})
+
+// --- Selection ---
 
 const { selected, allSelected, toggleSelectAll, toggleSelect, clearSelection } =
   useSelection(() => sortedPosts.value, postKey)
@@ -133,7 +268,13 @@ function handleQuickSave(post: PostEntry, data: UpdatePost) {
 
 // Close column menu on outside click
 function closeColumnMenu() { columnMenuOpen.value = false }
-onMounted(() => document.addEventListener('click', closeColumnMenu))
+onMounted(() => {
+  document.addEventListener('click', closeColumnMenu)
+  // Initialize tree expanded state
+  if (props.tree && tree.value.length > 0) {
+    expanded.value = new Set(allParentKeys(tree.value))
+  }
+})
 onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
 </script>
 
@@ -156,7 +297,21 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
   </BulkActionBar>
 
   <!-- Table -->
-  <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+  <div class="bg-white rounded-lg ring-1 ring-gray-200 overflow-hidden">
+
+    <!-- Tree controls (tree mode only) -->
+    <div v-if="showTree" class="flex items-center gap-3 px-4 py-2 border-b border-gray-100 text-xs">
+      <button
+        class="text-gray-500 hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
+        @click="expandAll"
+      >Expand all</button>
+      <button
+        class="text-gray-500 hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
+        @click="collapseAll"
+      >Collapse all</button>
+      <span class="text-gray-400">{{ posts.length }} pages · {{ rootCount }} root · {{ childCount }} children</span>
+    </div>
+
     <table class="w-full text-sm">
       <thead>
         <tr class="border-b border-gray-200 bg-gray-50">
@@ -169,35 +324,40 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             >
           </th>
           <th
-            class="text-left py-2.5 px-4 font-medium text-gray-500 w-[30%] cursor-pointer select-none hover:text-gray-700 transition-colors"
+            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
+            :class="showTree ? 'min-w-70' : 'w-[30%]'"
             @click="toggleSort('title')"
           >
-            Title
-            <span v-if="sortBy === 'title'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            {{ showTree ? 'Page' : 'Title' }}
+            <div v-if="sortBy === 'title'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
           </th>
           <th
             v-if="isVisible('location')"
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
+            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
             @click="toggleSort('location')"
           >
             Location
-            <span v-if="sortBy === 'location'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            <div v-if="sortBy === 'location'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
           </th>
           <th
             v-if="isVisible('modified')"
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
+            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
             @click="toggleSort('modified')"
           >
             Modified
-            <span v-if="sortBy === 'modified'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            <div v-if="sortBy === 'modified'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
           </th>
           <th
             v-if="isVisible('date')"
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors"
+            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
             @click="toggleSort('date')"
           >
             Published
-            <span v-if="sortBy === 'date'" class="text-indigo-500 ml-0.5">{{ sortDir === 'asc' ? '↑' : '↓' }}</span>
+            <div v-if="sortBy === 'date'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
           </th>
           <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-gray-500">Status</th>
           <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-gray-500">Tags</th>
@@ -237,9 +397,9 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
         </tr>
       </thead>
       <tbody>
-        <template v-for="post in sortedPosts" :key="`${post.space}/${post.category}/${post.slug}`">
+        <template v-for="post in sortedPosts" :key="postKey(post)">
         <tr
-          class="border-b border-gray-100 hover:bg-gray-50 transition-colors"
+          class="border-b border-gray-100 hover:bg-gray-50 transition-colors group"
           :class="[
             selected.has(postKey(post)) ? 'bg-indigo-50/50' : '',
             editingKey === postKey(post) ? 'bg-indigo-50/30' : '',
@@ -253,17 +413,73 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               @change="toggleSelect(post)"
             >
           </td>
+
+          <!-- Title / Page column -->
           <td class="py-2.5 px-4">
-            <button
-              class="text-left font-medium text-gray-900 hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0"
-              @click="emit('open', post)"
-            >
-              {{ post.title }}
-            </button>
-            <div v-if="post.summary" class="text-xs text-gray-400 mt-0.5 truncate max-w-80">
-              {{ post.summary }}
+            <div v-if="showTree" class="flex items-center">
+              <!-- Tree guides for ancestor levels -->
+              <template v-if="treeRowMap.has(postKey(post))">
+                <template v-for="(showPipe, gi) in treeRowMap.get(postKey(post))!.guides" :key="'g' + gi">
+                  <div class="w-5 shrink-0 self-stretch relative">
+                    <div v-if="showPipe" class="absolute left-2.5 top-0 bottom-0 w-px bg-gray-200" />
+                  </div>
+                </template>
+
+                <!-- Current level connector -->
+                <div v-if="treeRowMap.get(postKey(post))!.depth > 0" class="w-5 shrink-0 self-stretch relative">
+                  <div
+                    class="absolute left-2.5 top-0 w-px bg-gray-200"
+                    :class="treeRowMap.get(postKey(post))!.isLastChild ? 'h-1/2' : 'h-full'"
+                  />
+                  <div class="absolute left-2.5 top-1/2 w-2.5 h-px bg-gray-200" />
+                </div>
+
+                <!-- Expand/collapse toggle or leaf spacer -->
+                <button
+                  v-if="treeRowMap.get(postKey(post))!.hasChildren"
+                  class="w-5 h-5 flex items-center justify-center rounded cursor-pointer border-none bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors shrink-0 mr-1"
+                  @click.stop="toggleExpand(post)"
+                >
+                  <div
+                    class="i-carbon-chevron-right text-[10px] transition-transform duration-150"
+                    :class="expanded.has(postKey(post)) ? 'rotate-90 text-indigo-500' : ''"
+                  />
+                </button>
+                <div v-else class="w-5 shrink-0 mr-1" />
+
+                <!-- Page icon -->
+                <div
+                  class="i-carbon-document text-xs shrink-0 mr-2"
+                  :class="treeRowMap.get(postKey(post))!.hasChildren ? 'text-indigo-400' : 'text-gray-300'"
+                />
+              </template>
+
+              <!-- Title content (tree mode) -->
+              <div class="min-w-0">
+                <button
+                  class="text-left font-medium text-gray-900 hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0 truncate block max-w-md"
+                  @click="emit('open', post)"
+                >{{ post.title }}</button>
+                <div v-if="post.summary" class="text-xs text-gray-400 mt-0.5 truncate max-w-lg">
+                  {{ post.summary }}
+                </div>
+              </div>
             </div>
+
+            <!-- Title content (flat mode) -->
+            <template v-else>
+              <button
+                class="text-left font-medium text-gray-900 hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0"
+                @click="emit('open', post)"
+              >
+                {{ post.title }}
+              </button>
+              <div v-if="post.summary" class="text-xs text-gray-400 mt-0.5 truncate max-w-80">
+                {{ post.summary }}
+              </div>
+            </template>
           </td>
+
           <td v-if="isVisible('location')" class="py-2.5 px-4">
             <div class="font-mono text-xs text-gray-500">{{ post.space }}/{{ post.category }}</div>
             <Badge
@@ -310,10 +526,10 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             </div>
           </td>
           <td class="py-2.5 px-4 text-right">
-            <div class="flex items-center justify-end gap-0.5">
+            <div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
                 class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
-                :class="editingKey === postKey(post) ? 'text-indigo-500 bg-indigo-50' : ''"
+                :class="editingKey === postKey(post) ? 'text-indigo-500 bg-indigo-50 opacity-100!' : ''"
                 @click="editingKey === postKey(post) ? editingKey = null : startQuickEdit(post)"
                 title="Quick edit"
               >

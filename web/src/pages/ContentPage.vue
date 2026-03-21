@@ -12,7 +12,6 @@ import NewPostModal from '@/components/ui/NewPostModal.vue'
 import TagFilterModal from '@/components/TagFilterModal.vue'
 import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
 import PostTable from '@/components/content/PostTable.vue'
-import WikiTree from '@/components/content/WikiTree.vue'
 import NotesList from '@/components/content/NotesList.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -273,17 +272,6 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       <template v-else>No posts match your filters.</template>
     </EmptyState>
 
-    <!-- Wiki tree view -->
-    <WikiTree
-      v-else-if="activeSpaceType === 'wiki'"
-      :posts="filteredPosts"
-      :all-tags="allTags"
-      :quick-edit-saving="quickEditSaving"
-      @open="openPost"
-      @move="movingPosts = $event"
-      @delete="deleteAction.request($event)"
-    />
-
     <!-- Notes list view -->
     <NotesList
       v-else-if="activeSpaceType === 'notes'"
@@ -295,10 +283,11 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       @delete="deleteAction.request($event)"
     />
 
-    <!-- Default blog table -->
+    <!-- Post table (tree mode for wiki, flat for blog/default) -->
     <PostTable
       v-else
       :posts="filteredPosts"
+      :tree="activeSpaceType === 'wiki'"
       :include-tags="includeTags"
       :exclude-tags="excludeTags"
       :all-tags="allTags"
