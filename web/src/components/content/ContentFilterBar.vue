@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 
 defineProps<{
@@ -27,6 +27,15 @@ const hasActiveFilters = computed(() =>
   || includeTags.value.length > 0 || excludeTags.value.length > 0
 )
 
+// Expandable search
+const searchFocused = ref(false)
+const searchLocked = ref(false)
+const searchExpanded = computed(() => searchFocused.value || searchLocked.value || !!search.value)
+
+function onSearchFocus() { searchFocused.value = true }
+function onSearchBlur() { searchFocused.value = false }
+function toggleLock() { searchLocked.value = !searchLocked.value }
+
 function clearFilter(key: 'search' | 'space' | 'category' | 'status' | 'type') {
   if (key === 'search') search.value = ''
   else if (key === 'space') { filterSpace.value = ''; filterCategory.value = [] }
@@ -43,12 +52,6 @@ function removeExcludeTag(tag: string) {
   excludeTags.value = excludeTags.value.filter(t => t !== tag)
 }
 
-const typeOptions = [
-  { label: 'Blog', value: 'blog', color: 'bg-gray-50 text-gray-700' },
-  { label: 'Wiki', value: 'wiki', color: 'bg-blue-50 text-blue-700' },
-  { label: 'Notes', value: 'notes', color: 'bg-amber-50 text-amber-700' },
-]
-
 function clearAllFilters() {
   search.value = ''
   filterSpace.value = ''
@@ -61,32 +64,64 @@ function clearAllFilters() {
 </script>
 
 <template>
-  <!-- Filter controls -->
-  <div class="flex items-center gap-3 mb-3">
-    <div class="relative flex-1 max-w-xs">
-      <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></div>
+  <!-- Filter bar: search | divider | filter buttons -->
+  <div class="flex items-center gap-2 mb-3">
+    <!-- Expandable search -->
+    <div class="relative flex items-center">
+      <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-sm pointer-events-none" :class="searchFocused ? 'text-indigo-500' : 'text-gray-400'" />
       <input
         v-model="search"
         type="text"
-        placeholder="Search title, tags, slug..."
-        class="input-base w-full pl-8"
+        class="input-base pl-8 transition-all duration-250"
+        :class="searchExpanded ? 'w-64' : 'w-40'"
+        :placeholder="searchExpanded ? 'Search title, tags, slug...' : 'Search...'"
+        @focus="onSearchFocus"
+        @blur="onSearchBlur"
+      />
+      <!-- Lock icon: appears on focus or when locked -->
+      <button
+        v-show="searchFocused || searchLocked"
+        class="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded cursor-pointer border-none transition-all"
+        :class="searchLocked ? 'text-indigo-500 bg-indigo-50' : 'text-gray-300 bg-transparent hover:text-gray-500 hover:bg-gray-100'"
+        :title="searchLocked ? 'Unlock search' : 'Lock search open'"
+        @mousedown.prevent="toggleLock"
       >
+        <div :class="searchLocked ? 'i-carbon-locked' : 'i-carbon-unlocked'" class="text-xs" />
+      </button>
     </div>
-    <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="All spaces" />
-    <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="All categories" :disabled="!filterSpace" multiple />
+
+    <!-- Divider -->
+    <div class="w-px h-6 bg-gray-200 mx-0.5" />
+
+    <!-- Filter buttons — all uniform style -->
+    <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="Space" />
+    <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="Category" :disabled="!filterSpace" multiple />
     <button
-      class="input-base w-auto flex items-center gap-1.5 cursor-pointer"
+      class="input-base w-auto flex items-center gap-1.5 cursor-pointer text-sm"
+      :class="tagFilterCount > 0 ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : ''"
       @click="$emit('open-tag-filter')"
     >
-      Tags{{ tagFilterCount > 0 ? ` (${tagFilterCount})` : '' }}
-      <div class="i-carbon-filter text-xs text-gray-400"></div>
+      <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-indigo-500' : 'text-gray-400'" />
+      Tags
+      <span v-if="tagFilterCount > 0" class="text-xs font-medium">({{ tagFilterCount }})</span>
+      <div class="i-carbon-chevron-down text-[10px]" :class="tagFilterCount > 0 ? 'text-indigo-400' : 'text-gray-400'" />
     </button>
-    <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="All status" />
-    <SearchSelect v-model="filterType" :options="typeOptions" placeholder="All types" label-key="label" value-key="value" />
+    <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="Status" />
+    <SearchSelect
+      v-model="filterType"
+      :options="[
+        { label: 'Blog', value: 'blog', color: 'bg-gray-50 text-gray-700' },
+        { label: 'Wiki', value: 'wiki', color: 'bg-blue-50 text-blue-700' },
+        { label: 'Notes', value: 'notes', color: 'bg-amber-50 text-amber-700' },
+      ]"
+      placeholder="Type"
+      label-key="label"
+      value-key="value"
+    />
   </div>
 
   <!-- Active filter pills -->
-  <div v-if="hasActiveFilters" class="flex items-center gap-2 mb-4 flex-wrap">
+  <div v-if="hasActiveFilters" class="flex items-center gap-1.5 mb-4 flex-wrap">
     <span
       v-if="search"
       class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-700"
@@ -139,14 +174,13 @@ function clearAllFilters() {
     </span>
     <span
       v-if="filterType"
-      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
-      :class="typeOptions.find(t => t.value === filterType)?.color ?? 'bg-gray-50 text-gray-700'"
+      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-700"
     >
       {{ filterType }}
-      <button class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none opacity-60 hover:opacity-100" @click="clearFilter('type')">&times;</button>
+      <button class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none text-gray-400 hover:text-gray-700" @click="clearFilter('type')">&times;</button>
     </span>
     <button
-      class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer underline"
+      class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer"
       @click="clearAllFilters"
     >
       Clear all
