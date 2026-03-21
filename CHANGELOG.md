@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.53.1 - 2026-03-21
+#### Bug Fixes
+- (**web**) tab-btn hover underline not showing due to border-none override - (e539d25) - 0xdev
+#### Refactoring
+- (**web**) use tab-btn for delivery type selector in invitations - (08725bc) - 0xdev
+
+- - -
+
+## 0.58.1 - 1970-01-01
+### Package updates
+- web bumped to web-0.53.1
+### Global changes
+
+- - -
+
 ## web-0.53.0 - 2026-03-21
 #### Features
 - (**web**) standardize tab component as UnoCSS shortcuts - (4fb0535) - 0xdev
