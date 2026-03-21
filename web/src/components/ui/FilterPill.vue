@@ -12,14 +12,14 @@ defineEmits<{
 
 <template>
   <span
-    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
+    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs ring-1"
     :class="{
-      'bg-gray-100 text-gray-700': color === 'gray',
-      'bg-indigo-50 text-indigo-700': color === 'indigo',
-      'bg-teal-50 text-teal-700': color === 'teal',
-      'bg-red-50 text-red-700': color === 'red',
-      'bg-amber-50 text-amber-700': color === 'amber',
-      'bg-emerald-50 text-emerald-700': color === 'emerald',
+      'bg-gray-100 text-gray-700 ring-gray-200': color === 'gray',
+      'bg-indigo-50 text-indigo-700 ring-indigo-200': color === 'indigo',
+      'bg-teal-50 text-teal-700 ring-teal-200': color === 'teal',
+      'bg-red-50 text-red-700 ring-red-200': color === 'red',
+      'bg-amber-50 text-amber-700 ring-amber-200': color === 'amber',
+      'bg-emerald-50 text-emerald-700 ring-emerald-200': color === 'emerald',
     }"
   >
     <slot />

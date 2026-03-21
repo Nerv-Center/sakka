@@ -93,7 +93,7 @@ function clearAllFilters() {
     </template>
 
     <template v-if="hasActiveFilters" #pills>
-      <div class="flex items-center gap-1.5 mb-4 flex-wrap">
+      <div class="flex items-center gap-1.5 mt-3 flex-wrap">
         <FilterPill v-if="search" @remove="clearFilter('search')">search: {{ search }}</FilterPill>
         <FilterPill v-if="filterSpace" color="indigo" @remove="clearFilter('space')">space: {{ filterSpace }}</FilterPill>
         <FilterPill
