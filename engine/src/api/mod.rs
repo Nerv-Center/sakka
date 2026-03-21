@@ -450,6 +450,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/invitations",            get(invitations_handler::list).post(invitations_handler::create))
         .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
         .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
+        .route("/admin/invitation-themes",      get(invitations_handler::list_themes))
         .route("/admin/stats",                  get(stats::get_stats))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
