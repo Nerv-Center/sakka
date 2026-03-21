@@ -46,7 +46,7 @@ const es = useEditorState()
 const {
   title, summary, tags, selectedSpace, selectedCategory,
   customSlug, slugManuallyEdited, slugEditing, slug, date,
-  draft, body, versionNote, publishAt, visibility, sticky, license, cover,
+  draft, body, versionNote, publishAt, visibility, sticky, parent, license, cover,
   allSpaces, categories, allTags,
   isNew, isEditing, effectiveSlug, postStatus, init: initState, loadPost, reset: resetState,
 } = es
@@ -55,7 +55,7 @@ const {
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   title.value, body.value, tags.value, summary.value,
   draft.value, date.value, publishAt.value, visibility.value,
-  sticky.value, customSlug.value, license.value, cover.value,
+  sticky.value, parent.value, customSlug.value, license.value, cover.value,
   selectedSpace.value, selectedCategory.value,
 ])
 
@@ -248,7 +248,7 @@ const {
   saveDraft, publish, schedule, updatePublished, handleDelete,
 } = useEditorSave({
   title, summary, tags, body, draft, date, versionNote,
-  publishAt, visibility, sticky, license, cover,
+  publishAt, visibility, sticky, parent, license, cover,
   slug, customSlug, slugEditing, slugManuallyEdited,
   selectedSpace, selectedCategory, effectiveSlug,
   isEditing, postStatus, error,
