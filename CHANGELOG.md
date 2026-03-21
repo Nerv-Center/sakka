@@ -2,6 +2,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.51.0 - 2026-03-21
+#### Features
+- (**db**) invitation v2 — identity-based, scoped access, multi-use, themes - (d610e5c) - 0xdev
+#### Bug Fixes
+- wire invitation-themes route to API router - (ba24d9e) - 0xdev
+#### Refactoring
+- rename lava2d→camouflage, lava3d→lava, add theme API + DisclosureSection - (9d0d685) - 0xdev
+
+- - -
+
+## 0.57.0 - 2026-03-21
+### Package updates
+- engine bumped to engine-0.51.0
+### Global changes
+#### Refactoring
+- rename lava2d→camouflage, lava3d→lava, add theme API + DisclosureSection - (9d0d685) - 0xdev
+
+- - -
+
 ## engine-0.50.0 - 2026-03-21
 #### Features
 - (**db**) add spaces and categories tables with full CRUD - (b5bbd80) - 0xdev
