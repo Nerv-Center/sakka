@@ -30,12 +30,12 @@ export interface Canvas2DEffectOptions extends EffectOptions {
 
 // === Per-effect option types ===
 
-export interface Lava2DOptions extends Canvas2DEffectOptions {
+export interface CamouflageOptions extends Canvas2DEffectOptions {
   /** Color scheme index (0-4) */
   scheme?: number
 }
 
-export interface Lava3DOptions extends WebGLEffectOptions {
+export interface LavaOptions extends WebGLEffectOptions {
   /** Chromatic aberration strength (0-15) */
   chroma?: number
   /** Animation speed (1-20) */
@@ -98,8 +98,8 @@ export interface PappiOptions extends Canvas2DEffectOptions {
 
 /** All effect names */
 export type EffectName =
-  | 'lava2d'
-  | 'lava3d'
+  | 'camouflage'
+  | 'lava'
   | 'prism'
   | 'mondrian'
   | 'topographic'
@@ -108,8 +108,8 @@ export type EffectName =
 
 /** Map effect names to their option types */
 export interface EffectOptionsMap {
-  lava2d: Lava2DOptions
-  lava3d: Lava3DOptions
+  camouflage: CamouflageOptions
+  lava: LavaOptions
   prism: PrismOptions
   mondrian: MondrianOptions
   topographic: TopographicOptions

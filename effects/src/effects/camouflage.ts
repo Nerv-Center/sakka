@@ -1,5 +1,5 @@
 import { resolveCanvas } from '../core/canvas'
-import type { Lava2DOptions, EffectInstance } from '../types'
+import type { CamouflageOptions, EffectInstance } from '../types'
 
 type Scheme = [color1: number[], color2: number[], color3: number[], bg: number[]]
 
@@ -96,7 +96,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string): We
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
     const log = gl.getShaderInfoLog(s)
     gl.deleteShader(s)
-    throw new Error(`sakka-effects lava2d: shader compile failed: ${log}`)
+    throw new Error(`sakka-effects camouflage: shader compile failed: ${log}`)
   }
   return s
 }
@@ -105,10 +105,10 @@ function lerp3(a: number[], b: number[], t: number): number[] {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
-export function createLava2D(opts: Lava2DOptions): EffectInstance {
+export function createCamouflage(opts: CamouflageOptions): EffectInstance {
   const canvas = resolveCanvas(opts.canvas)
   const gl = canvas.getContext('webgl')
-  if (!gl) throw new Error('sakka-effects lava2d: WebGL not available')
+  if (!gl) throw new Error('sakka-effects camouflage: WebGL not available')
 
   let scheme = opts.scheme ?? 0
   let currentScheme = scheme
@@ -125,7 +125,7 @@ export function createLava2D(opts: Lava2DOptions): EffectInstance {
   gl.attachShader(prog, fs)
   gl.linkProgram(prog)
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    throw new Error(`sakka-effects lava2d: program link failed: ${gl.getProgramInfoLog(prog)}`)
+    throw new Error(`sakka-effects camouflage: program link failed: ${gl.getProgramInfoLog(prog)}`)
   }
   gl.useProgram(prog)
 

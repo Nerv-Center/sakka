@@ -1,10 +1,22 @@
 <script setup lang="ts">
 const props = withDefaults(defineProps<{
+  /** Header title text */
   title: string
+  /** Optional subtitle shown on the right */
   subtitle?: string
+  /** Size variant */
+  size?: 'sm' | 'md' | 'lg'
+  /** Whether the section is expanded */
   open?: boolean
+  /** Disable interaction */
+  disabled?: boolean
+  /** Render without the outer card border (flush mode) */
+  flush?: boolean
 }>(), {
+  size: 'md',
   open: false,
+  disabled: false,
+  flush: false,
 })
 
 const emit = defineEmits<{
@@ -12,24 +24,60 @@ const emit = defineEmits<{
 }>()
 
 function toggle() {
-  emit('update:open', !props.open)
+  if (!props.disabled) emit('update:open', !props.open)
+}
+
+const triggerPadding = {
+  sm: 'px-3 py-2 text-xs gap-1.5',
+  md: 'px-4 py-3 text-sm gap-2',
+  lg: 'px-5 py-4 text-sm gap-2.5',
+}
+
+const bodyPadding = {
+  sm: 'px-3 pb-3 pt-2',
+  md: 'px-4 pb-4 pt-3',
+  lg: 'px-5 pb-5 pt-4',
+}
+
+const chevronSize = {
+  sm: 'text-xs',
+  md: 'text-sm',
+  lg: 'text-base',
 }
 </script>
 
 <template>
-  <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+  <div
+    :class="[
+      flush ? '' : 'bg-white border border-gray-200 rounded-lg overflow-hidden',
+      disabled && 'opacity-50 pointer-events-none',
+    ]"
+  >
     <button
-      class="w-full px-4 py-3 flex items-center gap-2.5 text-sm text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-gray-50"
+      class="w-full flex items-center text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-gray-50"
+      :class="triggerPadding[size]"
+      :disabled="disabled"
       @click="toggle"
     >
       <div
-        class="i-carbon-chevron-right text-xs text-gray-400 transition-transform shrink-0"
-        :class="open ? 'rotate-90' : ''"
+        class="i-carbon-chevron-right text-gray-400 transition-transform duration-150 shrink-0"
+        :class="[chevronSize[size], open && 'rotate-90']"
       />
+      <!-- Icon slot -->
+      <slot name="icon" />
       <span class="font-medium text-gray-700">{{ title }}</span>
-      <span v-if="subtitle" class="ml-auto text-xs text-gray-400">{{ subtitle }}</span>
+      <!-- Right side: subtitle, badge, or actions -->
+      <span class="ml-auto flex items-center gap-2">
+        <slot name="header-right">
+          <span v-if="subtitle" class="text-xs text-gray-400">{{ subtitle }}</span>
+        </slot>
+      </span>
     </button>
-    <div v-if="open" class="border-t border-gray-100 px-4 py-4">
+    <div
+      v-if="open"
+      class="border-t border-gray-100"
+      :class="bodyPadding[size]"
+    >
       <slot />
     </div>
   </div>

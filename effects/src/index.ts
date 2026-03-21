@@ -13,8 +13,8 @@
 
 export type { EffectInstance, EffectName, EffectOptions, EffectOptionsMap } from './types'
 export type {
-  Lava2DOptions,
-  Lava3DOptions,
+  CamouflageOptions,
+  LavaOptions,
   PrismOptions,
   MondrianOptions,
   TopographicOptions,
@@ -30,8 +30,8 @@ export { drawVignette, GLSL_VIGNETTE } from './core'
 // Effects
 export {
   createTopographic,
-  createLava2D,
-  createLava3D,
+  createCamouflage,
+  createLava,
   createPrism,
   createMondrian,
   createGrain,
@@ -42,8 +42,8 @@ export {
 import type { EffectInstance, EffectName, EffectOptionsMap } from './types'
 import {
   createTopographic,
-  createLava2D,
-  createLava3D,
+  createCamouflage,
+  createLava,
   createPrism,
   createMondrian,
   createGrain,
@@ -52,8 +52,8 @@ import {
 
 const FACTORIES: Record<EffectName, (opts: any) => EffectInstance> = {
   topographic: createTopographic,
-  lava2d: createLava2D,
-  lava3d: createLava3D,
+  camouflage: createCamouflage,
+  lava: createLava,
   prism: createPrism,
   mondrian: createMondrian,
   grain: createGrain,
@@ -64,7 +64,7 @@ const FACTORIES: Record<EffectName, (opts: any) => EffectInstance> = {
  * Create an effect by name.
  *
  * @example
- * const effect = createEffect('topographic', { canvas: '#bg', speed: 3 })
+ * const effect = createEffect('camouflage', { canvas: '#bg', scheme: 2 })
  * effect.start()
  */
 export function createEffect<N extends EffectName>(

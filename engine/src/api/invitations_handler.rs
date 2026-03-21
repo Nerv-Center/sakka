@@ -24,10 +24,30 @@ const VALID_SCOPES: &[&str] = &["site", "space", "category", "post"];
 /// Valid identity types.
 const VALID_IDENTITY_TYPES: &[&str] = &["email", "oauth", "euid"];
 
-/// Valid theme names (matching sakka-effects).
-const VALID_THEMES: &[&str] = &[
-    "lava2d", "lava3d", "prism", "mondrian", "topographic", "grain", "pappi",
+/// Theme metadata — single source of truth for all effect themes.
+/// id: technical key stored in DB, used by sakka-effects
+/// name: English display name (fallback)
+/// i18n: locale → display name
+#[derive(Serialize, Clone)]
+pub struct ThemeMeta {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub i18n: &'static [(&'static str, &'static str)],
+}
+
+const THEMES: &[ThemeMeta] = &[
+    ThemeMeta { id: "camouflage", name: "Camouflage",  i18n: &[("de", "Tarnung"), ("fr", "Camouflage"), ("es", "Camuflaje"), ("ja", "迷彩")] },
+    ThemeMeta { id: "lava",       name: "Lava Lamp",   i18n: &[("de", "Lavalampe"), ("fr", "Lampe à lave"), ("es", "Lámpara de lava"), ("ja", "ラバランプ")] },
+    ThemeMeta { id: "prism",      name: "Prism",       i18n: &[("de", "Prisma"), ("fr", "Prisme"), ("es", "Prisma"), ("ja", "プリズム")] },
+    ThemeMeta { id: "mondrian",   name: "Mondrian",    i18n: &[("de", "Mondrian"), ("fr", "Mondrian"), ("es", "Mondrian"), ("ja", "モンドリアン")] },
+    ThemeMeta { id: "topographic",name: "Topographic",  i18n: &[("de", "Topografisch"), ("fr", "Topographique"), ("es", "Topográfico"), ("ja", "地形図")] },
+    ThemeMeta { id: "grain",      name: "Film Grain",  i18n: &[("de", "Filmkorn"), ("fr", "Grain de film"), ("es", "Grano de película"), ("ja", "フィルムグレイン")] },
+    ThemeMeta { id: "pappi",      name: "Pappi",       i18n: &[("de", "Pappi"), ("fr", "Pappi"), ("es", "Pappi"), ("ja", "パッピ")] },
 ];
+
+fn is_valid_theme(id: &str) -> bool {
+    THEMES.iter().any(|t| t.id == id)
+}
 
 fn sha256_hex(input: &str) -> String {
     Sha256::digest(input.as_bytes())
@@ -172,7 +192,7 @@ pub async fn create(
 
     // Validate theme
     if let Some(ref theme) = payload.theme {
-        if !VALID_THEMES.contains(&theme.as_str()) {
+        if !is_valid_theme(theme) {
             return Err(ApiError::bad_request(format!("Invalid theme: '{theme}'")));
         }
     }
@@ -275,4 +295,23 @@ pub struct PublicInvitationResponse {
     pub theme:       Option<String>,
     pub message:     Option<String>,
     pub expires_at:  i64,
+}
+
+/// `GET /api/admin/invitation-themes`
+///
+/// Returns all available invitation landing page themes with i18n metadata.
+/// This is the single source of truth for theme IDs and display names.
+pub async fn list_themes() -> Json<Vec<ThemeResponse>> {
+    Json(THEMES.iter().map(|t| ThemeResponse {
+        id: t.id.to_string(),
+        name: t.name.to_string(),
+        i18n: t.i18n.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+    }).collect())
+}
+
+#[derive(Serialize)]
+pub struct ThemeResponse {
+    pub id:   String,
+    pub name: String,
+    pub i18n: std::collections::HashMap<String, String>,
 }

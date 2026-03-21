@@ -514,6 +514,43 @@ export interface InvitationEntry {
   created_at: number
   expires_at: number
   used_at: number | null
+  identity_type: string | null
+  identity_value: string | null
+  scope_type: string
+  scope_value: string | null
+  max_uses: number
+  use_count: number
+  theme: string | null
+  message: string | null
+}
+
+export interface StatusCounts {
+  active: number
+  used: number
+  expired: number
+}
+
+export interface InvitationListResponse {
+  invitations: InvitationEntry[]
+  counts: StatusCounts
+}
+
+export interface CreateInvitationPayload {
+  email?: string
+  role?: string
+  identity_type?: string
+  identity_value?: string
+  scope_type?: string
+  scope_value?: string
+  max_uses?: number
+  theme?: string
+  message?: string
+}
+
+export interface ThemeInfo {
+  id: string
+  name: string
+  i18n: Record<string, string>
 }
 
 export interface CreateInvitationResponse {

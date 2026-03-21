@@ -15,7 +15,7 @@ import type {
   PackageListResponse, PackageQuery,
   ComponentInfo,
   ApiError,
-  InvitationEntry, CreateInvitationResponse,
+  InvitationListResponse, CreateInvitationPayload, CreateInvitationResponse, ThemeInfo,
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
   HoneypotListResponse,
@@ -714,22 +714,29 @@ export function register(
 
 // --- Invitations ---
 
-export function listInvitations(): Promise<InvitationEntry[]> {
+export function listInvitations(): Promise<InvitationListResponse> {
   return request('/admin/invitations')
 }
 
 export function createInvitation(
-  email?: string,
-  role?: string,
+  payload: CreateInvitationPayload,
 ): Promise<CreateInvitationResponse> {
   return request('/admin/invitations', {
     method: 'POST',
-    body: JSON.stringify({ email: email || null, role: role || 'author' }),
+    body: JSON.stringify(payload),
   })
 }
 
 export function revokeInvitation(tokenHash: string): Promise<void> {
   return request(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' })
+}
+
+export function purgeExpiredInvitations(): Promise<void> {
+  return request('/admin/invitations/expired', { method: 'DELETE' })
+}
+
+export function listInvitationThemes(): Promise<ThemeInfo[]> {
+  return request('/admin/invitation-themes')
 }
 
 // --- OIDC ---
