@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.53.0 - 2026-03-21
+#### Features
+- (**web**) standardize tab component as UnoCSS shortcuts - (4fb0535) - 0xdev
+- (**web**) wire DataTable into invitations page with search + sorting - (b8ac6d4) - 0xdev
+- (**web**) add DataTable composable + component, split-panel invitations page - (76e786e) - 0xdev
+#### Refactoring
+- rename lava2d→camouflage, lava3d→lava, add theme API + DisclosureSection - (9d0d685) - 0xdev
+
+- - -
+
+## engine-0.52.0 - 2026-03-21
+#### Features
+- wire public invitation landing endpoint GET /api/invite/:token - (a2de504) - 0xdev
+
+- - -
+
+## 0.58.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.52.0
+- web bumped to web-0.53.0
+### Global changes
+
+- - -
+
 ## engine-0.51.0 - 2026-03-21
 #### Features
 - (**db**) invitation v2 — identity-based, scoped access, multi-use, themes - (d610e5c) - 0xdev
