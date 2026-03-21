@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { toErrorMessage } from '@/utils/error'
 import { listInvitations, createInvitation, revokeInvitation, purgeExpiredInvitations, listInvitationThemes } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import type { InvitationEntry, StatusCounts, CreateInvitationResponse, CreateInvitationPayload, ThemeInfo } from '@/api/types'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import Badge from '@/components/ui/Badge.vue'
+import DataTable from '@/components/ui/DataTable.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 
-const invitations = ref<InvitationEntry[]>([])
+const allInvitations = ref<InvitationEntry[]>([])
 const counts = ref<StatusCounts>({ active: 0, used: 0, expired: 0 })
 const themes = ref<ThemeInfo[]>([])
 const error = ref('')
@@ -36,20 +38,44 @@ const { loading } = usePageLoad(async () => {
     listInvitations(),
     listInvitationThemes(),
   ])
-  invitations.value = invResp.invitations
+  allInvitations.value = invResp.invitations
   counts.value = invResp.counts
   themes.value = themeList
 }, error)
 
-const filteredInvitations = computed(() => {
+// Tab filter
+const tabFiltered = computed(() => {
   const now = Date.now() / 1000
-  return invitations.value.filter(inv => {
+  return allInvitations.value.filter(inv => {
     if (activeTab.value === 'active') return inv.use_count < inv.max_uses && inv.expires_at > now
     if (activeTab.value === 'used') return inv.use_count >= inv.max_uses
     if (activeTab.value === 'expired') return inv.expires_at <= now && inv.use_count < inv.max_uses
     return true
   })
 })
+
+// DataTable
+const columns: ColumnDef[] = [
+  { key: 'identity_value', label: 'Recipient', sortable: true },
+  { key: 'role', label: 'Role', sortable: true },
+  { key: 'scope_type', label: 'Scope', sortable: true },
+  { key: 'status', label: 'Status', sortable: false },
+  { key: 'use_count', label: 'Uses', sortable: true },
+  { key: 'expires_at', label: 'Expires', sortable: true },
+  { key: '_actions', label: '', sortable: false },
+]
+
+const table = useDataTable<InvitationEntry>({
+  rows: tabFiltered,
+  columns,
+  keyFn: r => r.token_hash,
+  searchFields: ['identity_value', 'email', 'token_hash', 'role', 'scope_type', 'scope_value'],
+  defaultSort: { column: 'expires_at', direction: 'desc' },
+  pageSize: 50,
+})
+
+// Reset page when tab changes
+watch(activeTab, () => table.goToPage(0))
 
 function resetForm() {
   formType.value = 'url'
@@ -93,7 +119,7 @@ async function handleCreate() {
     created.value = { ...resp, url }
 
     const listResp = await listInvitations()
-    invitations.value = listResp.invitations
+    allInvitations.value = listResp.invitations
     counts.value = listResp.counts
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to create invitation')
@@ -106,7 +132,7 @@ async function handleRevoke(tokenHash: string) {
   error.value = ''
   try {
     await revokeInvitation(tokenHash)
-    invitations.value = invitations.value.filter(i => i.token_hash !== tokenHash)
+    allInvitations.value = allInvitations.value.filter(i => i.token_hash !== tokenHash)
     counts.value = { ...counts.value, active: Math.max(0, counts.value.active - 1) }
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to revoke invitation')
@@ -118,7 +144,7 @@ async function handlePurge() {
   try {
     await purgeExpiredInvitations()
     const resp = await listInvitations()
-    invitations.value = resp.invitations
+    allInvitations.value = resp.invitations
     counts.value = resp.counts
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to purge')
@@ -141,10 +167,6 @@ function statusLabel(inv: InvitationEntry): string {
   return 'active'
 }
 
-function formatDate(ts: number) {
-  return new Date(ts * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
-}
-
 function formatRelative(ts: number) {
   const diff = ts * 1000 - Date.now()
   if (diff < 0) return 'expired'
@@ -152,6 +174,10 @@ function formatRelative(ts: number) {
   const hours = Math.floor((diff % 86400000) / 3600000)
   if (days > 0) return `${days}d ${hours}h`
   return `${hours}h`
+}
+
+function formatDate(ts: number) {
+  return new Date(ts * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
 }
 
 function copyUrl() {
@@ -180,8 +206,8 @@ function copyUrl() {
         </button>
       </div>
 
-      <!-- Tabs -->
-      <div class="flex border-b border-gray-200 bg-white shrink-0">
+      <!-- Tabs + search -->
+      <div class="flex items-center border-b border-gray-200 bg-white shrink-0">
         <button
           v-for="tab in [
             { key: 'all', label: 'All' },
@@ -200,91 +226,124 @@ function copyUrl() {
           <span v-if="tab.count != null" class="text-gray-300 ml-0.5">({{ tab.count }})</span>
         </button>
         <div class="flex-1" />
-        <button
-          v-if="counts.expired > 0"
-          class="text-xs text-gray-400 hover:text-red-500 px-4 flex items-center gap-1"
-          @click="handlePurge"
-        >
-          <div class="i-carbon-trash-can text-xs" />
-          Purge
-        </button>
+        <div class="flex items-center gap-2 pr-4">
+          <div class="relative">
+            <div class="i-carbon-search absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400" />
+            <input
+              v-model="table.search.value"
+              class="pl-7 pr-2 py-1.5 text-xs border border-gray-200 rounded-md w-44 focus:border-indigo-400 focus:outline-none"
+              placeholder="Search…"
+            />
+          </div>
+          <button
+            v-if="counts.expired > 0"
+            class="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1"
+            @click="handlePurge"
+          >
+            <div class="i-carbon-trash-can text-xs" />
+          </button>
+        </div>
       </div>
 
       <!-- Error -->
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" class="mx-4 mt-3" />
 
-      <!-- List -->
+      <!-- Table -->
       <div class="flex-1 overflow-y-auto">
         <LoadingPlaceholder v-if="loading" text="Loading..." />
 
-        <template v-else-if="filteredInvitations.length > 0">
-          <div
-            v-for="inv in filteredInvitations"
-            :key="inv.token_hash"
-            class="px-6 py-3 border-b border-gray-100 flex items-center gap-3 hover:bg-gray-50 transition-colors"
-          >
-            <!-- Icon -->
-            <div
-              class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-              :class="isActive(inv) ? 'bg-indigo-50' : 'bg-gray-100'"
-            >
-              <div
-                :class="[
-                  inv.identity_type === 'email' ? 'i-carbon-email'
-                    : inv.identity_type === 'oauth' ? 'i-carbon-locked'
-                    : 'i-carbon-link',
-                  isActive(inv) ? 'text-indigo-500' : 'text-gray-400',
-                ]"
-                class="text-sm"
-              />
-            </div>
-
-            <!-- Info -->
-            <div class="flex-1 min-w-0">
-              <div class="text-sm font-medium text-gray-800 truncate">
-                {{ inv.identity_value ?? inv.email ?? inv.token_hash.slice(0, 12) + '…' }}
+        <DataTable
+          v-else
+          :rows="table.rows.value"
+          :columns="table.visibleColumns.value"
+          :sort="table.sort.value"
+          :page="table.page.value"
+          :total-pages="table.totalPages.value"
+          :has-next="table.hasNext.value"
+          :has-prev="table.hasPrev.value"
+          :total-count="table.filtered.value.length"
+          @sort="table.toggleSort"
+          @next-page="table.nextPage"
+          @prev-page="table.prevPage"
+        >
+          <template #row="{ row }">
+            <td class="px-4 py-2.5">
+              <div class="flex items-center gap-2">
+                <div
+                  class="w-6 h-6 rounded flex items-center justify-center shrink-0"
+                  :class="isActive(row) ? 'bg-indigo-50' : 'bg-gray-100'"
+                >
+                  <div
+                    :class="[
+                      row.identity_type === 'email' ? 'i-carbon-email'
+                        : row.identity_type === 'oauth' ? 'i-carbon-locked'
+                        : 'i-carbon-link',
+                      isActive(row) ? 'text-indigo-500' : 'text-gray-400',
+                    ]"
+                    class="text-xs"
+                  />
+                </div>
+                <div class="min-w-0">
+                  <div class="text-sm text-gray-800 truncate">
+                    {{ row.identity_value ?? row.email ?? row.token_hash.slice(0, 12) + '…' }}
+                  </div>
+                  <div class="text-[10px] text-gray-400">
+                    {{ row.identity_type ?? 'URL' }} · {{ formatDate(row.created_at) }}
+                  </div>
+                </div>
               </div>
-              <div class="text-xs text-gray-400 mt-0.5">
-                {{ inv.role }} · {{ inv.scope_type }}{{ inv.scope_value ? ': ' + inv.scope_value : '' }}
-                · {{ inv.use_count }}/{{ inv.max_uses >= 999999 ? '∞' : inv.max_uses }} uses
-                <template v-if="isActive(inv)"> · {{ formatRelative(inv.expires_at) }} left</template>
-              </div>
+            </td>
+            <td class="px-4 py-2.5">
+              <span class="text-xs text-gray-600">{{ row.role }}</span>
+            </td>
+            <td class="px-4 py-2.5">
+              <span class="text-xs text-gray-500">
+                {{ row.scope_type }}{{ row.scope_value ? ': ' + row.scope_value : '' }}
+              </span>
+            </td>
+            <td class="px-4 py-2.5">
+              <Badge :variant="statusVariant(row)" size="xs">{{ statusLabel(row) }}</Badge>
+            </td>
+            <td class="px-4 py-2.5 text-xs text-gray-400">
+              {{ row.use_count }}/{{ row.max_uses >= 999999 ? '∞' : row.max_uses }}
+            </td>
+            <td class="px-4 py-2.5 text-xs text-gray-400">
+              {{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}
+            </td>
+            <td class="px-4 py-2.5 text-right">
+              <button
+                v-if="isActive(row)"
+                class="text-xs text-gray-400 hover:text-red-500 transition-colors"
+                @click="handleRevoke(row.token_hash)"
+              >Revoke</button>
+            </td>
+          </template>
+
+          <template #empty>
+            <div class="flex flex-col items-center gap-2">
+              <div class="i-carbon-email text-2xl text-gray-300" />
+              <span class="text-sm text-gray-400">
+                {{ activeTab === 'all' ? 'No invitations yet.' : `No ${activeTab} invitations.` }}
+              </span>
             </div>
-
-            <!-- Status -->
-            <Badge :variant="statusVariant(inv)" size="xs">{{ statusLabel(inv) }}</Badge>
-
-            <!-- Revoke -->
-            <button
-              v-if="isActive(inv)"
-              class="text-xs text-gray-400 hover:text-red-500 transition-colors shrink-0"
-              @click="handleRevoke(inv.token_hash)"
-            >Revoke</button>
-          </div>
-        </template>
-
-        <div v-else class="flex flex-col items-center justify-center py-16 text-gray-400">
-          <div class="i-carbon-email text-3xl text-gray-300 mb-2" />
-          <span class="text-sm">{{ activeTab === 'all' ? 'No invitations yet.' : `No ${activeTab} invitations.` }}</span>
-        </div>
+          </template>
+        </DataTable>
       </div>
     </div>
 
-    <!-- Right: Create panel (collapsible) -->
+    <!-- Right: Create panel -->
     <div
       class="bg-white flex flex-col shrink-0 transition-all duration-250 overflow-hidden"
       :class="showCreate ? 'w-96' : 'w-0'"
     >
       <div v-if="showCreate" class="flex flex-col h-full w-96">
-        <!-- Panel header -->
         <div class="px-5 py-4 border-b border-gray-200 shrink-0">
           <h2 class="text-sm font-semibold text-gray-900">New invitation</h2>
-          <p class="text-xs text-gray-400 mt-0.5">Create a link or send to someone directly</p>
+          <p class="text-xs text-gray-400 mt-0.5">Create a link or send directly</p>
         </div>
 
-        <!-- Panel body (scrollable) -->
         <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          <!-- Success banner -->
+          <!-- Success -->
           <div v-if="created" class="p-3 bg-emerald-50 border border-emerald-200 rounded-md">
             <p class="text-xs font-medium text-emerald-800 mb-1">Invitation created</p>
             <div class="flex items-center gap-1.5">
@@ -387,7 +446,6 @@ function copyUrl() {
           </DisclosureSection>
         </div>
 
-        <!-- Panel footer -->
         <div class="px-5 py-3 border-t border-gray-200 flex gap-2 justify-end shrink-0">
           <button class="btn-secondary" @click="resetForm">Reset</button>
           <button class="btn-primary" :disabled="creating" @click="handleCreate">
