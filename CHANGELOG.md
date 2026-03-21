@@ -2,6 +2,60 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.50.0 - 2026-03-21
+#### Features
+- (**db**) add spaces and categories tables with full CRUD - (b5bbd80) - 0xdev
+- (**web**) Body panel with content width mode and rounded edges - (f4d5b23) - 0xdev
+- (**web**) add Body panel, move content-bg to content-wrap - (c21bbd5) - 0xdev
+- content graph and builder read space/category from DB - (754741e) - 0xdev
+- migrate space/category API handlers to DB, add TOML ingestion - (91c6eaf) - 0xdev
+- add sakka-monitor crate for error reporting + /api/health endpoint - (4f5d6f2) - 0xdev
+- add figure style component editor with 5 visual treatments - (1e98def) - 0xdev
+- add site logo branding to header with position, size, and title toggle - (78191dc) - 0xdev
+#### Refactoring
+- (**web**) preview toolbar contained toggle, persisted rounded edges, no-flash visibility - (fa47c93) - 0xdev
+- (**web**) make Body panel Full/Contained a preview-only toggle - (defd20e) - 0xdev
+- add page-bg background layer architecture - (b64c549) - 0xdev
+
+- - -
+
+## web-0.52.0 - 2026-03-21
+#### Features
+- (**web**) add code folding to editor (foldGutter + foldKeymap) - (62b77d8) - 0xdev
+- (**web**) multi-select category filter on posts table - (eff6747) - 0xdev
+- (**web**) split Sections into Header/Footer panels, custom body icon - (06695c1) - 0xdev
+- (**web**) Body panel with content width mode and rounded edges - (f4d5b23) - 0xdev
+- (**web**) add Body panel, move content-bg to content-wrap - (c21bbd5) - 0xdev
+- (**web**) add per-field reset button for sticky nav toggle - (63b3dd4) - 0xdev
+- (**web**) visual gradient editor with draggable stops and reset - (143a1c5) - 0xdev
+- (**web**) resizable side panel and slide animation for UiEditor - (9e54979) - 0xdev
+- (**web**) add UiEditor bottom panel and CssUnitInput component - (1734379) - 0xdev
+- add figure style component editor with 5 visual treatments - (1e98def) - 0xdev
+- add site logo branding to header with position, size, and title toggle - (78191dc) - 0xdev
+#### Bug Fixes
+- (**web**) use BACKEND const for logo preview src in template - (0e59386) - 0xdev
+#### Performance Improvements
+- (**web**) split vendor chunks for CodeMirror, LSP, and vue-color - (1adc201) - 0xdev
+#### Refactoring
+- (**web**) unify MediaPickerModal to use MediaBrowser internally - (9a0f519) - 0xdev
+- (**web**) preview toolbar contained toggle, persisted rounded edges, no-flash visibility - (fa47c93) - 0xdev
+- (**web**) make Body panel Full/Contained a preview-only toggle - (defd20e) - 0xdev
+- (**web**) consolidate background controls into BackgroundPanel - (3171961) - 0xdev
+- (**web**) UiEditor single-group toggle, provide/inject, bottom panel collapse - (395eeed) - 0xdev
+- add page-bg background layer architecture - (b64c549) - 0xdev
+
+- - -
+
+## 0.56.0 - 2026-03-21
+### Package updates
+- web bumped to web-0.52.0
+- engine bumped to engine-0.50.0
+### Global changes
+#### Features
+- add sakka-effects library for animated background effects - (45fbdf5) - 0xdev
+
+- - -
+
 ## web-0.51.0 - 2026-03-20
 #### Features
 - add custom navigation and split home editor into Header/Content/Footer tabs - (a1218ef) - 0xdev
