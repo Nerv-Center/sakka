@@ -83,7 +83,6 @@ function buildPage(tab: string): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Theme Preview</title>
-    <link rel="preload" href="${BACKEND}/static/themes/default/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}

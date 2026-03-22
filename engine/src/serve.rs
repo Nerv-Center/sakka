@@ -564,13 +564,25 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             .fallback_service(fallback)
             .layer(
                 CorsLayer::new()
-                    .allow_origin(AllowOrigin::exact(
-                        HeaderValue::from_str(config.base_url.trim_end_matches('/'))
-                            .unwrap_or_else(|_| {
+                    .allow_origin({
+                        let trimmed = config.base_url.trim_end_matches('/');
+                        if trimmed.is_empty() {
+                            // Dev mode: no base_url configured — allow the Vite dev server origin
+                            AllowOrigin::list([
                                 HeaderValue::from_str(&format!("http://{}:{}", bind, port))
-                                    .unwrap_or_else(|_| HeaderValue::from_static("http://localhost"))
-                            }),
-                    ))
+                                    .unwrap_or_else(|_| HeaderValue::from_static("http://localhost")),
+                                HeaderValue::from_static("http://localhost:5173"),
+                            ])
+                        } else {
+                            AllowOrigin::exact(
+                                HeaderValue::from_str(trimmed)
+                                    .unwrap_or_else(|_| {
+                                        HeaderValue::from_str(&format!("http://{}:{}", bind, port))
+                                            .unwrap_or_else(|_| HeaderValue::from_static("http://localhost"))
+                                    }),
+                            )
+                        }
+                    })
                     .allow_methods(AllowMethods::any())
                     .allow_headers(AllowHeaders::list([
                         header::CONTENT_TYPE,

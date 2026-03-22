@@ -225,7 +225,7 @@ const activeBgEffectForPreview = computed(() => {
   const eff = bgEffect.value
   if (eff.effect !== 'none') return { ...eff, target: 'body' }
   const siteEff = pageBgEffects.value.site
-  if (siteEff.effect !== 'none') return { ...siteEff, target: PAGE_TARGETS.site }
+  if (siteEff.effect !== 'none') return { ...siteEff, target: 'body' }
   return null
 })
 

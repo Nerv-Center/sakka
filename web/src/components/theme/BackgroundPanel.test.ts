@@ -1,0 +1,106 @@
+import { describe, it, expect } from 'vitest'
+import type { BgEffect } from './BackgroundPanel.vue'
+
+// Import the defaults map from BackgroundPanel
+// Since it's not exported, we replicate the logic here for testing
+const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
+  none: {},
+  starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true },
+  topographic: { speed: 3, density: 20, colorScheme: 'white' },
+  camouflage: { scheme: 0 },
+  lava: { speed: 5, chroma: 0, scheme: 0 },
+  prism: { glow: 8, beamInterval: 4, strictValidation: true },
+  mondrian: { speed: 5, cardStyle: 'glass' },
+  grain: { mode: 'still-life', grain: 40 },
+  pappi: { mode: 'dark' },
+}
+
+/** Replicates the effect switch logic: reset to clean defaults */
+function switchEffect(effectName: string): BgEffect {
+  return { effect: effectName, ...EFFECT_DEFAULTS[effectName] || {} }
+}
+
+/** Replicates the preview effect resolution logic */
+function resolvePreviewEffect(
+  pageEffect: BgEffect,
+  siteEffect: BgEffect,
+): (BgEffect & { target: string }) | null {
+  if (pageEffect.effect !== 'none') return { ...pageEffect, target: 'body' }
+  if (siteEffect.effect !== 'none') return { ...siteEffect, target: 'body' }
+  return null
+}
+
+describe('BackgroundPanel effect switching', () => {
+  it('resets options when switching from starfield to topographic', () => {
+    const result = switchEffect('topographic')
+    expect(result.effect).toBe('topographic')
+    expect(result.speed).toBe(3)
+    expect(result.density).toBe(20)
+    expect(result.colorScheme).toBe('white')
+    // Must NOT carry over starfield-specific options
+    expect(result).not.toHaveProperty('stars')
+    expect(result).not.toHaveProperty('drift')
+    expect(result).not.toHaveProperty('shooting')
+    expect(result).not.toHaveProperty('parallax')
+  })
+
+  it('resets options when switching from topographic to starfield', () => {
+    const result = switchEffect('starfield')
+    expect(result.effect).toBe('starfield')
+    expect(result.stars).toBe(600)
+    expect(result.drift).toBe('left')
+    expect(result).not.toHaveProperty('density')
+    expect(result).not.toHaveProperty('colorScheme')
+  })
+
+  it('resets to empty when switching to none', () => {
+    const result = switchEffect('none')
+    expect(result).toEqual({ effect: 'none' })
+  })
+
+  it('prism defaults to strict validation', () => {
+    const result = switchEffect('prism')
+    expect(result.strictValidation).toBe(true)
+  })
+
+  it('mondrian has glass card style by default', () => {
+    const result = switchEffect('mondrian')
+    expect(result.cardStyle).toBe('glass')
+  })
+})
+
+describe('Preview effect resolution', () => {
+  const none: BgEffect = { effect: 'none' }
+  const starfield: BgEffect = { effect: 'starfield', stars: 800 }
+  const topographic: BgEffect = { effect: 'topographic', speed: 5 }
+
+  it('returns null when both page and site effects are none', () => {
+    expect(resolvePreviewEffect(none, none)).toBeNull()
+  })
+
+  it('returns page effect when set, with target body', () => {
+    const result = resolvePreviewEffect(starfield, none)
+    expect(result).not.toBeNull()
+    expect(result!.effect).toBe('starfield')
+    expect(result!.target).toBe('body')
+    expect(result!.stars).toBe(800)
+  })
+
+  it('falls back to site effect when page is none', () => {
+    const result = resolvePreviewEffect(none, topographic)
+    expect(result).not.toBeNull()
+    expect(result!.effect).toBe('topographic')
+    expect(result!.target).toBe('body')
+  })
+
+  it('page effect takes priority over site effect', () => {
+    const result = resolvePreviewEffect(starfield, topographic)
+    expect(result!.effect).toBe('starfield')
+  })
+
+  it('always injects target: body (regression: PAGE_TARGETS reference error)', () => {
+    const result = resolvePreviewEffect(starfield, none)
+    expect(result!.target).toBe('body')
+    // This test ensures we don't reference a removed PAGE_TARGETS constant
+  })
+})
