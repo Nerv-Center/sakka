@@ -6,6 +6,7 @@ import { colorToHex } from '@/utils/css-vars'
 import GradientEditor from './GradientEditor.vue'
 import type { GradientStop } from './GradientEditor.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
 
 export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
 
@@ -328,18 +329,16 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         </div>
 
         <!-- Opacity -->
-        <label class="bg-sublabel">
-          Opacity
-          <span class="text-gray-300 ml-1">{{ Math.round(bgOpacityNum * 100) }}%</span>
-        </label>
-        <input
-          type="range"
-          :value="bgOpacityNum"
+        <RangeSlider
+          :model-value="bgOpacityNum"
+          :min="0" :max="1" :step="0.05"
+          label="Opacity" unit=""
+          :default-value="1"
+          :snaps="[0, 0.25, 0.5, 0.75, 1]"
           :disabled="readOnly"
-          min="0" max="1" step="0.05"
-          class="w-full mb-3"
-          @input="emit('update:bgProp', 'bg-opacity', ($event.target as HTMLInputElement).value)"
-        >
+          class="mb-3"
+          @update:model-value="emit('update:bgProp', 'bg-opacity', String($event))"
+        />
 
         <!-- Blend mode -->
         <label class="bg-sublabel">Blend Mode</label>
@@ -400,18 +399,15 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
           >{{ sp }}</button>
         </div>
 
-        <label class="bg-sublabel">
-          Star Density
-          <span class="text-gray-300 ml-1">{{ bgEffect.stars }}</span>
-        </label>
-        <input
-          type="range"
-          :value="bgEffect.stars"
+        <RangeSlider
+          :model-value="(bgEffect.stars as number) ?? 600"
+          :min="100" :max="1500" :step="50"
+          label="Star Density"
+          :default-value="600"
           :disabled="readOnly"
-          min="100" max="1500" step="50"
-          class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, stars: +($event.target as HTMLInputElement).value })"
-        >
+          class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, stars: $event })"
+        />
 
         <div class="flex flex-col gap-2 mb-3">
           <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
@@ -434,14 +430,14 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
 
       <!-- Topographic options -->
       <template v-if="bgEffect.effect === 'topographic'">
-        <label class="bg-sublabel">Speed <span class="text-gray-300 ml-1">{{ bgEffect.speed ?? 3 }}</span></label>
-        <input type="range" :value="bgEffect.speed ?? 3" :disabled="readOnly" min="0" max="10" step="1" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, speed: +($event.target as HTMLInputElement).value })"
-        >
-        <label class="bg-sublabel">Contour Density <span class="text-gray-300 ml-1">{{ bgEffect.density ?? 20 }}</span></label>
-        <input type="range" :value="bgEffect.density ?? 20" :disabled="readOnly" min="8" max="40" step="1" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, density: +($event.target as HTMLInputElement).value })"
-        >
+        <RangeSlider :model-value="(bgEffect.speed as number) ?? 3" :min="0" :max="10" :step="1"
+          label="Speed" :default-value="3" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
+        />
+        <RangeSlider :model-value="(bgEffect.density as number) ?? 20" :min="8" :max="40" :step="1"
+          label="Contour Density" :default-value="20" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, density: $event })"
+        />
         <label class="bg-sublabel">Color Scheme</label>
         <div class="bg-segmented mb-3">
           <button v-for="cs in ['white', 'green', 'blue', 'amber']" :key="cs" :disabled="readOnly" class="bg-seg-btn"
@@ -464,14 +460,14 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
 
       <!-- Lava options -->
       <template v-if="bgEffect.effect === 'lava'">
-        <label class="bg-sublabel">Speed <span class="text-gray-300 ml-1">{{ bgEffect.speed ?? 5 }}</span></label>
-        <input type="range" :value="bgEffect.speed ?? 5" :disabled="readOnly" min="1" max="20" step="1" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, speed: +($event.target as HTMLInputElement).value })"
-        >
-        <label class="bg-sublabel">Chromatic Aberration <span class="text-gray-300 ml-1">{{ bgEffect.chroma ?? 0 }}</span></label>
-        <input type="range" :value="bgEffect.chroma ?? 0" :disabled="readOnly" min="0" max="15" step="1" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, chroma: +($event.target as HTMLInputElement).value })"
-        >
+        <RangeSlider :model-value="(bgEffect.speed as number) ?? 5" :min="1" :max="20" :step="1"
+          label="Speed" :default-value="5" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
+        />
+        <RangeSlider :model-value="(bgEffect.chroma as number) ?? 0" :min="0" :max="15" :step="1"
+          label="Chromatic Aberration" :default-value="0" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, chroma: $event })"
+        />
         <label class="bg-sublabel">Color Scheme</label>
         <div class="bg-segmented mb-3">
           <button v-for="s in [0, 1, 2, 3]" :key="s" :disabled="readOnly" class="bg-seg-btn"
@@ -483,22 +479,22 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
 
       <!-- Prism options -->
       <template v-if="bgEffect.effect === 'prism'">
-        <label class="bg-sublabel">Glow Intensity <span class="text-gray-300 ml-1">{{ bgEffect.glow ?? 8 }}</span></label>
-        <input type="range" :value="bgEffect.glow ?? 8" :disabled="readOnly" min="0" max="20" step="1" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, glow: +($event.target as HTMLInputElement).value })"
-        >
-        <label class="bg-sublabel">Beam Interval (s) <span class="text-gray-300 ml-1">{{ bgEffect.beamInterval ?? 4 }}</span></label>
-        <input type="range" :value="bgEffect.beamInterval ?? 4" :disabled="readOnly" min="1" max="10" step="0.5" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, beamInterval: +($event.target as HTMLInputElement).value })"
-        >
+        <RangeSlider :model-value="(bgEffect.glow as number) ?? 8" :min="0" :max="20" :step="1"
+          label="Glow Intensity" :default-value="8" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, glow: $event })"
+        />
+        <RangeSlider :model-value="(bgEffect.beamInterval as number) ?? 4" :min="1" :max="10" :step="0.5"
+          label="Beam Interval" unit="s" :default-value="4" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, beamInterval: $event })"
+        />
       </template>
 
       <!-- Mondrian options -->
       <template v-if="bgEffect.effect === 'mondrian'">
-        <label class="bg-sublabel">Speed <span class="text-gray-300 ml-1">{{ bgEffect.speed ?? 5 }}</span></label>
-        <input type="range" :value="bgEffect.speed ?? 5" :disabled="readOnly" min="1" max="10" step="1" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, speed: +($event.target as HTMLInputElement).value })"
-        >
+        <RangeSlider :model-value="(bgEffect.speed as number) ?? 5" :min="1" :max="10" :step="1"
+          label="Speed" :default-value="5" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
+        />
         <label class="bg-sublabel">Card Style</label>
         <div class="bg-segmented mb-3">
           <button v-for="cs in ['glass', 'filled']" :key="cs" :disabled="readOnly" class="bg-seg-btn"
@@ -517,10 +513,10 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
           <option v-for="m in ['still-life', 'darkroom', 'spotlight', 'typography', 'topographic', 'moon', 'void', 'corridor', 'water-drops']"
             :key="m" :value="m">{{ m }}</option>
         </select>
-        <label class="bg-sublabel">Grain Intensity <span class="text-gray-300 ml-1">{{ bgEffect.grain ?? 40 }}</span></label>
-        <input type="range" :value="bgEffect.grain ?? 40" :disabled="readOnly" min="0" max="100" step="5" class="w-full mb-3"
-          @input="emit('update:bgEffect', { ...bgEffect, grain: +($event.target as HTMLInputElement).value })"
-        >
+        <RangeSlider :model-value="(bgEffect.grain as number) ?? 40" :min="0" :max="100" :step="5"
+          label="Grain Intensity" unit="%" :default-value="40" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, grain: $event })"
+        />
       </template>
 
       <!-- Pappi options -->

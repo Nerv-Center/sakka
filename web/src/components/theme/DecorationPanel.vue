@@ -9,6 +9,7 @@ import {
   BG_POSITIONS, BLEND_MODES,
 } from '@/types/decoration'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
 
 const props = defineProps<{
   layers: DecorationLayer[]
@@ -270,70 +271,73 @@ function isFloating(l: DecorationLayer): l is FloatingLayer {
 
           <!-- ═══ Floating controls ═══ -->
           <template v-if="isFloating(layer)">
-            <div class="deco-row-between">
-              <label class="deco-sublabel" style="margin: 0;">X <span class="deco-val">{{ layer.x }}%</span></label>
-              <label class="deco-sublabel" style="margin: 0;">Y <span class="deco-val">{{ layer.y }}%</span></label>
-            </div>
             <div class="flex gap-1 mb-2">
-              <input
-                type="range"
-                :value="layer.x"
+              <RangeSlider
+                :model-value="layer.x"
+                :min="-50" :max="150" :step="1"
+                label="X" unit="%"
+                :default-value="5"
+                :snaps="[0, 50, 100]"
                 :disabled="readOnly"
-                min="-50" max="150" step="1"
-                class="flex-1"
-                @input="updateLayer(layer.id, { x: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
-              >
-              <input
-                type="range"
-                :value="layer.y"
+                compact
+                @update:model-value="updateLayer(layer.id, { x: $event } as Partial<FloatingLayer>)"
+              />
+              <RangeSlider
+                :model-value="layer.y"
+                :min="-50" :max="150" :step="1"
+                label="Y" unit="%"
+                :default-value="50"
+                :snaps="[0, 50, 100]"
                 :disabled="readOnly"
-                min="-50" max="150" step="1"
-                class="flex-1"
-                @input="updateLayer(layer.id, { y: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
-              >
+                compact
+                @update:model-value="updateLayer(layer.id, { y: $event } as Partial<FloatingLayer>)"
+              />
             </div>
 
-            <label class="deco-sublabel">Width <span class="deco-val">{{ layer.width }}px</span></label>
-            <input
-              type="range"
-              :value="layer.width"
+            <RangeSlider
+              :model-value="layer.width"
+              :min="50" :max="800" :step="10"
+              label="Width" unit="px"
+              :default-value="300"
               :disabled="readOnly"
-              min="50" max="800" step="10"
-              class="w-full mb-2"
-              @input="updateLayer(layer.id, { width: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
-            >
+              class="mb-2"
+              @update:model-value="updateLayer(layer.id, { width: $event } as Partial<FloatingLayer>)"
+            />
 
-            <label class="deco-sublabel">Scale <span class="deco-val">{{ layer.scale }}x</span></label>
-            <input
-              type="range"
-              :value="layer.scale"
+            <RangeSlider
+              :model-value="layer.scale"
+              :min="0" :max="3" :step="0.05"
+              label="Scale" unit="x"
+              :default-value="1"
+              :snaps="[0.5, 1, 1.5, 2]"
               :disabled="readOnly"
-              min="0" max="3" step="0.05"
-              class="w-full mb-2"
-              @input="updateLayer(layer.id, { scale: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
-            >
+              class="mb-2"
+              @update:model-value="updateLayer(layer.id, { scale: $event } as Partial<FloatingLayer>)"
+            />
 
-            <label class="deco-sublabel">Rotation <span class="deco-val">{{ layer.rotate }}deg</span></label>
-            <input
-              type="range"
-              :value="layer.rotate"
+            <RangeSlider
+              :model-value="layer.rotate"
+              :min="-180" :max="180" :step="1"
+              label="Rotation" unit="deg"
+              :default-value="0"
+              :snaps="[-90, 0, 90, 180]"
               :disabled="readOnly"
-              min="-180" max="180" step="1"
-              class="w-full mb-2"
-              @input="updateLayer(layer.id, { rotate: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
-            >
+              class="mb-2"
+              @update:model-value="updateLayer(layer.id, { rotate: $event } as Partial<FloatingLayer>)"
+            />
           </template>
 
           <!-- ═══ Shared controls (both modes) ═══ -->
-          <label class="deco-sublabel">Opacity <span class="deco-val">{{ layer.opacity }}%</span></label>
-          <input
-            type="range"
-            :value="layer.opacity"
+          <RangeSlider
+            :model-value="layer.opacity"
+            :min="0" :max="100" :step="1"
+            label="Opacity" unit="%"
+            :default-value="100"
+            :snaps="[0, 25, 50, 75, 100]"
             :disabled="readOnly"
-            min="0" max="100" step="1"
-            class="w-full mb-2"
-            @input="updateLayer(layer.id, { opacity: +($event.target as HTMLInputElement).value })"
-          >
+            class="mb-2"
+            @update:model-value="updateLayer(layer.id, { opacity: $event })"
+          />
 
           <label class="deco-sublabel">Blend Mode</label>
           <select
