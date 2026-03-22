@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.63.0 - 2026-03-22
+#### Features
+- (**engine**) wire IP reputation into request middleware + settings - (dce590f) - 0xdev
+#### Refactoring
+- (**web**) replace remaining raw sliders with RangeSlider - (52d8817) - 0xdev
+
+- - -
+
+## engine-0.58.0 - 2026-03-22
+#### Features
+- (**engine**) wire IP reputation into request middleware + settings - (dce590f) - 0xdev
+- (**engine**) IP reputation system with AbuseIPDB + CrowdSec providers - (bb35b10) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) add rquickjs dependency for plugin runtime - (b2eeee3) - 0xdev
+
+- - -
+
+## 0.68.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.58.0
+- web bumped to web-0.63.0
+### Global changes
+
+- - -
+
 ## web-0.62.0 - 2026-03-22
 #### Features
 - (**web**) card + effect preset system in Body panel - (8488921) - 0xdev
