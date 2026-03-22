@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, toRef } from 'vue'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { colorToHex } from '@/utils/css-vars'
@@ -62,6 +62,11 @@ function detectMode(): BgMode {
 }
 
 const activeMode = ref<BgMode>(detectMode())
+
+// Sync activeMode when props change (e.g. selecting "None" in effect dropdown)
+watch([() => props.bgEffect.effect, () => props.bgImage], () => {
+  activeMode.value = detectMode()
+})
 
 // --- Gradient state ---
 const gradientDirection = ref('to bottom')

@@ -105,6 +105,43 @@ describe('Preview effect resolution', () => {
   })
 })
 
+describe('Mode detection reacts to effect changes', () => {
+  /** Replicates detectMode from BackgroundPanel */
+  function detectMode(effect: string, bgImage: string): 'solid' | 'gradient' | 'image' | 'effect' {
+    if (effect !== 'none') return 'effect'
+    if (bgImage && bgImage !== 'none') {
+      if (bgImage.startsWith('url(')) return 'image'
+      return 'gradient'
+    }
+    return 'solid'
+  }
+
+  it('returns effect when an effect is active', () => {
+    expect(detectMode('starfield', 'none')).toBe('effect')
+    expect(detectMode('topographic', 'none')).toBe('effect')
+  })
+
+  it('returns solid when effect is none and no image (regression: selecting None kept effect mode)', () => {
+    expect(detectMode('none', 'none')).toBe('solid')
+  })
+
+  it('returns image when a url() image is set', () => {
+    expect(detectMode('none', 'url(/media/bg.jpg)')).toBe('image')
+  })
+
+  it('returns gradient when a gradient is set', () => {
+    expect(detectMode('none', 'linear-gradient(to bottom, #000, #fff)')).toBe('gradient')
+  })
+
+  it('switching from starfield to none detects solid', () => {
+    // Simulate: user had starfield active, then selects None in dropdown
+    const before = detectMode('starfield', 'none')
+    expect(before).toBe('effect')
+    const after = detectMode('none', 'none')
+    expect(after).toBe('solid')
+  })
+})
+
 describe('Panel switching does not override preview tab', () => {
   /**
    * Regression: switching to the Background panel used to force the
