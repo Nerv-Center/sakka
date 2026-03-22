@@ -15,7 +15,7 @@ import type {
   PackageListResponse, PackageQuery,
   ComponentInfo,
   ApiError,
-  InvitationListResponse, CreateInvitationPayload, CreateInvitationResponse, ThemeInfo,
+  InvitationListResponse, CreateInvitationPayload, CreateInvitationResponse, PublicInvitation, ThemeInfo,
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
   HoneypotListResponse,
@@ -737,6 +737,11 @@ export function purgeExpiredInvitations(): Promise<void> {
 
 export function listInvitationThemes(): Promise<ThemeInfo[]> {
   return request('/admin/invitation-themes')
+}
+
+/** Public — no auth required */
+export function getPublicInvitation(token: string): Promise<PublicInvitation> {
+  return request(`/invite/${encodeURIComponent(token)}`)
 }
 
 // --- OIDC ---

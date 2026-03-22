@@ -277,24 +277,35 @@ pub async fn get_public(
         .await?
         .ok_or_else(|| ApiError::not_found("invitation not found or expired"))?;
 
+    let site_title = sakka_db::settings::get(&state.pool, sakka_db::settings::SITE_TITLE)
+        .await?
+        .unwrap_or_default();
+    let site_description = sakka_db::settings::get(&state.pool, sakka_db::settings::SITE_DESCRIPTION)
+        .await?
+        .unwrap_or_default();
+
     Ok(Json(PublicInvitationResponse {
-        role:       inv.role,
-        scope_type: inv.scope_type,
-        scope_value: inv.scope_value,
-        theme:      inv.theme,
-        message:    inv.message,
-        expires_at: inv.expires_at,
+        role:             inv.role,
+        scope_type:       inv.scope_type,
+        scope_value:      inv.scope_value,
+        theme:            inv.theme,
+        message:          inv.message,
+        expires_at:       inv.expires_at,
+        site_title,
+        site_description,
     }))
 }
 
 #[derive(Serialize)]
 pub struct PublicInvitationResponse {
-    pub role:        String,
-    pub scope_type:  String,
-    pub scope_value: Option<String>,
-    pub theme:       Option<String>,
-    pub message:     Option<String>,
-    pub expires_at:  i64,
+    pub role:             String,
+    pub scope_type:       String,
+    pub scope_value:      Option<String>,
+    pub theme:            Option<String>,
+    pub message:          Option<String>,
+    pub expires_at:       i64,
+    pub site_title:       String,
+    pub site_description: String,
 }
 
 /// `GET /api/admin/invitation-themes`

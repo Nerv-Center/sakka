@@ -18,6 +18,12 @@ const router = createRouter({
       component: () => import('../pages/RegisterPage.vue'),
       meta: { public: true },
     },
+    {
+      path: '/invite/:token',
+      name: 'invite',
+      component: () => import('../pages/InviteLandingPage.vue'),
+      meta: { public: true },
+    },
 
     // Authenticated routes
     {

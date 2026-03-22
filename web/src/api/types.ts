@@ -559,6 +559,17 @@ export interface CreateInvitationResponse {
   expires_at: number
 }
 
+export interface PublicInvitation {
+  role: string
+  scope_type: string
+  scope_value: string | null
+  theme: string | null
+  message: string | null
+  expires_at: number
+  site_title: string
+  site_description: string
+}
+
 export interface OidcProvider {
   name: string
   display_name: string

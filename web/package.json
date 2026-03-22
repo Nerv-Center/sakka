@@ -30,7 +30,8 @@
     "events": "^3.3.0",
     "vue": "^3.5.29",
     "vue-color": "^3.3.3",
-    "vue-router": "^5.0.3"
+    "vue-router": "^5.0.3",
+    "sakka-effects": "file:../effects"
   },
   "devDependencies": {
     "@fast-check/vitest": "^0.3.0",
