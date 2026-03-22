@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
+import { getToken } from '@/utils/auth'
 
 import type { DecorationLayer } from '@/types/decoration'
 
@@ -55,7 +56,6 @@ const emit = defineEmits<{
   'loaded': []
 }>()
 
-const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
 
 // --- Double-buffer iframes ---
 // Two iframes: one visible (front), one hidden (back).
@@ -129,27 +129,48 @@ watch(() => props.decoLayers, (layers) => {
 watch(() => props.bgImage, () => injectBgStyle(), { deep: true })
 watch([showHeader, showBody, showFooter, contentContained], () => syncVisibilityCSS())
 
-onMounted(async () => {
-  await fetchBgScripts()
+onMounted(() => {
   renderPreview()
 })
 
 defineExpose({ previewRef, renderPreview, activeTab, contentContained })
 
-/** Structural rebuild: build into back iframe, swap when loaded. */
-function renderPreview() {
+const API_BASE = '/api'
+
+/** Structural rebuild: POST HTML to backend, load same-origin GET URL in back iframe. */
+async function renderPreview() {
   const back = backRef.value
   if (!back) return
   const html = buildPage(activeTab.value)
-  const blob = new Blob([html], { type: 'text/html' })
 
-  // When the back iframe finishes loading, swap it to front
-  back.onload = () => {
-    frontIs.value = frontIs.value === 'A' ? 'B' : 'A'
-    back.onload = null
-    emit('loaded')
+  try {
+    const token = getToken()
+    const res = await fetch(`${API_BASE}/preview/html`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ html }),
+    })
+    if (!res.ok) {
+      // Fallback to blob URL if backend is unavailable
+      back.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+      return
+    }
+    const { token: previewToken } = await res.json()
+
+    back.onload = () => {
+      frontIs.value = frontIs.value === 'A' ? 'B' : 'A'
+      back.onload = null
+      emit('loaded')
+    }
+    // Same-origin URL — relative URLs in the HTML resolve naturally
+    back.src = `${API_BASE}/preview/html/${previewToken}`
+  } catch {
+    // Fallback to blob URL if fetch fails
+    back.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
   }
-  back.src = URL.createObjectURL(blob)
 }
 
 /** Inject bg image properties into the live front iframe without rebuilding. */
@@ -166,13 +187,8 @@ function injectBgStyle() {
       return
     }
 
-    // Resolve relative URLs to absolute for blob iframe context
-    const absUrl = bg.url.replace(
-      /url\((?:["']?)(\/.+?)(?:["']?)\)/g,
-      `url(${BACKEND}$1)`,
-    )
     pageBg.style.backgroundColor = 'var(--bg)'
-    pageBg.style.backgroundImage = absUrl
+    pageBg.style.backgroundImage = bg.url
     pageBg.style.backgroundSize = bg.size === 'custom' ? 'auto' : bg.size
     pageBg.style.backgroundPosition = bg.position
     pageBg.style.backgroundRepeat = bg.repeat
@@ -190,12 +206,6 @@ function injectDecoStyles() {
     const container = doc.querySelector('.sakka-deco-container')
     if (!container) return
 
-    /** Resolve a media URL to absolute for blob iframe context */
-    function absUrl(url: string): string {
-      if (!BACKEND || !url.startsWith('/')) return url
-      return `${BACKEND}${url}`
-    }
-
     const layerEls = container.querySelectorAll('.sakka-deco-wallpaper, .sakka-deco-floating') as NodeListOf<HTMLElement>
     const visibleLayers = props.decoLayers.filter(l => l.visible)
 
@@ -208,7 +218,7 @@ function injectDecoStyles() {
       el.style.mixBlendMode = layer.blend || 'normal'
 
       if (layer.placement === 'wallpaper') {
-        el.style.backgroundImage = `url(${absUrl(layer.url)})`
+        el.style.backgroundImage = `url(${layer.url})`
         el.style.backgroundSize = layer.size || 'cover'
         el.style.backgroundPosition = layer.position || 'center center'
         el.style.backgroundRepeat = layer.repeat || 'no-repeat'
@@ -233,7 +243,7 @@ function buildPage(tab: string): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Theme Preview</title>
-    <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
+    <link rel="stylesheet" href="/static/themes/default/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
     <style>
@@ -292,7 +302,7 @@ ${content}
         <p class="footer-title">Sample Site</p>
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </div></footer>
-    <script src="${BACKEND}/static/themes/default/theme.js" defer></` + `script>
+    <script src="/static/themes/default/theme.js" defer></` + `script>
 ${buildBgEffectScripts()}
 </body>
 </html>`
@@ -326,27 +336,9 @@ function syncVisibilityCSS() {
   } catch { /* iframe not ready */ }
 }
 
-let _effectsScript: string | null = null
-let _cardsScript: string | null = null
-
-async function fetchBgScripts(): Promise<void> {
-  if (_effectsScript !== null) return
-  try {
-    const [effResp, cardResp] = await Promise.all([
-      fetch('/static/themes/default/sakka-effects.min.js'),
-      fetch('/static/themes/default/sakka-cards.min.js'),
-    ])
-    _effectsScript = await effResp.text()
-    _cardsScript = await cardResp.text()
-  } catch {
-    _effectsScript = ''
-    _cardsScript = ''
-  }
-}
-
 function buildCardScript(): string {
-  if (!_cardsScript || !AUTH_TABS.has(activeTab.value)) return ''
-  return `<script>${_cardsScript}</` + `script>
+  if (!AUTH_TABS.has(activeTab.value)) return ''
+  return `<script src="/static/themes/default/sakka-cards.min.js"></` + `script>
 <script>
 (function() {
   var card = document.querySelector('.auth-card');
@@ -359,11 +351,9 @@ function buildCardScript(): string {
 
 function buildBgEffectScripts(): string {
   const cfg = props.bgEffect
-  if (!cfg || cfg.effect === 'none' || !_effectsScript) return ''
-  // Inline the effects library + direct createEffect call.
-  // Can't use <script src> due to CORS in blob iframes.
+  if (!cfg || cfg.effect === 'none') return ''
   const target = cfg.target || 'body'
-  return `<script>${_effectsScript}</` + `script>
+  return `<script src="/static/themes/default/sakka-effects.min.js"></` + `script>
 <script>
 (function() {
   var container = document.querySelector('${target}') || document.body;
@@ -382,15 +372,9 @@ function buildPageBgStyle(): string {
   const bg = props.bgImage
   if (!bg || bg.url === 'none') return ''
 
-  // Resolve relative URLs to absolute for blob iframe context
-  const absUrl = bg.url.replace(
-    /url\((?:["']?)(\/.+?)(?:["']?)\)/g,
-    `url(${BACKEND}$1)`,
-  )
-
   return [
     `background-color:var(--bg)`,
-    `background-image:${absUrl}`,
+    `background-image:${bg.url}`,
     `background-size:${bg.size === 'custom' ? 'auto' : bg.size}`,
     `background-position:${bg.position}`,
     `background-repeat:${bg.repeat}`,
@@ -403,17 +387,11 @@ function buildPageBgStyle(): string {
 function buildDecoLayersHTML(): string {
   if (!props.decoLayers || props.decoLayers.length === 0) return ''
 
-  /** Resolve a media URL to absolute for blob iframe context */
-  function absMediaUrl(url: string): string {
-    if (!BACKEND || !url.startsWith('/')) return url
-    return `${BACKEND}${url}`
-  }
-
   const layerDivs = props.decoLayers
     .filter(l => l.visible)
     .map((layer, i) => {
       const vis = `data-deco-vis="${layer.visibility || 'both'}"`
-      const url = absMediaUrl(layer.url)
+      const url = layer.url
 
       if (layer.placement === 'wallpaper') {
         const style = [

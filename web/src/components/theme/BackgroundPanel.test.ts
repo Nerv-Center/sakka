@@ -314,16 +314,12 @@ describe('Background image preview props', () => {
     return { url: bgImage, size: bgSize, position: bgPosition, repeat: bgRepeat, attachment: bgAttachment, opacity: bgOpacity, blend: bgBlend }
   }
 
-  /** Replicates buildPageBgStyle from FixturePreview */
-  function buildPageBgStyle(bg: ReturnType<typeof buildPreviewBgImage>, backend: string) {
+  /** Replicates buildPageBgStyle from FixturePreview (same-origin, no URL rewriting) */
+  function buildPageBgStyle(bg: ReturnType<typeof buildPreviewBgImage>) {
     if (!bg || bg.url === 'none') return ''
-    const absUrl = bg.url.replace(
-      /url\((?:["']?)(\/.+?)(?:["']?)\)/g,
-      `url(${backend}$1)`,
-    )
     return [
       `background-color:var(--bg)`,
-      `background-image:${absUrl}`,
+      `background-image:${bg.url}`,
       `background-size:${bg.size === 'custom' ? 'auto' : bg.size}`,
       `background-position:${bg.position}`,
       `background-repeat:${bg.repeat}`,
@@ -354,60 +350,58 @@ describe('Background image preview props', () => {
     })
   })
 
-  it('resolves relative URLs to absolute for blob iframe', () => {
+  it('uses relative URLs directly (same-origin iframe)', () => {
     const bg = buildPreviewBgImage('url(/media/photo.jpg)', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')
-    const style = buildPageBgStyle(bg, 'http://localhost:4444')
-    expect(style).toContain('url(http://localhost:4444/media/photo.jpg)')
-    expect(style).not.toContain('url(/media/')
+    const style = buildPageBgStyle(bg)
+    expect(style).toContain('url(/media/photo.jpg)')
   })
 
   it('includes background-color to prevent void rendering artifacts', () => {
     const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'contain', 'center center', 'no-repeat', 'scroll', '1', 'normal')
-    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    const style = buildPageBgStyle(bg)
     expect(style).toContain('background-color:var(--bg)')
   })
 
   it('sets background-repeat from props (no-repeat prevents tiling)', () => {
     const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'contain', 'center center', 'no-repeat', 'scroll', '1', 'normal')
-    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    const style = buildPageBgStyle(bg)
     expect(style).toContain('background-repeat:no-repeat')
   })
 
   it('maps custom size to auto', () => {
     const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'custom', 'center center', 'no-repeat', 'scroll', '1', 'normal')
-    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    const style = buildPageBgStyle(bg)
     expect(style).toContain('background-size:auto')
   })
 
   it('passes through standard size values unchanged', () => {
     for (const size of ['cover', 'contain', 'auto']) {
       const bg = buildPreviewBgImage('url(/media/bg.jpg)', size, 'center center', 'no-repeat', 'scroll', '1', 'normal')
-      const style = buildPageBgStyle(bg, 'http://localhost:4444')
+      const style = buildPageBgStyle(bg)
       expect(style).toContain(`background-size:${size}`)
     }
   })
 
   it('returns empty string when bg is null', () => {
-    expect(buildPageBgStyle(null, 'http://localhost:4444')).toBe('')
+    expect(buildPageBgStyle(null)).toBe('')
   })
 
   it('includes opacity and blend mode', () => {
     const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'cover', 'center center', 'no-repeat', 'scroll', '0.5', 'screen')
-    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    const style = buildPageBgStyle(bg)
     expect(style).toContain('opacity:0.5')
     expect(style).toContain('mix-blend-mode:screen')
   })
 
   it('handles URLs with spaces or special chars', () => {
     const bg = buildPreviewBgImage('url(/media/my photo (1).jpg)', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')
-    const style = buildPageBgStyle(bg, 'http://localhost:4444')
-    expect(style).toContain('http://localhost:4444/media/my photo (1).jpg')
+    const style = buildPageBgStyle(bg)
+    expect(style).toContain('/media/my photo (1).jpg')
   })
 
-  it('does not mangle data: URLs', () => {
+  it('preserves data: URLs', () => {
     const bg = buildPreviewBgImage('url(data:image/png;base64,abc123)', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')
-    const style = buildPageBgStyle(bg, 'http://localhost:4444')
-    // data: URLs don't start with / so the regex shouldn't touch them
+    const style = buildPageBgStyle(bg)
     expect(style).toContain('url(data:image/png;base64,abc123)')
   })
 })
