@@ -832,9 +832,11 @@ function refreshPreview() {
           :original-content-bg="originalVars['content-bg']"
           :auth-mode="isAuthScope"
           :card-style="cardStyle"
+          :bg-effect="bgEffect.effect"
           @update:content-bg="updateCssVar('content-bg', $event)"
           @update:content-radius="updateCssVar('content-radius', $event)"
           @update:card-style="cardStyle = $event"
+          @update:bg-effect="bgEffect = $event"
         />
 
         <!-- Seed section (Colors group only) -->

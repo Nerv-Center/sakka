@@ -3,8 +3,42 @@ import { computed, ref } from 'vue'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { classifyValue } from '@/utils/css-vars'
-import { CARD_REGISTRY, getCardsByBase } from 'sakka-cards'
-import type { CardStyleId } from 'sakka-cards'
+import { CARD_REGISTRY, getCardsByBase, suggestCard } from 'sakka-cards'
+import type { CardStyleId, CardMeta } from 'sakka-cards'
+import type { BgEffect } from './BackgroundPanel.vue'
+
+const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
+  none: {},
+  starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true, invertColors: false },
+  topographic: { speed: 3, density: 20, colorScheme: 'white' },
+  camouflage: { scheme: 0 },
+  lava: { speed: 5, chroma: 0, scheme: 0 },
+  prism: { glow: 8, beamInterval: 4, strictValidation: true },
+  mondrian: { speed: 5, cardStyle: 'glass' },
+  grain: { mode: 'still-life', grain: 40 },
+  pappi: { mode: 'dark' },
+}
+
+export interface Preset {
+  name: string
+  description: string
+  effect: string
+  card: CardStyleId
+  /** Preview gradient/color for the preset card */
+  previewBg: string
+}
+
+/** Derived from CARD_REGISTRY pairedEffect + a "Clean" fallback */
+const PRESETS: Preset[] = [
+  { name: 'Night Sky', description: 'Starfield + glass card', effect: 'starfield', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #010308, #0c2538)' },
+  { name: 'Topographic', description: 'Contour lines + glass card', effect: 'topographic', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #0a1a0f, #2d5a3e)' },
+  { name: 'Film Grain', description: 'Analog texture + frosted card', effect: 'grain', card: 'glass-frosted', previewBg: '#1c1c1c' },
+  { name: 'Mondrian', description: 'Geometric blocks + solid card', effect: 'mondrian', card: 'solid-mondrian', previewBg: '#f5f0e8' },
+  { name: 'Pappi', description: 'Playful sketch + wobbly card', effect: 'pappi', card: 'sketch-pappi', previewBg: '#1a1625' },
+  { name: 'Prism', description: 'Light beams + rainbow CTA', effect: 'prism', card: 'rounded-prism', previewBg: 'linear-gradient(135deg, #0a0a1a, #1a1a3a)' },
+  { name: 'Lava', description: 'Flowing blobs + rounded card', effect: 'lava', card: 'rounded-lava', previewBg: 'linear-gradient(135deg, #1a0a2e, #2d1b4e)' },
+  { name: 'Clean', description: 'No effect + minimal card', effect: 'none', card: 'glass-minimal', previewBg: '#fafafa' },
+]
 
 const props = defineProps<{
   contentBg: string
@@ -17,13 +51,36 @@ const props = defineProps<{
   authMode?: boolean
   /** Current card style for auth pages */
   cardStyle?: string
+  /** Current background effect name (for preset detection + suggestions) */
+  bgEffect?: string
 }>()
 
 const emit = defineEmits<{
   'update:contentBg': [value: string]
   'update:contentRadius': [value: string]
   'update:cardStyle': [value: string]
+  'update:bgEffect': [value: BgEffect]
 }>()
+
+// --- Preset / Custom mode ---
+const presetMode = ref<'presets' | 'custom'>('presets')
+
+/** Detect if the current effect + card matches a preset */
+const activePreset = computed(() =>
+  PRESETS.find(p => p.effect === (props.bgEffect ?? 'none') && p.card === props.cardStyle) ?? null,
+)
+
+/** Suggested card for the current effect */
+const suggestedCard = computed(() => {
+  if (!props.bgEffect || props.bgEffect === 'none') return null
+  return suggestCard(props.bgEffect) ?? null
+})
+
+function applyPreset(preset: Preset) {
+  if (props.readOnly) return
+  emit('update:cardStyle', preset.card)
+  emit('update:bgEffect', { effect: preset.effect, ...EFFECT_DEFAULTS[preset.effect] ?? {} })
+}
 
 const cardGroups = computed(() => [
   { label: 'Glass', cards: getCardsByBase('glass') },
@@ -83,26 +140,87 @@ function reset() {
 
 <template>
   <div class="body-panel">
-    <!-- Card style selector (auth pages only) -->
+    <!-- Card + effect pairing (auth pages only) -->
     <div v-if="authMode" class="bp-field">
-      <label class="bp-label">Card Style</label>
-      <p class="bp-hint">
-        Structural design for the auth card. Colors come from your theme.
-      </p>
-      <div class="bp-card-grid">
+      <label class="bp-label">Card + Effect</label>
+
+      <!-- Presets / Custom toggle -->
+      <div class="bp-mode-toggle">
         <button
-          v-for="card in CARD_REGISTRY"
-          :key="card.id"
-          class="bp-card-option"
-          :class="cardStyle === card.id && 'bp-card-active'"
+          class="bp-mode-btn"
+          :class="{ 'bp-mode-active': presetMode === 'presets' }"
+          @click="presetMode = 'presets'"
+        >Presets</button>
+        <button
+          class="bp-mode-btn"
+          :class="{ 'bp-mode-active': presetMode === 'custom' }"
+          @click="presetMode = 'custom'"
+        >Custom</button>
+      </div>
+
+      <!-- Preset grid -->
+      <div v-if="presetMode === 'presets'" class="bp-preset-grid">
+        <button
+          v-for="preset in PRESETS"
+          :key="preset.effect + preset.card"
+          class="bp-preset"
+          :class="{ 'bp-preset-active': activePreset?.effect === preset.effect && activePreset?.card === preset.card }"
           :disabled="readOnly"
-          :title="card.description"
-          @click="emit('update:cardStyle', card.id)"
+          :title="preset.description"
+          @click="applyPreset(preset)"
         >
-          <span class="bp-card-name">{{ card.name }}</span>
-          <span class="bp-card-base">{{ card.base }}</span>
+          <div class="bp-preset-preview" :style="{ background: preset.previewBg }">
+            <div class="bp-preset-mini-card"></div>
+          </div>
+          <div class="bp-preset-info">
+            <span class="bp-preset-name">{{ preset.name }}</span>
+            <span class="bp-preset-desc">{{ preset.description }}</span>
+          </div>
         </button>
       </div>
+
+      <!-- Custom mode: independent effect + card -->
+      <template v-if="presetMode === 'custom'">
+        <label class="bp-sublabel">Background Effect</label>
+        <select
+          :value="bgEffect ?? 'none'"
+          :disabled="readOnly"
+          class="bp-select"
+          @change="emit('update:bgEffect', { effect: ($event.target as HTMLSelectElement).value, ...EFFECT_DEFAULTS[($event.target as HTMLSelectElement).value] ?? {} })"
+        >
+          <option value="none">None</option>
+          <option value="starfield">Starfield</option>
+          <option value="topographic">Topographic</option>
+          <option value="camouflage">Camouflage</option>
+          <option value="lava">Lava Lamp</option>
+          <option value="prism">Prism</option>
+          <option value="mondrian">Mondrian</option>
+          <option value="grain">Film Grain</option>
+          <option value="pappi">Pappi</option>
+        </select>
+
+        <label class="bp-sublabel">Card Style</label>
+        <div class="bp-card-grid">
+          <button
+            v-for="card in CARD_REGISTRY"
+            :key="card.id"
+            class="bp-card-option"
+            :class="{ 'bp-card-active': cardStyle === card.id }"
+            :disabled="readOnly"
+            :title="card.description"
+            @click="emit('update:cardStyle', card.id)"
+          >
+            <div class="bp-card-option-row">
+              <span class="bp-card-name">{{ card.name }}</span>
+              <span
+                v-if="suggestedCard?.id === card.id"
+                class="bp-suggest-badge"
+              >Paired</span>
+            </div>
+            <span class="bp-card-base">{{ card.base }}</span>
+          </button>
+        </div>
+      </template>
     </div>
 
     <!-- Transparent toggle -->
@@ -293,4 +411,129 @@ function reset() {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+.bp-card-option-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+/* ── Mode toggle ── */
+.bp-mode-toggle {
+  display: flex;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 0.5rem;
+}
+.bp-mode-btn {
+  flex: 1;
+  padding: 0.4rem 0.25rem;
+  font-size: 0.62rem;
+  font-weight: 500;
+  border: none;
+  cursor: pointer;
+  background: #fff;
+  color: #9ca3af;
+  text-align: center;
+  transition: all 0.15s;
+}
+.bp-mode-btn:hover { background: #f9fafb; color: #6b7280; }
+.bp-mode-active { background: #eef2ff; color: #6366f1; font-weight: 600; }
+
+/* ── Preset grid ── */
+.bp-preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.bp-preset {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+  overflow: hidden;
+  background: #fff;
+  text-align: left;
+  padding: 0;
+}
+.bp-preset:hover { border-color: #c7d2fe; transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.bp-preset:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+.bp-preset-active { border-color: #6366f1; background: #faf5ff; }
+
+.bp-preset-preview {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bp-preset-mini-card {
+  width: 32px;
+  height: 40px;
+  border-radius: 4px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(255,255,255,0.08);
+}
+
+.bp-preset-info {
+  padding: 0.3rem 0.4rem;
+}
+.bp-preset-name {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: #374151;
+  display: block;
+}
+.bp-preset-desc {
+  font-size: 0.48rem;
+  color: #9ca3af;
+  line-height: 1.3;
+}
+
+/* ── Suggestion badge ── */
+.bp-suggest-badge {
+  font-size: 0.45rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 3px;
+  background: #fef3c7;
+  color: #92400e;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+.bp-suggest-badge::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+/* ── Custom mode controls ── */
+.bp-sublabel {
+  font-size: 0.62rem;
+  color: #9ca3af;
+  display: block;
+  margin-bottom: 0.25rem;
+  margin-top: 0.35rem;
+}
+
+.bp-select {
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.7rem;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  outline: none;
+  background: #fff;
+  margin-bottom: 0.35rem;
+}
+.bp-select:focus { border-color: #a5b4fc; }
 </style>

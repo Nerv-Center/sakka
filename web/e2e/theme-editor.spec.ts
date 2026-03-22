@@ -265,6 +265,87 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await expect(page.getByText('Add image layer')).toBeVisible()
   })
 
+  test('Body panel shows preset/custom toggle on auth scope', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    // Switch to login scope
+    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
+    await scopeSelect.selectOption('login')
+
+    // Switch to Body group
+    await page.getByRole('button', { name: 'Body' }).click()
+
+    // Preset/Custom toggle should be visible
+    await expect(page.getByText('Presets')).toBeVisible()
+    await expect(page.getByText('Custom')).toBeVisible()
+  })
+
+  test('preset grid shows on auth scope Body panel', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
+    await scopeSelect.selectOption('login')
+    await page.getByRole('button', { name: 'Body' }).click()
+
+    // Preset cards should be visible
+    await expect(page.getByText('Night Sky')).toBeVisible()
+    await expect(page.getByText('Mondrian')).toBeVisible()
+    await expect(page.getByText('Pappi')).toBeVisible()
+    await expect(page.getByText('Clean')).toBeVisible()
+  })
+
+  test('clicking a preset marks it as unsaved', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
+    await scopeSelect.selectOption('login')
+    await page.getByRole('button', { name: 'Body' }).click()
+
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+
+    // Click a preset
+    await page.locator('.bp-preset').filter({ hasText: 'Mondrian' }).click()
+
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+  })
+
+  test('custom mode shows effect dropdown and card grid', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
+    await scopeSelect.selectOption('login')
+    await page.getByRole('button', { name: 'Body' }).click()
+
+    // Switch to Custom mode
+    await page.locator('.bp-mode-btn').filter({ hasText: 'Custom' }).click()
+
+    // Effect dropdown and card grid should be visible
+    await expect(page.locator('.bp-select')).toBeVisible()
+    await expect(page.locator('.bp-card-grid')).toBeVisible()
+  })
+
+  test('selecting effect in custom mode shows paired badge on matching card', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
+    await scopeSelect.selectOption('login')
+    await page.getByRole('button', { name: 'Body' }).click()
+
+    // Switch to Custom
+    await page.locator('.bp-mode-btn').filter({ hasText: 'Custom' }).click()
+
+    // Select prism effect
+    await page.locator('.bp-select').selectOption('prism')
+
+    // The paired card should show a "Paired" badge
+    await expect(page.locator('.bp-suggest-badge')).toBeVisible()
+  })
+
   test('double-buffer preview has two iframes', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
