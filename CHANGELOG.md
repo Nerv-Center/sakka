@@ -2,6 +2,34 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.56.0 - 2026-03-22
+#### Features
+- (**engine**) decoration layers backend + runtime rendering - (9535c31) - 0xdev
+- (**web**) background image controls + effect coexistence - (c0c1273) - 0xdev
+
+- - -
+
+## web-0.61.0 - 2026-03-22
+#### Features
+- (**web**) decoration panel with multi-layer image system - (182e4b1) - 0xdev
+- (**web**) background image controls + effect coexistence - (c0c1273) - 0xdev
+#### Tests
+- (**web**) bg image controls + decoration layer tests - (621a3f4) - 0xdev
+- double-buffer preview + decoration panel E2E - (baf234a) - 0xdev
+#### Refactoring
+- (**web**) RangeSlider component with snaps + references - (93f96d1) - 0xdev
+- (**web**) double-buffer preview + CSS injection for live updates - (74b8839) - 0xdev
+
+- - -
+
+## 0.66.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.61.0
+- engine bumped to engine-0.56.0
+### Global changes
+
+- - -
+
 ## web-0.60.0 - 2026-03-22
 #### Features
 - (**web**) persist card style to backend settings - (a85e57d) - 0xdev
