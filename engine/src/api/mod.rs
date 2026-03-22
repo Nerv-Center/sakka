@@ -41,6 +41,7 @@ pub mod spaces;
 pub mod tags;
 pub mod themes;
 pub mod trash;
+pub mod preview_handler;
 
 type ApiState = Arc<AppState>;
 
@@ -335,6 +336,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/login-theme", get(auth::login_theme))
         .route("/health", get(|| async { (StatusCode::OK, "ok") }))
         .route("/invite/{token}", get(invitations_handler::get_public))
+        // Serve stored preview HTML (single-use token, no auth needed).
+        .route("/preview/html/{token}", get(preview_handler::get_preview))
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
         .route("/spaces/{space}", get(spaces::get_one))
@@ -485,6 +488,8 @@ pub fn router(state: ApiState) -> Router {
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
         // Prevents the session token from appearing in proxy logs / browser history.
         .route("/auth/lsp-ticket", post(auth::lsp_ticket))
+        // Store preview HTML and return a single-use token for the theme editor iframe.
+        .route("/preview/html", post(preview_handler::store_preview))
         .route("/auth/totp/status",        get(totp_handler::status))
         .route("/auth/totp/setup/start",   post(totp_handler::setup_start))
         .route("/auth/totp/setup/confirm", post(totp_handler::setup_confirm))

@@ -94,6 +94,7 @@ mod tests {
             oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

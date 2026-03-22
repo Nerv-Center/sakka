@@ -111,6 +111,10 @@ pub struct AppState {
     /// Pending TOTP secrets during the setup wizard (not yet confirmed by the user).
     /// Key = user_id; value = (base32_secret, creation Instant). TTL: 10 minutes.
     pub totp_pending: Arc<std::sync::Mutex<std::collections::HashMap<i64, (String, std::time::Instant)>>>,
+    /// Short-lived single-use HTML preview pages for the theme editor.
+    /// Key = sha256(raw_token); value = (html_string, creation Instant). TTL: 60 s.
+    /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
+    pub preview_store: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
 }
 
 impl AppState {
@@ -414,6 +418,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         });
 
         // Set up file watcher
@@ -499,6 +504,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let exchange_codes = state.oidc_exchange_codes.clone();
             let mfa_pending    = state.mfa_pending.clone();
             let totp_pending   = state.totp_pending.clone();
+            let preview_store  = state.preview_store.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(600));
                 interval.tick().await; // skip immediate first tick
@@ -525,6 +531,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     }
                     if let Ok(mut map) = totp_pending.lock() {
                         map.retain(|_, (_, ts)| *ts > cutoff_10m);
+                    }
+                    if let Ok(mut map) = preview_store.lock() {
+                        map.retain(|_, (_, ts)| *ts > cutoff_60s);
                     }
                 }
             });
