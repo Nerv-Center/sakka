@@ -20,6 +20,7 @@ export type {
   TopographicOptions,
   GrainOptions,
   PappiOptions,
+  StarfieldOptions,
 } from './types'
 
 // Core utilities
@@ -36,6 +37,7 @@ export {
   createMondrian,
   createGrain,
   createPappi,
+  createStarfield,
 } from './effects'
 
 // Factory
@@ -48,6 +50,7 @@ import {
   createMondrian,
   createGrain,
   createPappi,
+  createStarfield,
 } from './effects'
 
 const FACTORIES: Record<EffectName, (opts: any) => EffectInstance> = {
@@ -58,6 +61,7 @@ const FACTORIES: Record<EffectName, (opts: any) => EffectInstance> = {
   mondrian: createMondrian,
   grain: createGrain,
   pappi: createPappi,
+  starfield: createStarfield,
 }
 
 /**

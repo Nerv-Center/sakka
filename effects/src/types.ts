@@ -96,6 +96,19 @@ export interface PappiOptions extends Canvas2DEffectOptions {
   mode?: 'dark' | 'light'
 }
 
+export interface StarfieldOptions extends Canvas2DEffectOptions {
+  /** Total star count across all layers (default: 600) */
+  stars?: number
+  /** Drift direction (default: 'left') */
+  drift?: 'left' | 'right' | 'up' | 'down'
+  /** Drift speed preset (default: 'normal') */
+  speed?: 'slow' | 'normal' | 'fast'
+  /** Show shooting stars (default: true) */
+  shooting?: boolean
+  /** Enable mouse parallax (default: true) */
+  parallax?: boolean
+}
+
 /** All effect names */
 export type EffectName =
   | 'camouflage'
@@ -105,6 +118,7 @@ export type EffectName =
   | 'topographic'
   | 'grain'
   | 'pappi'
+  | 'starfield'
 
 /** Map effect names to their option types */
 export interface EffectOptionsMap {
@@ -115,4 +129,5 @@ export interface EffectOptionsMap {
   topographic: TopographicOptions
   grain: GrainOptions
   pappi: PappiOptions
+  starfield: StarfieldOptions
 }

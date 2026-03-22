@@ -43,6 +43,7 @@ const THEMES: &[ThemeMeta] = &[
     ThemeMeta { id: "topographic",name: "Topographic",  i18n: &[("de", "Topografisch"), ("fr", "Topographique"), ("es", "Topográfico"), ("ja", "地形図")] },
     ThemeMeta { id: "grain",      name: "Film Grain",  i18n: &[("de", "Filmkorn"), ("fr", "Grain de film"), ("es", "Grano de película"), ("ja", "フィルムグレイン")] },
     ThemeMeta { id: "pappi",      name: "Pappi",       i18n: &[("de", "Pappi"), ("fr", "Pappi"), ("es", "Pappi"), ("ja", "パッピ")] },
+    ThemeMeta { id: "starfield",  name: "Starfield",   i18n: &[("de", "Sternenfeld"), ("fr", "Champ d'étoiles"), ("es", "Campo estelar"), ("ja", "星空")] },
 ];
 
 fn is_valid_theme(id: &str) -> bool {
