@@ -221,15 +221,9 @@ const isBgDirty = computed(() =>
 /** Which pages have overrides (effect !== 'none') */
 /** The bg effect to pass to FixturePreview — page-specific or site-wide fallback, with target injected */
 const activeBgEffectForPreview = computed(() => {
-  const PAGE_TARGETS: Record<PageScope, string> = {
-    site: 'body',
-    homepage: '.home',
-    posts: 'body',
-    login: 'body',
-    invitation: 'body',
-  }
+  // Preview always uses 'body' as target (fixture doesn't have page-specific containers)
   const eff = bgEffect.value
-  if (eff.effect !== 'none') return { ...eff, target: PAGE_TARGETS[pageScope.value] }
+  if (eff.effect !== 'none') return { ...eff, target: 'body' }
   const siteEff = pageBgEffects.value.site
   if (siteEff.effect !== 'none') return { ...siteEff, target: PAGE_TARGETS.site }
   return null

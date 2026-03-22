@@ -31,7 +31,7 @@
     if (!canvas) {
       canvas = document.createElement('canvas');
       canvas.className = 'sakka-bg-canvas';
-      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;';
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;';
       container.style.position = container.style.position || 'relative';
       container.insertBefore(canvas, container.firstChild);
     }

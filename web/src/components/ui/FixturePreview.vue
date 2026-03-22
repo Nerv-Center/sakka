@@ -151,30 +151,37 @@ function syncVisibilityCSS() {
   } catch { /* iframe not ready */ }
 }
 
-let _effectsScriptCache: string | null = null
-let _bgScriptCache: string | null = null
+let _effectsScript: string | null = null
 
 async function fetchBgScripts(): Promise<void> {
-  if (_effectsScriptCache !== null) return
+  if (_effectsScript !== null) return
   try {
-    const [effectsResp, bgResp] = await Promise.all([
-      fetch(`${BACKEND}/static/themes/default/sakka-effects.min.js`),
-      fetch(`${BACKEND}/static/themes/default/backgrounds.js`),
-    ])
-    _effectsScriptCache = await effectsResp.text()
-    _bgScriptCache = await bgResp.text()
+    const resp = await fetch('/static/themes/default/sakka-effects.min.js')
+    _effectsScript = await resp.text()
   } catch {
-    _effectsScriptCache = ''
-    _bgScriptCache = ''
+    _effectsScript = ''
   }
 }
 
 function buildBgEffectScripts(): string {
   const cfg = props.bgEffect
-  if (!cfg || cfg.effect === 'none' || !_effectsScriptCache || !_bgScriptCache) return ''
-  return `<script>window.__sakka_bg=${JSON.stringify(cfg)};</` + `script>
-<script>${_effectsScriptCache}</` + `script>
-<script>${_bgScriptCache}</` + `script>`
+  if (!cfg || cfg.effect === 'none' || !_effectsScript) return ''
+  // Inline the effects library + direct createEffect call.
+  // Can't use <script src> due to CORS in blob iframes.
+  const target = cfg.target || 'body'
+  return `<script>${_effectsScript}</` + `script>
+<script>
+(function() {
+  var container = document.querySelector('${target}') || document.body;
+  var canvas = document.createElement('canvas');
+  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;';
+  container.insertBefore(canvas, container.firstChild);
+  var cfg = ${JSON.stringify(cfg)};
+  cfg.canvas = canvas;
+  try { SakkaEffects.createEffect(cfg.effect, cfg).start(); }
+  catch(e) { console.warn('Effect error:', e); }
+})();
+</` + `script>`
 }
 
 function getFixtureContent(tab: string): string {
