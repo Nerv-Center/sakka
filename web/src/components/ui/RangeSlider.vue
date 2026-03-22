@@ -17,10 +17,8 @@ const props = withDefaults(defineProps<{
   unit?: string
   /** Reset target value. Reset button appears when modelValue differs from this. */
   defaultValue?: number
-  /** Sticky detent values. Slider catches at these points; labels are clickable. */
+  /** Ruler marks with clickable labels. Visual only, no sticky behavior. */
   snaps?: number[]
-  /** How many step units away from a snap point still triggers snapping. */
-  snapThreshold?: number
   /** Named reference values for context bars. */
   references?: ReferencePoint[]
   /**
@@ -38,7 +36,6 @@ const props = withDefaults(defineProps<{
   unit: '',
   defaultValue: undefined,
   snaps: () => [],
-  snapThreshold: 3,
   references: () => [],
   toPx: undefined,
   compact: false,
@@ -60,16 +57,7 @@ function reset() {
   }
 }
 
-// --- Snap logic ---
-function applySnap(raw: number): number {
-  if (props.snaps.length === 0) return raw
-  const threshold = props.snapThreshold * props.step
-  for (const snap of props.snaps) {
-    if (Math.abs(raw - snap) <= threshold) return snap
-  }
-  return raw
-}
-
+// --- Snap mark positions (visual only, no sticky behavior) ---
 function snapPosition(snap: number): string {
   const range = props.max - props.min
   if (range === 0) return '0%'
@@ -78,8 +66,7 @@ function snapPosition(snap: number): string {
 
 // --- Input handlers ---
 function onSliderInput(e: Event) {
-  const raw = +(e.target as HTMLInputElement).value
-  emit('update:modelValue', applySnap(raw))
+  emit('update:modelValue', +(e.target as HTMLInputElement).value)
 }
 
 function onNumberInput(e: Event) {

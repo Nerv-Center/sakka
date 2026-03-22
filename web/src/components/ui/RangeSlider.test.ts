@@ -1,19 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { ReferencePoint } from './RangeSlider.vue'
 
-/**
- * Replicates the snap logic from RangeSlider.
- * Given a raw slider value, return the snapped value if within threshold.
- */
-function applySnap(raw: number, snaps: number[], step: number, snapThreshold: number): number {
-  if (snaps.length === 0) return raw
-  const threshold = snapThreshold * step
-  for (const snap of snaps) {
-    if (Math.abs(raw - snap) <= threshold) return snap
-  }
-  return raw
-}
-
 /** Replicates the reference bar calculation. */
 function calcRefBars(value: number, refs: ReferencePoint[], toPx?: (v: number) => number) {
   const px = toPx ? toPx(value) : value
@@ -31,51 +18,6 @@ function snapPosition(snap: number, min: number, max: number): string {
   if (range === 0) return '0%'
   return `${((snap - min) / range) * 100}%`
 }
-
-describe('RangeSlider snap logic', () => {
-  it('returns raw value when no snaps', () => {
-    expect(applySnap(42, [], 1, 3)).toBe(42)
-  })
-
-  it('snaps to nearest point within threshold', () => {
-    const snaps = [0, 25, 50, 75, 100]
-    expect(applySnap(24, snaps, 1, 3)).toBe(25)
-    expect(applySnap(26, snaps, 1, 3)).toBe(25)
-    expect(applySnap(23, snaps, 1, 3)).toBe(25)
-  })
-
-  it('does not snap outside threshold', () => {
-    const snaps = [0, 50, 100]
-    expect(applySnap(30, snaps, 1, 3)).toBe(30) // 20 away from 50
-    expect(applySnap(45, snaps, 1, 3)).toBe(45) // 5 away, but threshold is 3
-  })
-
-  it('respects step-based threshold', () => {
-    const snaps = [1, 2, 3]
-    // step=0.05, threshold=3 → 3 * 0.05 = 0.15
-    expect(applySnap(0.9, snaps, 0.05, 3)).toBe(1)   // 1 - 0.9 = 0.1 < 0.15 → snaps to 1
-    expect(applySnap(0.8, snaps, 0.05, 3)).toBe(0.8)  // 1 - 0.8 = 0.2 > 0.15 → no snap
-  })
-
-  it('snaps to first matching point', () => {
-    // If two snaps are within threshold, snaps to the first one in array
-    const snaps = [10, 12]
-    expect(applySnap(11, snaps, 1, 3)).toBe(10)
-  })
-
-  it('snaps to exact values', () => {
-    const snaps = [0, 90, 180, -90]
-    expect(applySnap(0, snaps, 1, 3)).toBe(0)
-    expect(applySnap(90, snaps, 1, 3)).toBe(90)
-    expect(applySnap(-90, snaps, 1, 3)).toBe(-90)
-  })
-
-  it('handles negative snap points', () => {
-    const snaps = [-90, 0, 90]
-    expect(applySnap(-88, snaps, 1, 3)).toBe(-90)
-    expect(applySnap(-92, snaps, 1, 3)).toBe(-90)
-  })
-})
 
 describe('RangeSlider reference bars', () => {
   const screens: ReferencePoint[] = [
