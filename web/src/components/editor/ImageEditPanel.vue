@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import type { MediaParams } from '@/editor/mediaParams'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
 
 const props = defineProps<{
   params: MediaParams
@@ -124,24 +125,25 @@ watch(() => props.params.filename, () => {
       </div>
 
       <!-- Width -->
-      <div class="flex items-center gap-1.5">
-        <div class="i-carbon-arrow-right text-xs text-gray-400"></div>
-        <span class="text-[11px] text-gray-500">Width</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <input type="range" v-model.number="width" min="10" max="100" step="5" class="flex-1 accent-indigo-500" />
-        <span class="text-[10px] text-gray-400 font-mono w-8 text-right shrink-0">{{ width }}%</span>
-      </div>
+      <RangeSlider
+        :model-value="width"
+        :min="10" :max="100" :step="5"
+        label="Width" unit="%"
+        :default-value="100"
+        :snaps="[25, 50, 75, 100]"
+        compact
+        @update:model-value="width = $event"
+      />
 
       <!-- Height -->
-      <div class="flex items-center gap-1.5">
-        <div class="i-carbon-arrow-down text-xs text-gray-400"></div>
-        <span class="text-[11px] text-gray-500">Height</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <input type="range" v-model.number="height" min="0" max="800" step="10" class="flex-1 accent-indigo-500" />
-        <span class="text-[10px] text-gray-400 font-mono w-10 text-right shrink-0">{{ heightDisplay }}</span>
-      </div>
+      <RangeSlider
+        :model-value="height"
+        :min="0" :max="800" :step="10"
+        label="Height" unit="pt"
+        :default-value="0"
+        compact
+        @update:model-value="height = $event"
+      />
     </div>
 
     <!-- Source preview -->

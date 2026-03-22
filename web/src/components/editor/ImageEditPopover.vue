@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import type { MediaParams } from '@/editor/mediaParams'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
 
 const props = defineProps<{
   params: MediaParams
@@ -95,23 +96,24 @@ watch([fit, width, height, scaling, align], emitUpdate)
       </div>
 
       <!-- Width -->
-      <div>
-        <div class="flex items-center justify-between mb-1">
-          <span class="text-xs text-gray-600">Width</span>
-          <span class="text-[10px] text-gray-400 font-mono bg-gray-50 px-1.5 py-0.5 rounded">{{ width }}%</span>
-        </div>
-        <input type="range" v-model.number="width" min="10" max="100" step="5" class="w-full accent-indigo-500" />
-      </div>
+      <RangeSlider
+        :model-value="width"
+        :min="10" :max="100" :step="5"
+        label="Width" unit="%"
+        :default-value="100"
+        :snaps="[25, 50, 75, 100]"
+        @update:model-value="width = $event"
+      />
 
       <!-- Height -->
-      <div>
-        <div class="flex items-center justify-between mb-1">
-          <span class="text-xs text-gray-600">Height</span>
-          <span class="text-[10px] text-gray-400 font-mono bg-gray-50 px-1.5 py-0.5 rounded">{{ heightDisplay }}</span>
-        </div>
-        <input type="range" v-model.number="height" min="0" max="800" step="10" class="w-full accent-indigo-500" />
-        <div class="text-[9px] text-gray-300 mt-0.5">0 = auto</div>
-      </div>
+      <RangeSlider
+        :model-value="height"
+        :min="0" :max="800" :step="10"
+        label="Height" unit="pt"
+        :default-value="0"
+        :snaps="[0, 200, 400, 600]"
+        @update:model-value="height = $event"
+      />
 
       <!-- Scaling -->
       <div class="flex items-center justify-between">

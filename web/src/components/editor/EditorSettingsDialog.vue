@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { getUserPreferences, updateUserPreferences } from '@/api/client'
 
@@ -251,16 +252,14 @@ const activeTab = ref<SettingsTab>('layout')
               <ToggleSwitch :model-value="splitLocked" @update:model-value="setSplitLocked" />
             </div>
             <div>
-              <div class="flex items-center justify-between mb-2">
-                <div class="text-sm text-gray-700">Ratio</div>
-                <span class="text-xs text-gray-400 font-mono bg-gray-50 px-1.5 py-0.5 rounded">{{ splitRatio }}%</span>
-              </div>
-              <input type="range" :value="splitRatio" min="15" max="85" step="1" class="w-full accent-indigo-500" @input="setSplitRatio(Number(($event.target as HTMLInputElement).value))" />
-              <div class="flex justify-between text-[10px] text-gray-400 mt-1">
-                <span>Editor</span>
-                <button class="text-indigo-400 hover:text-indigo-600 bg-transparent border-none cursor-pointer text-[10px] p-0" @click="resetSplit">Reset to 50/50</button>
-                <span>Preview</span>
-              </div>
+              <RangeSlider
+                :model-value="splitRatio"
+                :min="15" :max="85" :step="1"
+                label="Ratio" unit="%"
+                :default-value="50"
+                :snaps="[25, 50, 75]"
+                @update:model-value="setSplitRatio($event)"
+              />
             </div>
           </div>
         </div>
@@ -279,16 +278,14 @@ const activeTab = ref<SettingsTab>('layout')
               <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
             </div>
             <div>
-              <div class="flex items-center justify-between mb-2">
-                <div class="text-sm text-gray-700">Font size</div>
-                <span class="text-xs text-gray-400 font-mono bg-gray-50 px-1.5 py-0.5 rounded">{{ fontSize }}px</span>
-              </div>
-              <input type="range" :value="fontSize" min="10" max="24" step="1" class="w-full accent-indigo-500" @input="setFontSize(Number(($event.target as HTMLInputElement).value))" />
-              <div class="flex justify-between text-[10px] text-gray-400 mt-1">
-                <span>10px</span>
-                <button class="text-indigo-400 hover:text-indigo-600 bg-transparent border-none cursor-pointer text-[10px] p-0" @click="setFontSize(13)">Reset to 13px</button>
-                <span>24px</span>
-              </div>
+              <RangeSlider
+                :model-value="fontSize"
+                :min="10" :max="24" :step="1"
+                label="Font size" unit="px"
+                :default-value="13"
+                :snaps="[10, 13, 16, 20, 24]"
+                @update:model-value="setFontSize($event)"
+              />
             </div>
           </div>
         </div>
