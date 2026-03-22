@@ -94,28 +94,13 @@ test.describe('Theme Editor - Default (read-only)', () => {
     await expect(page.getByText('Background Image')).toBeVisible()
   })
 
-  test('Decoration group shows deco variables', async ({ page }) => {
+  test('Decoration group shows layer panel with empty state', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
-    await expect(page.getByText('Decoration Image')).toBeVisible()
-  })
-
-  test('range sliders are disabled for default theme', async ({ page }) => {
-    await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
-
-    // Navigate to Decoration group where range sliders live
-    await page.getByRole('button', { name: 'Decoration' }).click()
-    await expect(page.getByText('Decoration Image')).toBeVisible()
-
-    // Range sliders only appear when a deco image is set (default is none)
-    // So we just check that the group tab is accessible and controls render
-    const sliders = page.locator('input[type="range"]')
-    const count = await sliders.count()
-    // With default deco-image=none, sliders are hidden
-    expect(count).toBe(0)
+    await expect(page.getByText('No decoration layers')).toBeVisible()
+    await expect(page.getByText('Add image layer')).toBeVisible()
   })
 
   test('back button returns to themes list', async ({ page }) => {
@@ -241,16 +226,57 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await expect(page.getByText('Unsaved changes')).toBeVisible()
   })
 
-  test('range slider updates value and marks unsaved', async ({ page }) => {
+  test('Background Image tab shows controls when image mode selected', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
-    // Navigate to Decoration tab and set an image first so sliders appear
-    await page.getByRole('button', { name: 'Decoration' }).click()
-    await expect(page.getByText('Decoration Image')).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'Background' }).click()
+    // Click Image mode tab
+    await page.locator('.bg-mode-btn').filter({ hasText: 'Image' }).click()
 
-    // No sliders visible until deco image is set (default is none)
-    // Instead test via the text input for a color var
+    // Empty state before any image is selected
+    await expect(page.getByText('No image selected')).toBeVisible()
+    await expect(page.getByText('Browse')).toBeVisible()
+  })
+
+  test('Background Image and Effect can both be active (coexistence)', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Background' }).click()
+
+    // Switch to Effect tab and select an effect
+    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
+    await page.locator('.bg-select').selectOption('starfield')
+
+    // Switch to Image tab — effect should still be marked as active
+    await page.locator('.bg-mode-btn').filter({ hasText: 'Image' }).click()
+    // The effect mode button should still have the green "live" dot
+    const effectBtn = page.locator('.bg-mode-btn').filter({ hasText: 'Effect' })
+    await expect(effectBtn.locator('.bg-mode-live')).toBeVisible()
+  })
+
+  test('Decoration panel shows empty state and add button', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Decoration' }).click()
+    await expect(page.getByText('No decoration layers')).toBeVisible()
+    await expect(page.getByText('Add image layer')).toBeVisible()
+  })
+
+  test('double-buffer preview has two iframes', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    const iframes = page.locator('iframe.preview-frame')
+    await expect(iframes).toHaveCount(2)
+
+    // One should be visible, one hidden
+    const visible = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
+    const hidden = page.locator('iframe.preview-frame.preview-frame-hidden')
+    await expect(visible).toHaveCount(1)
+    await expect(hidden).toHaveCount(1)
   })
 })
 
@@ -263,12 +289,12 @@ test.describe('Theme Editor - Image Variables', () => {
     await expect(page.getByText('Background Image')).toBeVisible({ timeout: 10_000 })
   })
 
-  test('deco-image variable shows in Decoration group', async ({ page }) => {
+  test('Decoration group shows add layer button', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
     await expect(page.locator('[data-group-tabs]')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
-    await expect(page.getByText('Decoration Image')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('Add image layer')).toBeVisible({ timeout: 10_000 })
   })
 })
 
