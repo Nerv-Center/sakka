@@ -87,6 +87,17 @@ async fn rate_limit_middleware(
             .into_response();
     }
 
+    // IP reputation check (if configured)
+    if let Some(ref checker) = state.ip_reputation {
+        if !checker.is_allowed(ip).await {
+            return (
+                StatusCode::FORBIDDEN,
+                serde_json::json!({ "error": "blocked by IP reputation" }).to_string(),
+            )
+                .into_response();
+        }
+    }
+
     next.run(req).await
 }
 

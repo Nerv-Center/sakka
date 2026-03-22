@@ -75,6 +75,12 @@ pub struct UpdateSettings {
     pub crawler_ai_xrobots: Option<bool>,
     pub crawler_honeypot: Option<bool>,
     pub crawler_tarpit: Option<bool>,
+    // IP reputation
+    pub ip_reputation_enabled: Option<bool>,
+    pub ip_reputation_threshold: Option<u8>,
+    pub abuseipdb_key: Option<String>,
+    pub crowdsec_url: Option<String>,
+    pub crowdsec_key: Option<String>,
 }
 
 pub async fn get_settings(
@@ -302,6 +308,22 @@ pub async fn update_settings(
         if let Some(v) = payload.crawler_tarpit {
             s::set(&state.pool, s::CRAWLER_TARPIT, bool_str(v)).await?;
         }
+    }
+    // IP reputation settings
+    if let Some(v) = payload.ip_reputation_enabled {
+        s::set(&state.pool, s::IP_REPUTATION_ENABLED, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.ip_reputation_threshold {
+        s::set(&state.pool, s::IP_REPUTATION_THRESHOLD, &v.to_string()).await?;
+    }
+    if let Some(ref v) = payload.abuseipdb_key {
+        s::set(&state.pool, s::IP_REPUTATION_ABUSEIPDB_KEY, v).await?;
+    }
+    if let Some(ref v) = payload.crowdsec_url {
+        s::set(&state.pool, s::IP_REPUTATION_CROWDSEC_URL, v).await?;
+    }
+    if let Some(ref v) = payload.crowdsec_key {
+        s::set(&state.pool, s::IP_REPUTATION_CROWDSEC_KEY, v).await?;
     }
 
     let _ = sakka_db::audit::log(

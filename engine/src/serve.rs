@@ -399,7 +399,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             resolved
         };
 
-        let state = Arc::new(AppState {
+        let mut state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
@@ -421,8 +421,36 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            ip_reputation:       None, // Configured via settings, not startup config
+            ip_reputation:       None, // Loaded from DB below
         });
+
+        // Load IP reputation config from DB settings
+        {
+            use sakka_db::settings as s;
+            let enabled = s::get(&pool, s::IP_REPUTATION_ENABLED).await
+                .ok().flatten().map(|v| v == "true").unwrap_or(false);
+            if enabled {
+                let config = crate::ip_reputation::IpReputationConfig {
+                    enabled: true,
+                    block_threshold: s::get(&pool, s::IP_REPUTATION_THRESHOLD).await
+                        .ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(80),
+                    cache_ttl_secs: 3600,
+                    abuseipdb_key: s::get(&pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await
+                        .ok().flatten().filter(|k| !k.is_empty()),
+                    crowdsec_url: s::get(&pool, s::IP_REPUTATION_CROWDSEC_URL).await
+                        .ok().flatten().filter(|k| !k.is_empty()),
+                    crowdsec_key: s::get(&pool, s::IP_REPUTATION_CROWDSEC_KEY).await
+                        .ok().flatten().filter(|k| !k.is_empty()),
+                    skip_private: true,
+                };
+                if let Some(checker) = crate::ip_reputation::IpReputationChecker::new(&config) {
+                    // Safety: we just created state with Arc::new, this is the only reference
+                    let state_mut = Arc::get_mut(&mut state).expect("single Arc ref at startup");
+                    state_mut.ip_reputation = Some(Arc::new(checker));
+                    println!("IP reputation checking enabled");
+                }
+            }
+        }
 
         // Set up file watcher
         if watch {

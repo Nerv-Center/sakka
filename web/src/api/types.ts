@@ -243,6 +243,11 @@ export interface UpdateSettings {
   crawler_ai_xrobots?: boolean
   crawler_honeypot?: boolean
   crawler_tarpit?: boolean
+  ip_reputation_enabled?: boolean
+  ip_reputation_threshold?: number
+  abuseipdb_key?: string
+  crowdsec_url?: string
+  crowdsec_key?: string
 }
 
 export interface CustomSnippet {

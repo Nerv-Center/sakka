@@ -65,6 +65,13 @@ pub const PAGE_BG_EFFECTS: &str = "site.page_bg_effects";
 // Decoration image layers (JSON array of layer objects)
 pub const DECORATION_LAYERS: &str = "site.decoration_layers";
 
+// IP reputation
+pub const IP_REPUTATION_ENABLED: &str = "security.ip_reputation_enabled";
+pub const IP_REPUTATION_THRESHOLD: &str = "security.ip_reputation_threshold";
+pub const IP_REPUTATION_ABUSEIPDB_KEY: &str = "security.abuseipdb_key";
+pub const IP_REPUTATION_CROWDSEC_URL: &str = "security.crowdsec_url";
+pub const IP_REPUTATION_CROWDSEC_KEY: &str = "security.crowdsec_key";
+
 // License display
 pub const SHOW_LICENSE_FOOTER: &str = "site.show_license_footer";
 pub const SHOW_LICENSE_BADGE:  &str = "site.show_license_badge";
