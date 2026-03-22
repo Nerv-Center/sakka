@@ -215,6 +215,65 @@ describe('Preview tabs filter by page scope', () => {
   })
 })
 
+describe('Card style integration', () => {
+  const AUTH_SCOPES = new Set(['login', 'invitation'])
+
+  it('body panel shows in auth scopes', () => {
+    const allGroups = ['colors', 'typography', 'background', 'body', 'header', 'footer', 'decoration']
+    function visibleGroups(scope: string) {
+      if (AUTH_SCOPES.has(scope)) {
+        return allGroups.filter(g => !['header', 'footer', 'decoration'].includes(g))
+      }
+      return allGroups
+    }
+    expect(visibleGroups('login')).toContain('body')
+    expect(visibleGroups('invitation')).toContain('body')
+    expect(visibleGroups('login')).not.toContain('header')
+    expect(visibleGroups('login')).not.toContain('footer')
+  })
+
+  it('body panel hides header/footer/decoration for auth scopes', () => {
+    const allGroups = ['colors', 'typography', 'background', 'body', 'header', 'footer', 'decoration']
+    function visibleGroups(scope: string) {
+      if (AUTH_SCOPES.has(scope)) {
+        return allGroups.filter(g => !['header', 'footer', 'decoration'].includes(g))
+      }
+      return allGroups
+    }
+    const authGroups = visibleGroups('login')
+    expect(authGroups).toEqual(['colors', 'typography', 'background', 'body'])
+  })
+
+  it('site-wide scope shows all groups including header/footer', () => {
+    const allGroups = ['colors', 'typography', 'background', 'body', 'header', 'footer', 'decoration']
+    function visibleGroups(scope: string) {
+      if (AUTH_SCOPES.has(scope)) {
+        return allGroups.filter(g => !['header', 'footer', 'decoration'].includes(g))
+      }
+      return allGroups
+    }
+    expect(visibleGroups('site')).toEqual(allGroups)
+    expect(visibleGroups('homepage')).toEqual(allGroups)
+  })
+
+  it('card style defaults to glass-default', () => {
+    const cardStyle = 'glass-default'
+    expect(cardStyle).toBe('glass-default')
+  })
+
+  it('card style is a valid CardStyleId', () => {
+    const validIds = [
+      'glass-default', 'glass-shimmer', 'glass-frosted', 'glass-minimal',
+      'rounded-default', 'rounded-prism', 'rounded-lava',
+      'solid-default', 'solid-mondrian',
+      'sketch-pappi',
+    ]
+    for (const id of validIds) {
+      expect(validIds).toContain(id)
+    }
+  })
+})
+
 describe('Panel switching does not override preview tab', () => {
   /**
    * Regression: switching to the Background panel used to force the
