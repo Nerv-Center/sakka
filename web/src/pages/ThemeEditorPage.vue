@@ -210,6 +210,7 @@ const scopeAllowedTabs = computed<string[] | null>(() => {
 
 // --- Card style (auth pages) ---
 const cardStyle = ref('glass-default')
+const cardStyleOriginal = ref('glass-default')
 
 const isAuthScope = computed(() => AUTH_SCOPES.has(pageScope.value))
 
@@ -243,6 +244,7 @@ const bgEffect = computed({
 
 const isBgDirty = computed(() =>
   JSON.stringify(pageBgEffects.value) !== pageBgEffectsOriginal.value
+  || cardStyle.value !== cardStyleOriginal.value
 )
 
 /** Which pages have overrides (effect !== 'none') */
@@ -353,6 +355,14 @@ const { loading } = usePageLoad(async () => {
       }
     }
     pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
+    // Load card style
+    if (rawPages) {
+      const parsed = JSON.parse(rawPages)
+      if (parsed._cardStyle) {
+        cardStyle.value = parsed._cardStyle
+        cardStyleOriginal.value = parsed._cardStyle
+      }
+    }
   } catch {
     // Non-critical
   }
@@ -495,9 +505,10 @@ function save() {
       // Save per-page background effects if changed
       if (isBgDirty.value) {
         await updateSettings({
-          page_bg_effects: JSON.stringify(pageBgEffects.value),
+          page_bg_effects: JSON.stringify({ ...pageBgEffects.value, _cardStyle: cardStyle.value }),
         })
         pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
+        cardStyleOriginal.value = cardStyle.value
       }
       await triggerBuild()
       refreshPreview()
