@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.60.0 - 2026-03-22
+#### Features
+- (**web**) persist card style to backend settings - (a85e57d) - 0xdev
+- (**web**) card style selector in Body panel for auth pages - (6a37e5a) - 0xdev
+#### Tests
+- (**web**) card style integration tests - (c8ddb93) - 0xdev
+
+- - -
+
+## 0.65.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.60.0
+### Global changes
+
+- - -
+
 ## engine-0.55.0 - 2026-03-22
 #### Features
 - (**effects**) starfield light mode — dark dots on light backgrounds - (c9b39b8) - 0xdev
