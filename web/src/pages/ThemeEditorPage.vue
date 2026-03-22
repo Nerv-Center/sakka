@@ -183,7 +183,8 @@ watch(pageScope, (scope) => {
   if (!fixtureRef.value) return
   if (scope === 'homepage' || scope === 'site') fixtureRef.value.activeTab = 'home'
   else if (scope === 'posts') fixtureRef.value.activeTab = 'blog'
-  // login/invitation don't have fixture previews — home is fine as fallback
+  else if (scope === 'login') fixtureRef.value.activeTab = 'login'
+  else if (scope === 'invitation') fixtureRef.value.activeTab = 'invite'
 })
 
 // --- Background effect (per-page) ---

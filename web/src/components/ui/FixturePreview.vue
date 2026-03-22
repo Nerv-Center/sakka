@@ -45,7 +45,12 @@ const tabs = [
   { key: 'blog', label: 'Blog Post' },
   { key: 'wiki', label: 'Wiki Page' },
   { key: 'space', label: 'Space Index' },
+  { key: 'login', label: 'Login' },
+  { key: 'register', label: 'Register' },
+  { key: 'invite', label: 'Invitation' },
 ]
+
+const AUTH_TABS = new Set(['login', 'register', 'invite'])
 
 watch(activeTab, (tab) => {
   emit('update:tab', tab)
@@ -74,10 +79,10 @@ function renderPreview() {
 }
 
 function buildPage(tab: string): string {
-  const themeBase = `${BACKEND}/static/themes/${props.theme}`
   const content = getFixtureContent(tab)
+  const isAuth = AUTH_TABS.has(tab)
 
-  return `<!DOCTYPE html>
+  const head = `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -89,8 +94,22 @@ function buildPage(tab: string): string {
     <style>
     .page-bg { position:fixed; inset:0; z-index:0; background-image:var(--bg-image); background-size:cover; pointer-events:none; }
     ${visibilityCSS()}
+    ${isAuth ? AUTH_STYLES : ''}
     </style>
-</head>
+</head>`
+
+  if (isAuth) {
+    // Auth pages: no header/nav/footer, just centered card on dark bg
+    return `${head}
+<body class="auth-page">
+${content}
+${buildBgEffectScripts()}
+</body>
+</html>`
+  }
+
+  // Normal pages: full site chrome
+  return `${head}
 <body${tab === 'home' ? ' class="page-home"' : ''}>
     <div class="page-bg" aria-hidden="true"></div>
     <header class="site-header">
@@ -189,6 +208,9 @@ function getFixtureContent(tab: string): string {
     case 'wiki': return FIXTURE_WIKI
     case 'space': return FIXTURE_SPACE
     case 'home': return FIXTURE_HOME
+    case 'login': return FIXTURE_LOGIN
+    case 'register': return FIXTURE_REGISTER
+    case 'invite': return FIXTURE_INVITE
     default: return FIXTURE_BLOG
   }
 }
@@ -463,6 +485,115 @@ const FIXTURE_HOME = `
             </a>
         </div>
     </section>
+</div>`
+
+const AUTH_STYLES = `
+    .auth-page {
+      background: #0a0a0a; color: #fff; min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    }
+    .auth-card {
+      position: relative; z-index: 2; width: 380px; max-width: 90vw;
+      background: rgba(10,10,10,0.8); backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.06); padding: 2rem; text-align: center;
+    }
+    .auth-card .brand { font-size: 1.3rem; font-weight: 700; margin-bottom: 0.3rem; }
+    .auth-card .subtitle { font-size: 0.8rem; color: rgba(255,255,255,0.4); margin-bottom: 1.5rem; }
+    .auth-card .field { margin-bottom: 0.75rem; text-align: left; }
+    .auth-card label { display: block; font-size: 0.7rem; font-weight: 500; color: rgba(255,255,255,0.5); margin-bottom: 0.3rem; }
+    .auth-card input {
+      width: 100%; padding: 0.55rem 0.65rem; font-size: 0.8rem;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 6px; color: #fff; outline: none;
+    }
+    .auth-card input:focus { border-color: rgba(99,102,241,0.5); }
+    .auth-card .btn {
+      display: block; width: 100%; padding: 0.65rem; margin-top: 1rem;
+      font-size: 0.85rem; font-weight: 600; border: none; border-radius: 6px;
+      cursor: pointer; transition: background 0.15s;
+    }
+    .auth-card .btn-primary { background: #6366f1; color: #fff; }
+    .auth-card .btn-primary:hover { background: #4f46e5; }
+    .auth-card .btn-outline {
+      background: transparent; border: 1px solid rgba(255,255,255,0.15); color: #fff;
+      margin-top: 0.5rem;
+    }
+    .auth-card .btn-outline:hover { background: rgba(255,255,255,0.06); }
+    .auth-card .divider {
+      display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0;
+      font-size: 0.7rem; color: rgba(255,255,255,0.2);
+    }
+    .auth-card .divider::before, .auth-card .divider::after {
+      content: ''; flex: 1; height: 1px; background: rgba(255,255,255,0.08);
+    }
+    .auth-card .logo {
+      width: 56px; height: 56px; margin: 0 auto 0.75rem;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; display: flex; align-items: center; justify-content: center;
+      font-size: 1.5rem; font-weight: 700; color: rgba(255,255,255,0.6);
+    }
+    .auth-card .role-section {
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+      padding: 0.75rem; margin: 1rem 0; text-align: left; border-radius: 4px;
+    }
+    .auth-card .role-label { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.3); margin-bottom: 0.3rem; }
+    .auth-card .role-badge {
+      display: inline-block; padding: 0.1rem 0.4rem; font-size: 0.65rem; font-weight: 600;
+      text-transform: uppercase; background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.6);
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    .auth-card .expiry { font-size: 0.65rem; color: rgba(255,255,255,0.2); margin-top: 0.75rem; }
+    .auth-card .link { font-size: 0.75rem; color: rgba(99,102,241,0.8); text-decoration: none; }
+`
+
+const FIXTURE_LOGIN = `
+<div class="auth-card">
+    <div class="logo">S</div>
+    <div class="brand">Sakka</div>
+    <div class="subtitle">Sign in to continue</div>
+    <button class="btn btn-outline">Sign in with passkey</button>
+    <div class="divider">or</div>
+    <div class="field">
+        <label>Username</label>
+        <input type="text" placeholder="admin" />
+    </div>
+    <div class="field">
+        <label>Password</label>
+        <input type="password" value="password123" />
+    </div>
+    <button class="btn btn-primary">Sign in</button>
+</div>`
+
+const FIXTURE_REGISTER = `
+<div class="auth-card">
+    <div class="logo">S</div>
+    <div class="brand">Sakka</div>
+    <div class="subtitle">Create your account</div>
+    <div class="field">
+        <label>Username</label>
+        <input type="text" />
+    </div>
+    <div class="field">
+        <label>Password</label>
+        <input type="password" />
+    </div>
+    <button class="btn btn-primary">Create account</button>
+    <p style="margin-top:0.75rem"><a href="#" class="link">Already have an account? Sign in</a></p>
+</div>`
+
+const FIXTURE_INVITE = `
+<div class="auth-card">
+    <div style="font-size:0.7rem;color:rgba(255,255,255,0.4);margin-bottom:1.25rem">You've been invited to join</div>
+    <div class="logo">S</div>
+    <div class="brand">Sakka Blog</div>
+    <div class="subtitle">A place for ideas, tutorials, and documentation.</div>
+    <div class="role-section">
+        <div class="role-label">You're invited as</div>
+        <div class="role-badge">Editor</div>
+    </div>
+    <button class="btn btn-primary" style="border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06)">Accept Invitation</button>
+    <div class="expiry">Expires in 2 days, 14 hours</div>
 </div>`
 </script>
 
