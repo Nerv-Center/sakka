@@ -582,25 +582,17 @@ function refreshPreview() {
         </div>
 
         <!-- Page scope selector -->
-        <div class="flex items-center ml-3 pl-3 border-l border-gray-200 gap-1.5">
-          <div
-            :class="PAGE_SCOPE_OPTIONS.find(o => o.value === pageScope)?.icon"
-            class="text-sm"
-            :style="{ color: pageScope !== 'site' ? '#4f46e5' : '#9ca3af' }"
-          />
-          <select
+        <div class="flex items-center ml-3 pl-3 border-l border-gray-200">
+          <SearchSelect
             v-model="pageScope"
-            class="px-1 py-1 text-xs rounded-md border-none outline-none cursor-pointer bg-transparent"
-            :class="pageScope !== 'site' ? 'text-indigo-600 font-semibold' : 'text-gray-500'"
-          >
-            <option v-for="opt in PAGE_SCOPE_OPTIONS" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-          <div
-            v-if="pageScope !== 'site' && pageOverrideIndicators[pageScope]"
-            class="w-1.5 h-1.5 rounded-full bg-indigo-500"
-            title="Has overrides"
+            :options="PAGE_SCOPE_OPTIONS"
+            label-key="label"
+            value-key="value"
+            icon-key="icon"
+            :icon="PAGE_SCOPE_OPTIONS.find(o => o.value === pageScope)?.icon || 'i-carbon-earth'"
+            placeholder="All pages"
+            :clearable="false"
+            size="sm"
           />
         </div>
       </template>
