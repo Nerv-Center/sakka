@@ -165,21 +165,86 @@ const originalVars = computed(() =>
   editMode.value === 'light' ? originalVarsLight.value : originalVarsDark.value,
 )
 
-// --- Background effect ---
-const bgEffect = ref<BgEffect>({
+// --- Page scope for per-page overrides ---
+type PageScope = 'site' | 'homepage' | 'posts' | 'login' | 'invitation'
+
+const pageScope = ref<PageScope>('site')
+
+const PAGE_SCOPE_OPTIONS = [
+  { label: 'All pages (site-wide)', value: 'site', icon: 'i-carbon-earth' },
+  { label: 'Homepage', value: 'homepage', icon: 'i-carbon-home' },
+  { label: 'Posts', value: 'posts', icon: 'i-carbon-document' },
+  { label: 'Login / Register', value: 'login', icon: 'i-carbon-locked' },
+  { label: 'Invitation landing', value: 'invitation', icon: 'i-carbon-send-alt' },
+]
+
+// Sync preview tab when page scope changes
+watch(pageScope, (scope) => {
+  if (!fixtureRef.value) return
+  if (scope === 'homepage' || scope === 'site') fixtureRef.value.activeTab = 'home'
+  else if (scope === 'posts') fixtureRef.value.activeTab = 'blog'
+  // login/invitation don't have fixture previews — home is fine as fallback
+})
+
+// --- Background effect (per-page) ---
+const DEFAULT_BG_EFFECT: BgEffect = {
   effect: 'none',
-  target: '.home',
   stars: 600,
   drift: 'left',
   speed: 'normal',
   shooting: true,
   parallax: true,
+}
+
+/** Per-page bg effect overrides. 'site' is the site-wide default. */
+const pageBgEffects = ref<Record<PageScope, BgEffect>>({
+  site: { ...DEFAULT_BG_EFFECT },
+  homepage: { ...DEFAULT_BG_EFFECT },
+  posts: { ...DEFAULT_BG_EFFECT },
+  login: { ...DEFAULT_BG_EFFECT },
+  invitation: { ...DEFAULT_BG_EFFECT },
 })
-const bgEffectOriginal = ref('')
+const pageBgEffectsOriginal = ref('')
+
+/** The bg effect for the currently selected page scope */
+const bgEffect = computed({
+  get: () => pageBgEffects.value[pageScope.value],
+  set: (v: BgEffect) => {
+    pageBgEffects.value = { ...pageBgEffects.value, [pageScope.value]: v }
+  },
+})
 
 const isBgDirty = computed(() =>
-  JSON.stringify(bgEffect.value) !== bgEffectOriginal.value
+  JSON.stringify(pageBgEffects.value) !== pageBgEffectsOriginal.value
 )
+
+/** Which pages have overrides (effect !== 'none') */
+/** The bg effect to pass to FixturePreview — page-specific or site-wide fallback, with target injected */
+const activeBgEffectForPreview = computed(() => {
+  const PAGE_TARGETS: Record<PageScope, string> = {
+    site: 'body',
+    homepage: '.home',
+    posts: 'body',
+    login: 'body',
+    invitation: 'body',
+  }
+  const eff = bgEffect.value
+  if (eff.effect !== 'none') return { ...eff, target: PAGE_TARGETS[pageScope.value] }
+  const siteEff = pageBgEffects.value.site
+  if (siteEff.effect !== 'none') return { ...siteEff, target: PAGE_TARGETS.site }
+  return null
+})
+
+const pageOverrideIndicators = computed(() => {
+  const e = pageBgEffects.value
+  return {
+    site: e.site.effect !== 'none',
+    homepage: e.homepage.effect !== 'none',
+    posts: e.posts.effect !== 'none',
+    login: e.login.effect !== 'none',
+    invitation: e.invitation.effect !== 'none',
+  }
+})
 
 // --- Background panel helpers ---
 const currentBgColor = computed(() => {
@@ -251,12 +316,22 @@ const { loading } = usePageLoad(async () => {
   // Load background effect config from DB
   try {
     const settings = await getSettings()
-    const raw = settings.runtime_settings['site.homepage_bg_effect']
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      bgEffect.value = { ...bgEffect.value, ...parsed }
+    // New per-page format
+    const rawPages = settings.runtime_settings['site.page_bg_effects']
+    if (rawPages) {
+      const parsed = JSON.parse(rawPages)
+      for (const key of ['site', 'homepage', 'posts', 'login', 'invitation'] as PageScope[]) {
+        if (parsed[key]) pageBgEffects.value[key] = { ...DEFAULT_BG_EFFECT, ...parsed[key] }
+      }
+    } else {
+      // Legacy: migrate single homepage_bg_effect
+      const rawLegacy = settings.runtime_settings['site.homepage_bg_effect']
+      if (rawLegacy) {
+        const parsed = JSON.parse(rawLegacy)
+        pageBgEffects.value.homepage = { ...DEFAULT_BG_EFFECT, ...parsed }
+      }
     }
-    bgEffectOriginal.value = JSON.stringify(bgEffect.value)
+    pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
   } catch {
     // Non-critical
   }
@@ -379,12 +454,12 @@ function save() {
       await updateThemeFile(themeSlug, 'static/style.css', fileContent.value)
       originalContent.value = fileContent.value
       snapshotOriginalVars()
-      // Save background effect if changed
+      // Save per-page background effects if changed
       if (isBgDirty.value) {
         await updateSettings({
-          homepage_bg_effect: JSON.stringify(bgEffect.value),
+          page_bg_effects: JSON.stringify(pageBgEffects.value),
         })
-        bgEffectOriginal.value = JSON.stringify(bgEffect.value)
+        pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
       }
       await triggerBuild()
       refreshPreview()
@@ -482,13 +557,36 @@ function refreshPreview() {
             Dark
           </button>
         </div>
+
+        <!-- Page scope selector -->
+        <div class="flex items-center ml-3 pl-3 border-l border-gray-200 gap-1.5">
+          <div
+            :class="PAGE_SCOPE_OPTIONS.find(o => o.value === pageScope)?.icon"
+            class="text-sm"
+            :style="{ color: pageScope !== 'site' ? '#4f46e5' : '#9ca3af' }"
+          />
+          <select
+            v-model="pageScope"
+            class="px-1 py-1 text-xs rounded-md border-none outline-none cursor-pointer bg-transparent"
+            :class="pageScope !== 'site' ? 'text-indigo-600 font-semibold' : 'text-gray-500'"
+          >
+            <option v-for="opt in PAGE_SCOPE_OPTIONS" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+          <div
+            v-if="pageScope !== 'site' && pageOverrideIndicators[pageScope]"
+            class="w-1.5 h-1.5 rounded-full bg-indigo-500"
+            title="Has overrides"
+          />
+        </div>
       </template>
 
       <template #preview>
         <FixturePreview
           ref="fixtureRef"
           :theme="themeSlug"
-          :bg-effect="bgEffect.effect !== 'none' ? bgEffect : null"
+          :bg-effect="activeBgEffectForPreview"
           class="flex-1"
           @loaded="syncPreviewMode"
         />
@@ -552,6 +650,24 @@ function refreshPreview() {
             :read-only="isReadOnly"
             @refresh="loadFonts(); refreshPreview()"
           />
+        </div>
+
+        <!-- Override / inherit indicator (background panel only) -->
+        <div v-if="activeGroup === 'background' && pageScope !== 'site'">
+          <div v-if="bgEffect.effect !== 'none'" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-indigo-50 ring-1 ring-indigo-200 text-xs text-indigo-700">
+            <span class="flex items-center gap-1.5">
+              <div class="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+              {{ PAGE_SCOPE_OPTIONS.find(o => o.value === pageScope)?.label }} override
+            </span>
+            <button
+              class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer text-xs underline underline-offset-2"
+              @click="bgEffect = { ...DEFAULT_BG_EFFECT }"
+            >Clear</button>
+          </div>
+          <div v-else class="flex items-center gap-1.5 px-2.5 py-1.5 mb-3 rounded-md bg-emerald-50 ring-1 ring-emerald-200 text-xs text-emerald-700">
+            <div class="i-carbon-arrow-left text-xs" />
+            Inheriting from site-wide
+          </div>
         </div>
 
         <!-- Background panel (consolidated: solid + gradient + image + effect) -->

@@ -11,12 +11,16 @@ export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
 
 export interface BgEffect {
   effect: string
-  target: string
+  /** Starfield options */
   stars: number
   drift: string
   speed: string
   shooting: boolean
   parallax: boolean
+  /** Generic options for other effects */
+  scheme?: number
+  density?: number
+  [key: string]: unknown
 }
 
 const CSS_BG_PRESETS = [
@@ -243,6 +247,13 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
       >
         <option value="none">None</option>
         <option value="starfield">Starfield</option>
+        <option value="topographic">Topographic</option>
+        <option value="camouflage">Camouflage</option>
+        <option value="lava">Lava Lamp</option>
+        <option value="prism">Prism</option>
+        <option value="mondrian">Mondrian</option>
+        <option value="grain">Film Grain</option>
+        <option value="pappi">Pappi</option>
       </select>
 
       <template v-if="bgEffect.effect !== 'none'">
@@ -306,16 +317,6 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
           </label>
         </div>
 
-        <label class="bg-sublabel">Coverage</label>
-        <select
-          :value="bgEffect.target"
-          :disabled="readOnly"
-          class="bg-select"
-          @change="emit('update:bgEffect', { ...bgEffect, target: ($event.target as HTMLSelectElement).value })"
-        >
-          <option value="body">Full page (header + content + footer)</option>
-          <option value=".home">Homepage content only</option>
-        </select>
       </template>
     </div>
 

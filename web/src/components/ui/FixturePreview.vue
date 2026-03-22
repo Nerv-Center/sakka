@@ -60,7 +60,7 @@ watch(() => props.customCss, () => renderPreview())
 watch(() => props.bgEffect, () => renderPreview(), { deep: true })
 
 onMounted(async () => {
-  await fetchBgScript()
+  await fetchBgScripts()
   renderPreview()
 })
 
@@ -151,23 +151,29 @@ function syncVisibilityCSS() {
   } catch { /* iframe not ready */ }
 }
 
+let _effectsScriptCache: string | null = null
 let _bgScriptCache: string | null = null
 
-async function fetchBgScript(): Promise<string> {
-  if (_bgScriptCache) return _bgScriptCache
+async function fetchBgScripts(): Promise<void> {
+  if (_effectsScriptCache !== null) return
   try {
-    const resp = await fetch(`${BACKEND}/static/themes/default/backgrounds.js`)
-    _bgScriptCache = await resp.text()
+    const [effectsResp, bgResp] = await Promise.all([
+      fetch(`${BACKEND}/static/themes/default/sakka-effects.min.js`),
+      fetch(`${BACKEND}/static/themes/default/backgrounds.js`),
+    ])
+    _effectsScriptCache = await effectsResp.text()
+    _bgScriptCache = await bgResp.text()
   } catch {
+    _effectsScriptCache = ''
     _bgScriptCache = ''
   }
-  return _bgScriptCache
 }
 
 function buildBgEffectScripts(): string {
   const cfg = props.bgEffect
-  if (!cfg || cfg.effect === 'none' || !_bgScriptCache) return ''
+  if (!cfg || cfg.effect === 'none' || !_effectsScriptCache || !_bgScriptCache) return ''
   return `<script>window.__sakka_bg=${JSON.stringify(cfg)};</` + `script>
+<script>${_effectsScriptCache}</` + `script>
 <script>${_bgScriptCache}</` + `script>`
 }
 
