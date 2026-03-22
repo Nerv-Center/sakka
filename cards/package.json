@@ -1,0 +1,21 @@
+{
+  "name": "sakka-cards",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Headless card templates for Sakka — structural designs that inherit colors from theme CSS variables.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --minify --format=iife --global-name=SakkaCards --outfile=dist/sakka-cards.iife.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "esbuild": "^0.27.4",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.1"
+  }
+}
