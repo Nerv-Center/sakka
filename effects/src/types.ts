@@ -107,6 +107,8 @@ export interface StarfieldOptions extends Canvas2DEffectOptions {
   shooting?: boolean
   /** Enable mouse parallax (default: true) */
   parallax?: boolean
+  /** Use dark dots on light background instead of light dots on dark (default: false) */
+  invertColors?: boolean
 }
 
 /** All effect names */

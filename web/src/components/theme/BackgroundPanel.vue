@@ -16,7 +16,7 @@ export interface BgEffect {
 
 const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   none: {},
-  starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true },
+  starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true, invertColors: false },
   topographic: { speed: 3, density: 20, colorScheme: 'white' },
   camouflage: { scheme: 0 },
   lava: { speed: 5, chroma: 0, scheme: 0 },
@@ -313,6 +313,11 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
             <input type="checkbox" :checked="bgEffect.parallax" :disabled="readOnly" class="accent-indigo-500"
               @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
             > Mouse parallax
+          </label>
+          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+            <input type="checkbox" :checked="bgEffect.invertColors" :disabled="readOnly" class="accent-indigo-500"
+              @change="emit('update:bgEffect', { ...bgEffect, invertColors: ($event.target as HTMLInputElement).checked })"
+            > Light mode (dark dots)
           </label>
         </div>
       </template>

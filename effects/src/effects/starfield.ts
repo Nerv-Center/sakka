@@ -20,11 +20,18 @@ interface LayerDef {
   count: number; maxR: number; speed: number; color: number[]
 }
 
-const LAYER_DEFS: LayerDef[] = [
+const LAYER_DEFS_DARK: LayerDef[] = [
   { count: 700, maxR: 0.6, speed: 0.015, color: [255, 255, 255] },      // dust
   { count: 250, maxR: 1.0, speed: 0.025, color: [255, 255, 255] },      // normal
   { count: 80,  maxR: 1.4, speed: 0.04,  color: [190, 210, 255] },      // blue-white
   { count: 20,  maxR: 2.0, speed: 0.05,  color: [220, 230, 255] },      // prominent
+]
+
+const LAYER_DEFS_LIGHT: LayerDef[] = [
+  { count: 700, maxR: 0.6, speed: 0.015, color: [80, 80, 100] },        // dust
+  { count: 250, maxR: 1.0, speed: 0.025, color: [60, 60, 80] },         // normal
+  { count: 80,  maxR: 1.4, speed: 0.04,  color: [50, 60, 120] },        // blue-tinted
+  { count: 20,  maxR: 2.0, speed: 0.05,  color: [40, 50, 100] },        // prominent
 ]
 
 const DRIFT_VECTORS: Record<string, { x: number; y: number }> = {
@@ -48,6 +55,7 @@ export function createStarfield(opts: StarfieldOptions): EffectInstance {
   let speedPreset = opts.speed ?? 'normal'
   let showShooting = opts.shooting ?? true
   let mouseParallax = opts.parallax ?? true
+  let invertColors = opts.invertColors ?? false
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   let stars: Star[] = []
@@ -61,9 +69,10 @@ export function createStarfield(opts: StarfieldOptions): EffectInstance {
   function initStars() {
     stars = []
     const w = screen.width, h = screen.height
-    const scale = starCount / 600 // scale layer counts relative to default
+    const scale = starCount / 600
+    const layerDefs = invertColors ? LAYER_DEFS_LIGHT : LAYER_DEFS_DARK
 
-    for (const layer of LAYER_DEFS) {
+    for (const layer of layerDefs) {
       const count = Math.round(layer.count * scale)
       for (let i = 0; i < count; i++) {
         const twinkleStyle = Math.random()
@@ -171,8 +180,9 @@ export function createStarfield(opts: StarfieldOptions): EffectInstance {
       const tailX = ss.x - ss.vx * (ss.len / 6)
       const tailY = ss.y - ss.vy * (ss.len / 6)
       const grad = ctx.createLinearGradient(tailX, tailY, ss.x, ss.y)
-      grad.addColorStop(0, 'rgba(255,255,255,0)')
-      grad.addColorStop(1, `rgba(255,255,255,${ss.life * 0.8})`)
+      const sc = invertColors ? '60,60,80' : '255,255,255'
+      grad.addColorStop(0, `rgba(${sc},0)`)
+      grad.addColorStop(1, `rgba(${sc},${ss.life * 0.8})`)
       ctx.beginPath()
       ctx.moveTo(tailX, tailY)
       ctx.lineTo(ss.x, ss.y)
@@ -213,6 +223,7 @@ export function createStarfield(opts: StarfieldOptions): EffectInstance {
       if (o.speed != null) speedPreset = o.speed as string
       if (o.shooting != null) showShooting = o.shooting as boolean
       if (o.parallax != null) mouseParallax = o.parallax as boolean
+      if (o.invertColors != null) invertColors = o.invertColors as boolean
       initStars()
     },
     resize() {
