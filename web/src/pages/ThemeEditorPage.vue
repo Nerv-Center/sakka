@@ -425,9 +425,7 @@ watch(editMode, () => {
 
 watch(activeGroup, (group) => {
   // Auto-switch preview to homepage when entering Background tab
-  if (group === 'background' && fixtureRef.value) {
-    fixtureRef.value.activeTab = 'home'
-  }
+  // Don't override the preview tab when switching panels — respect the user's selection
 })
 
 // --- Shared helpers ---

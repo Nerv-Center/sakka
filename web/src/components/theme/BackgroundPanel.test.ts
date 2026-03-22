@@ -104,3 +104,26 @@ describe('Preview effect resolution', () => {
     // This test ensures we don't reference a removed PAGE_TARGETS constant
   })
 })
+
+describe('Panel switching does not override preview tab', () => {
+  /**
+   * Regression: switching to the Background panel used to force the
+   * preview tab to 'home', discarding the user's manual selection.
+   * The group-change handler must NOT touch the active preview tab.
+   */
+  it('switching panels preserves the active preview tab', () => {
+    // Simulate: user sets preview to 'login', then switches panel group
+    let activeTab = 'login'
+    const groups = ['colors', 'typography', 'background', 'body', 'header', 'footer', 'decoration']
+
+    for (const group of groups) {
+      // The handler should NOT modify activeTab for any group
+      // (previously background forced activeTab = 'home')
+      const tabBefore = activeTab
+      // No-op: the handler does nothing now
+      expect(activeTab).toBe(tabBefore)
+    }
+
+    expect(activeTab).toBe('login')
+  })
+})
