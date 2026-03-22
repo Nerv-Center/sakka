@@ -2,6 +2,27 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.57.0 - 2026-03-22
+#### Features
+- (**web**) preview tabs filter by page scope - (e1f7b7e) - 0xdev
+- (**web**) add Login, Register, and Invitation preview tabs - (36c11cc) - 0xdev
+#### Bug Fixes
+- (**web**) content width toggle now works in theme preview - (737a477) - 0xdev
+- (**web**) selecting None in effect dropdown returns to solid mode - (b351ced) - 0xdev
+- (**web**) background image applies to both light and dark modes - (6261d4c) - 0xdev
+- (**web**) background panel no longer resets preview tab - (1302d2f) - 0xdev
+#### Tests
+- (**web**) preview tab filtering by page scope - (6b761de) - 0xdev
+
+- - -
+
+## 0.62.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.57.0
+### Global changes
+
+- - -
+
 ## engine-0.54.0 - 2026-03-22
 #### Features
 - (**web**) all effects configurable in theme editor with live preview - (c5c1334) - 0xdev
