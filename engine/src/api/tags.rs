@@ -95,6 +95,7 @@ mod tests {
             mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

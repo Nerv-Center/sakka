@@ -115,6 +115,8 @@ pub struct AppState {
     /// Key = sha256(raw_token); value = (html_string, creation Instant). TTL: 60 s.
     /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
     pub preview_store: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
+    /// IP reputation checker (optional — only active when configured with API keys).
+    pub ip_reputation: Option<Arc<crate::ip_reputation::IpReputationChecker>>,
 }
 
 impl AppState {
@@ -419,6 +421,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None, // Configured via settings, not startup config
         });
 
         // Set up file watcher
