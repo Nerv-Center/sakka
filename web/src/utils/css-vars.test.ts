@@ -8,6 +8,7 @@ import {
   parseRangeValue,
   formatRangeValue,
   RANGE_META,
+  ensureRequiredVars,
 } from './css-vars'
 
 describe('classifyValue', () => {
@@ -242,5 +243,76 @@ describe('formatRangeValue', () => {
   it('omits unit when unit is empty', () => {
     expect(formatRangeValue(0.5, RANGE_META['deco-scale'])).toBe('0.5')
     expect(formatRangeValue(1, RANGE_META['deco-opacity'])).toBe('1')
+  })
+})
+
+describe('ensureRequiredVars', () => {
+  it('injects missing vars into :root', () => {
+    const css = ':root {\n    --bg: #fafafa;\n    --bg-image: none;\n}'
+    const result = ensureRequiredVars(css)
+    // bg-image exists so it shouldn't be duplicated
+    expect(result.match(/--bg-image/g)).toHaveLength(1)
+    // bg-size should be injected
+    expect(result).toContain('--bg-size: cover;')
+    expect(result).toContain('--bg-position: center center;')
+    expect(result).toContain('--bg-repeat: no-repeat;')
+    expect(result).toContain('--bg-attachment: scroll;')
+    expect(result).toContain('--bg-opacity: 1;')
+    expect(result).toContain('--bg-blend: normal;')
+  })
+
+  it('does nothing when all vars already exist', () => {
+    const css = `:root {
+    --bg: #fafafa;
+    --bg-image: none;
+    --bg-size: cover;
+    --bg-position: center center;
+    --bg-repeat: no-repeat;
+    --bg-attachment: scroll;
+    --bg-opacity: 1;
+    --bg-blend: normal;
+    --deco-image: none;
+    --deco-x: 50%;
+    --deco-y: 50%;
+    --deco-width: 300px;
+    --deco-scale: 1;
+    --deco-rotate: 0deg;
+    --deco-opacity: 1;
+}`
+    const result = ensureRequiredVars(css)
+    expect(result).toBe(css)
+  })
+
+  it('preserves existing content outside :root', () => {
+    const css = ':root {\n    --bg: #fff;\n}\nbody { color: red; }'
+    const result = ensureRequiredVars(css)
+    expect(result).toContain('body { color: red; }')
+    expect(result).toContain('--bg-size: cover;')
+  })
+
+  it('returns unchanged CSS when no :root block', () => {
+    const css = 'body { color: red; }'
+    const result = ensureRequiredVars(css)
+    expect(result).toBe(css)
+  })
+
+  it('injected vars are parseable and replaceable', () => {
+    const css = ':root {\n    --bg: #fafafa;\n    --bg-image: none;\n}'
+    const migrated = ensureRequiredVars(css)
+
+    // Parse should find the injected vars
+    const vars = parseCssVars(migrated, 'light')
+    const bgSize = vars.find(v => v.name === 'bg-size')
+    expect(bgSize).toBeDefined()
+    expect(bgSize!.value).toBe('cover')
+
+    const bgRepeat = vars.find(v => v.name === 'bg-repeat')
+    expect(bgRepeat).toBeDefined()
+    expect(bgRepeat!.value).toBe('no-repeat')
+
+    // Replace should work on injected vars
+    const updated = replaceVarInBlock(migrated, /:root\s*\{[^}]+\}/, 'bg-size', 'contain')
+    const vars2 = parseCssVars(updated, 'light')
+    expect(vars2.find(v => v.name === 'bg-size')!.value).toBe('contain')
   })
 })

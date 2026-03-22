@@ -296,3 +296,118 @@ describe('Panel switching does not override preview tab', () => {
     expect(activeTab).toBe('login')
   })
 })
+
+// ── Background image controls ──
+
+describe('Background image preview props', () => {
+  /** Replicates the previewBgImage computed in ThemeEditorPage */
+  function buildPreviewBgImage(
+    bgImage: string,
+    bgSize: string,
+    bgPosition: string,
+    bgRepeat: string,
+    bgAttachment: string,
+    bgOpacity: string,
+    bgBlend: string,
+  ) {
+    if (!bgImage || bgImage === 'none') return null
+    return { url: bgImage, size: bgSize, position: bgPosition, repeat: bgRepeat, attachment: bgAttachment, opacity: bgOpacity, blend: bgBlend }
+  }
+
+  /** Replicates buildPageBgStyle from FixturePreview */
+  function buildPageBgStyle(bg: ReturnType<typeof buildPreviewBgImage>, backend: string) {
+    if (!bg || bg.url === 'none') return ''
+    const absUrl = bg.url.replace(
+      /url\((?:["']?)(\/.+?)(?:["']?)\)/g,
+      `url(${backend}$1)`,
+    )
+    return [
+      `background-color:var(--bg)`,
+      `background-image:${absUrl}`,
+      `background-size:${bg.size === 'custom' ? 'auto' : bg.size}`,
+      `background-position:${bg.position}`,
+      `background-repeat:${bg.repeat}`,
+      `background-attachment:${bg.attachment}`,
+      `opacity:${bg.opacity}`,
+      `mix-blend-mode:${bg.blend}`,
+    ].join(';')
+  }
+
+  it('returns null when no image is set', () => {
+    expect(buildPreviewBgImage('none', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')).toBeNull()
+  })
+
+  it('returns null for empty string', () => {
+    expect(buildPreviewBgImage('', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')).toBeNull()
+  })
+
+  it('builds props with all fields from CSS vars', () => {
+    const result = buildPreviewBgImage('url(/media/test.jpg)', 'contain', 'top left', 'no-repeat', 'fixed', '0.8', 'multiply')
+    expect(result).toEqual({
+      url: 'url(/media/test.jpg)',
+      size: 'contain',
+      position: 'top left',
+      repeat: 'no-repeat',
+      attachment: 'fixed',
+      opacity: '0.8',
+      blend: 'multiply',
+    })
+  })
+
+  it('resolves relative URLs to absolute for blob iframe', () => {
+    const bg = buildPreviewBgImage('url(/media/photo.jpg)', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')
+    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    expect(style).toContain('url(http://localhost:4444/media/photo.jpg)')
+    expect(style).not.toContain('url(/media/')
+  })
+
+  it('includes background-color to prevent void rendering artifacts', () => {
+    const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'contain', 'center center', 'no-repeat', 'scroll', '1', 'normal')
+    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    expect(style).toContain('background-color:var(--bg)')
+  })
+
+  it('sets background-repeat from props (no-repeat prevents tiling)', () => {
+    const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'contain', 'center center', 'no-repeat', 'scroll', '1', 'normal')
+    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    expect(style).toContain('background-repeat:no-repeat')
+  })
+
+  it('maps custom size to auto', () => {
+    const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'custom', 'center center', 'no-repeat', 'scroll', '1', 'normal')
+    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    expect(style).toContain('background-size:auto')
+  })
+
+  it('passes through standard size values unchanged', () => {
+    for (const size of ['cover', 'contain', 'auto']) {
+      const bg = buildPreviewBgImage('url(/media/bg.jpg)', size, 'center center', 'no-repeat', 'scroll', '1', 'normal')
+      const style = buildPageBgStyle(bg, 'http://localhost:4444')
+      expect(style).toContain(`background-size:${size}`)
+    }
+  })
+
+  it('returns empty string when bg is null', () => {
+    expect(buildPageBgStyle(null, 'http://localhost:4444')).toBe('')
+  })
+
+  it('includes opacity and blend mode', () => {
+    const bg = buildPreviewBgImage('url(/media/bg.jpg)', 'cover', 'center center', 'no-repeat', 'scroll', '0.5', 'screen')
+    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    expect(style).toContain('opacity:0.5')
+    expect(style).toContain('mix-blend-mode:screen')
+  })
+
+  it('handles URLs with spaces or special chars', () => {
+    const bg = buildPreviewBgImage('url(/media/my photo (1).jpg)', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')
+    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    expect(style).toContain('http://localhost:4444/media/my photo (1).jpg')
+  })
+
+  it('does not mangle data: URLs', () => {
+    const bg = buildPreviewBgImage('url(data:image/png;base64,abc123)', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')
+    const style = buildPageBgStyle(bg, 'http://localhost:4444')
+    // data: URLs don't start with / so the regex shouldn't touch them
+    expect(style).toContain('url(data:image/png;base64,abc123)')
+  })
+})
