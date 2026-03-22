@@ -503,56 +503,57 @@ const AUTH_STYLES = `
     }
     .auth-card {
       position: relative; z-index: 2; width: 380px; max-width: 90vw;
-      background: rgba(10,10,10,0.8); backdrop-filter: blur(20px);
-      border: 1px solid rgba(255,255,255,0.06); padding: 2rem; text-align: center;
+      background: var(--content-bg, var(--card-bg));
+      border: 1px solid var(--border);
+      border-radius: var(--content-radius, 0);
+      padding: 2rem; text-align: center;
+      color: var(--fg);
     }
     .auth-card .brand { font-size: 1.3rem; font-weight: 700; margin-bottom: 0.3rem; }
-    .auth-card .subtitle { font-size: 0.8rem; color: rgba(255,255,255,0.4); margin-bottom: 1.5rem; }
+    .auth-card .subtitle { font-size: 0.8rem; color: var(--muted); margin-bottom: 1.5rem; }
     .auth-card .field { margin-bottom: 0.75rem; text-align: left; }
-    .auth-card label { display: block; font-size: 0.7rem; font-weight: 500; color: rgba(255,255,255,0.5); margin-bottom: 0.3rem; }
+    .auth-card label { display: block; font-size: 0.7rem; font-weight: 500; color: var(--muted); margin-bottom: 0.3rem; }
     .auth-card input {
       width: 100%; padding: 0.55rem 0.65rem; font-size: 0.8rem;
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 6px; color: #fff; outline: none;
+      background: var(--code-bg); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--fg); outline: none;
     }
-    .auth-card input:focus { border-color: rgba(99,102,241,0.5); }
+    .auth-card input:focus { border-color: var(--accent); }
     .auth-card .btn {
       display: block; width: 100%; padding: 0.65rem; margin-top: 1rem;
       font-size: 0.85rem; font-weight: 600; border: none; border-radius: 6px;
       cursor: pointer; transition: background 0.15s;
     }
-    .auth-card .btn-primary { background: #6366f1; color: #fff; }
-    .auth-card .btn-primary:hover { background: #4f46e5; }
+    .auth-card .btn-primary { background: var(--accent); color: #fff; }
     .auth-card .btn-outline {
-      background: transparent; border: 1px solid rgba(255,255,255,0.15); color: #fff;
+      background: transparent; border: 1px solid var(--border); color: var(--fg);
       margin-top: 0.5rem;
     }
-    .auth-card .btn-outline:hover { background: rgba(255,255,255,0.06); }
     .auth-card .divider {
       display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0;
-      font-size: 0.7rem; color: rgba(255,255,255,0.2);
+      font-size: 0.7rem; color: var(--muted);
     }
     .auth-card .divider::before, .auth-card .divider::after {
-      content: ''; flex: 1; height: 1px; background: rgba(255,255,255,0.08);
+      content: ''; flex: 1; height: 1px; background: var(--border);
     }
     .auth-card .logo {
       width: 56px; height: 56px; margin: 0 auto 0.75rem;
-      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+      background: var(--code-bg); border: 1px solid var(--border);
       border-radius: 12px; display: flex; align-items: center; justify-content: center;
-      font-size: 1.5rem; font-weight: 700; color: rgba(255,255,255,0.6);
+      font-size: 1.5rem; font-weight: 700; color: var(--fg);
     }
     .auth-card .role-section {
-      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+      background: var(--code-bg); border: 1px solid var(--border);
       padding: 0.75rem; margin: 1rem 0; text-align: left; border-radius: 4px;
     }
-    .auth-card .role-label { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.3); margin-bottom: 0.3rem; }
+    .auth-card .role-label { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.3rem; }
     .auth-card .role-badge {
       display: inline-block; padding: 0.1rem 0.4rem; font-size: 0.65rem; font-weight: 600;
-      text-transform: uppercase; background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.6);
-      border: 1px solid rgba(255,255,255,0.1);
+      text-transform: uppercase; background: var(--code-bg); color: var(--muted);
+      border: 1px solid var(--border);
     }
-    .auth-card .expiry { font-size: 0.65rem; color: rgba(255,255,255,0.2); margin-top: 0.75rem; }
-    .auth-card .link { font-size: 0.75rem; color: rgba(99,102,241,0.8); text-decoration: none; }
+    .auth-card .expiry { font-size: 0.65rem; color: var(--muted); margin-top: 0.75rem; }
+    .auth-card .link { font-size: 0.75rem; color: var(--accent); text-decoration: none; }
 `
 
 const FIXTURE_LOGIN = `

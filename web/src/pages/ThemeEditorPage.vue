@@ -189,10 +189,10 @@ watch(pageScope, (scope) => {
 
 const AUTH_SCOPES = new Set(['login', 'invitation'])
 
-/** Hide header/footer/body/decoration groups for auth page scopes */
+/** Hide irrelevant groups for auth page scopes — keep Body for card styling */
 const visibleGroups = computed(() => {
   if (AUTH_SCOPES.has(pageScope.value)) {
-    return VAR_GROUPS.filter(g => !['header', 'footer', 'body', 'decoration'].includes(g.key))
+    return VAR_GROUPS.filter(g => !['header', 'footer', 'decoration'].includes(g.key))
   }
   return VAR_GROUPS
 })
