@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.55.0 - 2026-03-22
+#### Features
+- (**effects**) starfield light mode — dark dots on light backgrounds - (c9b39b8) - 0xdev
+- add sakka-cards package — headless card templates - (fd574c1) - 0xdev
+
+- - -
+
+## web-0.59.0 - 2026-03-22
+#### Features
+- (**effects**) starfield light mode — dark dots on light backgrounds - (c9b39b8) - 0xdev
+- (**web**) auth card uses theme variables — works in light and dark mode - (cd6d0bb) - 0xdev
+
+- - -
+
+## 0.64.0 - 2026-03-22
+### Package updates
+- web bumped to web-0.59.0
+- engine bumped to engine-0.55.0
+### Global changes
+#### Features
+- (**effects**) starfield light mode — dark dots on light backgrounds - (c9b39b8) - 0xdev
+- add sakka-cards package — headless card templates - (fd574c1) - 0xdev
+
+- - -
+
 ## web-0.58.0 - 2026-03-22
 #### Features
 - (**web**) hide irrelevant controls for auth page scopes - (ad06121) - 0xdev
