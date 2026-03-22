@@ -14,6 +14,7 @@ export interface RangeMeta {
 }
 
 export const RANGE_META: Record<string, RangeMeta> = {
+  'bg-opacity':   { min: 0,   max: 1,   step: 0.05, unit: '' },
   'deco-x':       { min: -50, max: 150, step: 1,    unit: '%' },
   'deco-y':       { min: -50, max: 150, step: 1,    unit: '%' },
   'deco-width':   { min: 50,  max: 800, step: 10,   unit: 'px' },
@@ -29,6 +30,13 @@ export const KIND_OVERRIDES: Record<string, CssVarKind> = {
   'content-bg': 'color',
   'footer-bg': 'color',
   'font-family': 'font',
+  // bg-image controls are rendered by BackgroundPanel, not VarFieldList
+  'bg-size': 'text',
+  'bg-position': 'text',
+  'bg-repeat': 'text',
+  'bg-attachment': 'text',
+  'bg-opacity': 'range',
+  'bg-blend': 'text',
 }
 
 const BLOCK_PATTERNS: Record<string, RegExp> = {
@@ -68,6 +76,51 @@ export function replaceVarInBlock(
   )
 }
 
+/**
+ * CSS vars that must exist in :root for the theme editor to work.
+ * If a theme file is missing any of these, they'll be injected with defaults.
+ */
+export const REQUIRED_VARS: Record<string, string> = {
+  'bg-image': 'none',
+  'bg-size': 'cover',
+  'bg-position': 'center center',
+  'bg-repeat': 'no-repeat',
+  'bg-attachment': 'scroll',
+  'bg-opacity': '1',
+  'bg-blend': 'normal',
+  'deco-image': 'none',
+  'deco-x': '50%',
+  'deco-y': '50%',
+  'deco-width': '300px',
+  'deco-scale': '1',
+  'deco-rotate': '0deg',
+  'deco-opacity': '1',
+}
+
+/**
+ * Ensure all required CSS vars exist in the :root block.
+ * Injects missing vars with their default values before the closing brace.
+ */
+export function ensureRequiredVars(css: string): string {
+  const rootMatch = css.match(/:root\s*\{([^}]+)\}/)
+  if (!rootMatch) return css
+
+  const body = rootMatch[1]
+  const missing: string[] = []
+  for (const [name, defaultVal] of Object.entries(REQUIRED_VARS)) {
+    if (!new RegExp(`--${name}\\s*:`).test(body)) {
+      missing.push(`    --${name}: ${defaultVal};`)
+    }
+  }
+
+  if (missing.length === 0) return css
+
+  // Insert missing vars before the closing brace of :root
+  return css.replace(/:root\s*\{([^}]+)\}/, (match) =>
+    match.replace(/\}$/, `${missing.join('\n')}\n}`),
+  )
+}
+
 export function classifyValue(value: string): CssVarKind {
   if (/^#[0-9a-f]{3,8}$/i.test(value)) return 'color'
   if (/^rgba?\(/i.test(value)) return 'color'
@@ -86,6 +139,12 @@ const VAR_LABELS: Record<string, string> = {
   'card-bg': 'Card Background',
   'font-family': 'Font',
   'bg-image': 'Background Image',
+  'bg-size': 'Background Size',
+  'bg-position': 'Background Position',
+  'bg-repeat': 'Background Repeat',
+  'bg-attachment': 'Background Attachment',
+  'bg-opacity': 'Background Opacity',
+  'bg-blend': 'Background Blend',
   'deco-image': 'Decoration Image',
   'deco-x': 'Decoration X',
   'deco-y': 'Decoration Y',
@@ -143,7 +202,7 @@ export const VAR_GROUPS: VarGroup[] = [
     key: 'background',
     label: 'Background',
     icon: 'i-carbon-image',
-    vars: ['bg', 'bg-image'], // Rendered by BackgroundPanel, not VarFieldList
+    vars: ['bg', 'bg-image', 'bg-size', 'bg-position', 'bg-repeat', 'bg-attachment', 'bg-opacity', 'bg-blend'], // Rendered by BackgroundPanel, not VarFieldList
   },
   {
     key: 'body',

@@ -233,6 +233,8 @@ export interface UpdateSettings {
   show_title?: boolean
   homepage_theme?: string
   homepage_bg_effect?: string
+  page_bg_effects?: string
+  decoration_layers?: string
   custom_snippets?: string
   crawler_policy?: string
   crawler_seo_index?: boolean

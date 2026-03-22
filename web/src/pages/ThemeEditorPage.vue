@@ -8,7 +8,7 @@ import {
   getSettings, updateSettings,
 } from '@/api/client'
 import type { FontFamily } from '@/api/types'
-import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, varLabel, RANGE_META, VAR_GROUPS, KIND_OVERRIDES } from '@/utils/css-vars'
+import { parseCssVars, classifyValue, colorToHex, replaceVarInBlock, varLabel, RANGE_META, VAR_GROUPS, KIND_OVERRIDES, ensureRequiredVars } from '@/utils/css-vars'
 import type { BaseCssVar } from '@/utils/css-vars'
 import { applySeedToCSS } from '@/utils/seed-palette'
 import { useSaveState } from '@/composables/useSaveState'
@@ -20,6 +20,8 @@ import FontManager from '@/components/theme/FontManager.vue'
 import BackgroundPanel from '@/components/theme/BackgroundPanel.vue'
 import type { BgEffect } from '@/components/theme/BackgroundPanel.vue'
 import BodyPanel from '@/components/theme/BodyPanel.vue'
+import DecorationPanel from '@/components/theme/DecorationPanel.vue'
+import type { DecorationLayer } from '@/types/decoration'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
@@ -269,6 +271,29 @@ const pageOverrideIndicators = computed(() => {
   }
 })
 
+// --- Background image props for live preview ---
+const previewBgImage = computed(() => {
+  const url = currentBgImage.value
+  if (!url || url === 'none') return null
+  return {
+    url,
+    size: currentBgSize.value,
+    position: currentBgPosition.value,
+    repeat: currentBgRepeat.value,
+    attachment: currentBgAttachment.value,
+    opacity: currentBgOpacity.value,
+    blend: currentBgBlend.value,
+  }
+})
+
+// --- Decoration layers (stored in DB as JSON, not CSS vars) ---
+const decoLayers = ref<DecorationLayer[]>([])
+const decoLayersOriginal = ref('[]')
+
+const isDecoDirty = computed(() =>
+  JSON.stringify(decoLayers.value) !== decoLayersOriginal.value
+)
+
 // --- Background panel helpers ---
 const currentBgColor = computed(() => {
   const v = cssVars.value.find(v => v.name === 'bg')
@@ -278,6 +303,36 @@ const currentBgColor = computed(() => {
 const currentBgImage = computed(() => {
   const v = cssVars.value.find(v => v.name === 'bg-image')
   return v?.value ?? 'none'
+})
+
+const currentBgSize = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-size')
+  return v?.value ?? 'cover'
+})
+
+const currentBgPosition = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-position')
+  return v?.value ?? 'center center'
+})
+
+const currentBgRepeat = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-repeat')
+  return v?.value ?? 'no-repeat'
+})
+
+const currentBgAttachment = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-attachment')
+  return v?.value ?? 'scroll'
+})
+
+const currentBgOpacity = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-opacity')
+  return v?.value ?? '1'
+})
+
+const currentBgBlend = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-blend')
+  return v?.value ?? 'normal'
 })
 
 const currentContentBg = computed(() => {
@@ -312,7 +367,7 @@ const activeGroupVars = computed(() => {
 })
 
 // --- Computed ---
-const isDirty = computed(() => fileContent.value !== originalContent.value || isBgDirty.value)
+const isDirty = computed(() => fileContent.value !== originalContent.value || isBgDirty.value || isDecoDirty.value)
 const hasDecoImage = computed(() => {
   const v = cssVarsLight.value.find(v => v.name === 'deco-image')
   return v ? v.value !== 'none' : false
@@ -322,8 +377,10 @@ const hasDecoImage = computed(() => {
 const { loading } = usePageLoad(async () => {
   const styleFile = await getThemeFile(themeSlug, 'static/style.css')
 
-  fileContent.value = styleFile.content
-  originalContent.value = styleFile.content
+  // Ensure all required CSS vars exist (older themes may lack bg-size etc.)
+  const migrated = ensureRequiredVars(styleFile.content)
+  fileContent.value = migrated
+  originalContent.value = migrated
   reparseVars()
   snapshotOriginalVars()
 
@@ -363,6 +420,14 @@ const { loading } = usePageLoad(async () => {
         cardStyleOriginal.value = parsed._cardStyle
       }
     }
+    // Load decoration layers
+    const rawDeco = settings.runtime_settings['site.decoration_layers']
+    if (rawDeco) {
+      try {
+        decoLayers.value = JSON.parse(rawDeco)
+      } catch { /* ignore malformed */ }
+    }
+    decoLayersOriginal.value = JSON.stringify(decoLayers.value)
   } catch {
     // Non-critical
   }
@@ -432,6 +497,23 @@ function updateBgImage(value: string) {
   injectCssVar('bg-image', value)
 }
 
+/** Update a bg-* property in :root (shared across light/dark), like bg-size, bg-position, etc. */
+function updateBgProp(name: string, value: string) {
+  if (isReadOnly.value) return
+  fileContent.value = replaceVarInBlock(
+    fileContent.value, /:root\s*\{[^}]+\}/, name, value,
+  )
+  const v = cssVars.value.find(v => v.name === name)
+  if (v) v.value = value
+  const other = editMode.value === 'light' ? cssVarsDark.value : cssVarsLight.value
+  const ov = other.find(v => v.name === name)
+  if (ov) ov.value = value
+
+  // Set the CSS var on :root (for completeness)
+  injectCssVar(name, value)
+  // Preview updates via the reactive previewBgImage computed → FixturePreview bgImage prop
+}
+
 // --- Seed palette generation ---
 function applySeed() {
   if (isReadOnly.value) return
@@ -468,6 +550,9 @@ function syncPreviewMode() {
     for (const v of cssVars.value) {
       doc.documentElement.style.setProperty(`--${v.name}`, v.value)
     }
+
+    // Note: .page-bg properties are handled via FixturePreview's bgImage prop,
+    // which bakes them into the HTML with absolute URLs for blob iframe context.
   } catch {
     // Cross-origin or iframe not ready
   }
@@ -509,6 +594,13 @@ function save() {
         })
         pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
         cardStyleOriginal.value = cardStyle.value
+      }
+      // Save decoration layers if changed
+      if (isDecoDirty.value) {
+        await updateSettings({
+          decoration_layers: JSON.stringify(decoLayers.value),
+        })
+        decoLayersOriginal.value = JSON.stringify(decoLayers.value)
       }
       await triggerBuild()
       refreshPreview()
@@ -628,6 +720,8 @@ function refreshPreview() {
           :bg-effect="activeBgEffectForPreview"
           :card-style="cardStyle"
           :allowed-tabs="scopeAllowedTabs"
+          :deco-layers="decoLayers"
+          :bg-image="previewBgImage"
           class="flex-1"
           @loaded="syncPreviewMode"
         />
@@ -717,12 +811,19 @@ function refreshPreview() {
           :bg-color="currentBgColor"
           :bg-image="currentBgImage"
           :bg-effect="bgEffect"
+          :bg-size="currentBgSize"
+          :bg-position="currentBgPosition"
+          :bg-repeat="currentBgRepeat"
+          :bg-attachment="currentBgAttachment"
+          :bg-opacity="currentBgOpacity"
+          :bg-blend="currentBgBlend"
           :read-only="isReadOnly"
           :original-bg-color="originalVars['bg']"
           :original-bg-image="originalVars['bg-image']"
           @update:bg-color="updateCssVar('bg', $event)"
           @update:bg-image="updateBgImage($event)"
           @update:bg-effect="bgEffect = $event"
+          @update:bg-prop="updateBgProp"
         />
 
         <!-- Body panel (content area background) -->
@@ -776,8 +877,16 @@ function refreshPreview() {
           class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2"
         >Manual</h3>
 
+        <!-- Decoration panel (layer-based, replaces VarFieldList for decoration group) -->
+        <DecorationPanel
+          v-if="activeGroup === 'decoration'"
+          :layers="decoLayers"
+          :read-only="isReadOnly"
+          @update:layers="decoLayers = $event"
+        />
+
         <!-- Variable fields (groups with custom UI are excluded) -->
-        <div v-if="activeGroupVars.length > 0 && activeGroup !== 'background' && activeGroup !== 'body'">
+        <div v-if="activeGroupVars.length > 0 && !['background', 'body', 'decoration'].includes(activeGroup)">
           <VarFieldList
             :vars="activeGroupVars"
             :read-only="isReadOnly"
@@ -788,7 +897,7 @@ function refreshPreview() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="activeGroup !== 'background' && activeGroup !== 'body' && activeGroupVars.length === 0" class="text-sm text-gray-400">
+        <div v-else-if="!['background', 'body', 'decoration'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
           No {{ editMode }} mode overrides for this group.
         </div>
       </template>

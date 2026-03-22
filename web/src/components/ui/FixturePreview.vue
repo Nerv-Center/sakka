@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 
+import type { DecorationLayer } from '@/types/decoration'
+
 export interface BgEffectConfig {
   effect: string
   target?: string
@@ -9,6 +11,16 @@ export interface BgEffectConfig {
   speed?: string
   shooting?: boolean
   parallax?: boolean
+}
+
+export interface BgImageProps {
+  url: string       // e.g. 'url(/media/foo.jpg)' or 'none'
+  size: string      // cover | contain | auto | custom value
+  position: string  // center center, top left, etc.
+  repeat: string    // no-repeat | repeat | repeat-x | repeat-y
+  attachment: string // scroll | fixed
+  opacity: string   // 0–1
+  blend: string     // normal | multiply | etc.
 }
 
 const props = withDefaults(defineProps<{
@@ -24,12 +36,18 @@ const props = withDefaults(defineProps<{
   allowedTabs?: string[] | null
   /** Card style for auth pages */
   cardStyle?: string
+  /** Decoration layers for live preview */
+  decoLayers?: DecorationLayer[]
+  /** Background image properties for live preview */
+  bgImage?: BgImageProps | null
 }>(), {
   theme: 'default',
   customCss: '',
   bgEffect: null,
   cardStyle: 'glass-default',
   allowedTabs: null,
+  decoLayers: () => [],
+  bgImage: null,
 })
 
 const emit = defineEmits<{
@@ -74,6 +92,8 @@ watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
 watch(() => props.bgEffect, () => renderPreview(), { deep: true })
 watch(() => props.cardStyle, () => renderPreview())
+watch(() => props.decoLayers, () => renderPreview(), { deep: true })
+watch(() => props.bgImage, () => renderPreview(), { deep: true })
 
 onMounted(async () => {
   await fetchBgScripts()
@@ -103,16 +123,25 @@ function buildPage(tab: string): string {
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
     <style>
-    .page-bg { position:fixed; inset:0; z-index:0; background-image:var(--bg-image); background-size:cover; pointer-events:none; }
+    .page-bg { position:fixed; inset:0; z-index:0; pointer-events:none; }
+    .sakka-deco-container { position:fixed; inset:0; z-index:0; pointer-events:none; }
+    .sakka-deco-wallpaper { position:absolute; inset:0; pointer-events:none; }
+    .sakka-deco-floating { position:absolute; pointer-events:none; }
+    [data-theme="dark"] [data-deco-vis="light"] { display:none; }
+    :root:not([data-theme]) [data-deco-vis="dark"], [data-theme="light"] [data-deco-vis="dark"] { display:none; }
     ${visibilityCSS()}
     ${isAuth ? AUTH_STYLES : ''}
     </style>
 </head>`
 
+  const decoHTML = buildDecoLayersHTML()
+  const pageBgStyle = buildPageBgStyle()
+
   if (isAuth) {
     // Auth pages: no header/nav/footer, just centered card on dark bg
     return `${head}
 <body class="auth-page">
+${decoHTML}
 ${content}
 ${buildBgEffectScripts()}
 ${buildCardScript()}
@@ -123,7 +152,8 @@ ${buildCardScript()}
   // Normal pages: full site chrome
   return `${head}
 <body${tab === 'home' ? ' class="page-home"' : ''}>
-    <div class="page-bg" aria-hidden="true"></div>
+    <div class="page-bg" aria-hidden="true"${pageBgStyle ? ` style="${pageBgStyle}"` : ''}></div>
+    ${decoHTML}
     <header class="site-header">
     <nav class="site-nav">
         <a href="#" class="site-title">Sample Site</a>
@@ -232,6 +262,66 @@ function buildBgEffectScripts(): string {
   catch(e) { console.warn('Effect error:', e); }
 })();
 </` + `script>`
+}
+
+function buildPageBgStyle(): string {
+  const bg = props.bgImage
+  if (!bg || bg.url === 'none') return ''
+
+  // Resolve relative URLs to absolute for blob iframe context
+  const absUrl = bg.url.replace(
+    /url\((?:["']?)(\/.+?)(?:["']?)\)/g,
+    `url(${BACKEND}$1)`,
+  )
+
+  return [
+    `background-color:var(--bg)`,
+    `background-image:${absUrl}`,
+    `background-size:${bg.size === 'custom' ? 'auto' : bg.size}`,
+    `background-position:${bg.position}`,
+    `background-repeat:${bg.repeat}`,
+    `background-attachment:${bg.attachment}`,
+    `opacity:${bg.opacity}`,
+    `mix-blend-mode:${bg.blend}`,
+  ].join(';')
+}
+
+function buildDecoLayersHTML(): string {
+  if (!props.decoLayers || props.decoLayers.length === 0) return ''
+
+  const layerDivs = props.decoLayers
+    .filter(l => l.visible)
+    .map((layer, i) => {
+      const vis = `data-deco-vis="${layer.visibility || 'both'}"`
+
+      if (layer.placement === 'wallpaper') {
+        const style = [
+          `z-index:${i}`,
+          `background-image:url(${layer.url})`,
+          `background-size:${layer.size || 'cover'}`,
+          `background-position:${layer.position || 'center center'}`,
+          `background-repeat:${layer.repeat || 'no-repeat'}`,
+          `background-attachment:${layer.attachment || 'scroll'}`,
+          `opacity:${(layer.opacity ?? 100) / 100}`,
+          `mix-blend-mode:${layer.blend || 'normal'}`,
+        ].join(';')
+        return `<div class="sakka-deco-wallpaper" ${vis} style="${style}"></div>`
+      } else {
+        const style = [
+          `z-index:${i}`,
+          `left:${layer.x ?? 50}%`,
+          `top:${layer.y ?? 50}%`,
+          `width:${layer.width || 300}px`,
+          `transform:translate(-50%,-50%) scale(${layer.scale ?? 1}) rotate(${layer.rotate || 0}deg)`,
+          `opacity:${(layer.opacity ?? 100) / 100}`,
+          `mix-blend-mode:${layer.blend || 'normal'}`,
+        ].join(';')
+        return `<div class="sakka-deco-floating" ${vis} style="${style}"><img src="${layer.url}" alt="" style="width:100%;height:auto" draggable="false"></div>`
+      }
+    })
+    .join('\n')
+
+  return `<div class="sakka-deco-container" aria-hidden="true">\n${layerDivs}\n</div>`
 }
 
 function getFixtureContent(tab: string): string {

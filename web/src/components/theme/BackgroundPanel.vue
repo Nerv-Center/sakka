@@ -36,10 +36,19 @@ const CSS_BG_PRESETS = [
   { name: 'Grid', value: 'linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)' },
 ]
 
+import type { BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode } from '@/types/decoration'
+import { BG_POSITIONS, BLEND_MODES } from '@/types/decoration'
+
 const props = defineProps<{
   bgColor: string
   bgImage: string
   bgEffect: BgEffect
+  bgSize: string
+  bgPosition: string
+  bgRepeat: string
+  bgAttachment: string
+  bgOpacity: string
+  bgBlend: string
   readOnly?: boolean
   originalBgColor?: string
   originalBgImage?: string
@@ -49,6 +58,7 @@ const emit = defineEmits<{
   'update:bgColor': [value: string]
   'update:bgImage': [value: string]
   'update:bgEffect': [value: BgEffect]
+  'update:bgProp': [name: string, value: string]
 }>()
 
 // --- Mode detection from current state ---
@@ -88,30 +98,34 @@ const showColorPicker = ref(false)
 // --- Media picker ---
 const showMediaPicker = ref(false)
 
-// --- Mode switching: clear ALL other modes when entering a new one ---
+// --- Mode switching: navigate between tabs without clearing other modes ---
+// Image and effect can coexist. Only solid ↔ gradient are mutually exclusive
+// (they both write to --bg-image).
 function setMode(mode: BgMode) {
   if (mode === activeMode.value) return
 
-  // Always clear gradient/image
-  if (mode !== 'gradient' && mode !== 'image') {
+  // Solid and gradient share --bg-image, so switching between them clears the other.
+  // But switching to/from image or effect does NOT clear anything.
+  if (mode === 'solid' && activeMode.value === 'gradient') {
     emit('update:bgImage', 'none')
-  }
-  // Always clear effect
-  if (mode !== 'effect' && props.bgEffect.effect !== 'none') {
-    emit('update:bgEffect', { ...props.bgEffect, effect: 'none' })
+  } else if (mode === 'gradient' && activeMode.value === 'solid') {
+    // Nothing to clear — solid uses --bg, gradient uses --bg-image
   }
 
   activeMode.value = mode
 }
 
-// Which mode is actually "live" (has non-default state applied)?
-const liveMode = computed<BgMode | null>(() => {
-  if (props.bgEffect.effect !== 'none') return 'effect'
+// Which modes are currently "live" (have non-default state applied)?
+// Multiple can be active simultaneously (e.g. image + effect).
+const liveModes = computed<Set<BgMode>>(() => {
+  const active = new Set<BgMode>()
+  active.add('solid') // solid bg color is always present
   if (props.bgImage && props.bgImage !== 'none') {
-    if (props.bgImage.startsWith('url(')) return 'image'
-    return 'gradient'
+    if (props.bgImage.startsWith('url(')) active.add('image')
+    else active.add('gradient')
   }
-  return 'solid'
+  if (props.bgEffect.effect !== 'none') active.add('effect')
+  return active
 })
 
 function applyGradient() {
@@ -137,6 +151,14 @@ const wallpaperUrl = computed(() => {
   return m ? m[1] : ''
 })
 
+// --- Image control helpers ---
+const hasImage = computed(() => props.bgImage.startsWith('url('))
+
+const bgOpacityNum = computed(() => {
+  const v = parseFloat(props.bgOpacity)
+  return isNaN(v) ? 1 : v
+})
+
 const MODES: { key: BgMode; label: string; icon: string }[] = [
   { key: 'solid', label: 'Solid', icon: 'i-carbon-color-palette' },
   { key: 'gradient', label: 'Gradient', icon: 'i-carbon-gradient' },
@@ -159,7 +181,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
       >
         <div class="bg-mode-icon-wrap">
           <div :class="m.icon" class="text-sm"></div>
-          <span v-if="liveMode === m.key" class="bg-mode-live" title="Active"></span>
+          <span v-if="liveModes.has(m.key)" class="bg-mode-live" title="Active"></span>
         </div>
         <span>{{ m.label }}</span>
       </button>
@@ -230,7 +252,11 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
       <div v-if="wallpaperUrl" class="bg-image-preview">
         <img :src="wallpaperUrl" class="bg-image-thumb" alt="Background">
       </div>
-      <div class="flex gap-2 mt-2">
+      <div v-else class="bg-image-empty">
+        <div class="i-carbon-image text-lg text-gray-300"></div>
+        <span class="text-xs text-gray-300">No image selected</span>
+      </div>
+      <div class="flex gap-2 mt-2 mb-3">
         <button
           v-if="!readOnly"
           class="bg-btn"
@@ -242,6 +268,90 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
           @click="clearImage"
         >Clear</button>
       </div>
+
+      <!-- Controls only shown when an image is set -->
+      <template v-if="hasImage">
+        <!-- Size -->
+        <label class="bg-sublabel">Size</label>
+        <div class="bg-segmented mb-3">
+          <button
+            v-for="s in ['cover', 'contain', 'auto', 'custom']"
+            :key="s"
+            :disabled="readOnly"
+            class="bg-seg-btn"
+            :class="bgSize === s || (s === 'custom' && !['cover', 'contain', 'auto'].includes(bgSize)) ? 'bg-seg-active' : ''"
+            @click="emit('update:bgProp', 'bg-size', s)"
+          >{{ s }}</button>
+        </div>
+
+        <!-- Position (9-point grid) -->
+        <label class="bg-sublabel">Position</label>
+        <div class="bg-pos-row mb-3">
+          <div class="bg-pos-grid">
+            <button
+              v-for="pos in BG_POSITIONS"
+              :key="pos"
+              class="bg-pos-dot"
+              :class="{ 'bg-pos-active': bgPosition === pos }"
+              :disabled="readOnly"
+              :title="pos"
+              @click="emit('update:bgProp', 'bg-position', pos)"
+            ></button>
+          </div>
+          <span class="text-xs text-gray-400">{{ bgPosition }}</span>
+        </div>
+
+        <!-- Repeat -->
+        <label class="bg-sublabel">Repeat</label>
+        <div class="bg-segmented mb-3">
+          <button
+            v-for="r in [{ v: 'no-repeat', l: 'None' }, { v: 'repeat', l: 'Repeat' }, { v: 'repeat-x', l: 'X' }, { v: 'repeat-y', l: 'Y' }]"
+            :key="r.v"
+            :disabled="readOnly"
+            class="bg-seg-btn"
+            :class="bgRepeat === r.v ? 'bg-seg-active' : ''"
+            @click="emit('update:bgProp', 'bg-repeat', r.v)"
+          >{{ r.l }}</button>
+        </div>
+
+        <!-- Attachment -->
+        <label class="bg-sublabel">Attachment</label>
+        <div class="bg-segmented mb-3">
+          <button
+            v-for="a in ['scroll', 'fixed']"
+            :key="a"
+            :disabled="readOnly"
+            class="bg-seg-btn"
+            :class="bgAttachment === a ? 'bg-seg-active' : ''"
+            @click="emit('update:bgProp', 'bg-attachment', a)"
+          >{{ a }}</button>
+        </div>
+
+        <!-- Opacity -->
+        <label class="bg-sublabel">
+          Opacity
+          <span class="text-gray-300 ml-1">{{ Math.round(bgOpacityNum * 100) }}%</span>
+        </label>
+        <input
+          type="range"
+          :value="bgOpacityNum"
+          :disabled="readOnly"
+          min="0" max="1" step="0.05"
+          class="w-full mb-3"
+          @input="emit('update:bgProp', 'bg-opacity', ($event.target as HTMLInputElement).value)"
+        >
+
+        <!-- Blend mode -->
+        <label class="bg-sublabel">Blend Mode</label>
+        <select
+          :value="bgBlend"
+          :disabled="readOnly"
+          class="bg-select mb-3"
+          @change="emit('update:bgProp', 'bg-blend', ($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="bm in BLEND_MODES" :key="bm.value" :value="bm.value">{{ bm.label }}</option>
+        </select>
+      </template>
     </div>
 
     <!-- Effect (starfield) -->
@@ -588,5 +698,57 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.bg-image-empty {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  height: 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  background: #fafbfc;
+}
+
+/* ── Position grid (9-point) ── */
+.bg-pos-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.bg-pos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  width: 72px;
+}
+
+.bg-pos-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.1s;
+  padding: 0;
+}
+.bg-pos-dot:hover { border-color: #a5b4fc; background: #f5f3ff; }
+.bg-pos-active {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
+.bg-pos-active::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6366f1;
 }
 </style>

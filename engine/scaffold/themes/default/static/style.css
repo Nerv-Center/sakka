@@ -18,6 +18,12 @@
     --code-bg: #f5f5f5;
     --code-border: #e2e2e2;
     --bg-image: none;
+    --bg-size: cover;
+    --bg-position: center center;
+    --bg-repeat: no-repeat;
+    --bg-attachment: scroll;
+    --bg-opacity: 1;
+    --bg-blend: normal;
     --deco-image: none;
     --deco-x: 50%;
     --deco-y: 50%;
@@ -84,12 +90,19 @@ body {
     position: fixed;
     inset: 0;
     z-index: 0;
+    background-color: var(--bg);
     background-image: var(--bg-image);
-    background-size: cover;
+    background-size: var(--bg-size);
+    background-position: var(--bg-position);
+    background-repeat: var(--bg-repeat);
+    background-attachment: var(--bg-attachment);
+    opacity: var(--bg-opacity);
+    mix-blend-mode: var(--bg-blend);
     pointer-events: none;
 }
 
 
+/* Legacy single decoration image (backward compat with --deco-image CSS var) */
 body::after {
     content: '';
     position: fixed;
@@ -102,6 +115,35 @@ body::after {
     transform: translate(-50%, -50%) scale(var(--deco-scale)) rotate(var(--deco-rotate));
     opacity: var(--deco-opacity);
     z-index: 1;
+}
+
+/* Multi-layer decoration system (created by decorations.js) */
+.sakka-deco-container {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+.sakka-deco-layer {
+    pointer-events: none;
+}
+.sakka-deco-wallpaper {
+    position: absolute;
+    inset: 0;
+}
+.sakka-deco-floating {
+    position: absolute;
+    aspect-ratio: auto;
+}
+/* Dark/light visibility */
+[data-theme="dark"] [data-deco-vis="light"],
+[data-deco-vis="light"] { /* default visible */ }
+[data-theme="dark"] [data-deco-vis="light"] { display: none; }
+:root:not([data-theme]) [data-deco-vis="dark"],
+[data-theme="light"] [data-deco-vis="dark"] { display: none; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) [data-deco-vis="light"] { display: none; }
+    :root:not([data-theme="light"]) [data-deco-vis="dark"] { display: block; }
 }
 
 a { color: var(--accent); text-decoration: none; }
