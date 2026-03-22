@@ -20,6 +20,27 @@ const error = ref('')
 const showCreate = ref(true)
 const creating = ref(false)
 const created = ref<CreateInvitationResponse & { url: string } | null>(null)
+const selectedInvitation = ref<InvitationEntry | null>(null)
+
+/** Right panel mode: 'create' form or 'detail' view */
+const panelMode = ref<'create' | 'detail'>('create')
+
+function selectInvitation(inv: InvitationEntry) {
+  selectedInvitation.value = inv
+  panelMode.value = 'detail'
+  showCreate.value = true
+}
+
+function backToCreate() {
+  selectedInvitation.value = null
+  panelMode.value = 'create'
+}
+
+function invitationUrl(inv: InvitationEntry) {
+  // We don't have the raw token for existing invitations (only hash is stored).
+  // URL can only be shown at creation time.
+  return null
+}
 
 const formType = ref<'url' | 'email' | 'oauth'>('url')
 const formIdentityValue = ref('')
@@ -271,7 +292,7 @@ function copyUrl() {
           @prev-page="table.prevPage"
         >
           <template #row="{ row }">
-            <td class="px-4 py-2.5">
+            <td class="px-4 py-2.5 cursor-pointer" @click="selectInvitation(row)">
               <div class="flex items-center gap-2">
                 <div
                   class="w-6 h-6 rounded flex items-center justify-center shrink-0"
@@ -335,12 +356,112 @@ function copyUrl() {
       </div>
     </div>
 
-    <!-- Right: Create panel -->
+    <!-- Right: Panel (create or detail) -->
     <div
       class="bg-white flex flex-col shrink-0 transition-all duration-250 overflow-hidden"
       :class="showCreate ? 'w-96' : 'w-0'"
     >
-      <div v-if="showCreate" class="flex flex-col h-full w-96">
+      <!-- Detail view -->
+      <div v-if="showCreate && panelMode === 'detail' && selectedInvitation" class="flex flex-col h-full w-96">
+        <div class="px-5 py-4 border-b border-gray-200 shrink-0 flex items-center gap-2">
+          <button
+            class="icon-btn w-6 h-6 text-xs"
+            title="Back to create"
+            @click="backToCreate"
+          >
+            <div class="i-carbon-arrow-left text-sm" />
+          </button>
+          <div>
+            <h2 class="text-sm font-semibold text-gray-900">Invitation details</h2>
+            <p class="text-xs text-gray-400 mt-0.5">
+              Created {{ formatDate(selectedInvitation.created_at) }}
+            </p>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <!-- Status -->
+          <div class="flex items-center gap-2">
+            <Badge :variant="statusVariant(selectedInvitation)" size="xs">{{ statusLabel(selectedInvitation) }}</Badge>
+            <span class="text-xs text-gray-400">
+              {{ isActive(selectedInvitation) ? formatRelative(selectedInvitation.expires_at) : 'Expired ' + formatDate(selectedInvitation.expires_at) }}
+            </span>
+          </div>
+
+          <!-- Recipient -->
+          <FormField label="Recipient">
+            <div class="flex items-center gap-2">
+              <div
+                class="w-6 h-6 rounded flex items-center justify-center shrink-0"
+                :class="isActive(selectedInvitation) ? 'bg-indigo-50' : 'bg-gray-100'"
+              >
+                <div
+                  :class="[
+                    selectedInvitation.identity_type === 'email' ? 'i-carbon-email'
+                      : selectedInvitation.identity_type === 'oauth' ? 'i-carbon-locked'
+                      : 'i-carbon-link',
+                    isActive(selectedInvitation) ? 'text-indigo-500' : 'text-gray-400',
+                  ]"
+                  class="text-xs"
+                />
+              </div>
+              <div class="text-sm text-gray-700">
+                {{ selectedInvitation.identity_value ?? selectedInvitation.email ?? 'URL-based (anonymous)' }}
+              </div>
+            </div>
+          </FormField>
+
+          <!-- Role -->
+          <FormField label="Role">
+            <span class="text-sm text-gray-700 capitalize">{{ selectedInvitation.role }}</span>
+          </FormField>
+
+          <!-- Scope -->
+          <FormField label="Access scope">
+            <span class="text-sm text-gray-700">
+              {{ selectedInvitation.scope_type }}{{ selectedInvitation.scope_value ? ': ' + selectedInvitation.scope_value : '' }}
+            </span>
+          </FormField>
+
+          <!-- Uses -->
+          <FormField label="Uses">
+            <span class="text-sm text-gray-700">
+              {{ selectedInvitation.use_count }} / {{ selectedInvitation.max_uses >= 999999 ? '∞' : selectedInvitation.max_uses }}
+            </span>
+          </FormField>
+
+          <!-- Theme -->
+          <FormField v-if="selectedInvitation.theme" label="Landing theme">
+            <span class="text-sm text-gray-700 capitalize">{{ selectedInvitation.theme }}</span>
+          </FormField>
+
+          <!-- Message -->
+          <FormField v-if="selectedInvitation.message" label="Message">
+            <p class="text-sm text-gray-700 italic">"{{ selectedInvitation.message }}"</p>
+          </FormField>
+
+          <!-- Token hash (for reference) -->
+          <FormField label="Token hash">
+            <code class="text-[10px] text-gray-400 font-mono select-all break-all">{{ selectedInvitation.token_hash }}</code>
+          </FormField>
+        </div>
+
+        <!-- Actions -->
+        <div class="px-5 py-3 border-t border-gray-200 flex gap-2 justify-end shrink-0">
+          <button class="btn-secondary" @click="backToCreate">
+            <div class="i-carbon-add text-xs mr-1 inline-block align-middle" />
+            New
+          </button>
+          <button
+            v-if="isActive(selectedInvitation)"
+            class="btn-danger"
+            @click="handleRevoke(selectedInvitation.token_hash); backToCreate()"
+          >Revoke</button>
+        </div>
+      </div>
+
+      <!-- Create form -->
+      <div v-else-if="showCreate" class="flex flex-col h-full w-96">
         <div class="px-5 py-4 border-b border-gray-200 shrink-0">
           <h2 class="text-sm font-semibold text-gray-900">New invitation</h2>
           <p class="text-xs text-gray-400 mt-0.5">Create a link or send directly</p>
