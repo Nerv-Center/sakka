@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { register } from '@/api/client'
+import { register, getLoginTheme } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
 import { setToken } from '@/utils/auth'
 import { toErrorMessage } from '@/utils/error'
+import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
 
 const router = useRouter()
 const route  = useRoute()
@@ -17,14 +18,33 @@ const loading  = ref(false)
 
 const token = ref<string | null>(null)
 
-onMounted(() => {
+// Background effect (same as login page)
+let bgEffect: EffectInstance | null = null
+const hasEffect = ref(false)
+const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield']
+
+onBeforeUnmount(() => { bgEffect?.destroy() })
+
+onMounted(async () => {
   token.value = route.query.token as string | null ?? null
+
+  try {
+    const theme = await getLoginTheme()
+    if (theme && typeof theme.effect === 'string' && VALID_EFFECTS.includes(theme.effect)) {
+      hasEffect.value = true
+      await nextTick()
+      bgEffect = createEffect(theme.effect as EffectName, { canvas: '#register-bg', ...theme } as any)
+      bgEffect.start()
+    }
+  } catch { /* non-critical */ }
 })
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#f4f5f7] flex items-center justify-center p-4">
-    <div class="w-full max-w-sm">
+  <div class="min-h-screen flex items-center justify-center p-4" :class="hasEffect ? 'bg-[#0a0a0a]' : 'bg-[#f4f5f7]'">
+    <canvas v-if="hasEffect" id="register-bg" class="fixed inset-0 w-full h-full z-0" />
+    <div class="w-full max-w-sm" :class="hasEffect ? 'relative z-10' : ''"
+    >
       <!-- Logo / brand -->
       <div class="text-center mb-8">
         <div class="inline-flex items-center gap-2 text-2xl font-bold text-[#1a1a2e]">

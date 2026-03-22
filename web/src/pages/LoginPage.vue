@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   startPasskeyAuthentication,
@@ -10,12 +10,14 @@ import {
   getOidcProviders,
   exchangeOidcCode,
   verifyTotp,
+  getLoginTheme,
 } from '@/api/client'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { useAuth } from '@/composables/useAuth'
 import { setToken } from '@/utils/auth'
 import { toErrorMessage } from '@/utils/error'
 import type { OidcProvider } from '@/api/types'
+import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
 
 const router = useRouter()
 const route  = useRoute()
@@ -34,7 +36,24 @@ const mfaToken  = ref('')
 const totpCode  = ref('')
 const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
 
+// Background effect
+let bgEffect: EffectInstance | null = null
+const hasEffect = ref(false)
+const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield']
+
+onBeforeUnmount(() => { bgEffect?.destroy() })
+
 onMounted(async () => {
+  // Load login background effect
+  try {
+    const theme = await getLoginTheme()
+    if (theme && typeof theme.effect === 'string' && VALID_EFFECTS.includes(theme.effect)) {
+      hasEffect.value = true
+      await nextTick()
+      bgEffect = createEffect(theme.effect as EffectName, { canvas: '#login-bg', ...theme } as any)
+      bgEffect.start()
+    }
+  } catch { /* non-critical */ }
   // 1. Redeem an exchange code produced by the OIDC callback handler
   const oidcCode = route.query['oidc_code'] as string | undefined
   if (oidcCode) {
@@ -162,8 +181,10 @@ const subtitle = computed(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#f4f5f7] flex items-center justify-center p-4">
-    <div class="w-full max-w-sm">
+  <div class="min-h-screen flex items-center justify-center p-4" :class="hasEffect ? 'bg-[#0a0a0a]' : 'bg-[#f4f5f7]'">
+    <canvas v-if="hasEffect" id="login-bg" class="fixed inset-0 w-full h-full z-0" />
+    <div class="w-full max-w-sm" :class="hasEffect ? 'relative z-10' : ''"
+    >
       <!-- Logo / brand -->
       <div class="text-center mb-8">
         <div class="inline-flex items-center gap-2 text-2xl font-bold text-[#1a1a2e]">
