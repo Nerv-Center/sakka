@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.58.0 - 2026-03-22
+#### Features
+- (**web**) hide irrelevant controls for auth page scopes - (ad06121) - 0xdev
+#### Refactoring
+- (**web**) improve theme editor toolbar layout - (407a437) - 0xdev
+- (**web**) use SearchSelect for page scope selector in toolbar - (435bfe0) - 0xdev
+
+- - -
+
+## 0.63.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.58.0
+### Global changes
+
+- - -
+
 ## web-0.57.0 - 2026-03-22
 #### Features
 - (**web**) preview tabs filter by page scope - (e1f7b7e) - 0xdev
