@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.54.0 - 2026-03-22
+#### Features
+- (**web**) all effects configurable in theme editor with live preview - (c5c1334) - 0xdev
+#### Bug Fixes
+- theme editor crash on page scope switch + CORS for dev mode - (f420e6d) - 0xdev
+
+- - -
+
+## web-0.56.0 - 2026-03-22
+#### Features
+- (**web**) all effects configurable in theme editor with live preview - (c5c1334) - 0xdev
+#### Bug Fixes
+- theme editor crash on page scope switch + CORS for dev mode - (f420e6d) - 0xdev
+
+- - -
+
+## 0.61.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.56.0
+- engine bumped to engine-0.54.0
+### Global changes
+
+- - -
+
 ## engine-0.53.0 - 2026-03-22
 #### Features
 - (**effects**) port starfield effect from backgrounds.js to sakka-effects - (a4dbec7) - 0xdev
