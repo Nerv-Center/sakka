@@ -31,7 +31,8 @@
     "vue": "^3.5.29",
     "vue-color": "^3.3.3",
     "vue-router": "^5.0.3",
-    "sakka-effects": "file:../effects"
+    "sakka-effects": "file:../effects",
+    "sakka-cards": "file:../cards"
   },
   "devDependencies": {
     "@fast-check/vitest": "^0.3.0",

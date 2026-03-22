@@ -208,6 +208,11 @@ const scopeAllowedTabs = computed<string[] | null>(() => {
   }
 })
 
+// --- Card style (auth pages) ---
+const cardStyle = ref('glass-default')
+
+const isAuthScope = computed(() => AUTH_SCOPES.has(pageScope.value))
+
 // --- Background effect (per-page) ---
 const DEFAULT_BG_EFFECT: BgEffect = {
   effect: 'none',
@@ -610,6 +615,7 @@ function refreshPreview() {
           ref="fixtureRef"
           :theme="themeSlug"
           :bg-effect="activeBgEffectForPreview"
+          :card-style="cardStyle"
           :allowed-tabs="scopeAllowedTabs"
           class="flex-1"
           @loaded="syncPreviewMode"
@@ -716,8 +722,11 @@ function refreshPreview() {
           :resolved-bg="currentBgColor"
           :read-only="isReadOnly"
           :original-content-bg="originalVars['content-bg']"
+          :auth-mode="isAuthScope"
+          :card-style="cardStyle"
           @update:content-bg="updateCssVar('content-bg', $event)"
           @update:content-radius="updateCssVar('content-radius', $event)"
+          @update:card-style="cardStyle = $event"
         />
 
         <!-- Seed section (Colors group only) -->

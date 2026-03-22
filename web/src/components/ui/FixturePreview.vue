@@ -22,10 +22,13 @@ const props = withDefaults(defineProps<{
   bgEffect?: BgEffectConfig | null
   /** Restrict visible tabs (null = show all) */
   allowedTabs?: string[] | null
+  /** Card style for auth pages */
+  cardStyle?: string
 }>(), {
   theme: 'default',
   customCss: '',
   bgEffect: null,
+  cardStyle: 'glass-default',
   allowedTabs: null,
 })
 
@@ -70,6 +73,7 @@ watch([showHeader, showBody, showFooter, contentContained], () => syncVisibility
 watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
 watch(() => props.bgEffect, () => renderPreview(), { deep: true })
+watch(() => props.cardStyle, () => renderPreview())
 
 onMounted(async () => {
   await fetchBgScripts()
@@ -111,6 +115,7 @@ function buildPage(tab: string): string {
 <body class="auth-page">
 ${content}
 ${buildBgEffectScripts()}
+${buildCardScript()}
 </body>
 </html>`
   }
@@ -178,15 +183,34 @@ function syncVisibilityCSS() {
 }
 
 let _effectsScript: string | null = null
+let _cardsScript: string | null = null
 
 async function fetchBgScripts(): Promise<void> {
   if (_effectsScript !== null) return
   try {
-    const resp = await fetch('/static/themes/default/sakka-effects.min.js')
-    _effectsScript = await resp.text()
+    const [effResp, cardResp] = await Promise.all([
+      fetch('/static/themes/default/sakka-effects.min.js'),
+      fetch('/static/themes/default/sakka-cards.min.js'),
+    ])
+    _effectsScript = await effResp.text()
+    _cardsScript = await cardResp.text()
   } catch {
     _effectsScript = ''
+    _cardsScript = ''
   }
+}
+
+function buildCardScript(): string {
+  if (!_cardsScript || !AUTH_TABS.has(activeTab.value)) return ''
+  return `<script>${_cardsScript}</` + `script>
+<script>
+(function() {
+  var card = document.querySelector('.auth-card');
+  if (card && typeof SakkaCards !== 'undefined') {
+    SakkaCards.applyCardStyle('${props.cardStyle}', card);
+  }
+})();
+</` + `script>`
 }
 
 function buildBgEffectScripts(): string {

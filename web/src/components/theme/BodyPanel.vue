@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { classifyValue } from '@/utils/css-vars'
+import { CARD_REGISTRY, getCardsByBase } from 'sakka-cards'
+import type { CardStyleId } from 'sakka-cards'
 
 const props = defineProps<{
   contentBg: string
@@ -11,12 +13,24 @@ const props = defineProps<{
   resolvedBg?: string
   readOnly?: boolean
   originalContentBg?: string
+  /** Whether we're editing auth pages (login/register/invite) */
+  authMode?: boolean
+  /** Current card style for auth pages */
+  cardStyle?: string
 }>()
 
 const emit = defineEmits<{
   'update:contentBg': [value: string]
   'update:contentRadius': [value: string]
+  'update:cardStyle': [value: string]
 }>()
+
+const cardGroups = computed(() => [
+  { label: 'Glass', cards: getCardsByBase('glass') },
+  { label: 'Rounded', cards: getCardsByBase('rounded') },
+  { label: 'Solid', cards: getCardsByBase('solid') },
+  { label: 'Sketch', cards: getCardsByBase('sketch') },
+])
 
 const showPicker = ref(false)
 
@@ -69,6 +83,28 @@ function reset() {
 
 <template>
   <div class="body-panel">
+    <!-- Card style selector (auth pages only) -->
+    <div v-if="authMode" class="bp-field">
+      <label class="bp-label">Card Style</label>
+      <p class="bp-hint">
+        Structural design for the auth card. Colors come from your theme.
+      </p>
+      <div class="bp-card-grid">
+        <button
+          v-for="card in CARD_REGISTRY"
+          :key="card.id"
+          class="bp-card-option"
+          :class="cardStyle === card.id && 'bp-card-active'"
+          :disabled="readOnly"
+          :title="card.description"
+          @click="emit('update:cardStyle', card.id)"
+        >
+          <span class="bp-card-name">{{ card.name }}</span>
+          <span class="bp-card-base">{{ card.base }}</span>
+        </button>
+      </div>
+    </div>
+
     <!-- Transparent toggle -->
     <div class="bp-field">
       <div class="bp-label-row">
@@ -216,4 +252,45 @@ function reset() {
   align-items: center;
 }
 .bp-reset:hover { color: #6366f1; }
+
+.bp-card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+
+.bp-card-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  transition: all 0.15s;
+  text-align: left;
+}
+.bp-card-option:hover { border-color: #a5b4fc; background: #fafbff; }
+.bp-card-option:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.bp-card-active {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
+
+.bp-card-name {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #374151;
+}
+.bp-card-active .bp-card-name { color: #4338ca; }
+
+.bp-card-base {
+  font-size: 0.55rem;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 </style>
