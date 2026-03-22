@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
 
 export interface BgEffectConfig {
   effect: string
@@ -38,7 +38,7 @@ const activeTab = ref(props.tab || 'blog')
 const showHeader = ref(true)
 const showBody = ref(true)
 const showFooter = ref(true)
-const containedBody = ref(false)
+const contentContained = ref(false)
 
 const tabs = [
   { key: 'home', label: 'Homepage' },
@@ -58,7 +58,7 @@ watch(activeTab, (tab) => {
 })
 
 // Visibility/contained toggles inject CSS into existing iframe (no rebuild, no flash)
-watch([showHeader, showBody, showFooter, containedBody], () => syncVisibilityCSS())
+watch([showHeader, showBody, showFooter, contentContained], () => syncVisibilityCSS())
 
 watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
@@ -69,7 +69,7 @@ onMounted(async () => {
   renderPreview()
 })
 
-defineExpose({ previewRef, renderPreview, activeTab, containedBody })
+defineExpose({ previewRef, renderPreview, activeTab, contentContained })
 
 function renderPreview() {
   if (!previewRef.value) return
@@ -147,9 +147,10 @@ function visibilityCSS(): string {
   if (!showHeader.value) rules.push('.site-header { display: none !important; }')
   if (!showBody.value) rules.push('main { display: none !important; }')
   if (!showFooter.value) rules.push('.site-footer { display: none !important; }')
-  if (containedBody.value) {
-    rules.push('main { background: none !important; }')
-    rules.push('.content-wrap { background: var(--content-bg); border-radius: var(--content-radius, 0); }')
+  if (contentContained.value) {
+    rules.push('main { background: transparent !important; }')
+    rules.push('.content-wrap { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
+    rules.push('.home-hero { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; }')
   }
   return rules.join('\n')
 }
@@ -633,9 +634,9 @@ const FIXTURE_INVITE = `
         <span class="preview-toggle-sep"></span>
         <button
           class="preview-toggle"
-          :class="containedBody && 'preview-toggle-active'"
+          :class="contentContained && 'preview-toggle-active'"
           title="Contained content width"
-          @click="containedBody = !containedBody"
+          @click="contentContained = !contentContained"
         >
           <div class="i-carbon-fit-to-width text-xs"></div>
         </button>

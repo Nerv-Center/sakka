@@ -142,6 +142,40 @@ describe('Mode detection reacts to effect changes', () => {
   })
 })
 
+describe('Content contained mode CSS generation', () => {
+  /** Replicates visibilityCSS logic for the contentContained toggle */
+  function containedCSS(contained: boolean): string {
+    const rules: string[] = []
+    if (contained) {
+      rules.push('main { background: transparent !important; }')
+      rules.push('.content-wrap { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; background: var(--content-bg, var(--bg)); border-radius: var(--content-radius, 8px); padding: 2rem !important; }')
+      rules.push('.home-hero { max-width: 600px !important; margin-left: auto !important; margin-right: auto !important; }')
+    }
+    return rules.join('\n')
+  }
+
+  it('returns empty string when not contained', () => {
+    expect(containedCSS(false)).toBe('')
+  })
+
+  it('makes main transparent when contained (regression: effect was hidden behind opaque main)', () => {
+    const css = containedCSS(true)
+    expect(css).toContain('main { background: transparent !important; }')
+  })
+
+  it('constrains content-wrap width when contained', () => {
+    const css = containedCSS(true)
+    expect(css).toContain('max-width: 600px')
+    expect(css).toContain('margin-left: auto')
+  })
+
+  it('applies content-bg and border-radius to content-wrap', () => {
+    const css = containedCSS(true)
+    expect(css).toContain('var(--content-bg, var(--bg))')
+    expect(css).toContain('var(--content-radius, 8px)')
+  })
+})
+
 describe('Panel switching does not override preview tab', () => {
   /**
    * Regression: switching to the Background panel used to force the
