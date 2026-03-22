@@ -2,6 +2,43 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.53.0 - 2026-03-22
+#### Features
+- (**effects**) port starfield effect from backgrounds.js to sakka-effects - (a4dbec7) - 0xdev
+- per-page bg effects backend — settings, builder injection, login theme API - (03435cc) - 0xdev
+- public invitation landing page with sakka-effects backgrounds - (7db7022) - 0xdev
+#### Bug Fixes
+- rename backgrounds.js to backgrounds.min.js - (1ea6b1e) - 0xdev
+#### Refactoring
+- replace backgrounds.js with sakka-effects IIFE bundle - (b5de6e4) - 0xdev
+
+- - -
+
+## web-0.55.0 - 2026-03-22
+#### Features
+- (**effects**) port starfield effect from backgrounds.js to sakka-effects - (a4dbec7) - 0xdev
+- (**web**) login and register pages render theme background effects - (41a871e) - 0xdev
+- (**web**) per-page background overrides in theme editor - (985de83) - 0xdev
+- (**web**) invitation detail panel — click row to view full details - (d115a27) - 0xdev
+- (**web**) merge WikiTree into PostTable as tree mode - (f455d8c) - 0xdev
+- (**web**) add parent page field to editor for wiki hierarchy - (6201e93) - 0xdev
+- per-page bg effects backend — settings, builder injection, login theme API - (03435cc) - 0xdev
+- public invitation landing page with sakka-effects backgrounds - (7db7022) - 0xdev
+
+- - -
+
+## 0.60.0 - 2026-03-22
+### Package updates
+- web bumped to web-0.55.0
+- engine bumped to engine-0.53.0
+### Global changes
+#### Features
+- (**effects**) port starfield effect from backgrounds.js to sakka-effects - (a4dbec7) - 0xdev
+#### Refactoring
+- replace backgrounds.js with sakka-effects IIFE bundle - (b5de6e4) - 0xdev
+
+- - -
+
 ## web-0.54.0 - 2026-03-21
 #### Features
 - (**web**) dropdown multi-select mode, trigger icon swap, icon tint - (7851d1e) - 0xdev
