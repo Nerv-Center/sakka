@@ -71,6 +71,8 @@ pub const IP_REPUTATION_THRESHOLD: &str = "security.ip_reputation_threshold";
 pub const IP_REPUTATION_ABUSEIPDB_KEY: &str = "security.abuseipdb_key";
 pub const IP_REPUTATION_CROWDSEC_URL: &str = "security.crowdsec_url";
 pub const IP_REPUTATION_CROWDSEC_KEY: &str = "security.crowdsec_key";
+pub const IP_REPUTATION_BLOCK_TOR: &str = "security.block_tor";
+pub const IP_REPUTATION_BLOCK_VPN: &str = "security.block_vpn";
 
 // License display
 pub const SHOW_LICENSE_FOOTER: &str = "site.show_license_footer";

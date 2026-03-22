@@ -442,6 +442,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     crowdsec_key: s::get(&pool, s::IP_REPUTATION_CROWDSEC_KEY).await
                         .ok().flatten().filter(|k| !k.is_empty()),
                     skip_private: true,
+                    block_tor: s::get(&pool, s::IP_REPUTATION_BLOCK_TOR).await
+                        .ok().flatten().map(|v| v == "true").unwrap_or(false),
+                    block_vpn: s::get(&pool, s::IP_REPUTATION_BLOCK_VPN).await
+                        .ok().flatten().map(|v| v == "true").unwrap_or(false),
                 };
                 if let Some(checker) = crate::ip_reputation::IpReputationChecker::new(&config) {
                     // Safety: we just created state with Arc::new, this is the only reference
@@ -536,6 +540,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let mfa_pending    = state.mfa_pending.clone();
             let totp_pending   = state.totp_pending.clone();
             let preview_store  = state.preview_store.clone();
+            let ip_reputation  = state.ip_reputation.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(600));
                 interval.tick().await; // skip immediate first tick
@@ -565,6 +570,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     }
                     if let Ok(mut map) = preview_store.lock() {
                         map.retain(|_, (_, ts)| *ts > cutoff_60s);
+                    }
+                    // Refresh Tor exit node list (internally rate-limited to 1/hr)
+                    if let Some(ref checker) = ip_reputation {
+                        checker.refresh_tor_list();
                     }
                 }
             });

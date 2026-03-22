@@ -81,6 +81,8 @@ pub struct UpdateSettings {
     pub abuseipdb_key: Option<String>,
     pub crowdsec_url: Option<String>,
     pub crowdsec_key: Option<String>,
+    pub block_tor: Option<bool>,
+    pub block_vpn: Option<bool>,
 }
 
 pub async fn get_settings(
@@ -324,6 +326,12 @@ pub async fn update_settings(
     }
     if let Some(ref v) = payload.crowdsec_key {
         s::set(&state.pool, s::IP_REPUTATION_CROWDSEC_KEY, v).await?;
+    }
+    if let Some(v) = payload.block_tor {
+        s::set(&state.pool, s::IP_REPUTATION_BLOCK_TOR, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.block_vpn {
+        s::set(&state.pool, s::IP_REPUTATION_BLOCK_VPN, if v { "true" } else { "false" }).await?;
     }
 
     let _ = sakka_db::audit::log(

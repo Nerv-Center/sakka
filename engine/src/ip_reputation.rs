@@ -1,18 +1,14 @@
-//! IP reputation checking via external providers (AbuseIPDB, CrowdSec).
+//! IP reputation checking via external providers (AbuseIPDB, CrowdSec)
+//! and built-in blocklists (Tor exit nodes).
 //!
-//! Provides a pluggable provider interface with in-memory caching.
-//! Checks are async-safe but use blocking HTTP (ureq) on a spawn_blocking
-//! thread to avoid blocking the Tokio runtime.
+//! Three independent protection layers:
+//! - **Reputation providers** (AbuseIPDB, CrowdSec) — abuse confidence scoring
+//! - **Tor exit node blocking** — fetches official Tor exit list hourly
+//! - **VPN detection** — via provider APIs (future: ipapi.is, vpnapi.io)
 //!
-//! # Usage
-//! ```ignore
-//! let checker = IpReputationChecker::new(config);
-//! if !checker.is_allowed(ip).await {
-//!     // block the request
-//! }
-//! ```
+//! Each layer has its own toggle — admin can block Tor but allow VPNs, or vice versa.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -20,6 +16,17 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 // ── Types ───────────────────────────────────────────────────────────────────
+
+/// Why an IP was blocked.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum BlockReason {
+    /// Abuse confidence score exceeded threshold.
+    Reputation { score: u8, provider: &'static str },
+    /// IP is a known Tor exit node.
+    TorExit,
+    /// IP is a known VPN endpoint.
+    Vpn,
+}
 
 /// Result of an IP reputation check.
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +59,10 @@ pub struct IpReputationConfig {
     pub crowdsec_key: Option<String>,
     /// Skip reputation checks for loopback/private IPs. Default true.
     pub skip_private: bool,
+    /// Block known Tor exit nodes. Independent of reputation providers.
+    pub block_tor: bool,
+    /// Block known VPN IPs (requires a provider that supports VPN detection).
+    pub block_vpn: bool,
 }
 
 impl IpReputationConfig {
@@ -59,6 +70,11 @@ impl IpReputationConfig {
         self.enabled
             && (self.abuseipdb_key.is_some()
                 || (self.crowdsec_url.is_some() && self.crowdsec_key.is_some()))
+    }
+
+    /// Whether any protection is active (providers, tor, or vpn blocking).
+    pub fn has_any_protection(&self) -> bool {
+        self.enabled && (self.has_any_provider() || self.block_tor || self.block_vpn)
     }
 }
 
@@ -180,6 +196,88 @@ impl ReputationProvider for CrowdSec {
     }
 }
 
+// ── Tor exit node list ──────────────────────────────────────────────────────
+
+const TOR_EXIT_LIST_URL: &str = "https://check.torproject.org/exit-addresses";
+
+/// In-memory set of known Tor exit node IPs, refreshed periodically.
+pub struct TorExitList {
+    ips: Mutex<HashSet<IpAddr>>,
+    last_fetch: Mutex<Option<Instant>>,
+}
+
+impl TorExitList {
+    pub fn new() -> Self {
+        Self {
+            ips: Mutex::new(HashSet::new()),
+            last_fetch: Mutex::new(None),
+        }
+    }
+
+    /// Check if an IP is a known Tor exit node.
+    pub fn contains(&self, ip: &IpAddr) -> bool {
+        let set = self.ips.lock().unwrap_or_else(|e| e.into_inner());
+        set.contains(ip)
+    }
+
+    /// Fetch the latest exit node list from the Tor Project.
+    /// Safe to call frequently — internally rate-limited to once per hour.
+    pub fn refresh(&self) {
+        // Rate-limit fetches to once per hour
+        {
+            let last = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ts) = *last {
+                if ts.elapsed() < Duration::from_secs(3600) {
+                    return;
+                }
+            }
+        }
+
+        match Self::fetch_list() {
+            Ok(ips) => {
+                let count = ips.len();
+                *self.ips.lock().unwrap_or_else(|e| e.into_inner()) = ips;
+                *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                eprintln!("[tor-exit-list] loaded {count} exit node IPs");
+            }
+            Err(e) => {
+                eprintln!("[tor-exit-list] fetch failed: {e}");
+            }
+        }
+    }
+
+    /// Parse the Tor exit list format. Lines look like:
+    /// `ExitAddress 185.220.101.34 2026-03-22 10:15:00`
+    fn fetch_list() -> Result<HashSet<IpAddr>, String> {
+        let resp = ureq::get(TOR_EXIT_LIST_URL)
+            .call()
+            .map_err(|e| format!("tor list fetch failed: {e}"))?;
+
+        let text = resp
+            .into_body()
+            .read_to_string()
+            .map_err(|e| format!("tor list read failed: {e}"))?;
+
+        Ok(parse_tor_exit_list(&text))
+    }
+}
+
+/// Parse Tor exit list text into a set of IPs.
+/// Public for testing.
+pub fn parse_tor_exit_list(text: &str) -> HashSet<IpAddr> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.starts_with("ExitAddress ") {
+                // Format: "ExitAddress <IP> <date> <time>"
+                line.split_whitespace().nth(1)?.parse::<IpAddr>().ok()
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 // ── Cache ───────────────────────────────────────────────────────────────────
 
 struct CacheEntry {
@@ -231,18 +329,26 @@ impl ReputationCache {
 
 // ── Checker (public API) ────────────────────────────────────────────────────
 
-/// IP reputation checker with caching and pluggable providers.
+/// IP reputation checker with caching, pluggable providers, and blocklists.
+///
+/// Three independent layers, each with its own toggle:
+/// - **Reputation providers**: AbuseIPDB, CrowdSec (abuse score threshold)
+/// - **Tor blocking**: built-in exit node list from the Tor Project
+/// - **VPN blocking**: via providers that support VPN detection (future)
 pub struct IpReputationChecker {
     providers: Vec<Box<dyn ReputationProvider>>,
     cache: ReputationCache,
     threshold: u8,
     skip_private: bool,
+    block_tor: bool,
+    block_vpn: bool,
+    tor_list: Option<TorExitList>,
 }
 
 impl IpReputationChecker {
-    /// Create a new checker from config. Returns `None` if no providers are configured.
+    /// Create a new checker from config. Returns `None` if no protection is active.
     pub fn new(config: &IpReputationConfig) -> Option<Self> {
-        if !config.has_any_provider() {
+        if !config.has_any_protection() {
             return None;
         }
 
@@ -262,10 +368,6 @@ impl IpReputationChecker {
             }
         }
 
-        if providers.is_empty() {
-            return None;
-        }
-
         let ttl = Duration::from_secs(config.cache_ttl_secs.max(60));
         let threshold = if config.block_threshold == 0 {
             80
@@ -273,33 +375,68 @@ impl IpReputationChecker {
             config.block_threshold
         };
 
+        // Initialize Tor exit list if blocking is enabled
+        let tor_list = if config.block_tor {
+            let list = TorExitList::new();
+            list.refresh(); // Initial fetch (blocking, runs at startup)
+            Some(list)
+        } else {
+            None
+        };
+
+        // If no providers, no tor list, and no vpn blocking — nothing to do
+        if providers.is_empty() && tor_list.is_none() && !config.block_vpn {
+            return None;
+        }
+
         Some(Self {
             providers,
             cache: ReputationCache::new(ttl),
             threshold,
             skip_private: config.skip_private,
+            block_tor: config.block_tor,
+            block_vpn: config.block_vpn,
+            tor_list,
         })
+    }
+
+    /// Refresh the Tor exit node list. Call this periodically (e.g. hourly).
+    pub fn refresh_tor_list(&self) {
+        if let Some(ref list) = self.tor_list {
+            list.refresh();
+        }
     }
 
     /// Check if an IP is allowed. Returns `true` if allowed, `false` if blocked.
     ///
-    /// This is async-safe: blocking HTTP calls run on `spawn_blocking`.
+    /// Checks in order: private IP skip → Tor blocklist → reputation providers.
     pub async fn is_allowed(&self, ip: IpAddr) -> bool {
         // Skip private/loopback IPs
         if self.skip_private && is_private_ip(ip) {
             return true;
         }
 
-        // Check cache first
-        if let Some((score, _)) = self.cache.get(&ip) {
-            return score < self.threshold;
+        // Tor exit node check (O(1) HashSet lookup, no API call)
+        if self.block_tor {
+            if let Some(ref list) = self.tor_list {
+                if list.contains(&ip) {
+                    return false;
+                }
+            }
         }
 
-        // Query providers (first hit wins)
-        match self.query(ip).await {
-            Some(result) => !result.blocked,
-            None => true, // If all providers fail, allow (fail-open)
+        // Reputation providers (with cache)
+        if !self.providers.is_empty() {
+            if let Some((score, _)) = self.cache.get(&ip) {
+                return score < self.threshold;
+            }
+            match self.query(ip).await {
+                Some(result) => return !result.blocked,
+                None => {} // All providers failed — fall through to allow
+            }
         }
+
+        true // Default: allow
     }
 
     /// Query providers and return the result. Caches the result.
@@ -581,6 +718,28 @@ mod tests {
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold,
             skip_private: true,
+            block_tor: false,
+            block_vpn: false,
+            tor_list: None,
+        }
+    }
+
+    fn make_checker_with_tor(tor_ips: &[&str]) -> IpReputationChecker {
+        let list = TorExitList::new();
+        {
+            let mut set = list.ips.lock().unwrap();
+            for ip_str in tor_ips {
+                set.insert(ip_str.parse().unwrap());
+            }
+        }
+        IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: true,
+            block_vpn: false,
+            tor_list: Some(list),
         }
     }
 
@@ -676,5 +835,130 @@ mod tests {
         assert_eq!(result.score, 0);
         assert_eq!(result.provider, "local");
         assert!(!result.blocked);
+    }
+
+    // ── Tor exit list parsing tests ──
+
+    #[test]
+    fn parse_tor_list_extracts_ips() {
+        let text = "\
+ExitNode 0011BD2485AD45D984EC4159C88FC066E5E3300E
+Published 2026-03-22 09:00:00
+LastStatus 2026-03-22 10:00:00
+ExitAddress 185.220.101.34 2026-03-22 10:15:00
+ExitNode 0123456789ABCDEF0123456789ABCDEF01234567
+Published 2026-03-22 09:00:00
+LastStatus 2026-03-22 10:00:00
+ExitAddress 91.132.147.89 2026-03-22 10:20:00
+";
+        let ips = parse_tor_exit_list(text);
+        assert_eq!(ips.len(), 2);
+        assert!(ips.contains(&"185.220.101.34".parse::<IpAddr>().unwrap()));
+        assert!(ips.contains(&"91.132.147.89".parse::<IpAddr>().unwrap()));
+    }
+
+    #[test]
+    fn parse_tor_list_ignores_non_exit_lines() {
+        let text = "ExitNode ABC\nPublished 2026\nExitAddress 1.2.3.4 2026-01-01 00:00:00\n# comment\n";
+        let ips = parse_tor_exit_list(text);
+        assert_eq!(ips.len(), 1);
+        assert!(ips.contains(&"1.2.3.4".parse::<IpAddr>().unwrap()));
+    }
+
+    #[test]
+    fn parse_tor_list_empty_input() {
+        assert!(parse_tor_exit_list("").is_empty());
+        assert!(parse_tor_exit_list("# just comments\n").is_empty());
+    }
+
+    #[test]
+    fn parse_tor_list_invalid_ips_skipped() {
+        let text = "ExitAddress not-an-ip 2026-01-01 00:00:00\nExitAddress 8.8.8.8 2026-01-01 00:00:00\n";
+        let ips = parse_tor_exit_list(text);
+        assert_eq!(ips.len(), 1);
+    }
+
+    #[test]
+    fn parse_tor_list_deduplicates() {
+        let text = "ExitAddress 1.1.1.1 2026-01-01\nExitAddress 1.1.1.1 2026-01-02\n";
+        let ips = parse_tor_exit_list(text);
+        assert_eq!(ips.len(), 1);
+    }
+
+    // ── Tor blocking tests ──
+
+    #[tokio::test]
+    async fn tor_blocking_blocks_exit_node() {
+        let checker = make_checker_with_tor(&["185.220.101.34"]);
+        let ip: IpAddr = "185.220.101.34".parse().unwrap();
+        assert!(!checker.is_allowed(ip).await);
+    }
+
+    #[tokio::test]
+    async fn tor_blocking_allows_non_exit() {
+        let checker = make_checker_with_tor(&["185.220.101.34"]);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+        assert!(checker.is_allowed(ip).await);
+    }
+
+    #[tokio::test]
+    async fn tor_blocking_skips_private() {
+        let checker = make_checker_with_tor(&["127.0.0.1"]);
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        // Private IPs skip all checks, even if they're in the Tor list
+        assert!(checker.is_allowed(ip).await);
+    }
+
+    #[tokio::test]
+    async fn tor_disabled_allows_exit_nodes() {
+        // Same setup but block_tor = false
+        let list = TorExitList::new();
+        {
+            let mut set = list.ips.lock().unwrap();
+            set.insert("185.220.101.34".parse().unwrap());
+        }
+        let checker = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false, // disabled
+            block_vpn: false,
+            tor_list: Some(list),
+        };
+        let ip: IpAddr = "185.220.101.34".parse().unwrap();
+        assert!(checker.is_allowed(ip).await);
+    }
+
+    // ── Config with Tor/VPN flags ──
+
+    #[test]
+    fn config_tor_only_has_protection() {
+        let config = IpReputationConfig {
+            enabled: true,
+            block_tor: true,
+            ..Default::default()
+        };
+        assert!(config.has_any_protection());
+        assert!(!config.has_any_provider()); // No reputation providers
+    }
+
+    #[test]
+    fn config_vpn_only_has_protection() {
+        let config = IpReputationConfig {
+            enabled: true,
+            block_vpn: true,
+            ..Default::default()
+        };
+        assert!(config.has_any_protection());
+    }
+
+    #[test]
+    fn config_nothing_enabled_no_protection() {
+        let config = IpReputationConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        assert!(!config.has_any_protection());
     }
 }

@@ -248,6 +248,8 @@ export interface UpdateSettings {
   abuseipdb_key?: string
   crowdsec_url?: string
   crowdsec_key?: string
+  block_tor?: boolean
+  block_vpn?: boolean
 }
 
 export interface CustomSnippet {
