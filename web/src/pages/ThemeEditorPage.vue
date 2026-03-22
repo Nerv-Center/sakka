@@ -552,6 +552,7 @@ function refreshPreview() {
       @refresh-preview="refreshPreview"
     >
       <template #toolbar-start>
+        <!-- Navigation -->
         <button
           class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
           @click="router.push('/themes')"
@@ -559,16 +560,16 @@ function refreshPreview() {
           <div class="i-carbon-arrow-left text-base"></div>
           Themes
         </button>
-
         <span class="text-sm font-semibold text-gray-900">{{ themeSlug }}</span>
-
         <span v-if="isReadOnly" class="text-xs text-gray-400 flex items-center gap-1">
           <div class="i-carbon-locked text-sm"></div>
           Built-in
         </span>
 
-        <!-- Light / Dark mode toggle -->
-        <div class="flex items-center ml-2 rounded-md border border-gray-200 overflow-hidden">
+        <div class="w-px h-5 bg-gray-200 mx-1.5"></div>
+
+        <!-- Light / Dark -->
+        <div class="flex items-center rounded-md ring-1 ring-gray-200 overflow-hidden">
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
             :class="editMode === 'light'
@@ -580,7 +581,7 @@ function refreshPreview() {
             Light
           </button>
           <button
-            class="px-2.5 py-1 text-xs border-none border-l border-l-gray-200 cursor-pointer transition-colors"
+            class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
             :class="editMode === 'dark'
               ? 'bg-gray-800 text-gray-100 font-medium'
               : 'bg-white text-gray-400 hover:text-gray-600'"
@@ -591,20 +592,17 @@ function refreshPreview() {
           </button>
         </div>
 
-        <!-- Page scope selector -->
-        <div class="flex items-center ml-3 pl-3 border-l border-gray-200">
-          <SearchSelect
-            v-model="pageScope"
-            :options="PAGE_SCOPE_OPTIONS"
-            label-key="label"
-            value-key="value"
-            icon-key="icon"
-            :icon="PAGE_SCOPE_OPTIONS.find(o => o.value === pageScope)?.icon || 'i-carbon-earth'"
-            placeholder="All pages"
-            :clearable="false"
-            size="sm"
-          />
-        </div>
+        <!-- Page scope -->
+        <SearchSelect
+          v-model="pageScope"
+          :options="PAGE_SCOPE_OPTIONS"
+          label-key="label"
+          value-key="value"
+          icon-key="icon"
+          :icon="PAGE_SCOPE_OPTIONS.find(o => o.value === pageScope)?.icon || 'i-carbon-earth'"
+          placeholder="All pages"
+          :clearable="false"
+        />
       </template>
 
       <template #preview>
