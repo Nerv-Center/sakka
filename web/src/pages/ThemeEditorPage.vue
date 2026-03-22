@@ -377,6 +377,25 @@ function updateCssVar(name: string, newValue: string) {
   injectCssVar(name, newValue)
 }
 
+/** Update bg-image in :root (shared across light/dark) so the wallpaper
+ *  shows in both modes. The dark block inherits from :root unless
+ *  explicitly overridden. */
+function updateBgImage(value: string) {
+  if (isReadOnly.value) return
+  // Always write to :root so both modes get the image
+  fileContent.value = replaceVarInBlock(
+    fileContent.value, /:root\s*\{[^}]+\}/, 'bg-image', value,
+  )
+  // Update reactive state for whichever mode is active
+  const v = cssVars.value.find(v => v.name === 'bg-image')
+  if (v) v.value = value
+  // Also update the other mode's reactive list so switching modes shows it
+  const other = editMode.value === 'light' ? cssVarsDark.value : cssVarsLight.value
+  const ov = other.find(v => v.name === 'bg-image')
+  if (ov) ov.value = value
+  injectCssVar('bg-image', value)
+}
+
 // --- Seed palette generation ---
 function applySeed() {
   if (isReadOnly.value) return
@@ -673,7 +692,7 @@ function refreshPreview() {
           :original-bg-color="originalVars['bg']"
           :original-bg-image="originalVars['bg-image']"
           @update:bg-color="updateCssVar('bg', $event)"
-          @update:bg-image="updateCssVar('bg-image', $event)"
+          @update:bg-image="updateBgImage($event)"
           @update:bg-effect="bgEffect = $event"
         />
 
