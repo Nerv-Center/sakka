@@ -62,6 +62,8 @@ pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
 pub const HOMEPAGE_BG_EFFECT: &str = "site.homepage_bg_effect";
 // Per-page background effects (JSON: {site: {...}, homepage: {...}, login: {...}, invitation: {...}})
 pub const PAGE_BG_EFFECTS: &str = "site.page_bg_effects";
+// Decoration image layers (JSON array of layer objects)
+pub const DECORATION_LAYERS: &str = "site.decoration_layers";
 
 // License display
 pub const SHOW_LICENSE_FOOTER: &str = "site.show_license_footer";

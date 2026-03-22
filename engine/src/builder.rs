@@ -1668,6 +1668,9 @@ pub async fn build_async(
     // Inject homepage background effect config into index.html
     inject_bg_effect(&output_dir, &pool).await?;
 
+    // Inject decoration layer config into all HTML pages
+    inject_deco_layers(&output_dir, &pool).await?;
+
     // Inject analytics script into all HTML pages (only if feature enabled)
     #[cfg(feature = "analytics")]
     inject_analytics(&project_dir, &output_dir)?;
@@ -1754,6 +1757,41 @@ async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<
             let html = tokio::fs::read_to_string(&path).await?;
             let injected = html.replace("</body>", &format!("{}\n</body>", script));
             tokio::fs::write(&path, injected).await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Read decoration layer configs from DB and inject into all HTML pages
+/// so decorations.js can create the DOM elements at runtime.
+async fn inject_deco_layers(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    use sakka_db::settings as s;
+
+    let raw = match s::get(pool, s::DECORATION_LAYERS).await? {
+        Some(r) if r != "[]" && !r.is_empty() => r,
+        _ => return Ok(()),
+    };
+
+    // Validate JSON
+    let _: serde_json::Value = serde_json::from_str(&raw)?;
+
+    let script = format!(
+        "<script>window.__sakka_deco_layers={};</script>",
+        raw
+    );
+
+    // Inject into all HTML files
+    for entry in walkdir::WalkDir::new(output_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
+    {
+        let path = entry.path();
+        let html = tokio::fs::read_to_string(path).await?;
+        if html.contains("</body>") {
+            let injected = html.replace("</body>", &format!("{script}\n</body>"));
+            tokio::fs::write(path, injected).await?;
         }
     }
 
