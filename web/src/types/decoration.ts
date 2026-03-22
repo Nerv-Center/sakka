@@ -1,0 +1,143 @@
+/**
+ * Decoration layer system — multi-image layers for the theme editor.
+ *
+ * Layers are stored as JSON in site settings (`site.decoration_layers`),
+ * NOT as CSS vars. Each layer is an independent image with its own
+ * placement mode (wallpaper or floating) and visual controls.
+ *
+ * Rendering order: solid bg → gradient → bg image → deco layers (bottom→top) → effect canvas
+ */
+
+/** How a layer fills the page */
+export type LayerPlacement = 'wallpaper' | 'floating'
+
+/** When a layer is visible */
+export type LayerVisibility = 'both' | 'light' | 'dark'
+
+/** CSS background-size presets */
+export type BgSizePreset = 'cover' | 'contain' | 'auto' | 'custom'
+
+/** CSS background-repeat values */
+export type BgRepeat = 'no-repeat' | 'repeat' | 'repeat-x' | 'repeat-y'
+
+/** CSS background-attachment values */
+export type BgAttachment = 'scroll' | 'fixed'
+
+/** 9-point position grid value */
+export type BgPosition =
+  | 'top left' | 'top center' | 'top right'
+  | 'center left' | 'center center' | 'center right'
+  | 'bottom left' | 'bottom center' | 'bottom right'
+
+/** CSS blend mode subset (common useful ones) */
+export type BlendMode =
+  | 'normal' | 'multiply' | 'screen' | 'overlay'
+  | 'soft-light' | 'darken' | 'lighten'
+
+/** Shared controls for both wallpaper and floating modes */
+interface LayerBase {
+  /** Unique layer id (crypto.randomUUID) */
+  id: string
+  /** Media URL (relative path from /media/) */
+  url: string
+  /** Original filename for display */
+  filename: string
+  /** Placement mode */
+  placement: LayerPlacement
+  /** 0–100 */
+  opacity: number
+  /** CSS blend mode */
+  blend: BlendMode
+  /** Light/dark/both visibility */
+  visibility: LayerVisibility
+  /** Whether layer is visible (eye toggle) */
+  visible: boolean
+}
+
+/** Wallpaper mode: fills the background like a CSS background-image */
+export interface WallpaperLayer extends LayerBase {
+  placement: 'wallpaper'
+  /** Background size preset */
+  size: BgSizePreset
+  /** Custom width/height when size === 'custom' (CSS values, e.g. "200px 300px") */
+  customSize: string
+  /** 9-point position */
+  position: BgPosition
+  /** Repeat mode */
+  repeat: BgRepeat
+  /** Scroll or fixed */
+  attachment: BgAttachment
+}
+
+/** Floating mode: absolute-positioned (character illustrations, ornaments) */
+export interface FloatingLayer extends LayerBase {
+  placement: 'floating'
+  /** Horizontal position as % (-50 to 150) */
+  x: number
+  /** Vertical position as % (-50 to 150) */
+  y: number
+  /** Width in px (50–800) */
+  width: number
+  /** Scale factor (0–3) */
+  scale: number
+  /** Rotation in degrees (-180 to 180) */
+  rotate: number
+}
+
+export type DecorationLayer = WallpaperLayer | FloatingLayer
+
+/** Default values for a new wallpaper layer */
+export function createWallpaperLayer(id: string, url: string, filename: string): WallpaperLayer {
+  return {
+    id,
+    url,
+    filename,
+    placement: 'wallpaper',
+    opacity: 100,
+    blend: 'normal',
+    visibility: 'both',
+    visible: true,
+    size: 'cover',
+    customSize: '100% auto',
+    position: 'center center',
+    repeat: 'no-repeat',
+    attachment: 'scroll',
+  }
+}
+
+/** Default values for a new floating layer */
+export function createFloatingLayer(id: string, url: string, filename: string): FloatingLayer {
+  return {
+    id,
+    url,
+    filename,
+    placement: 'floating',
+    opacity: 100,
+    blend: 'normal',
+    visibility: 'both',
+    visible: true,
+    x: 5,
+    y: 50,
+    width: 300,
+    scale: 1,
+    rotate: 0,
+  }
+}
+
+/** All 9-point positions for the grid selector */
+export const BG_POSITIONS: BgPosition[] = [
+  'top left', 'top center', 'top right',
+  'center left', 'center center', 'center right',
+  'bottom left', 'bottom center', 'bottom right',
+]
+
+/** Blend modes available in the dropdown */
+export const BLEND_MODES: { value: BlendMode; label: string }[] = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'multiply', label: 'Multiply' },
+  { value: 'screen', label: 'Screen' },
+  { value: 'overlay', label: 'Overlay' },
+  { value: 'soft-light', label: 'Soft Light' },
+  { value: 'darken', label: 'Darken' },
+  { value: 'lighten', label: 'Lighten' },
+]

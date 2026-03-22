@@ -1,0 +1,640 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import type {
+  DecorationLayer, WallpaperLayer, FloatingLayer,
+  BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode, LayerVisibility,
+} from '@/types/decoration'
+import {
+  createWallpaperLayer, createFloatingLayer,
+  BG_POSITIONS, BLEND_MODES,
+} from '@/types/decoration'
+import MediaPickerModal from '@/components/MediaPickerModal.vue'
+
+const props = defineProps<{
+  layers: DecorationLayer[]
+  readOnly?: boolean
+}>()
+
+const emit = defineEmits<{
+  'update:layers': [layers: DecorationLayer[]]
+}>()
+
+// --- Layer selection ---
+const selectedId = ref<string | null>(null)
+const selectedLayer = computed(() =>
+  props.layers.find(l => l.id === selectedId.value) ?? null,
+)
+
+function selectLayer(id: string) {
+  selectedId.value = selectedId.value === id ? null : id
+}
+
+// --- Media picker ---
+const showMediaPicker = ref(false)
+
+function onMediaSelect(url: string) {
+  const filename = url.split('/').pop() ?? 'image'
+  const id = crypto.randomUUID()
+  const layer = createWallpaperLayer(id, url, filename)
+  emit('update:layers', [...props.layers, layer])
+  selectedId.value = id
+  showMediaPicker.value = false
+}
+
+// --- Layer operations ---
+function removeLayer(id: string) {
+  emit('update:layers', props.layers.filter(l => l.id !== id))
+  if (selectedId.value === id) selectedId.value = null
+}
+
+function toggleVisibility(id: string) {
+  emit('update:layers', props.layers.map(l =>
+    l.id === id ? { ...l, visible: !l.visible } : l,
+  ))
+}
+
+function updateLayer(id: string, patch: Partial<DecorationLayer>) {
+  emit('update:layers', props.layers.map(l =>
+    l.id === id ? { ...l, ...patch } as DecorationLayer : l,
+  ))
+}
+
+function switchPlacement(id: string, placement: 'wallpaper' | 'floating') {
+  const layer = props.layers.find(l => l.id === id)
+  if (!layer || layer.placement === placement) return
+
+  let newLayer: DecorationLayer
+  if (placement === 'wallpaper') {
+    newLayer = createWallpaperLayer(layer.id, layer.url, layer.filename)
+    newLayer.opacity = layer.opacity
+    newLayer.blend = layer.blend
+    newLayer.visibility = layer.visibility
+    newLayer.visible = layer.visible
+  } else {
+    newLayer = createFloatingLayer(layer.id, layer.url, layer.filename)
+    newLayer.opacity = layer.opacity
+    newLayer.blend = layer.blend
+    newLayer.visibility = layer.visibility
+    newLayer.visible = layer.visible
+  }
+
+  emit('update:layers', props.layers.map(l => l.id === id ? newLayer : l))
+}
+
+// --- Drag to reorder ---
+const dragIdx = ref<number | null>(null)
+
+function onDragStart(idx: number, e: DragEvent) {
+  dragIdx.value = idx
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(idx))
+  }
+}
+
+function onDragOver(idx: number, e: DragEvent) {
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+}
+
+function onDrop(idx: number) {
+  if (dragIdx.value === null || dragIdx.value === idx) {
+    dragIdx.value = null
+    return
+  }
+  const layers = [...props.layers]
+  const [moved] = layers.splice(dragIdx.value, 1)
+  layers.splice(idx, 0, moved)
+  emit('update:layers', layers)
+  dragIdx.value = null
+}
+
+function onDragEnd() {
+  dragIdx.value = null
+}
+
+// --- Helpers ---
+function isWallpaper(l: DecorationLayer): l is WallpaperLayer {
+  return l.placement === 'wallpaper'
+}
+
+function isFloating(l: DecorationLayer): l is FloatingLayer {
+  return l.placement === 'floating'
+}
+</script>
+
+<template>
+  <div class="deco-panel">
+    <!-- Layer list -->
+    <div v-if="layers.length > 0" class="deco-layers">
+      <div
+        v-for="(layer, idx) in layers"
+        :key="layer.id"
+        class="deco-layer"
+        :class="{
+          'deco-layer-selected': selectedId === layer.id,
+          'deco-layer-hidden': !layer.visible,
+        }"
+        draggable="true"
+        @dragstart="onDragStart(idx, $event)"
+        @dragover="onDragOver(idx, $event)"
+        @drop="onDrop(idx)"
+        @dragend="onDragEnd"
+      >
+        <!-- Layer header (always visible) -->
+        <div class="deco-layer-header" @click="selectLayer(layer.id)">
+          <span class="deco-drag" title="Drag to reorder">&#9776;</span>
+          <img
+            class="deco-thumb"
+            :src="layer.url"
+            alt=""
+          >
+          <div class="deco-layer-info">
+            <div class="deco-layer-name">{{ layer.filename }}</div>
+            <div class="deco-layer-meta">
+              <span
+                class="deco-badge"
+                :class="layer.placement === 'wallpaper' ? 'deco-badge-wall' : 'deco-badge-float'"
+              >{{ layer.placement }}</span>
+              <span class="deco-vis-pill">
+                <span
+                  class="deco-vis-dot"
+                  :class="{
+                    'deco-vis-light': layer.visibility === 'light',
+                    'deco-vis-dark': layer.visibility === 'dark',
+                    'deco-vis-both': layer.visibility === 'both',
+                  }"
+                ></span>
+                {{ layer.visibility === 'both' ? 'Both' : layer.visibility === 'light' ? 'Light' : 'Dark' }}
+              </span>
+            </div>
+          </div>
+          <div class="deco-layer-actions">
+            <button
+              class="deco-action-btn"
+              :title="layer.visible ? 'Hide' : 'Show'"
+              @click.stop="toggleVisibility(layer.id)"
+            >
+              <div :class="layer.visible ? 'i-carbon-view' : 'i-carbon-view-off'" class="text-xs"></div>
+            </button>
+            <button
+              v-if="!readOnly"
+              class="deco-action-btn"
+              title="Remove"
+              @click.stop="removeLayer(layer.id)"
+            >
+              <div class="i-carbon-close text-xs"></div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Expanded controls -->
+        <div v-if="selectedId === layer.id" class="deco-controls">
+          <!-- Placement toggle -->
+          <label class="deco-sublabel">Placement</label>
+          <div class="deco-segmented mb-2">
+            <button
+              class="deco-seg-btn"
+              :class="{ 'deco-seg-active': layer.placement === 'wallpaper' }"
+              :disabled="readOnly"
+              @click="switchPlacement(layer.id, 'wallpaper')"
+            >Wallpaper</button>
+            <button
+              class="deco-seg-btn"
+              :class="{ 'deco-seg-active': layer.placement === 'floating' }"
+              :disabled="readOnly"
+              @click="switchPlacement(layer.id, 'floating')"
+            >Floating</button>
+          </div>
+
+          <!-- ═══ Wallpaper controls ═══ -->
+          <template v-if="isWallpaper(layer)">
+            <label class="deco-sublabel">Size</label>
+            <div class="deco-segmented mb-2">
+              <button
+                v-for="s in (['cover', 'contain', 'auto', 'custom'] as const)"
+                :key="s"
+                :disabled="readOnly"
+                class="deco-seg-btn"
+                :class="{
+                  'deco-seg-active': layer.size === s
+                    || (s === 'custom' && !['cover', 'contain', 'auto'].includes(layer.size))
+                }"
+                @click="updateLayer(layer.id, { size: s } as Partial<WallpaperLayer>)"
+              >{{ s }}</button>
+            </div>
+
+            <label class="deco-sublabel">Position</label>
+            <div class="deco-pos-row mb-2">
+              <div class="deco-pos-grid">
+                <button
+                  v-for="pos in BG_POSITIONS"
+                  :key="pos"
+                  class="deco-pos-dot"
+                  :class="{ 'deco-pos-active': layer.position === pos }"
+                  :disabled="readOnly"
+                  :title="pos"
+                  @click="updateLayer(layer.id, { position: pos } as Partial<WallpaperLayer>)"
+                ></button>
+              </div>
+              <span class="text-xs text-gray-400">{{ layer.position }}</span>
+            </div>
+
+            <label class="deco-sublabel">Repeat</label>
+            <div class="deco-segmented mb-2">
+              <button
+                v-for="r in [{ v: 'no-repeat', l: 'None' }, { v: 'repeat', l: 'Repeat' }, { v: 'repeat-x', l: 'X' }, { v: 'repeat-y', l: 'Y' }]"
+                :key="r.v"
+                :disabled="readOnly"
+                class="deco-seg-btn"
+                :class="{ 'deco-seg-active': layer.repeat === r.v }"
+                @click="updateLayer(layer.id, { repeat: r.v } as Partial<WallpaperLayer>)"
+              >{{ r.l }}</button>
+            </div>
+
+            <label class="deco-sublabel">Attachment</label>
+            <div class="deco-segmented mb-2">
+              <button
+                v-for="a in (['scroll', 'fixed'] as const)"
+                :key="a"
+                :disabled="readOnly"
+                class="deco-seg-btn"
+                :class="{ 'deco-seg-active': layer.attachment === a }"
+                @click="updateLayer(layer.id, { attachment: a } as Partial<WallpaperLayer>)"
+              >{{ a }}</button>
+            </div>
+          </template>
+
+          <!-- ═══ Floating controls ═══ -->
+          <template v-if="isFloating(layer)">
+            <div class="deco-row-between">
+              <label class="deco-sublabel" style="margin: 0;">X <span class="deco-val">{{ layer.x }}%</span></label>
+              <label class="deco-sublabel" style="margin: 0;">Y <span class="deco-val">{{ layer.y }}%</span></label>
+            </div>
+            <div class="flex gap-1 mb-2">
+              <input
+                type="range"
+                :value="layer.x"
+                :disabled="readOnly"
+                min="-50" max="150" step="1"
+                class="flex-1"
+                @input="updateLayer(layer.id, { x: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
+              >
+              <input
+                type="range"
+                :value="layer.y"
+                :disabled="readOnly"
+                min="-50" max="150" step="1"
+                class="flex-1"
+                @input="updateLayer(layer.id, { y: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
+              >
+            </div>
+
+            <label class="deco-sublabel">Width <span class="deco-val">{{ layer.width }}px</span></label>
+            <input
+              type="range"
+              :value="layer.width"
+              :disabled="readOnly"
+              min="50" max="800" step="10"
+              class="w-full mb-2"
+              @input="updateLayer(layer.id, { width: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
+            >
+
+            <label class="deco-sublabel">Scale <span class="deco-val">{{ layer.scale }}x</span></label>
+            <input
+              type="range"
+              :value="layer.scale"
+              :disabled="readOnly"
+              min="0" max="3" step="0.05"
+              class="w-full mb-2"
+              @input="updateLayer(layer.id, { scale: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
+            >
+
+            <label class="deco-sublabel">Rotation <span class="deco-val">{{ layer.rotate }}deg</span></label>
+            <input
+              type="range"
+              :value="layer.rotate"
+              :disabled="readOnly"
+              min="-180" max="180" step="1"
+              class="w-full mb-2"
+              @input="updateLayer(layer.id, { rotate: +($event.target as HTMLInputElement).value } as Partial<FloatingLayer>)"
+            >
+          </template>
+
+          <!-- ═══ Shared controls (both modes) ═══ -->
+          <label class="deco-sublabel">Opacity <span class="deco-val">{{ layer.opacity }}%</span></label>
+          <input
+            type="range"
+            :value="layer.opacity"
+            :disabled="readOnly"
+            min="0" max="100" step="1"
+            class="w-full mb-2"
+            @input="updateLayer(layer.id, { opacity: +($event.target as HTMLInputElement).value })"
+          >
+
+          <label class="deco-sublabel">Blend Mode</label>
+          <select
+            :value="layer.blend"
+            :disabled="readOnly"
+            class="deco-select mb-2"
+            @change="updateLayer(layer.id, { blend: ($event.target as HTMLSelectElement).value as BlendMode })"
+          >
+            <option v-for="bm in BLEND_MODES" :key="bm.value" :value="bm.value">{{ bm.label }}</option>
+          </select>
+
+          <label class="deco-sublabel">Visibility</label>
+          <div class="deco-segmented mb-2">
+            <button
+              v-for="vis in (['both', 'light', 'dark'] as const)"
+              :key="vis"
+              :disabled="readOnly"
+              class="deco-seg-btn"
+              :class="{ 'deco-seg-active': layer.visibility === vis }"
+              @click="updateLayer(layer.id, { visibility: vis })"
+            >{{ vis === 'both' ? 'Both' : vis === 'light' ? 'Light only' : 'Dark only' }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Empty state -->
+    <div v-else class="deco-empty">
+      <div class="i-carbon-image text-2xl text-gray-200 mb-1"></div>
+      <div class="text-xs text-gray-400 mb-1">No decoration layers</div>
+      <div class="text-xs text-gray-300 mb-3 leading-relaxed px-2 text-center">
+        Add images to overlay on your background &mdash; characters, patterns, ornaments.
+      </div>
+    </div>
+
+    <!-- Add button -->
+    <button
+      v-if="!readOnly"
+      class="deco-add-btn"
+      @click="showMediaPicker = true"
+    >+ Add image layer</button>
+
+    <!-- Media picker -->
+    <MediaPickerModal
+      v-if="showMediaPicker"
+      @select="onMediaSelect"
+      @close="showMediaPicker = false"
+    />
+  </div>
+</template>
+
+<style scoped>
+.deco-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* ── Layer list ── */
+.deco-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.deco-layer {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+.deco-layer:hover { border-color: #c7d2fe; }
+.deco-layer-selected { border-color: #6366f1; }
+.deco-layer-hidden { opacity: 0.5; }
+
+/* ── Layer header ── */
+.deco-layer-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.5rem;
+  cursor: pointer;
+  background: #fafbfc;
+  border-bottom: 1px solid transparent;
+}
+.deco-layer-selected .deco-layer-header {
+  border-bottom-color: #f3f4f6;
+}
+
+.deco-drag {
+  color: #d1d5db;
+  font-size: 0.7rem;
+  cursor: grab;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.deco-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid #e5e7eb;
+  flex-shrink: 0;
+}
+
+.deco-layer-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.deco-layer-name {
+  font-size: 0.65rem;
+  font-weight: 500;
+  color: #374151;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deco-layer-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.1rem;
+}
+
+.deco-badge {
+  font-size: 0.5rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 3px;
+}
+.deco-badge-wall { background: #dbeafe; color: #1d4ed8; }
+.deco-badge-float { background: #fce7f3; color: #be185d; }
+
+.deco-vis-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.5rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  color: #6b7280;
+}
+
+.deco-vis-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.deco-vis-light { background: #fbbf24; }
+.deco-vis-dark { background: #6366f1; }
+.deco-vis-both { background: linear-gradient(135deg, #fbbf24 50%, #6366f1 50%); }
+
+.deco-layer-actions {
+  display: flex;
+  gap: 0.15rem;
+  align-items: center;
+}
+
+.deco-action-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: #d1d5db;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+}
+.deco-action-btn:hover { color: #6b7280; background: #f3f4f6; }
+
+/* ── Expanded controls ── */
+.deco-controls {
+  padding: 0.5rem;
+}
+
+.deco-sublabel {
+  font-size: 0.62rem;
+  color: #9ca3af;
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.deco-val {
+  color: #6b7280;
+  margin-left: 0.25rem;
+}
+
+.deco-row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.2rem;
+}
+
+.deco-segmented {
+  display: flex;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.deco-seg-btn {
+  flex: 1;
+  padding: 0.3rem 0.15rem;
+  font-size: 0.6rem;
+  border: none;
+  cursor: pointer;
+  background: #fff;
+  color: #9ca3af;
+  text-align: center;
+  text-transform: capitalize;
+  transition: all 0.15s;
+}
+.deco-seg-btn:hover { background: #f9fafb; color: #6b7280; }
+.deco-seg-active {
+  background: #eef2ff;
+  color: #6366f1;
+  font-weight: 500;
+}
+
+.deco-select {
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.7rem;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  outline: none;
+  background: #fff;
+}
+.deco-select:focus { border-color: #a5b4fc; }
+
+/* ── Position grid ── */
+.deco-pos-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.deco-pos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  width: 72px;
+}
+
+.deco-pos-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.1s;
+  padding: 0;
+}
+.deco-pos-dot:hover { border-color: #a5b4fc; background: #f5f3ff; }
+.deco-pos-active { border-color: #6366f1; background: #eef2ff; }
+.deco-pos-active::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6366f1;
+}
+
+/* ── Empty state ── */
+.deco-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.5rem 0.5rem;
+}
+
+/* ── Add button ── */
+.deco-add-btn {
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px dashed #d1d5db;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  font-size: 0.65rem;
+  color: #9ca3af;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  transition: all 0.15s;
+}
+.deco-add-btn:hover {
+  border-color: #a5b4fc;
+  color: #6366f1;
+  background: #faf5ff;
+}
+</style>
