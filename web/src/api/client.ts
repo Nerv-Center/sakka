@@ -739,6 +739,11 @@ export function listInvitationThemes(): Promise<ThemeInfo[]> {
   return request('/admin/invitation-themes')
 }
 
+/** Public — no auth required. Returns the login page background effect config or null. */
+export function getLoginTheme(): Promise<Record<string, unknown> | null> {
+  return request('/auth/login-theme')
+}
+
 /** Public — no auth required */
 export function getPublicInvitation(token: string): Promise<PublicInvitation> {
   return request(`/invite/${encodeURIComponent(token)}`)

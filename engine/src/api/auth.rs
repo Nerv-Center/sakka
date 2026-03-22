@@ -425,6 +425,23 @@ pub async fn bootstrap_status(
     Json(serde_json::json!({ "needs_setup": count == 0 }))
 }
 
+/// `GET /auth/login-theme`
+///
+/// Public endpoint — returns the background effect configured for login/register pages.
+pub async fn login_theme(
+    State(state): State<Arc<AppState>>,
+) -> Json<serde_json::Value> {
+    let effect = async {
+        let raw = sakka_db::settings::get(&state.pool, sakka_db::settings::PAGE_BG_EFFECTS).await.ok()??;
+        let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        let login = parsed.get("login")?;
+        if login.get("effect")?.as_str()? == "none" { return None; }
+        Some(login.clone())
+    }.await;
+
+    Json(effect.unwrap_or(serde_json::Value::Null))
+}
+
 /// `POST /auth/lsp-ticket`
 ///
 /// Issues a short-lived (60-second), single-use ticket for the LSP WebSocket.

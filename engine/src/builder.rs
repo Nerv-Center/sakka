@@ -1710,34 +1710,51 @@ fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Read homepage background effect config from DB and inject a config script
-/// into index.html so backgrounds.js can auto-initialize.
+/// Read per-page background effect configs from DB and inject config scripts
+/// into the appropriate HTML pages so backgrounds.js can auto-initialize.
 async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
     use sakka_db::settings as s;
 
-    let json = match s::get(pool, s::HOMEPAGE_BG_EFFECT).await? {
-        Some(v) if !v.is_empty() && v != "{}" => v,
-        _ => return Ok(()), // no effect configured
+    // Try new per-page format first, fall back to legacy single effect
+    let effects: serde_json::Value = if let Some(raw) = s::get(pool, s::PAGE_BG_EFFECTS).await? {
+        serde_json::from_str(&raw).unwrap_or_default()
+    } else if let Some(raw) = s::get(pool, s::HOMEPAGE_BG_EFFECT).await? {
+        // Legacy migration: single effect → homepage override
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+        serde_json::json!({ "homepage": parsed })
+    } else {
+        return Ok(());
     };
 
-    // Validate it's valid JSON and has an effect field
-    let parsed: serde_json::Value = serde_json::from_str(&json)
-        .unwrap_or(serde_json::Value::Null);
-    if parsed.get("effect").and_then(|v| v.as_str()).unwrap_or("none") == "none" {
-        return Ok(());
-    }
+    // Page → (target CSS selector, output file)
+    let pages = [
+        ("site",     "body",  "index.html"),
+        ("homepage", ".home", "index.html"),
+    ];
 
-    let script = format!(
-        "<script>window.__sakka_bg={};</script>",
-        json
-    );
+    for (key, target, file) in pages {
+        let cfg = match effects.get(key) {
+            Some(v) if v.get("effect").and_then(|e| e.as_str()).unwrap_or("none") != "none" => v,
+            _ => continue,
+        };
 
-    let index_path = output_dir.join("index.html");
-    if index_path.exists() {
-        let html = tokio::fs::read_to_string(&index_path).await?;
-        // Inject before </body>
-        let injected = html.replace("</body>", &format!("{}\n</body>", script));
-        tokio::fs::write(&index_path, injected).await?;
+        // Merge target into config
+        let mut merged = cfg.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            obj.insert("target".to_string(), serde_json::Value::String(target.to_string()));
+        }
+
+        let script = format!(
+            "<script>window.__sakka_bg={};</script>",
+            serde_json::to_string(&merged).unwrap_or_default()
+        );
+
+        let path = output_dir.join(file);
+        if path.exists() {
+            let html = tokio::fs::read_to_string(&path).await?;
+            let injected = html.replace("</body>", &format!("{}\n</body>", script));
+            tokio::fs::write(&path, injected).await?;
+        }
     }
 
     Ok(())

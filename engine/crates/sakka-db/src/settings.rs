@@ -58,8 +58,10 @@ pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 // Homepage theme (independent of default_theme)
 pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
 
-// Homepage background effect (JSON: {effect, stars, drift, speed, shooting, parallax})
+// Homepage background effect (legacy, single effect — superseded by PAGE_BG_EFFECTS)
 pub const HOMEPAGE_BG_EFFECT: &str = "site.homepage_bg_effect";
+// Per-page background effects (JSON: {site: {...}, homepage: {...}, login: {...}, invitation: {...}})
+pub const PAGE_BG_EFFECTS: &str = "site.page_bg_effects";
 
 // License display
 pub const SHOW_LICENSE_FOOTER: &str = "site.show_license_footer";

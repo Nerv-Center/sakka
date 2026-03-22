@@ -332,6 +332,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(oidc_routes)
         .route("/auth/oidc/providers", get(oidc::list_providers))
         .route("/auth/bootstrap", get(auth::bootstrap_status))
+        .route("/auth/login-theme", get(auth::login_theme))
         .route("/health", get(|| async { (StatusCode::OK, "ok") }))
         .route("/invite/{token}", get(invitations_handler::get_public))
         .route("/posts", get(posts::list_all))
