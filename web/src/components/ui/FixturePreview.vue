@@ -56,7 +56,24 @@ const emit = defineEmits<{
 }>()
 
 const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
-const previewRef = ref<HTMLIFrameElement | null>(null)
+
+// --- Double-buffer iframes ---
+// Two iframes: one visible (front), one hidden (back).
+// Structural changes build into the back iframe, then swap on load.
+// CSS-only changes inject directly into the front iframe (no rebuild).
+const iframeA = ref<HTMLIFrameElement | null>(null)
+const iframeB = ref<HTMLIFrameElement | null>(null)
+const frontIs = ref<'A' | 'B'>('A')
+
+/** The currently visible iframe element */
+const previewRef = computed(() =>
+  frontIs.value === 'A' ? iframeA.value : iframeB.value,
+)
+/** The hidden iframe used for building the next state */
+const backRef = computed(() =>
+  frontIs.value === 'A' ? iframeB.value : iframeA.value,
+)
+
 const activeTab = ref(props.tab || 'blog')
 
 const showHeader = ref(true)
@@ -80,20 +97,37 @@ const filteredTabs = computed(() =>
   props.allowedTabs ? tabs.filter(t => props.allowedTabs!.includes(t.key)) : tabs
 )
 
+// --- Structural changes → double-buffer rebuild ---
 watch(activeTab, (tab) => {
   emit('update:tab', tab)
   renderPreview()
 })
-
-// Visibility/contained toggles inject CSS into existing iframe (no rebuild, no flash)
-watch([showHeader, showBody, showFooter, contentContained], () => syncVisibilityCSS())
-
 watch(() => props.theme, () => renderPreview())
 watch(() => props.customCss, () => renderPreview())
 watch(() => props.bgEffect, () => renderPreview(), { deep: true })
 watch(() => props.cardStyle, () => renderPreview())
-watch(() => props.decoLayers, () => renderPreview(), { deep: true })
-watch(() => props.bgImage, () => renderPreview(), { deep: true })
+
+// --- Decoration layers: structural rebuild only when count/order/URLs change ---
+// Property tweaks (opacity, position, size, etc.) use injection for instant feedback.
+let prevDecoFingerprint = ''
+
+function decoFingerprint(layers: DecorationLayer[]): string {
+  return layers.map(l => `${l.id}:${l.placement}:${l.url}:${l.visible}`).join('|')
+}
+
+watch(() => props.decoLayers, (layers) => {
+  const fp = decoFingerprint(layers)
+  if (fp !== prevDecoFingerprint) {
+    prevDecoFingerprint = fp
+    renderPreview()
+  } else {
+    injectDecoStyles()
+  }
+}, { deep: true })
+
+// --- CSS-only changes → inject into live iframe (no rebuild, no flash) ---
+watch(() => props.bgImage, () => injectBgStyle(), { deep: true })
+watch([showHeader, showBody, showFooter, contentContained], () => syncVisibilityCSS())
 
 onMounted(async () => {
   await fetchBgScripts()
@@ -102,11 +136,91 @@ onMounted(async () => {
 
 defineExpose({ previewRef, renderPreview, activeTab, contentContained })
 
+/** Structural rebuild: build into back iframe, swap when loaded. */
 function renderPreview() {
-  if (!previewRef.value) return
+  const back = backRef.value
+  if (!back) return
   const html = buildPage(activeTab.value)
   const blob = new Blob([html], { type: 'text/html' })
-  previewRef.value.src = URL.createObjectURL(blob)
+
+  // When the back iframe finishes loading, swap it to front
+  back.onload = () => {
+    frontIs.value = frontIs.value === 'A' ? 'B' : 'A'
+    back.onload = null
+    emit('loaded')
+  }
+  back.src = URL.createObjectURL(blob)
+}
+
+/** Inject bg image properties into the live front iframe without rebuilding. */
+function injectBgStyle() {
+  try {
+    const doc = previewRef.value?.contentDocument
+    if (!doc) return
+    const pageBg = doc.querySelector('.page-bg') as HTMLElement | null
+    if (!pageBg) return
+
+    const bg = props.bgImage
+    if (!bg || bg.url === 'none') {
+      pageBg.style.backgroundImage = 'none'
+      return
+    }
+
+    // Resolve relative URLs to absolute for blob iframe context
+    const absUrl = bg.url.replace(
+      /url\((?:["']?)(\/.+?)(?:["']?)\)/g,
+      `url(${BACKEND}$1)`,
+    )
+    pageBg.style.backgroundColor = 'var(--bg)'
+    pageBg.style.backgroundImage = absUrl
+    pageBg.style.backgroundSize = bg.size === 'custom' ? 'auto' : bg.size
+    pageBg.style.backgroundPosition = bg.position
+    pageBg.style.backgroundRepeat = bg.repeat
+    pageBg.style.backgroundAttachment = bg.attachment
+    pageBg.style.opacity = bg.opacity
+    pageBg.style.mixBlendMode = bg.blend
+  } catch { /* iframe not ready */ }
+}
+
+/** Inject decoration layer styles into the live front iframe without rebuilding. */
+function injectDecoStyles() {
+  try {
+    const doc = previewRef.value?.contentDocument
+    if (!doc) return
+    const container = doc.querySelector('.sakka-deco-container')
+    if (!container) return
+
+    /** Resolve a media URL to absolute for blob iframe context */
+    function absUrl(url: string): string {
+      if (!BACKEND || !url.startsWith('/')) return url
+      return `${BACKEND}${url}`
+    }
+
+    const layerEls = container.querySelectorAll('.sakka-deco-wallpaper, .sakka-deco-floating') as NodeListOf<HTMLElement>
+    const visibleLayers = props.decoLayers.filter(l => l.visible)
+
+    for (let i = 0; i < layerEls.length && i < visibleLayers.length; i++) {
+      const el = layerEls[i]
+      const layer = visibleLayers[i]
+
+      el.style.zIndex = String(i)
+      el.style.opacity = String((layer.opacity ?? 100) / 100)
+      el.style.mixBlendMode = layer.blend || 'normal'
+
+      if (layer.placement === 'wallpaper') {
+        el.style.backgroundImage = `url(${absUrl(layer.url)})`
+        el.style.backgroundSize = layer.size || 'cover'
+        el.style.backgroundPosition = layer.position || 'center center'
+        el.style.backgroundRepeat = layer.repeat || 'no-repeat'
+        el.style.backgroundAttachment = layer.attachment || 'scroll'
+      } else {
+        el.style.left = `${layer.x ?? 50}%`
+        el.style.top = `${layer.y ?? 50}%`
+        el.style.width = `${layer.width || 300}px`
+        el.style.transform = `translate(-50%,-50%) scale(${layer.scale ?? 1}) rotate(${layer.rotate || 0}deg)`
+      }
+    }
+  } catch { /* iframe not ready */ }
 }
 
 function buildPage(tab: string): string {
@@ -289,15 +403,22 @@ function buildPageBgStyle(): string {
 function buildDecoLayersHTML(): string {
   if (!props.decoLayers || props.decoLayers.length === 0) return ''
 
+  /** Resolve a media URL to absolute for blob iframe context */
+  function absMediaUrl(url: string): string {
+    if (!BACKEND || !url.startsWith('/')) return url
+    return `${BACKEND}${url}`
+  }
+
   const layerDivs = props.decoLayers
     .filter(l => l.visible)
     .map((layer, i) => {
       const vis = `data-deco-vis="${layer.visibility || 'both'}"`
+      const url = absMediaUrl(layer.url)
 
       if (layer.placement === 'wallpaper') {
         const style = [
           `z-index:${i}`,
-          `background-image:url(${layer.url})`,
+          `background-image:url(${url})`,
           `background-size:${layer.size || 'cover'}`,
           `background-position:${layer.position || 'center center'}`,
           `background-repeat:${layer.repeat || 'no-repeat'}`,
@@ -316,7 +437,7 @@ function buildDecoLayersHTML(): string {
           `opacity:${(layer.opacity ?? 100) / 100}`,
           `mix-blend-mode:${layer.blend || 'normal'}`,
         ].join(';')
-        return `<div class="sakka-deco-floating" ${vis} style="${style}"><img src="${layer.url}" alt="" style="width:100%;height:auto" draggable="false"></div>`
+        return `<div class="sakka-deco-floating" ${vis} style="${style}"><img src="${url}" alt="" style="width:100%;height:auto" draggable="false"></div>`
       }
     })
     .join('\n')
@@ -767,9 +888,14 @@ const FIXTURE_INVITE = `
       </div>
     </div>
     <iframe
-      ref="previewRef"
+      ref="iframeA"
       class="preview-frame"
-      @load="emit('loaded')"
+      :class="{ 'preview-frame-hidden': frontIs !== 'A' }"
+    ></iframe>
+    <iframe
+      ref="iframeB"
+      class="preview-frame"
+      :class="{ 'preview-frame-hidden': frontIs !== 'B' }"
     ></iframe>
   </div>
 </template>
@@ -780,6 +906,7 @@ const FIXTURE_INVITE = `
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  position: relative;
 }
 .preview-toolbar {
   display: flex;
@@ -841,5 +968,10 @@ const FIXTURE_INVITE = `
   width: 100%;
   border: none;
   background: #fff;
+}
+.preview-frame-hidden {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
 }
 </style>

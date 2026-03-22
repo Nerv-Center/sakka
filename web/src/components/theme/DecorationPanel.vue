@@ -135,14 +135,17 @@ function isFloating(l: DecorationLayer): l is FloatingLayer {
           'deco-layer-selected': selectedId === layer.id,
           'deco-layer-hidden': !layer.visible,
         }"
-        draggable="true"
-        @dragstart="onDragStart(idx, $event)"
         @dragover="onDragOver(idx, $event)"
         @drop="onDrop(idx)"
-        @dragend="onDragEnd"
       >
-        <!-- Layer header (always visible) -->
-        <div class="deco-layer-header" @click="selectLayer(layer.id)">
+        <!-- Layer header (draggable for reorder) -->
+        <div
+          class="deco-layer-header"
+          draggable="true"
+          @dragstart="onDragStart(idx, $event)"
+          @dragend="onDragEnd"
+          @click="selectLayer(layer.id)"
+        >
           <span class="deco-drag" title="Drag to reorder">&#9776;</span>
           <img
             class="deco-thumb"

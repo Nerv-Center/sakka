@@ -612,11 +612,7 @@ function save() {
 
 function refreshPreview() {
   fixtureRef.value?.renderPreview()
-  // Wait for iframe load then sync CSS vars
-  const iframe = previewRef.value
-  if (iframe) {
-    iframe.addEventListener('load', () => syncPreviewMode(), { once: true })
-  }
+  // syncPreviewMode is called via @loaded event after the double-buffer swap
 }
 
 </script>
