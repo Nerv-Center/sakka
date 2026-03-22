@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 
 export interface BgEffectConfig {
   effect: string
@@ -20,10 +20,13 @@ const props = withDefaults(defineProps<{
   customCss?: string
   /** Background effect config for live preview */
   bgEffect?: BgEffectConfig | null
+  /** Restrict visible tabs (null = show all) */
+  allowedTabs?: string[] | null
 }>(), {
   theme: 'default',
   customCss: '',
   bgEffect: null,
+  allowedTabs: null,
 })
 
 const emit = defineEmits<{
@@ -51,6 +54,10 @@ const tabs = [
 ]
 
 const AUTH_TABS = new Set(['login', 'register', 'invite'])
+
+const filteredTabs = computed(() =>
+  props.allowedTabs ? tabs.filter(t => props.allowedTabs!.includes(t.key)) : tabs
+)
 
 watch(activeTab, (tab) => {
   emit('update:tab', tab)
@@ -603,7 +610,7 @@ const FIXTURE_INVITE = `
     <div class="preview-toolbar">
       <div class="preview-tabs">
         <button
-          v-for="t in tabs"
+          v-for="t in filteredTabs"
           :key="t.key"
           class="preview-tab"
           :class="activeTab === t.key && 'preview-tab-active'"

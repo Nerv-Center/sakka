@@ -187,6 +187,17 @@ watch(pageScope, (scope) => {
   else if (scope === 'invitation') fixtureRef.value.activeTab = 'invite'
 })
 
+/** Which preview tabs are visible based on page scope */
+const scopeAllowedTabs = computed<string[] | null>(() => {
+  switch (pageScope.value) {
+    case 'homepage': return ['home']
+    case 'posts': return ['blog', 'wiki', 'space']
+    case 'login': return ['login', 'register']
+    case 'invitation': return ['invite']
+    default: return null // site-wide: show all
+  }
+})
+
 // --- Background effect (per-page) ---
 const DEFAULT_BG_EFFECT: BgEffect = {
   effect: 'none',
@@ -599,6 +610,7 @@ function refreshPreview() {
           ref="fixtureRef"
           :theme="themeSlug"
           :bg-effect="activeBgEffectForPreview"
+          :allowed-tabs="scopeAllowedTabs"
           class="flex-1"
           @loaded="syncPreviewMode"
         />
