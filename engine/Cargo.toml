@@ -65,6 +65,7 @@ url                = { version = "2", optional = true }
 ureq               = { version = "3", optional = true }
 totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 zip                = { version = "2", default-features = false, features = ["deflate"], optional = true }
+rquickjs           = { version = "0.11", features = ["parallel", "loader", "allocator"], optional = true }
 fs2 = "0.4.3"
 
 [dev-dependencies]
@@ -91,6 +92,7 @@ serve = [
     "dep:ureq",
     "dep:totp-rs",
     "dep:zip",
+    "dep:rquickjs",
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]
