@@ -620,33 +620,35 @@ const FIXTURE_INVITE = `
         </button>
       </div>
       <div class="preview-toggles">
-        <button
-          class="preview-toggle"
-          :class="showHeader && 'preview-toggle-active'"
-          title="Toggle header"
-          @click="showHeader = !showHeader"
-        >H</button>
-        <button
-          class="preview-toggle"
-          :class="showBody && 'preview-toggle-active'"
-          title="Toggle content"
-          @click="showBody = !showBody"
-        >B</button>
-        <button
-          class="preview-toggle"
-          :class="showFooter && 'preview-toggle-active'"
-          title="Toggle footer"
-          @click="showFooter = !showFooter"
-        >F</button>
-        <span class="preview-toggle-sep"></span>
-        <button
-          class="preview-toggle"
-          :class="contentContained && 'preview-toggle-active'"
-          title="Contained content width"
-          @click="contentContained = !contentContained"
-        >
-          <div class="i-carbon-fit-to-width text-xs"></div>
-        </button>
+        <template v-if="!AUTH_TABS.has(activeTab)">
+          <button
+            class="preview-toggle"
+            :class="showHeader && 'preview-toggle-active'"
+            title="Toggle header"
+            @click="showHeader = !showHeader"
+          >H</button>
+          <button
+            class="preview-toggle"
+            :class="showBody && 'preview-toggle-active'"
+            title="Toggle content"
+            @click="showBody = !showBody"
+          >B</button>
+          <button
+            class="preview-toggle"
+            :class="showFooter && 'preview-toggle-active'"
+            title="Toggle footer"
+            @click="showFooter = !showFooter"
+          >F</button>
+          <span class="preview-toggle-sep"></span>
+          <button
+            class="preview-toggle"
+            :class="contentContained && 'preview-toggle-active'"
+            title="Contained content width"
+            @click="contentContained = !contentContained"
+          >
+            <div class="i-carbon-fit-to-width text-xs"></div>
+          </button>
+        </template>
       </div>
     </div>
     <iframe

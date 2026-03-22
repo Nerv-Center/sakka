@@ -187,6 +187,16 @@ watch(pageScope, (scope) => {
   else if (scope === 'invitation') fixtureRef.value.activeTab = 'invite'
 })
 
+const AUTH_SCOPES = new Set(['login', 'invitation'])
+
+/** Hide header/footer/body/decoration groups for auth page scopes */
+const visibleGroups = computed(() => {
+  if (AUTH_SCOPES.has(pageScope.value)) {
+    return VAR_GROUPS.filter(g => !['header', 'footer', 'body', 'decoration'].includes(g.key))
+  }
+  return VAR_GROUPS
+})
+
 /** Which preview tabs are visible based on page scope */
 const scopeAllowedTabs = computed<string[] | null>(() => {
   switch (pageScope.value) {
@@ -529,7 +539,7 @@ function refreshPreview() {
 
     <UiEditor
       ref="editorRef"
-      :groups="VAR_GROUPS"
+      :groups="visibleGroups"
       v-model:activeGroup="activeGroup"
       :read-only="isReadOnly"
       :is-dirty="isDirty"
