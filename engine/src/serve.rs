@@ -577,9 +577,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     if let Ok(mut map) = preview_store.lock() {
                         map.retain(|_, (_, ts)| *ts > cutoff_60s);
                     }
-                    // Refresh Tor exit node list (internally rate-limited to 1/hr)
+                    // Refresh block lists (each internally rate-limited)
                     if let Some(ref checker) = ip_reputation {
-                        checker.refresh_tor_list();
+                        checker.refresh_lists();
                     }
                 }
             });

@@ -448,6 +448,111 @@ impl ReputationCache {
     }
 }
 
+// ── VPN list (X4BNet) ───────────────────────────────────────────────────────
+
+/// URL for the X4BNet VPN + datacenter IP list (IPv4 CIDR ranges).
+const VPN_LIST_URL: &str = "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn-ipv4.txt";
+
+/// In-memory set of known VPN/datacenter IP ranges, refreshed periodically.
+pub struct VpnList {
+    /// Sorted list of (network_u32, prefix_len) for fast matching.
+    ranges: Mutex<Vec<(u32, u32)>>,
+    last_fetch: Mutex<Option<Instant>>,
+}
+
+impl VpnList {
+    pub fn new() -> Self {
+        Self {
+            ranges: Mutex::new(Vec::new()),
+            last_fetch: Mutex::new(None),
+        }
+    }
+
+    /// Check if an IPv4 address is in a known VPN/datacenter range.
+    pub fn contains(&self, ip: &IpAddr) -> bool {
+        let IpAddr::V4(v4) = ip else { return false };
+        let ip_u32 = u32::from(*v4);
+        let ranges = self.ranges.lock().unwrap_or_else(|e| e.into_inner());
+
+        // Binary search for the largest network start <= ip
+        let idx = ranges.partition_point(|&(net, _)| net <= ip_u32);
+        if idx == 0 {
+            return false;
+        }
+        let (net, prefix) = ranges[idx - 1];
+        if prefix > 32 {
+            return false;
+        }
+        let mask = if prefix == 0 { 0 } else { !0u32 << (32 - prefix) };
+        (ip_u32 & mask) == (net & mask)
+    }
+
+    /// Fetch the latest VPN list. Rate-limited to once per 6 hours.
+    pub fn refresh(&self) {
+        {
+            let last = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ts) = *last {
+                if ts.elapsed() < Duration::from_secs(6 * 3600) {
+                    return;
+                }
+            }
+        }
+
+        match Self::fetch_list() {
+            Ok(ranges) => {
+                let count = ranges.len();
+                *self.ranges.lock().unwrap_or_else(|e| e.into_inner()) = ranges;
+                *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                eprintln!("[vpn-list] loaded {count} VPN/datacenter CIDR ranges");
+            }
+            Err(e) => {
+                eprintln!("[vpn-list] fetch failed: {e}");
+            }
+        }
+    }
+
+    fn fetch_list() -> Result<Vec<(u32, u32)>, String> {
+        let resp = ureq::get(VPN_LIST_URL)
+            .call()
+            .map_err(|e| format!("vpn list fetch failed: {e}"))?;
+
+        let text = resp
+            .into_body()
+            .read_to_string()
+            .map_err(|e| format!("vpn list read failed: {e}"))?;
+
+        Ok(parse_vpn_list(&text))
+    }
+}
+
+/// Parse a VPN CIDR list (one CIDR per line) into sorted (network_u32, prefix) pairs.
+pub fn parse_vpn_list(text: &str) -> Vec<(u32, u32)> {
+    let mut ranges: Vec<(u32, u32)> = text
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                return None;
+            }
+            let parts: Vec<&str> = line.splitn(2, '/').collect();
+            if parts.len() != 2 {
+                return None;
+            }
+            let ip: std::net::Ipv4Addr = parts[0].parse().ok()?;
+            let prefix: u32 = parts[1].parse().ok()?;
+            if prefix > 32 {
+                return None;
+            }
+            let mask = if prefix == 0 { 0 } else { !0u32 << (32 - prefix) };
+            Some((u32::from(ip) & mask, prefix)) // normalize to network address
+        })
+        .collect();
+
+    ranges.sort_unstable();
+    ranges.dedup();
+    ranges
+}
+
 // ── Checker (public API) ────────────────────────────────────────────────────
 
 /// IP reputation checker with caching, pluggable providers, and blocklists.
@@ -464,6 +569,7 @@ pub struct IpReputationChecker {
     block_tor: bool,
     block_vpn: bool,
     tor_list: Option<TorExitList>,
+    vpn_list: Option<VpnList>,
     pub block_log: BlockLog,
 }
 
@@ -506,8 +612,17 @@ impl IpReputationChecker {
             None
         };
 
-        // If no providers, no tor list, and no vpn blocking — nothing to do
-        if providers.is_empty() && tor_list.is_none() && !config.block_vpn {
+        // Initialize VPN list if blocking is enabled
+        let vpn_list = if config.block_vpn {
+            let list = VpnList::new();
+            list.refresh();
+            Some(list)
+        } else {
+            None
+        };
+
+        // If no providers, no tor list, and no vpn list — nothing to do
+        if providers.is_empty() && tor_list.is_none() && vpn_list.is_none() {
             return None;
         }
 
@@ -519,13 +634,18 @@ impl IpReputationChecker {
             block_tor: config.block_tor,
             block_vpn: config.block_vpn,
             tor_list,
+            vpn_list,
             block_log: BlockLog::new(200),
         })
     }
 
-    /// Refresh the Tor exit node list. Call this periodically (e.g. hourly).
-    pub fn refresh_tor_list(&self) {
+    /// Refresh the Tor exit node list and VPN list. Call periodically.
+    /// Each list has its own internal rate-limiting (Tor: 1/hr, VPN: 1/6hr).
+    pub fn refresh_lists(&self) {
         if let Some(ref list) = self.tor_list {
+            list.refresh();
+        }
+        if let Some(ref list) = self.vpn_list {
             list.refresh();
         }
     }
@@ -544,6 +664,16 @@ impl IpReputationChecker {
             if let Some(ref list) = self.tor_list {
                 if list.contains(&ip) {
                     self.block_log.record_block(ip, BlockReason::TorExit);
+                    return false;
+                }
+            }
+        }
+
+        // VPN/datacenter check (binary search on sorted CIDR ranges)
+        if self.block_vpn {
+            if let Some(ref list) = self.vpn_list {
+                if list.contains(&ip) {
+                    self.block_log.record_block(ip, BlockReason::Vpn);
                     return false;
                 }
             }
@@ -878,6 +1008,7 @@ mod tests {
             block_tor: false,
             block_vpn: false,
             tor_list: None,
+            vpn_list: None,
             block_log: BlockLog::new(200),
         }
     }
@@ -898,6 +1029,7 @@ mod tests {
             block_tor: true,
             block_vpn: false,
             tor_list: Some(list),
+            vpn_list: None,
             block_log: BlockLog::new(200),
         }
     }
@@ -1084,6 +1216,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: false, // disabled
             block_vpn: false,
             tor_list: Some(list),
+            vpn_list: None,
             block_log: BlockLog::new(200),
         };
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
@@ -1367,6 +1500,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: true,
             block_vpn: false,
             tor_list: Some(list),
+            vpn_list: None,
             block_log: BlockLog::new(200),
         };
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
@@ -1401,6 +1535,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: true,
             block_vpn: false,
             tor_list: Some(list),
+            vpn_list: None,
             block_log: BlockLog::new(200),
         };
 
@@ -1521,6 +1656,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: false,
             block_vpn: false,
             tor_list: None,
+            vpn_list: None,
             block_log: BlockLog::new(200),
         };
 
@@ -1531,5 +1667,124 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         let c = checker.block_log.counters();
         assert_eq!(c.allowed, 2);
         assert_eq!(c.cache_misses, 0); // No cache activity since no providers
+    }
+
+    // ── VPN list tests ──
+
+    #[test]
+    fn parse_vpn_list_basic() {
+        let text = "1.0.0.0/24\n2.0.0.0/16\n# comment\n\n3.0.0.0/8\n";
+        let ranges = parse_vpn_list(text);
+        assert_eq!(ranges.len(), 3);
+    }
+
+    #[test]
+    fn parse_vpn_list_ignores_invalid() {
+        let text = "1.0.0.0/24\nnot-a-cidr\n2.0.0.0/16\n1.2.3.4\n";
+        let ranges = parse_vpn_list(text);
+        assert_eq!(ranges.len(), 2); // only valid CIDRs
+    }
+
+    #[test]
+    fn parse_vpn_list_normalizes_network() {
+        // 1.0.0.5/24 should normalize to 1.0.0.0/24
+        let ranges = parse_vpn_list("1.0.0.5/24\n");
+        assert_eq!(ranges.len(), 1);
+        let (net, prefix) = ranges[0];
+        let expected = u32::from(std::net::Ipv4Addr::new(1, 0, 0, 0));
+        assert_eq!(net, expected);
+        assert_eq!(prefix, 24);
+    }
+
+    #[test]
+    fn vpn_list_contains_match() {
+        let list = VpnList::new();
+        {
+            let mut ranges = list.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n198.51.100.0/24\n");
+        }
+        assert!(list.contains(&"45.85.106.50".parse().unwrap()));
+        assert!(list.contains(&"198.51.100.1".parse().unwrap()));
+        assert!(!list.contains(&"8.8.8.8".parse().unwrap()));
+    }
+
+    #[test]
+    fn vpn_list_ignores_ipv6() {
+        let list = VpnList::new();
+        {
+            let mut ranges = list.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n");
+        }
+        // IPv6 addresses are never in the IPv4 VPN list
+        assert!(!list.contains(&"::1".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn vpn_blocking_blocks_vpn_ip() {
+        let vpn = VpnList::new();
+        {
+            let mut ranges = vpn.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n");
+        }
+        let checker = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: true,
+            tor_list: None,
+            vpn_list: Some(vpn),
+            block_log: BlockLog::new(200),
+        };
+        assert!(!checker.is_allowed("45.85.106.10".parse().unwrap()).await);
+
+        let events = checker.block_log.recent_blocks();
+        assert_eq!(events[0].reason, "vpn");
+
+        let c = checker.block_log.counters();
+        assert_eq!(c.vpn, 1);
+    }
+
+    #[tokio::test]
+    async fn vpn_blocking_allows_non_vpn() {
+        let vpn = VpnList::new();
+        {
+            let mut ranges = vpn.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n");
+        }
+        let checker = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: true,
+            tor_list: None,
+            vpn_list: Some(vpn),
+            block_log: BlockLog::new(200),
+        };
+        assert!(checker.is_allowed("8.8.8.8".parse().unwrap()).await);
+    }
+
+    #[tokio::test]
+    async fn vpn_disabled_allows_vpn_ips() {
+        let vpn = VpnList::new();
+        {
+            let mut ranges = vpn.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n");
+        }
+        let checker = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: false, // disabled
+            tor_list: None,
+            vpn_list: Some(vpn),
+            block_log: BlockLog::new(200),
+        };
+        assert!(checker.is_allowed("45.85.106.10".parse().unwrap()).await);
     }
 }
