@@ -145,21 +145,42 @@ const showColorPicker = ref(false)
 // --- Media picker ---
 const showMediaPicker = ref(false)
 
-// --- Mode switching: navigate between tabs without clearing other modes ---
-// Image and effect can coexist. Only solid ↔ gradient are mutually exclusive
-// (they both write to --bg-image).
+// --- Layer mode toggle ---
+const layerMode = ref(false) // false = single (classic), true = layer (additive)
+
+// --- Mode switching ---
 function setMode(mode: BgMode) {
   if (mode === activeMode.value) return
 
-  // Solid and gradient share --bg-image, so switching between them clears the other.
-  // But switching to/from image or effect does NOT clear anything.
-  if (mode === 'solid' && activeMode.value === 'gradient') {
-    emit('update:bgImage', 'none')
-  } else if (mode === 'gradient' && activeMode.value === 'solid') {
-    // Nothing to clear — solid uses --bg, gradient uses --bg-image
-  }
+  // Tab switching is just navigation — clearing happens on activation (see clearOthers)
 
   activeMode.value = mode
+}
+
+// --- Single mode: clear other tabs when activating something ---
+function clearOthers(activating: BgMode) {
+  if (layerMode.value) return // layer mode: never auto-clear
+  if (activating === 'effect') {
+    if (props.bgImage !== 'none') emit('update:bgImage', 'none')
+  } else if (activating === 'image' || activating === 'gradient') {
+    if (props.bgEffect.effect !== 'none') emit('update:bgEffect', { effect: 'none' })
+    // image and gradient share bgImage, so switching between them is handled by the emit itself
+  }
+  // solid never clears anything — it's always present
+}
+
+// --- Clear functions per tab ---
+function clearGradient() {
+  emit('update:bgImage', 'none')
+}
+
+function clearEffect() {
+  emit('update:bgEffect', { effect: 'none' })
+}
+
+function clearFilmFilter() {
+  emit('update:bgProp', 'bg-film', 'none')
+  emit('update:bgProp', 'bg-crush', '0')
 }
 
 // Which modes are currently "live" (have non-default state applied)?
@@ -176,16 +197,24 @@ const liveModes = computed<Set<BgMode>>(() => {
 })
 
 function applyGradient() {
+  clearOthers('gradient')
   emit('update:bgImage', gradientPreview.value)
 }
 
 function applyPreset(value: string) {
+  clearOthers('gradient')
   emit('update:bgImage', value)
 }
 
 function onMediaSelect(url: string) {
+  clearOthers('image')
   emit('update:bgImage', `url(${url})`)
   showMediaPicker.value = false
+}
+
+function selectEffect(effect: string) {
+  if (effect !== 'none') clearOthers('effect')
+  emit('update:bgEffect', { effect, ...EFFECT_DEFAULTS[effect] || {} })
 }
 
 function clearImage() {
@@ -216,6 +245,19 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
 
 <template>
   <div class="bg-panel">
+    <!-- Toolbar -->
+    <div class="bg-toolbar">
+      <button
+        class="bg-toolbar-btn"
+        :class="{ 'bg-toolbar-active': layerMode }"
+        :title="layerMode ? 'Layer mode: backgrounds stack' : 'Single mode: one at a time'"
+        @click="layerMode = !layerMode"
+      >
+        <div class="i-carbon-layers" style="font-size:11px;"></div>
+        <span>{{ layerMode ? 'Layer' : 'Single' }}</span>
+      </button>
+    </div>
+
     <!-- Mode selector -->
     <div class="bg-modes">
       <button
@@ -291,6 +333,11 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         :original-value="originalBgImage"
         @apply="applyGradient"
       />
+      <button
+        v-if="!readOnly && liveModes.has('gradient')"
+        class="bg-btn bg-btn-muted mt-2 text-xs"
+        @click="clearGradient"
+      >Clear gradient</button>
     </div>
 
     <!-- Image / Wallpaper -->
@@ -428,7 +475,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         :value="bgEffect.effect"
         :disabled="readOnly"
         class="bg-select mb-3"
-        @change="emit('update:bgEffect', { effect: ($event.target as HTMLSelectElement).value, ...EFFECT_DEFAULTS[($event.target as HTMLSelectElement).value] || {} })"
+        @change="selectEffect(($event.target as HTMLSelectElement).value)"
       >
         <option value="none">None</option>
         <option value="starfield">Starfield</option>
@@ -581,6 +628,12 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
           >{{ m }}</button>
         </div>
       </template>
+
+      <button
+        v-if="!readOnly && bgEffect.effect !== 'none'"
+        class="bg-btn bg-btn-muted mt-2 text-xs"
+        @click="clearEffect"
+      >Clear effect</button>
     </div>
 
     <!-- Media picker modal -->
@@ -608,6 +661,27 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
   border-radius: 6px;
   overflow: hidden;
 }
+
+.bg-toolbar {
+  display: flex;
+  gap: 4px;
+  margin: -6px 0 -4px;
+}
+.bg-toolbar-btn {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  background: #fafafa;
+  color: #9ca3af;
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.bg-toolbar-btn:hover { border-color: #a5b4fc; color: #6366f1; }
+.bg-toolbar-active { background: #eef2ff; border-color: #a5b4fc; color: #4f46e5; }
 
 .bg-mode-btn {
   display: flex;

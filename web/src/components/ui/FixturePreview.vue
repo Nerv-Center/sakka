@@ -356,14 +356,28 @@ function buildBgEffectScripts(): string {
   return `<script src="/static/themes/default/sakka-effects.min.js"></` + `script>
 <script>
 (function() {
-  var container = document.querySelector('${target}') || document.body;
-  var canvas = document.createElement('canvas');
-  canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;';
-  container.insertBefore(canvas, container.firstChild);
-  var cfg = ${JSON.stringify(cfg)};
-  cfg.canvas = canvas;
-  try { SakkaEffects.createEffect(cfg.effect, cfg).start(); }
-  catch(e) { console.warn('Effect error:', e); }
+  var started = false;
+  function init() {
+    if (started) return;
+    if (window.innerHeight < 200) return; // layout not ready yet
+    started = true;
+    var container = document.querySelector('${target}') || document.body;
+    var canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;';
+    container.insertBefore(canvas, container.firstChild);
+    var cfg = ${JSON.stringify(cfg)};
+    cfg.canvas = canvas;
+    try { SakkaEffects.createEffect(cfg.effect, cfg).start(); }
+    catch(e) { console.warn('Effect error:', e); }
+  }
+  // Try immediately, on load, and poll briefly for layout readiness
+  init();
+  window.addEventListener('load', init);
+  var attempts = 0;
+  var poll = setInterval(function() {
+    if (started || ++attempts > 20) { clearInterval(poll); return; }
+    init();
+  }, 100);
 })();
 </` + `script>`
 }
