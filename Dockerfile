@@ -10,10 +10,11 @@ RUN npm run build
 # ── Build stage: backend ──────────────────────────────────────────────────
 # Build environment only — does not ship. Official Rust image is Debian-based
 # but the runtime image (below) uses AlmaLinux for better security patching.
-FROM rust:1.87-bookworm AS backend
+FROM rust:1.89-bookworm AS backend
 
 ARG S3=false
 ARG ANALYTICS=false
+ARG MONITOR=false
 
 # Install build deps for native crates (openssl, libgit2, etc.)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -25,7 +26,8 @@ WORKDIR /app/engine
 # Build feature flags string from build args
 RUN echo -n "" > /tmp/features.txt && \
     if [ "$S3" = "true" ]; then echo -n "s3," >> /tmp/features.txt; fi && \
-    if [ "$ANALYTICS" = "true" ]; then echo -n "analytics," >> /tmp/features.txt; fi
+    if [ "$ANALYTICS" = "true" ]; then echo -n "analytics," >> /tmp/features.txt; fi && \
+    if [ "$MONITOR" = "true" ]; then echo -n "monitor," >> /tmp/features.txt; fi
 
 # Cache dependency compilation: copy manifests first, then build deps
 COPY engine/Cargo.toml engine/Cargo.lock ./
