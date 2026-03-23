@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.66.0 - 2026-03-23
+#### Features
+- (**web**) film filter preset dropdown on grain decoration layer - (c85c6c7) - 0xdev
+- (**web**) firewall connection log, block-to-allow, country column - (d7ff75a) - 0xdev
+#### Bug Fixes
+- (**web**) background panel tab memory + min-one-active guard - (05c4122) - 0xdev
+- (**web**) simplify theme creation dialog - (d112bb3) - 0xdev
+
+- - -
+
+## engine-0.61.0 - 2026-03-23
+#### Features
+- (**web**) film filter preset dropdown on grain decoration layer - (c85c6c7) - 0xdev
+- (**web**) firewall connection log, block-to-allow, country column - (d7ff75a) - 0xdev
+
+- - -
+
+## 0.71.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.61.0
+- web bumped to web-0.66.0
+### Global changes
+
+- - -
+
 ## web-0.65.0 - 2026-03-23
 #### Features
 - (**web**) single/layer mode toggle + effect preview fix - (f3c7f9e) - 0xdev
