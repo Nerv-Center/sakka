@@ -49,7 +49,7 @@ function proxyPublicSite(): Plugin {
         // Let Vite handle: SPA routes, HMR, node_modules, vite internals, and already-proxied paths
         if (url.startsWith('/_kanri') || url.startsWith('/@') || url.startsWith('/node_modules')
             || url.startsWith('/__') || url.startsWith('/api/') || url.startsWith('/media/')
-            || url.startsWith('/static/') || url.startsWith('/_preview/') || url.startsWith('/src/')) {
+            || url.startsWith('/_preview/') || url.startsWith('/src/')) {
           return next()
         }
         // Proxy everything else to the backend
