@@ -318,3 +318,38 @@ describe('ensureRequiredVars', () => {
     expect(vars2.find(v => v.name === 'bg-size')!.value).toBe('contain')
   })
 })
+
+// ── Regression tests ────────────────────────────────────────────────
+
+describe('colorToHex regression', () => {
+  // Regression: fix(web) resolve var() references in theme editor color picker
+  it('passes through var() references unchanged (not a hex color)', () => {
+    expect(colorToHex('var(--bg)')).toBe('var(--bg)')
+  })
+
+  it('converts 3-digit hex to 6-digit', () => {
+    expect(colorToHex('#abc')).toBe('#aabbcc')
+    expect(colorToHex('#fff')).toBe('#ffffff')
+  })
+
+  it('passes through valid 6-digit hex unchanged', () => {
+    expect(colorToHex('#1a2b3c')).toBe('#1a2b3c')
+  })
+
+  it('passes through rgb() values unchanged', () => {
+    expect(colorToHex('rgb(255, 0, 0)')).toBe('rgb(255, 0, 0)')
+  })
+
+  it('handles empty string', () => {
+    expect(colorToHex('')).toBe('')
+  })
+})
+
+describe('classifyValue regression — var() is treated as text', () => {
+  // Regression: var(--bg) was misclassified, causing color picker to render
+  // for CSS variable references
+  it('classifies var() as text, not color', () => {
+    expect(classifyValue('var(--bg)')).toBe('text')
+    expect(classifyValue('var(--fg, #fff)')).toBe('text')
+  })
+})

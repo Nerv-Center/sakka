@@ -772,6 +772,49 @@ mod tests {
         assert!(require_owner_or_editor(&u, None).is_err());
     }
 
+    // ── Regression tests ──────────────────────────────────────────────
+
+    // Regression: fix(engine) security hardening — reject '..' in paths
+    #[test]
+    fn validate_slug_rejects_dotdot() {
+        assert!(validate_slug("..").is_err());
+        assert!(validate_slug(".").is_err());
+    }
+
+    // Regression: fix(engine) reject path separators in slugs
+    #[test]
+    fn validate_slug_rejects_slashes() {
+        assert!(validate_slug("foo/bar").is_err());
+        assert!(validate_slug("foo\\bar").is_err());
+        assert!(validate_slug("../etc/passwd").is_err());
+    }
+
+    // Regression: fix(engine) reject null bytes in slugs
+    #[test]
+    fn validate_slug_rejects_null_bytes() {
+        assert!(validate_slug("foo\0bar").is_err());
+    }
+
+    // Regression: fix(engine) reject empty slugs
+    #[test]
+    fn validate_slug_rejects_empty() {
+        assert!(validate_slug("").is_err());
+    }
+
+    // Regression: fix(engine) RBAC — require_admin blocks non-admin roles
+    #[test]
+    fn require_admin_rejects_all_non_admin_roles() {
+        for role in &["editor", "author", "viewer", "moderator"] {
+            assert!(require_admin(&user(role)).is_err(), "should reject {role}");
+        }
+    }
+
+    // Regression: fix(engine) RBAC — admin role always accepted
+    #[test]
+    fn regression_admin_role_accepted() {
+        assert!(require_admin(&user("admin")).is_ok());
+    }
+
     // ── Property-based tests ─────────────────────────────────────────
 
     mod proptests {

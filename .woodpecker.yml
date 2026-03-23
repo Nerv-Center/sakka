@@ -8,7 +8,7 @@ steps:
   # ── Test (every push + tag) ──────────────────────────────────────────────
 
   test-engine:
-    image: rust:1.86
+    image: rust:1.89
     when:
       - event: [push, tag]
     commands:
@@ -29,7 +29,7 @@ steps:
   # Binaries go into dist/ (workspace-relative, shared across steps).
 
   build-x86_64:
-    image: rust:1.86
+    image: rust:1.89
     when:
       - event: tag
     commands:
@@ -42,7 +42,7 @@ steps:
     depends_on: [test-engine, test-web]
 
   build-aarch64:
-    image: rust:1.86
+    image: rust:1.89
     when:
       - event: tag
     commands:
