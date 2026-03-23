@@ -1,0 +1,25 @@
+[package]
+name    = "sakka-security"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2  = "0.10"
+chrono = "0.4"
+
+# HTTP requests for provider APIs and blocklist fetching
+ureq = "3"
+
+# GeoIP MMDB reader
+maxminddb = "0.27"
+
+# Security headers
+axum-core = "0.5"
+http = "1"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

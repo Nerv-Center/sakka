@@ -24,8 +24,8 @@ use sakka_content::config::SiteConfig;
 use sakka_db as db;
 use sakka_media as media;
 use sakka_media::MediaBackend;
-use crate::crawlers::{self, CrawlerFlags, CrawlerPolicy};
-use crate::rate_limit::RateLimiter;
+use sakka_security::crawlers::{self, CrawlerFlags, CrawlerPolicy};
+use sakka_security::rate_limit::RateLimiter;
 
 #[derive(Embed)]
 #[folder = "../web/dist/"]
@@ -116,7 +116,7 @@ pub struct AppState {
     /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
     pub preview_store: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
     /// IP reputation checker (optional — only active when configured with API keys).
-    pub ip_reputation: Option<Arc<crate::ip_reputation::IpReputationChecker>>,
+    pub ip_reputation: Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>,
     /// Firewall database (allow/blocklist) — separate from the main content DB.
     pub firewall_pool: sqlx::SqlitePool,
 }
@@ -436,7 +436,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let enabled = s::get(&pool, s::IP_REPUTATION_ENABLED).await
                 .ok().flatten().map(|v| v == "true").unwrap_or(false);
             if enabled {
-                let config = crate::ip_reputation::IpReputationConfig {
+                let config = sakka_security::ip_reputation::IpReputationConfig {
                     enabled: true,
                     block_threshold: s::get(&pool, s::IP_REPUTATION_THRESHOLD).await
                         .ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(80),
@@ -463,7 +463,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
                         .unwrap_or_default(),
                 };
-                if let Some(checker) = crate::ip_reputation::IpReputationChecker::new(&config) {
+                if let Some(checker) = sakka_security::ip_reputation::IpReputationChecker::new(&config) {
                     // Safety: we just created state with Arc::new, this is the only reference
                     let state_mut = Arc::get_mut(&mut state).expect("single Arc ref at startup");
                     state_mut.ip_reputation = Some(Arc::new(checker));
@@ -610,7 +610,17 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         // CMS SPA: serve embedded web assets at /_kanri/
 
-        let security_headers = Arc::new(crate::security_headers::resolve_security_headers(&config.headers, &config.base_url));
+        let security_headers = Arc::new(sakka_security::security_headers::resolve_security_headers(
+            &sakka_security::security_headers::HeadersConfig {
+                content_security_policy: config.headers.content_security_policy.clone(),
+                x_frame_options: config.headers.x_frame_options.clone(),
+                cross_origin_opener_policy: config.headers.cross_origin_opener_policy.clone(),
+                x_content_type_options: config.headers.x_content_type_options.clone(),
+                referrer_policy: config.headers.referrer_policy.clone(),
+                permissions_policy: config.headers.permissions_policy.clone(),
+            },
+            &config.base_url,
+        ));
         let crawler_pool = pool.clone();
 
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)

@@ -7,14 +7,6 @@ mod builder;
 #[cfg(feature = "serve")]
 mod api;
 #[cfg(feature = "serve")]
-mod crawlers;
-#[cfg(feature = "serve")]
-mod ip_reputation;
-#[cfg(feature = "serve")]
-mod rate_limit;
-#[cfg(feature = "serve")]
-mod security_headers;
-#[cfg(feature = "serve")]
 mod serve;
 #[cfg(feature = "serve")]
 mod watcher;

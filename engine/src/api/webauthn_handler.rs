@@ -342,7 +342,7 @@ pub async fn delete_passkey(
 mod tests {
     use super::*;
     use sakka_media as media;
-    use crate::rate_limit::RateLimiter;
+    use sakka_security::rate_limit::RateLimiter;
     use std::time::Duration;
     use tempfile::TempDir;
 

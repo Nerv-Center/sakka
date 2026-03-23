@@ -6,6 +6,7 @@ members = [
     "crates/sakka-media",
     "crates/sakka-analytics",
     "crates/sakka-monitor",
+    "crates/sakka-security",
 ]
 
 [workspace.package]
@@ -32,6 +33,9 @@ sakka-analytics = { path = "crates/sakka-analytics", optional = true }
 
 # Opt-in error reporting (--features monitor)
 sakka-monitor = { path = "crates/sakka-monitor", optional = true }
+
+# Security: rate limiting, crawlers, IP reputation, headers
+sakka-security = { path = "crates/sakka-security" }
 
 # Binary-layer deps: CLI, auth handlers, API middleware
 rayon              = "1"
@@ -67,7 +71,6 @@ totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 zip                = { version = "2", default-features = false, features = ["deflate"], optional = true }
 rquickjs           = { version = "0.11", features = ["parallel", "loader", "allocator"], optional = true }
 fs2 = "0.4.3"
-maxminddb = { version = "0.27.3", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
@@ -94,7 +97,6 @@ serve = [
     "dep:totp-rs",
     "dep:zip",
     "dep:rquickjs",
-    "dep:maxminddb",
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]

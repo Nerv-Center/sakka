@@ -271,7 +271,7 @@ pub async fn delete_totp(
 mod tests {
     use super::*;
     use crate::api::auth::AuthUser;
-    use crate::rate_limit::RateLimiter;
+    use sakka_security::rate_limit::RateLimiter;
     use sakka_media as media;
     use std::time::Duration;
     use tempfile::TempDir;

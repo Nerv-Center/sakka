@@ -1,5 +1,19 @@
-use axum::http::{HeaderName, HeaderValue};
-use sakka_content::config::HeadersConfig;
+use http::{HeaderName, HeaderValue};
+use serde::{Deserialize, Serialize};
+
+/// Configurable HTTP security headers. All fields are optional:
+/// - absent → sensible default is applied
+/// - `""` (empty string) → header is disabled
+/// - any value → used as-is
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct HeadersConfig {
+    pub content_security_policy: Option<String>,
+    pub x_frame_options: Option<String>,
+    pub cross_origin_opener_policy: Option<String>,
+    pub x_content_type_options: Option<String>,
+    pub referrer_policy: Option<String>,
+    pub permissions_policy: Option<String>,
+}
 
 /// CSP with a hash allowlist for the inline theme-init script.
 /// The hash corresponds to the minified output of theme-init.js that gets
@@ -70,7 +84,7 @@ pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sakka_content::config::HeadersConfig;
+    use super::*;
 
     #[test]
     fn hsts_added_for_https_base_url() {

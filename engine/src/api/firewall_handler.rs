@@ -8,7 +8,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::ip_reputation::{BlockCounters, BlockEvent};
+use sakka_security::ip_reputation::{BlockCounters, BlockEvent};
 use crate::serve::AppState;
 
 #[derive(Serialize)]

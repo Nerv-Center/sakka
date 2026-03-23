@@ -186,7 +186,7 @@ pub fn build(
         let mut out = crate::admin_bar::inject_admin_bar(html, base_url, bar_style, edit, admin);
         #[cfg(feature = "serve")]
         if let Some(ref secret) = canary {
-            out = crate::crawlers::inject_canary(&out, secret, page_path);
+            out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
         }
         out
     };
@@ -1562,14 +1562,14 @@ pub async fn build_async(
     let home_sections = sakka_db::settings::home_sections(&pool).await;
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::crawler_policy(&pool).await;
-    let policy = crate::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
-    let flags = if policy == crate::crawlers::CrawlerPolicy::Custom {
+    let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
+    let flags = if policy == sakka_security::crawlers::CrawlerPolicy::Custom {
         let settings = sakka_db::settings::crawler_custom_flags(&pool).await;
-        crate::crawlers::CrawlerFlags::from_db_settings(&settings)
+        sakka_security::crawlers::CrawlerFlags::from_db_settings(&settings)
     } else {
-        crate::crawlers::CrawlerFlags::from_policy(policy)
+        sakka_security::crawlers::CrawlerFlags::from_policy(policy)
     };
-    let canary = if crate::crawlers::canary_active(&flags) {
+    let canary = if sakka_security::crawlers::canary_active(&flags) {
         Some(sakka_db::settings::canary_secret(&pool).await)
     } else {
         None

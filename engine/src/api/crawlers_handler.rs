@@ -6,7 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::crawlers::{self, CrawlerPolicy};
+use sakka_security::crawlers::{self, CrawlerPolicy};
 use crate::serve::AppState;
 
 use sakka_content::config::SiteConfig;
