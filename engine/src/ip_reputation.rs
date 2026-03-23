@@ -278,6 +278,127 @@ pub fn parse_tor_exit_list(text: &str) -> HashSet<IpAddr> {
         .collect()
 }
 
+// ── Block log (recent blocks for the admin dashboard) ───────────────────────
+
+/// A recorded block event for the admin dashboard.
+#[derive(Debug, Clone, Serialize)]
+pub struct BlockEvent {
+    pub ip: String,
+    /// Flat reason string: "reputation", "tor", "vpn"
+    pub reason: &'static str,
+    pub score: Option<u8>,
+    pub provider: &'static str,
+    pub timestamp: i64, // unix seconds
+    pub hits: u32,
+}
+
+/// In-memory log of recent blocks + counters.
+pub struct BlockLog {
+    events: Mutex<Vec<BlockEvent>>,
+    /// Counters: reputation_blocks, tor_blocks, geo_blocks, allowed
+    counters: Mutex<BlockCounters>,
+    max_events: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct BlockCounters {
+    pub reputation: u64,
+    pub tor: u64,
+    pub geo: u64,
+    pub vpn: u64,
+    pub allowed: u64,
+    pub cache_hits: u64,
+    pub cache_misses: u64,
+}
+
+impl BlockLog {
+    pub fn new(max_events: usize) -> Self {
+        Self {
+            events: Mutex::new(Vec::new()),
+            counters: Mutex::new(BlockCounters::default()),
+            max_events,
+        }
+    }
+
+    /// Record a block event. Deduplicates by IP — if already blocked,
+    /// increments the hit count instead of adding a new entry.
+    pub fn record_block(&self, ip: IpAddr, reason: BlockReason) {
+        let ip_str = ip.to_string();
+        let now = chrono::Utc::now().timestamp();
+
+        // Update counters
+        {
+            let mut c = self.counters.lock().unwrap_or_else(|e| e.into_inner());
+            match &reason {
+                BlockReason::Reputation { .. } => c.reputation += 1,
+                BlockReason::TorExit => c.tor += 1,
+                BlockReason::Vpn => c.vpn += 1,
+            }
+        }
+
+        let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+
+        // Deduplicate: if same IP already in log, increment hits
+        if let Some(existing) = events.iter_mut().find(|e| e.ip == ip_str) {
+            existing.hits += 1;
+            existing.timestamp = now;
+            return;
+        }
+
+        let (reason_str, score, provider) = match &reason {
+            BlockReason::Reputation { score, provider } => ("reputation", Some(*score), *provider),
+            BlockReason::TorExit => ("tor", None, "tor-list"),
+            BlockReason::Vpn => ("vpn", None, "vpn"),
+        };
+
+        events.push(BlockEvent {
+            ip: ip_str,
+            reason: reason_str,
+            score,
+            provider,
+            timestamp: now,
+            hits: 1,
+        });
+
+        // Cap size
+        if events.len() > self.max_events {
+            events.remove(0);
+        }
+    }
+
+    pub fn record_allowed(&self) {
+        let mut c = self.counters.lock().unwrap_or_else(|e| e.into_inner());
+        c.allowed += 1;
+    }
+
+    pub fn record_cache_hit(&self) {
+        let mut c = self.counters.lock().unwrap_or_else(|e| e.into_inner());
+        c.cache_hits += 1;
+    }
+
+    pub fn record_cache_miss(&self) {
+        let mut c = self.counters.lock().unwrap_or_else(|e| e.into_inner());
+        c.cache_misses += 1;
+    }
+
+    /// Get recent block events, sorted by severity (high score first, then Tor, then geo).
+    pub fn recent_blocks(&self) -> Vec<BlockEvent> {
+        let events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sorted = events.clone();
+        sorted.sort_by(|a, b| {
+            // Sort by score descending (None = 0), then by timestamp descending
+            let sa = a.score.unwrap_or(0);
+            let sb = b.score.unwrap_or(0);
+            sb.cmp(&sa).then(b.timestamp.cmp(&a.timestamp))
+        });
+        sorted
+    }
+
+    pub fn counters(&self) -> BlockCounters {
+        self.counters.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 // ── Cache ───────────────────────────────────────────────────────────────────
 
 struct CacheEntry {
@@ -343,6 +464,7 @@ pub struct IpReputationChecker {
     block_tor: bool,
     block_vpn: bool,
     tor_list: Option<TorExitList>,
+    pub block_log: BlockLog,
 }
 
 impl IpReputationChecker {
@@ -397,6 +519,7 @@ impl IpReputationChecker {
             block_tor: config.block_tor,
             block_vpn: config.block_vpn,
             tor_list,
+            block_log: BlockLog::new(200),
         })
     }
 
@@ -420,6 +543,7 @@ impl IpReputationChecker {
         if self.block_tor {
             if let Some(ref list) = self.tor_list {
                 if list.contains(&ip) {
+                    self.block_log.record_block(ip, BlockReason::TorExit);
                     return false;
                 }
             }
@@ -427,15 +551,33 @@ impl IpReputationChecker {
 
         // Reputation providers (with cache)
         if !self.providers.is_empty() {
-            if let Some((score, _)) = self.cache.get(&ip) {
-                return score < self.threshold;
+            if let Some((score, provider)) = self.cache.get(&ip) {
+                self.block_log.record_cache_hit();
+                if score >= self.threshold {
+                    self.block_log.record_block(ip, BlockReason::Reputation { score, provider });
+                    return false;
+                }
+                self.block_log.record_allowed();
+                return true;
             }
+            self.block_log.record_cache_miss();
             match self.query(ip).await {
-                Some(result) => return !result.blocked,
+                Some(result) => {
+                    if result.blocked {
+                        self.block_log.record_block(ip, BlockReason::Reputation {
+                            score: result.score,
+                            provider: result.provider,
+                        });
+                    } else {
+                        self.block_log.record_allowed();
+                    }
+                    return !result.blocked;
+                }
                 None => {} // All providers failed — fall through to allow
             }
         }
 
+        self.block_log.record_allowed();
         true // Default: allow
     }
 
@@ -486,6 +628,21 @@ impl IpReputationChecker {
     /// Get the configured threshold.
     pub fn threshold(&self) -> u8 {
         self.threshold
+    }
+
+    /// Whether any reputation providers are configured.
+    pub fn providers_empty(&self) -> bool {
+        self.providers.is_empty()
+    }
+
+    /// Whether Tor exit blocking is enabled.
+    pub fn tor_enabled(&self) -> bool {
+        self.block_tor
+    }
+
+    /// Whether VPN blocking is enabled.
+    pub fn vpn_enabled(&self) -> bool {
+        self.block_vpn
     }
 }
 
@@ -721,6 +878,7 @@ mod tests {
             block_tor: false,
             block_vpn: false,
             tor_list: None,
+            block_log: BlockLog::new(200),
         }
     }
 
@@ -740,6 +898,7 @@ mod tests {
             block_tor: true,
             block_vpn: false,
             tor_list: Some(list),
+            block_log: BlockLog::new(200),
         }
     }
 
@@ -925,6 +1084,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: false, // disabled
             block_vpn: false,
             tor_list: Some(list),
+            block_log: BlockLog::new(200),
         };
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
         assert!(checker.is_allowed(ip).await);
@@ -960,5 +1120,161 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             ..Default::default()
         };
         assert!(!config.has_any_protection());
+    }
+
+    // ── Block log tests ──
+
+    #[test]
+    fn block_log_records_reputation_block() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        log.record_block(ip, BlockReason::Reputation { score: 90, provider: "abuseipdb" });
+
+        let events = log.recent_blocks();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].ip, "1.2.3.4");
+        assert_eq!(events[0].score, Some(90));
+        assert_eq!(events[0].provider, "abuseipdb");
+        assert_eq!(events[0].hits, 1);
+
+        let c = log.counters();
+        assert_eq!(c.reputation, 1);
+        assert_eq!(c.tor, 0);
+    }
+
+    #[test]
+    fn block_log_records_tor_block() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "10.0.0.1".parse().unwrap();
+        log.record_block(ip, BlockReason::TorExit);
+
+        let events = log.recent_blocks();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].provider, "tor-list");
+        assert_eq!(events[0].score, None);
+
+        let c = log.counters();
+        assert_eq!(c.tor, 1);
+        assert_eq!(c.reputation, 0);
+    }
+
+    #[test]
+    fn block_log_deduplicates_by_ip() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        log.record_block(ip, BlockReason::TorExit);
+        log.record_block(ip, BlockReason::TorExit);
+        log.record_block(ip, BlockReason::TorExit);
+
+        let events = log.recent_blocks();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].hits, 3);
+
+        // But counters still track every block
+        let c = log.counters();
+        assert_eq!(c.tor, 3);
+    }
+
+    #[test]
+    fn block_log_caps_at_max_events() {
+        let log = BlockLog::new(3);
+        for i in 0..5 {
+            let ip: IpAddr = format!("1.2.3.{i}").parse().unwrap();
+            log.record_block(ip, BlockReason::Reputation { score: 80, provider: "test" });
+        }
+
+        let events = log.recent_blocks();
+        assert_eq!(events.len(), 3);
+        // Oldest entries (1.2.3.0, 1.2.3.1) should be evicted
+        let ips: Vec<&str> = events.iter().map(|e| e.ip.as_str()).collect();
+        assert!(!ips.contains(&"1.2.3.0"));
+        assert!(!ips.contains(&"1.2.3.1"));
+    }
+
+    #[test]
+    fn block_log_sorts_by_severity() {
+        let log = BlockLog::new(100);
+        log.record_block("1.1.1.1".parse().unwrap(), BlockReason::TorExit); // score None → 0
+        log.record_block("2.2.2.2".parse().unwrap(), BlockReason::Reputation { score: 97, provider: "abuseipdb" });
+        log.record_block("3.3.3.3".parse().unwrap(), BlockReason::Reputation { score: 50, provider: "crowdsec" });
+
+        let events = log.recent_blocks();
+        assert_eq!(events[0].ip, "2.2.2.2"); // highest score first
+        assert_eq!(events[1].ip, "3.3.3.3");
+        assert_eq!(events[2].ip, "1.1.1.1"); // Tor (no score) last
+    }
+
+    #[test]
+    fn block_log_allowed_and_cache_counters() {
+        let log = BlockLog::new(100);
+        log.record_allowed();
+        log.record_allowed();
+        log.record_cache_hit();
+        log.record_cache_hit();
+        log.record_cache_hit();
+        log.record_cache_miss();
+
+        let c = log.counters();
+        assert_eq!(c.allowed, 2);
+        assert_eq!(c.cache_hits, 3);
+        assert_eq!(c.cache_misses, 1);
+    }
+
+    #[tokio::test]
+    async fn checker_records_blocks_in_log() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 95 })], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+        assert!(!checker.is_allowed(ip).await);
+
+        let events = checker.block_log.recent_blocks();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].ip, "8.8.8.8");
+        assert_eq!(events[0].score, Some(95));
+
+        let c = checker.block_log.counters();
+        assert_eq!(c.reputation, 1);
+    }
+
+    #[tokio::test]
+    async fn checker_records_allowed_in_log() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 10 })], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+        assert!(checker.is_allowed(ip).await);
+
+        let c = checker.block_log.counters();
+        assert_eq!(c.allowed, 1);
+        assert_eq!(c.reputation, 0);
+    }
+
+    #[tokio::test]
+    async fn checker_records_tor_block_in_log() {
+        let checker = make_checker_with_tor(&["185.220.101.34"]);
+        let ip: IpAddr = "185.220.101.34".parse().unwrap();
+        assert!(!checker.is_allowed(ip).await);
+
+        let events = checker.block_log.recent_blocks();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].provider, "tor-list");
+
+        let c = checker.block_log.counters();
+        assert_eq!(c.tor, 1);
+    }
+
+    #[tokio::test]
+    async fn checker_cache_hit_tracked_in_log() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 10 })], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        // First call — cache miss
+        checker.is_allowed(ip).await;
+        let c1 = checker.block_log.counters();
+        assert_eq!(c1.cache_misses, 1);
+        assert_eq!(c1.cache_hits, 0);
+
+        // Second call — cache hit
+        checker.is_allowed(ip).await;
+        let c2 = checker.block_log.counters();
+        assert_eq!(c2.cache_hits, 1);
+        assert_eq!(c2.cache_misses, 1);
     }
 }

@@ -42,6 +42,7 @@ pub mod tags;
 pub mod themes;
 pub mod trash;
 pub mod preview_handler;
+pub mod firewall_handler;
 
 type ApiState = Arc<AppState>;
 
@@ -477,6 +478,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/media/usage/{*filename}", get(media::usage))
         .route("/admin/honeypot",             get(honeypot_handler::list))
         .route("/admin/honeypot/{ip}",        axum::routing::delete(honeypot_handler::unblock))
+        .route("/admin/firewall",             get(firewall_handler::get_status))
         .route("/admin/crawlers/robots-preview", get(crawlers_handler::robots_preview))
         .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
         .route("/admin/users",                  get(users_handler::list))
