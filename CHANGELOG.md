@@ -2,6 +2,38 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.64.0 - 2026-03-23
+#### Features
+- (**engine**) Tor exit node blocking + independent Tor/VPN toggles - (ef720c6) - 0xdev
+- (**web**) integrations settings + firewall manual overrides - (97ed83d) - 0xdev
+- (**web**) firewall page with modular provider discovery - (970201f) - 0xdev
+#### Tests
+- firewall overrides, geo filter, integrations E2E - (911f24c) - 0xdev
+
+- - -
+
+## engine-0.59.0 - 2026-03-23
+#### Features
+- (**engine**) GeoIP country blocking via DB-IP Lite MMDB - (42ecb5b) - 0xdev
+- (**engine**) VPN/datacenter blocking via X4BNet lists - (3e78713) - 0xdev
+- (**engine**) allow/blocklist CRUD API endpoints - (641537b) - 0xdev
+- (**engine**) wire firewall.sqlite into request middleware - (ee874d3) - 0xdev
+- (**engine**) firewall.sqlite with allow/blocklist + CIDR matching - (73bcb62) - 0xdev
+- (**engine**) firewall block log + dashboard API - (6acd4b5) - 0xdev
+- (**engine**) Tor exit node blocking + independent Tor/VPN toggles - (ef720c6) - 0xdev
+- (**web**) integrations settings + firewall manual overrides - (97ed83d) - 0xdev
+- (**web**) firewall page with modular provider discovery - (970201f) - 0xdev
+
+- - -
+
+## 0.69.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.59.0
+- web bumped to web-0.64.0
+### Global changes
+
+- - -
+
 ## web-0.63.0 - 2026-03-22
 #### Features
 - (**engine**) wire IP reputation into request middleware + settings - (dce590f) - 0xdev
