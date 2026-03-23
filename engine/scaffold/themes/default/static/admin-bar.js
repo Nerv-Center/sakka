@@ -12,6 +12,12 @@
         headers: { Authorization: 'Bearer ' + token },
     })
         .then(function (res) {
+            if (res.status === 401) {
+                // Token is stale or invalid — clean it up so the admin
+                // panel redirects to /login on next visit.
+                localStorage.removeItem('sakka_token');
+                return null;
+            }
             if (!res.ok) return null;
             return res.json();
         })
@@ -20,7 +26,7 @@
             injectAdminControls(user, token);
         })
         .catch(function () {
-            // Network error or token invalid — reader stays as-is
+            // Network error — leave token alone, might work on next load
         });
 
     function injectAdminControls(user, authToken) {
