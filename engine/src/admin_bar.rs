@@ -1,8 +1,9 @@
-/// Inject admin bar meta tags (before `</head>`) and script (before `</body>`)
-/// into rendered page HTML. The admin-bar.js script enhances the standalone
-/// reader button with admin controls (Edit, Dashboard, Rebuild) when the
-/// visitor is authenticated. No static HTML blob is injected — the JS builds
-/// admin controls dynamically at runtime.
+/// Inject reader.js + admin-bar.js and meta tags into rendered page HTML.
+///
+/// reader.js creates the floating reader button (or top bar) on every page.
+/// admin-bar.js injects admin controls into it when the visitor is authenticated.
+/// Both scripts are loaded on every page — reader.js unconditionally, admin-bar.js
+/// with meta tags so it knows what edit/admin links to show.
 pub fn inject_admin_bar(
     html: &str,
     base_url: &str,
@@ -10,7 +11,7 @@ pub fn inject_admin_bar(
     edit_path: Option<&str>,
     admin_path: Option<&str>,
 ) -> String {
-    // Build <head> injection: meta tags for the JS to read
+    // Build <head> injection: meta tags for admin-bar.js to read
     let mut head_inject = String::new();
     if let Some(ep) = edit_path {
         head_inject.push_str(&format!(
@@ -27,9 +28,10 @@ pub fn inject_admin_bar(
         ));
     }
 
-    // Build </body> injection: just the JS (no HTML — it injects into the reader popover)
+    // Build </body> injection: reader.js (always) + admin-bar.js (always, self-gates on auth)
     let body_inject = format!(
-        r#"    <script src="{}/static/admin-bar.js" defer></script>
+        r#"    <script src="{0}/static/reader.js" defer></script>
+    <script src="{0}/static/admin-bar.js" defer></script>
 "#,
         base_url,
     );
@@ -48,12 +50,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn injects_script_tag() {
+    fn injects_both_scripts() {
         let html = "<html><head><title>Test</title></head><body><p>hi</p></body></html>";
         let result = inject_admin_bar(html, "https://example.com", "floating", None, None);
 
+        assert!(result.contains("reader.js"));
         assert!(result.contains("admin-bar.js"));
-        // No longer injects static HTML blobs or CSS preload
+        // No static HTML blobs
         assert!(!result.contains("sakka-bar-floating"));
     }
 
