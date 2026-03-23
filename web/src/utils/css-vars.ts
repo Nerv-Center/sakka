@@ -37,6 +37,8 @@ export const KIND_OVERRIDES: Record<string, CssVarKind> = {
   'bg-attachment': 'text',
   'bg-opacity': 'range',
   'bg-blend': 'text',
+  'bg-film': 'text',
+  'bg-crush': 'text',
 }
 
 const BLOCK_PATTERNS: Record<string, RegExp> = {
@@ -88,6 +90,8 @@ export const REQUIRED_VARS: Record<string, string> = {
   'bg-attachment': 'scroll',
   'bg-opacity': '1',
   'bg-blend': 'normal',
+  'bg-film': 'none',
+  'bg-crush': '0',
   'deco-image': 'none',
   'deco-x': '50%',
   'deco-y': '50%',
@@ -145,6 +149,8 @@ const VAR_LABELS: Record<string, string> = {
   'bg-attachment': 'Background Attachment',
   'bg-opacity': 'Background Opacity',
   'bg-blend': 'Background Blend',
+  'bg-film': 'Film Filter',
+  'bg-crush': 'Crush Blacks',
   'deco-image': 'Decoration Image',
   'deco-x': 'Decoration X',
   'deco-y': 'Decoration Y',
@@ -202,7 +208,7 @@ export const VAR_GROUPS: VarGroup[] = [
     key: 'background',
     label: 'Background',
     icon: 'i-carbon-image',
-    vars: ['bg', 'bg-image', 'bg-size', 'bg-position', 'bg-repeat', 'bg-attachment', 'bg-opacity', 'bg-blend'], // Rendered by BackgroundPanel, not VarFieldList
+    vars: ['bg', 'bg-image', 'bg-size', 'bg-position', 'bg-repeat', 'bg-attachment', 'bg-opacity', 'bg-blend', 'bg-film', 'bg-crush'], // Rendered by BackgroundPanel, not VarFieldList
   },
   {
     key: 'body',

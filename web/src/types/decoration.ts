@@ -9,7 +9,7 @@
  */
 
 /** How a layer fills the page */
-export type LayerPlacement = 'wallpaper' | 'floating'
+export type LayerPlacement = 'wallpaper' | 'floating' | 'grain'
 
 /** When a layer is visible */
 export type LayerVisibility = 'both' | 'light' | 'dark'
@@ -84,7 +84,26 @@ export interface FloatingLayer extends LayerBase {
   rotate: number
 }
 
-export type DecorationLayer = WallpaperLayer | FloatingLayer
+/** Grain overlay: transparent noise canvas rendered as a decoration layer */
+export interface GrainLayer extends LayerBase {
+  placement: 'grain'
+  /** Grain intensity (0-100) */
+  grain: number
+  /** Pixel size (1-4) */
+  grainSize: number
+  /** Animation speed */
+  speed: 'still' | 'slow' | 'normal' | 'fast'
+  /** Noise color mode */
+  colorMode: 'mono' | 'chromatic' | 'sepia'
+  /** Vignette intensity (0-100) */
+  vignette: number
+  /** Brightness flicker (0-50) */
+  flicker: number
+  /** Brightness-aware grain */
+  brightnessGrain: 'off' | 'shadows' | 'highlights'
+}
+
+export type DecorationLayer = WallpaperLayer | FloatingLayer | GrainLayer
 
 /** Default values for a new wallpaper layer */
 export function createWallpaperLayer(id: string, url: string, filename: string): WallpaperLayer {
@@ -121,6 +140,27 @@ export function createFloatingLayer(id: string, url: string, filename: string): 
     width: 300,
     scale: 1,
     rotate: 0,
+  }
+}
+
+/** Default values for a new grain layer */
+export function createGrainLayer(id: string): GrainLayer {
+  return {
+    id,
+    url: '',
+    filename: 'Film Grain',
+    placement: 'grain',
+    opacity: 100,
+    blend: 'normal',
+    visibility: 'both',
+    visible: true,
+    grain: 40,
+    grainSize: 1,
+    speed: 'normal',
+    colorMode: 'mono',
+    vignette: 0,
+    flicker: 0,
+    brightnessGrain: 'off',
   }
 }
 

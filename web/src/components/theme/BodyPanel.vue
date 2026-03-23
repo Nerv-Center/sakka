@@ -15,7 +15,7 @@ const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   lava: { speed: 5, chroma: 0, scheme: 0 },
   prism: { glow: 8, beamInterval: 4, strictValidation: true },
   mondrian: { speed: 5, cardStyle: 'glass' },
-  grain: { mode: 'still-life', grain: 40 },
+  grain: { grain: 40, grainSize: 1, speed: 'normal', colorMode: 'mono', vignette: 0, flicker: 0, brightnessGrain: 'off' },
   pappi: { mode: 'dark' },
 }
 

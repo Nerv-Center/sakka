@@ -78,17 +78,18 @@ export interface TopographicOptions extends Canvas2DEffectOptions {
 export interface GrainOptions extends Canvas2DEffectOptions {
   /** Grain intensity (0-100) */
   grain?: number
-  /** Which sub-mode to render */
-  mode?: 'overlay' | 'still-life' | 'darkroom' | 'spotlight' | 'typography'
-       | 'topographic' | 'moon' | 'video' | 'void' | 'corridor' | 'water-drops'
-  /** Video element for 'video' mode */
-  videoSrc?: string
-  /** Video contrast (50-200) */
-  videoContrast?: number
-  /** Video brightness (-100 to 100) */
-  videoBrightness?: number
-  /** Invert video colors */
-  videoInvert?: boolean
+  /** Grain pixel size (1=fine, 4=chunky) */
+  grainSize?: number
+  /** Animation speed */
+  speed?: 'still' | 'slow' | 'normal' | 'fast'
+  /** Noise color mode */
+  colorMode?: 'mono' | 'chromatic' | 'sepia'
+  /** Vignette intensity (0-100) */
+  vignette?: number
+  /** Brightness flicker intensity (0-50) */
+  flicker?: number
+  /** Brightness-aware grain: more noise in shadows or highlights */
+  brightnessGrain?: 'off' | 'shadows' | 'highlights'
 }
 
 export interface PappiOptions extends Canvas2DEffectOptions {

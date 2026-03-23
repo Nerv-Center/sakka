@@ -23,7 +23,7 @@ const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   lava: { speed: 5, chroma: 0, scheme: 0 },
   prism: { glow: 8, beamInterval: 4, strictValidation: true },
   mondrian: { speed: 5, cardStyle: 'glass' },
-  grain: { mode: 'still-life', grain: 40 },
+  grain: { grain: 40, grainSize: 1, speed: 'normal', colorMode: 'mono', vignette: 0, flicker: 0, brightnessGrain: 'off' },
   pappi: { mode: 'dark' },
 }
 
@@ -50,6 +50,8 @@ const props = defineProps<{
   bgAttachment: string
   bgOpacity: string
   bgBlend: string
+  bgFilm: string
+  bgCrush: number
   readOnly?: boolean
   originalBgColor?: string
   originalBgImage?: string
@@ -61,6 +63,50 @@ const emit = defineEmits<{
   'update:bgEffect': [value: BgEffect]
   'update:bgProp': [name: string, value: string]
 }>()
+
+// ── Film filter mapping ──
+
+const FILM_FILTERS: Record<string, string> = {
+  none: 'none',
+  bw: 'grayscale(1) contrast(1.1)',
+  desaturated: 'grayscale(0.6) contrast(1.1)',
+  warm: 'grayscale(0.5) sepia(0.3) contrast(1.1)',
+  cool: 'grayscale(0.5) saturate(1.2) hue-rotate(10deg) contrast(1.05)',
+  faded: 'grayscale(0.4) contrast(0.85) brightness(1.1)',
+}
+
+const activeFilmMode = computed(() => {
+  const val = props.bgFilm
+  // Reverse lookup: find which mode matches the stored CSS filter
+  for (const [mode, filter] of Object.entries(FILM_FILTERS)) {
+    if (filter === val) return mode
+  }
+  return 'none'
+})
+
+function buildFilterString(filmMode: string, crush: number): string {
+  const parts: string[] = []
+  const filmFilter = FILM_FILTERS[filmMode] ?? 'none'
+  if (filmFilter !== 'none') parts.push(filmFilter)
+  if (crush > 0) {
+    // Crush blacks: increase contrast and reduce brightness to clip shadows
+    const factor = 1 + crush / 100
+    const brightness = 1 - crush / 400
+    parts.push(`contrast(${factor.toFixed(2)}) brightness(${brightness.toFixed(2)})`)
+  }
+  return parts.length ? parts.join(' ') : 'none'
+}
+
+function handleFilmChange(mode: string) {
+  const filter = buildFilterString(mode, props.bgCrush)
+  emit('update:bgProp', 'bg-film', filter)
+}
+
+function handleCrushChange(value: number) {
+  const filter = buildFilterString(activeFilmMode.value, value)
+  emit('update:bgProp', 'bg-film', filter)
+  emit('update:bgProp', 'bg-crush', String(value))
+}
 
 // --- Mode detection from current state ---
 function detectMode(): BgMode {
@@ -350,6 +396,28 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         >
           <option v-for="bm in BLEND_MODES" :key="bm.value" :value="bm.value">{{ bm.label }}</option>
         </select>
+
+        <!-- Film filter -->
+        <label class="bg-sublabel">Film Filter</label>
+        <select
+          :value="activeFilmMode"
+          :disabled="readOnly"
+          class="bg-select mb-3"
+          @change="handleFilmChange(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="none">None</option>
+          <option value="bw">Black & White</option>
+          <option value="desaturated">Desaturated</option>
+          <option value="warm">Warm Tone</option>
+          <option value="cool">Cool Tone</option>
+          <option value="faded">Faded</option>
+        </select>
+
+        <!-- Crush blacks -->
+        <RangeSlider :model-value="bgCrush" :min="0" :max="80" :step="5"
+          label="Crush Blacks" :default-value="0" :disabled="readOnly" class="mb-3"
+          @update:model-value="handleCrushChange($event)"
+        />
       </template>
     </div>
 
@@ -369,7 +437,6 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         <option value="lava">Lava Lamp</option>
         <option value="prism">Prism</option>
         <option value="mondrian">Mondrian</option>
-        <option value="grain">Film Grain</option>
         <option value="pappi">Pappi</option>
       </select>
 
@@ -502,21 +569,6 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
             @click="emit('update:bgEffect', { ...bgEffect, cardStyle: cs })"
           >{{ cs }}</button>
         </div>
-      </template>
-
-      <!-- Grain options -->
-      <template v-if="bgEffect.effect === 'grain'">
-        <label class="bg-sublabel">Mode</label>
-        <select :value="bgEffect.mode ?? 'still-life'" :disabled="readOnly" class="bg-select mb-3"
-          @change="emit('update:bgEffect', { ...bgEffect, mode: ($event.target as HTMLSelectElement).value })"
-        >
-          <option v-for="m in ['overlay', 'still-life', 'darkroom', 'spotlight', 'typography', 'topographic', 'moon', 'void', 'corridor', 'water-drops']"
-            :key="m" :value="m">{{ m }}</option>
-        </select>
-        <RangeSlider :model-value="(bgEffect.grain as number) ?? 40" :min="0" :max="100" :step="5"
-          label="Grain Intensity" unit="%" :default-value="40" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, grain: $event })"
-        />
       </template>
 
       <!-- Pappi options -->

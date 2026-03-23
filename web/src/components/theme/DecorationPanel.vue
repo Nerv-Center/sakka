@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type {
-  DecorationLayer, WallpaperLayer, FloatingLayer,
+  DecorationLayer, WallpaperLayer, FloatingLayer, GrainLayer,
   BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode, LayerVisibility,
 } from '@/types/decoration'
 import {
-  createWallpaperLayer, createFloatingLayer,
+  createWallpaperLayer, createFloatingLayer, createGrainLayer,
   BG_POSITIONS, BLEND_MODES,
 } from '@/types/decoration'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
@@ -37,6 +37,16 @@ function onMediaSelect(url: string) {
   const filename = url.split('/').pop() ?? 'image'
   const id = crypto.randomUUID()
   const layer = createWallpaperLayer(id, url, filename)
+  emit('update:layers', [...props.layers, layer])
+  selectedId.value = id
+}
+
+const hasGrainLayer = computed(() => props.layers.some(l => l.placement === 'grain'))
+
+function addGrainLayer() {
+  if (hasGrainLayer.value) return // only one grain layer allowed
+  const id = crypto.randomUUID()
+  const layer = createGrainLayer(id)
   emit('update:layers', [...props.layers, layer])
   selectedId.value = id
   showMediaPicker.value = false
@@ -122,6 +132,10 @@ function isWallpaper(l: DecorationLayer): l is WallpaperLayer {
 function isFloating(l: DecorationLayer): l is FloatingLayer {
   return l.placement === 'floating'
 }
+
+function isGrain(l: DecorationLayer): l is GrainLayer {
+  return l.placement === 'grain'
+}
 </script>
 
 <template>
@@ -149,17 +163,25 @@ function isFloating(l: DecorationLayer): l is FloatingLayer {
         >
           <span class="deco-drag" title="Drag to reorder">&#9776;</span>
           <img
+            v-if="layer.placement !== 'grain'"
             class="deco-thumb"
             :src="layer.url"
             alt=""
           >
+          <div v-else class="deco-thumb deco-thumb-grain" title="Film Grain">
+            <span style="font-size:16px;opacity:0.6;">&#9619;</span>
+          </div>
           <div class="deco-layer-info">
             <div class="deco-layer-name">{{ layer.filename }}</div>
             <div class="deco-layer-meta">
               <span
                 class="deco-badge"
-                :class="layer.placement === 'wallpaper' ? 'deco-badge-wall' : 'deco-badge-float'"
-              >{{ layer.placement }}</span>
+                :class="{
+                  'deco-badge-wall': layer.placement === 'wallpaper',
+                  'deco-badge-float': layer.placement === 'floating',
+                  'deco-badge-grain': layer.placement === 'grain',
+                }"
+              >{{ layer.placement === 'grain' ? 'grain' : layer.placement }}</span>
               <span class="deco-vis-pill">
                 <span
                   class="deco-vis-dot"
@@ -194,9 +216,9 @@ function isFloating(l: DecorationLayer): l is FloatingLayer {
 
         <!-- Expanded controls -->
         <div v-if="selectedId === layer.id" class="deco-controls">
-          <!-- Placement toggle -->
-          <label class="deco-sublabel">Placement</label>
-          <div class="deco-segmented mb-2">
+          <!-- Placement toggle (not for grain) -->
+          <label v-if="layer.placement !== 'grain'" class="deco-sublabel">Placement</label>
+          <div v-if="layer.placement !== 'grain'" class="deco-segmented mb-2">
             <button
               class="deco-seg-btn"
               :class="{ 'deco-seg-active': layer.placement === 'wallpaper' }"
@@ -327,7 +349,49 @@ function isFloating(l: DecorationLayer): l is FloatingLayer {
             />
           </template>
 
-          <!-- ═══ Shared controls (both modes) ═══ -->
+          <!-- ═══ Grain controls ═══ -->
+          <template v-if="isGrain(layer)">
+            <RangeSlider :model-value="layer.grain" :min="0" :max="100" :step="5"
+              label="Intensity" unit="%" :default-value="40" :disabled="readOnly" class="mb-2"
+              @update:model-value="updateLayer(layer.id, { grain: $event } as Partial<GrainLayer>)"
+            />
+            <RangeSlider :model-value="layer.grainSize" :min="1" :max="4" :step="1"
+              label="Grain Size" unit="px" :default-value="1" :disabled="readOnly" class="mb-2"
+              @update:model-value="updateLayer(layer.id, { grainSize: $event } as Partial<GrainLayer>)"
+            />
+            <label class="deco-sublabel">Speed</label>
+            <div class="deco-segmented mb-2">
+              <button v-for="s in ['still', 'slow', 'normal', 'fast']" :key="s" :disabled="readOnly"
+                class="deco-seg-btn" :class="{ 'deco-seg-active': layer.speed === s }"
+                @click="updateLayer(layer.id, { speed: s } as Partial<GrainLayer>)"
+              >{{ s }}</button>
+            </div>
+            <label class="deco-sublabel">Color</label>
+            <div class="deco-segmented mb-2">
+              <button v-for="c in ['mono', 'chromatic', 'sepia']" :key="c" :disabled="readOnly"
+                class="deco-seg-btn" :class="{ 'deco-seg-active': layer.colorMode === c }"
+                @click="updateLayer(layer.id, { colorMode: c } as Partial<GrainLayer>)"
+              >{{ c }}</button>
+            </div>
+            <RangeSlider :model-value="layer.vignette" :min="0" :max="100" :step="5"
+              label="Vignette" unit="%" :default-value="0" :disabled="readOnly" class="mb-2"
+              @update:model-value="updateLayer(layer.id, { vignette: $event } as Partial<GrainLayer>)"
+            />
+            <RangeSlider :model-value="layer.flicker" :min="0" :max="50" :step="5"
+              label="Flicker" unit="%" :default-value="0" :disabled="readOnly" class="mb-2"
+              @update:model-value="updateLayer(layer.id, { flicker: $event } as Partial<GrainLayer>)"
+            />
+            <label class="deco-sublabel">Brightness Grain</label>
+            <select :value="layer.brightnessGrain" :disabled="readOnly" class="deco-select mb-2"
+              @change="updateLayer(layer.id, { brightnessGrain: ($event.target as HTMLSelectElement).value } as Partial<GrainLayer>)"
+            >
+              <option value="off">Off</option>
+              <option value="shadows">More in shadows</option>
+              <option value="highlights">More in highlights</option>
+            </select>
+          </template>
+
+          <!-- ═══ Shared controls (all modes) ═══ -->
           <RangeSlider
             :model-value="layer.opacity"
             :min="0" :max="100" :step="1"
@@ -378,7 +442,13 @@ function isFloating(l: DecorationLayer): l is FloatingLayer {
       v-if="!readOnly"
       class="deco-add-btn"
       @click="showMediaPicker = true"
-    >+ Add image layer</button>
+    >+ Image layer</button>
+    <button
+      v-if="!readOnly"
+      class="deco-add-btn"
+      :disabled="hasGrainLayer"
+      @click="addGrainLayer"
+    >+ Grain layer</button>
 
     <!-- Media picker -->
     <MediaPickerModal
@@ -476,6 +546,8 @@ function isFloating(l: DecorationLayer): l is FloatingLayer {
 }
 .deco-badge-wall { background: #dbeafe; color: #1d4ed8; }
 .deco-badge-float { background: #fce7f3; color: #be185d; }
+.deco-badge-grain { background: #f3f4f6; color: #4b5563; }
+.deco-thumb-grain { display: flex; align-items: center; justify-content: center; background: #1a1a1a; }
 
 .deco-vis-pill {
   display: inline-flex;

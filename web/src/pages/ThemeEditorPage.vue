@@ -335,6 +335,16 @@ const currentBgBlend = computed(() => {
   return v?.value ?? 'normal'
 })
 
+const currentBgFilm = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-film')
+  return v?.value ?? 'none'
+})
+
+const currentBgCrush = computed(() => {
+  const v = cssVars.value.find(v => v.name === 'bg-crush')
+  return parseInt(v?.value ?? '0', 10)
+})
+
 const currentContentBg = computed(() => {
   const v = cssVars.value.find(v => v.name === 'content-bg')
   return v?.value ?? 'var(--bg)'
@@ -813,6 +823,8 @@ function refreshPreview() {
           :bg-attachment="currentBgAttachment"
           :bg-opacity="currentBgOpacity"
           :bg-blend="currentBgBlend"
+          :bg-film="currentBgFilm"
+          :bg-crush="currentBgCrush"
           :read-only="isReadOnly"
           :original-bg-color="originalVars['bg']"
           :original-bg-image="originalVars['bg-image']"
