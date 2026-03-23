@@ -19,6 +19,7 @@ pub struct FirewallStatus {
     pub reputation_enabled: bool,
     pub tor_enabled: bool,
     pub vpn_enabled: bool,
+    pub geoip_enabled: bool,
     /// Current threshold (reputation only)
     pub threshold: u8,
     /// Block counters since last restart
@@ -48,6 +49,7 @@ pub async fn get_status(
                 reputation_enabled: !checker.providers_empty(),
                 tor_enabled: checker.tor_enabled(),
                 vpn_enabled: checker.vpn_enabled(),
+                geoip_enabled: checker.geoip_enabled(),
                 threshold: checker.threshold(),
                 counters,
                 cache_hit_rate,
@@ -59,6 +61,7 @@ pub async fn get_status(
             reputation_enabled: false,
             tor_enabled: false,
             vpn_enabled: false,
+            geoip_enabled: false,
             threshold: 80,
             counters: BlockCounters::default(),
             cache_hit_rate: 0.0,

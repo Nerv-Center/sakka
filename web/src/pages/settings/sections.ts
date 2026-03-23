@@ -32,4 +32,10 @@ export const settingsSections: SettingsSection[] = [
     icon: 'i-carbon-image',
     component: () => import('./MediaSettings.vue'),
   },
+  {
+    id: 'integrations',
+    label: 'Integrations',
+    icon: 'i-carbon-plug',
+    component: () => import('./IntegrationsSettings.vue'),
+  },
 ]

@@ -250,6 +250,9 @@ export interface UpdateSettings {
   crowdsec_key?: string
   block_tor?: boolean
   block_vpn?: boolean
+  geoip_path?: string
+  geoip_blocked_countries?: string
+  geoip_allowed_countries?: string
 }
 
 export interface CustomSnippet {
@@ -287,10 +290,25 @@ export interface FirewallStatus {
   reputation_enabled: boolean
   tor_enabled: boolean
   vpn_enabled: boolean
+  geoip_enabled: boolean
   threshold: number
   counters: BlockCounters
   cache_hit_rate: number
   recent_blocks: BlockEvent[]
+}
+
+export interface AllowEntry {
+  id: number
+  ip: string
+  note: string
+  created_at: string
+}
+
+export interface BlocklistEntry {
+  id: number
+  ip: string
+  reason: string
+  created_at: string
 }
 
 // --- Honeypot ---

@@ -19,6 +19,8 @@ import type {
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
   FirewallStatus,
+  AllowEntry,
+  BlocklistEntry,
   HoneypotListResponse,
   RobotsPreviewResponse,
   CanaryVerifyRequest,
@@ -470,6 +472,36 @@ export function importSettings(data: { version: number; settings: Record<string,
 
 export function getFirewallStatus(): Promise<FirewallStatus> {
   return request('/admin/firewall')
+}
+
+export function listAllowlist(): Promise<AllowEntry[]> {
+  return request('/admin/firewall/allowlist')
+}
+
+export function addAllowlist(ip: string, note: string): Promise<AllowEntry> {
+  return request('/admin/firewall/allowlist', {
+    method: 'POST',
+    body: JSON.stringify({ ip, note }),
+  })
+}
+
+export function removeAllowlist(ip: string): Promise<{ removed: boolean }> {
+  return request(`/admin/firewall/allowlist/${e(ip)}`, { method: 'DELETE' })
+}
+
+export function listBlocklist(): Promise<BlocklistEntry[]> {
+  return request('/admin/firewall/blocklist')
+}
+
+export function addBlocklist(ip: string, note: string): Promise<BlocklistEntry> {
+  return request('/admin/firewall/blocklist', {
+    method: 'POST',
+    body: JSON.stringify({ ip, note }),
+  })
+}
+
+export function removeBlocklist(ip: string): Promise<{ removed: boolean }> {
+  return request(`/admin/firewall/blocklist/${e(ip)}`, { method: 'DELETE' })
 }
 
 // --- Honeypot ---

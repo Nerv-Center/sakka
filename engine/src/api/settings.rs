@@ -83,6 +83,10 @@ pub struct UpdateSettings {
     pub crowdsec_key: Option<String>,
     pub block_tor: Option<bool>,
     pub block_vpn: Option<bool>,
+    // GeoIP
+    pub geoip_path: Option<String>,
+    pub geoip_blocked_countries: Option<String>,
+    pub geoip_allowed_countries: Option<String>,
 }
 
 pub async fn get_settings(
@@ -332,6 +336,15 @@ pub async fn update_settings(
     }
     if let Some(v) = payload.block_vpn {
         s::set(&state.pool, s::IP_REPUTATION_BLOCK_VPN, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(ref v) = payload.geoip_path {
+        s::set(&state.pool, "geoip.mmdb_path", v).await?;
+    }
+    if let Some(ref v) = payload.geoip_blocked_countries {
+        s::set(&state.pool, "geoip.blocked_countries", v).await?;
+    }
+    if let Some(ref v) = payload.geoip_allowed_countries {
+        s::set(&state.pool, "geoip.allowed_countries", v).await?;
     }
 
     let _ = sakka_db::audit::log(

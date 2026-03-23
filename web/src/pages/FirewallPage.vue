@@ -8,8 +8,8 @@ import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
-import { getFirewallStatus, getSettings, updateSettings } from '@/api/client'
-import type { FirewallStatus, BlockEvent } from '@/api/types'
+import { getFirewallStatus, getSettings, updateSettings, listAllowlist, addAllowlist, removeAllowlist, listBlocklist, addBlocklist, removeBlocklist } from '@/api/client'
+import type { FirewallStatus, BlockEvent, AllowEntry, BlocklistEntry } from '@/api/types'
 
 // ── Dashboard state ──
 
@@ -52,6 +52,7 @@ async function load() {
     const [fw, settings] = await Promise.all([
       getFirewallStatus(),
       getSettings(),
+      loadOverrides(),
     ])
     status.value = fw
 
@@ -137,6 +138,62 @@ function providerVariant(provider: string): string {
 
 function setFilter(filter: typeof activeFilter.value) {
   activeFilter.value = activeFilter.value === filter ? 'all' : filter
+}
+
+// ── Manual overrides (allow/blocklist) ──
+
+const allowEntries = ref<AllowEntry[]>([])
+const blockEntries = ref<BlocklistEntry[]>([])
+const newAllowIp = ref('')
+const newAllowNote = ref('')
+const newBlockIp = ref('')
+const newBlockNote = ref('')
+const overrideError = ref('')
+
+async function loadOverrides() {
+  try {
+    const [allow, block] = await Promise.all([listAllowlist(), listBlocklist()])
+    allowEntries.value = allow
+    blockEntries.value = block
+  } catch {
+    // Non-critical
+  }
+}
+
+async function handleAddAllow() {
+  if (!newAllowIp.value.trim()) return
+  overrideError.value = ''
+  try {
+    const entry = await addAllowlist(newAllowIp.value.trim(), newAllowNote.value.trim())
+    allowEntries.value.unshift(entry)
+    newAllowIp.value = ''
+    newAllowNote.value = ''
+  } catch (e: any) {
+    overrideError.value = e.message || 'Failed to add'
+  }
+}
+
+async function handleRemoveAllow(ip: string) {
+  await removeAllowlist(ip)
+  allowEntries.value = allowEntries.value.filter(e => e.ip !== ip)
+}
+
+async function handleAddBlock() {
+  if (!newBlockIp.value.trim()) return
+  overrideError.value = ''
+  try {
+    const entry = await addBlocklist(newBlockIp.value.trim(), newBlockNote.value.trim())
+    blockEntries.value.unshift(entry)
+    newBlockIp.value = ''
+    newBlockNote.value = ''
+  } catch (e: any) {
+    overrideError.value = e.message || 'Failed to add'
+  }
+}
+
+async function handleRemoveBlock(ip: string) {
+  await removeBlocklist(ip)
+  blockEntries.value = blockEntries.value.filter(e => e.ip !== ip)
 }
 </script>
 
@@ -266,6 +323,9 @@ function setFilter(filter: typeof activeFilter.value) {
             <Badge :variant="status.vpn_enabled ? 'indigo' : 'gray'">
               VPN: {{ status.vpn_enabled ? 'BLOCKED' : 'OFF' }}
             </Badge>
+            <Badge :variant="status.geoip_enabled ? 'blue' : 'gray'">
+              GeoIP: {{ status.geoip_enabled ? 'ON' : 'OFF' }}
+            </Badge>
             <span class="ml-auto text-gray-400">Threshold: {{ status.threshold }}</span>
           </div>
 
@@ -312,6 +372,79 @@ function setFilter(filter: typeof activeFilter.value) {
             </table>
           </div>
         </template>
+
+        <!-- ── Manual Overrides ── -->
+        <SectionCard title="Manual Overrides" subtitle="Always allow or always block specific IPs or CIDR ranges." class="mt-6">
+          <div v-if="overrideError" class="text-xs text-red-500 mb-3">{{ overrideError }}</div>
+
+          <div class="grid grid-cols-2 gap-6">
+            <!-- Allowlist -->
+            <div>
+              <h4 class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Always Allow</h4>
+              <div class="flex gap-2 mb-3">
+                <input
+                  v-model="newAllowIp"
+                  type="text"
+                  class="flex-1 px-2 py-1 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none font-mono"
+                  placeholder="IP or CIDR"
+                  @keydown.enter="handleAddAllow"
+                >
+                <button
+                  class="px-2 py-1 text-xs bg-emerald-50 text-emerald-600 rounded-md hover:bg-emerald-100 border border-emerald-200"
+                  @click="handleAddAllow"
+                >Add</button>
+              </div>
+              <div class="space-y-1">
+                <div
+                  v-for="entry in allowEntries"
+                  :key="entry.id"
+                  class="flex items-center gap-2 px-2 py-1 bg-emerald-50 rounded text-sm group"
+                >
+                  <span class="font-mono text-xs text-emerald-700">{{ entry.ip }}</span>
+                  <span v-if="entry.note" class="text-xs text-gray-400 truncate">{{ entry.note }}</span>
+                  <button
+                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+                    @click="handleRemoveAllow(entry.ip)"
+                  >x</button>
+                </div>
+              </div>
+              <div v-if="allowEntries.length === 0" class="text-xs text-gray-400">No entries</div>
+            </div>
+
+            <!-- Blocklist -->
+            <div>
+              <h4 class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Always Block</h4>
+              <div class="flex gap-2 mb-3">
+                <input
+                  v-model="newBlockIp"
+                  type="text"
+                  class="flex-1 px-2 py-1 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none font-mono"
+                  placeholder="IP or CIDR"
+                  @keydown.enter="handleAddBlock"
+                >
+                <button
+                  class="px-2 py-1 text-xs bg-red-50 text-red-600 rounded-md hover:bg-red-100 border border-red-200"
+                  @click="handleAddBlock"
+                >Add</button>
+              </div>
+              <div class="space-y-1">
+                <div
+                  v-for="entry in blockEntries"
+                  :key="entry.id"
+                  class="flex items-center gap-2 px-2 py-1 bg-red-50 rounded text-sm group"
+                >
+                  <span class="font-mono text-xs text-red-700">{{ entry.ip }}</span>
+                  <span v-if="entry.reason" class="text-xs text-gray-400 truncate">{{ entry.reason }}</span>
+                  <button
+                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+                    @click="handleRemoveBlock(entry.ip)"
+                  >x</button>
+                </div>
+              </div>
+              <div v-if="blockEntries.length === 0" class="text-xs text-gray-400">No entries</div>
+            </div>
+          </div>
+        </SectionCard>
       </template>
     </div>
   </div>
