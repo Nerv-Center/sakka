@@ -28,6 +28,7 @@ import type {
   CanaryVerifyResponse,
   StatsResponse,
   UserEntry,
+  PermissionEntry,
   AuditEntry,
 } from './types'
 import { getToken, removeToken } from '@/utils/auth'
@@ -549,6 +550,23 @@ export function deleteUser(id: number): Promise<{ deleted: boolean }> {
 
 export function listAudit(limit = 50, offset = 0): Promise<AuditEntry[]> {
   return request(`/admin/audit?limit=${limit}&offset=${offset}`)
+}
+
+// --- Permissions ---
+
+export function listSpacePermissions(space: string): Promise<PermissionEntry[]> {
+  return request(`/admin/spaces/${e(space)}/permissions`)
+}
+
+export function setSpacePermission(space: string, userId: number, role: string): Promise<PermissionEntry> {
+  return request(`/admin/spaces/${e(space)}/permissions/${userId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ role }),
+  })
+}
+
+export function deleteSpacePermission(space: string, userId: number): Promise<{ deleted: boolean }> {
+  return request(`/admin/spaces/${e(space)}/permissions/${userId}`, { method: 'DELETE' })
 }
 
 export function getRobotsPreview(): Promise<RobotsPreviewResponse> {

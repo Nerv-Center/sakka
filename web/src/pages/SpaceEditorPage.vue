@@ -7,8 +7,10 @@ import {
   getSpace, updateSpace, getSettings,
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
+  listSpacePermissions, setSpacePermission, deleteSpacePermission,
+  listUsers,
 } from '@/api/client'
-import type { SpaceInfo, CategoryInfo, PostInfo } from '@/api/types'
+import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry } from '@/api/types'
 import { colorToHex } from '@/utils/css-vars'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -63,6 +65,52 @@ const deletingPosts = ref<PostInfo[]>([])
 const deleteLoading = ref(false)
 const confirmDeleteEmpty = ref<CategoryInfo | null>(null)
 
+// --- Permissions ---
+const permissions = ref<PermissionEntry[]>([])
+const allUsers = ref<UserEntry[]>([])
+const newPermUserId = ref<number | null>(null)
+const newPermRole = ref('editor')
+
+async function loadPermissions() {
+  try {
+    const [perms, users] = await Promise.all([
+      listSpacePermissions(slug),
+      listUsers(),
+    ])
+    permissions.value = perms
+    allUsers.value = users
+  } catch { /* non-critical */ }
+}
+
+const availableUsers = computed(() =>
+  allUsers.value.filter(u => !permissions.value.some(p => p.user_id === u.id))
+)
+
+async function handleGrantPermission() {
+  if (!newPermUserId.value) return
+  try {
+    const entry = await setSpacePermission(slug, newPermUserId.value, newPermRole.value)
+    permissions.value.push(entry)
+    newPermUserId.value = null
+    newPermRole.value = 'editor'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to grant permission')
+  }
+}
+
+async function handleRevokePermission(userId: number) {
+  try {
+    await deleteSpacePermission(slug, userId)
+    permissions.value = permissions.value.filter(p => p.user_id !== userId)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to revoke permission')
+  }
+}
+
+function usernameForId(id: number): string {
+  return allUsers.value.find(u => u.id === id)?.username ?? `User #${id}`
+}
+
 // --- Category icon picker ---
 const iconPickerCatSlug = ref<string | null>(null)
 
@@ -116,6 +164,7 @@ const { loading } = usePageLoad(async () => {
     getSettings(),
     listCategories(slug),
     listSpaces(),
+    loadPermissions(),
   ])
   space.value = spaceData
   spaceName.value = spaceData.name
@@ -545,6 +594,50 @@ async function handleDeleteCategory(
               >
                 <div class="i-carbon-trash-can text-sm"></div>
               </button>
+            </div>
+          </div>
+        </SectionCard>
+
+        <!-- Permissions -->
+        <SectionCard>
+          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Permissions</h3>
+          <p class="text-xs text-gray-400 mb-3">
+            Grant specific users access to this space. Admins always have full access.
+          </p>
+
+          <!-- Grant form -->
+          <div class="flex gap-2 mb-3">
+            <select v-model.number="newPermUserId" class="flex-1 text-sm border border-gray-200 rounded-md px-2 py-1 bg-white">
+              <option :value="null" disabled>Select user...</option>
+              <option v-for="u in availableUsers" :key="u.id" :value="u.id">{{ u.username }}</option>
+            </select>
+            <select v-model="newPermRole" class="text-sm border border-gray-200 rounded-md px-2 py-1 bg-white">
+              <option value="editor">Editor</option>
+              <option value="author">Author</option>
+            </select>
+            <button
+              class="px-2 py-1 text-xs bg-indigo-50 text-indigo-600 rounded-md hover:bg-indigo-100 border border-indigo-200"
+              :disabled="!newPermUserId"
+              @click="handleGrantPermission"
+            >Grant</button>
+          </div>
+
+          <!-- Permission list -->
+          <div v-if="permissions.length === 0" class="text-xs text-gray-400">
+            No explicit permissions. Only admins and users with matching site-level roles can access this space.
+          </div>
+          <div v-else class="space-y-1">
+            <div
+              v-for="perm in permissions"
+              :key="perm.user_id"
+              class="flex items-center gap-2 px-2 py-1 bg-gray-50 rounded text-sm group"
+            >
+              <span class="font-medium text-gray-700">{{ usernameForId(perm.user_id) }}</span>
+              <span class="text-xs text-gray-400 capitalize">{{ perm.role }}</span>
+              <button
+                class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+                @click="handleRevokePermission(perm.user_id)"
+              >Revoke</button>
             </div>
           </div>
         </SectionCard>

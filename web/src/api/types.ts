@@ -721,6 +721,14 @@ export interface UserEntry {
   updated_at: number
 }
 
+// --- Permissions ---
+
+export interface PermissionEntry {
+  user_id: number
+  space_slug: string
+  role: string
+}
+
 // --- Audit ---
 
 export interface AuditEntry {

@@ -1,9 +1,36 @@
 <script setup lang="ts">
+import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import Badge from '@/components/ui/Badge.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import BotProtectionSettings from './settings/BotProtectionSettings.vue'
 import { provideSettingsSave } from '@/composables/useSettingsSave'
+import { listHoneypot, unblockHoneypot } from '@/api/client'
+import type { HoneypotEntry } from '@/api/types'
 
 const { isDirty, saving, saveStatus, save, discard } = provideSettingsSave()
+
+// --- Honeypot trapped IPs ---
+const honeypotEntries = ref<HoneypotEntry[]>([])
+
+async function loadHoneypot() {
+  try {
+    const resp = await listHoneypot()
+    honeypotEntries.value = resp.entries
+  } catch { /* non-critical */ }
+}
+
+async function handleUnblock(ip: string) {
+  await unblockHoneypot(ip)
+  honeypotEntries.value = honeypotEntries.value.filter(e => e.ip !== ip)
+}
+
+function formatTime(ts: number): string {
+  return new Date(ts * 1000).toLocaleString()
+}
+
+onMounted(loadHoneypot)
 </script>
 
 <template>
@@ -12,6 +39,45 @@ const { isDirty, saving, saveStatus, save, discard } = provideSettingsSave()
   <div class="flex-1 overflow-y-auto">
     <div class="p-8" :class="isDirty ? 'pb-24' : ''">
       <BotProtectionSettings />
+
+      <!-- Honeypot: Trapped IPs -->
+      <SectionCard title="Trapped IPs" subtitle="Bots that hit the honeypot link. Unblock false positives." class="mt-6">
+        <EmptyState v-if="honeypotEntries.length === 0" icon="i-carbon-bee" compact>
+          No bots trapped yet.
+        </EmptyState>
+
+        <table v-else class="w-full text-sm">
+          <thead>
+            <tr class="text-left text-xs text-gray-400 uppercase tracking-wide border-b border-gray-100">
+              <th class="pb-2 font-medium">IP Address</th>
+              <th class="pb-2 font-medium">User Agent</th>
+              <th class="pb-2 font-medium text-right">Hits</th>
+              <th class="pb-2 font-medium">First Seen</th>
+              <th class="pb-2 font-medium">Last Seen</th>
+              <th class="pb-2 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="entry in honeypotEntries"
+              :key="entry.ip"
+              class="border-b border-gray-50 hover:bg-gray-50/50"
+            >
+              <td class="py-2.5 font-mono text-xs text-gray-600">{{ entry.ip }}</td>
+              <td class="py-2.5 text-xs text-gray-500 max-w-xs truncate">{{ entry.user_agent }}</td>
+              <td class="py-2.5 text-right text-gray-600">{{ entry.hits }}</td>
+              <td class="py-2.5 text-xs text-gray-400">{{ formatTime(entry.first_seen) }}</td>
+              <td class="py-2.5 text-xs text-gray-400">{{ formatTime(entry.last_seen) }}</td>
+              <td class="py-2.5 text-right">
+                <button
+                  class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
+                  @click="handleUnblock(entry.ip)"
+                >Unblock</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </SectionCard>
     </div>
   </div>
 
