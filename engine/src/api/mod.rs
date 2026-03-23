@@ -269,28 +269,39 @@ async fn auth_middleware(
         }
     }
 
-    // 3. Slow path: global bcrypt API token (backwards compat for CLI/scripting).
+    // 3. Slow path: global bcrypt API token (for CLI/scripting only).
     //    spawn_blocking: bcrypt::verify is ~300ms CPU-bound; blocking the async
     //    executor here would starve every other in-flight request.
+    //    Browser requests are rejected — the global token is a master key meant
+    //    for curl/scripts, not browser localStorage.
     if let Some(ref hash) = state.api_token_hash {
-        let token_owned = token.to_string();
-        let hash_owned = hash.clone();
-        let ok = tokio::task::spawn_blocking(move || {
-            bcrypt::verify(&token_owned, &hash_owned).unwrap_or(false)
-        })
-        .await
-        .unwrap_or(false);
+        // Reject browser-originated requests using the global API token.
+        // Browsers send User-Agent starting with "Mozilla/" — scripts use
+        // curl, wget, or custom UAs. This prevents the token from being
+        // pasted into localStorage and used as a browser session.
+        let ua = req.headers()
+            .get("user-agent")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        let is_browser = ua.starts_with("Mozilla/");
 
-        if ok {
-            // Inject a machine AuthUser so RBAC checks and Extension<AuthUser>
-            // extractors work consistently regardless of auth method. The global
-            // token grants admin-level access (it is the owner's master key).
-            req.extensions_mut().insert(auth::AuthUser {
-                id:       0,
-                username: "__machine__".to_string(),
-                role:     "admin".to_string(),
-            });
-            return next.run(req).await;
+        if !is_browser {
+            let token_owned = token.to_string();
+            let hash_owned = hash.clone();
+            let ok = tokio::task::spawn_blocking(move || {
+                bcrypt::verify(&token_owned, &hash_owned).unwrap_or(false)
+            })
+            .await
+            .unwrap_or(false);
+
+            if ok {
+                req.extensions_mut().insert(auth::AuthUser {
+                    id:       0,
+                    username: "__machine__".to_string(),
+                    role:     "admin".to_string(),
+                });
+                return next.run(req).await;
+            }
         }
     }
 
