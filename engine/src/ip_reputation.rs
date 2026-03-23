@@ -26,6 +26,8 @@ pub enum BlockReason {
     TorExit,
     /// IP is a known VPN endpoint.
     Vpn,
+    /// IP is from a blocked country.
+    Geo { country: String },
 }
 
 /// Result of an IP reputation check.
@@ -63,6 +65,12 @@ pub struct IpReputationConfig {
     pub block_tor: bool,
     /// Block known VPN IPs (requires a provider that supports VPN detection).
     pub block_vpn: bool,
+    /// Path to a GeoIP MMDB file (e.g. DB-IP Lite). If set, enables country filtering.
+    pub geoip_path: Option<String>,
+    /// Country codes to block (ISO 3166-1 alpha-2).
+    pub geoip_blocked_countries: Vec<String>,
+    /// Country codes to allow (if non-empty, only these are allowed).
+    pub geoip_allowed_countries: Vec<String>,
 }
 
 impl IpReputationConfig {
@@ -72,9 +80,9 @@ impl IpReputationConfig {
                 || (self.crowdsec_url.is_some() && self.crowdsec_key.is_some()))
     }
 
-    /// Whether any protection is active (providers, tor, or vpn blocking).
+    /// Whether any protection is active (providers, tor, vpn, or geoip).
     pub fn has_any_protection(&self) -> bool {
-        self.enabled && (self.has_any_provider() || self.block_tor || self.block_vpn)
+        self.enabled && (self.has_any_provider() || self.block_tor || self.block_vpn || self.geoip_path.is_some())
     }
 }
 
@@ -333,6 +341,7 @@ impl BlockLog {
                 BlockReason::Reputation { .. } => c.reputation += 1,
                 BlockReason::TorExit => c.tor += 1,
                 BlockReason::Vpn => c.vpn += 1,
+                BlockReason::Geo { .. } => c.geo += 1,
             }
         }
 
@@ -348,7 +357,8 @@ impl BlockLog {
         let (reason_str, score, provider) = match &reason {
             BlockReason::Reputation { score, provider } => ("reputation", Some(*score), *provider),
             BlockReason::TorExit => ("tor", None, "tor-list"),
-            BlockReason::Vpn => ("vpn", None, "vpn"),
+            BlockReason::Vpn => ("vpn", None, "vpn-list"),
+            BlockReason::Geo { .. } => ("geo", None, "geoip"),
         };
 
         events.push(BlockEvent {
@@ -553,6 +563,83 @@ pub fn parse_vpn_list(text: &str) -> Vec<(u32, u32)> {
     ranges
 }
 
+// ── GeoIP (DB-IP Lite MMDB) ──────────────────────────────────────────────────
+
+/// GeoIP country lookup using a MaxMind-format MMDB database.
+/// Supports DB-IP Lite (CC-BY-4.0) or any compatible MMDB file.
+pub struct GeoIpDb {
+    reader: maxminddb::Reader<Vec<u8>>,
+    /// Country codes to block (ISO 3166-1 alpha-2, uppercase).
+    blocked_countries: Mutex<HashSet<String>>,
+    /// Country codes to allow (if non-empty, only these are allowed).
+    allowed_countries: Mutex<HashSet<String>>,
+}
+
+impl GeoIpDb {
+    /// Load a GeoIP database from an MMDB file path.
+    pub fn load(path: &std::path::Path) -> Result<Self, String> {
+        let reader = maxminddb::Reader::open_readfile(path)
+            .map_err(|e| format!("failed to open GeoIP database: {e}"))?;
+        Ok(Self {
+            reader,
+            blocked_countries: Mutex::new(HashSet::new()),
+            allowed_countries: Mutex::new(HashSet::new()),
+        })
+    }
+
+    /// Set the country blocklist (uppercase ISO codes).
+    pub fn set_blocked_countries(&self, countries: Vec<String>) {
+        let mut set = self.blocked_countries.lock().unwrap_or_else(|e| e.into_inner());
+        *set = countries.into_iter().map(|c| c.to_uppercase()).collect();
+    }
+
+    /// Set the country allowlist (uppercase ISO codes).
+    /// If non-empty, only IPs from these countries are allowed.
+    pub fn set_allowed_countries(&self, countries: Vec<String>) {
+        let mut set = self.allowed_countries.lock().unwrap_or_else(|e| e.into_inner());
+        *set = countries.into_iter().map(|c| c.to_uppercase()).collect();
+    }
+
+    /// Look up the country code for an IP address.
+    pub fn lookup_country(&self, ip: IpAddr) -> Option<String> {
+        // Use a simple custom struct to avoid geoip2 type complexity
+        #[derive(serde::Deserialize)]
+        struct CountryInfo<'a> {
+            iso_code: Option<&'a str>,
+        }
+        #[derive(serde::Deserialize)]
+        struct GeoRecord<'a> {
+            #[serde(borrow)]
+            country: Option<CountryInfo<'a>>,
+        }
+
+        let lookup = self.reader.lookup(ip).ok()?;
+        let record: Option<GeoRecord> = lookup.decode().ok()?;
+        let code = record?.country?.iso_code?;
+        Some(code.to_uppercase())
+    }
+
+    /// Check if an IP is blocked by geo policy.
+    /// Returns `Some(country_code)` if blocked, `None` if allowed.
+    pub fn check_blocked(&self, ip: IpAddr) -> Option<String> {
+        let country = self.lookup_country(ip)?;
+
+        // Allowlist mode: if set, only listed countries are allowed
+        let allowed = self.allowed_countries.lock().unwrap_or_else(|e| e.into_inner());
+        if !allowed.is_empty() && !allowed.contains(&country) {
+            return Some(country);
+        }
+
+        // Blocklist mode: specific countries are blocked
+        let blocked = self.blocked_countries.lock().unwrap_or_else(|e| e.into_inner());
+        if blocked.contains(&country) {
+            return Some(country);
+        }
+
+        None
+    }
+}
+
 // ── Checker (public API) ────────────────────────────────────────────────────
 
 /// IP reputation checker with caching, pluggable providers, and blocklists.
@@ -570,6 +657,7 @@ pub struct IpReputationChecker {
     block_vpn: bool,
     tor_list: Option<TorExitList>,
     vpn_list: Option<VpnList>,
+    geoip: Option<GeoIpDb>,
     pub block_log: BlockLog,
 }
 
@@ -621,8 +709,30 @@ impl IpReputationChecker {
             None
         };
 
-        // If no providers, no tor list, and no vpn list — nothing to do
-        if providers.is_empty() && tor_list.is_none() && vpn_list.is_none() {
+        // Initialize GeoIP if a database path is configured
+        let geoip = if let Some(ref path) = config.geoip_path {
+            match GeoIpDb::load(std::path::Path::new(path)) {
+                Ok(db) => {
+                    if !config.geoip_blocked_countries.is_empty() {
+                        db.set_blocked_countries(config.geoip_blocked_countries.clone());
+                    }
+                    if !config.geoip_allowed_countries.is_empty() {
+                        db.set_allowed_countries(config.geoip_allowed_countries.clone());
+                    }
+                    eprintln!("[geoip] loaded database from {path}");
+                    Some(db)
+                }
+                Err(e) => {
+                    eprintln!("[geoip] failed to load database: {e}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        // If no providers, no tor list, no vpn list, and no geoip — nothing to do
+        if providers.is_empty() && tor_list.is_none() && vpn_list.is_none() && geoip.is_none() {
             return None;
         }
 
@@ -635,6 +745,7 @@ impl IpReputationChecker {
             block_vpn: config.block_vpn,
             tor_list,
             vpn_list,
+            geoip,
             block_log: BlockLog::new(200),
         })
     }
@@ -676,6 +787,14 @@ impl IpReputationChecker {
                     self.block_log.record_block(ip, BlockReason::Vpn);
                     return false;
                 }
+            }
+        }
+
+        // GeoIP country check (local MMDB lookup, no API call)
+        if let Some(ref db) = self.geoip {
+            if let Some(country) = db.check_blocked(ip) {
+                self.block_log.record_block(ip, BlockReason::Geo { country });
+                return false;
             }
         }
 
@@ -773,6 +892,11 @@ impl IpReputationChecker {
     /// Whether VPN blocking is enabled.
     pub fn vpn_enabled(&self) -> bool {
         self.block_vpn
+    }
+
+    /// Whether GeoIP blocking is active (database loaded).
+    pub fn geoip_enabled(&self) -> bool {
+        self.geoip.is_some()
     }
 }
 
@@ -1009,6 +1133,7 @@ mod tests {
             block_vpn: false,
             tor_list: None,
             vpn_list: None,
+            geoip: None,
             block_log: BlockLog::new(200),
         }
     }
@@ -1030,6 +1155,7 @@ mod tests {
             block_vpn: false,
             tor_list: Some(list),
             vpn_list: None,
+            geoip: None,
             block_log: BlockLog::new(200),
         }
     }
@@ -1217,6 +1343,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: false,
             tor_list: Some(list),
             vpn_list: None,
+            geoip: None,
             block_log: BlockLog::new(200),
         };
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
@@ -1501,6 +1628,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: false,
             tor_list: Some(list),
             vpn_list: None,
+            geoip: None,
             block_log: BlockLog::new(200),
         };
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
@@ -1536,6 +1664,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: false,
             tor_list: Some(list),
             vpn_list: None,
+            geoip: None,
             block_log: BlockLog::new(200),
         };
 
@@ -1657,6 +1786,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: false,
             tor_list: None,
             vpn_list: None,
+            geoip: None,
             block_log: BlockLog::new(200),
         };
 
@@ -1735,6 +1865,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: true,
             tor_list: None,
             vpn_list: Some(vpn),
+            geoip: None,
             block_log: BlockLog::new(200),
         };
         assert!(!checker.is_allowed("45.85.106.10".parse().unwrap()).await);
@@ -1762,6 +1893,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: true,
             tor_list: None,
             vpn_list: Some(vpn),
+            geoip: None,
             block_log: BlockLog::new(200),
         };
         assert!(checker.is_allowed("8.8.8.8".parse().unwrap()).await);
@@ -1783,6 +1915,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_vpn: false, // disabled
             tor_list: None,
             vpn_list: Some(vpn),
+            geoip: None,
             block_log: BlockLog::new(200),
         };
         assert!(checker.is_allowed("45.85.106.10".parse().unwrap()).await);

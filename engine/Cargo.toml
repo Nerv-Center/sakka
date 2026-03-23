@@ -67,6 +67,7 @@ totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 zip                = { version = "2", default-features = false, features = ["deflate"], optional = true }
 rquickjs           = { version = "0.11", features = ["parallel", "loader", "allocator"], optional = true }
 fs2 = "0.4.3"
+maxminddb = { version = "0.27.3", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
@@ -93,6 +94,7 @@ serve = [
     "dep:totp-rs",
     "dep:zip",
     "dep:rquickjs",
+    "dep:maxminddb",
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]

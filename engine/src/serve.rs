@@ -452,6 +452,16 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         .ok().flatten().map(|v| v == "true").unwrap_or(false),
                     block_vpn: s::get(&pool, s::IP_REPUTATION_BLOCK_VPN).await
                         .ok().flatten().map(|v| v == "true").unwrap_or(false),
+                    geoip_path: s::get(&pool, "geoip.mmdb_path").await
+                        .ok().flatten().filter(|p| !p.is_empty()),
+                    geoip_blocked_countries: s::get(&pool, "geoip.blocked_countries").await
+                        .ok().flatten()
+                        .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
+                        .unwrap_or_default(),
+                    geoip_allowed_countries: s::get(&pool, "geoip.allowed_countries").await
+                        .ok().flatten()
+                        .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
+                        .unwrap_or_default(),
                 };
                 if let Some(checker) = crate::ip_reputation::IpReputationChecker::new(&config) {
                     // Safety: we just created state with Arc::new, this is the only reference
