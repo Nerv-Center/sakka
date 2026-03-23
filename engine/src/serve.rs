@@ -593,6 +593,31 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     }
                 }
             });
+
+            // Flush in-memory block events to the firewall DB every 30s
+            let flush_checker = state.ip_reputation.clone();
+            let flush_pool = state.firewall_pool.clone();
+            tokio::spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_secs(30));
+                interval.tick().await; // skip immediate first tick
+                loop {
+                    interval.tick().await;
+                    if let Some(ref checker) = flush_checker {
+                        let events = checker.block_log.snapshot_for_flush();
+                        for event in &events {
+                            let _ = sakka_db::firewall::log_block(
+                                &flush_pool,
+                                &event.ip,
+                                event.reason,
+                                event.score.map(|s| s as i64),
+                                event.provider,
+                                event.country.as_deref(),
+                            )
+                            .await;
+                        }
+                    }
+                }
+            });
         }
 
         let has_token = state.api_token_hash.is_some();

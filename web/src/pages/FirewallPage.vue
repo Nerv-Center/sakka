@@ -8,15 +8,21 @@ import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
-import { getFirewallStatus, getSettings, updateSettings, listAllowlist, addAllowlist, removeAllowlist, listBlocklist, addBlocklist, removeBlocklist } from '@/api/client'
-import type { FirewallStatus, BlockEvent, AllowEntry, BlocklistEntry } from '@/api/types'
+import DisclosureSection from '@/components/ui/DisclosureSection.vue'
+import { getFirewallStatus, getSettings, updateSettings, listAllowlist, addAllowlist, removeAllowlist, listBlocklist, addBlocklist, removeBlocklist, getConnectionLog, moveBlockToAllow } from '@/api/client'
+import type { FirewallStatus, BlockEvent, AllowEntry, BlocklistEntry, ConnectionLogEntry } from '@/api/types'
 
 // ── Dashboard state ──
 
 const status = ref<FirewallStatus | null>(null)
 const loading = ref(true)
 const error = ref('')
-const activeFilter = ref<'all' | 'reputation' | 'tor' | 'vpn'>('all')
+const activeFilter = ref<'all' | 'reputation' | 'tor' | 'vpn' | 'geo'>('all')
+
+// ── Data source toggle: live (in-memory) vs history (DB) ──
+
+type DataSource = 'live' | 'history'
+const dataSource = ref<DataSource>('live')
 
 // ── Config state ──
 
@@ -33,6 +39,7 @@ const configDirty = ref(false)
 const saving = ref(false)
 const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
 let configSnapshot = ''
+let saveTimer: ReturnType<typeof setTimeout> | null = null
 
 function takeSnapshot() {
   configSnapshot = JSON.stringify(config.value)
@@ -41,6 +48,10 @@ function takeSnapshot() {
 
 watch(config, () => {
   configDirty.value = JSON.stringify(config.value) !== configSnapshot
+  if (configDirty.value && saveStatus.value === 'saved') {
+    saveStatus.value = 'idle'
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  }
 }, { deep: true })
 
 // ── Load ──
@@ -53,6 +64,7 @@ async function load() {
       getFirewallStatus(),
       getSettings(),
       loadOverrides(),
+      loadConnectionLog(),
     ])
     status.value = fw
 
@@ -81,6 +93,7 @@ onMounted(load)
 async function saveConfig() {
   saving.value = true
   saveStatus.value = 'idle'
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
   try {
     const c = config.value
     await updateSettings({
@@ -92,6 +105,7 @@ async function saveConfig() {
     takeSnapshot()
     saveStatus.value = 'saved'
     status.value = await getFirewallStatus()
+    saveTimer = setTimeout(() => { saveStatus.value = 'idle' }, 2000)
   } catch {
     saveStatus.value = 'error'
   } finally {
@@ -102,15 +116,22 @@ async function saveConfig() {
 function discardConfig() {
   config.value = JSON.parse(configSnapshot)
   configDirty.value = false
+  saveStatus.value = 'idle'
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
 }
 
-// ── Dashboard helpers ──
+// ── Blocks helpers ──
 
-const filteredBlocks = computed<BlockEvent[]>(() => {
+const filteredLiveBlocks = computed<BlockEvent[]>(() => {
   if (!status.value) return []
   const blocks = status.value.recent_blocks
   if (activeFilter.value === 'all') return blocks
   return blocks.filter(b => b.reason === activeFilter.value)
+})
+
+const filteredHistoryBlocks = computed<ConnectionLogEntry[]>(() => {
+  if (activeFilter.value === 'all') return connectionLog.value
+  return connectionLog.value.filter(e => e.reason === activeFilter.value)
 })
 
 function formatTime(ts: number): string {
@@ -122,12 +143,12 @@ function formatTime(ts: number): string {
 }
 
 function reasonLabel(reason: string): string {
-  const map: Record<string, string> = { reputation: 'Reputation', tor: 'Tor Exit', vpn: 'VPN' }
+  const map: Record<string, string> = { reputation: 'Reputation', tor: 'Tor Exit', vpn: 'VPN', geo: 'GeoIP' }
   return map[reason] ?? reason
 }
 
 function reasonVariant(reason: string): string {
-  const map: Record<string, string> = { reputation: 'red', tor: 'purple', vpn: 'blue' }
+  const map: Record<string, string> = { reputation: 'red', tor: 'purple', vpn: 'blue', geo: 'indigo' }
   return map[reason] ?? 'gray'
 }
 
@@ -138,6 +159,54 @@ function providerVariant(provider: string): string {
 
 function setFilter(filter: typeof activeFilter.value) {
   activeFilter.value = activeFilter.value === filter ? 'all' : filter
+}
+
+// ── Connection log (history) ──
+
+const connectionLog = ref<ConnectionLogEntry[]>([])
+const logTotal = ref(0)
+const logPage = ref(1)
+const logLimit = 50
+
+async function loadConnectionLog() {
+  try {
+    const resp = await getConnectionLog(logPage.value, logLimit)
+    connectionLog.value = resp.entries
+    logTotal.value = resp.total
+  } catch {
+    // Non-critical
+  }
+}
+
+const logTotalPages = computed(() => Math.max(1, Math.ceil(logTotal.value / logLimit)))
+
+function logPrevPage() {
+  if (logPage.value > 1) {
+    logPage.value--
+    loadConnectionLog()
+  }
+}
+
+function logNextPage() {
+  if (logPage.value < logTotalPages.value) {
+    logPage.value++
+    loadConnectionLog()
+  }
+}
+
+// ── Block-to-allow action ──
+
+async function handleMoveToAllow(ip: string) {
+  overrideError.value = ''
+  try {
+    const entry = await moveBlockToAllow(ip)
+    allowEntries.value.unshift(entry)
+    blockEntries.value = blockEntries.value.filter(e => e.ip !== ip)
+    status.value = await getFirewallStatus()
+    loadConnectionLog()
+  } catch (e: any) {
+    overrideError.value = e.message || 'Failed to move to allowlist'
+  }
 }
 
 // ── Manual overrides (allow/blocklist) ──
@@ -219,16 +288,17 @@ async function handleRemoveBlock(ip: string) {
           <template v-if="config.enabled">
             <div class="border-t border-gray-100 mt-3 pt-3 space-y-4">
               <RangeSlider
-                v-model="config.threshold"
+                :model-value="100 - config.threshold"
                 :min="0" :max="100" :step="5"
-                label="Block Threshold"
-                :default-value="80"
+                label="Sensitivity"
+                :default-value="20"
                 :snaps="[0, 25, 50, 75, 100]"
+                @update:model-value="config.threshold = 100 - $event"
               />
               <div class="flex justify-between text-[10px] text-gray-300 -mt-2">
-                <span>Aggressive (0)</span>
-                <span>Recommended (80)</span>
-                <span>Lenient (100)</span>
+                <span>Lenient (0)</span>
+                <span>Recommended (20)</span>
+                <span>Aggressive (100)</span>
               </div>
 
               <div class="grid grid-cols-2 gap-4">
@@ -248,7 +318,7 @@ async function handleRemoveBlock(ip: string) {
                 </div>
               </div>
 
-              <!-- Provider availability (keys configured in Settings > Integrations) -->
+              <!-- Provider availability -->
               <div class="border-t border-gray-100 pt-3">
                 <div class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Intelligence Providers</div>
                 <div class="space-y-1.5">
@@ -275,45 +345,51 @@ async function handleRemoveBlock(ip: string) {
           </template>
         </SectionCard>
 
-        <!-- ── Dashboard (only when enabled) ── -->
-        <template v-if="status.enabled">
-          <!-- Stats cards (clickable = filters) -->
-          <div class="grid grid-cols-4 gap-4 mt-6 mb-6">
+        <!-- ── Blocks (when enabled) ── -->
+        <template v-if="config.enabled">
+          <!-- Stats strip + source toggle -->
+          <div class="flex items-center gap-3 mt-6 mb-4">
+            <!-- Stats cards -->
             <button
-              class="bg-white border rounded-lg p-4 text-left transition-all cursor-pointer"
-              :class="activeFilter === 'reputation' ? 'ring-2 ring-red-300 border-red-300' : 'border-gray-200 hover:border-gray-300'"
-              @click="setFilter('reputation')"
+              v-for="stat in [
+                { key: 'reputation' as const, color: 'red', count: status.counters.reputation },
+                { key: 'tor' as const, color: 'purple', count: status.counters.tor },
+                { key: 'vpn' as const, color: 'blue', count: status.counters.vpn },
+                { key: 'geo' as const, color: 'indigo', count: status.counters.geo },
+                { key: 'all' as const, color: 'emerald', count: status.counters.allowed },
+              ]"
+              :key="stat.key"
+              class="flex-1 bg-white border rounded-lg p-3 text-left transition-all cursor-pointer"
+              :class="activeFilter === stat.key
+                ? `ring-2 ring-${stat.color}-300 border-${stat.color}-300`
+                : 'border-gray-200 hover:border-gray-300'"
+              @click="setFilter(stat.key)"
             >
-              <div class="text-2xl font-bold text-red-600">{{ status.counters.reputation }}</div>
-              <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Blocked (Reputation)</div>
+              <div class="text-xl font-bold" :class="`text-${stat.color}-600`">{{ stat.count.toLocaleString() }}</div>
+              <div class="text-[10px] text-gray-500 mt-0.5 uppercase tracking-wide">
+                {{ stat.key === 'all' ? 'Allowed' : reasonLabel(stat.key) }}
+              </div>
             </button>
 
-            <button
-              class="bg-white border rounded-lg p-4 text-left transition-all cursor-pointer"
-              :class="activeFilter === 'tor' ? 'ring-2 ring-purple-300 border-purple-300' : 'border-gray-200 hover:border-gray-300'"
-              @click="setFilter('tor')"
-            >
-              <div class="text-2xl font-bold text-purple-600">{{ status.counters.tor }}</div>
-              <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Blocked (Tor)</div>
-            </button>
-
-            <button
-              class="bg-white border rounded-lg p-4 text-left transition-all cursor-pointer"
-              :class="activeFilter === 'all' ? 'ring-2 ring-emerald-300 border-emerald-300' : 'border-gray-200 hover:border-gray-300'"
-              @click="setFilter('all')"
-            >
-              <div class="text-2xl font-bold text-emerald-600">{{ status.counters.allowed.toLocaleString() }}</div>
-              <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Allowed</div>
-            </button>
-
-            <div class="bg-white border border-gray-200 rounded-lg p-4 text-left">
-              <div class="text-2xl font-bold text-gray-700">{{ status.cache_hit_rate.toFixed(1) }}%</div>
-              <div class="text-xs text-gray-500 mt-1 uppercase tracking-wide">Cache Hit Rate</div>
+            <!-- Source toggle -->
+            <div class="flex flex-col items-center gap-1 ml-1">
+              <div class="source-toggle">
+                <button
+                  class="source-btn"
+                  :class="dataSource === 'live' ? 'source-btn-active' : ''"
+                  @click="dataSource = 'live'"
+                >Live</button>
+                <button
+                  class="source-btn"
+                  :class="dataSource === 'history' ? 'source-btn-active' : ''"
+                  @click="dataSource = 'history'"
+                >History</button>
+              </div>
             </div>
           </div>
 
           <!-- Active layers -->
-          <div class="flex items-center gap-2 mb-6 text-xs">
+          <div class="flex items-center gap-2 mb-4 text-xs">
             <Badge :variant="status.reputation_enabled ? 'emerald' : 'gray'">
               Reputation: {{ status.reputation_enabled ? 'ON' : 'OFF' }}
             </Badge>
@@ -329,15 +405,10 @@ async function handleRemoveBlock(ip: string) {
             <span class="ml-auto text-gray-400">Threshold: {{ status.threshold }}</span>
           </div>
 
-          <!-- Recent blocks -->
-          <div class="mb-8">
-            <h3 class="text-sm font-semibold text-gray-700 mb-3">
-              Recent Blocks
-              <span v-if="activeFilter !== 'all'" class="text-gray-400 font-normal ml-1">({{ activeFilter }})</span>
-            </h3>
-
-            <EmptyState v-if="filteredBlocks.length === 0" icon="i-carbon-security" compact>
-              No blocks recorded yet.
+          <!-- ═══ Live blocks ═══ -->
+          <div v-if="dataSource === 'live'" class="bg-white border border-gray-200 rounded-lg p-5">
+            <EmptyState v-if="filteredLiveBlocks.length === 0" icon="i-carbon-security" compact>
+              No blocks recorded since last restart.
             </EmptyState>
 
             <table v-else class="w-full text-sm">
@@ -345,15 +416,17 @@ async function handleRemoveBlock(ip: string) {
                 <tr class="text-left text-xs text-gray-400 uppercase tracking-wide border-b border-gray-100">
                   <th class="pb-2 font-medium">IP Address</th>
                   <th class="pb-2 font-medium">Reason</th>
+                  <th class="pb-2 font-medium">Country</th>
                   <th class="pb-2 font-medium">Score</th>
                   <th class="pb-2 font-medium">Source</th>
                   <th class="pb-2 font-medium">Time</th>
                   <th class="pb-2 font-medium text-right">Hits</th>
+                  <th class="pb-2 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
-                  v-for="event in filteredBlocks"
+                  v-for="event in filteredLiveBlocks"
                   :key="event.ip"
                   class="border-b border-gray-50 hover:bg-gray-50/50"
                 >
@@ -361,20 +434,102 @@ async function handleRemoveBlock(ip: string) {
                   <td class="py-2.5">
                     <Badge :variant="reasonVariant(event.reason)" size="xs">{{ reasonLabel(event.reason) }}</Badge>
                   </td>
+                  <td class="py-2.5 text-xs text-gray-500">{{ event.country ?? '—' }}</td>
                   <td class="py-2.5 text-gray-600">{{ event.score ?? '—' }}</td>
                   <td class="py-2.5">
                     <Badge :variant="providerVariant(event.provider)" size="xs">{{ event.provider }}</Badge>
                   </td>
                   <td class="py-2.5 text-gray-400">{{ formatTime(event.timestamp) }}</td>
                   <td class="py-2.5 text-right text-gray-600">{{ event.hits }}</td>
+                  <td class="py-2.5 text-right">
+                    <button
+                      class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
+                      @click="handleMoveToAllow(event.ip)"
+                    >Allow</button>
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
+
+          <!-- ═══ History blocks ═══ -->
+          <div v-if="dataSource === 'history'" class="bg-white border border-gray-200 rounded-lg p-5">
+            <EmptyState v-if="filteredHistoryBlocks.length === 0" icon="i-carbon-catalog" compact>
+              No persistent blocks recorded yet.
+            </EmptyState>
+
+            <template v-else>
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-left text-xs text-gray-400 uppercase tracking-wide border-b border-gray-100">
+                    <th class="pb-2 font-medium">IP Address</th>
+                    <th class="pb-2 font-medium">Reason</th>
+                    <th class="pb-2 font-medium">Country</th>
+                    <th class="pb-2 font-medium">Score</th>
+                    <th class="pb-2 font-medium">Source</th>
+                    <th class="pb-2 font-medium">First Seen</th>
+                    <th class="pb-2 font-medium">Last Seen</th>
+                    <th class="pb-2 font-medium text-right">Hits</th>
+                    <th class="pb-2 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="entry in filteredHistoryBlocks"
+                    :key="entry.id"
+                    class="border-b border-gray-50 hover:bg-gray-50/50"
+                  >
+                    <td class="py-2.5 font-mono text-xs text-gray-600">{{ entry.ip }}</td>
+                    <td class="py-2.5">
+                      <Badge :variant="reasonVariant(entry.reason)" size="xs">{{ reasonLabel(entry.reason) }}</Badge>
+                    </td>
+                    <td class="py-2.5 text-xs text-gray-500">{{ entry.country ?? '—' }}</td>
+                    <td class="py-2.5 text-gray-600">{{ entry.score ?? '—' }}</td>
+                    <td class="py-2.5">
+                      <Badge :variant="providerVariant(entry.provider)" size="xs">{{ entry.provider }}</Badge>
+                    </td>
+                    <td class="py-2.5 text-xs text-gray-400">{{ entry.first_seen }}</td>
+                    <td class="py-2.5 text-xs text-gray-400">{{ entry.last_seen }}</td>
+                    <td class="py-2.5 text-right text-gray-600">{{ entry.hits }}</td>
+                    <td class="py-2.5 text-right">
+                      <button
+                        class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
+                        @click="handleMoveToAllow(entry.ip)"
+                      >Allow</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <!-- Pagination -->
+              <div v-if="logTotalPages > 1" class="flex items-center justify-between mt-3 text-xs text-gray-400">
+                <span>{{ logTotal }} entries total</span>
+                <div class="flex items-center gap-2">
+                  <button
+                    class="px-2 py-1 border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-40"
+                    :disabled="logPage <= 1"
+                    @click="logPrevPage"
+                  >Prev</button>
+                  <span>Page {{ logPage }} of {{ logTotalPages }}</span>
+                  <button
+                    class="px-2 py-1 border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-40"
+                    :disabled="logPage >= logTotalPages"
+                    @click="logNextPage"
+                  >Next</button>
+                </div>
+              </div>
+            </template>
+          </div>
         </template>
 
-        <!-- ── Manual Overrides ── -->
-        <SectionCard title="Manual Overrides" subtitle="Always allow or always block specific IPs or CIDR ranges." class="mt-6">
+        <!-- ── Rules (collapsible) ── -->
+        <DisclosureSection title="Allow & Block Lists" class="mt-6">
+          <template #header-right>
+            <span class="text-xs text-gray-400">
+              {{ allowEntries.length }} allowed, {{ blockEntries.length }} blocked
+            </span>
+          </template>
+
           <div v-if="overrideError" class="text-xs text-red-500 mb-3">{{ overrideError }}</div>
 
           <div class="grid grid-cols-2 gap-6">
@@ -444,7 +599,7 @@ async function handleRemoveBlock(ip: string) {
               <div v-if="blockEntries.length === 0" class="text-xs text-gray-400">No entries</div>
             </div>
           </div>
-        </SectionCard>
+        </DisclosureSection>
       </template>
     </div>
   </div>
@@ -452,7 +607,7 @@ async function handleRemoveBlock(ip: string) {
   <!-- Sticky save footer -->
   <Transition name="save-footer">
     <div
-      v-if="configDirty || saving || saveStatus === 'saved'"
+      v-if="configDirty || saving"
       class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-8 py-3 flex items-center gap-3 z-50"
       style="box-shadow: 0 -2px 8px rgba(0,0,0,0.04)"
     >
@@ -488,5 +643,28 @@ async function handleRemoveBlock(ip: string) {
 .save-footer-leave-to {
   transform: translateY(100%);
   opacity: 0;
+}
+
+/* ── Source toggle ── */
+.source-toggle {
+  display: flex;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.source-btn {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.65rem;
+  font-weight: 500;
+  border: none;
+  cursor: pointer;
+  background: #fff;
+  color: #9ca3af;
+  transition: all 0.15s;
+}
+.source-btn:hover { background: #f9fafb; color: #6b7280; }
+.source-btn-active {
+  background: #eef2ff;
+  color: #6366f1;
 }
 </style>

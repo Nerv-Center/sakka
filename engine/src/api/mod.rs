@@ -498,6 +498,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/firewall/allowlist/{ip}", axum::routing::delete(firewall_handler::remove_allowlist))
         .route("/admin/firewall/blocklist",   get(firewall_handler::list_blocklist).post(firewall_handler::add_blocklist))
         .route("/admin/firewall/blocklist/{ip}", axum::routing::delete(firewall_handler::remove_blocklist))
+        .route("/admin/firewall/log",            get(firewall_handler::get_connection_log))
+        .route("/admin/firewall/move-to-allow",  post(firewall_handler::move_to_allow))
         .route("/admin/crawlers/robots-preview", get(crawlers_handler::robots_preview))
         .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
         .route("/admin/users",                  get(users_handler::list))

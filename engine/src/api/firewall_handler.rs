@@ -70,6 +70,60 @@ pub async fn get_status(
     }
 }
 
+// ── Connection log ──────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct LogQuery {
+    #[serde(default = "default_page")]
+    pub page: i64,
+    #[serde(default = "default_limit")]
+    pub limit: i64,
+}
+
+fn default_page() -> i64 { 1 }
+fn default_limit() -> i64 { 50 }
+
+#[derive(Serialize)]
+pub struct ConnectionLogResponse {
+    pub entries: Vec<sakka_db::firewall::ConnectionLogEntry>,
+    pub total: i64,
+    pub page: i64,
+    pub limit: i64,
+}
+
+/// `GET /api/admin/firewall/log?page=1&limit=50`
+pub async fn get_connection_log(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Query(query): axum::extract::Query<LogQuery>,
+) -> Result<Json<ConnectionLogResponse>, StatusCode> {
+    let limit = query.limit.clamp(1, 200);
+    let offset = (query.page.max(1) - 1) * limit;
+
+    let (entries, total) = tokio::try_join!(
+        sakka_db::firewall::log_list(&state.firewall_pool, limit, offset),
+        sakka_db::firewall::log_count(&state.firewall_pool),
+    )
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(ConnectionLogResponse {
+        entries,
+        total,
+        page: query.page.max(1),
+        limit,
+    }))
+}
+
+/// `POST /api/admin/firewall/move-to-allow` — move a blocked IP to the allowlist.
+pub async fn move_to_allow(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<AddIpPayload>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok((StatusCode::OK, Json(entry)))
+}
+
 // ── Allow/Blocklist CRUD ────────────────────────────────────────────────────
 
 #[derive(Deserialize)]

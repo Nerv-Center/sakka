@@ -192,6 +192,82 @@ pub async fn block_contains(pool: &SqlitePool, ip: &str) -> Result<bool> {
     Ok(false)
 }
 
+// ── Connection log ─────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ConnectionLogEntry {
+    pub id: i64,
+    pub ip: String,
+    pub reason: String,
+    pub score: Option<i64>,
+    pub provider: String,
+    pub country: Option<String>,
+    pub hits: i64,
+    pub first_seen: String,
+    pub last_seen: String,
+}
+
+/// Record a blocked IP in the persistent log. Deduplicates by (ip, reason):
+/// if already logged, increments hits and updates last_seen.
+pub async fn log_block(
+    pool: &SqlitePool,
+    ip: &str,
+    reason: &str,
+    score: Option<i64>,
+    provider: &str,
+    country: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO connection_log (ip, reason, score, provider, country)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(ip, reason) DO UPDATE SET
+           hits = connection_log.hits + 1,
+           last_seen = datetime('now'),
+           score = COALESCE(excluded.score, connection_log.score),
+           country = COALESCE(excluded.country, connection_log.country)",
+    )
+    .bind(ip)
+    .bind(reason)
+    .bind(score)
+    .bind(provider)
+    .bind(country)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Paginated connection log, most recent first.
+pub async fn log_list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<ConnectionLogEntry>> {
+    let rows = sqlx::query_as::<_, ConnectionLogEntry>(
+        "SELECT id, ip, reason, score, provider, country, hits, first_seen, last_seen
+         FROM connection_log
+         ORDER BY last_seen DESC
+         LIMIT ? OFFSET ?",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Total number of entries in the connection log.
+pub async fn log_count(pool: &SqlitePool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM connection_log")
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
+
+/// Move a blocked IP to the allowlist (remove from blocklist, add to allowlist).
+pub async fn move_block_to_allow(pool: &SqlitePool, ip: &str) -> Result<AllowEntry> {
+    // Remove from blocklist if present
+    block_remove(pool, ip).await.ok();
+
+    // Add to allowlist (validate first)
+    allow_add(pool, ip, "Moved from blocklist").await
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 /// Validate that a string is a valid IP address or CIDR range.
@@ -397,5 +473,84 @@ mod tests {
 
         let result = block_add(&pool, "999.999.999.999", "bad").await;
         assert!(result.is_err());
+    }
+
+    // ── Connection log ──
+
+    #[tokio::test]
+    async fn connection_log_insert_and_dedup() {
+        let pool = init_in_memory().await.unwrap();
+
+        // First block
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE")).await.unwrap();
+        let entries = log_list(&pool, 50, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].ip, "1.2.3.4");
+        assert_eq!(entries[0].reason, "tor");
+        assert_eq!(entries[0].country.as_deref(), Some("DE"));
+        assert_eq!(entries[0].hits, 1);
+
+        // Same IP + reason = dedup (increment hits)
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE")).await.unwrap();
+        let entries = log_list(&pool, 50, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].hits, 2);
+
+        // Different reason = new entry
+        log_block(&pool, "1.2.3.4", "reputation", Some(95), "abuseipdb", Some("DE")).await.unwrap();
+        let entries = log_list(&pool, 50, 0).await.unwrap();
+        assert_eq!(entries.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn connection_log_count() {
+        let pool = init_in_memory().await.unwrap();
+
+        assert_eq!(log_count(&pool).await.unwrap(), 0);
+        log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None).await.unwrap();
+        log_block(&pool, "10.0.0.2", "geo", None, "geoip", Some("RU")).await.unwrap();
+        assert_eq!(log_count(&pool).await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn connection_log_pagination() {
+        let pool = init_in_memory().await.unwrap();
+
+        for i in 1..=5 {
+            log_block(&pool, &format!("10.0.0.{i}"), "tor", None, "tor-list", None).await.unwrap();
+        }
+
+        let page1 = log_list(&pool, 2, 0).await.unwrap();
+        assert_eq!(page1.len(), 2);
+        let page2 = log_list(&pool, 2, 2).await.unwrap();
+        assert_eq!(page2.len(), 2);
+        let page3 = log_list(&pool, 2, 4).await.unwrap();
+        assert_eq!(page3.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn move_block_to_allow_works() {
+        let pool = init_in_memory().await.unwrap();
+
+        block_add(&pool, "5.6.7.8", "suspicious").await.unwrap();
+        assert!(block_contains(&pool, "5.6.7.8").await.unwrap());
+
+        let entry = move_block_to_allow(&pool, "5.6.7.8").await.unwrap();
+        assert_eq!(entry.ip, "5.6.7.8");
+        assert_eq!(entry.note, "Moved from blocklist");
+
+        // Should be in allowlist now, not blocklist
+        assert!(allow_contains(&pool, "5.6.7.8").await.unwrap());
+        assert!(!block_contains(&pool, "5.6.7.8").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn move_to_allow_works_without_blocklist_entry() {
+        let pool = init_in_memory().await.unwrap();
+
+        // IP not in blocklist — should still add to allowlist
+        let entry = move_block_to_allow(&pool, "9.9.9.9").await.unwrap();
+        assert_eq!(entry.ip, "9.9.9.9");
+        assert!(allow_contains(&pool, "9.9.9.9").await.unwrap());
     }
 }

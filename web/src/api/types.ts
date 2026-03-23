@@ -268,11 +268,31 @@ export interface CustomSnippet {
 
 export interface BlockEvent {
   ip: string
-  reason: 'reputation' | 'tor' | 'vpn'
+  reason: 'reputation' | 'tor' | 'vpn' | 'geo'
   score: number | null
   provider: string
   timestamp: number
   hits: number
+  country: string | null
+}
+
+export interface ConnectionLogEntry {
+  id: number
+  ip: string
+  reason: string
+  score: number | null
+  provider: string
+  country: string | null
+  hits: number
+  first_seen: string
+  last_seen: string
+}
+
+export interface ConnectionLogResponse {
+  entries: ConnectionLogEntry[]
+  total: number
+  page: number
+  limit: number
 }
 
 export interface BlockCounters {

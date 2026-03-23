@@ -21,6 +21,7 @@ import type {
   FirewallStatus,
   AllowEntry,
   BlocklistEntry,
+  ConnectionLogResponse,
   HoneypotListResponse,
   RobotsPreviewResponse,
   CanaryVerifyRequest,
@@ -502,6 +503,17 @@ export function addBlocklist(ip: string, note: string): Promise<BlocklistEntry> 
 
 export function removeBlocklist(ip: string): Promise<{ removed: boolean }> {
   return request(`/admin/firewall/blocklist/${e(ip)}`, { method: 'DELETE' })
+}
+
+export function getConnectionLog(page = 1, limit = 50): Promise<ConnectionLogResponse> {
+  return request(`/admin/firewall/log?page=${page}&limit=${limit}`)
+}
+
+export function moveBlockToAllow(ip: string): Promise<AllowEntry> {
+  return request('/admin/firewall/move-to-allow', {
+    method: 'POST',
+    body: JSON.stringify({ ip }),
+  })
 }
 
 // --- Honeypot ---

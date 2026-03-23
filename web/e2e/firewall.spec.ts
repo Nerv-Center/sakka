@@ -18,14 +18,14 @@ test.describe('Firewall Page', () => {
     await page.goto('/_kanri/firewall')
     await expect(page.getByText('Enable Firewall')).toBeVisible()
 
-    // Before enabling: threshold, Tor/VPN toggles should not be visible
-    await expect(page.getByText('Block Threshold')).not.toBeVisible()
+    // Before enabling: sensitivity, Tor/VPN toggles should not be visible
+    await expect(page.getByText('Sensitivity')).not.toBeVisible()
 
     // Enable firewall
     await page.locator('.toggle-switch, [class*="peer"]').first().click()
 
     // Now controls should appear
-    await expect(page.getByText('Block Threshold')).toBeVisible()
+    await expect(page.getByText('Sensitivity')).toBeVisible()
     await expect(page.getByText('Block Tor')).toBeVisible()
     await expect(page.getByText('Block VPN')).toBeVisible()
   })
@@ -45,7 +45,7 @@ test.describe('Firewall Page', () => {
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
-  test('discard reverts changes', async ({ page }) => {
+  test('discard reverts changes and hides footer', async ({ page }) => {
     await page.goto('/_kanri/firewall')
 
     // Toggle enable to create dirty state
@@ -74,27 +74,66 @@ test.describe('Firewall Page', () => {
   test('dashboard not visible when firewall disabled', async ({ page }) => {
     await page.goto('/_kanri/firewall')
 
-    // Stats cards should not be visible when disabled
-    await expect(page.getByText('Blocked (Reputation)')).not.toBeVisible()
-    await expect(page.getByText('Cache Hit Rate')).not.toBeVisible()
+    // Stats cards and data source toggle should not be visible when disabled
+    await expect(page.getByText('Reputation', { exact: true })).not.toBeVisible()
+    await expect(page.getByRole('button', { name: 'Live' })).not.toBeVisible()
   })
 
-  test('threshold slider has correct range labels', async ({ page }) => {
+  test('dashboard appears when firewall enabled', async ({ page }) => {
     await page.goto('/_kanri/firewall')
 
-    // Enable to see threshold
+    // Enable firewall
     await page.locator('.toggle-switch, [class*="peer"]').first().click()
 
-    await expect(page.getByText('Aggressive (0)')).toBeVisible()
-    await expect(page.getByText('Recommended (80)')).toBeVisible()
-    await expect(page.getByText('Lenient (100)')).toBeVisible()
+    // Stats cards should appear
+    await expect(page.getByText('Reputation', { exact: true })).toBeVisible()
+    await expect(page.getByText('Allowed')).toBeVisible()
+
+    // Live/History toggle should appear
+    await expect(page.getByRole('button', { name: 'Live' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'History' })).toBeVisible()
   })
 
-  test('manual overrides section visible', async ({ page }) => {
+  test('sensitivity slider has correct range labels', async ({ page }) => {
     await page.goto('/_kanri/firewall')
-    await expect(page.getByText('Manual Overrides')).toBeVisible()
+
+    // Enable to see sensitivity
+    await page.locator('.toggle-switch, [class*="peer"]').first().click()
+
+    await expect(page.getByText('Lenient (0)')).toBeVisible()
+    await expect(page.getByText('Recommended (20)')).toBeVisible()
+    await expect(page.getByText('Aggressive (100)')).toBeVisible()
+  })
+
+  test('live/history toggle switches data source', async ({ page }) => {
+    await page.goto('/_kanri/firewall')
+
+    // Enable firewall
+    await page.locator('.toggle-switch, [class*="peer"]').first().click()
+
+    // Default is Live
+    await expect(page.getByText('since last restart')).toBeVisible()
+
+    // Switch to History
+    await page.getByRole('button', { name: 'History' }).click()
+    await expect(page.getByText('survives restarts')).toBeVisible()
+
+    // Switch back to Live
+    await page.getByRole('button', { name: 'Live' }).click()
+    await expect(page.getByText('since last restart')).toBeVisible()
+  })
+
+  test('allow & block lists section visible', async ({ page }) => {
+    await page.goto('/_kanri/firewall')
+    await expect(page.getByText('Allow & Block Lists')).toBeVisible()
     await expect(page.getByText('Always Allow')).toBeVisible()
     await expect(page.getByText('Always Block')).toBeVisible()
+  })
+
+  test('allow & block lists shows entry counts', async ({ page }) => {
+    await page.goto('/_kanri/firewall')
+    // Header right shows counts
+    await expect(page.getByText(/\d+ allowed, \d+ blocked/)).toBeVisible()
   })
 
   test('can add and remove allowlist entry', async ({ page }) => {
@@ -115,6 +154,18 @@ test.describe('Firewall Page', () => {
 
     // Should be gone
     await expect(page.getByText('203.0.113.50')).not.toBeVisible()
+  })
+
+  test('layer status badges show when enabled', async ({ page }) => {
+    await page.goto('/_kanri/firewall')
+
+    // Enable firewall
+    await page.locator('.toggle-switch, [class*="peer"]').first().click()
+
+    // Layer badges should be visible
+    await expect(page.getByText('Reputation: OFF')).toBeVisible()
+    await expect(page.getByText('Tor: OFF')).toBeVisible()
+    await expect(page.getByText('VPN: OFF')).toBeVisible()
   })
 })
 

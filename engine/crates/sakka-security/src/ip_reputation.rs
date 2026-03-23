@@ -292,12 +292,14 @@ pub fn parse_tor_exit_list(text: &str) -> HashSet<IpAddr> {
 #[derive(Debug, Clone, Serialize)]
 pub struct BlockEvent {
     pub ip: String,
-    /// Flat reason string: "reputation", "tor", "vpn"
+    /// Flat reason string: "reputation", "tor", "vpn", "geo"
     pub reason: &'static str,
     pub score: Option<u8>,
     pub provider: &'static str,
     pub timestamp: i64, // unix seconds
     pub hits: u32,
+    /// ISO 3166-1 alpha-2 country code (from GeoIP lookup, if available)
+    pub country: Option<String>,
 }
 
 /// In-memory log of recent blocks + counters.
@@ -331,6 +333,11 @@ impl BlockLog {
     /// Record a block event. Deduplicates by IP — if already blocked,
     /// increments the hit count instead of adding a new entry.
     pub fn record_block(&self, ip: IpAddr, reason: BlockReason) {
+        self.record_block_with_country(ip, reason, None);
+    }
+
+    /// Record a block event with an optional country code.
+    pub fn record_block_with_country(&self, ip: IpAddr, reason: BlockReason, country: Option<String>) {
         let ip_str = ip.to_string();
         let now = chrono::Utc::now().timestamp();
 
@@ -351,14 +358,18 @@ impl BlockLog {
         if let Some(existing) = events.iter_mut().find(|e| e.ip == ip_str) {
             existing.hits += 1;
             existing.timestamp = now;
+            // Update country if we have it now and didn't before
+            if existing.country.is_none() && country.is_some() {
+                existing.country = country;
+            }
             return;
         }
 
-        let (reason_str, score, provider) = match &reason {
-            BlockReason::Reputation { score, provider } => ("reputation", Some(*score), *provider),
-            BlockReason::TorExit => ("tor", None, "tor-list"),
-            BlockReason::Vpn => ("vpn", None, "vpn-list"),
-            BlockReason::Geo { .. } => ("geo", None, "geoip"),
+        let (reason_str, score, provider, block_country) = match &reason {
+            BlockReason::Reputation { score, provider } => ("reputation", Some(*score), *provider, country),
+            BlockReason::TorExit => ("tor", None, "tor-list", country),
+            BlockReason::Vpn => ("vpn", None, "vpn-list", country),
+            BlockReason::Geo { country: c } => ("geo", None, "geoip", Some(c.clone())),
         };
 
         events.push(BlockEvent {
@@ -368,6 +379,7 @@ impl BlockLog {
             provider,
             timestamp: now,
             hits: 1,
+            country: block_country,
         });
 
         // Cap size
@@ -389,6 +401,13 @@ impl BlockLog {
     pub fn record_cache_miss(&self) {
         let mut c = self.counters.lock().unwrap_or_else(|e| e.into_inner());
         c.cache_misses += 1;
+    }
+
+    /// Get a snapshot of all events for flushing to a persistent store.
+    /// Does NOT clear the in-memory log (events remain for dashboard display).
+    pub fn snapshot_for_flush(&self) -> Vec<BlockEvent> {
+        let events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        events.clone()
     }
 
     /// Get recent block events, sorted by severity (high score first, then Tor, then geo).
@@ -770,11 +789,14 @@ impl IpReputationChecker {
             return true;
         }
 
+        // GeoIP lookup for enriching block events (cheap local lookup)
+        let country = self.lookup_country(ip);
+
         // Tor exit node check (O(1) HashSet lookup, no API call)
         if self.block_tor {
             if let Some(ref list) = self.tor_list {
                 if list.contains(&ip) {
-                    self.block_log.record_block(ip, BlockReason::TorExit);
+                    self.block_log.record_block_with_country(ip, BlockReason::TorExit, country);
                     return false;
                 }
             }
@@ -784,7 +806,7 @@ impl IpReputationChecker {
         if self.block_vpn {
             if let Some(ref list) = self.vpn_list {
                 if list.contains(&ip) {
-                    self.block_log.record_block(ip, BlockReason::Vpn);
+                    self.block_log.record_block_with_country(ip, BlockReason::Vpn, country);
                     return false;
                 }
             }
@@ -792,8 +814,8 @@ impl IpReputationChecker {
 
         // GeoIP country check (local MMDB lookup, no API call)
         if let Some(ref db) = self.geoip {
-            if let Some(country) = db.check_blocked(ip) {
-                self.block_log.record_block(ip, BlockReason::Geo { country });
+            if let Some(blocked_country) = db.check_blocked(ip) {
+                self.block_log.record_block(ip, BlockReason::Geo { country: blocked_country });
                 return false;
             }
         }
@@ -803,7 +825,7 @@ impl IpReputationChecker {
             if let Some((score, provider)) = self.cache.get(&ip) {
                 self.block_log.record_cache_hit();
                 if score >= self.threshold {
-                    self.block_log.record_block(ip, BlockReason::Reputation { score, provider });
+                    self.block_log.record_block_with_country(ip, BlockReason::Reputation { score, provider }, country);
                     return false;
                 }
                 self.block_log.record_allowed();
@@ -813,10 +835,10 @@ impl IpReputationChecker {
             match self.query(ip).await {
                 Some(result) => {
                     if result.blocked {
-                        self.block_log.record_block(ip, BlockReason::Reputation {
+                        self.block_log.record_block_with_country(ip, BlockReason::Reputation {
                             score: result.score,
                             provider: result.provider,
-                        });
+                        }, country);
                     } else {
                         self.block_log.record_allowed();
                     }
@@ -897,6 +919,11 @@ impl IpReputationChecker {
     /// Whether GeoIP blocking is active (database loaded).
     pub fn geoip_enabled(&self) -> bool {
         self.geoip.is_some()
+    }
+
+    /// Look up the country code for an IP address (if GeoIP is configured).
+    pub fn lookup_country(&self, ip: IpAddr) -> Option<String> {
+        self.geoip.as_ref()?.lookup_country(ip)
     }
 }
 
