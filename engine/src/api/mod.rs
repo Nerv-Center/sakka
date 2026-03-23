@@ -88,6 +88,21 @@ async fn rate_limit_middleware(
             .into_response();
     }
 
+    // Manual allowlist — bypass all further checks
+    let ip_str = ip.to_string();
+    if sakka_db::firewall::allow_contains(&state.firewall_pool, &ip_str).await.unwrap_or(false) {
+        return next.run(req).await;
+    }
+
+    // Manual blocklist — reject immediately
+    if sakka_db::firewall::block_contains(&state.firewall_pool, &ip_str).await.unwrap_or(false) {
+        return (
+            StatusCode::FORBIDDEN,
+            serde_json::json!({ "error": "blocked by firewall" }).to_string(),
+        )
+            .into_response();
+    }
+
     // IP reputation check (if configured)
     if let Some(ref checker) = state.ip_reputation {
         if !checker.is_allowed(ip).await {

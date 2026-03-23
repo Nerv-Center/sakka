@@ -96,6 +96,7 @@ mod tests {
             totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

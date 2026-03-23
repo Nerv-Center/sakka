@@ -117,6 +117,8 @@ pub struct AppState {
     pub preview_store: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
     /// IP reputation checker (optional — only active when configured with API keys).
     pub ip_reputation: Option<Arc<crate::ip_reputation::IpReputationChecker>>,
+    /// Firewall database (allow/blocklist) — separate from the main content DB.
+    pub firewall_pool: sqlx::SqlitePool,
 }
 
 impl AppState {
@@ -399,6 +401,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             resolved
         };
 
+        // Initialize firewall database (separate from content DB)
+        let firewall_pool = sakka_db::firewall::init(&project_dir).await?;
+
         let mut state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
@@ -422,6 +427,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None, // Loaded from DB below
+            firewall_pool,
         });
 
         // Load IP reputation config from DB settings
