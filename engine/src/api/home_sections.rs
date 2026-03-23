@@ -25,6 +25,16 @@ pub struct FieldDef {
     default: Option<serde_json::Value>,
 }
 
+/// Layout fields shared by all section types.
+fn layout_fields() -> Vec<FieldDef> {
+    vec![
+        FieldDef { name: "bg_color",      label: "Background Color",   field_type: "text",    default: None },
+        FieldDef { name: "full_bleed",     label: "Full Bleed",         field_type: "boolean", default: Some(serde_json::json!(false)) },
+        FieldDef { name: "sticky",         label: "Sticky Content",     field_type: "boolean", default: Some(serde_json::json!(false)) },
+        FieldDef { name: "sticky_height",  label: "Scroll Height",      field_type: "text",    default: Some(serde_json::json!("200vh")) },
+    ]
+}
+
 fn section_type_defs() -> Vec<SectionTypeDef> {
     vec![
         SectionTypeDef {
@@ -76,6 +86,8 @@ const VALID_TYPES: &[&str] = &["hero", "recent_posts", "featured_posts", "spaces
 pub struct HomeSectionsResponse {
     sections: Vec<serde_json::Value>,
     types: Vec<SectionTypeDef>,
+    /// Layout fields shared across all section types (bg_color, full_bleed, sticky, etc.)
+    layout_fields: Vec<FieldDef>,
 }
 
 /// `GET /api/home-sections` — read current home sections + available types.
@@ -90,6 +102,7 @@ pub async fn get_home_sections(
     Ok(Json(HomeSectionsResponse {
         sections,
         types: section_type_defs(),
+        layout_fields: layout_fields(),
     }))
 }
 

@@ -2625,6 +2625,19 @@ table.sortable th:hover { background: var(--border); }
     margin-right: auto;
 }
 
+/* Sticky cutout — content pins while background scrolls */
+.section-sticky { position: relative; overflow: visible; }
+.section-sticky-content {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+@media (max-width: 768px) {
+    /* Disable sticky on mobile — feels disorienting on small screens */
+    .section-sticky-content { position: static; }
+    .section-sticky { min-height: auto !important; }
+}
+
 /* Background effect — canvas sits behind all content */
 [data-sakka-bg] {
     position: relative;

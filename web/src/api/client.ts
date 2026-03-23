@@ -15,7 +15,7 @@ import type {
   PackageListResponse, PackageQuery,
   ComponentInfo,
   ApiError,
-  InvitationListResponse, CreateInvitationPayload, CreateInvitationResponse, PublicInvitation, ThemeInfo,
+  InvitationListResponse, CreateInvitationPayload, UpdateInvitationPayload, CreateInvitationResponse, PublicInvitation, ThemeInfo, InvitationEntry,
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
   FirewallStatus,
@@ -778,6 +778,13 @@ export function createInvitation(
   })
 }
 
+export function updateInvitation(tokenHash: string, payload: UpdateInvitationPayload): Promise<InvitationEntry> {
+  return request('/admin/invitations/update', {
+    method: 'POST',
+    body: JSON.stringify({ token_hash: tokenHash, ...payload }),
+  })
+}
+
 export function revokeInvitation(tokenHash: string): Promise<void> {
   return request(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' })
 }
@@ -888,9 +895,12 @@ export function updateLayout(data: { max_width: number; sticky_nav: boolean; gri
   })
 }
 
+type FieldDef = { name: string; label: string; field_type: string; default?: unknown }
+
 export interface HomeSectionsResponse {
   sections: Record<string, unknown>[]
-  types: { name: string; label: string; fields: { name: string; label: string; field_type: string; default?: unknown }[] }[]
+  types: { name: string; label: string; fields: FieldDef[] }[]
+  layout_fields: FieldDef[]
 }
 
 export function getHomeSections(): Promise<HomeSectionsResponse> {

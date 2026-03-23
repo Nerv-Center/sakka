@@ -53,11 +53,13 @@ const footerText = ref('')
 const originalFooterText = ref('')
 
 type Section = Record<string, unknown>
-type SectionTypeDef = { name: string; label: string; fields: { name: string; label: string; field_type: string; default?: unknown }[] }
+type FieldDef = { name: string; label: string; field_type: string; default?: unknown }
+type SectionTypeDef = { name: string; label: string; fields: FieldDef[] }
 
 const sections = ref<Section[]>([])
 const original = ref('')
 const sectionTypes = ref<SectionTypeDef[]>([])
+const layoutFields = ref<FieldDef[]>([])
 
 // Page-level toggles
 const showHeader = ref(true)
@@ -84,6 +86,7 @@ const { loading } = usePageLoad(async () => {
   ])
   sections.value = data.sections
   sectionTypes.value = data.types
+  layoutFields.value = data.layout_fields || []
   original.value = JSON.stringify(data.sections)
   spacesData.value = spaces
   postsData.value = posts.sort((a, b) => (b.date || '').localeCompare(a.date || ''))
@@ -109,16 +112,16 @@ function typeLabel(name: string) {
 }
 
 function fieldsFor(type: string) {
-  return sectionTypes.value.find(t => t.name === type)?.fields || []
+  const typeFields = sectionTypes.value.find(t => t.name === type)?.fields || []
+  return [...typeFields, ...layoutFields.value]
 }
 
 function addSection(type: string) {
   const def = sectionTypes.value.find(t => t.name === type)
   const sec: Section = { type }
-  if (def) {
-    for (const f of def.fields) {
-      if (f.default !== undefined) sec[f.name] = JSON.parse(JSON.stringify(f.default))
-    }
+  const allFields = [...(def?.fields || []), ...layoutFields.value]
+  for (const f of allFields) {
+    if (f.default !== undefined) sec[f.name] = JSON.parse(JSON.stringify(f.default))
   }
   sections.value.push(sec)
 }
@@ -544,7 +547,7 @@ function renderText(sec: Section): string {
                 :key="field.name"
                 class="section-field"
               >
-                <label>{{ field.label }}</label>
+                <label v-if="field.field_type !== 'boolean'">{{ field.label }}</label>
                 <template v-if="field.field_type === 'textarea'">
                   <textarea
                     :value="(sec[field.name] as string) || ''"
@@ -558,6 +561,16 @@ function renderText(sec: Section): string {
                     :value="sec[field.name] ?? field.default ?? ''"
                     @input="updateField(i, field.name, Number(($event.target as HTMLInputElement).value))"
                   />
+                </template>
+                <template v-else-if="field.field_type === 'boolean'">
+                  <label class="section-checkbox">
+                    <input
+                      type="checkbox"
+                      :checked="!!sec[field.name]"
+                      @change="updateField(i, field.name, ($event.target as HTMLInputElement).checked)"
+                    >
+                    <span>{{ field.label }}</span>
+                  </label>
                 </template>
                 <template v-else-if="field.field_type === 'slugs'">
                   <textarea
@@ -1110,6 +1123,18 @@ function renderText(sec: Section): string {
 .section-field textarea:focus {
   border-color: #6366f1;
 }
+.section-field input[type="checkbox"] {
+  width: auto;
+}
+.section-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  color: #374151;
+  cursor: pointer;
+}
+.section-checkbox input { accent-color: #6366f1; }
 
 /* ── Add section ───────────────────────────────────────────────── */
 .add-section {

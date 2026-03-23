@@ -151,6 +151,12 @@ struct HomeSectionView {
     bg_color: Option<String>,
     #[serde(default)]
     full_bleed: bool,
+    /// Pin section content while background scrolls (parallax cutout).
+    #[serde(default)]
+    sticky: bool,
+    /// How tall the scrollable wrapper is when sticky (e.g. "200vh").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sticky_height: Option<String>,
     // Text section
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
@@ -828,6 +834,8 @@ fn resolve_home_sections(
             // Common layout props available on all section types
             let bg_color = sec.get("bg_color").and_then(|v| v.as_str()).map(String::from);
             let full_bleed = sec.get("full_bleed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let sticky = sec.get("sticky").and_then(|v| v.as_bool()).unwrap_or(false);
+            let sticky_height = sec.get("sticky_height").and_then(|v| v.as_str()).map(String::from);
             match section_type.as_str() {
                 "hero" => Some(HomeSectionView {
                     section_type,
@@ -838,6 +846,8 @@ fn resolve_home_sections(
                     bg_image: sec.get("bg_image").and_then(|v| v.as_str()).map(String::from),
                     bg_color,
                     full_bleed,
+                    sticky,
+                    sticky_height: sticky_height.clone(),
                     body: None,
                     posts: vec![],
                     spaces: vec![],
@@ -873,6 +883,8 @@ fn resolve_home_sections(
                         bg_image: None,
                         bg_color,
                         full_bleed,
+                        sticky,
+                        sticky_height: sticky_height.clone(),
 
                         body: None,
                         posts,
@@ -900,6 +912,8 @@ fn resolve_home_sections(
                         bg_image: None,
                         bg_color,
                         full_bleed,
+                        sticky,
+                        sticky_height: sticky_height.clone(),
 
                         body: None,
                         posts,
@@ -915,6 +929,8 @@ fn resolve_home_sections(
                     bg_image: None,
                     bg_color,
                     full_bleed,
+                    sticky,
+                    sticky_height: sticky_height.clone(),
                     body: None,
                     posts: vec![],
                     spaces: build_spaces_list(graph),
@@ -928,6 +944,8 @@ fn resolve_home_sections(
                     bg_image: None,
                     bg_color,
                     full_bleed,
+                    sticky,
+                    sticky_height,
                     body: sec.get("body").and_then(|v| v.as_str()).map(String::from),
                     posts: vec![],
                     spaces: vec![],
