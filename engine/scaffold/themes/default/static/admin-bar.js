@@ -30,9 +30,14 @@
         });
 
     function injectAdminControls(user, authToken) {
-        // Find the reader popover to inject admin controls into
+        // Find the reader popover to inject admin controls into.
+        // If no reader popover exists (e.g. homepage), create a standalone
+        // floating admin button instead.
         var popover = document.getElementById('reader-settings-popover');
-        if (!popover) return;
+        if (!popover) {
+            createStandaloneAdmin(user, authToken);
+            return;
+        }
 
         // Determine edit path from meta tag
         var editMeta = document.querySelector('meta[name="sakka-edit"]');
@@ -85,6 +90,61 @@
 
         // Wire up rebuild button
         var rebuildBtn = popover.querySelector('.sakka-admin-rebuild');
+        if (rebuildBtn) setupRebuild(rebuildBtn, authToken);
+    }
+
+    // Create a standalone floating admin button when no reader popover
+    // exists (homepage, space index, etc.)
+    function createStandaloneAdmin(user, authToken) {
+        var editMeta = document.querySelector('meta[name="sakka-edit"]');
+        var editPath = editMeta ? editMeta.content : null;
+        var adminMeta = document.querySelector('meta[name="sakka-admin"]');
+        var adminPath = adminMeta ? adminMeta.content : null;
+
+        var editUrl;
+        if (editPath) {
+            editUrl = '/_kanri/editor/' + editPath;
+        } else if (adminPath) {
+            editUrl = '/_kanri/' + adminPath;
+        } else {
+            editUrl = '/_kanri/';
+        }
+        var editLabel = editPath ? 'Edit this page' : (adminPath ? 'Space settings' : 'Dashboard');
+
+        // Create floating button
+        var wrapper = document.createElement('div');
+        wrapper.className = 'sakka-standalone-admin';
+        wrapper.innerHTML =
+            '<button class="sakka-standalone-toggle" aria-label="Admin menu" title="Admin">'
+            + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>'
+            + '</button>'
+            + '<div class="sakka-standalone-panel">'
+            + '<nav class="sakka-admin-nav">'
+            + '<a href="' + editUrl + '" class="sakka-admin-link primary">' + editLabel + '</a>'
+            + (editUrl !== '/_kanri/' ? '<a href="/_kanri/" class="sakka-admin-link">Dashboard</a>' : '')
+            + '</nav>'
+            + '<div class="sakka-admin-actions">'
+            + '<button class="sakka-admin-rebuild">Rebuild</button>'
+            + '<span class="sakka-admin-user">' + (user.username || 'admin') + '</span>'
+            + '</div>'
+            + '</div>';
+        document.body.appendChild(wrapper);
+
+        // Toggle panel
+        var toggle = wrapper.querySelector('.sakka-standalone-toggle');
+        var panel = wrapper.querySelector('.sakka-standalone-panel');
+        toggle.addEventListener('click', function (e) {
+            e.stopPropagation();
+            panel.classList.toggle('open');
+        });
+        document.addEventListener('click', function (e) {
+            if (panel.classList.contains('open') && !wrapper.contains(e.target)) {
+                panel.classList.remove('open');
+            }
+        });
+
+        // Rebuild
+        var rebuildBtn = wrapper.querySelector('.sakka-admin-rebuild');
         if (rebuildBtn) setupRebuild(rebuildBtn, authToken);
     }
 

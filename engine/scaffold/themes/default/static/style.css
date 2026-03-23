@@ -933,6 +933,42 @@ figure img { cursor: zoom-in; }
     box-shadow: 0 0 0 2px var(--accent);
 }
 
+/* Standalone admin floating button (pages without reader popover) */
+.sakka-standalone-admin {
+    position: fixed;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    z-index: 9999;
+}
+.sakka-standalone-toggle {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--accent, #6366f1);
+    color: #fff;
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    transition: transform 0.15s;
+}
+.sakka-standalone-toggle:hover { transform: scale(1.05); }
+.sakka-standalone-panel {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 0.5rem);
+    right: 0;
+    background: var(--bg, #fff);
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 8px;
+    padding: 0.75rem;
+    min-width: 180px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+}
+.sakka-standalone-panel.open { display: block; }
+
 /* Code copy button */
 .code-copy {
     position: absolute;
