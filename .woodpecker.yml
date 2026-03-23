@@ -1,0 +1,88 @@
+# Sakka CI — test on every push, build + release on tags.
+
+when:
+  - event: push
+  - event: tag
+
+steps:
+  # ── Test (every push + tag) ──────────────────────────────────────────────
+
+  test-engine:
+    image: rust:1.86
+    when:
+      - event: [push, tag]
+    commands:
+      - cd engine
+      - cargo test --workspace
+
+  test-web:
+    image: node:22
+    when:
+      - event: [push, tag]
+    commands:
+      - cd web
+      - npm ci
+      - npm test
+
+  # ── Build release binaries (tags only) ────────────────────────────────────
+  # Binaries go into dist/ (workspace-relative, shared across steps).
+
+  build-x86_64:
+    image: rust:1.86
+    when:
+      - event: tag
+    commands:
+      - apt-get update -qq && apt-get install -yqq musl-tools
+      - rustup target add x86_64-unknown-linux-musl
+      - cd engine
+      - cargo build --release --target x86_64-unknown-linux-musl
+      - mkdir -p ../dist
+      - cp target/x86_64-unknown-linux-musl/release/sakka ../dist/sakka-linux-x86_64
+    depends_on: [test-engine, test-web]
+
+  build-aarch64:
+    image: rust:1.86
+    when:
+      - event: tag
+    commands:
+      - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu musl-tools
+      - rustup target add aarch64-unknown-linux-musl
+      - |
+        mkdir -p engine/.cargo
+        cat > engine/.cargo/config.toml << 'TOML'
+        [target.aarch64-unknown-linux-musl]
+        linker = "aarch64-linux-gnu-gcc"
+        TOML
+      - cd engine
+      - cargo build --release --target aarch64-unknown-linux-musl
+      - mkdir -p ../dist
+      - cp target/aarch64-unknown-linux-musl/release/sakka ../dist/sakka-linux-aarch64
+    depends_on: [test-engine, test-web]
+
+  # ── Generate checksums ───────────────────────────────────────────────────
+
+  checksums:
+    image: alpine
+    when:
+      - event: tag
+    commands:
+      - cd dist
+      - sha256sum sakka-linux-x86_64 sakka-linux-aarch64 > checksums-sha256.txt
+      - cat checksums-sha256.txt
+    depends_on: [build-x86_64, build-aarch64]
+
+  # ── Create release + upload artifacts ────────────────────────────────────
+
+  release:
+    image: woodpeckerci/plugin-release
+    when:
+      - event: tag
+    settings:
+      api_key:
+        from_secret: codeberg_token
+      files:
+        - dist/sakka-linux-x86_64
+        - dist/sakka-linux-aarch64
+        - dist/checksums-sha256.txt
+      title: ${CI_COMMIT_TAG}
+    depends_on: [checksums]

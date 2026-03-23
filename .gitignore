@@ -9,12 +9,16 @@ Cargo.lock
 # Build output
 /public
 /test-build
+/dist
 .sakka-cache
 
 # Runtime DB + LSP stub (created in project root by `sakka serve`)
 sakka.sqlite
 sakka.sqlite-shm
 sakka.sqlite-wal
+firewall.sqlite
+firewall.sqlite-shm
+firewall.sqlite-wal
 sakka.typ
 
 # Frontend
