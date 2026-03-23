@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, toRef } from 'vue'
+import { ref, computed } from 'vue'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { colorToHex } from '@/utils/css-vars'
@@ -120,11 +120,6 @@ function detectMode(): BgMode {
 
 const activeMode = ref<BgMode>(detectMode())
 
-// Sync activeMode when props change (e.g. selecting "None" in effect dropdown)
-watch([() => props.bgEffect.effect, () => props.bgImage], () => {
-  activeMode.value = detectMode()
-})
-
 // --- Gradient state ---
 const gradientDirection = ref('to bottom')
 const gradientStops = ref<GradientStop[]>([
@@ -195,6 +190,14 @@ const liveModes = computed<Set<BgMode>>(() => {
   if (props.bgEffect.effect !== 'none') active.add('effect')
   return active
 })
+
+// Can this mode's clear button be used? Disabled if it's the last active non-solid layer.
+function canClear(mode: BgMode): boolean {
+  if (!liveModes.value.has(mode)) return false
+  // Count non-solid active modes
+  const nonSolid = [...liveModes.value].filter(m => m !== 'solid')
+  return nonSolid.length > 1 || !layerMode.value
+}
 
 function applyGradient() {
   clearOthers('gradient')
@@ -336,6 +339,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
       <button
         v-if="!readOnly && liveModes.has('gradient')"
         class="bg-btn bg-btn-muted mt-2 text-xs"
+        :disabled="!canClear('gradient')"
         @click="clearGradient"
       >Clear gradient</button>
     </div>
@@ -359,6 +363,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         <button
           v-if="!readOnly && bgImage !== 'none'"
           class="bg-btn bg-btn-muted"
+          :disabled="!canClear('image')"
           @click="clearImage"
         >Clear</button>
       </div>
@@ -632,6 +637,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
       <button
         v-if="!readOnly && bgEffect.effect !== 'none'"
         class="bg-btn bg-btn-muted mt-2 text-xs"
+        :disabled="!canClear('effect')"
         @click="clearEffect"
       >Clear effect</button>
     </div>

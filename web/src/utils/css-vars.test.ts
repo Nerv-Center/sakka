@@ -271,6 +271,8 @@ describe('ensureRequiredVars', () => {
     --bg-attachment: scroll;
     --bg-opacity: 1;
     --bg-blend: normal;
+    --bg-film: none;
+    --bg-crush: 0;
     --deco-image: none;
     --deco-x: 50%;
     --deco-y: 50%;
