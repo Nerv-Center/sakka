@@ -8,6 +8,7 @@ use sqlx::SqlitePool;
 pub mod api_tokens;
 pub mod audit;
 pub mod categories;
+pub mod firewall;
 pub mod honeypot;
 pub mod invitations;
 pub mod media;
