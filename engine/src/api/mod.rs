@@ -481,6 +481,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/audit/resource",         get(audit_handler::list_for_resource))
         .route("/admin/invitations",            get(invitations_handler::list).post(invitations_handler::create))
         .route("/admin/invitations/expired",    axum::routing::delete(invitations_handler::purge_expired))
+        .route("/admin/invitations/update",         post(invitations_handler::update_invitation))
         .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
         .route("/admin/invitation-themes",      get(invitations_handler::list_themes))
         .route("/admin/stats",                  get(stats::get_stats))

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { toErrorMessage } from '@/utils/error'
-import { listInvitations, createInvitation, revokeInvitation, purgeExpiredInvitations, listInvitationThemes } from '@/api/client'
+import { listInvitations, createInvitation, updateInvitation, revokeInvitation, purgeExpiredInvitations, listInvitationThemes } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import type { InvitationEntry, StatusCounts, CreateInvitationResponse, CreateInvitationPayload, ThemeInfo } from '@/api/types'
@@ -25,8 +25,57 @@ const selectedInvitation = ref<InvitationEntry | null>(null)
 /** Right panel mode: 'create' form or 'detail' view */
 const panelMode = ref<'create' | 'detail'>('create')
 
+// ── Edit mode state ──
+const editing = ref(false)
+const editForm = ref({ role: '', scope_type: '', scope_value: '', max_uses: 1, theme: '', message: '' })
+const editSaving = ref(false)
+
+function startEdit() {
+  if (!selectedInvitation.value) return
+  const inv = selectedInvitation.value
+  editForm.value = {
+    role: inv.role,
+    scope_type: inv.scope_type,
+    scope_value: inv.scope_value ?? '',
+    max_uses: inv.max_uses,
+    theme: inv.theme ?? '',
+    message: inv.message ?? '',
+  }
+  editing.value = true
+}
+
+function cancelEdit() {
+  editing.value = false
+}
+
+async function saveEdit() {
+  if (!selectedInvitation.value) return
+  editSaving.value = true
+  try {
+    const f = editForm.value
+    const updated = await updateInvitation(selectedInvitation.value.token_hash, {
+      role: f.role,
+      scope_type: f.scope_type,
+      scope_value: f.scope_value || undefined,
+      max_uses: f.max_uses,
+      theme: f.theme || undefined,
+      message: f.message || undefined,
+    })
+    // Update in the list
+    const idx = allInvitations.value.findIndex(i => i.token_hash === updated.token_hash)
+    if (idx !== -1) allInvitations.value[idx] = updated
+    selectedInvitation.value = updated
+    editing.value = false
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to update invitation')
+  } finally {
+    editSaving.value = false
+  }
+}
+
 function selectInvitation(inv: InvitationEntry) {
   selectedInvitation.value = inv
+  editing.value = false
   panelMode.value = 'detail'
   showCreate.value = true
 }
@@ -413,31 +462,58 @@ function copyUrl() {
 
           <!-- Role -->
           <FormField label="Role">
-            <span class="text-sm text-gray-700 capitalize">{{ selectedInvitation.role }}</span>
+            <template v-if="editing">
+              <select v-model="editForm.role" class="input-base text-sm">
+                <option v-for="r in ['admin', 'moderator', 'editor', 'author', 'viewer']" :key="r" :value="r">{{ r }}</option>
+              </select>
+            </template>
+            <span v-else class="text-sm text-gray-700 capitalize">{{ selectedInvitation.role }}</span>
           </FormField>
 
           <!-- Scope -->
           <FormField label="Access scope">
-            <span class="text-sm text-gray-700">
+            <template v-if="editing">
+              <div class="flex gap-2">
+                <select v-model="editForm.scope_type" class="input-base text-sm flex-1">
+                  <option v-for="s in ['site', 'space', 'category', 'post']" :key="s" :value="s">{{ s }}</option>
+                </select>
+                <input v-if="editForm.scope_type !== 'site'" v-model="editForm.scope_value" class="input-base text-sm flex-1" placeholder="slug" />
+              </div>
+            </template>
+            <span v-else class="text-sm text-gray-700">
               {{ selectedInvitation.scope_type }}{{ selectedInvitation.scope_value ? ': ' + selectedInvitation.scope_value : '' }}
             </span>
           </FormField>
 
           <!-- Uses -->
-          <FormField label="Uses">
-            <span class="text-sm text-gray-700">
+          <FormField label="Max uses">
+            <template v-if="editing">
+              <input v-model.number="editForm.max_uses" type="number" min="1" class="input-base text-sm w-24" />
+            </template>
+            <span v-else class="text-sm text-gray-700">
               {{ selectedInvitation.use_count }} / {{ selectedInvitation.max_uses >= 999999 ? '∞' : selectedInvitation.max_uses }}
             </span>
           </FormField>
 
           <!-- Theme -->
-          <FormField v-if="selectedInvitation.theme" label="Landing theme">
-            <span class="text-sm text-gray-700 capitalize">{{ selectedInvitation.theme }}</span>
+          <FormField label="Landing theme">
+            <template v-if="editing">
+              <select v-model="editForm.theme" class="input-base text-sm">
+                <option value="">None</option>
+                <option v-for="t in themes" :key="t.id" :value="t.id">{{ t.name }}</option>
+              </select>
+            </template>
+            <span v-else-if="selectedInvitation.theme" class="text-sm text-gray-700 capitalize">{{ selectedInvitation.theme }}</span>
+            <span v-else class="text-sm text-gray-400">None</span>
           </FormField>
 
           <!-- Message -->
-          <FormField v-if="selectedInvitation.message" label="Message">
-            <p class="text-sm text-gray-700 italic">"{{ selectedInvitation.message }}"</p>
+          <FormField label="Message">
+            <template v-if="editing">
+              <textarea v-model="editForm.message" rows="3" class="input-base text-sm" placeholder="Welcome message..." />
+            </template>
+            <p v-else-if="selectedInvitation.message" class="text-sm text-gray-700 italic">"{{ selectedInvitation.message }}"</p>
+            <span v-else class="text-sm text-gray-400">None</span>
           </FormField>
 
           <!-- Token hash (for reference) -->
@@ -448,15 +524,28 @@ function copyUrl() {
 
         <!-- Actions -->
         <div class="px-5 py-3 border-t border-gray-200 flex gap-2 justify-end shrink-0">
-          <button class="btn-secondary" @click="backToCreate">
-            <div class="i-carbon-add text-xs mr-1 inline-block align-middle" />
-            New
-          </button>
-          <button
-            v-if="isActive(selectedInvitation)"
-            class="btn-danger"
-            @click="handleRevoke(selectedInvitation.token_hash); backToCreate()"
-          >Revoke</button>
+          <template v-if="editing">
+            <button class="btn-secondary" @click="cancelEdit">Cancel</button>
+            <button class="btn-primary" :disabled="editSaving" @click="saveEdit">
+              {{ editSaving ? 'Saving...' : 'Save' }}
+            </button>
+          </template>
+          <template v-else>
+            <button class="btn-secondary" @click="backToCreate">
+              <div class="i-carbon-add text-xs mr-1 inline-block align-middle" />
+              New
+            </button>
+            <button
+              v-if="isActive(selectedInvitation)"
+              class="btn-secondary"
+              @click="startEdit"
+            >Edit</button>
+            <button
+              v-if="isActive(selectedInvitation)"
+              class="btn-danger"
+              @click="handleRevoke(selectedInvitation.token_hash); backToCreate()"
+            >Revoke</button>
+          </template>
         </div>
       </div>
 

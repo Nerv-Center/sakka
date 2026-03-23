@@ -632,6 +632,15 @@ export interface ThemeInfo {
   i18n: Record<string, string>
 }
 
+export interface UpdateInvitationPayload {
+  role?: string
+  scope_type?: string
+  scope_value?: string
+  max_uses?: number
+  theme?: string
+  message?: string
+}
+
 export interface CreateInvitationResponse {
   token: string
   token_hash: string

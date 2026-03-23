@@ -1,7 +1,7 @@
 use anyhow::Result;
 use sqlx::SqlitePool;
 
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct InvitationRow {
     pub token_hash:     String,
     pub email:          Option<String>,
@@ -142,6 +142,58 @@ pub async fn find_by_identity(
     .await?;
 
     Ok(row)
+}
+
+/// Parameters for updating an existing invitation. All fields optional.
+pub struct UpdateParams {
+    pub role:           Option<String>,
+    pub scope_type:     Option<String>,
+    pub scope_value:    Option<String>,
+    pub max_uses:       Option<i64>,
+    pub theme:          Option<String>,
+    pub message:        Option<String>,
+}
+
+/// Update an existing invitation. Only non-None fields are changed.
+/// Returns the updated row, or None if the invitation doesn't exist.
+pub async fn update(
+    pool:       &SqlitePool,
+    token_hash: &str,
+    p:          &UpdateParams,
+) -> Result<Option<InvitationRow>> {
+    // Build SET clauses dynamically
+    let mut sets = Vec::new();
+    let mut binds: Vec<String> = Vec::new();
+
+    if let Some(ref v) = p.role       { sets.push("role = ?");        binds.push(v.clone()); }
+    if let Some(ref v) = p.scope_type { sets.push("scope_type = ?");  binds.push(v.clone()); }
+    if let Some(ref v) = p.scope_value{ sets.push("scope_value = ?"); binds.push(v.clone()); }
+    if let Some(v) = p.max_uses       { sets.push("max_uses = ?");    binds.push(v.to_string()); }
+    if let Some(ref v) = p.theme      { sets.push("theme = ?");       binds.push(v.clone()); }
+    if let Some(ref v) = p.message    { sets.push("message = ?");     binds.push(v.clone()); }
+
+    if sets.is_empty() {
+        // Nothing to update, just return the existing row
+        return Ok(sqlx::query_as::<_, InvitationRow>(
+            "SELECT * FROM invitations WHERE token_hash = ?",
+        )
+        .bind(token_hash)
+        .fetch_optional(pool)
+        .await?);
+    }
+
+    let sql = format!(
+        "UPDATE invitations SET {} WHERE token_hash = ? RETURNING *",
+        sets.join(", ")
+    );
+
+    let mut query = sqlx::query_as::<_, InvitationRow>(&sql);
+    for b in &binds {
+        query = query.bind(b.to_string());
+    }
+    query = query.bind(token_hash);
+
+    Ok(query.fetch_optional(pool).await?)
 }
 
 /// Delete a single invitation by its token hash (revoke). Returns true if it existed.
@@ -456,5 +508,68 @@ mod tests {
         create(&pool, &p).await.unwrap();
         let inv = find_valid(&pool, "unihash").await.unwrap().unwrap();
         assert_eq!(inv.email.as_deref(), Some("用户@example.日本語"));
+    }
+
+    // ── Update tests ──
+
+    #[tokio::test]
+    async fn test_update_role() {
+        let pool = init_in_memory().await.unwrap();
+        create(&pool, &default_params("upd1")).await.unwrap();
+
+        let inv = update(&pool, "upd1", &UpdateParams {
+            role: Some("admin".into()),
+            scope_type: None, scope_value: None, max_uses: None, theme: None, message: None,
+        }).await.unwrap().unwrap();
+        assert_eq!(inv.role, "admin");
+
+        // Other fields unchanged
+        assert_eq!(inv.scope_type, "site");
+        assert_eq!(inv.max_uses, 1);
+    }
+
+    #[tokio::test]
+    async fn test_update_multiple_fields() {
+        let pool = init_in_memory().await.unwrap();
+        create(&pool, &default_params("upd2")).await.unwrap();
+
+        let inv = update(&pool, "upd2", &UpdateParams {
+            role: Some("editor".into()),
+            scope_type: Some("space".into()),
+            scope_value: Some("blog".into()),
+            max_uses: Some(10),
+            theme: Some("dark".into()),
+            message: Some("Welcome!".into()),
+        }).await.unwrap().unwrap();
+
+        assert_eq!(inv.role, "editor");
+        assert_eq!(inv.scope_type, "space");
+        assert_eq!(inv.scope_value.as_deref(), Some("blog"));
+        assert_eq!(inv.max_uses, 10);
+        assert_eq!(inv.theme.as_deref(), Some("dark"));
+        assert_eq!(inv.message.as_deref(), Some("Welcome!"));
+    }
+
+    #[tokio::test]
+    async fn test_update_no_fields_returns_existing() {
+        let pool = init_in_memory().await.unwrap();
+        create(&pool, &default_params("upd3")).await.unwrap();
+
+        let inv = update(&pool, "upd3", &UpdateParams {
+            role: None, scope_type: None, scope_value: None,
+            max_uses: None, theme: None, message: None,
+        }).await.unwrap().unwrap();
+        assert_eq!(inv.role, "author"); // unchanged default
+    }
+
+    #[tokio::test]
+    async fn test_update_nonexistent_returns_none() {
+        let pool = init_in_memory().await.unwrap();
+
+        let inv = update(&pool, "doesnotexist", &UpdateParams {
+            role: Some("admin".into()),
+            scope_type: None, scope_value: None, max_uses: None, theme: None, message: None,
+        }).await.unwrap();
+        assert!(inv.is_none());
     }
 }

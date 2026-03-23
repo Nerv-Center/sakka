@@ -248,6 +248,56 @@ pub async fn purge_expired(
     Ok(Json(serde_json::json!({ "purged": true })))
 }
 
+/// `PUT /api/admin/invitations/:token_hash`
+///
+/// Update editable fields on an existing invitation. Admin only.
+#[derive(Deserialize)]
+pub struct UpdateInvitation {
+    pub token_hash:  String,
+    pub role:        Option<String>,
+    pub scope_type:  Option<String>,
+    pub scope_value: Option<String>,
+    pub max_uses:    Option<i64>,
+    pub theme:       Option<String>,
+    pub message:     Option<String>,
+}
+
+pub async fn update_invitation(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(payload): Json<UpdateInvitation>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    let token_hash = &payload.token_hash;
+
+    // Validate role if provided
+    if let Some(ref role) = payload.role {
+        if !VALID_ROLES.contains(&role.as_str()) {
+            return Err(ApiError::bad_request(&format!("invalid role: {role}")));
+        }
+    }
+    // Validate scope_type if provided
+    if let Some(ref scope) = payload.scope_type {
+        if !VALID_SCOPES.contains(&scope.as_str()) {
+            return Err(ApiError::bad_request(&format!("invalid scope_type: {scope}")));
+        }
+    }
+
+    let params = sakka_db::invitations::UpdateParams {
+        role:        payload.role,
+        scope_type:  payload.scope_type,
+        scope_value: payload.scope_value,
+        max_uses:    payload.max_uses,
+        theme:       payload.theme,
+        message:     payload.message,
+    };
+
+    match sakka_db::invitations::update(&state.pool, token_hash, &params).await? {
+        Some(row) => Ok(Json(serde_json::to_value(row).unwrap())),
+        None => Err(ApiError::not_found("invitation not found")),
+    }
+}
+
 /// `DELETE /api/admin/invitations/:token_hash`
 ///
 /// Revokes (deletes) a single invitation by its token hash. Admin only.

@@ -58,6 +58,9 @@ pub struct RegisterRequest {
     pub username:         String,
     pub password:         String,
     pub invitation_token: Option<String>,
+    /// Email for identity-based invitations. Required when the invitation
+    /// has `identity_type = "email"`.
+    pub email:            Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -316,6 +319,34 @@ pub async fn register(
         None
     };
 
+    // --- Identity validation for identity-based invitations ---
+    if let Some(ref inv) = invitation {
+        if let Some(ref id_type) = inv.identity_type {
+            match id_type.as_str() {
+                "email" => {
+                    let expected = inv.identity_value.as_deref().unwrap_or("");
+                    let provided = body.email.as_deref().unwrap_or("");
+                    if provided.is_empty() {
+                        return Err(ApiError(
+                            StatusCode::BAD_REQUEST,
+                            "this invitation requires an email address".to_string(),
+                        ));
+                    }
+                    if !provided.eq_ignore_ascii_case(expected) {
+                        return Err(ApiError(
+                            StatusCode::FORBIDDEN,
+                            "email does not match invitation".to_string(),
+                        ));
+                    }
+                }
+                // OAuth and eUID identity types require their respective auth
+                // flows to validate identity. Not enforced at registration time
+                // since those flows are not yet implemented.
+                _ => {}
+            }
+        }
+    }
+
     // --- Registration gate ---
     if !is_bootstrap && invitation.is_none() {
         let open = sakka_db::settings::registration_open(pool).await.unwrap_or(false);
@@ -572,6 +603,7 @@ mod tests {
                 username:         username.to_string(),
                 password:         password.to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -719,6 +751,7 @@ mod tests {
                 username:         "first_admin".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -739,6 +772,7 @@ mod tests {
                 username:         "remote_attacker".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -797,6 +831,7 @@ mod tests {
                 username:         "newuser".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -822,6 +857,7 @@ mod tests {
                 username:         "hacker".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -866,6 +902,7 @@ mod tests {
                 username:         "invited".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: Some(raw_token.to_string()),
+                email: None,
             }),
         )
         .await
@@ -892,6 +929,7 @@ mod tests {
                 username:         "taken".to_string(),
                 password:         "anotherpassword".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -911,6 +949,7 @@ mod tests {
                 username:         "newuser".to_string(),
                 password:         "short".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -931,6 +970,7 @@ mod tests {
                 username:         "ab".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -949,6 +989,7 @@ mod tests {
                 username:         "a".repeat(65),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
@@ -969,6 +1010,7 @@ mod tests {
                     username:         bad.to_string(),
                     password:         "password12345".to_string(),
                     invitation_token: None,
+                    email: None,
                 }),
             )
             .await
@@ -989,6 +1031,7 @@ mod tests {
                 username:         "newuser".to_string(),
                 password:         "p".repeat(73),
                 invitation_token: None,
+                email: None,
             }),
         )
         .await
