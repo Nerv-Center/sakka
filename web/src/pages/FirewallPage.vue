@@ -32,6 +32,7 @@ const config = ref({
   abuseipdbKey: '',
   crowdsecUrl: '',
   crowdsecKey: '',
+  getipintelEmail: '',
   blockTor: false,
   blockVpn: false,
 })
@@ -75,6 +76,7 @@ async function load() {
       abuseipdbKey: rs['ip_reputation.abuseipdb_key'] ?? '',
       crowdsecUrl: rs['ip_reputation.crowdsec_url'] ?? '',
       crowdsecKey: rs['ip_reputation.crowdsec_key'] ?? '',
+      getipintelEmail: rs['security.getipintel_email'] ?? '',
       blockTor: rs['ip_reputation.block_tor'] === 'true',
       blockVpn: rs['ip_reputation.block_vpn'] === 'true',
     }
@@ -153,7 +155,7 @@ function reasonVariant(reason: string): string {
 }
 
 function providerVariant(provider: string): string {
-  const map: Record<string, string> = { abuseipdb: 'red', crowdsec: 'blue', 'tor-list': 'purple' }
+  const map: Record<string, string> = { abuseipdb: 'red', crowdsec: 'blue', 'tor-list': 'purple', getipintel: 'indigo' }
   return map[provider] ?? 'gray'
 }
 
@@ -334,8 +336,14 @@ async function handleRemoveBlock(ip: string) {
                     <Badge v-if="config.crowdsecKey" variant="emerald" size="xs">Connected</Badge>
                     <span v-else class="text-xs text-gray-400">Not configured</span>
                   </div>
+                  <div class="flex items-center gap-2 text-sm">
+                    <div class="w-1.5 h-1.5 rounded-full" :class="config.getipintelEmail ? 'bg-emerald-500' : 'bg-gray-300'" />
+                    <span :class="config.getipintelEmail ? 'text-gray-700' : 'text-gray-400'">GetIPIntel</span>
+                    <Badge v-if="config.getipintelEmail" variant="emerald" size="xs">Connected</Badge>
+                    <span v-else class="text-xs text-gray-400">Not configured</span>
+                  </div>
                 </div>
-                <div v-if="!config.abuseipdbKey && !config.crowdsecKey" class="text-xs text-gray-400 mt-2">
+                <div v-if="!config.abuseipdbKey && !config.crowdsecKey && !config.getipintelEmail" class="text-xs text-gray-400 mt-2">
                   Add provider API keys in
                   <RouterLink to="/settings" class="text-indigo-500 hover:underline">Settings</RouterLink>
                   to enable reputation-based blocking.

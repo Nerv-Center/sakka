@@ -12,12 +12,14 @@ const abuseipdbKey = ref('')
 const crowdsecUrl = ref('')
 const crowdsecKey = ref('')
 const geoipPath = ref('')
+const getipintelEmail = ref('')
 
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   abuseipdbKey.value,
   crowdsecUrl.value,
   crowdsecKey.value,
   geoipPath.value,
+  getipintelEmail.value,
 ])
 
 async function loadSettings() {
@@ -27,6 +29,7 @@ async function loadSettings() {
   crowdsecUrl.value = rs['ip_reputation.crowdsec_url'] ?? ''
   crowdsecKey.value = rs['ip_reputation.crowdsec_key'] ?? ''
   geoipPath.value = rs['geoip.mmdb_path'] ?? ''
+  getipintelEmail.value = rs['security.getipintel_email'] ?? ''
   takeSnapshot()
 }
 
@@ -38,6 +41,7 @@ async function saveSettings() {
     abuseipdb_key: abuseipdbKey.value || undefined,
     crowdsec_url: crowdsecUrl.value || undefined,
     crowdsec_key: crowdsecKey.value || undefined,
+    getipintel_email: getipintelEmail.value || undefined,
   })
   takeSnapshot()
 }
@@ -111,6 +115,27 @@ async function saveSettings() {
       <div class="text-[10px] text-gray-400 mt-1">
         <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener" class="text-indigo-500 hover:underline">Download DB-IP Lite</a>
         (free, CC-BY-4.0)
+      </div>
+    </SectionCard>
+
+    <!-- GetIPIntel -->
+    <SectionCard title="GetIPIntel" subtitle="Free ML-based proxy/VPN detection. No API key needed, just a contact email.">
+      <div class="flex items-center gap-2 mb-3">
+        <Badge v-if="getipintelEmail" variant="emerald" size="xs">Connected</Badge>
+        <Badge v-else variant="gray" size="xs">Not configured</Badge>
+      </div>
+      <FormField label="Contact Email" hint="Required for rate limiting. Free tier: 15 requests/minute.">
+        <input
+          v-model="getipintelEmail"
+          type="email"
+          class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+          placeholder="admin@example.com"
+          autocomplete="off"
+        >
+      </FormField>
+      <div class="text-[10px] text-gray-400 mt-1">
+        <a href="https://getipintel.net/" target="_blank" rel="noopener" class="text-indigo-500 hover:underline">getipintel.net</a>
+        — returns probability (0-1) that an IP is a proxy/VPN
       </div>
     </SectionCard>
   </div>

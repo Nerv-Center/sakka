@@ -59,6 +59,9 @@ pub struct IpReputationConfig {
     pub crowdsec_url: Option<String>,
     /// CrowdSec API key (bouncer key).
     pub crowdsec_key: Option<String>,
+    /// GetIPIntel contact email. If set, enables free ML-based proxy/VPN detection.
+    /// See https://getipintel.net/ — 15 req/min free tier.
+    pub getipintel_email: Option<String>,
     /// Skip reputation checks for loopback/private IPs. Default true.
     pub skip_private: bool,
     /// Block known Tor exit nodes. Independent of reputation providers.
@@ -77,7 +80,8 @@ impl IpReputationConfig {
     pub fn has_any_provider(&self) -> bool {
         self.enabled
             && (self.abuseipdb_key.is_some()
-                || (self.crowdsec_url.is_some() && self.crowdsec_key.is_some()))
+                || (self.crowdsec_url.is_some() && self.crowdsec_key.is_some())
+                || self.getipintel_email.is_some())
     }
 
     /// Whether any protection is active (providers, tor, vpn, or geoip).
@@ -201,6 +205,66 @@ impl ReputationProvider for CrowdSec {
         } else {
             Ok(0)
         }
+    }
+}
+
+// ── GetIPIntel provider ───────────────────────────────────────────────────
+
+/// Free ML-based VPN/proxy detection via getipintel.net.
+/// Returns a probability 0.0–1.0 that an IP is a proxy/VPN.
+/// No API key needed, but a contact email is required for rate limiting.
+/// Free tier: 15 requests/minute (500/day without contact email).
+struct GetIpIntel {
+    contact_email: String,
+}
+
+impl GetIpIntel {
+    fn new(contact_email: String) -> Self {
+        Self { contact_email }
+    }
+}
+
+impl ReputationProvider for GetIpIntel {
+    fn name(&self) -> &'static str {
+        "getipintel"
+    }
+
+    fn check(&self, ip: IpAddr) -> Result<u8, String> {
+        let url = format!(
+            "https://check.getipintel.net/check.php?ip={}&contact={}&format=json",
+            ip, self.contact_email
+        );
+        let resp = ureq::get(&url)
+            .call()
+            .map_err(|e| format!("getipintel request failed: {e}"))?;
+
+        let text = resp
+            .into_body()
+            .read_to_string()
+            .map_err(|e| format!("getipintel read failed: {e}"))?;
+
+        #[derive(Deserialize)]
+        struct GetIpIntelResponse {
+            result: String,
+            status: String,
+        }
+
+        let body: GetIpIntelResponse =
+            serde_json::from_str(&text).map_err(|e| format!("getipintel parse failed: {e}"))?;
+
+        if body.status != "success" {
+            return Err(format!("getipintel error: status={}", body.status));
+        }
+
+        // result is a probability 0.0–1.0, convert to 0–100 score
+        let probability: f64 = body.result.parse()
+            .map_err(|e| format!("getipintel score parse failed: {e}"))?;
+
+        if probability < 0.0 {
+            return Err(format!("getipintel returned negative: {probability}"));
+        }
+
+        Ok((probability.min(1.0) * 100.0) as u8)
     }
 }
 
@@ -700,6 +764,12 @@ impl IpReputationChecker {
                 if !url.is_empty() && !key.is_empty() {
                     providers.push(Box::new(CrowdSec::new(url.clone(), key.clone())));
                 }
+            }
+        }
+
+        if let Some(ref email) = config.getipintel_email {
+            if !email.is_empty() {
+                providers.push(Box::new(GetIpIntel::new(email.clone())));
             }
         }
 

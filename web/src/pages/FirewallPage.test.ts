@@ -22,7 +22,7 @@ function reasonVariant(reason: string): string {
 }
 
 function providerVariant(provider: string): string {
-  const map: Record<string, string> = { abuseipdb: 'red', crowdsec: 'blue', 'tor-list': 'purple' }
+  const map: Record<string, string> = { abuseipdb: 'red', crowdsec: 'blue', 'tor-list': 'purple', getipintel: 'indigo' }
   return map[provider] ?? 'gray'
 }
 
@@ -104,6 +104,7 @@ describe('providerVariant', () => {
     expect(providerVariant('abuseipdb')).toBe('red')
     expect(providerVariant('crowdsec')).toBe('blue')
     expect(providerVariant('tor-list')).toBe('purple')
+    expect(providerVariant('getipintel')).toBe('indigo')
   })
 
   it('falls back to gray for unknown provider', () => {

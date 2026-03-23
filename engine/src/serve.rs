@@ -447,6 +447,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         .ok().flatten().filter(|k| !k.is_empty()),
                     crowdsec_key: s::get(&pool, s::IP_REPUTATION_CROWDSEC_KEY).await
                         .ok().flatten().filter(|k| !k.is_empty()),
+                    getipintel_email: s::get(&pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await
+                        .ok().flatten().filter(|k| !k.is_empty()),
                     skip_private: true,
                     block_tor: s::get(&pool, s::IP_REPUTATION_BLOCK_TOR).await
                         .ok().flatten().map(|v| v == "true").unwrap_or(false),
