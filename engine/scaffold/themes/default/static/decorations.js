@@ -18,6 +18,16 @@
   var layers = window.__sakka_deco_layers;
   if (!layers || !Array.isArray(layers) || layers.length === 0) return;
 
+  // Film filter presets (grain layer can apply these to the page background)
+  var FILM_PRESETS = {
+    none: 'none',
+    bw: 'grayscale(1) contrast(1.1)',
+    desaturated: 'grayscale(0.6) contrast(1.1)',
+    warm: 'grayscale(0.5) sepia(0.3) contrast(1.1)',
+    cool: 'grayscale(0.5) saturate(1.2) hue-rotate(10deg) contrast(1.05)',
+    faded: 'grayscale(0.4) contrast(0.85) brightness(1.1)'
+  };
+
   // Container for all decoration layers — sits after .page-bg
   var container = document.createElement('div');
   container.className = 'sakka-deco-container';
@@ -33,6 +43,17 @@
 
   for (var i = 0; i < layers.length; i++) {
     var layer = layers[i];
+
+    // Grain layers don't need a URL — handle film filter then skip DOM element
+    if (layer.placement === 'grain') {
+      if (!layer.visible) continue;
+      var preset = layer.filmPreset || 'none';
+      if (preset !== 'none' && FILM_PRESETS[preset] && pageBg) {
+        pageBg.style.filter = FILM_PRESETS[preset];
+      }
+      continue;
+    }
+
     if (!layer.url || !layer.visible) continue;
 
     var el = document.createElement('div');

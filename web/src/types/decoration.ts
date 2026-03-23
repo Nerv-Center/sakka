@@ -84,6 +84,19 @@ export interface FloatingLayer extends LayerBase {
   rotate: number
 }
 
+/** Film filter presets applied to the page background beneath the grain overlay */
+export type FilmPreset = 'none' | 'bw' | 'desaturated' | 'warm' | 'cool' | 'faded'
+
+/** CSS filter strings for each film preset */
+export const FILM_PRESETS: Record<FilmPreset, string> = {
+  none: 'none',
+  bw: 'grayscale(1) contrast(1.1)',
+  desaturated: 'grayscale(0.6) contrast(1.1)',
+  warm: 'grayscale(0.5) sepia(0.3) contrast(1.1)',
+  cool: 'grayscale(0.5) saturate(1.2) hue-rotate(10deg) contrast(1.05)',
+  faded: 'grayscale(0.4) contrast(0.85) brightness(1.1)',
+}
+
 /** Grain overlay: transparent noise canvas rendered as a decoration layer */
 export interface GrainLayer extends LayerBase {
   placement: 'grain'
@@ -101,6 +114,8 @@ export interface GrainLayer extends LayerBase {
   flicker: number
   /** Brightness-aware grain */
   brightnessGrain: 'off' | 'shadows' | 'highlights'
+  /** Film filter preset applied to the page background */
+  filmPreset: FilmPreset
 }
 
 export type DecorationLayer = WallpaperLayer | FloatingLayer | GrainLayer
@@ -161,6 +176,7 @@ export function createGrainLayer(id: string): GrainLayer {
     vignette: 0,
     flicker: 0,
     brightnessGrain: 'off',
+    filmPreset: 'none',
   }
 }
 

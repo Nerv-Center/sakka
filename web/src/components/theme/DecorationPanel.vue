@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type {
-  DecorationLayer, WallpaperLayer, FloatingLayer, GrainLayer,
+  DecorationLayer, WallpaperLayer, FloatingLayer, GrainLayer, FilmPreset,
   BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode, LayerVisibility,
 } from '@/types/decoration'
 import {
   createWallpaperLayer, createFloatingLayer, createGrainLayer,
-  BG_POSITIONS, BLEND_MODES,
+  BG_POSITIONS, BLEND_MODES, FILM_PRESETS,
 } from '@/types/decoration'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
@@ -351,6 +351,17 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 
           <!-- ═══ Grain controls ═══ -->
           <template v-if="isGrain(layer)">
+            <label class="deco-sublabel">Film Filter</label>
+            <select :value="layer.filmPreset || 'none'" :disabled="readOnly" class="deco-select mb-2"
+              @change="updateLayer(layer.id, { filmPreset: ($event.target as HTMLSelectElement).value as FilmPreset } as Partial<GrainLayer>)"
+            >
+              <option value="none">None</option>
+              <option value="bw">Black & White</option>
+              <option value="desaturated">Desaturated</option>
+              <option value="warm">Warm Tone</option>
+              <option value="cool">Cool Tone</option>
+              <option value="faded">Faded</option>
+            </select>
             <RangeSlider :model-value="layer.grain" :min="0" :max="100" :step="5"
               label="Intensity" unit="%" :default-value="40" :disabled="readOnly" class="mb-2"
               @update:model-value="updateLayer(layer.id, { grain: $event } as Partial<GrainLayer>)"
