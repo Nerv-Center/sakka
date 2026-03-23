@@ -83,6 +83,10 @@ pub async fn get_preview(
                 (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
                 // Don't cache preview pages
                 (header::CACHE_CONTROL, "no-store"),
+                // Preview is a sandboxed, authenticated, single-use page that may
+                // contain inline scripts (effects config). Override the strict
+                // global CSP — the preview token itself is the auth boundary.
+                (header::CONTENT_SECURITY_POLICY, "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"),
             ],
             body,
         )

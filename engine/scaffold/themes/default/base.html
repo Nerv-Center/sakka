@@ -7,7 +7,7 @@
     <link rel="preload" href="{{ theme_static }}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ theme_static }}/style.css">
     <!-- Runs synchronously before first paint to prevent flash of wrong theme -->
-    <script>(()=>{var a=document.documentElement;var b=localStorage.getItem(`theme`);b&&a.setAttribute(`data-theme`,b);try{var c=JSON.parse(localStorage.getItem(`reader-settings`)||`{}`);c.font===`serif`&&a.setAttribute(`data-font`,`serif`);c.fontsize&&c.fontsize!==`medium`&&a.setAttribute(`data-fontsize`,c.fontsize);c.width&&c.width!==`normal`&&a.setAttribute(`data-width`,c.width)}catch(a){}})()</script>
+    <script src="{{ theme_static }}/theme-init.js"></script>
     <link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.base_url }}/feed.xml">
     <meta property="og:site_name" content="{{ site.title }}">
     <meta name="base-url" content="{{ site.base_url }}">

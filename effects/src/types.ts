@@ -79,7 +79,7 @@ export interface GrainOptions extends Canvas2DEffectOptions {
   /** Grain intensity (0-100) */
   grain?: number
   /** Which sub-mode to render */
-  mode?: 'still-life' | 'darkroom' | 'spotlight' | 'typography'
+  mode?: 'overlay' | 'still-life' | 'darkroom' | 'spotlight' | 'typography'
        | 'topographic' | 'moon' | 'video' | 'void' | 'corridor' | 'water-drops'
   /** Video element for 'video' mode */
   videoSrc?: string

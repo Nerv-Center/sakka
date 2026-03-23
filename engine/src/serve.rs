@@ -669,7 +669,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 let path = req.uri().path().to_owned();
                 async move {
                     let mut res = next.run(req).await;
+                    let is_preview = path.starts_with("/api/preview/");
                     for (name, value) in hdrs.iter() {
+                        // Preview endpoint sets its own CSP — don't overwrite it
+                        if is_preview && name == header::CONTENT_SECURITY_POLICY {
+                            continue;
+                        }
                         res.headers_mut().insert(name.clone(), value.clone());
                     }
                     // Cache static assets and media; skip API/CMS/HTML.

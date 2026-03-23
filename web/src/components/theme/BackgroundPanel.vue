@@ -510,7 +510,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         <select :value="bgEffect.mode ?? 'still-life'" :disabled="readOnly" class="bg-select mb-3"
           @change="emit('update:bgEffect', { ...bgEffect, mode: ($event.target as HTMLSelectElement).value })"
         >
-          <option v-for="m in ['still-life', 'darkroom', 'spotlight', 'typography', 'topographic', 'moon', 'void', 'corridor', 'water-drops']"
+          <option v-for="m in ['overlay', 'still-life', 'darkroom', 'spotlight', 'typography', 'topographic', 'moon', 'void', 'corridor', 'water-drops']"
             :key="m" :value="m">{{ m }}</option>
         </select>
         <RangeSlider :model-value="(bgEffect.grain as number) ?? 40" :min="0" :max="100" :step="5"

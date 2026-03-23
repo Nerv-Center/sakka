@@ -288,7 +288,16 @@ function lerp3(a: number[], b: number[], t: number): number[] {
 export function createLava(opts: LavaOptions): EffectInstance {
   const canvas = resolveCanvas(opts.canvas)
   const gl = canvas.getContext('webgl')
-  if (!gl) throw new Error('sakka-effects lava: WebGL not available')
+  if (!gl) {
+    // WebGL unavailable (e.g. preview iframe) — return a no-op instance
+    console.warn('sakka-effects lava: WebGL not available, effect disabled')
+    return {
+      start() {},
+      destroy() {},
+      update() {},
+      resize() {},
+    }
+  }
 
   let chroma = opts.chroma ?? 3
   let speed = opts.speed ?? 6

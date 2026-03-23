@@ -714,8 +714,14 @@ export function createGrain(opts: GrainOptions): EffectInstance {
     drawVignette(ctx, W, H, 0.7)
   }
 
+  // === Overlay (grain only, transparent background) ===
+  function drawOverlay(_t: number) {
+    ctx.clearRect(0, 0, W, H)
+  }
+
   // === Mode dispatch ===
   const modes: Record<NonNullable<GrainMode>, (t: number) => void> = {
+    'overlay': drawOverlay,
     'still-life': drawStillLife,
     'darkroom': drawDarkroom,
     'spotlight': drawSpotlight,
