@@ -2,6 +2,43 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.65.0 - 2026-03-23
+#### Features
+- (**web**) single/layer mode toggle + effect preview fix - (f3c7f9e) - 0xdev
+- grain as decoration layer + film filter + crush blacks - (270fbbe) - 0xdev
+#### Bug Fixes
+- (**effects**) grain overlay mode + lava fallback + CSP cleanup - (e09c6d5) - 0xdev
+
+- - -
+
+## engine-0.60.0 - 2026-03-23
+#### Features
+- grain as decoration layer + film filter + crush blacks - (270fbbe) - 0xdev
+#### Bug Fixes
+- (**effects**) grain overlay mode + lava fallback + CSP cleanup - (e09c6d5) - 0xdev
+#### Refactoring
+- (**engine**) extract sakka-security crate - (dea9744) - 0xdev
+
+- - -
+
+## 0.70.0 - 2026-03-23
+### Package updates
+- engine bumped to engine-0.60.0
+- web bumped to web-0.65.0
+### Global changes
+#### Features
+- grain as decoration layer + film filter + crush blacks - (270fbbe) - 0xdev
+#### Bug Fixes
+- (**effects**) grain overlay mode + lava fallback + CSP cleanup - (e09c6d5) - 0xdev
+#### Miscellaneous Chores
+- pre-commit hook to block private key commits - (16c45fe) - 0xdev
+- add real minisign public key for release verification - (88cc7ea) - 0xdev
+- gitignore minisign.key at all depths - (0b77e93) - 0xdev
+- add minisign release signing + SECURITY.md - (c4a647f) - 0xdev
+- Woodpecker CI pipeline + signed release checksums - (d228f36) - 0xdev
+
+- - -
+
 ## web-0.64.0 - 2026-03-23
 #### Features
 - (**engine**) Tor exit node blocking + independent Tor/VPN toggles - (ef720c6) - 0xdev
