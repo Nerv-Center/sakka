@@ -1,4 +1,4 @@
-# Sakka CI — test on every push, build + release on tags.
+# Sakka CI — test on every push, build + sign + release on tags.
 
 when:
   - event: push
@@ -59,16 +59,30 @@ steps:
       - cp target/aarch64-unknown-linux-musl/release/sakka ../dist/sakka-linux-aarch64
     depends_on: [test-engine, test-web]
 
-  # ── Generate checksums ───────────────────────────────────────────────────
+  # ── Checksums + signing ──────────────────────────────────────────────────
+  # minisign signs each binary + the checksums file.
+  # The private key is stored as a CI secret (MINISIGN_KEY).
+  # The public key is committed to the repo (minisign.pub).
 
-  checksums:
+  sign:
     image: alpine
     when:
       - event: tag
+    secrets: [minisign_key]
     commands:
+      - apk add --no-cache minisign
+      # Write the private key from secret to a temp file
+      - echo "$MINISIGN_KEY" > /tmp/minisign.key
       - cd dist
+      # Generate checksums
       - sha256sum sakka-linux-x86_64 sakka-linux-aarch64 > checksums-sha256.txt
       - cat checksums-sha256.txt
+      # Sign each binary and the checksums file
+      - minisign -Sm sakka-linux-x86_64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/x86_64"
+      - minisign -Sm sakka-linux-aarch64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/aarch64"
+      - minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
+      # Clean up private key
+      - rm -f /tmp/minisign.key
     depends_on: [build-x86_64, build-aarch64]
 
   # ── Create release + upload artifacts ────────────────────────────────────
@@ -82,7 +96,10 @@ steps:
         from_secret: codeberg_token
       files:
         - dist/sakka-linux-x86_64
+        - dist/sakka-linux-x86_64.minisig
         - dist/sakka-linux-aarch64
+        - dist/sakka-linux-aarch64.minisig
         - dist/checksums-sha256.txt
+        - dist/checksums-sha256.txt.minisig
       title: ${CI_COMMIT_TAG}
-    depends_on: [checksums]
+    depends_on: [sign]
