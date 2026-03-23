@@ -180,6 +180,7 @@ describe('FirewallStatus type', () => {
       reputation_enabled: false,
       tor_enabled: false,
       vpn_enabled: false,
+      geoip_enabled: false,
       threshold: 80,
       counters: { reputation: 0, tor: 0, geo: 0, vpn: 0, allowed: 0, cache_hits: 0, cache_misses: 0 },
       cache_hit_rate: 0,
@@ -195,6 +196,7 @@ describe('FirewallStatus type', () => {
       reputation_enabled: true,
       tor_enabled: true,
       vpn_enabled: false,
+      geoip_enabled: false,
       threshold: 80,
       counters: { reputation: 47, tor: 12, geo: 0, vpn: 0, allowed: 12841, cache_hits: 500, cache_misses: 9 },
       cache_hit_rate: 98.2,
@@ -232,5 +234,40 @@ describe('config dirty tracking', () => {
     // Revert to original
     const reverted = { ...toggled, blockTor: false }
     expect(JSON.stringify(reverted) !== snapshot).toBe(false)
+  })
+})
+
+describe('filterBlocks with geo reason', () => {
+  const blocks: BlockEvent[] = [
+    { ip: '1.1.1.1', reason: 'reputation', score: 95, provider: 'abuseipdb', timestamp: 1000, hits: 1 },
+    { ip: '2.2.2.2', reason: 'tor', score: null, provider: 'tor-list', timestamp: 2000, hits: 1 },
+    { ip: '3.3.3.3', reason: 'geo', score: null, provider: 'geoip', timestamp: 3000, hits: 1 },
+    { ip: '4.4.4.4', reason: 'vpn', score: null, provider: 'vpn-list', timestamp: 4000, hits: 1 },
+  ]
+
+  it('filters all shows all reasons including geo', () => {
+    expect(filterBlocks(blocks, 'all')).toHaveLength(4)
+  })
+
+  it('filters reputation excludes geo', () => {
+    const result = filterBlocks(blocks, 'reputation')
+    expect(result).toHaveLength(1)
+    expect(result[0].reason).toBe('reputation')
+  })
+})
+
+describe('AllowEntry and BlocklistEntry types', () => {
+  it('AllowEntry has expected shape', () => {
+    const entry: import('@/api/types').AllowEntry = {
+      id: 1, ip: '10.0.0.0/8', note: 'internal', created_at: '2026-03-23T00:00:00Z',
+    }
+    expect(entry.ip).toBe('10.0.0.0/8')
+  })
+
+  it('BlocklistEntry has expected shape', () => {
+    const entry: import('@/api/types').BlocklistEntry = {
+      id: 1, ip: '91.132.147.89', reason: 'abuse', created_at: '2026-03-23T00:00:00Z',
+    }
+    expect(entry.reason).toBe('abuse')
   })
 })

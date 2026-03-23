@@ -89,4 +89,51 @@ test.describe('Firewall Page', () => {
     await expect(page.getByText('Recommended (80)')).toBeVisible()
     await expect(page.getByText('Lenient (100)')).toBeVisible()
   })
+
+  test('manual overrides section visible', async ({ page }) => {
+    await page.goto('/_kanri/firewall')
+    await expect(page.getByText('Manual Overrides')).toBeVisible()
+    await expect(page.getByText('Always Allow')).toBeVisible()
+    await expect(page.getByText('Always Block')).toBeVisible()
+  })
+
+  test('can add and remove allowlist entry', async ({ page }) => {
+    await page.goto('/_kanri/firewall')
+
+    // Add an IP to the allowlist
+    const allowInput = page.locator('input[placeholder="IP or CIDR"]').first()
+    await allowInput.fill('203.0.113.50')
+    await page.getByRole('button', { name: 'Add' }).first().click()
+
+    // Should appear in the list
+    await expect(page.getByText('203.0.113.50')).toBeVisible()
+
+    // Remove it
+    const entry = page.locator('text=203.0.113.50').locator('..')
+    await entry.hover()
+    await entry.getByRole('button', { name: 'x' }).click()
+
+    // Should be gone
+    await expect(page.getByText('203.0.113.50')).not.toBeVisible()
+  })
+})
+
+test.describe('Settings > Integrations', () => {
+  test('integrations tab visible in settings', async ({ page }) => {
+    await page.goto('/_kanri/settings')
+    await expect(page.getByText('Integrations')).toBeVisible()
+  })
+
+  test('shows provider sections', async ({ page }) => {
+    await page.goto('/_kanri/settings/integrations')
+    await expect(page.getByText('AbuseIPDB')).toBeVisible()
+    await expect(page.getByText('CrowdSec')).toBeVisible()
+    await expect(page.getByText('GeoIP Database')).toBeVisible()
+  })
+
+  test('shows not configured badges when no keys', async ({ page }) => {
+    await page.goto('/_kanri/settings/integrations')
+    const badges = page.getByText('Not configured')
+    await expect(badges.first()).toBeVisible()
+  })
 })
