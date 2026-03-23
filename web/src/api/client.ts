@@ -27,6 +27,8 @@ import type {
   CanaryVerifyRequest,
   CanaryVerifyResponse,
   StatsResponse,
+  UserEntry,
+  AuditEntry,
 } from './types'
 import { getToken, removeToken } from '@/utils/auth'
 
@@ -524,6 +526,29 @@ export function listHoneypot(): Promise<HoneypotListResponse> {
 
 export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
   return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' })
+}
+
+// --- Users ---
+
+export function listUsers(): Promise<UserEntry[]> {
+  return request('/admin/users')
+}
+
+export function updateUserRole(id: number, role: string): Promise<UserEntry> {
+  return request(`/admin/users/${id}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  })
+}
+
+export function deleteUser(id: number): Promise<{ deleted: boolean }> {
+  return request(`/admin/users/${id}`, { method: 'DELETE' })
+}
+
+// --- Audit ---
+
+export function listAudit(limit = 50, offset = 0): Promise<AuditEntry[]> {
+  return request(`/admin/audit?limit=${limit}&offset=${offset}`)
 }
 
 export function getRobotsPreview(): Promise<RobotsPreviewResponse> {

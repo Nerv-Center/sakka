@@ -708,3 +708,28 @@ export interface StatsResponse {
   media_types: MediaTypeBreakdown
   media_file_count: number
 }
+
+// --- Users ---
+
+export interface UserEntry {
+  id: number
+  username: string
+  role: string
+  display_name: string | null
+  email: string | null
+  created_at: number
+  updated_at: number
+}
+
+// --- Audit ---
+
+export interface AuditEntry {
+  id: number
+  user_id: number | null
+  action: string
+  resource_type: string | null
+  resource_id: string | null
+  detail: string | null
+  ip_addr: string | null
+  created_at: number
+}

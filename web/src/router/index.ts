@@ -153,6 +153,16 @@ const router = createRouter({
       component: () => import('../pages/FirewallPage.vue'),
     },
     {
+      path: '/users',
+      name: 'users',
+      component: () => import('../pages/UsersPage.vue'),
+    },
+    {
+      path: '/audit',
+      name: 'audit',
+      component: () => import('../pages/AuditPage.vue'),
+    },
+    {
       path: '/profile',
       name: 'profile',
       component: () => import('../pages/ProfilePage.vue'),
