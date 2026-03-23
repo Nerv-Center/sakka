@@ -103,12 +103,9 @@ export function provideSettingsSave(): SettingsSaveContext {
   })
 
   // Vue Router guard — leaving /settings entirely
-  onBeforeRouteLeave((_to, _from, next) => {
+  onBeforeRouteLeave(() => {
     if (isDirty.value) {
-      const leave = window.confirm('You have unsaved changes. Leave without saving?')
-      next(leave)
-    } else {
-      next()
+      return window.confirm('You have unsaved changes. Leave without saving?')
     }
   })
 

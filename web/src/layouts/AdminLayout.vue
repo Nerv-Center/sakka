@@ -58,6 +58,7 @@ const navSections = [
     { to: '/settings',       label: 'Settings',       icon: 'i-carbon-settings' },
     { to: '/invitations',    label: 'Invitations',    icon: 'i-carbon-send-alt' },
     { to: '/bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot' },
+    { to: '/firewall',       label: 'Firewall',       icon: 'i-carbon-security' },
   ]},
 ]
 

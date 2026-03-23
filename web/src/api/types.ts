@@ -261,6 +261,38 @@ export interface CustomSnippet {
   sort_order: number
 }
 
+// --- Firewall ---
+
+export interface BlockEvent {
+  ip: string
+  reason: 'reputation' | 'tor' | 'vpn'
+  score: number | null
+  provider: string
+  timestamp: number
+  hits: number
+}
+
+export interface BlockCounters {
+  reputation: number
+  tor: number
+  geo: number
+  vpn: number
+  allowed: number
+  cache_hits: number
+  cache_misses: number
+}
+
+export interface FirewallStatus {
+  enabled: boolean
+  reputation_enabled: boolean
+  tor_enabled: boolean
+  vpn_enabled: boolean
+  threshold: number
+  counters: BlockCounters
+  cache_hit_rate: number
+  recent_blocks: BlockEvent[]
+}
+
 // --- Honeypot ---
 
 export interface HoneypotEntry {

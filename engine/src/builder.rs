@@ -1747,15 +1747,20 @@ async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<
             obj.insert("target".to_string(), serde_json::Value::String(target.to_string()));
         }
 
-        let script = format!(
-            "<script>window.__sakka_bg={};</script>",
-            serde_json::to_string(&merged).unwrap_or_default()
-        );
+        // Write to external JS file (avoids CSP inline-script violations)
+        let static_dir = output_dir.join("static");
+        tokio::fs::create_dir_all(&static_dir).await?;
+        let js_name = format!("bg-config-{key}.js");
+        tokio::fs::write(
+            static_dir.join(&js_name),
+            format!("window.__sakka_bg={};", serde_json::to_string(&merged).unwrap_or_default()),
+        ).await?;
 
+        let script_tag = format!(r#"<script src="/static/{js_name}"></script>"#);
         let path = output_dir.join(file);
         if path.exists() {
             let html = tokio::fs::read_to_string(&path).await?;
-            let injected = html.replace("</body>", &format!("{}\n</body>", script));
+            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
             tokio::fs::write(&path, injected).await?;
         }
     }
@@ -1776,12 +1781,15 @@ async fn inject_deco_layers(output_dir: &Path, pool: &sqlx::SqlitePool) -> Resul
     // Validate JSON
     let _: serde_json::Value = serde_json::from_str(&raw)?;
 
-    let script = format!(
-        "<script>window.__sakka_deco_layers={};</script>",
-        raw
-    );
+    // Write to external JS file (avoids CSP inline-script violations)
+    let static_dir = output_dir.join("static");
+    tokio::fs::create_dir_all(&static_dir).await?;
+    tokio::fs::write(
+        static_dir.join("deco-config.js"),
+        format!("window.__sakka_deco_layers={};", raw),
+    ).await?;
 
-    // Inject into all HTML files
+    let script_tag = r#"<script src="/static/deco-config.js"></script>"#;
     for entry in walkdir::WalkDir::new(output_dir)
         .into_iter()
         .filter_map(|e| e.ok())
@@ -1790,7 +1798,7 @@ async fn inject_deco_layers(output_dir: &Path, pool: &sqlx::SqlitePool) -> Resul
         let path = entry.path();
         let html = tokio::fs::read_to_string(path).await?;
         if html.contains("</body>") {
-            let injected = html.replace("</body>", &format!("{script}\n</body>"));
+            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
             tokio::fs::write(path, injected).await?;
         }
     }

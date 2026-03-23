@@ -18,6 +18,7 @@ import type {
   InvitationListResponse, CreateInvitationPayload, CreateInvitationResponse, PublicInvitation, ThemeInfo,
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
+  FirewallStatus,
   HoneypotListResponse,
   RobotsPreviewResponse,
   CanaryVerifyRequest,
@@ -463,6 +464,12 @@ export function importSettings(data: { version: number; settings: Record<string,
     method: 'POST',
     body: JSON.stringify(data),
   })
+}
+
+// --- Firewall ---
+
+export function getFirewallStatus(): Promise<FirewallStatus> {
+  return request('/admin/firewall')
 }
 
 // --- Honeypot ---

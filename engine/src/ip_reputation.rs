@@ -1277,4 +1277,259 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(c2.cache_hits, 1);
         assert_eq!(c2.cache_misses, 1);
     }
+
+    // ── Complex scenario tests ──
+
+    /// Simulates AbuseIPDB returning a score — mock checks the same interface.
+    struct MockAbuseIpDb { threshold_score: u8 }
+    impl ReputationProvider for MockAbuseIpDb {
+        fn name(&self) -> &'static str { "abuseipdb" }
+        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+            Ok(self.threshold_score)
+        }
+    }
+
+    /// Simulates CrowdSec returning a score.
+    struct MockCrowdSec { score: u8 }
+    impl ReputationProvider for MockCrowdSec {
+        fn name(&self) -> &'static str { "crowdsec" }
+        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+            Ok(self.score)
+        }
+    }
+
+    /// Simulates a provider that returns different scores per IP.
+    struct IpAwareProvider {
+        scores: std::collections::HashMap<IpAddr, u8>,
+        default_score: u8,
+    }
+    impl ReputationProvider for IpAwareProvider {
+        fn name(&self) -> &'static str { "ip-aware" }
+        fn check(&self, ip: IpAddr) -> Result<u8, String> {
+            Ok(*self.scores.get(&ip).unwrap_or(&self.default_score))
+        }
+    }
+
+    #[tokio::test]
+    async fn multi_provider_first_wins() {
+        // AbuseIPDB says clean (10), CrowdSec says bad (95)
+        // First provider wins — AbuseIPDB returns first, IP is allowed
+        let checker = make_checker(vec![
+            Box::new(MockAbuseIpDb { threshold_score: 10 }),
+            Box::new(MockCrowdSec { score: 95 }),
+        ], 80);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        assert!(checker.is_allowed(ip).await);
+    }
+
+    #[tokio::test]
+    async fn failing_provider_falls_through_to_next() {
+        // First provider fails, second returns bad score
+        let checker = make_checker(vec![
+            Box::new(FailingProvider),
+            Box::new(MockCrowdSec { score: 95 }),
+        ], 80);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        assert!(!checker.is_allowed(ip).await);
+
+        let events = checker.block_log.recent_blocks();
+        assert_eq!(events[0].provider, "crowdsec");
+    }
+
+    #[tokio::test]
+    async fn all_providers_fail_allows_through() {
+        // Fail-open: if all providers are down, allow the request
+        let checker = make_checker(vec![
+            Box::new(FailingProvider),
+            Box::new(FailingProvider),
+        ], 80);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        assert!(checker.is_allowed(ip).await);
+
+        let c = checker.block_log.counters();
+        assert_eq!(c.allowed, 1);
+        assert_eq!(c.reputation, 0);
+    }
+
+    #[tokio::test]
+    async fn tor_checked_before_reputation() {
+        // Tor exit node should be blocked even if reputation would allow
+        let list = TorExitList::new();
+        {
+            let mut set = list.ips.lock().unwrap();
+            set.insert("1.2.3.4".parse().unwrap());
+        }
+        let checker = IpReputationChecker {
+            providers: vec![Box::new(MockProvider { score: 0 })], // clean
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: true,
+            block_vpn: false,
+            tor_list: Some(list),
+            block_log: BlockLog::new(200),
+        };
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        assert!(!checker.is_allowed(ip).await);
+
+        // Should be recorded as Tor, not reputation
+        let events = checker.block_log.recent_blocks();
+        assert_eq!(events[0].reason, "tor");
+        assert_eq!(events[0].provider, "tor-list");
+    }
+
+    #[tokio::test]
+    async fn mixed_traffic_scenario() {
+        // Simulate real traffic: clean IPs, bad IPs, Tor exits, private IPs
+        let list = TorExitList::new();
+        {
+            let mut set = list.ips.lock().unwrap();
+            set.insert("185.220.101.34".parse().unwrap());
+        }
+
+        let mut scores = std::collections::HashMap::new();
+        scores.insert("91.132.147.89".parse::<IpAddr>().unwrap(), 97u8);
+        scores.insert("45.155.205.11".parse::<IpAddr>().unwrap(), 92u8);
+        scores.insert("8.8.8.8".parse::<IpAddr>().unwrap(), 0u8);
+        scores.insert("1.1.1.1".parse::<IpAddr>().unwrap(), 5u8);
+
+        let checker = IpReputationChecker {
+            providers: vec![Box::new(IpAwareProvider { scores, default_score: 0 })],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: true,
+            block_vpn: false,
+            tor_list: Some(list),
+            block_log: BlockLog::new(200),
+        };
+
+        // Private IP — always allowed, skips everything
+        assert!(checker.is_allowed("127.0.0.1".parse().unwrap()).await);
+        assert!(checker.is_allowed("192.168.1.1".parse().unwrap()).await);
+
+        // Clean public IPs — allowed
+        assert!(checker.is_allowed("8.8.8.8".parse().unwrap()).await);
+        assert!(checker.is_allowed("1.1.1.1".parse().unwrap()).await);
+
+        // Bad reputation — blocked
+        assert!(!checker.is_allowed("91.132.147.89".parse().unwrap()).await);
+        assert!(!checker.is_allowed("45.155.205.11".parse().unwrap()).await);
+
+        // Tor exit — blocked (before reputation check)
+        assert!(!checker.is_allowed("185.220.101.34".parse().unwrap()).await);
+
+        // Verify counters
+        let c = checker.block_log.counters();
+        assert_eq!(c.allowed, 2); // 8.8.8.8 + 1.1.1.1 (private IPs skip log)
+        assert_eq!(c.reputation, 2); // 91.x + 45.x
+        assert_eq!(c.tor, 1); // 185.x
+
+        // Verify block log entries sorted by severity
+        let events = checker.block_log.recent_blocks();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0].score, Some(97)); // highest severity first
+        assert_eq!(events[1].score, Some(92));
+        assert_eq!(events[2].score, None); // Tor (no score)
+    }
+
+    #[tokio::test]
+    async fn repeated_bad_ip_deduplicates_in_log() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 95 })], 80);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+
+        // Same bad IP hits 5 times
+        for _ in 0..5 {
+            assert!(!checker.is_allowed(ip).await);
+        }
+
+        // Only 1 event in log, but 5 hits
+        let events = checker.block_log.recent_blocks();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].hits, 5);
+
+        // But counter tracks every block
+        let c = checker.block_log.counters();
+        assert_eq!(c.reputation, 5);
+    }
+
+    #[tokio::test]
+    async fn threshold_boundary_values() {
+        // Score exactly at threshold — should block (>=)
+        let checker = make_checker(vec![Box::new(MockProvider { score: 80 })], 80);
+        assert!(!checker.is_allowed("1.2.3.4".parse().unwrap()).await);
+
+        // Score one below threshold — should allow
+        let checker2 = make_checker(vec![Box::new(MockProvider { score: 79 })], 80);
+        assert!(checker2.is_allowed("1.2.3.4".parse().unwrap()).await);
+
+        // Threshold 0 — blocks everything (score 0 >= 0)
+        let checker3 = make_checker(vec![Box::new(MockProvider { score: 0 })], 0);
+        assert!(!checker3.is_allowed("1.2.3.4".parse().unwrap()).await);
+
+        // Threshold 100 — only blocks score 100
+        let checker4 = make_checker(vec![Box::new(MockProvider { score: 99 })], 100);
+        assert!(checker4.is_allowed("1.2.3.4".parse().unwrap()).await);
+
+        let checker5 = make_checker(vec![Box::new(MockProvider { score: 100 })], 100);
+        assert!(!checker5.is_allowed("1.2.3.4".parse().unwrap()).await);
+    }
+
+    #[tokio::test]
+    async fn cache_prevents_repeated_provider_calls() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::Arc as StdArc;
+
+        struct CountingProvider {
+            call_count: StdArc<AtomicU32>,
+        }
+        impl ReputationProvider for CountingProvider {
+            fn name(&self) -> &'static str { "counting" }
+            fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+                self.call_count.fetch_add(1, Ordering::SeqCst);
+                Ok(10)
+            }
+        }
+
+        let call_count = StdArc::new(AtomicU32::new(0));
+        let checker = make_checker(
+            vec![Box::new(CountingProvider { call_count: call_count.clone() })],
+            80,
+        );
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        // 10 checks for same IP
+        for _ in 0..10 {
+            checker.is_allowed(ip).await;
+        }
+
+        // Provider should only be called once — rest served from cache
+        assert_eq!(call_count.load(Ordering::SeqCst), 1);
+        let c = checker.block_log.counters();
+        assert_eq!(c.cache_misses, 1);
+        assert_eq!(c.cache_hits, 9);
+    }
+
+    #[tokio::test]
+    async fn no_providers_skips_reputation_check() {
+        // Firewall with no providers — only Tor/VPN blocking works
+        let checker = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: false,
+            tor_list: None,
+            block_log: BlockLog::new(200),
+        };
+
+        // Any public IP is allowed since no providers to check against
+        assert!(checker.is_allowed("1.2.3.4".parse().unwrap()).await);
+        assert!(checker.is_allowed("5.6.7.8".parse().unwrap()).await);
+
+        let c = checker.block_log.counters();
+        assert_eq!(c.allowed, 2);
+        assert_eq!(c.cache_misses, 0); // No cache activity since no providers
+    }
 }
