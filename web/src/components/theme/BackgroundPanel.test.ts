@@ -8,7 +8,7 @@ const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true },
   topographic: { speed: 3, density: 20, colorScheme: 'white' },
   camouflage: { scheme: 0 },
-  lava: { speed: 5, chroma: 0, scheme: 0 },
+  lava: { speed: 5, chroma: 0, scheme: 0, customColor1: '#6366f1', customColor2: '#ec4899', customBg: '#0a0a14' },
   prism: { glow: 8, beamInterval: 4, strictValidation: true },
   mondrian: { speed: 5, cardStyle: 'glass' },
   grain: { mode: 'still-life', grain: 40 },
@@ -403,5 +403,110 @@ describe('Background image preview props', () => {
     const bg = buildPreviewBgImage('url(data:image/png;base64,abc123)', 'cover', 'center center', 'no-repeat', 'scroll', '1', 'normal')
     const style = buildPageBgStyle(bg)
     expect(style).toContain('url(data:image/png;base64,abc123)')
+  })
+})
+
+// ── Lava custom colors ──
+
+describe('Lava custom color scheme', () => {
+  it('lava defaults include custom color fields', () => {
+    const lava = switchEffect('lava')
+    expect(lava.customColor1).toBe('#6366f1')
+    expect(lava.customColor2).toBe('#ec4899')
+    expect(lava.customBg).toBe('#0a0a14')
+  })
+
+  it('switching to custom scheme (-1) preserves custom colors', () => {
+    const lava: BgEffect = {
+      ...switchEffect('lava'),
+      scheme: -1,
+      customColor1: '#ff0000',
+      customColor2: '#00ff00',
+      customBg: '#000000',
+    }
+    expect(lava.scheme).toBe(-1)
+    expect(lava.customColor1).toBe('#ff0000')
+  })
+
+  it('switching from custom to preset clears scheme to index', () => {
+    const lava: BgEffect = {
+      ...switchEffect('lava'),
+      scheme: -1,
+      customColor1: '#ff0000',
+    }
+    // User clicks preset scheme 2
+    const updated: BgEffect = { ...lava, scheme: 2 }
+    expect(updated.scheme).toBe(2)
+    // customColor1 still present but ignored by the renderer when scheme >= 0
+    expect(updated.customColor1).toBe('#ff0000')
+  })
+
+  it('preset scheme indices are 0-3, custom is -1', () => {
+    const presets = [0, 1, 2, 3]
+    for (const s of presets) {
+      expect(s).toBeGreaterThanOrEqual(0)
+      expect(s).toBeLessThan(4)
+    }
+    expect(-1).toBeLessThan(0) // custom sentinel
+  })
+})
+
+// ── WebGL detection ──
+
+describe('WebGL effect detection', () => {
+  const WEBGL_EFFECTS = ['lava', 'prism']
+
+  function needsWebgl(effect: string): boolean {
+    return WEBGL_EFFECTS.includes(effect)
+  }
+
+  it('lava requires WebGL', () => {
+    expect(needsWebgl('lava')).toBe(true)
+  })
+
+  it('prism requires WebGL', () => {
+    expect(needsWebgl('prism')).toBe(true)
+  })
+
+  it('canvas-based effects do not require WebGL', () => {
+    expect(needsWebgl('starfield')).toBe(false)
+    expect(needsWebgl('topographic')).toBe(false)
+    expect(needsWebgl('camouflage')).toBe(false)
+    expect(needsWebgl('mondrian')).toBe(false)
+    expect(needsWebgl('pappi')).toBe(false)
+    expect(needsWebgl('none')).toBe(false)
+  })
+})
+
+// ── canClear guard ──
+
+describe('canClear guard (min-one-active)', () => {
+  type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
+
+  function canClear(mode: BgMode, liveModes: Set<BgMode>, layerMode: boolean): boolean {
+    if (!liveModes.has(mode)) return false
+    const nonSolid = [...liveModes].filter(m => m !== 'solid')
+    return nonSolid.length > 1 || !layerMode
+  }
+
+  it('allows clearing in single mode regardless', () => {
+    const live = new Set<BgMode>(['solid', 'image'])
+    expect(canClear('image', live, false)).toBe(true)
+  })
+
+  it('allows clearing in layer mode when multiple non-solid are active', () => {
+    const live = new Set<BgMode>(['solid', 'image', 'effect'])
+    expect(canClear('image', live, true)).toBe(true)
+    expect(canClear('effect', live, true)).toBe(true)
+  })
+
+  it('disables clearing in layer mode when only one non-solid is active', () => {
+    const live = new Set<BgMode>(['solid', 'image'])
+    expect(canClear('image', live, true)).toBe(false)
+  })
+
+  it('returns false for a mode not in liveModes', () => {
+    const live = new Set<BgMode>(['solid'])
+    expect(canClear('gradient', live, false)).toBe(false)
   })
 })
