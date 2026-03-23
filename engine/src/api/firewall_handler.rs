@@ -1,10 +1,12 @@
-//! Firewall dashboard API — stats, recent blocks, config status.
+//! Firewall dashboard API — stats, recent blocks, allow/blocklist CRUD.
 
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use axum::Json;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::ip_reputation::{BlockCounters, BlockEvent};
 use crate::serve::AppState;
@@ -63,4 +65,77 @@ pub async fn get_status(
             recent_blocks: vec![],
         }),
     }
+}
+
+// ── Allow/Blocklist CRUD ────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct AddIpPayload {
+    pub ip: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// `GET /api/admin/firewall/allowlist`
+pub async fn list_allowlist(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<sakka_db::firewall::AllowEntry>>, StatusCode> {
+    sakka_db::firewall::allow_list(&state.firewall_pool)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// `POST /api/admin/firewall/allowlist`
+pub async fn add_allowlist(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<AddIpPayload>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let entry = sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+/// `DELETE /api/admin/firewall/allowlist/{ip}`
+pub async fn remove_allowlist(
+    State(state): State<Arc<AppState>>,
+    Path(ip): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let removed = sakka_db::firewall::allow_remove(&state.firewall_pool, &ip)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "removed": removed })))
+}
+
+/// `GET /api/admin/firewall/blocklist`
+pub async fn list_blocklist(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<sakka_db::firewall::BlockEntry>>, StatusCode> {
+    sakka_db::firewall::block_list(&state.firewall_pool)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// `POST /api/admin/firewall/blocklist`
+pub async fn add_blocklist(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<AddIpPayload>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let entry = sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+/// `DELETE /api/admin/firewall/blocklist/{ip}`
+pub async fn remove_blocklist(
+    State(state): State<Arc<AppState>>,
+    Path(ip): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let removed = sakka_db::firewall::block_remove(&state.firewall_pool, &ip)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "removed": removed })))
 }
