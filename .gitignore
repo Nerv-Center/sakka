@@ -1,3 +1,7 @@
+# Signing keys — NEVER commit private keys
+minisign.key
+**/minisign.key
+
 # Editor / tools
 .claude/
 
