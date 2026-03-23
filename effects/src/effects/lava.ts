@@ -285,6 +285,15 @@ function lerp3(a: number[], b: number[], t: number): number[] {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
+/** Parse '#rrggbb' hex to [r, g, b] floats (0–1). */
+function hexToGl(hex: string): number[] {
+  const h = hex.replace('#', '')
+  const r = parseInt(h.slice(0, 2), 16) / 255
+  const g = parseInt(h.slice(2, 4), 16) / 255
+  const b = parseInt(h.slice(4, 6), 16) / 255
+  return [r, g, b]
+}
+
 export function createLava(opts: LavaOptions): EffectInstance {
   const canvas = resolveCanvas(opts.canvas)
   const gl = canvas.getContext('webgl')
@@ -304,6 +313,9 @@ export function createLava(opts: LavaOptions): EffectInstance {
   let currentScheme = opts.scheme ?? 0
   let targetScheme = currentScheme
   let schemeBlend = 1.0
+  let customColors: Scheme | null = (opts.scheme === -1 && opts.customColor1 && opts.customColor2 && opts.customBg)
+    ? [hexToGl(opts.customColor1), hexToGl(opts.customColor2), hexToGl(opts.customBg)]
+    : null
   let animId = 0
   const startT = performance.now()
 
@@ -345,12 +357,19 @@ export function createLava(opts: LavaOptions): EffectInstance {
 
   function render() {
     const t = (performance.now() - startT) / 1000
-    schemeBlend = Math.min(1, schemeBlend + 0.012)
-    const from = SCHEMES[currentScheme] ?? SCHEMES[0]
-    const to = SCHEMES[targetScheme] ?? SCHEMES[0]
-    const c1 = lerp3(from[0], to[0], schemeBlend)
-    const c2 = lerp3(from[1], to[1], schemeBlend)
-    const bg = lerp3(from[2], to[2], schemeBlend)
+    let c1: number[], c2: number[], bg: number[]
+    if (customColors) {
+      c1 = customColors[0]
+      c2 = customColors[1]
+      bg = customColors[2]
+    } else {
+      schemeBlend = Math.min(1, schemeBlend + 0.012)
+      const from = SCHEMES[currentScheme] ?? SCHEMES[0]
+      const to = SCHEMES[targetScheme] ?? SCHEMES[0]
+      c1 = lerp3(from[0], to[0], schemeBlend)
+      c2 = lerp3(from[1], to[1], schemeBlend)
+      bg = lerp3(from[2], to[2], schemeBlend)
+    }
 
     gl!.uniform1f(uTime, t)
     gl!.uniform2f(uRes, canvas.width, canvas.height)
@@ -382,11 +401,28 @@ export function createLava(opts: LavaOptions): EffectInstance {
       if ('speed' in newOpts) speed = newOpts.speed as number
       if ('scheme' in newOpts) {
         const s = newOpts.scheme as number
-        if (s >= 0 && s < SCHEMES.length && s !== targetScheme) {
-          currentScheme = targetScheme
-          targetScheme = s
-          schemeBlend = 0.0
+        if (s === -1) {
+          // Switch to custom colors
+          const c1 = newOpts.customColor1 as string | undefined
+          const c2 = newOpts.customColor2 as string | undefined
+          const cbg = newOpts.customBg as string | undefined
+          if (c1 && c2 && cbg) {
+            customColors = [hexToGl(c1), hexToGl(c2), hexToGl(cbg)]
+          }
+        } else if (s >= 0 && s < SCHEMES.length) {
+          customColors = null
+          if (s !== targetScheme) {
+            currentScheme = targetScheme
+            targetScheme = s
+            schemeBlend = 0.0
+          }
         }
+      }
+      // Live-update custom colors without scheme change
+      if (customColors) {
+        if ('customColor1' in newOpts) customColors[0] = hexToGl(newOpts.customColor1 as string)
+        if ('customColor2' in newOpts) customColors[1] = hexToGl(newOpts.customColor2 as string)
+        if ('customBg' in newOpts) customColors[2] = hexToGl(newOpts.customBg as string)
       }
     },
     resize,

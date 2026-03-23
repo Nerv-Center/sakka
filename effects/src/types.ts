@@ -40,8 +40,14 @@ export interface LavaOptions extends WebGLEffectOptions {
   chroma?: number
   /** Animation speed (1-20) */
   speed?: number
-  /** Color scheme index (0-3) */
+  /** Color scheme index (0-3), or -1 for custom colors */
   scheme?: number
+  /** Custom blob color 1 as hex (e.g. '#6366f1'). Used when scheme === -1. */
+  customColor1?: string
+  /** Custom blob color 2 as hex. Used when scheme === -1. */
+  customColor2?: string
+  /** Custom background color as hex. Used when scheme === -1. */
+  customBg?: string
 }
 
 export interface PrismOptions extends Canvas2DEffectOptions {

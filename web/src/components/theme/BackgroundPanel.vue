@@ -20,7 +20,7 @@ const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true, invertColors: false },
   topographic: { speed: 3, density: 20, colorScheme: 'white' },
   camouflage: { scheme: 0 },
-  lava: { speed: 5, chroma: 0, scheme: 0 },
+  lava: { speed: 5, chroma: 0, scheme: 0, customColor1: '#6366f1', customColor2: '#ec4899', customBg: '#0a0a14' },
   prism: { glow: 8, beamInterval: 4, strictValidation: true },
   mondrian: { speed: 5, cardStyle: 'glass' },
   grain: { grain: 40, grainSize: 1, speed: 'normal', colorMode: 'mono', vignette: 0, flicker: 0, brightnessGrain: 'off' },
@@ -237,6 +237,17 @@ const bgOpacityNum = computed(() => {
   const v = parseFloat(props.bgOpacity)
   return isNaN(v) ? 1 : v
 })
+
+// --- WebGL availability (for lava/prism warnings) ---
+const webglAvailable = computed(() => {
+  try {
+    const c = document.createElement('canvas')
+    return !!(c.getContext('webgl') || c.getContext('experimental-webgl'))
+  } catch { return false }
+})
+
+const WEBGL_EFFECTS = ['lava', 'prism']
+const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
 const MODES: { key: BgMode; label: string; icon: string }[] = [
   { key: 'solid', label: 'Solid', icon: 'i-carbon-color-palette' },
@@ -492,6 +503,12 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         <option value="pappi">Pappi</option>
       </select>
 
+      <!-- WebGL warning -->
+      <div v-if="needsWebgl && !webglAvailable" class="flex items-center gap-2 px-3 py-2 mb-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-700">
+        <div class="i-carbon-warning-alt text-sm shrink-0"></div>
+        <span>WebGL unavailable. This effect requires WebGL — try closing other tabs or restarting the browser.</span>
+      </div>
+
       <!-- Starfield options -->
       <template v-if="bgEffect.effect === 'starfield'">
         <label class="bg-sublabel">Drift Direction</label>
@@ -593,7 +610,53 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
             :class="(bgEffect.scheme ?? 0) === s ? 'bg-seg-active' : ''"
             @click="emit('update:bgEffect', { ...bgEffect, scheme: s })"
           >{{ s }}</button>
+          <button :disabled="readOnly" class="bg-seg-btn"
+            :class="(bgEffect.scheme ?? 0) === -1 ? 'bg-seg-active' : ''"
+            @click="emit('update:bgEffect', { ...bgEffect, scheme: -1 })"
+          >Custom</button>
         </div>
+
+        <!-- Custom color pickers (when scheme === -1) -->
+        <template v-if="(bgEffect.scheme as number) === -1">
+          <div class="grid grid-cols-3 gap-2 mb-3">
+            <div>
+              <label class="bg-sublabel">Blob 1</label>
+              <div class="flex items-center gap-1.5">
+                <input type="color"
+                  :value="(bgEffect.customColor1 as string) ?? '#6366f1'"
+                  :disabled="readOnly"
+                  class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
+                  @input="emit('update:bgEffect', { ...bgEffect, customColor1: ($event.target as HTMLInputElement).value })"
+                >
+                <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customColor1 as string) ?? '#6366f1' }}</span>
+              </div>
+            </div>
+            <div>
+              <label class="bg-sublabel">Blob 2</label>
+              <div class="flex items-center gap-1.5">
+                <input type="color"
+                  :value="(bgEffect.customColor2 as string) ?? '#ec4899'"
+                  :disabled="readOnly"
+                  class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
+                  @input="emit('update:bgEffect', { ...bgEffect, customColor2: ($event.target as HTMLInputElement).value })"
+                >
+                <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customColor2 as string) ?? '#ec4899' }}</span>
+              </div>
+            </div>
+            <div>
+              <label class="bg-sublabel">Background</label>
+              <div class="flex items-center gap-1.5">
+                <input type="color"
+                  :value="(bgEffect.customBg as string) ?? '#0a0a14'"
+                  :disabled="readOnly"
+                  class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
+                  @input="emit('update:bgEffect', { ...bgEffect, customBg: ($event.target as HTMLInputElement).value })"
+                >
+                <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customBg as string) ?? '#0a0a14' }}</span>
+              </div>
+            </div>
+          </div>
+        </template>
       </template>
 
       <!-- Prism options -->
