@@ -21,7 +21,6 @@ const spaces = ref<SpaceInfo[]>([])
 const showNewTheme = ref(false)
 const newThemeName = ref('')
 const newThemeFrom = ref('')
-const newThemeType = ref<'homepage' | 'content' | 'full'>('full')
 const creatingTheme = ref(false)
 const deletingTheme = ref('')
 const search = ref('')
@@ -60,13 +59,11 @@ async function handleCreateTheme() {
     const theme = await createTheme({
       name: newThemeName.value.trim(),
       from: newThemeFrom.value || undefined,
-      theme_type: newThemeType.value,
     })
     themeList.value.push(theme)
     themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
     newThemeName.value = ''
     newThemeFrom.value = ''
-    newThemeType.value = 'full'
     showNewTheme.value = false
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to create theme')
@@ -238,7 +235,7 @@ function isDarkTheme(slug: string): boolean {
   <BaseModal
     v-if="showNewTheme"
     title="Create new theme"
-    :width="480"
+    :width="400"
     @close="showNewTheme = false"
   >
     <div class="px-5 py-4 space-y-3.5">
@@ -256,38 +253,6 @@ function isDarkTheme(slug: string): boolean {
         <div class="create-field" style="width:140px;">
           <label>Based on</label>
           <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="default" />
-        </div>
-      </div>
-      <div>
-        <label class="type-label">Type</label>
-        <div class="type-cards">
-          <div
-            class="type-card"
-            :class="newThemeType === 'homepage' && 'type-card-selected'"
-            @click="newThemeType = 'homepage'"
-          >
-            <div class="type-card-icon"><div class="i-carbon-home text-lg"></div></div>
-            <div class="type-card-name">Homepage</div>
-            <div class="type-card-desc">Landing page only</div>
-          </div>
-          <div
-            class="type-card"
-            :class="newThemeType === 'content' && 'type-card-selected'"
-            @click="newThemeType = 'content'"
-          >
-            <div class="type-card-icon"><div class="i-carbon-document text-lg"></div></div>
-            <div class="type-card-name">Content</div>
-            <div class="type-card-desc">Posts, wikis, spaces</div>
-          </div>
-          <div
-            class="type-card"
-            :class="newThemeType === 'full' && 'type-card-selected'"
-            @click="newThemeType = 'full'"
-          >
-            <div class="type-card-icon"><div class="i-carbon-cube text-lg"></div></div>
-            <div class="type-card-name">Full</div>
-            <div class="type-card-desc">Everything</div>
-          </div>
         </div>
       </div>
     </div>
@@ -323,35 +288,6 @@ function isDarkTheme(slug: string): boolean {
   color: #6b7280;
   font-weight: 500;
 }
-
-/* ── Type cards ──────────────────────────────────────────────── */
-.type-label {
-  font-size: 0.65rem;
-  color: #6b7280;
-  font-weight: 500;
-  margin-bottom: 0.35rem;
-  display: block;
-}
-.type-cards {
-  display: flex;
-  gap: 0.375rem;
-  margin-bottom: 0.75rem;
-}
-.type-card {
-  flex: 1;
-  border: 2px solid #e5e7eb;
-  border-radius: 0.5rem;
-  padding: 0.6rem 0.5rem;
-  cursor: pointer;
-  text-align: center;
-  transition: all 0.15s;
-}
-.type-card:hover { border-color: #a5b4fc; }
-.type-card-selected { border-color: #6366f1; background: #eef2ff; }
-.type-card-icon { color: #9ca3af; margin-bottom: 0.15rem; }
-.type-card-selected .type-card-icon { color: #6366f1; }
-.type-card-name { font-size: 0.72rem; font-weight: 600; color: #111; }
-.type-card-desc { font-size: 0.58rem; color: #6b7280; margin-top: 0.1rem; }
 
 /* ── Theme cards ─────────────────────────────────────────────── */
 .theme-card {
