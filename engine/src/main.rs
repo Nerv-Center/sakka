@@ -1,4 +1,4 @@
-mod admin_bar;
+mod page_controls;
 mod cache;
 mod cli;
 mod commands;

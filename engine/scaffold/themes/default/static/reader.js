@@ -1,148 +1,218 @@
-// Reader controls — font, size, width, TOC toggle.
-// Creates its own UI (floating button or top bar, user's choice in localStorage).
-// Also handles TOC scroll spy on pages with a .toc-float element.
+// Unified site controls: reader settings + admin tools.
+// One floating button OR one top bar (user picks via localStorage).
+// Admin section only appears when authenticated.
+// Also handles TOC scroll spy on pages with .toc-float.
 (function () {
     'use strict';
     if (window !== window.top) return; // skip iframes
 
-    var KEY = 'reader-settings';
+    var SETTINGS_KEY = 'reader-settings';
     var root = document.documentElement;
     var toc = document.querySelector('.toc-float');
     var isPostPage = !!document.querySelector('.post-body, .wiki-body');
 
-    // ── Load/save ─────────────────────────────────────────────────────
+    // ── Settings persistence ──────────────────────────────────────────
+
     function load() {
-        try { return JSON.parse(localStorage.getItem(KEY) || '{}'); }
+        try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); }
         catch (_) { return {}; }
     }
-    function save(obj) {
-        localStorage.setItem(KEY, JSON.stringify(obj));
-    }
+    function save(obj) { localStorage.setItem(SETTINGS_KEY, JSON.stringify(obj)); }
 
     var settings = load();
-    var mode = settings._mode || 'float'; // 'float' or 'bar'
+    var mode = settings['bar-style'] || 'floating';
+    // Force strip on small screens — FAB popover is too cramped on mobile
+    if (window.innerWidth < 768) mode = 'strip';
 
-    // ── Apply saved settings on load ──────────────────────────────────
+    // Apply reader settings immediately (before UI builds)
     applyAll(settings);
 
-    // ── Build UI ──────────────────────────────────────────────────────
-    var container, popover;
+    // ── Build content ──────────────────────────────────────────────────
 
-    if (mode === 'bar') {
-        buildBar();
-    } else {
-        buildFloat();
-    }
-
-    // ── Floating button mode ──────────────────────────────────────────
-    function buildFloat() {
-        container = document.createElement('div');
-        container.id = 'sakka-reader';
-        container.className = 'sakka-reader sakka-reader--float';
-        container.innerHTML =
-            '<button class="sakka-reader-toggle" aria-label="Reader settings" title="Reader settings">'
-            + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>'
-            + '</button>'
-            + '<div class="sakka-reader-popover">'
-            + buildSettingsHTML()
-            + '</div>';
-        document.body.appendChild(container);
-
-        popover = container.querySelector('.sakka-reader-popover');
-        var toggle = container.querySelector('.sakka-reader-toggle');
-
-        toggle.addEventListener('click', function (e) {
-            e.stopPropagation();
-            popover.classList.toggle('open');
-        });
-        document.addEventListener('click', function (e) {
-            if (popover.classList.contains('open') && !container.contains(e.target)) {
-                popover.classList.remove('open');
-            }
-        });
-
-        wireToggles(popover);
-    }
-
-    // ── Top bar mode ──────────────────────────────────────────────────
-    function buildBar() {
-        container = document.createElement('div');
-        container.id = 'sakka-reader';
-        container.className = 'sakka-reader sakka-reader--bar';
-        container.innerHTML =
-            '<div class="sakka-reader-bar-inner">'
-            + buildSettingsHTML()
-            + '</div>';
-        document.body.prepend(container);
-        document.body.classList.add('sakka-reader-bar-active');
-
-        popover = container; // bar mode: the bar IS the popover
-        wireToggles(container);
-    }
-
-    // ── Settings HTML (shared between modes) ──────────────────────────
-    function buildSettingsHTML() {
+    function buildReaderContent() {
+        // Reader settings + style toggle (used in floating panel and strip dropdown)
         var html = '';
-
-        // Admin controls slot — admin-bar.js injects here
-        html += '<div id="sakka-admin-slot"></div>';
-
-        // Reader heading
-        html += '<h4 class="sakka-reader-heading">Reader Settings</h4>';
-
-        // TOC toggle (only on pages with TOC)
-        if (toc) {
-            html += settingRow('Contents', 'toc', [
-                { val: 'on', label: 'On' },
-                { val: 'off', label: 'Off' },
-            ]);
-        }
-
-        // Only show reader controls on post/wiki pages
         if (isPostPage) {
-            html += settingRow('Font', 'font', [
-                { val: 'sans', label: 'Sans' },
-                { val: 'serif', label: 'Serif' },
+            html += '<div class="sakka-bar-section-label">Reader</div>';
+            if (toc && toc.offsetParent !== null) {
+                html += row('Content nav', 'toc', [
+                    { val: 'on', label: 'On' }, { val: 'off', label: 'Off' }
+                ]);
+            }
+            html += row('Font', 'font', [
+                { val: 'sans', label: 'Sans' }, { val: 'serif', label: 'Serif' }
             ]);
-            html += settingRow('Text size', 'fontsize', [
-                { val: 'small', label: 'A', style: 'font-size:0.7em' },
-                { val: 'medium', label: 'A' },
-                { val: 'large', label: 'A', style: 'font-size:1.1em' },
+            html += row('Size', 'fontsize', [
+                { val: 'small', label: 'A', style: 'font-size:10px' },
+                { val: 'medium', label: 'A', style: 'font-size:14px' },
+                { val: 'large', label: 'A', style: 'font-size:19px' }
             ]);
-            html += settingRow('Width', 'width', [
+            html += row('Width', 'width', [
                 { val: 'narrow', label: 'Narrow' },
                 { val: 'normal', label: 'Normal' },
-                { val: 'wide', label: 'Wide' },
+                { val: 'wide', label: 'Wide' }
             ]);
+            html += '<div class="sakka-bar-divider"></div>';
         }
-
-        // Mode toggle (float vs bar)
-        html += '<div class="sakka-reader-divider"></div>';
-        html += settingRow('Layout', '_mode', [
-            { val: 'float', label: 'Float' },
-            { val: 'bar', label: 'Bar' },
+        html += '<div class="sakka-bar-section-label">Bar Style</div>';
+        html += row('Style', 'bar-style', [
+            { val: 'floating', label: 'Float' }, { val: 'strip', label: 'Strip' }
         ]);
-
         return html;
     }
 
-    function settingRow(label, setting, buttons) {
-        var html = '<div class="sakka-reader-row">'
-            + '<span class="sakka-reader-label">' + label + '</span>'
-            + '<div class="sakka-reader-toggle" data-setting="' + setting + '">';
+    function buildFloatContent() {
+        // Floating popover: admin slot + reader + style toggle
+        return '<div id="sakka-admin-slot"></div>' + buildReaderContent();
+    }
+
+    function row(label, setting, buttons) {
+        var html = '<div class="sakka-bar-reader-row"><span class="label">' + label + '</span>';
+        html += '<div class="sakka-bar-reader-toggle" data-setting="' + setting + '">';
         for (var i = 0; i < buttons.length; i++) {
             var b = buttons[i];
-            var active = (settings[setting] || buttons[0].val) === b.val ? ' active' : '';
+            var active = (settings[setting] || buttons[0].val) === b.val ? ' class="active"' : '';
             var style = b.style ? ' style="' + b.style + '"' : '';
-            html += '<button data-val="' + b.val + '" class="' + active + '"' + style + '>' + b.label + '</button>';
+            html += '<button data-val="' + b.val + '"' + active + style + '>' + b.label + '</button>';
         }
         html += '</div></div>';
         return html;
     }
 
+    // ── Icons ────────────────────────────────────────────────────────
+    // Post/wiki pages: T (typography) — reader context
+    // Other pages: gear — admin/site controls context
+    var ICON_READER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>';
+    var ICON_GEAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+    var fabIcon = isPostPage ? ICON_READER : ICON_GEAR;
+    var fabLabel = isPostPage ? 'Reader settings' : 'Site controls';
+
+    // ── Render mode ───────────────────────────────────────────────────
+    // On non-post pages, hide the bar until auth confirms admin.
+    // Reader settings are only useful on post/wiki pages; on other pages
+    // the bar is admin-only, so no point showing it to visitors.
+
+    var container;
+    var deferUntilAuth = !isPostPage;
+
+    if (mode === 'strip') {
+        buildStrip();
+    } else {
+        buildFloat();
+    }
+    // On post/wiki pages, add reader class for theme-aware accent colors
+    if (isPostPage) container.classList.add('sakka-bar--reader');
+    if (deferUntilAuth) container.setAttribute('hidden', '');
+
+    // Wire all toggle buttons
+    wireToggles();
+
+    // ── Floating button ───────────────────────────────────────────────
+
+    function buildFloat() {
+        container = document.createElement('div');
+        container.id = 'sakka-bar-floating';
+        container.className = 'sakka-bar sakka-bar--floating';
+        container.innerHTML =
+            '<div class="sakka-bar-panel">' + buildFloatContent() + '</div>'
+            + '<button class="sakka-bar-toggle" aria-label="' + fabLabel + '" title="' + fabLabel + '">'
+            + fabIcon + '</button>';
+        document.body.appendChild(container);
+
+        var toggle = container.querySelector('.sakka-bar-toggle');
+        var panel = container.querySelector('.sakka-bar-panel');
+        toggle.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var open = panel.classList.toggle('open');
+            toggle.setAttribute('aria-expanded', String(open));
+        });
+        document.addEventListener('click', function (e) {
+            if (panel.classList.contains('open') && !container.contains(e.target)) {
+                panel.classList.remove('open');
+                toggle.setAttribute('aria-expanded', 'false');
+            }
+        });
+    }
+
+    // ── Top strip ─────────────────────────────────────────────────────
+
+    var isMobile = window.innerWidth < 768;
+
+    function buildStrip() {
+        container = document.createElement('div');
+        container.id = 'sakka-bar-strip';
+        container.className = 'sakka-bar sakka-bar--strip';
+        container.innerHTML =
+            '<div class="sakka-bar-strip-inner">'
+            + '<div id="sakka-strip-admin-slot"></div>'
+            + '<div class="sakka-bar-spacer"></div>'
+            + '<div class="sakka-bar-reader-dropdown">'
+            + '<button class="sakka-bar-reader-btn">'
+            + fabIcon.replace(/width="16"/g, 'width="12"').replace(/height="16"/g, 'height="12"')
+            + ' Settings</button>'
+            + '<div class="sakka-bar-reader-panel">'
+            + '<div class="sakka-bar-sheet-handle"></div>'
+            + buildReaderContent()
+            + '</div>'
+            + '</div></div>';
+        document.body.prepend(container);
+        document.body.classList.add('sakka-bar-strip-active');
+
+        var btn = container.querySelector('.sakka-bar-reader-btn');
+        var panel = container.querySelector('.sakka-bar-reader-panel');
+
+        // Backdrop for mobile bottom sheet
+        var backdrop = document.createElement('div');
+        backdrop.className = 'sakka-bar-backdrop';
+        document.body.appendChild(backdrop);
+
+        function openPanel() { panel.classList.add('open'); backdrop.classList.add('open'); }
+        function closePanel() { panel.classList.remove('open'); backdrop.classList.remove('open'); }
+
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (panel.classList.contains('open')) closePanel();
+            else openPanel();
+        });
+        backdrop.addEventListener('click', closePanel);
+        document.addEventListener('click', function (e) {
+            if (!isMobile && panel.classList.contains('open') && !panel.contains(e.target) && e.target !== btn) {
+                closePanel();
+            }
+        });
+
+        // Swipe-to-dismiss on mobile
+        if (isMobile) wireSwipeDismiss(panel, closePanel);
+    }
+
+    function wireSwipeDismiss(panel, onClose) {
+        var startY = 0, currentY = 0, dragging = false;
+        panel.addEventListener('touchstart', function (e) {
+            startY = e.touches[0].clientY;
+            currentY = startY;
+            dragging = true;
+            panel.style.transition = 'none';
+        }, { passive: true });
+        panel.addEventListener('touchmove', function (e) {
+            if (!dragging) return;
+            currentY = e.touches[0].clientY;
+            var dy = Math.max(0, currentY - startY); // only drag down
+            panel.style.transform = 'translateY(' + dy + 'px)';
+        }, { passive: true });
+        panel.addEventListener('touchend', function () {
+            if (!dragging) return;
+            dragging = false;
+            panel.style.transition = '';
+            var dy = currentY - startY;
+            if (dy > 80) { onClose(); panel.style.transform = ''; }
+            else { panel.style.transform = ''; }
+        });
+    }
+
     // ── Wire toggle buttons ───────────────────────────────────────────
-    function wireToggles(parent) {
-        parent.querySelectorAll('.sakka-reader-toggle').forEach(function (group) {
+
+    function wireToggles() {
+        container.querySelectorAll('.sakka-bar-reader-toggle').forEach(function (group) {
             group.querySelectorAll('button').forEach(function (b) {
                 b.addEventListener('click', function () {
                     group.querySelectorAll('button').forEach(function (x) { x.classList.remove('active'); });
@@ -151,33 +221,21 @@
                     var val = b.dataset.val;
                     settings[setting] = val;
                     save(settings);
-
-                    if (setting === '_mode') {
-                        // Reload to switch between float and bar
-                        location.reload();
-                    } else {
-                        apply(setting, val);
-                    }
+                    if (setting === 'bar-style') { location.reload(); }
+                    else { apply(setting, val); }
                 });
             });
         });
     }
 
-    // ── Apply a single setting ────────────────────────────────────────
+    // ── Apply settings ────────────────────────────────────────────────
+
     function apply(setting, val) {
         switch (setting) {
-            case 'toc':
-                if (toc) toc.classList.toggle('hidden', val === 'off');
-                break;
-            case 'font':
-                root.setAttribute('data-font', val === 'serif' ? 'serif' : '');
-                break;
-            case 'fontsize':
-                root.setAttribute('data-fontsize', val === 'medium' ? '' : val);
-                break;
-            case 'width':
-                root.setAttribute('data-width', val === 'normal' ? '' : val);
-                break;
+            case 'toc': if (toc) toc.classList.toggle('hidden', val === 'off'); break;
+            case 'font': root.setAttribute('data-font', val === 'serif' ? 'serif' : ''); break;
+            case 'fontsize': root.setAttribute('data-fontsize', val === 'medium' ? '' : val); break;
+            case 'width': root.setAttribute('data-width', val === 'normal' ? '' : val); break;
         }
     }
 
@@ -188,7 +246,81 @@
         if (toc && s.toc === 'off') toc.classList.add('hidden');
     }
 
-    // ── Scroll spy for floating TOC ───────────────────────────────────
+    // ── Auth check + admin injection ──────────────────────────────────
+
+    var token = localStorage.getItem('sakka_token');
+    if (token) {
+        fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } })
+            .then(function (res) {
+                if (res.status === 401) { localStorage.removeItem('sakka_token'); return null; }
+                if (!res.ok) return null;
+                return res.json();
+            })
+            .then(function (user) { if (user) injectAdmin(user, token); })
+            .catch(function () {});
+    }
+
+    function injectAdmin(user, authToken) {
+        // Show the bar on non-post pages now that we know user is admin
+        if (deferUntilAuth) container.removeAttribute('hidden');
+        var slot = document.getElementById('sakka-admin-slot');
+        var stripSlot = document.getElementById('sakka-strip-admin-slot');
+
+        var editMeta = document.querySelector('meta[name="sakka-edit"]');
+        var editPath = editMeta ? editMeta.content : null;
+        var adminMeta = document.querySelector('meta[name="sakka-admin"]');
+        var adminPath = adminMeta ? adminMeta.content : null;
+
+        var editUrl, editLabel;
+        if (editPath) { editUrl = '/_kanri/editor/' + editPath; editLabel = 'Edit this page'; }
+        else if (adminPath) { editUrl = '/_kanri/' + adminPath; editLabel = 'Space settings'; }
+        else { editUrl = '/_kanri/'; editLabel = 'Dashboard'; }
+
+        // Floating mode: admin section inside the popover
+        if (slot) {
+            var html = '<div class="sakka-bar-section-label">Admin</div>'
+                + '<nav class="sakka-bar-nav">'
+                + '<a href="' + editUrl + '" class="primary sakka-bar-edit-link">' + editLabel + '</a>';
+            if (editUrl !== '/_kanri/') {
+                html += '<a href="/_kanri/" class="sakka-bar-dashboard-link">Dashboard</a>';
+            }
+            html += '</nav><div class="sakka-bar-footer">'
+                + '<span class="sakka-bar-user">' + (user.username || 'admin') + '</span>'
+                + '<button class="sakka-bar-rebuild" title="Rebuild site">Rebuild</button>'
+                + '</div><div class="sakka-bar-divider"></div>';
+            slot.innerHTML = html;
+        }
+
+        // Strip mode: inline admin links in the strip
+        if (stripSlot) {
+            var shtml = '<a href="' + editUrl + '" class="sakka-bar-edit">' + editLabel + '</a>';
+            if (editUrl !== '/_kanri/') {
+                shtml += '<a href="/_kanri/" class="sakka-bar-brand">Dashboard</a>';
+            }
+            shtml += '<button class="sakka-bar-rebuild" title="Rebuild">Rebuild</button>'
+                + '<span class="sakka-bar-user">' + (user.username || 'admin') + '</span>';
+            stripSlot.innerHTML = shtml;
+        }
+
+        // Wire rebuild buttons
+        container.querySelectorAll('.sakka-bar-rebuild').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                btn.disabled = true; btn.textContent = 'Building\u2026';
+                fetch('/api/build', { method: 'POST', headers: { Authorization: 'Bearer ' + authToken } })
+                    .then(function (res) {
+                        btn.textContent = res.ok ? 'Done' : 'Failed';
+                        setTimeout(function () { btn.textContent = 'Rebuild'; btn.disabled = false; }, 2000);
+                    })
+                    .catch(function () {
+                        btn.textContent = 'Error';
+                        setTimeout(function () { btn.textContent = 'Rebuild'; btn.disabled = false; }, 2000);
+                    });
+            });
+        });
+    }
+
+    // ── TOC scroll spy ────────────────────────────────────────────────
+
     if (!toc) return;
     var headings = document.querySelectorAll('.post-body h2, .post-body h3, .post-body h4');
     var tocLinks = toc.querySelectorAll('a');
@@ -197,7 +329,6 @@
         var id = a.getAttribute('href');
         if (id && id.charAt(0) === '#') tocMap[id.slice(1)] = a;
     });
-
     var ticking = false;
     function updateSpy() {
         var scrollY = window.scrollY + 120;
@@ -209,7 +340,6 @@
         if (active && tocMap[active]) tocMap[active].classList.add('active');
         ticking = false;
     }
-
     window.addEventListener('scroll', function () {
         if (!ticking) { requestAnimationFrame(updateSpy); ticking = true; }
     }, { passive: true });

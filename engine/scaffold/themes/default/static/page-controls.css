@@ -1,0 +1,395 @@
+/* ── Site controls (reader.js) — floating button + top strip ──────────────── */
+/* Default (no theme / homepage): dark navy + blue accents.                    */
+/* On post/wiki pages reader.js adds .sakka-bar--reader which picks up the     */
+/* active theme's CSS variables for a native look.                             */
+
+.sakka-bar {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    /* ── Color system: internal vars with hardcoded defaults ─────────── */
+    --bar-bg: rgba(15, 23, 42, 0.95);
+    --bar-bg-solid: #0f172a;
+    --bar-fg: #e2e8f0;
+    --bar-muted: #94a3b8;
+    --bar-dim: #64748b;
+    --bar-section: #475569;
+    --bar-border: rgba(255,255,255,0.06);
+    --bar-hover: rgba(255,255,255,0.08);
+    --bar-shadow: 0 4px 24px rgba(0,0,0,0.25);
+    --bar-shadow-sm: 0 2px 12px rgba(0,0,0,0.2);
+    --bar-radius: var(--radius, 12px);
+    /* ── Accent: blue by default (admin mode) ───────────────────────── */
+    --bar-accent: #60a5fa;
+    --bar-accent-hover: #93c5fd;
+    --bar-accent-bg: rgba(96,165,250,0.1);
+    --bar-accent-bg-hover: rgba(96,165,250,0.18);
+}
+
+/* Reader mode: inherit the active theme's palette */
+.sakka-bar--reader {
+    --bar-bg: color-mix(in srgb, var(--bg, #0f172a) 94%, transparent);
+    --bar-bg-solid: var(--bg, #0f172a);
+    --bar-fg: var(--fg, #e2e8f0);
+    --bar-muted: var(--muted, #94a3b8);
+    --bar-dim: var(--muted, #64748b);
+    --bar-section: var(--muted, #475569);
+    --bar-border: var(--border, rgba(255,255,255,0.06));
+    --bar-hover: color-mix(in srgb, var(--fg, #fff) 8%, transparent);
+    --bar-shadow: var(--shadow-lg, 0 4px 24px rgba(0,0,0,0.25));
+    --bar-shadow-sm: var(--shadow, 0 2px 12px rgba(0,0,0,0.2));
+    /* Accent follows theme */
+    --bar-accent: var(--accent, #60a5fa);
+    --bar-accent-hover: var(--accent, #93c5fd);
+    --bar-accent-bg: color-mix(in srgb, var(--accent, #60a5fa) 12%, transparent);
+    --bar-accent-bg-hover: color-mix(in srgb, var(--accent, #60a5fa) 20%, transparent);
+}
+
+.sakka-bar[hidden] { display: none !important; }
+.sakka-bar a { text-decoration: none; }
+
+/* ── Floating variant (bottom-right) ─────────────────────────────────────── */
+
+.sakka-bar--floating {
+    position: fixed;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    z-index: 9999;
+    font-size: 13px;
+}
+
+/* FAB button */
+.sakka-bar--floating .sakka-bar-toggle {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--bar-bg);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--bar-border);
+    color: var(--bar-fg);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--bar-shadow-sm);
+    transition: color 0.15s, transform 0.2s;
+}
+.sakka-bar--floating .sakka-bar-toggle:hover {
+    color: var(--bar-fg);
+    transform: scale(1.05);
+}
+.sakka-bar--floating .sakka-bar-toggle[aria-expanded="true"] {
+    color: var(--bar-accent);
+}
+
+/* Popover panel */
+.sakka-bar--floating .sakka-bar-panel {
+    position: absolute;
+    bottom: 48px;
+    right: 0;
+    width: 260px;
+    background: var(--bar-bg);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--bar-border);
+    border-radius: var(--bar-radius);
+    box-shadow: var(--bar-shadow);
+    overflow: hidden;
+    transform: translateY(8px) scale(0.95);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.sakka-bar--floating .sakka-bar-panel.open {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* ── Shared panel content ────────────────────────────────────────────────── */
+
+.sakka-bar-section-label {
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--bar-section);
+    padding: 10px 14px 4px;
+}
+.sakka-bar-nav {
+    padding: 4px 6px;
+}
+.sakka-bar-nav a,
+.sakka-bar-nav button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 6px;
+    color: var(--bar-muted);
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    text-align: left;
+}
+.sakka-bar-nav a:hover,
+.sakka-bar-nav button:hover {
+    background: var(--bar-hover);
+    color: var(--bar-fg);
+}
+.sakka-bar-nav a.primary { color: var(--bar-accent); }
+.sakka-bar-nav a.primary:hover {
+    background: var(--bar-accent-bg);
+    color: var(--bar-accent-hover);
+}
+.sakka-bar-divider {
+    height: 1px;
+    background: var(--bar-border);
+    margin: 4px 0;
+}
+
+/* Reader setting rows */
+.sakka-bar-reader-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px;
+}
+.sakka-bar-reader-row .label {
+    color: var(--bar-muted);
+    font-size: 12px;
+    min-width: 46px;
+    flex-shrink: 0;
+}
+.sakka-bar-reader-toggle {
+    display: flex;
+    flex: 1;
+    gap: 2px;
+    background: var(--bar-hover);
+    border-radius: 6px;
+    padding: 2px;
+}
+.sakka-bar-reader-toggle button {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    padding: 0 4px;
+    border: none;
+    background: none;
+    color: var(--bar-dim);
+    font-size: 11px;
+    line-height: 24px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+/* Size buttons: all same height, text pinned to bottom */
+.sakka-bar-reader-toggle[data-setting="fontsize"] button {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    line-height: 1;
+    padding-bottom: 3px;
+    transition: background 0.15s, color 0.15s;
+}
+.sakka-bar-reader-toggle button.active {
+    background: var(--bar-accent);
+    color: #fff;
+}
+
+/* Footer: username + rebuild */
+.sakka-bar-footer {
+    padding: 4px 6px 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.sakka-bar-footer .sakka-bar-user {
+    color: var(--bar-dim);
+    font-size: 11px;
+    padding: 0 8px;
+}
+.sakka-bar-footer .sakka-bar-rebuild {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: none;
+    background: var(--bar-accent-bg);
+    color: var(--bar-accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+.sakka-bar-footer .sakka-bar-rebuild:hover {
+    background: var(--bar-accent-bg-hover);
+}
+.sakka-bar-footer .sakka-bar-rebuild:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+/* ── Strip variant (top bar) ─────────────────────────────────────────────── */
+
+.sakka-bar--strip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 9999;
+    background: var(--bar-bg-solid);
+    border-bottom: 1px solid var(--bar-border);
+    color: var(--bar-muted);
+    font-size: 12px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 2px;
+}
+.sakka-bar--strip .sakka-bar-strip-inner {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+}
+.sakka-bar--strip a,
+.sakka-bar--strip button {
+    color: var(--bar-muted);
+    text-decoration: none;
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    transition: background 0.15s, color 0.15s;
+    white-space: nowrap;
+}
+.sakka-bar--strip a:hover,
+.sakka-bar--strip button:hover {
+    background: var(--bar-hover);
+    color: var(--bar-fg);
+}
+.sakka-bar--strip .sakka-bar-brand { color: var(--bar-accent); font-weight: 600; }
+.sakka-bar--strip .sakka-bar-edit { color: var(--bar-accent); }
+.sakka-bar--strip .sakka-bar-edit:hover { color: var(--bar-accent-hover); background: var(--bar-accent-bg); }
+.sakka-bar--strip .sakka-bar-rebuild:disabled { opacity: 0.5; cursor: wait; }
+.sakka-bar--strip .sakka-bar-spacer { flex: 1; }
+.sakka-bar--strip .sakka-bar-user { color: var(--bar-dim); font-size: 11px; padding: 3px 6px; }
+.sakka-bar--strip .sakka-bar-reader-dropdown { position: relative; }
+.sakka-bar--strip .sakka-bar-reader-btn {
+    color: var(--bar-muted);
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.sakka-bar--strip .sakka-bar-reader-btn:hover { background: var(--bar-hover); color: var(--bar-fg); }
+.sakka-bar--strip .sakka-bar-reader-panel {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 4px;
+    width: 260px;
+    background: var(--bar-bg);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--bar-border);
+    border-radius: 8px;
+    box-shadow: var(--bar-shadow);
+    padding: 10px;
+    display: none;
+    overflow: hidden;
+    z-index: 100;
+}
+.sakka-bar--strip .sakka-bar-reader-panel.open { display: block; }
+body.sakka-bar-strip-active { padding-top: 28px !important; }
+
+/* ── Mobile: bottom sheet instead of dropdown ──────────────────────────────── */
+
+@media (max-width: 767px) {
+    /* Backdrop overlay */
+    .sakka-bar-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0,0,0,0.5);
+        z-index: 9998;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s ease;
+    }
+    .sakka-bar-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* Override strip dropdown → bottom sheet */
+    .sakka-bar--strip .sakka-bar-reader-panel {
+        position: fixed;
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        max-height: 60vh;
+        margin-top: 0;
+        border-radius: var(--bar-radius) var(--bar-radius) 0 0;
+        padding: 8px 16px 24px;
+        transform: translateY(100%);
+        display: block;
+        opacity: 1;
+        overflow-y: auto;
+        z-index: 9999;
+        transition: transform 0.3s ease;
+    }
+    .sakka-bar--strip .sakka-bar-reader-panel.open {
+        transform: translateY(0);
+    }
+
+    /* Drag handle */
+    .sakka-bar-sheet-handle {
+        display: block;
+        width: 36px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--bar-dim);
+        margin: 4px auto 12px;
+    }
+
+    /* Bigger touch targets on mobile */
+    .sakka-bar-reader-toggle button {
+        height: 32px;
+        line-height: 32px;
+        font-size: 13px;
+    }
+    .sakka-bar-reader-row {
+        padding: 8px 4px;
+    }
+    .sakka-bar-reader-row .label {
+        font-size: 13px;
+    }
+}
+
+/* Hide drag handle on desktop */
+@media (min-width: 768px) {
+    .sakka-bar-sheet-handle { display: none; }
+}
+
+/* Hide old theme reader settings when unified bar is active */
+#reader-settings-btn,
+#reader-settings-popover,
+.reader-settings-btn,
+.reader-popover { display: none !important; }

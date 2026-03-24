@@ -178,12 +178,11 @@ pub fn build(
 
     println!("Rendering pages...");
 
-    // Admin bar + canary injection closure — captures config values once
+    // Page script injection closure — captures config values once
     let base_url = graph.config().base_url.as_str();
-    let bar_style = graph.config().admin_bar_style.as_deref().unwrap_or("floating");
     let canary = canary_secret.map(|s| s.to_string());
     let bar = |html: &str, edit: Option<&str>, admin: Option<&str>, page_path: &str| -> String {
-        let mut out = crate::admin_bar::inject_admin_bar(html, base_url, bar_style, edit, admin);
+        let mut out = crate::page_controls::inject_page_scripts(html, base_url, edit, admin);
         #[cfg(feature = "serve")]
         if let Some(ref secret) = canary {
             out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
@@ -606,11 +605,14 @@ fn minify_css(input: &str) -> String {
             while i < len && bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
-            // Only emit a space if needed between tokens (not around punctuation)
+            // Only emit a space if needed between tokens (not around punctuation).
+            // Two lists: space after `)` must be preserved (multi-value transform,
+            // color-mix arguments like `var(...) 12%`), but space before `)` can go.
             let prev = out.as_bytes().last().copied().unwrap_or(0);
             let next = if i < len { bytes[i] } else { 0 };
-            let punctuation = b"{};:,>+~()!@";
-            if !punctuation.contains(&prev) && !punctuation.contains(&next) && !out.is_empty() {
+            let strip_space_after = b"{};:,>+~(!@";  // no `)` — keep space after it
+            let strip_space_before = b"{};:,>+~()!@";
+            if !strip_space_after.contains(&prev) && !strip_space_before.contains(&next) && !out.is_empty() {
                 out.push(' ');
             }
             continue;
@@ -1425,6 +1427,19 @@ mod tests {
         // Should collapse to something like "a{color:red;}"
         assert!(!out.contains(" {"));
         assert!(!out.contains(": "));
+    }
+
+    #[test]
+    fn minify_css_preserves_space_after_closing_paren() {
+        // Multi-value transform: space between functions is required
+        let input = "a { transform: translateY(8px) scale(0.95); }";
+        let out = minify_css(input);
+        assert!(out.contains("translateY(8px) scale(0.95)"), "got: {out}");
+
+        // color-mix: space before percentage is required
+        let input2 = "a { color: color-mix(in srgb, var(--a) 12%, transparent); }";
+        let out2 = minify_css(input2);
+        assert!(out2.contains("var(--a) 12%"), "got: {out2}");
     }
 
     // ── JS comment stripper ──────────────────────────────────────────
