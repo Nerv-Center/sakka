@@ -1,10 +1,12 @@
 // Reader-facing search — fetches /search-index.json, filters client-side.
-// Triggered by Ctrl+K (Windows/Linux) or ⌘K (Mac), or clicking the search button.
+// Triggered by Ctrl+K (Windows/Linux) or Cmd+K (Mac), or clicking the search button.
 (function () {
   'use strict';
 
   var INDEX_URL = (document.querySelector('meta[name="base-url"]') || {}).content || '';
   INDEX_URL = INDEX_URL.replace(/\/$/, '') + '/search-index.json';
+
+  var TYPE_LABELS = { blog: 'Post', wiki: 'Wiki', notes: 'Note' };
 
   var index = null;   // cached after first fetch
   var modal = null;
@@ -20,9 +22,9 @@
     overlay.setAttribute('aria-label', 'Search');
     overlay.innerHTML =
       '<div id="search-box">' +
-        '<input id="search-input" type="search" placeholder="Search…" autocomplete="off" spellcheck="false">' +
+        '<input id="search-input" type="search" placeholder="Search\u2026" autocomplete="off" spellcheck="false">' +
         '<ul id="search-results" role="listbox"></ul>' +
-        '<p id="search-hint">Type to search posts, tags, and spaces</p>' +
+        '<p id="search-hint">Search posts, wiki pages, notes, tags, and spaces</p>' +
       '</div>';
 
     overlay.addEventListener('click', function (e) {
@@ -60,14 +62,19 @@
       .then(function (r) { return r.json(); })
       .then(function (data) {
         index = data.map(function (e) {
+          var typeLabel = TYPE_LABELS[e.type] || 'Post';
           return {
-            title:   e.title   || '',
-            url:     e.url     || '',
-            summary: e.summary || '',
-            tags:    (e.tags   || []).join(' '),
-            space:   e.space   || '',
+            title:    e.title    || '',
+            url:      e.url      || '',
+            summary:  e.summary  || '',
+            tags:     (e.tags    || []).join(' '),
+            space:    e.space    || '',
+            type:     e.type     || 'blog',
+            typeLabel: typeLabel,
+            category: e.category || '',
             _lc:     ((e.title || '') + ' ' + (e.summary || '') + ' ' +
-                      (e.tags || []).join(' ') + ' ' + (e.space || '')).toLowerCase(),
+                      (e.tags || []).join(' ') + ' ' + (e.space || '') + ' ' +
+                      typeLabel + ' ' + (e.category || '')).toLowerCase(),
           };
         });
         // Re-run filter if user already typed something
@@ -92,7 +99,7 @@
     if (!matched.length) {
       var li = document.createElement('li');
       li.className = 'search-no-results';
-      li.textContent = 'No results for "' + input.value + '"';
+      li.textContent = 'No results for \u201c' + input.value + '\u201d';
       results.appendChild(li);
       return;
     }
@@ -112,15 +119,29 @@
       a.href  = e.url;
       a.setAttribute('role', 'option');
 
+      var topRow = document.createElement('span');
+      topRow.className = 'search-title-row';
+
       var titleEl = document.createElement('span');
       titleEl.className = 'search-title';
       titleEl.textContent = e.title;
 
+      var typeEl = document.createElement('span');
+      typeEl.className = 'search-type search-type--' + e.type;
+      typeEl.textContent = e.typeLabel;
+
+      topRow.appendChild(titleEl);
+      topRow.appendChild(typeEl);
+
+      var metaParts = [e.space];
+      if (e.category) metaParts.push(e.category);
+      if (e.summary) metaParts.push(e.summary);
+
       var metaEl = document.createElement('span');
       metaEl.className = 'search-meta';
-      metaEl.textContent = e.space + (e.summary ? ' — ' + e.summary : '');
+      metaEl.textContent = metaParts.join(' \u2014 ');
 
-      a.appendChild(titleEl);
+      a.appendChild(topRow);
       a.appendChild(metaEl);
       li.appendChild(a);
       results.appendChild(li);

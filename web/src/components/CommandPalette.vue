@@ -53,23 +53,45 @@ const groupedResults = computed((): GroupedResult[] => {
   }
 
   if (q) {
-    const postItems = props.posts
-      .filter(p =>
-        p.title.toLowerCase().includes(q) ||
-        p.slug.toLowerCase().includes(q) ||
-        p.space.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q),
-      )
-      .map(p => ({
+    // Build space type lookup
+    const spaceTypeMap = new Map(props.spaces.map(s => [s.slug, s.space_type]))
+
+    const typeConfig: Record<string, { label: string; icon: string }> = {
+      wiki:  { label: 'Wiki Pages', icon: 'i-carbon-book' },
+      notes: { label: 'Notes',      icon: 'i-carbon-notebook' },
+      blog:  { label: 'Posts',       icon: 'i-carbon-document' },
+    }
+
+    // Group content by space type
+    const byType = new Map<string, PaletteItem[]>()
+    for (const p of props.posts) {
+      const matchText = [p.title, p.slug, p.space, p.category, ...p.tags]
+        .join(' ').toLowerCase()
+      if (!matchText.includes(q)) continue
+
+      const spaceType = spaceTypeMap.get(p.space) || 'blog'
+      const cfg = typeConfig[spaceType] || typeConfig.blog
+      const item: PaletteItem = {
         id: `post-${p.space}-${p.category}-${p.slug}`,
         label: p.title || p.slug,
         description: `${p.space} / ${p.category}`,
-        icon: 'i-carbon-document',
+        icon: cfg.icon,
         action: () => router.push(`/editor/${p.space}/${p.category}/${p.slug}`),
-      }))
-    if (postItems.length) {
-      results.push({ label: 'Posts', startIndex: idx, items: postItems })
-      idx += postItems.length
+      }
+
+      const group = byType.get(spaceType) || []
+      group.push(item)
+      byType.set(spaceType, group)
+    }
+
+    // Emit groups in display order: posts, wiki, notes
+    for (const type of ['blog', 'wiki', 'notes']) {
+      const items = byType.get(type)
+      if (items?.length) {
+        const cfg = typeConfig[type] || typeConfig.blog
+        results.push({ label: cfg.label, startIndex: idx, items })
+        idx += items.length
+      }
     }
 
     const spaceItems = props.spaces

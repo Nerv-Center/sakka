@@ -992,7 +992,8 @@ fn generate_search_index(graph: &ContentGraph) -> String {
         if !space_data.config.is_public() {
             continue;
         }
-        for (cat_id, _) in graph.categories_of(space_id) {
+        let space_type = &space_data.config.space_type;
+        for (cat_id, cat_data) in graph.categories_of(space_id) {
             for (content_id, content_data) in graph.contents_of(cat_id) {
                 let fm = &content_data.frontmatter;
                 if fm.visibility != "public" {
@@ -1005,6 +1006,8 @@ fn generate_search_index(graph: &ContentGraph) -> String {
                     "summary": fm.summary,
                     "tags": fm.tags,
                     "space": space_data.config.name,
+                    "type": space_type,
+                    "category": cat_data.config.name,
                 }));
             }
         }
@@ -1560,6 +1563,106 @@ mod tests {
                 prop_assert!(out.contains(&content), "string content lost: {}", out);
             }
         }
+    }
+
+    // ── Search index ────────────────────────────────────────────────
+
+    /// Build a ContentGraph with spaces of specific types.
+    /// Each entry is (space_slug, space_type, category_slug, file_stem, title).
+    fn graph_with_typed_spaces(
+        entries: &[(&str, &str, &str, &str, &str)],
+    ) -> (TempDir, ContentGraph) {
+        let tmp = TempDir::new().unwrap();
+        for (space, space_type, cat, stem, title) in entries {
+            let space_dir = tmp.path().join(space);
+            let cat_dir = space_dir.join(cat);
+            fs::create_dir_all(&cat_dir).unwrap();
+            // Write _space.toml with space_type
+            let space_toml = format!(
+                "name = \"{space}\"\nspace_type = \"{space_type}\"\n"
+            );
+            fs::write(space_dir.join("_space.toml"), &space_toml).unwrap();
+            // Write _category.toml
+            fs::write(
+                cat_dir.join("_category.toml"),
+                format!("name = \"{cat}\"\n"),
+            ).unwrap();
+            // Write content file
+            let content = format!(
+                "---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\n---\n= {title}"
+            );
+            fs::write(cat_dir.join(format!("{stem}.typ")), content).unwrap();
+        }
+        let graph = ContentGraph::load(tmp.path(), minimal_config(), false, None).unwrap();
+        (tmp, graph)
+    }
+
+    #[test]
+    fn search_index_includes_type_and_category() {
+        let (_tmp, graph) = graph_with_typed_spaces(&[
+            ("myblog", "blog", "tutorials", "hello", "Hello World"),
+            ("mywiki", "wiki", "guides", "install", "Install Guide"),
+            ("mynotes", "notes", "general", "idea", "Random Idea"),
+        ]);
+        let json = generate_search_index(&graph);
+        let entries: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(entries.len(), 3);
+
+        // Find each entry and verify type + category
+        let blog_entry = entries.iter().find(|e| e["title"] == "Hello World").unwrap();
+        assert_eq!(blog_entry["type"], "blog");
+        assert_eq!(blog_entry["category"], "tutorials");
+
+        let wiki_entry = entries.iter().find(|e| e["title"] == "Install Guide").unwrap();
+        assert_eq!(wiki_entry["type"], "wiki");
+        assert_eq!(wiki_entry["category"], "guides");
+
+        let notes_entry = entries.iter().find(|e| e["title"] == "Random Idea").unwrap();
+        assert_eq!(notes_entry["type"], "notes");
+        assert_eq!(notes_entry["category"], "general");
+    }
+
+    #[test]
+    fn search_index_excludes_private_content() {
+        let tmp = TempDir::new().unwrap();
+        let space_dir = tmp.path().join("secret");
+        let cat_dir = space_dir.join("stuff");
+        fs::create_dir_all(&cat_dir).unwrap();
+        fs::write(
+            space_dir.join("_space.toml"),
+            "name = \"Secret\"\nspace_type = \"blog\"\nvisibility = \"private\"\n",
+        ).unwrap();
+        fs::write(
+            cat_dir.join("_category.toml"),
+            "name = \"stuff\"\n",
+        ).unwrap();
+        fs::write(
+            cat_dir.join("hidden.typ"),
+            "---\ntitle = \"Hidden\"\ndate = \"2026-01-01\"\n---\n= Hidden",
+        ).unwrap();
+        let graph = ContentGraph::load(tmp.path(), minimal_config(), false, None).unwrap();
+        let json = generate_search_index(&graph);
+        let entries: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+        assert!(entries.is_empty(), "private space content must not appear in search index");
+    }
+
+    #[test]
+    fn search_index_has_correct_fields() {
+        let (_tmp, graph) = graph_with_posts(&[
+            ("blog", "misc", "hello", "Hello World", "= Hello"),
+        ]);
+        let json = generate_search_index(&graph);
+        let entries: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+        assert_eq!(entries.len(), 1);
+
+        let entry = &entries[0];
+        assert_eq!(entry["title"], "Hello World");
+        assert!(entry["url"].as_str().unwrap().contains("hello"));
+        assert!(entry.get("space").is_some());
+        assert!(entry.get("type").is_some());
+        assert!(entry.get("category").is_some());
+        assert!(entry.get("tags").is_some());
     }
 
 }

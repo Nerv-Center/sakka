@@ -299,7 +299,27 @@ a.broadsheet-col-article:hover, a.wiki-lane-page:hover {
     outline: none;
 }
 
+.search-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
 .search-title { font-weight: 600; }
+.search-type {
+    flex-shrink: 0;
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.25rem;
+    background: var(--border);
+    color: var(--muted);
+}
+.search-type--wiki { background: #e8f0fe; color: #1a73e8; }
+.search-type--notes { background: #fef7e0; color: #b06d00; }
+[data-theme="dark"] .search-type--wiki { background: #1e3a5f; color: #8ab4f8; }
+[data-theme="dark"] .search-type--notes { background: #3e2e00; color: #fdd663; }
 .search-meta {
     font-size: 0.8rem;
     color: var(--muted);
