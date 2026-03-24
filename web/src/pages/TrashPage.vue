@@ -8,10 +8,11 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
+import DataTable from '@/components/ui/DataTable.vue'
+import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useLocale } from '@/composables/useLocale'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useConfirmAction } from '@/composables/useConfirmAction'
-import { useSelection } from '@/composables/useSelection'
 import { toErrorMessage } from '@/utils/error'
 
 const { formatRelative } = useLocale()
@@ -25,15 +26,30 @@ const { loading } = usePageLoad(async () => {
 
 const headerCount = computed(() => `${items.value.length} items`)
 
-// --- Selection ---
 function itemKey(p: TrashedPost) {
   return `${p.space}/${p.category}/${p.slug}`
 }
 
-const { selected, allSelected, toggleSelectAll, toggleSelect, clearSelection } =
-  useSelection(() => items.value, itemKey)
+// ── DataTable ───────────────────────────────────────────────────────────────
 
-// --- Restore ---
+const columns: ColumnDef[] = [
+  { key: 'title', label: 'Title', sortable: true },
+  { key: 'space', label: 'Original location', sortable: true },
+  { key: 'deleted_at', label: 'Deleted', sortable: true },
+  { key: '_actions', label: '', sortable: false },
+]
+
+const table = useDataTable<TrashedPost>({
+  rows: items,
+  columns,
+  keyFn: itemKey,
+  searchFields: ['title', 'space', 'category', 'slug', 'tags'],
+  defaultSort: { column: 'deleted_at', direction: 'desc' },
+  pageSize: 25,
+})
+
+// ── Restore ─────────────────────────────────────────────────────────────────
+
 const restoring = ref(false)
 
 async function restoreOne(post: TrashedPost) {
@@ -51,12 +67,13 @@ async function restoreOne(post: TrashedPost) {
 async function restoreSelected() {
   restoring.value = true
   try {
-    const toRestore = items.value.filter(p => selected.value.has(itemKey(p)))
+    const toRestore = items.value.filter(p => table.isSelected(p))
     for (const p of toRestore) {
       await restorePost(p.space, p.category, p.slug)
     }
     const restoredKeys = new Set(toRestore.map(itemKey))
     items.value = items.value.filter(p => !restoredKeys.has(itemKey(p)))
+    table.clear()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Restore failed')
   } finally {
@@ -64,7 +81,8 @@ async function restoreSelected() {
   }
 }
 
-// --- Permanent delete ---
+// ── Permanent delete ────────────────────────────────────────────────────────
+
 const destroyAction = useConfirmAction<TrashedPost[]>()
 
 function askDestroyOne(post: TrashedPost) {
@@ -72,7 +90,7 @@ function askDestroyOne(post: TrashedPost) {
 }
 
 function askDestroySelected() {
-  const toDestroy = items.value.filter(p => selected.value.has(itemKey(p)))
+  const toDestroy = table.selectedRows.value
   if (toDestroy.length > 0) destroyAction.request(toDestroy)
 }
 
@@ -84,13 +102,13 @@ async function executeDestroy() {
       }
       const destroyedKeys = new Set(posts.map(itemKey))
       items.value = items.value.filter(p => !destroyedKeys.has(itemKey(p)))
+      table.clear()
     } catch (e: unknown) {
       error.value = toErrorMessage(e, 'Delete failed')
       throw e
     }
   })
 }
-
 </script>
 
 <template>
@@ -100,7 +118,7 @@ async function executeDestroy() {
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
 
     <!-- Bulk action bar -->
-    <BulkActionBar v-if="selected.size > 0" :count="selected.size" @clear="clearSelection">
+    <BulkActionBar v-if="table.someSelected.value" :count="table.selected.value.size" @clear="table.clear">
       <button
         class="px-2.5 py-1 text-xs rounded-md bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer transition-colors border-none flex items-center gap-1"
         :disabled="restoring"
@@ -121,84 +139,81 @@ async function executeDestroy() {
     <!-- Loading -->
     <LoadingPlaceholder v-if="loading" text="Loading trash..." />
 
-    <!-- Empty -->
-    <EmptyState v-else-if="items.length === 0 && !error" icon="i-carbon-trash-can">
-      Trash is empty.
-    </EmptyState>
+    <template v-else>
+      <!-- Search -->
+      <div v-if="items.length > 0" class="mb-4">
+        <input
+          v-model="table.search.value"
+          type="text"
+          placeholder="Search trash..."
+          class="w-full max-w-sm px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400"
+        />
+      </div>
 
-    <!-- Table -->
-    <div v-else class="bg-white rounded-lg border border-gray-200 overflow-hidden">
-      <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b border-gray-200 bg-gray-50">
-            <th class="py-2.5 px-3 w-8">
-              <input
-                type="checkbox"
-                :checked="allSelected"
-                class="accent-indigo-500 cursor-pointer"
-                @change="toggleSelectAll"
+      <DataTable
+        selectable
+        :rows="table.rows.value"
+        :columns="table.visibleColumns.value"
+        :sort="table.sort.value"
+        :page="table.page.value"
+        :total-pages="table.totalPages.value"
+        :has-next="table.hasNext.value"
+        :has-prev="table.hasPrev.value"
+        :total-count="table.filtered.value.length"
+        :selected="table.selected.value"
+        :all-selected="table.allSelected.value"
+        :some-selected="table.someSelected.value"
+        @sort="table.toggleSort"
+        @next-page="table.nextPage"
+        @prev-page="table.prevPage"
+        @select="table.toggle"
+        @select-all="table.toggleAll"
+      >
+        <template #row="{ row }">
+          <td class="px-4 py-2.5">
+            <span class="font-medium text-gray-900">{{ row.title }}</span>
+            <div v-if="row.tags?.length" class="flex flex-wrap gap-1 mt-0.5">
+              <span
+                v-for="tag in row.tags"
+                :key="tag"
+                class="inline-block px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-500"
+              >{{ tag }}</span>
+            </div>
+          </td>
+          <td class="px-4 py-2.5 font-mono text-xs text-gray-500">
+            {{ row.space }}/{{ row.category }}
+          </td>
+          <td class="px-4 py-2.5 text-gray-500 text-xs">
+            {{ formatRelative(row.deleted_at) }}
+          </td>
+          <td class="px-4 py-2.5 text-right">
+            <div class="flex items-center justify-end gap-0.5">
+              <button
+                class="text-gray-400 hover:text-emerald-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-emerald-50 transition-colors"
+                :disabled="restoring"
+                title="Restore"
+                @click="restoreOne(row)"
               >
-            </th>
-            <th class="text-left py-2.5 px-4 font-medium text-gray-500">Title</th>
-            <th class="text-left py-2.5 px-4 font-medium text-gray-500">Original location</th>
-            <th class="text-left py-2.5 px-4 font-medium text-gray-500">Deleted</th>
-            <th class="w-24"></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="item in items"
-            :key="itemKey(item)"
-            class="border-b border-gray-100 hover:bg-gray-50 transition-colors"
-            :class="selected.has(itemKey(item)) ? 'bg-indigo-50/50' : ''"
-          >
-            <td class="py-2.5 px-3">
-              <input
-                type="checkbox"
-                :checked="selected.has(itemKey(item))"
-                class="accent-indigo-500 cursor-pointer"
-                @change="toggleSelect(item)"
+                <div class="i-carbon-undo text-sm"></div>
+              </button>
+              <button
+                class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+                title="Delete permanently"
+                @click.stop="askDestroyOne(row)"
               >
-            </td>
-            <td class="py-2.5 px-4">
-              <span class="font-medium text-gray-900">{{ item.title }}</span>
-              <div class="flex flex-wrap gap-1 mt-0.5">
-                <span
-                  v-for="tag in item.tags"
-                  :key="tag"
-                  class="inline-block px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-500"
-                >{{ tag }}</span>
-              </div>
-            </td>
-            <td class="py-2.5 px-4 font-mono text-xs text-gray-500">
-              {{ item.space }}/{{ item.category }}
-            </td>
-            <td class="py-2.5 px-4 text-gray-500 text-xs">
-              {{ formatRelative(item.deleted_at) }}
-            </td>
-            <td class="py-2.5 px-4 text-right">
-              <div class="flex items-center justify-end gap-0.5">
-                <button
-                  class="text-gray-400 hover:text-emerald-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-emerald-50 transition-colors"
-                  :disabled="restoring"
-                  @click="restoreOne(item)"
-                  title="Restore"
-                >
-                  <div class="i-carbon-undo text-sm"></div>
-                </button>
-                <button
-                  class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
-                  @click.stop="askDestroyOne(item)"
-                  title="Delete permanently"
-                >
-                  <div class="i-carbon-close text-sm"></div>
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+                <div class="i-carbon-close text-sm"></div>
+              </button>
+            </div>
+          </td>
+        </template>
+
+        <template #empty>
+          <EmptyState icon="i-carbon-trash-can">
+            Trash is empty.
+          </EmptyState>
+        </template>
+      </DataTable>
+    </template>
   </div>
 
   <!-- Permanent delete confirmation -->
