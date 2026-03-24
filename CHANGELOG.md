@@ -2,6 +2,47 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.63.0 - 2026-03-24
+#### Features
+- unified search with content type badges and category context - (31325a2) - 0xdev
+- Simple Icons contact icon system with auto-detect - (12e97ee) - 0xdev
+- unified page controls — reader settings + admin bar in one FAB - (396d6db) - 0xdev
+#### Bug Fixes
+- broken MediaSettings.vue + devrun build gate + minifier guard - (89417ad) - 0xdev
+- build.rs watches scaffold recursively for file changes - (9cc5c9b) - 0xdev
+#### Refactoring
+- replace emoji icons with curated icon set on contacts page - (2592891) - 0xdev
+
+- - -
+
+## web-0.68.0 - 2026-03-24
+#### Features
+- unified search with content type badges and category context - (31325a2) - 0xdev
+- Simple Icons contact icon system with auto-detect - (12e97ee) - 0xdev
+#### Bug Fixes
+- missing icons for Integrations tab and Compare component - (2916125) - 0xdev
+- admin sidebar overflows on small viewports - (e6f3941) - 0xdev
+- broken MediaSettings.vue + devrun build gate + minifier guard - (89417ad) - 0xdev
+#### Refactoring
+- redesign contacts page with standard UI components - (c076ecb) - 0xdev
+- replace emoji icons with curated icon set on contacts page - (2592891) - 0xdev
+- migrate Trash page to DataTable - (0038c4d) - 0xdev
+- migrate Audit Log and Users pages to DataTable - (32c65ba) - 0xdev
+
+- - -
+
+## 0.73.0 - 2026-03-24
+### Package updates
+- web bumped to web-0.68.0
+- engine bumped to engine-0.63.0
+### Global changes
+#### Features
+- devrun.py --clean command for stale build artifacts - (73be93e) - 0xdev
+#### Bug Fixes
+- broken MediaSettings.vue + devrun build gate + minifier guard - (89417ad) - 0xdev
+
+- - -
+
 ## web-0.67.0 - 2026-03-24
 #### Features
 - (**web**) honeypot trapped IPs + space permissions UI + E2E tests - (7c2e25f) - 0xdev
