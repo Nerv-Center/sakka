@@ -1565,6 +1565,71 @@ mod tests {
         }
     }
 
+    // ── Search index proptests ─────────────────────────────────────
+
+    mod search_proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn search_index_output_is_valid_json(
+                title in "[a-zA-Z0-9 ]{1,30}",
+                slug in "[a-z0-9-]{1,20}",
+            ) {
+                let (_tmp, graph) = graph_with_posts(&[
+                    ("blog", "misc", &slug, &title, "= Hello"),
+                ]);
+                let json = generate_search_index(&graph);
+                let parsed: Vec<serde_json::Value> = serde_json::from_str(&json)
+                    .expect("search index must be valid JSON");
+                for entry in &parsed {
+                    prop_assert!(entry.get("title").is_some(), "missing title");
+                    prop_assert!(entry.get("url").is_some(), "missing url");
+                    prop_assert!(entry.get("type").is_some(), "missing type");
+                    prop_assert!(entry.get("category").is_some(), "missing category");
+                    prop_assert!(entry.get("space").is_some(), "missing space");
+                    prop_assert!(entry.get("tags").is_some(), "missing tags");
+                }
+            }
+
+            #[test]
+            fn search_index_type_is_valid(
+                space_type in "(blog|wiki|notes)",
+            ) {
+                let tmp = tempfile::TempDir::new().unwrap();
+                let space_dir = tmp.path().join("myspace");
+                let cat_dir = space_dir.join("general");
+                std::fs::create_dir_all(&cat_dir).unwrap();
+                std::fs::write(
+                    space_dir.join("_space.toml"),
+                    format!("name = \"My Space\"\nspace_type = \"{space_type}\"\n"),
+                ).unwrap();
+                std::fs::write(
+                    cat_dir.join("_category.toml"),
+                    "name = \"general\"\n",
+                ).unwrap();
+                std::fs::write(
+                    cat_dir.join("post.typ"),
+                    "---\ntitle = \"Post\"\ndate = \"2026-01-01\"\n---\n= Post",
+                ).unwrap();
+                let graph = ContentGraph::load(
+                    tmp.path(), minimal_config(), false, None,
+                ).unwrap();
+                let json = generate_search_index(&graph);
+                let entries: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+                for entry in &entries {
+                    let t = entry["type"].as_str().unwrap();
+                    prop_assert!(
+                        t == "blog" || t == "wiki" || t == "notes",
+                        "invalid type: {}", t
+                    );
+                    prop_assert_eq!(t, space_type.as_str());
+                }
+            }
+        }
+    }
+
     // ── Search index ────────────────────────────────────────────────
 
     /// Build a ContentGraph with spaces of specific types.

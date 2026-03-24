@@ -851,6 +851,87 @@ mod tests {
             fn validate_slug_accepts_alphanumeric(s in "[a-zA-Z0-9_-]{1,50}") {
                 prop_assert!(validate_slug(&s).is_ok());
             }
+
+            // ── RBAC property tests ─────────────────────────────────
+
+            #[test]
+            fn admin_always_passes_all_checks(
+                author_id in proptest::option::of(0i64..1000),
+            ) {
+                let admin = user("admin");
+                prop_assert!(require_admin(&admin).is_ok());
+                prop_assert!(require_editor_or_admin(&admin).is_ok());
+                prop_assert!(require_owner_or_editor(&admin, author_id).is_ok());
+            }
+
+            #[test]
+            fn author_only_passes_own_post(
+                own_id in 1i64..1000,
+                other_id in 1001i64..2000,
+            ) {
+                let u = auth::AuthUser { id: own_id, username: "a".into(), role: "author".into() };
+                prop_assert!(require_owner_or_editor(&u, Some(own_id)).is_ok());
+                prop_assert!(require_owner_or_editor(&u, Some(other_id)).is_err());
+                prop_assert!(require_owner_or_editor(&u, None).is_err());
+            }
+
+            // ── Space permission property tests ─────────────────────
+
+            #[test]
+            fn admin_can_write_to_any_space(
+                space in "[a-z]{1,20}",
+                perm_spaces in proptest::collection::vec("[a-z]{1,10}", 0..5),
+            ) {
+                let perms: Vec<sakka_db::permissions::SpacePermission> = perm_spaces.iter().map(|s| {
+                    sakka_db::permissions::SpacePermission {
+                        user_id: 1, space_slug: s.clone(), role: "author".into(),
+                    }
+                }).collect();
+                prop_assert!(sakka_db::permissions::can_write_to_space("admin", &perms, &space));
+            }
+
+            #[test]
+            fn empty_perms_means_open_access(
+                role in "(editor|author)",
+                space in "[a-z]{1,20}",
+            ) {
+                let perms: Vec<sakka_db::permissions::SpacePermission> = vec![];
+                prop_assert!(sakka_db::permissions::can_write_to_space(&role, &perms, &space));
+            }
+
+            #[test]
+            fn restricted_user_denied_unlisted_space(
+                role in "(editor|author)",
+                allowed in "[a-z]{1,10}",
+                denied in "[A-Z]{1,10}",
+            ) {
+                // allowed is lowercase, denied is uppercase — guaranteed different
+                let perms = vec![sakka_db::permissions::SpacePermission {
+                    user_id: 1, space_slug: allowed.clone(), role: "author".into(),
+                }];
+                prop_assert!(
+                    sakka_db::permissions::can_write_to_space(&role, &perms, &allowed),
+                    "listed space must be allowed"
+                );
+                prop_assert!(
+                    !sakka_db::permissions::can_write_to_space(&role, &perms, &denied),
+                    "unlisted space must be denied"
+                );
+            }
+
+            #[test]
+            fn can_write_never_panics(
+                role in "\\PC{0,20}",
+                space in "\\PC{0,30}",
+                perm_slugs in proptest::collection::vec("\\PC{0,15}", 0..5),
+            ) {
+                let perms: Vec<sakka_db::permissions::SpacePermission> = perm_slugs.iter().map(|s| {
+                    sakka_db::permissions::SpacePermission {
+                        user_id: 1, space_slug: s.clone(), role: "author".into(),
+                    }
+                }).collect();
+                let _ = sakka_db::permissions::can_write_to_space(&role, &perms, &space);
+            }
         }
     }
 }
