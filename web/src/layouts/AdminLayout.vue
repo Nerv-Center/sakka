@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import { listAllPosts, listSpaces } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
@@ -67,6 +67,28 @@ const navSections = [
 function isActive(path: string): boolean {
   return route.path === path || route.path.startsWith(path + '/')
 }
+
+// ── Sidebar accordion ──────────────────────────────────────────────────────
+const STORAGE_KEY = 'sakka_nav_collapsed'
+
+function loadCollapsed(): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') }
+  catch { return {} }
+}
+
+const collapsed = reactive<Record<string, boolean>>(loadCollapsed())
+
+function toggleSection(label: string) {
+  collapsed[label] = !collapsed[label]
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(collapsed))
+}
+
+function isSectionOpen(section: typeof navSections[number]): boolean {
+  if (!section.label) return true // Dashboard (no label) always open
+  // Auto-expand if current route is in this section
+  if (section.items.some(item => isActive(item.to))) return true
+  return !collapsed[section.label]
+}
 </script>
 
 <template>
@@ -90,28 +112,35 @@ function isActive(path: string): boolean {
         </button>
       </div>
 
-      <nav class="px-3 flex-1">
+      <nav class="px-3 flex-1 overflow-y-auto scrollbar-dark">
         <div v-for="(section, i) in navSections" :key="i" class="mb-1">
-          <div
+          <button
             v-if="section.label"
-            class="text-[0.65rem] uppercase tracking-widest text-white/30 px-2.5 pt-4 pb-1.5"
+            class="w-full flex items-center justify-between text-[0.65rem] uppercase tracking-widest text-white/30 px-2.5 pt-4 pb-1.5 bg-transparent border-none cursor-pointer hover:text-white/50 transition-colors"
+            @click="toggleSection(section.label!)"
           >
             {{ section.label }}
-          </div>
-          <RouterLink
-            v-for="item in section.items"
-            :key="item.to"
-            :to="item.to"
-            class="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm no-underline transition-colors"
-            :class="[
-              isActive(item.to)
-                ? 'bg-indigo-500/15 text-white'
-                : 'text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300'
-            ]"
-          >
-            <div :class="item.icon" class="text-lg op-70"></div>
-            {{ item.label }}
-          </RouterLink>
+            <div
+              class="i-carbon-chevron-down text-[0.55rem] transition-transform duration-200"
+              :class="{ 'rotate-[-90deg]': !isSectionOpen(section) }"
+            ></div>
+          </button>
+          <template v-if="isSectionOpen(section)">
+            <RouterLink
+              v-for="item in section.items"
+              :key="item.to"
+              :to="item.to"
+              class="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm no-underline transition-colors"
+              :class="[
+                isActive(item.to)
+                  ? 'bg-indigo-500/15 text-white'
+                  : 'text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300'
+              ]"
+            >
+              <div :class="item.icon" class="text-lg op-70"></div>
+              {{ item.label }}
+            </RouterLink>
+          </template>
         </div>
       </nav>
 
