@@ -1,6 +1,22 @@
 use std::path::Path;
 use std::process::Command;
 
+/// Recursively collect all file paths in a directory.
+fn walkdir(dir: &str) -> Vec<std::path::PathBuf> {
+    let mut files = vec![Path::new(dir).to_path_buf()];
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                files.extend(walkdir(path.to_str().unwrap_or("")));
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
 fn main() {
     // Always declare what triggers a rerun so cargo skips this
     // script entirely when web sources haven't changed.
@@ -8,8 +24,11 @@ fn main() {
     println!("cargo:rerun-if-changed=../web/package.json");
     println!("cargo:rerun-if-changed=../web/vite.config.ts");
     println!("cargo:rerun-if-changed=../web/index.html");
-    // Scaffold is embedded via include_dir!() — must rebuild when files change
-    println!("cargo:rerun-if-changed=scaffold");
+    // Scaffold is embedded via include_dir!() — must rebuild when files change.
+    // Watch recursively so file content changes in subdirs trigger rebuild.
+    for entry in walkdir("scaffold") {
+        println!("cargo:rerun-if-changed={}", entry.display());
+    }
 
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     let web_dir = Path::new(&manifest_dir).join("..").join("web");
