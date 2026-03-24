@@ -454,6 +454,7 @@ fn minify_js_file(path: &Path) {
         let session = better_minify_js::Session::new();
         let mut out = Vec::new();
         if better_minify_js::minify(&session, better_minify_js::TopLevelMode::Global, &source, &mut out).is_ok()
+            && !out.is_empty()
             && out.len() < source.len()
         {
             Some(out)

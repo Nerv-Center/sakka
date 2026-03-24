@@ -120,6 +120,17 @@ def ensure_tinymist():
         print("tinymist installed")
 
 
+def build_frontend():
+    """Build CMS frontend (npm run build). Exits on failure."""
+    print("Building CMS frontend...")
+    npm = "npm.cmd" if sys.platform == "win32" else "npm"
+    result = subprocess.run([npm, "run", "build"], cwd=WEB_DIR)
+    if result.returncode != 0:
+        print("CMS build failed!")
+        sys.exit(1)
+    print("CMS frontend built")
+
+
 def build_backend():
     """Build release binary."""
     print("Building backend...")
@@ -206,6 +217,7 @@ def main():
     kill_vite()
 
     ensure_tinymist()
+    build_frontend()
     build_backend()
 
     binary = find_binary()

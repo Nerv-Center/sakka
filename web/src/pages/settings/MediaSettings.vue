@@ -89,7 +89,7 @@ async function saveBackend(name: string) {
       }
     }
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to save backend'
+    error.value = toErrorMessage(e, 'Failed to save backend')
   } finally {
     saving.value = false
   }
@@ -102,7 +102,7 @@ async function removeBackend(name: string) {
     config.value = await deleteBackendConfig({ name })
     delete editing.value[name]
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to remove backend'
+    error.value = toErrorMessage(e, 'Failed to remove backend')
   } finally {
     saving.value = false
   }
@@ -133,7 +133,7 @@ async function addBackend() {
     newName.value = ''
     showNewForm.value = false
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to add backend'
+    error.value = toErrorMessage(e, 'Failed to add backend')
   } finally {
     saving.value = false
   }
