@@ -13,7 +13,15 @@
         <div class="contacts-links">
             {% for link in links %}
             <a href="{{ link.url }}" class="contacts-link" target="_blank" rel="noopener noreferrer">
-                {% if link.icon %}<span class="contacts-icon" data-icon="{{ link.icon }}"></span>{% endif %}
+                {% if link.icon %}
+                    {% if link.icon is starting_with("/media/") or link.icon is starting_with("http") %}
+                    <img class="contacts-icon" src="{{ link.icon }}" alt="" loading="lazy">
+                    {% else %}
+                    <span class="contact-icon contact-icon--{{ link.icon }}"></span>
+                    {% endif %}
+                {% else %}
+                    <span class="contact-icon contact-icon--link"></span>
+                {% endif %}
                 <span class="contacts-label">{{ link.label }}</span>
                 <svg class="contacts-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none">
                     <path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>

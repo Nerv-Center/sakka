@@ -1,5 +1,6 @@
 import { defineConfig, presetWind, presetIcons, presetAttributify } from 'unocss'
 import { icons as carbonIcons } from '@iconify-json/carbon'
+import { icons as simpleIcons } from '@iconify-json/simple-icons'
 
 export default defineConfig({
   safelist: [
@@ -53,6 +54,18 @@ export default defineConfig({
     'i-carbon-send-alt',
     'i-carbon-bot',
     'i-carbon-api',
+    // Contact page icon previews (Simple Icons, applied via dynamic :class)
+    'i-simple-icons-github', 'i-simple-icons-gitlab', 'i-simple-icons-codeberg',
+    'i-simple-icons-bitbucket', 'i-simple-icons-x', 'i-simple-icons-mastodon',
+    'i-simple-icons-bluesky', 'i-simple-icons-threads', 'i-simple-icons-discord',
+    'i-simple-icons-matrix', 'i-simple-icons-telegram', 'i-simple-icons-signal',
+    'i-simple-icons-youtube', 'i-simple-icons-twitch', 'i-simple-icons-tiktok',
+    'i-simple-icons-linkedin', 'i-simple-icons-reddit', 'i-simple-icons-ycombinator',
+    'i-simple-icons-instagram', 'i-simple-icons-facebook', 'i-simple-icons-pinterest',
+    'i-simple-icons-wordpress', 'i-simple-icons-medium', 'i-simple-icons-substack',
+    'i-simple-icons-patreon', 'i-simple-icons-kofi', 'i-simple-icons-buymeacoffee',
+    'i-simple-icons-steam', 'i-simple-icons-itchdotio',
+    'i-simple-icons-keybase', 'i-simple-icons-gnuprivacyguard',
   ],
   presets: [
     presetWind(),
@@ -61,6 +74,7 @@ export default defineConfig({
       scale: 1.2,
       collections: {
         carbon: () => carbonIcons,
+        'simple-icons': () => simpleIcons,
         // Diagonal parallel lines — used for the Blur spoiler mode icon.
         // Fill-based rects (not strokes) so UnoCSS mask-image rendering works.
         // Wrapped in a function so UnoCSS recognises it as an IconifyJSON resolver.

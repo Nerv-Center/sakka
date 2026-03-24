@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { getSettings, updateSettings, triggerBuild } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
@@ -9,27 +9,12 @@ import FormField from '@/components/ui/FormField.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import { CONTACT_ICONS, detectIcon, detectIconFromLabel, isCustomImage } from '@/utils/contactIcons'
 
 interface ContactEntry {
   label: string
   url: string
   icon: string
-}
-
-const CONTACT_ICONS = [
-  { value: '', label: 'No icon', icon: '' },
-  { value: 'github', label: 'GitHub', icon: 'i-carbon-logo-github' },
-  { value: 'email', label: 'Email', icon: 'i-carbon-email' },
-  { value: 'twitter', label: 'X / Twitter', icon: 'i-carbon-logo-twitter' },
-  { value: 'mastodon', label: 'Mastodon', icon: 'i-carbon-user-avatar-filled' },
-  { value: 'discord', label: 'Discord', icon: 'i-carbon-logo-discord' },
-  { value: 'matrix', label: 'Matrix', icon: 'i-carbon-chat' },
-  { value: 'website', label: 'Website', icon: 'i-carbon-earth' },
-  { value: 'rss', label: 'RSS', icon: 'i-carbon-rss' },
-]
-
-function iconClass(value: string): string {
-  return CONTACT_ICONS.find(i => i.value === value)?.icon || ''
 }
 
 const pageTitle = ref('Contact')
@@ -81,6 +66,40 @@ const validLinks = computed(() =>
 )
 
 const previewUrl = computed(() => `/${pagePath.value.trim() || 'contact'}`)
+
+// Auto-detect icon from URL (only if icon hasn't been manually overridden)
+const manualOverrides = ref(new Set<number>())
+
+function onUrlInput(i: number) {
+  if (manualOverrides.value.has(i)) return
+  const url = links.value[i].url
+  const label = links.value[i].label
+  // Prefer URL detection, fall back to label detection
+  const detected = url.trim() ? detectIcon(url) : detectIconFromLabel(label)
+  links.value[i].icon = detected
+}
+
+function onIconChange(i: number, value: string) {
+  links.value[i].icon = value
+  manualOverrides.value.add(i)
+}
+
+function onCustomImage(i: number) {
+  const url = prompt('Enter image URL (e.g. /media/icon.svg or https://...)')
+  if (url) {
+    links.value[i].icon = url
+    manualOverrides.value.add(i)
+  }
+}
+
+/** Get the Simple Icons UnoCSS class for admin preview */
+function previewIconClass(iconId: string): string {
+  if (!iconId || iconId === 'link') return 'i-carbon-link'
+  if (iconId === 'email') return 'i-carbon-email'
+  if (iconId === 'website') return 'i-carbon-earth'
+  if (iconId === 'rss') return 'i-carbon-rss'
+  return `i-simple-icons-${iconId}`
+}
 
 async function save() {
   saving.value = true
@@ -166,6 +185,11 @@ async function save() {
         </SectionCard>
 
         <SectionCard title="Contact Links">
+          <p class="text-[10px] text-amber-600 bg-amber-50 rounded px-2.5 py-1.5 mb-3">
+            Brand icons are sourced from Simple Icons. Some brand logos may be trademarked.
+            Check each brand's usage guidelines before publishing.
+          </p>
+
           <div class="space-y-2">
             <div
               v-for="(link, i) in links"
@@ -173,22 +197,41 @@ async function save() {
               class="rounded-lg border border-gray-150 bg-gray-50/50 p-3"
             >
               <div class="flex items-center gap-3">
-                <!-- Icon preview + selector -->
-                <div class="flex items-center gap-2 shrink-0">
-                  <div
-                    v-if="link.icon"
-                    :class="iconClass(link.icon)"
-                    class="w-5 h-5 text-gray-500"
-                  ></div>
-                  <div v-else class="w-5 h-5 rounded bg-gray-200"></div>
-                  <select
-                    v-model="link.icon"
-                    class="text-xs border border-gray-200 rounded px-1.5 py-1 bg-white w-24"
+                <!-- Icon preview -->
+                <div class="w-8 h-8 rounded-md bg-gray-100 flex items-center justify-center shrink-0">
+                  <img
+                    v-if="isCustomImage(link.icon)"
+                    :src="link.icon"
+                    class="w-5 h-5 object-contain"
+                    alt=""
                   >
-                    <option v-for="ic in CONTACT_ICONS" :key="ic.value" :value="ic.value">
+                  <div
+                    v-else
+                    :class="previewIconClass(link.icon)"
+                    class="text-gray-500 text-lg"
+                  ></div>
+                </div>
+
+                <!-- Icon selector -->
+                <div class="shrink-0">
+                  <select
+                    :value="isCustomImage(link.icon) ? '__custom__' : link.icon"
+                    class="text-xs border border-gray-200 rounded px-1.5 py-1 bg-white w-28"
+                    @change="onIconChange(i, ($event.target as HTMLSelectElement).value === '__custom__' ? link.icon : ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option v-for="ic in CONTACT_ICONS" :key="ic.id" :value="ic.id">
                       {{ ic.label }}
                     </option>
+                    <option v-if="isCustomImage(link.icon)" value="__custom__">Custom image</option>
                   </select>
+                  <button
+                    class="ml-1 text-[10px] text-indigo-500 hover:text-indigo-600 bg-transparent border-none cursor-pointer"
+                    title="Use a custom image from media or URL"
+                    @click="onCustomImage(i)"
+                  >
+                    <div class="i-carbon-image text-xs inline-block align-text-bottom mr-0.5"></div>
+                    Custom
+                  </button>
                 </div>
 
                 <!-- Label -->
@@ -236,6 +279,7 @@ async function save() {
                   type="text"
                   class="input-base font-mono text-xs w-full"
                   placeholder="https://..."
+                  @input="onUrlInput(i)"
                 >
               </div>
             </div>
