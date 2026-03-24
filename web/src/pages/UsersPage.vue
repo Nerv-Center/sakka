@@ -5,6 +5,8 @@ import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import DataTable from '@/components/ui/DataTable.vue'
+import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { listUsers, updateUserRole, deleteUser } from '@/api/client'
 import type { UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -16,6 +18,23 @@ const error = ref('')
 const { loading } = usePageLoad(async () => {
   users.value = await listUsers()
 }, error)
+
+const columns: ColumnDef[] = [
+  { key: 'username', label: 'Username', sortable: true },
+  { key: 'role', label: 'Role', sortable: true },
+  { key: 'email', label: 'Email', sortable: true },
+  { key: 'created_at', label: 'Created', sortable: true },
+  { key: '_actions', label: '', sortable: false },
+]
+
+const table = useDataTable<UserEntry>({
+  rows: users,
+  columns,
+  keyFn: r => r.id,
+  searchFields: ['username', 'display_name', 'email', 'role'],
+  defaultSort: { column: 'created_at', direction: 'desc' },
+  pageSize: 25,
+})
 
 const ROLES = ['admin', 'moderator', 'editor', 'author', 'viewer']
 
@@ -57,49 +76,63 @@ function formatDate(ts: number): string {
     <LoadingPlaceholder v-if="loading" text="Loading users..." />
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
-    <EmptyState v-else-if="users.length === 0" icon="i-carbon-user-multiple">
-      No users found.
-    </EmptyState>
+    <template v-else>
+      <!-- Search -->
+      <div class="mb-4">
+        <input
+          v-model="table.search.value"
+          type="text"
+          placeholder="Search users..."
+          class="w-full max-w-sm px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400"
+        />
+      </div>
 
-    <table v-else class="w-full text-sm">
-      <thead>
-        <tr class="text-left text-xs text-gray-400 uppercase tracking-wide border-b border-gray-100">
-          <th class="pb-2 font-medium">Username</th>
-          <th class="pb-2 font-medium">Role</th>
-          <th class="pb-2 font-medium">Email</th>
-          <th class="pb-2 font-medium">Created</th>
-          <th class="pb-2 font-medium text-right">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          v-for="user in users"
-          :key="user.id"
-          class="border-b border-gray-50 hover:bg-gray-50/50"
-        >
-          <td class="py-2.5">
-            <div class="font-medium text-gray-800">{{ user.username }}</div>
-            <div v-if="user.display_name" class="text-xs text-gray-400">{{ user.display_name }}</div>
+      <DataTable
+        :rows="table.rows.value"
+        :columns="table.visibleColumns.value"
+        :sort="table.sort.value"
+        :page="table.page.value"
+        :total-pages="table.totalPages.value"
+        :has-next="table.hasNext.value"
+        :has-prev="table.hasPrev.value"
+        :total-count="table.filtered.value.length"
+        @sort="table.toggleSort"
+        @next-page="table.nextPage"
+        @prev-page="table.prevPage"
+      >
+        <template #row="{ row }">
+          <td class="px-4 py-2.5">
+            <div class="font-medium text-gray-800">{{ row.username }}</div>
+            <div v-if="row.display_name" class="text-xs text-gray-400">{{ row.display_name }}</div>
           </td>
-          <td class="py-2.5">
-            <select
-              :value="user.role"
-              class="text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white"
-              @change="handleRoleChange(user, ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
-            </select>
+          <td class="px-4 py-2.5">
+            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ row.role }}</Badge>
           </td>
-          <td class="py-2.5 text-gray-500">{{ user.email ?? '—' }}</td>
-          <td class="py-2.5 text-gray-400">{{ formatDate(user.created_at) }}</td>
-          <td class="py-2.5 text-right">
-            <button
-              class="text-xs text-red-500 hover:text-red-700"
-              @click="handleDelete(user)"
-            >Delete</button>
+          <td class="px-4 py-2.5 text-gray-500">{{ row.email ?? '&mdash;' }}</td>
+          <td class="px-4 py-2.5 text-gray-400">{{ formatDate(row.created_at) }}</td>
+          <td class="px-4 py-2.5 text-right">
+            <div class="flex items-center justify-end gap-2">
+              <select
+                :value="row.role"
+                class="text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white"
+                @change="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+              </select>
+              <button
+                class="text-xs text-red-400 hover:text-red-600 transition-colors"
+                @click="handleDelete(row)"
+              >Delete</button>
+            </div>
           </td>
-        </tr>
-      </tbody>
-    </table>
+        </template>
+
+        <template #empty>
+          <EmptyState icon="i-carbon-user-multiple">
+            No users found.
+          </EmptyState>
+        </template>
+      </DataTable>
+    </template>
   </div>
 </template>
