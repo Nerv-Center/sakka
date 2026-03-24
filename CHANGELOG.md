@@ -2,6 +2,64 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.67.0 - 2026-03-24
+#### Features
+- (**web**) honeypot trapped IPs + space permissions UI + E2E tests - (7c2e25f) - 0xdev
+- (**web**) Users page + Audit Log page + E2E tests - (7b34db5) - 0xdev
+- (**web**) invitation editing + identity validation on register - (77cc072) - 0xdev
+- (**web**) sticky cutout sections for homepage - (85069a3) - 0xdev
+- (**web**) lava custom color picker + WebGL availability warning - (760cc2d) - 0xdev
+- GetIPIntel provider for ML-based proxy/VPN detection - (29c2965) - 0xdev
+#### Bug Fixes
+- (**web**) type-safe error handling, timer cleanup, dead code removal - (753bf36) - 0xdev
+- (**web**) proxy /static/ to backend in dev mode - (712cb94) - 0xdev
+#### Tests
+- (**e2e**) update admin bar tests for reader-first architecture - (988c3ef) - 0xdev
+- (**e2e**) profile, git sync, license picker, registration, media - (4afad26) - 0xdev
+- (**web**) lava custom colors, WebGL detection, canClear guard - (b8c7eeb) - 0xdev
+- reader/admin unified system — 16 vitest + 15 E2E - (502709b) - 0xdev
+- regression tests for security fixes + CSS/API edge cases - (892736e) - 0xdev
+#### Miscellaneous Chores
+- remove admin_bar_style CMS setting + reader_settings.html partial - (41841b6) - 0xdev
+
+- - -
+
+## engine-0.62.0 - 2026-03-24
+#### Features
+- (**web**) invitation editing + identity validation on register - (77cc072) - 0xdev
+- (**web**) sticky cutout sections for homepage - (85069a3) - 0xdev
+- GetIPIntel provider for ML-based proxy/VPN detection - (29c2965) - 0xdev
+#### Bug Fixes
+- standalone admin button on pages without reader popover - (ace62de) - 0xdev
+- clear stale auth token on 401 from /api/auth/me - (afd6c42) - 0xdev
+- reject global API token from browser User-Agents - (500211e) - 0xdev
+#### Tests
+- regression tests for security fixes + CSS/API edge cases - (892736e) - 0xdev
+#### Refactoring
+- (**backend**) apply clippy auto-fixes across engine crates - (07b9279) - 0xdev
+- unified reader button with float/bar mode + admin injection - (a4addf5) - 0xdev
+- reader button always visible, admin controls injected on auth - (1c5f777) - 0xdev
+#### Miscellaneous Chores
+- remove admin_bar_style CMS setting + reader_settings.html partial - (41841b6) - 0xdev
+
+- - -
+
+## 0.72.0 - 2026-03-24
+### Package updates
+- engine bumped to engine-0.62.0
+- web bumped to web-0.67.0
+### Global changes
+#### Features
+- (**web**) lava custom color picker + WebGL availability warning - (760cc2d) - 0xdev
+#### Tests
+- regression tests for security fixes + CSS/API edge cases - (892736e) - 0xdev
+#### Miscellaneous Chores
+- (**ci**) add npm audit to Woodpecker pipeline - (7bf7c6e) - 0xdev
+- update Dockerfile — Rust 1.89 + monitor feature flag - (9b1f047) - 0xdev
+- pin Rust toolchain to 1.86 - (cf3a341) - 0xdev
+
+- - -
+
 ## web-0.66.0 - 2026-03-23
 #### Features
 - (**web**) film filter preset dropdown on grain decoration layer - (c85c6c7) - 0xdev
