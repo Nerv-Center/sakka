@@ -1963,6 +1963,24 @@ mod tests {
                 let label = month_label(&s);
                 prop_assert_eq!(label, s);
             }
+
+            // ── read_time proptests ─────────────────────────────
+
+            #[test]
+            fn read_time_never_panics(s in "\\PC{0,500}") {
+                let _ = read_time(&s);
+            }
+
+            #[test]
+            fn read_time_monotonic(
+                words_a in proptest::collection::vec("[a-z]{3,8}", 1..50),
+                words_b in proptest::collection::vec("[a-z]{3,8}", 50..200),
+            ) {
+                let short = format!("<p>{}</p>", words_a.join(" "));
+                let long  = format!("<p>{}</p>", words_b.join(" "));
+                prop_assert!(read_time(&long) >= read_time(&short),
+                    "longer text should have >= read_time");
+            }
         }
     }
 }

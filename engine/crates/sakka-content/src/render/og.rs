@@ -355,7 +355,8 @@ fn xml_escape(s: &str) -> String {
 
 fn parse_hex_color(hex: &str) -> (u8, u8, u8) {
     let hex = hex.trim_start_matches('#');
-    if hex.len() >= 6 {
+    // Only attempt parsing if the string is pure ASCII hex chars
+    if hex.len() >= 6 && hex.is_ascii() {
         let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(26);
         let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(26);
         let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(46);
@@ -521,5 +522,56 @@ body { color: var(--fg); }
         assert_eq!(base64_encode(b"Hello"), "SGVsbG8=");
         assert_eq!(base64_encode(b"Hi"), "SGk=");
         assert_eq!(base64_encode(b"Hey"), "SGV5");
+    }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn parse_hex_color_never_panics(s in "\\PC{0,20}") {
+                let _ = parse_hex_color(&s);
+            }
+
+            #[test]
+            fn parse_hex_color_output_in_bounds(
+                r in 0u8..=255u8, g in 0u8..=255u8, b in 0u8..=255u8,
+            ) {
+                let hex = format!("#{:02x}{:02x}{:02x}", r, g, b);
+                let (pr, pg, pb) = parse_hex_color(&hex);
+                prop_assert_eq!(pr, r);
+                prop_assert_eq!(pg, g);
+                prop_assert_eq!(pb, b);
+            }
+
+            #[test]
+            fn wrap_text_never_panics(s in "\\PC{0,200}", max_chars in 1usize..80, max_lines in 1usize..10) {
+                let _ = wrap_text(&s, max_chars, max_lines);
+            }
+
+            #[test]
+            fn wrap_text_respects_max_lines(s in "[a-zA-Z ]{1,200}", max_lines in 1usize..10) {
+                let lines = wrap_text(&s, 20, max_lines);
+                prop_assert!(lines.len() <= max_lines,
+                    "got {} lines, max {}", lines.len(), max_lines);
+            }
+
+            #[test]
+            fn base64_encode_length(data in proptest::collection::vec(proptest::num::u8::ANY, 0..100)) {
+                let encoded = base64_encode(&data);
+                // Base64 output length is ceil(n/3)*4
+                let expected = ((data.len() + 2) / 3) * 4;
+                prop_assert_eq!(encoded.len(), expected);
+            }
+
+            #[test]
+            fn base64_encode_only_valid_chars(data in proptest::collection::vec(proptest::num::u8::ANY, 0..50)) {
+                let encoded = base64_encode(&data);
+                prop_assert!(encoded.chars().all(|c|
+                    c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='
+                ), "invalid base64 char in: {}", encoded);
+            }
+        }
     }
 }

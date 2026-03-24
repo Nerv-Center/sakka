@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import fc from 'fast-check'
 import {
   fileExtension,
   classifyMedia,
@@ -182,5 +183,63 @@ describe('isPreviewable', () => {
 
   it('returns false for unknown types', () => {
     expect(isPreviewable('data.xyz')).toBe(false)
+  })
+})
+
+const VALID_CATEGORIES = ['image', 'video', 'audio', 'document', 'font', 'archive', 'other']
+
+describe('property tests', () => {
+  it('prop: fileExtension never throws', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      expect(() => fileExtension(s)).not.toThrow()
+    }))
+  })
+
+  it('prop: fileExtension output is always lowercase', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      const ext = fileExtension(s)
+      expect(ext).toBe(ext.toLowerCase())
+    }))
+  })
+
+  it('prop: fileExtension is case-insensitive', () => {
+    fc.assert(fc.property(
+      fc.stringMatching(/^[a-zA-Z]{1,10}\.[a-zA-Z]{1,5}$/),
+      (name) => {
+        expect(fileExtension(name)).toBe(fileExtension(name.toLowerCase()))
+      },
+    ))
+  })
+
+  it('prop: classifyMedia always returns a valid category', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      expect(VALID_CATEGORIES).toContain(classifyMedia(s))
+    }))
+  })
+
+  it('prop: classifyMedia is consistent with isImageFile', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      if (isImageFile(s)) {
+        expect(classifyMedia(s)).toBe('image')
+      }
+    }))
+  })
+
+  it('prop: isPreviewable is consistent with classifyMedia', () => {
+    fc.assert(fc.property(fc.string(), (s) => {
+      const cat = classifyMedia(s)
+      if (cat === 'document' || cat === 'font' || cat === 'archive' || cat === 'other') {
+        expect(isPreviewable(s)).toBe(false)
+      }
+    }))
+  })
+
+  it('prop: classifyMedia is case-insensitive', () => {
+    fc.assert(fc.property(
+      fc.stringMatching(/^[a-zA-Z]{1,10}\.[a-zA-Z]{1,5}$/),
+      (name) => {
+        expect(classifyMedia(name)).toBe(classifyMedia(name.toLowerCase()))
+      },
+    ))
   })
 })

@@ -435,6 +435,62 @@ mod tests {
             fn sanitize_valid_names_accepted(name in "[a-zA-Z0-9_-]{1,50}\\.[a-z]{2,4}") {
                 prop_assert!(sanitize_filename(&name).is_ok());
             }
+
+            // ── File validation proptests ────────────────────────
+
+            #[test]
+            fn has_allowed_extension_never_panics(s in "\\PC*") {
+                let _ = has_allowed_extension(&s);
+            }
+
+            #[test]
+            fn has_allowed_extension_case_insensitive(
+                name in "[a-zA-Z]{1,10}",
+                ext in "(jpg|png|gif|pdf|mp4|woff2)",
+            ) {
+                let lower = format!("{}.{}", name, ext);
+                let upper = format!("{}.{}", name, ext.to_uppercase());
+                prop_assert_eq!(
+                    has_allowed_extension(&lower),
+                    has_allowed_extension(&upper),
+                    "extension check must be case-insensitive"
+                );
+            }
+
+            #[test]
+            fn validate_magic_bytes_never_panics(data in proptest::collection::vec(proptest::num::u8::ANY, 0..100)) {
+                let _ = validate_magic_bytes(&data, "test.bin");
+            }
+
+            #[test]
+            fn validate_magic_bytes_rejects_short(data in proptest::collection::vec(proptest::num::u8::ANY, 0..4)) {
+                prop_assert!(validate_magic_bytes(&data, "test.png").is_err());
+            }
+
+            #[test]
+            fn validate_svg_safe_never_panics(s in "\\PC{0,500}") {
+                let _ = validate_svg_safe(s.as_bytes(), "test.svg");
+            }
+
+            #[test]
+            fn validate_svg_safe_rejects_script_tag(
+                prefix in "[a-zA-Z <]{0,30}",
+                suffix in "[a-zA-Z >]{0,30}",
+            ) {
+                let svg = format!("{}<script>{}", prefix, suffix);
+                prop_assert!(validate_svg_safe(svg.as_bytes(), "test.svg").is_err(),
+                    "SVG with <script> must be rejected");
+            }
+
+            #[test]
+            fn validate_svg_safe_rejects_event_handlers(
+                handler in "(onclick|onload|onerror|onmouseover|onfocus)",
+                value in "[a-zA-Z()]{1,20}",
+            ) {
+                let svg = format!(r#"<svg {}="{}">{}</svg>"#, handler, value, "");
+                prop_assert!(validate_svg_safe(svg.as_bytes(), "test.svg").is_err(),
+                    "SVG with {} must be rejected", handler);
+            }
         }
     }
 }

@@ -846,6 +846,7 @@ backend = "local"
             logo_size: String::new(),
             show_title: true,
             security: SecurityConfig::default(),
+            monitoring: Default::default(),
         };
 
         let mut backend_secrets = HashMap::new();

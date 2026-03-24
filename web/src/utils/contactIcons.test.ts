@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import fc from 'fast-check'
 import { detectIcon, detectIconFromLabel, isCustomImage, CONTACT_ICONS } from './contactIcons'
+
+const VALID_ICON_IDS = CONTACT_ICONS.map(i => i.id)
 
 describe('detectIcon (URL-based)', () => {
   it('detects GitHub from URL', () => {
@@ -128,5 +131,49 @@ describe('isCustomImage', () => {
     expect(isCustomImage('github')).toBe(false)
     expect(isCustomImage('email')).toBe(false)
     expect(isCustomImage('')).toBe(false)
+  })
+})
+
+describe('property tests', () => {
+  it('prop: detectIcon always returns a valid icon id', () => {
+    fc.assert(fc.property(fc.string(), (url) => {
+      const result = detectIcon(url)
+      expect(VALID_ICON_IDS).toContain(result)
+    }))
+  })
+
+  it('prop: detectIcon never throws', () => {
+    fc.assert(fc.property(fc.string(), (url) => {
+      expect(() => detectIcon(url)).not.toThrow()
+    }))
+  })
+
+  it('prop: detectIconFromLabel always returns a valid icon id', () => {
+    fc.assert(fc.property(fc.string(), (label) => {
+      const result = detectIconFromLabel(label)
+      expect(VALID_ICON_IDS).toContain(result)
+    }))
+  })
+
+  it('prop: detectIcon is case-insensitive for domains', () => {
+    fc.assert(fc.property(
+      fc.constantFrom('github.com', 'discord.gg', 'youtube.com', 'reddit.com'),
+      fc.stringMatching(/^[a-zA-Z0-9_-]{1,15}$/),
+      (domain, path) => {
+        const lower = detectIcon(`https://${domain}/${path}`)
+        const upper = detectIcon(`https://${domain.toUpperCase()}/${path}`)
+        expect(lower).toBe(upper)
+      },
+    ))
+  })
+
+  it('prop: isCustomImage only true for URLs or /media/ paths', () => {
+    fc.assert(fc.property(
+      fc.stringMatching(/^[a-z]{1,20}$/),
+      (name) => {
+        // Plain alphanumeric strings (icon ids) should never be custom images
+        expect(isCustomImage(name)).toBe(false)
+      },
+    ))
   })
 })

@@ -746,8 +746,13 @@ mod tests {
             contacts_path: String::new(),
             contacts_label: String::new(),
             nav_links: vec![],
+            logo_url: String::new(),
+            logo_position: String::new(),
+            logo_size: String::new(),
+            show_title: true,
             snippets: vec![],
             security: Default::default(),
+            monitoring: Default::default(),
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import fc from 'fast-check'
 import { hexToHsl, generatePalette, applySeedToCSS } from './seed-palette'
 
 describe('hexToHsl', () => {
@@ -155,5 +156,62 @@ describe('applySeedToCSS', () => {
     // Both blocks should still exist
     expect(result).toContain(':root {')
     expect(result).toContain('[data-theme="dark"] {')
+  })
+})
+
+const hexArb = fc.tuple(
+  fc.integer({ min: 0, max: 255 }),
+  fc.integer({ min: 0, max: 255 }),
+  fc.integer({ min: 0, max: 255 }),
+).map(([r, g, b]) => `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`)
+
+describe('property tests', () => {
+  it('prop: hexToHsl never throws on valid hex', () => {
+    fc.assert(fc.property(hexArb, (hex) => {
+      expect(() => hexToHsl(hex)).not.toThrow()
+    }))
+  })
+
+  it('prop: hexToHsl output ranges are valid', () => {
+    fc.assert(fc.property(hexArb, (hex) => {
+      const [h, s, l] = hexToHsl(hex)
+      expect(h).toBeGreaterThanOrEqual(0)
+      expect(h).toBeLessThanOrEqual(360)
+      expect(s).toBeGreaterThanOrEqual(0)
+      expect(s).toBeLessThanOrEqual(100)
+      expect(l).toBeGreaterThanOrEqual(0)
+      expect(l).toBeLessThanOrEqual(100)
+    }))
+  })
+
+  it('prop: generatePalette produces valid hex for all keys', () => {
+    fc.assert(fc.property(hexArb, (hex) => {
+      const palette = generatePalette(hex)
+      const hexRegex = /^#[0-9a-f]{6}$/
+      for (const value of Object.values(palette.light)) {
+        expect(value).toMatch(hexRegex)
+      }
+      for (const value of Object.values(palette.dark)) {
+        expect(value).toMatch(hexRegex)
+      }
+    }))
+  })
+
+  it('prop: light bg is always lighter than dark bg', () => {
+    fc.assert(fc.property(hexArb, (hex) => {
+      const palette = generatePalette(hex)
+      const lightL = hexToHsl(palette.light.bg)[2]
+      const darkL = hexToHsl(palette.dark.bg)[2]
+      expect(lightL).toBeGreaterThan(darkL)
+    }))
+  })
+
+  it('prop: generatePalette has all expected keys', () => {
+    fc.assert(fc.property(hexArb, (hex) => {
+      const palette = generatePalette(hex)
+      const expectedKeys = ['bg', 'fg', 'accent', 'muted', 'border', 'card-bg', 'code-bg', 'code-border']
+      expect(Object.keys(palette.light).sort()).toEqual(expectedKeys.sort())
+      expect(Object.keys(palette.dark).sort()).toEqual(expectedKeys.sort())
+    }))
   })
 })
