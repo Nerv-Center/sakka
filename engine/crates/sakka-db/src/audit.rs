@@ -122,6 +122,18 @@ pub async fn list_for_resource(
     Ok(rows)
 }
 
+/// Delete audit log entries older than `retention_days` days.
+/// Returns the number of rows deleted.
+pub async fn delete_older_than(pool: &SqlitePool, retention_days: i64) -> Result<u64> {
+    let result = sqlx::query(
+        "DELETE FROM audit_log WHERE created_at < unixepoch('now', '-' || ? || ' days')",
+    )
+    .bind(retention_days)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,5 +266,43 @@ mod tests {
         log(&pool, None, actions::USER_LOGIN, None, None, None, Some(injection)).await.unwrap();
         let entries = list(&pool, 10, 0).await.unwrap();
         assert_eq!(entries[0].ip_addr.as_deref(), Some(injection));
+    }
+
+    /// Regression: audit_log previously grew unboundedly.
+    /// delete_older_than provides retention cleanup.
+    #[tokio::test]
+    async fn test_delete_older_than_removes_old_entries() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "retention_test").await;
+
+        // Insert entries with artificially old timestamps (91 days ago)
+        let old_ts = chrono::Utc::now().timestamp() - (91 * 86400);
+        sqlx::query(
+            "INSERT INTO audit_log (user_id, action, created_at) VALUES (?, ?, ?)",
+        )
+        .bind(uid)
+        .bind(actions::POST_CREATE)
+        .bind(old_ts)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // 90-day retention should delete entries older than 90 days
+        let deleted = delete_older_than(&pool, 90).await.unwrap();
+        assert_eq!(deleted, 1, "should delete entries older than 90 days");
+        assert!(list(&pool, 10, 0).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_delete_older_than_keeps_recent() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "keep_test").await;
+
+        log(&pool, Some(uid), actions::POST_CREATE, None, None, None, None).await.unwrap();
+
+        // 365-day retention should keep entries just created
+        let deleted = delete_older_than(&pool, 365).await.unwrap();
+        assert_eq!(deleted, 0, "should keep recent entries");
+        assert_eq!(list(&pool, 10, 0).await.unwrap().len(), 1);
     }
 }

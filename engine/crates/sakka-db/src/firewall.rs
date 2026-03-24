@@ -236,6 +236,18 @@ pub async fn log_block(
     Ok(())
 }
 
+/// Delete connection log entries older than `retention_days` days.
+/// Returns the number of rows deleted.
+pub async fn delete_log_older_than(pool: &SqlitePool, retention_days: i64) -> Result<u64> {
+    let result = sqlx::query(
+        "DELETE FROM connection_log WHERE last_seen < datetime('now', '-' || ? || ' days')",
+    )
+    .bind(retention_days)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// Paginated connection log, most recent first.
 pub async fn log_list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<ConnectionLogEntry>> {
     let rows = sqlx::query_as::<_, ConnectionLogEntry>(

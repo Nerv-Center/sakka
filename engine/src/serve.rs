@@ -58,6 +58,30 @@ pub struct OidcFlowState {
     pub redirect_uri:  String,
 }
 
+/// Cached crawler policy + honeypot blocklist. Refreshed every 60 s by the
+/// cleanup loop so public requests never hit the DB for these checks.
+pub struct CrawlerCache {
+    pub flags: CrawlerFlags,
+    pub honeypot_ips: std::collections::HashSet<String>,
+}
+
+impl CrawlerCache {
+    pub async fn load(pool: &sqlx::SqlitePool) -> Self {
+        let policy_str = db::settings::crawler_policy(pool).await;
+        let policy = CrawlerPolicy::from_str_lossy(&policy_str);
+        let flags = if policy == CrawlerPolicy::Custom {
+            let settings = db::settings::crawler_custom_flags(pool).await;
+            CrawlerFlags::from_db_settings(&settings)
+        } else {
+            CrawlerFlags::from_policy(policy)
+        };
+        let honeypot_ips = db::honeypot::blocked_ip_set(pool)
+            .await
+            .unwrap_or_default();
+        CrawlerCache { flags, honeypot_ips }
+    }
+}
+
 pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
@@ -117,6 +141,9 @@ pub struct AppState {
     pub preview_store: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
     /// IP reputation checker (optional — only active when configured with API keys).
     pub ip_reputation: Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>,
+    /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
+    /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
+    pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
     /// Firewall database (allow/blocklist) — separate from the main content DB.
     pub firewall_pool: sqlx::SqlitePool,
 }
@@ -428,7 +455,16 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None, // Loaded from DB below
             firewall_pool,
+            crawler_cache: Arc::new(tokio::sync::RwLock::new(
+                CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
+            )),
         });
+
+        // Load initial crawler cache from DB
+        {
+            let cache = CrawlerCache::load(&pool).await;
+            *state.crawler_cache.write().await = cache;
+        }
 
         // Load IP reputation config from DB settings
         {
@@ -559,6 +595,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let totp_pending   = state.totp_pending.clone();
             let preview_store  = state.preview_store.clone();
             let ip_reputation  = state.ip_reputation.clone();
+            let cleanup_pool   = pool.clone();
+            let cleanup_fw_pool = state.firewall_pool.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(600));
                 interval.tick().await; // skip immediate first tick
@@ -593,8 +631,29 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     if let Some(ref checker) = ip_reputation {
                         checker.refresh_lists();
                     }
+
+                    // Retention cleanup: audit log (90 days), connection log (30 days)
+                    // Runs every 10 minutes but only deletes old data — cheap no-op
+                    // when nothing qualifies.
+                    let _ = sakka_db::audit::delete_older_than(&cleanup_pool, 90).await;
+                    let _ = sakka_db::firewall::delete_log_older_than(&cleanup_fw_pool, 30).await;
                 }
             });
+
+            // Refresh crawler cache every 60s (avoids 2 DB queries per public request)
+            {
+                let cache = state.crawler_cache.clone();
+                let cache_pool = pool.clone();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval(Duration::from_secs(60));
+                    interval.tick().await; // skip immediate first tick
+                    loop {
+                        interval.tick().await;
+                        let fresh = CrawlerCache::load(&cache_pool).await;
+                        *cache.write().await = fresh;
+                    }
+                });
+            }
 
             // Flush in-memory block events to the firewall DB every 30s
             let flush_checker = state.ip_reputation.clone();
@@ -625,6 +684,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let has_token = state.api_token_hash.is_some();
         let robots_state = state.clone();
         let media_state = state.clone();
+        let crawler_cache = state.crawler_cache.clone();
         let api_routes = api::router(state);
 
         // Serve static files, falling back to 404.html for missing paths
@@ -648,8 +708,6 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             },
             &config.base_url,
         ));
-        let crawler_pool = pool.clone();
-
         // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
         let crawler_routes = Router::new()
             .route("/robots.txt", axum::routing::get(serve_robots_txt))
@@ -717,17 +775,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 }
             }))
             .layer(axum::middleware::from_fn(move |connect_info: axum::extract::ConnectInfo<std::net::SocketAddr>, req: Request, next: Next| {
-                let pool = crawler_pool.clone();
+                let cache = crawler_cache.clone();
                 async move {
-                    // Read crawler policy and resolve flags
-                    let policy_str = db::settings::crawler_policy(&pool).await;
-                    let policy = CrawlerPolicy::from_str_lossy(&policy_str);
-                    let flags = if policy == CrawlerPolicy::Custom {
-                        let settings = db::settings::crawler_custom_flags(&pool).await;
-                        CrawlerFlags::from_db_settings(&settings)
-                    } else {
-                        CrawlerFlags::from_policy(policy)
-                    };
+                    // Read cached crawler flags (refreshed every 60s — zero DB queries)
+                    let cc = cache.read().await;
+                    let flags = cc.flags;
 
                     // Skip bot checks for API and CMS routes
                     let path = req.uri().path().to_owned();
@@ -736,9 +788,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     if is_public {
                         let ip = connect_info.0.ip().to_string();
 
-                        // 1. Check honeypot blocklist first (any policy — once caught, always blocked)
-                        if crawlers::honeypot_active(&flags) && db::honeypot::is_blocked(&pool, &ip).await {
+                        // 1. Check honeypot blocklist (cached in-memory HashSet)
+                        if crawlers::honeypot_active(&flags) && cc.honeypot_ips.contains(&ip) {
                             tracing::debug!(ip = %ip, "blocked by honeypot");
+                            drop(cc); // release read lock before async work
                             if crawlers::should_tarpit(&flags) {
                                 return tarpit_response(&path).await;
                             }
@@ -752,7 +805,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             .unwrap_or("");
 
                         if crawlers::should_block(&flags, ua) {
-                            tracing::debug!(ua, "blocked bot (policy={policy_str})");
+                            tracing::debug!(ua, "blocked bot");
+                            drop(cc);
                             if crawlers::should_tarpit(&flags) {
                                 return tarpit_response(&path).await;
                             }
@@ -769,6 +823,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
                             if !has_cookie {
                                 tracing::debug!(path = %path, "serving JS challenge");
+                                drop(cc);
                                 let html = crawlers::js_challenge_page(&path);
                                 return (
                                     StatusCode::OK,
@@ -778,6 +833,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             }
                         }
                     }
+
+                    // Drop the read lock before calling downstream handlers
+                    drop(cc);
 
                     let mut res = next.run(req).await;
 

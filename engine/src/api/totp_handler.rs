@@ -317,6 +317,10 @@ mod tests {
             preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None,
             firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                honeypot_ips: Default::default(),
+            })),
         })
     }
 
