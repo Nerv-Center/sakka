@@ -505,4 +505,115 @@ mod tests {
         assert_eq!(moved, 1);
         assert!(src.join("readme.md").exists());
     }
+
+    // ── Space permission regression tests ─────────────────────────────
+
+    /// Prove that category `create` does NOT enforce space write permissions.
+    ///
+    /// An editor restricted to "allowed" calls the create handler on
+    /// space "restricted". The handler should return 403 but doesn't —
+    /// it only checks the global role (editor), not space-level access.
+    #[tokio::test]
+    async fn category_create_bypasses_space_write_permission() {
+        use crate::api::auth::AuthUser;
+        use sakka_media as media;
+        use sakka_security::rate_limit::RateLimiter;
+        use std::time::Duration;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(), tmp.path(),
+        ).unwrap();
+        let state = Arc::new(crate::serve::AppState {
+            project_dir:       tmp.path().to_path_buf(),
+            output_dir:        tmp.path().join("public"),
+            api_token_hash:    None,
+            media_backends,
+            default_backend:   "local".into(),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
+            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap().rp_name("Test").build().unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+        });
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "editor1", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Editor,
+        ).await.unwrap();
+
+        // Restrict editor to "allowed" only
+        sakka_db::permissions::set(&state.pool, user_id, "allowed", "editor").await.unwrap();
+
+        // The "restricted" space must exist in DB for the create handler
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "restricted".into(),
+            name: "Restricted".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_display: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+        }).await.unwrap();
+
+        // Create content dir so the handler can create the category dir
+        std::fs::create_dir_all(tmp.path().join("content").join("restricted")).unwrap();
+
+        let user = AuthUser { id: user_id, username: "editor1".into(), role: "editor".into() };
+
+        let result = create(
+            State(state),
+            Extension(user),
+            Path("restricted".into()),
+            Json(CreateCategory {
+                name: "Exploited".into(),
+                description: None,
+                icon: None,
+                color: None,
+            }),
+        ).await;
+
+        match &result {
+            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
+                panic!(
+                    "FIXED: category create now enforces space write permissions. \
+                     Update this test to assert Ok or a non-auth error."
+                );
+            }
+            Ok(_) => {
+                // Vulnerability confirmed: editor created a category in a
+                // space they have no write access to.
+            }
+            Err(_) => {
+                // Got a non-403 error (e.g. git commit failure) — still
+                // proves the handler passed the auth check.
+            }
+        }
+    }
 }

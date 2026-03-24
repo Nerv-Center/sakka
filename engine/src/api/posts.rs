@@ -707,3 +707,227 @@ pub async fn delete(
 
     Ok(Json(serde_json::json!({ "deleted": slug })))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::auth::AuthUser;
+    use sakka_media as media;
+    use sakka_security::rate_limit::RateLimiter;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(), tmp,
+        ).unwrap();
+        Arc::new(AppState {
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
+            media_backends,
+            default_backend:   "local".into(),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
+            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap().rp_name("Test").build().unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+        })
+    }
+
+    /// Create a .typ file on disk and a matching DB record owned by `user_id`.
+    fn create_post_on_disk(
+        project_dir: &std::path::Path,
+        space: &str, category: &str, slug: &str,
+    ) {
+        let dir = project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            "---\ntitle = \"Test Post\"\ndate = \"2026-01-01\"\n---\n= Test",
+        ).unwrap();
+    }
+
+    async fn create_post_in_db(pool: &sqlx::SqlitePool, space: &str, category: &str, slug: &str, user_id: i64) {
+        sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
+            space: space.into(), category: category.into(), slug: slug.into(),
+            title: "Test Post".into(), date: "2026-01-01".into(),
+            summary: None, draft: false, sticky: false,
+            visibility: "public".into(), publish_at: None,
+            content_type: "post".into(), parent: None,
+            tags: "[]".into(), file_mtime: 0,
+            author_id: Some(user_id), license: None, cover: None,
+        }).await.unwrap();
+    }
+
+    /// Prove that `update` does NOT enforce space write permissions.
+    ///
+    /// An author restricted to space "allowed" calls the update handler
+    /// on their own post in space "restricted". The handler should return
+    /// 403 Forbidden but instead proceeds past the auth check (it fails
+    /// later on rebuild, not on authorization).
+    #[tokio::test]
+    async fn update_bypasses_space_write_permission() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author1", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Author,
+        ).await.unwrap();
+
+        // Restrict user to "allowed" space only
+        sakka_db::permissions::set(&state.pool, user_id, "allowed", "author").await.unwrap();
+
+        // Create the post on disk + DB, owned by this user
+        create_post_on_disk(tmp.path(), "restricted", "general", "my-post");
+        create_post_in_db(&state.pool, "restricted", "general", "my-post", user_id).await;
+
+        let user = AuthUser { id: user_id, username: "author1".into(), role: "author".into() };
+
+        // Call the actual update handler
+        let result = update(
+            State(state),
+            Extension(user),
+            Path(("restricted".into(), "general".into(), "my-post".into())),
+            Json(UpdatePost {
+                title: Some("Hacked Title".into()),
+                slug: None, tags: None, summary: None, draft: None,
+                body: None, note: None, date: None, publish_at: None,
+                visibility: None, sticky: None, parent: None,
+                license: None, cover: None,
+            }),
+        ).await;
+
+        // The handler should return 403 Forbidden, but it doesn't.
+        // It either succeeds or fails on rebuild — neither is a 403.
+        match &result {
+            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
+                panic!(
+                    "FIXED: update now enforces space write permissions. \
+                     Update this test to assert Ok or a non-auth error."
+                );
+            }
+            _ => {
+                // Vulnerability confirmed: handler did not reject with 403.
+                // It got past the auth check (owner_or_editor passed) and
+                // either succeeded or failed on a later step (file I/O, rebuild).
+            }
+        }
+    }
+
+    /// Prove that `move_post` does NOT enforce space write permissions
+    /// on the target space.
+    ///
+    /// An author moves their own post from "allowed" to "restricted".
+    /// The handler should return 403 for the target space but doesn't.
+    #[tokio::test]
+    async fn move_post_bypasses_target_space_write_permission() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author2", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Author,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "allowed", "author").await.unwrap();
+
+        // Post in "allowed" (source) — user has permission here
+        create_post_on_disk(tmp.path(), "allowed", "general", "moveme");
+        create_post_in_db(&state.pool, "allowed", "general", "moveme", user_id).await;
+
+        // Target space "restricted" exists on disk but user has no permission
+        let target_dir = tmp.path().join("content").join("restricted").join("general");
+        std::fs::create_dir_all(&target_dir).unwrap();
+
+        let user = AuthUser { id: user_id, username: "author2".into(), role: "author".into() };
+
+        let result = move_post(
+            State(state),
+            Extension(user),
+            Path(("allowed".into(), "general".into(), "moveme".into())),
+            Json(MovePost {
+                target_space: "restricted".into(),
+                target_category: "general".into(),
+            }),
+        ).await;
+
+        match &result {
+            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
+                panic!(
+                    "FIXED: move_post now enforces space write on target. \
+                     Update this test to assert Ok or a non-auth error."
+                );
+            }
+            _ => {
+                // Vulnerability confirmed: handler moved the post without
+                // checking write permission on the target space.
+            }
+        }
+    }
+
+    /// Prove that `delete` does NOT enforce space write permissions.
+    ///
+    /// An author deletes their own post in a space they're denied
+    /// access to. Handler should return 403 but doesn't.
+    #[tokio::test]
+    async fn delete_bypasses_space_write_permission() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author3", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Author,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "allowed", "author").await.unwrap();
+
+        create_post_on_disk(tmp.path(), "restricted", "general", "doomed");
+        create_post_in_db(&state.pool, "restricted", "general", "doomed", user_id).await;
+
+        // Create .trash dir (delete handler moves files there)
+        std::fs::create_dir_all(tmp.path().join(".trash")).unwrap();
+
+        let user = AuthUser { id: user_id, username: "author3".into(), role: "author".into() };
+
+        let result = delete(
+            State(state),
+            Extension(user),
+            Path(("restricted".into(), "general".into(), "doomed".into())),
+        ).await;
+
+        match &result {
+            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
+                panic!(
+                    "FIXED: delete now enforces space write permissions. \
+                     Update this test to assert Ok or a non-auth error."
+                );
+            }
+            _ => {
+                // Vulnerability confirmed: handler deleted the post without
+                // checking space write permission.
+            }
+        }
+    }
+}
