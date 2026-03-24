@@ -85,11 +85,6 @@ function backToCreate() {
   panelMode.value = 'create'
 }
 
-function invitationUrl(inv: InvitationEntry) {
-  // We don't have the raw token for existing invitations (only hash is stored).
-  // URL can only be shown at creation time.
-  return null
-}
 
 const formType = ref<'url' | 'email' | 'oauth'>('url')
 const formIdentityValue = ref('')

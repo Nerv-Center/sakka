@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { getPublicInvitation } from '@/api/client'
 import type { PublicInvitation } from '@/api/types'
 import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
+import { toErrorMessage } from '@/utils/error'
 
 const route = useRoute()
 const token = route.params.token as string
@@ -51,8 +52,8 @@ onMounted(async () => {
       effect = createEffect(theme as EffectName, { canvas: '#effect-canvas' } as any)
       effect.start()
     }
-  } catch (e: any) {
-    error.value = e?.message ?? 'Invitation not found or expired'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Invitation not found or expired')
   } finally {
     loading.value = false
   }

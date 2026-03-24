@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { toErrorMessage } from '@/utils/error'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -81,8 +82,8 @@ async function load() {
       blockVpn: rs['ip_reputation.block_vpn'] === 'true',
     }
     takeSnapshot()
-  } catch (e: any) {
-    error.value = e.message || 'Failed to load firewall status'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to load firewall status')
   } finally {
     loading.value = false
   }
@@ -206,8 +207,8 @@ async function handleMoveToAllow(ip: string) {
     blockEntries.value = blockEntries.value.filter(e => e.ip !== ip)
     status.value = await getFirewallStatus()
     loadConnectionLog()
-  } catch (e: any) {
-    overrideError.value = e.message || 'Failed to move to allowlist'
+  } catch (e: unknown) {
+    overrideError.value = toErrorMessage(e, 'Failed to move to allowlist')
   }
 }
 
@@ -239,8 +240,8 @@ async function handleAddAllow() {
     allowEntries.value.unshift(entry)
     newAllowIp.value = ''
     newAllowNote.value = ''
-  } catch (e: any) {
-    overrideError.value = e.message || 'Failed to add'
+  } catch (e: unknown) {
+    overrideError.value = toErrorMessage(e, 'Failed to add')
   }
 }
 
@@ -257,8 +258,8 @@ async function handleAddBlock() {
     blockEntries.value.unshift(entry)
     newBlockIp.value = ''
     newBlockNote.value = ''
-  } catch (e: any) {
-    overrideError.value = e.message || 'Failed to add'
+  } catch (e: unknown) {
+    overrideError.value = toErrorMessage(e, 'Failed to add')
   }
 }
 

@@ -88,8 +88,8 @@ async function saveBackend(name: string) {
         pathStyle: b.path_style,
       }
     }
-  } catch (e: any) {
-    error.value = e.message || 'Failed to save backend'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to save backend'
   } finally {
     saving.value = false
   }
@@ -101,8 +101,8 @@ async function removeBackend(name: string) {
   try {
     config.value = await deleteBackendConfig({ name })
     delete editing.value[name]
-  } catch (e: any) {
-    error.value = e.message || 'Failed to remove backend'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to remove backend'
   } finally {
     saving.value = false
   }
@@ -132,16 +132,13 @@ async function addBackend() {
     }
     newName.value = ''
     showNewForm.value = false
-  } catch (e: any) {
-    error.value = e.message || 'Failed to add backend'
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to add backend'
   } finally {
     saving.value = false
   }
 }
 
-function backendInfo(b: BackendConfigResponse): BackendConfigResponse {
-  return b
-}
 
 // --- Migration ---
 const migrateSource = ref('')
@@ -247,24 +244,24 @@ async function runMigration() {
 
             <FormField
               label="Access Key"
-              :hint="backendInfo(b).has_access_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
+              :hint="b.has_access_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
             >
               <input
                 v-model="editing[b.name].accessKey"
                 type="password"
-                :placeholder="backendInfo(b).has_access_key ? '********' : 'AKIA...'"
+                :placeholder="b.has_access_key ? '********' : 'AKIA...'"
                 class="input-base font-mono"
               >
             </FormField>
 
             <FormField
               label="Secret Key"
-              :hint="backendInfo(b).has_secret_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
+              :hint="b.has_secret_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
             >
               <input
                 v-model="editing[b.name].secretKey"
                 type="password"
-                :placeholder="backendInfo(b).has_secret_key ? '********' : 'wJal...'"
+                :placeholder="b.has_secret_key ? '********' : 'wJal...'"
                 class="input-base font-mono"
               >
             </FormField>

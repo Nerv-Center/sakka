@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import {
   listLibModules, updateLibModule, deleteLibModule,
   listBundles, searchPackages, freezeBundle,
@@ -132,6 +132,10 @@ watch(searchQuery, () => {
     packagePage.value = 1
     fetchPackages()
   }, 300)
+})
+
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
 })
 
 watch(categoryFilter, () => {
