@@ -7,6 +7,8 @@ Usage:
     python devrun.py --kill        # kill everything (backend + Vite)
     python devrun.py --kill ui     # kill only Vite dev server
     python devrun.py --kill server # kill only backend
+    python devrun.py --clean       # remove stale build artifacts (public/, dist/, cargo cache)
+    python devrun.py --clean --static  # clean then build fresh
     python devrun.py [port]        # specify backend port (default 4444)
 """
 
@@ -73,6 +75,48 @@ def kill_vite():
         result = subprocess.run(["pkill", "-f", "vite"], capture_output=True)
         killed = result.returncode == 0
     print("Stopped Vite" if killed else "No running Vite found")
+
+
+# ── Clean ──────────────────────────────────────────────────────────────
+
+def clean_build():
+    """Remove stale build artifacts so the next build starts fresh."""
+    import shutil
+
+    stale = [
+        os.path.join(ENGINE_DIR, "public"),
+        os.path.join(ENGINE_DIR, "themes", "default"),
+        os.path.join(WEB_DIR, "dist"),
+    ]
+    for path in stale:
+        if os.path.exists(path):
+            shutil.rmtree(path)
+            print(f"Cleaned {os.path.relpath(path, ROOT_DIR)}")
+
+    # Clean cargo cache for sakka crate (forces scaffold re-embed)
+    try:
+        result = subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--no-deps"],
+            capture_output=True, text=True, cwd=ENGINE_DIR,
+        )
+        import json
+        meta = json.loads(result.stdout)
+        target_dir = meta["target_directory"]
+        for pattern in ["build/sakka-*", ".fingerprint/sakka-*"]:
+            import glob
+            for p in glob.glob(os.path.join(target_dir, "release", pattern)):
+                shutil.rmtree(p)
+                print(f"Cleaned {os.path.basename(p)}")
+        # Remove the binary itself so linker doesn't conflict
+        ext = ".exe" if sys.platform == "win32" else ""
+        binary = os.path.join(target_dir, "release", f"sakka{ext}")
+        if os.path.exists(binary):
+            os.remove(binary)
+            print("Cleaned sakka binary")
+    except Exception as e:
+        print(f"Warning: cargo cache cleanup failed: {e}")
+
+    print("Clean complete")
 
 
 # ── Build helpers ───────────────────────────────────────────────────────
@@ -203,6 +247,12 @@ def main():
             kill_sakka()
             kill_vite()
         return
+
+    # --clean: remove stale build artifacts
+    if "--clean" in args:
+        clean_build()
+        if len(args) == 1:
+            return  # just clean, don't build
 
     static_mode = "--static" in args
 
