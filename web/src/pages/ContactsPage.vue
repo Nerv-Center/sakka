@@ -6,6 +6,7 @@ import { toErrorMessage } from '@/utils/error'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import FormField from '@/components/ui/FormField.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 
@@ -16,16 +17,20 @@ interface ContactEntry {
 }
 
 const CONTACT_ICONS = [
-  { value: '', label: 'None' },
-  { value: 'github', label: 'GitHub' },
-  { value: 'email', label: 'Email' },
-  { value: 'twitter', label: 'X / Twitter' },
-  { value: 'mastodon', label: 'Mastodon' },
-  { value: 'discord', label: 'Discord' },
-  { value: 'matrix', label: 'Matrix' },
-  { value: 'website', label: 'Website' },
-  { value: 'rss', label: 'RSS' },
+  { value: '', label: 'No icon', icon: '' },
+  { value: 'github', label: 'GitHub', icon: 'i-carbon-logo-github' },
+  { value: 'email', label: 'Email', icon: 'i-carbon-email' },
+  { value: 'twitter', label: 'X / Twitter', icon: 'i-carbon-logo-twitter' },
+  { value: 'mastodon', label: 'Mastodon', icon: 'i-carbon-user-avatar-filled' },
+  { value: 'discord', label: 'Discord', icon: 'i-carbon-logo-discord' },
+  { value: 'matrix', label: 'Matrix', icon: 'i-carbon-chat' },
+  { value: 'website', label: 'Website', icon: 'i-carbon-earth' },
+  { value: 'rss', label: 'RSS', icon: 'i-carbon-rss' },
 ]
+
+function iconClass(value: string): string {
+  return CONTACT_ICONS.find(i => i.value === value)?.icon || ''
+}
 
 const pageTitle = ref('Contact')
 const pageBio = ref('')
@@ -60,6 +65,7 @@ function addLink() {
 
 function removeLink(i: number) {
   links.value.splice(i, 1)
+  if (links.value.length === 0) addLink()
 }
 
 function moveLink(i: number, dir: -1 | 1) {
@@ -100,7 +106,7 @@ async function save() {
 </script>
 
 <template>
-  <PageHeader title="Contacts" subtitle="A contact page with your email, social links, and other ways to reach you.">
+  <PageHeader title="Contacts">
     <template #actions>
       <a
         :href="previewUrl"
@@ -124,11 +130,11 @@ async function save() {
     <LoadingPlaceholder v-if="loading" text="Loading contacts..." />
 
     <template v-else>
-      <div class="max-w-xl">
+      <div class="max-w-xl space-y-5">
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
         <SectionCard title="Page Settings">
-          <div class="space-y-3.5">
+          <div class="space-y-4">
             <div class="flex gap-4">
               <div class="flex-1">
                 <FormField label="Page Title" hint="Heading shown at the top of the contacts page">
@@ -149,90 +155,103 @@ async function save() {
               <input v-model="pageBio" type="text" class="input-base" placeholder="Developer, writer, coffee addict.">
             </FormField>
 
-            <label class="flex items-center gap-3 cursor-pointer">
-              <input
-                v-model="showInNav"
-                type="checkbox"
-                class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
-              >
+            <div class="flex items-center justify-between py-1">
               <div>
-                <span class="text-sm text-gray-900">Show in site navigation</span>
+                <div class="text-sm text-gray-900">Show in site navigation</div>
                 <p class="text-xs text-gray-400 mt-0.5">Add a link to this page in the site header nav bar.</p>
               </div>
-            </label>
+              <ToggleSwitch v-model="showInNav" />
+            </div>
           </div>
         </SectionCard>
 
-        <SectionCard title="Contact Links" class="mt-5">
-          <div class="space-y-3">
+        <SectionCard title="Contact Links">
+          <div class="space-y-2">
             <div
               v-for="(link, i) in links"
               :key="i"
-              class="flex items-start gap-2 group"
+              class="rounded-lg border border-gray-150 bg-gray-50/50 p-3"
             >
-              <div class="w-28 shrink-0">
-                <select
-                  v-model="link.icon"
-                  class="input-base text-xs"
-                >
-                  <option v-for="ic in CONTACT_ICONS" :key="ic.value" :value="ic.value">
-                    {{ ic.label }}
-                  </option>
-                </select>
-              </div>
-              <div class="flex-1 space-y-1.5">
+              <div class="flex items-center gap-3">
+                <!-- Icon preview + selector -->
+                <div class="flex items-center gap-2 shrink-0">
+                  <div
+                    v-if="link.icon"
+                    :class="iconClass(link.icon)"
+                    class="w-5 h-5 text-gray-500"
+                  ></div>
+                  <div v-else class="w-5 h-5 rounded bg-gray-200"></div>
+                  <select
+                    v-model="link.icon"
+                    class="text-xs border border-gray-200 rounded px-1.5 py-1 bg-white w-24"
+                  >
+                    <option v-for="ic in CONTACT_ICONS" :key="ic.value" :value="ic.value">
+                      {{ ic.label }}
+                    </option>
+                  </select>
+                </div>
+
+                <!-- Label -->
                 <input
                   v-model="link.label"
                   type="text"
-                  class="input-base"
-                  placeholder="Label (e.g. GitHub, Email, Matrix)"
+                  class="input-base flex-1"
+                  placeholder="Label (e.g. GitHub, Email)"
                 >
+
+                <!-- Row actions -->
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <button
+                    class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 border-none bg-transparent cursor-pointer"
+                    :disabled="i === 0"
+                    :class="{ 'opacity-30 cursor-default': i === 0 }"
+                    title="Move up"
+                    @click="moveLink(i, -1)"
+                  >
+                    <div class="i-carbon-chevron-up text-xs" />
+                  </button>
+                  <button
+                    class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 border-none bg-transparent cursor-pointer"
+                    :disabled="i === links.length - 1"
+                    :class="{ 'opacity-30 cursor-default': i === links.length - 1 }"
+                    title="Move down"
+                    @click="moveLink(i, 1)"
+                  >
+                    <div class="i-carbon-chevron-down text-xs" />
+                  </button>
+                  <button
+                    class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-red-500 hover:bg-red-50 border-none bg-transparent cursor-pointer"
+                    title="Remove"
+                    @click="removeLink(i)"
+                  >
+                    <div class="i-carbon-close text-xs" />
+                  </button>
+                </div>
+              </div>
+
+              <!-- URL on second line -->
+              <div class="mt-2 pl-10">
                 <input
                   v-model="link.url"
                   type="text"
-                  class="input-base font-mono text-xs"
+                  class="input-base font-mono text-xs w-full"
                   placeholder="https://..."
                 >
-              </div>
-              <div class="flex flex-col gap-0.5 pt-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button
-                  class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-                  :disabled="i === 0"
-                  @click="moveLink(i, -1)"
-                  title="Move up"
-                >
-                  <div class="i-carbon-chevron-up text-sm" />
-                </button>
-                <button
-                  class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-                  :disabled="i === links.length - 1"
-                  @click="moveLink(i, 1)"
-                  title="Move down"
-                >
-                  <div class="i-carbon-chevron-down text-sm" />
-                </button>
-                <button
-                  class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-red-500 hover:bg-red-50"
-                  @click="removeLink(i)"
-                  title="Remove"
-                >
-                  <div class="i-carbon-close text-sm" />
-                </button>
               </div>
             </div>
           </div>
 
           <button
-            class="mt-3 text-xs text-indigo-500 hover:text-indigo-600"
+            class="mt-3 px-3 py-1.5 text-xs rounded-md border border-dashed border-gray-300 text-gray-500 hover:border-indigo-400 hover:text-indigo-500 hover:bg-indigo-50/50 transition-colors bg-transparent cursor-pointer w-full"
             @click="addLink"
           >
             + Add link
           </button>
-        </SectionCard>
 
-        <p class="mt-4 text-[10px] text-gray-400">
-          Only links with both a label and URL are included. Empty entries are ignored.
-        </p>
+          <p class="mt-3 text-[10px] text-gray-400">
+            Only links with both a label and URL are included. Empty entries are ignored.
+          </p>
+        </SectionCard>
       </div>
     </template>
   </div>
