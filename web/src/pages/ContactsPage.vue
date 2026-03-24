@@ -15,6 +15,18 @@ interface ContactEntry {
   icon: string
 }
 
+const CONTACT_ICONS = [
+  { value: '', label: 'None' },
+  { value: 'github', label: 'GitHub' },
+  { value: 'email', label: 'Email' },
+  { value: 'twitter', label: 'X / Twitter' },
+  { value: 'mastodon', label: 'Mastodon' },
+  { value: 'discord', label: 'Discord' },
+  { value: 'matrix', label: 'Matrix' },
+  { value: 'website', label: 'Website' },
+  { value: 'rss', label: 'RSS' },
+]
+
 const pageTitle = ref('Contact')
 const pageBio = ref('')
 const pagePath = ref('contact')
@@ -158,14 +170,15 @@ async function save() {
               :key="i"
               class="flex items-start gap-2 group"
             >
-              <div class="w-16 shrink-0">
-                <input
+              <div class="w-28 shrink-0">
+                <select
                   v-model="link.icon"
-                  type="text"
-                  class="input-base text-center"
-                  placeholder="🔗"
-                  title="Emoji or short icon text"
+                  class="input-base text-xs"
                 >
+                  <option v-for="ic in CONTACT_ICONS" :key="ic.value" :value="ic.value">
+                    {{ ic.label }}
+                  </option>
+                </select>
               </div>
               <div class="flex-1 space-y-1.5">
                 <input
