@@ -331,8 +331,8 @@ fn wrap_text(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
 
     // If there are remaining words, add ellipsis to last line
     let total_words_used: usize = lines.iter().map(|l| l.split_whitespace().count()).sum();
-    if total_words_used < words.len() {
-        if let Some(last) = lines.last_mut() {
+    if total_words_used < words.len()
+        && let Some(last) = lines.last_mut() {
             if last.len() + 1 > max_chars.saturating_sub(1) {
                 // Truncate last line and add ellipsis
                 let truncated: String = last.chars().take(max_chars - 1).collect();
@@ -341,7 +341,6 @@ fn wrap_text(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
                 last.push_str("...");
             }
         }
-    }
 
     lines
 }
@@ -368,7 +367,7 @@ fn parse_hex_color(hex: &str) -> (u8, u8, u8) {
 
 fn base64_encode(data: &[u8]) -> String {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut result = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut result = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };

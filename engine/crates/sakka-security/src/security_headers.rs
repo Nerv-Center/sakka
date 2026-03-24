@@ -56,25 +56,23 @@ pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(
             Some(v) if v.is_empty() => None,
             Some(v) => Some(v.as_str()),
         };
-        if let Some(v) = value {
-            if let (Ok(n), Ok(val)) = (
+        if let Some(v) = value
+            && let (Ok(n), Ok(val)) = (
                 HeaderName::from_bytes(name.as_bytes()),
                 HeaderValue::from_str(v),
             ) {
                 headers.push((n, val));
             }
-        }
     }
 
     // Auto-add HSTS when base_url uses HTTPS (1 year, includeSubDomains).
     let is_https = url::Url::parse(base_url)
         .map(|u| u.scheme() == "https")
         .unwrap_or(false);
-    if is_https {
-        if let Ok(n) = HeaderName::from_bytes(b"strict-transport-security") {
+    if is_https
+        && let Ok(n) = HeaderName::from_bytes(b"strict-transport-security") {
             headers.push((n, HeaderValue::from_static("max-age=31536000; includeSubDomains")));
         }
-    }
 
     headers
 }

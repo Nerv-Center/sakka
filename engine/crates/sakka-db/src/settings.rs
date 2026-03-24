@@ -309,11 +309,10 @@ pub async fn crawler_custom_flags(pool: &SqlitePool) -> HashMap<String, String> 
 /// Get or auto-generate the canary secret (site-specific key for watermarking).
 /// Generated once on first access, then persisted in the settings table.
 pub async fn canary_secret(pool: &SqlitePool) -> String {
-    if let Ok(Some(secret)) = get(pool, CANARY_SECRET).await {
-        if !secret.is_empty() {
+    if let Ok(Some(secret)) = get(pool, CANARY_SECRET).await
+        && !secret.is_empty() {
             return secret;
         }
-    }
     // Auto-generate a random secret
     use rand::Rng;
     let secret: String = rand::rng()

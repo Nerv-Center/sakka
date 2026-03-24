@@ -150,11 +150,10 @@ pub fn expand_preset(name: &str) -> Vec<Section> {
 
 /// Resolve sections from config: sections > layout preset > "cards".
 pub fn resolve_sections(config: &SpaceConfig) -> Vec<Section> {
-    if let Some(sections) = &config.sections {
-        if !sections.is_empty() {
+    if let Some(sections) = &config.sections
+        && !sections.is_empty() {
             return sections.clone();
         }
-    }
     let preset = config.layout.as_deref().unwrap_or("cards");
     expand_preset(preset)
 }

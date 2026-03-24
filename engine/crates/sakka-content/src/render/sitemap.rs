@@ -46,7 +46,7 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
 
         // Tag indexes (page 1 only)
         let tags = graph.tags_for_space(space_id);
-        for (tag, _) in &tags {
+        for tag in tags.keys() {
             let encoded_tag = percent_encode_path(tag);
             let tag_url = format!("{}/{}/{}/tags/{}/", base_url, prefix, space_data.slug, encoded_tag);
             urls.push_str(&sitemap_url(&tag_url, None, "0.4"));

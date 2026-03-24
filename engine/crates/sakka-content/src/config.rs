@@ -566,11 +566,10 @@ impl SiteConfig {
 
         // Overlay secrets from .secrets.toml (if it exists)
         let secrets_path = project_dir.join(".secrets.toml");
-        if let Ok(secrets_content) = std::fs::read_to_string(&secrets_path) {
-            if let Ok(secrets) = toml::from_str::<SecretsConfig>(&secrets_content) {
+        if let Ok(secrets_content) = std::fs::read_to_string(&secrets_path)
+            && let Ok(secrets) = toml::from_str::<SecretsConfig>(&secrets_content) {
                 secrets.apply_to(&mut config);
             }
-        }
 
         Ok(config)
     }

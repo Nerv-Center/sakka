@@ -153,7 +153,7 @@ pub async fn find_author_id(
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(|(id,)| id).flatten())
+    Ok(row.and_then(|(id,)| id))
 }
 
 /// Returns `(tag, count)` pairs sorted alphabetically by tag name.
@@ -278,7 +278,7 @@ pub async fn sync_from_dir(pool: &SqlitePool, content_dir: &Path) -> Result<()> 
         .map(|(sp, cat, sl, _)| (sp.clone(), cat.clone(), sl.clone()))
         .collect();
 
-    for (key, _) in &db_mtimes {
+    for key in db_mtimes.keys() {
         if !on_disk_keys.contains(key) {
             delete(pool, &key.0, &key.1, &key.2).await?;
         }

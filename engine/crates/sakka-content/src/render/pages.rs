@@ -332,7 +332,7 @@ fn read_time(html: &str) -> usize {
     if words == 0 {
         return 0;
     }
-    (words + 199) / 200
+    words.div_ceil(200)
 }
 
 /// Turn "2026-03-10" into "March 2026". Returns the raw string on parse failure.
@@ -342,13 +342,11 @@ fn month_label(date: &str) -> String {
         "July", "August", "September", "October", "November", "December",
     ];
     let parts: Vec<&str> = date.split('-').collect();
-    if parts.len() >= 2 {
-        if let (Ok(year), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<usize>()) {
-            if month >= 1 && month <= 12 {
+    if parts.len() >= 2
+        && let (Ok(year), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<usize>())
+            && (1..=12).contains(&month) {
                 return format!("{} {}", MONTHS[month - 1], year);
             }
-        }
-    }
     date.to_string()
 }
 
@@ -357,12 +355,11 @@ fn group_notes_by_month(notes: Vec<NoteView>) -> Vec<NoteGroup> {
     let mut groups: Vec<NoteGroup> = Vec::new();
     for note in notes {
         let label = month_label(&note.date);
-        if let Some(last) = groups.last_mut() {
-            if last.label == label {
+        if let Some(last) = groups.last_mut()
+            && last.label == label {
                 last.notes.push(note);
                 continue;
             }
-        }
         groups.push(NoteGroup {
             label,
             notes: vec![note],
@@ -1027,7 +1024,7 @@ fn allocate_posts_to_sections(
                     let take = n.min(posts.len());
                     posts.drain(..take).collect()
                 }
-                None => posts.drain(..).collect(), // all remaining
+                None => std::mem::take(&mut posts), // all remaining
             };
             SectionView {
                 section_type: sec.section_type.clone(),
@@ -1605,8 +1602,8 @@ fn render_wiki_page(
     ctx.insert("edit_path", &format!("{}/{}/{}", sub_data.slug, cat_data.slug, &content_slug));
 
     // Parent page breadcrumb
-    if let Some(ref parent_slug) = content_parent {
-        if let Some(parent_id) = graph.find_by_slug_in_space(sub_id, parent_slug) {
+    if let Some(ref parent_slug) = content_parent
+        && let Some(parent_id) = graph.find_by_slug_in_space(sub_id, parent_slug) {
             let parent_data = graph.content(parent_id);
             ctx.insert(
                 "parent_page",
@@ -1616,7 +1613,6 @@ fn render_wiki_page(
                 },
             );
         }
-    }
 
     // Child pages
     let children: Vec<PostView> = graph

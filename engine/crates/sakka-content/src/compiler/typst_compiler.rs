@@ -150,7 +150,7 @@ pub fn compile_typst(
 
     let html = typst_html::html(&doc)
         .map_err(|errs| {
-            let msgs: Vec<String> = errs.iter().map(|d| format_diagnostic(d)).collect();
+            let msgs: Vec<String> = errs.iter().map(format_diagnostic).collect();
             anyhow!("{}", msgs.join("\n"))
         })?;
 
@@ -179,7 +179,7 @@ fn postprocess_warnings(html: &str) {
 fn format_typst_error(e: TypstAsLibError) -> anyhow::Error {
     match e {
         TypstAsLibError::TypstSource(diags) => {
-            let msgs: Vec<String> = diags.iter().map(|d| format_diagnostic(d)).collect();
+            let msgs: Vec<String> = diags.iter().map(format_diagnostic).collect();
             anyhow!("{}", msgs.join("\n"))
         }
         TypstAsLibError::HintedString(s) => anyhow!("{}", s.message()),

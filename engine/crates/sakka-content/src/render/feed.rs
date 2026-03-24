@@ -64,7 +64,7 @@ fn collect_feed_items<'a>(
             }
         })
         .collect();
-    items.sort_by(|a, b| b.date.cmp(&a.date));
+    items.sort_by(|a, b| b.date.cmp(a.date));
     items.truncate(50);
     items
 }

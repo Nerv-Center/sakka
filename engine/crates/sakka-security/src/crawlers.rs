@@ -122,7 +122,7 @@ pub fn verify_canary(text: &str, secret: &str, page_path: &str) -> bool {
         bytes
     };
 
-    extract_canary(text).map_or(false, |found| found == expected)
+    extract_canary(text) == Some(expected)
 }
 
 // ---------------------------------------------------------------------------
@@ -337,12 +337,7 @@ pub fn classify_ua(ua: &str) -> Option<&'static BotPattern> {
             return Some(bot);
         }
     }
-    for bot in KNOWN_BOTS {
-        if bot.category == BotCategory::SearchEngine && ua_lower.contains(bot.pattern) {
-            return Some(bot);
-        }
-    }
-    None
+    KNOWN_BOTS.iter().find(|&bot| bot.category == BotCategory::SearchEngine && ua_lower.contains(bot.pattern)).map(|v| v as _)
 }
 
 /// Should this request be blocked (403) based on crawler flags and UA?

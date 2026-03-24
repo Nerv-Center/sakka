@@ -131,7 +131,7 @@ impl ReputationProvider for AbuseIpDb {
 
     fn check(&self, ip: IpAddr) -> Result<u8, String> {
         let resp = ureq::get("https://api.abuseipdb.com/api/v2/check")
-            .query("ipAddress", &ip.to_string())
+            .query("ipAddress", ip.to_string())
             .query("maxAgeInDays", "90")
             .header("Key", &self.api_key)
             .header("Accept", "application/json")
@@ -179,7 +179,7 @@ impl ReputationProvider for CrowdSec {
     fn check(&self, ip: IpAddr) -> Result<u8, String> {
         let url = format!("{}/v1/decisions", self.base_url);
         let resp = ureq::get(&url)
-            .query("ip", &ip.to_string())
+            .query("ip", ip.to_string())
             .header("X-Api-Key", &self.api_key)
             .header("Accept", "application/json")
             .call()
@@ -278,6 +278,12 @@ pub struct TorExitList {
     last_fetch: Mutex<Option<Instant>>,
 }
 
+impl Default for TorExitList {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TorExitList {
     pub fn new() -> Self {
         Self {
@@ -298,11 +304,10 @@ impl TorExitList {
         // Rate-limit fetches to once per hour
         {
             let last = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(ts) = *last {
-                if ts.elapsed() < Duration::from_secs(3600) {
+            if let Some(ts) = *last
+                && ts.elapsed() < Duration::from_secs(3600) {
                     return;
                 }
-            }
         }
 
         match Self::fetch_list() {
@@ -553,6 +558,12 @@ pub struct VpnList {
     last_fetch: Mutex<Option<Instant>>,
 }
 
+impl Default for VpnList {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl VpnList {
     pub fn new() -> Self {
         Self {
@@ -584,11 +595,10 @@ impl VpnList {
     pub fn refresh(&self) {
         {
             let last = self.last_fetch.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(ts) = *last {
-                if ts.elapsed() < Duration::from_secs(6 * 3600) {
+            if let Some(ts) = *last
+                && ts.elapsed() < Duration::from_secs(6 * 3600) {
                     return;
                 }
-            }
         }
 
         match Self::fetch_list() {
@@ -753,25 +763,21 @@ impl IpReputationChecker {
 
         let mut providers: Vec<Box<dyn ReputationProvider>> = Vec::new();
 
-        if let Some(ref key) = config.abuseipdb_key {
-            if !key.is_empty() {
+        if let Some(ref key) = config.abuseipdb_key
+            && !key.is_empty() {
                 providers.push(Box::new(AbuseIpDb::new(key.clone())));
             }
-        }
 
-        if let Some(ref url) = config.crowdsec_url {
-            if let Some(ref key) = config.crowdsec_key {
-                if !url.is_empty() && !key.is_empty() {
+        if let Some(ref url) = config.crowdsec_url
+            && let Some(ref key) = config.crowdsec_key
+                && !url.is_empty() && !key.is_empty() {
                     providers.push(Box::new(CrowdSec::new(url.clone(), key.clone())));
                 }
-            }
-        }
 
-        if let Some(ref email) = config.getipintel_email {
-            if !email.is_empty() {
+        if let Some(ref email) = config.getipintel_email
+            && !email.is_empty() {
                 providers.push(Box::new(GetIpIntel::new(email.clone())));
             }
-        }
 
         let ttl = Duration::from_secs(config.cache_ttl_secs.max(60));
         let threshold = if config.block_threshold == 0 {
@@ -863,32 +869,27 @@ impl IpReputationChecker {
         let country = self.lookup_country(ip);
 
         // Tor exit node check (O(1) HashSet lookup, no API call)
-        if self.block_tor {
-            if let Some(ref list) = self.tor_list {
-                if list.contains(&ip) {
+        if self.block_tor
+            && let Some(ref list) = self.tor_list
+                && list.contains(&ip) {
                     self.block_log.record_block_with_country(ip, BlockReason::TorExit, country);
                     return false;
                 }
-            }
-        }
 
         // VPN/datacenter check (binary search on sorted CIDR ranges)
-        if self.block_vpn {
-            if let Some(ref list) = self.vpn_list {
-                if list.contains(&ip) {
+        if self.block_vpn
+            && let Some(ref list) = self.vpn_list
+                && list.contains(&ip) {
                     self.block_log.record_block_with_country(ip, BlockReason::Vpn, country);
                     return false;
                 }
-            }
-        }
 
         // GeoIP country check (local MMDB lookup, no API call)
-        if let Some(ref db) = self.geoip {
-            if let Some(blocked_country) = db.check_blocked(ip) {
+        if let Some(ref db) = self.geoip
+            && let Some(blocked_country) = db.check_blocked(ip) {
                 self.block_log.record_block(ip, BlockReason::Geo { country: blocked_country });
                 return false;
             }
-        }
 
         // Reputation providers (with cache)
         if !self.providers.is_empty() {

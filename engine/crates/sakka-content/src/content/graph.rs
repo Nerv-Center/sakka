@@ -518,11 +518,10 @@ impl ContentGraph {
                 if *e.weight() != EdgeKind::Contains {
                     continue;
                 }
-                if let NodeKind::Content(data) = &self.graph[e.target()] {
-                    if data.frontmatter.parent.as_deref() == parent_slug {
+                if let NodeKind::Content(data) = &self.graph[e.target()]
+                    && data.frontmatter.parent.as_deref() == parent_slug {
                         result.push((ContentId(e.target()), data));
                     }
-                }
             }
         }
         result.sort_by(|a, b| a.1.frontmatter.title.cmp(&b.1.frontmatter.title));
@@ -533,22 +532,20 @@ impl ContentGraph {
 
     pub fn parent_category(&self, content: ContentId) -> (CategoryId, &CategoryData) {
         for e in self.graph.edges_directed(content.0, Direction::Incoming) {
-            if *e.weight() == EdgeKind::Contains {
-                if let NodeKind::Category(data) = &self.graph[e.source()] {
+            if *e.weight() == EdgeKind::Contains
+                && let NodeKind::Category(data) = &self.graph[e.source()] {
                     return (CategoryId(e.source()), data);
                 }
-            }
         }
         panic!("Content node has no parent category");
     }
 
     pub fn parent_space_of_category(&self, category: CategoryId) -> (SpaceId, &SpaceData) {
         for e in self.graph.edges_directed(category.0, Direction::Incoming) {
-            if *e.weight() == EdgeKind::Contains {
-                if let NodeKind::Space(data) = &self.graph[e.source()] {
+            if *e.weight() == EdgeKind::Contains
+                && let NodeKind::Space(data) = &self.graph[e.source()] {
                     return (SpaceId(e.source()), data);
                 }
-            }
         }
         panic!("Category node has no parent space");
     }
@@ -672,11 +669,10 @@ impl ContentGraph {
 
     pub fn series_of(&self, content: ContentId) -> Option<(SeriesId, &SeriesData, u32)> {
         for e in self.graph.edges_directed(content.0, Direction::Outgoing) {
-            if let EdgeKind::InSeries { episode } = e.weight() {
-                if let NodeKind::Series(data) = &self.graph[e.target()] {
+            if let EdgeKind::InSeries { episode } = e.weight()
+                && let NodeKind::Series(data) = &self.graph[e.target()] {
                     return Some((SeriesId(e.target()), data, *episode));
                 }
-            }
         }
         None
     }
@@ -686,11 +682,10 @@ impl ContentGraph {
             .graph
             .edges_directed(series.0, Direction::Incoming)
             .filter_map(|e| {
-                if let EdgeKind::InSeries { episode } = e.weight() {
-                    if let NodeKind::Content(data) = &self.graph[e.source()] {
+                if let EdgeKind::InSeries { episode } = e.weight()
+                    && let NodeKind::Content(data) = &self.graph[e.source()] {
                         return Some((ContentId(e.source()), data, *episode));
                     }
-                }
                 None
             })
             .collect();
