@@ -18,13 +18,11 @@ const baseUrl = ref('')
 const description = ref('')
 const siteLocale = ref('')
 const siteDateFormat = ref('short')
-const adminBarStyle = ref('floating')
-
 const error = ref('')
 const { setLocale, setDateFormat } = useLocale()
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   title.value, baseUrl.value, description.value,
-  siteLocale.value, siteDateFormat.value, adminBarStyle.value,
+  siteLocale.value, siteDateFormat.value,
 ])
 
 async function loadSettings() {
@@ -34,7 +32,6 @@ async function loadSettings() {
   description.value = settings.config.description ?? ''
   siteLocale.value = settings.config.locale ?? ''
   siteDateFormat.value = settings.config.date_format ?? 'short'
-  adminBarStyle.value = settings.runtime_settings?.['site.admin_bar_style'] || 'floating'
   setLocale(siteLocale.value)
   setDateFormat(siteDateFormat.value)
   takeSnapshot()
@@ -119,7 +116,6 @@ async function saveSettings() {
     description: description.value || undefined,
     locale: siteLocale.value || undefined,
     date_format: siteDateFormat.value === 'short' ? undefined : siteDateFormat.value,
-    admin_bar_style: adminBarStyle.value,
   })
   await triggerBuild()
   setLocale(siteLocale.value)
@@ -181,17 +177,6 @@ async function saveSettings() {
               </FormField>
             </div>
           </div>
-        </div>
-      </SectionCard>
-
-      <SectionCard title="Display" class="mt-5">
-        <div class="space-y-3.5">
-          <FormField label="Admin Toolbar" hint="How the admin bar appears when you browse your site while logged in">
-            <select v-model="adminBarStyle" class="input-base">
-              <option value="floating">Floating button — compact overlay with reader controls</option>
-              <option value="strip">Top strip — fixed bar like WordPress</option>
-            </select>
-          </FormField>
         </div>
       </SectionCard>
 

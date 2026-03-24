@@ -217,7 +217,6 @@ export interface UpdateSettings {
   default_license?: string
   editor_tinymist_lsp?: boolean
   editor_tinymist_path?: string
-  admin_bar_style?: string
   show_license_footer?: boolean
   show_license_badge?: boolean
   nav_links?: string
