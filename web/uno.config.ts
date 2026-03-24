@@ -27,6 +27,7 @@ export default defineConfig({
     'i-carbon-send',
     // Component registry icons (applied via dynamic :class from API)
     'i-carbon-view-off',
+    'i-carbon-compare',
     // Built-in snippet icons (rendered dynamically from /api/snippets)
     'i-carbon-table',
     'i-carbon-list',
@@ -51,6 +52,7 @@ export default defineConfig({
     'i-carbon-recently-viewed',
     'i-carbon-send-alt',
     'i-carbon-bot',
+    'i-carbon-api',
   ],
   presets: [
     presetWind(),

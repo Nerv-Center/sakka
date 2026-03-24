@@ -35,7 +35,7 @@ export const settingsSections: SettingsSection[] = [
   {
     id: 'integrations',
     label: 'Integrations',
-    icon: 'i-carbon-plug',
+    icon: 'i-carbon-api',
     component: () => import('./IntegrationsSettings.vue'),
   },
 ]
