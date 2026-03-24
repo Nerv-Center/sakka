@@ -878,4 +878,85 @@ mod tests {
             assert!(ZW.contains(&c), "non-ZW char found: U+{:04X}", c as u32);
         }
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn canary_token_never_panics(secret in "\\PC{0,50}", path in "\\PC{0,100}") {
+                let _ = canary_token(&secret, &path);
+            }
+
+            #[test]
+            fn canary_roundtrip(secret in "[a-zA-Z0-9]{1,30}", path in "/[a-z/]{1,30}") {
+                let token = canary_token(&secret, &path);
+                prop_assert!(verify_canary(&token, &secret, &path),
+                    "canary must verify for its own secret+path");
+            }
+
+            #[test]
+            fn canary_wrong_secret_fails(
+                secret in "[a-z]{1,15}",
+                wrong in "[A-Z]{1,15}",
+                path in "/[a-z]{1,20}",
+            ) {
+                let token = canary_token(&secret, &path);
+                prop_assert!(!verify_canary(&token, &wrong, &path),
+                    "canary must not verify with wrong secret");
+            }
+
+            #[test]
+            fn canary_wrong_path_fails(
+                secret in "[a-z]{1,15}",
+                path in "/[a-z]{1,15}",
+                wrong_path in "/[A-Z]{1,15}",
+            ) {
+                let token = canary_token(&secret, &path);
+                prop_assert!(!verify_canary(&token, &secret, &wrong_path),
+                    "canary must not verify with wrong path");
+            }
+
+            #[test]
+            fn canary_token_has_fixed_structure(secret in "[a-z]{1,20}", path in "/[a-z]{1,20}") {
+                let token = canary_token(&secret, &path);
+                // Token must contain exactly 2 markers
+                let marker_count = token.matches(CANARY_MARKER).count();
+                prop_assert_eq!(marker_count, 2, "expected 2 markers, got {}", marker_count);
+                // Must be extractable
+                prop_assert!(extract_canary(&token).is_some(), "generated token must be extractable");
+            }
+
+            #[test]
+            fn extract_canary_never_panics(s in "\\PC{0,200}") {
+                let _ = extract_canary(&s);
+            }
+
+            #[test]
+            fn verify_canary_never_panics(
+                text in "\\PC{0,100}",
+                secret in "\\PC{0,30}",
+                path in "\\PC{0,50}",
+            ) {
+                let _ = verify_canary(&text, &secret, &path);
+            }
+
+            #[test]
+            fn crawler_policy_roundtrip(
+                policy in "(open|standard|restrictive|lockdown|custom)",
+            ) {
+                let parsed = CrawlerPolicy::from_str_lossy(&policy);
+                prop_assert_eq!(parsed.as_str(), policy.as_str());
+            }
+
+            #[test]
+            fn crawler_policy_unknown_defaults_to_standard(s in "[a-z]{6,20}") {
+                if !["open", "standard", "restrictive", "lockdown", "custom"].contains(&s.as_str()) {
+                    let policy = CrawlerPolicy::from_str_lossy(&s);
+                    prop_assert_eq!(policy, CrawlerPolicy::Standard);
+                }
+            }
+        }
+    }
 }

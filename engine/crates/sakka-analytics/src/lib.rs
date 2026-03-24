@@ -273,4 +273,70 @@ mod tests {
         assert!(!snippet.contains(r#"onload="alert"#));
         assert!(snippet.contains("&quot;"));
     }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn escape_attr_never_panics(s in "\\PC{0,200}") {
+                let _ = escape_attr(&s);
+            }
+
+            #[test]
+            fn escape_attr_no_raw_dangerous_chars(s in "\\PC{0,100}") {
+                let escaped = escape_attr(&s);
+                // After escaping, raw dangerous chars must not appear
+                // (they should be entity-encoded)
+                // No raw < or > or unescaped "
+                prop_assert!(!escaped.contains('<'), "raw < in: {}", escaped);
+                prop_assert!(!escaped.contains('>'), "raw > in: {}", escaped);
+                prop_assert!(!escaped.contains('"'), "raw \" in: {}", escaped);
+            }
+
+            #[test]
+            fn escape_attr_idempotent_on_safe_input(s in "[a-zA-Z0-9 _.-]{0,50}") {
+                let escaped = escape_attr(&s);
+                prop_assert_eq!(&escaped, &s, "safe input should pass through unchanged");
+            }
+
+            #[test]
+            fn snippet_never_panics(
+                site_id in "\\PC{0,50}",
+                provider in 0u8..4,
+            ) {
+                let p = match provider {
+                    0 => Provider::Plausible,
+                    1 => Provider::Umami,
+                    2 => Provider::Fathom,
+                    3 => Provider::Matomo,
+                    _ => Provider::Custom,
+                };
+                let config = AnalyticsConfig {
+                    provider: p,
+                    site_id,
+                    script_url: None,
+                    tracker_url: None,
+                };
+                let _ = config.snippet();
+            }
+
+            #[test]
+            fn snippet_escapes_site_id(site_id in "\\PC{1,30}") {
+                let config = AnalyticsConfig {
+                    provider: Provider::Plausible,
+                    site_id: site_id.clone(),
+                    script_url: None,
+                    tracker_url: None,
+                };
+                let snippet = config.snippet();
+                // The raw site_id with dangerous chars should not appear unescaped
+                if site_id.contains('"') || site_id.contains('<') {
+                    prop_assert!(!snippet.contains(&site_id),
+                        "raw dangerous site_id must be escaped in snippet");
+                }
+            }
+        }
+    }
 }
