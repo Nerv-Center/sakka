@@ -9,7 +9,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_db::categories::CategoryRow;
 
-use super::{require_editor_or_admin, validate_slug, ApiError};
+use super::{require_editor_or_admin, require_space_write, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct CategoryInfo {
@@ -102,6 +102,7 @@ pub async fn create(
 ) -> Result<Json<CategoryInfo>, ApiError> {
     require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
 
     let slug = slug::slugify(&payload.name);
     if slug.is_empty() {
@@ -155,6 +156,7 @@ pub async fn update(
     require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&slug)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
 
     let mut row = sakka_db::categories::get(&state.pool, &space, &slug)
         .await?
@@ -319,6 +321,7 @@ pub async fn delete(
     require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&slug)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
 
     if slug == "general" {
         return Err(ApiError::bad_request("The 'general' category cannot be deleted"));
@@ -599,21 +602,8 @@ mod tests {
             }),
         ).await;
 
-        match &result {
-            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
-                panic!(
-                    "FIXED: category create now enforces space write permissions. \
-                     Update this test to assert Ok or a non-auth error."
-                );
-            }
-            Ok(_) => {
-                // Vulnerability confirmed: editor created a category in a
-                // space they have no write access to.
-            }
-            Err(_) => {
-                // Got a non-403 error (e.g. git commit failure) — still
-                // proves the handler passed the auth check.
-            }
-        }
+        let err = result.err().expect("should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
+            "category create must return 403 for restricted space, got {}", err.0);
     }
 }

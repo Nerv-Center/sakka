@@ -347,6 +347,7 @@ pub async fn update(
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_editor(&auth_user, author_id)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
 
     let path = state
         .project_dir
@@ -571,6 +572,8 @@ pub async fn move_post(
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_editor(&auth_user, author_id)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
+    require_space_write(&state.pool, &auth_user, &payload.target_space).await?;
 
     let content_dir = state.project_dir.join("content");
     let src_path = content_dir
@@ -654,6 +657,7 @@ pub async fn delete(
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
     require_owner_or_editor(&auth_user, author_id)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
 
     let path = state
         .project_dir
@@ -819,21 +823,9 @@ mod tests {
             }),
         ).await;
 
-        // The handler should return 403 Forbidden, but it doesn't.
-        // It either succeeds or fails on rebuild — neither is a 403.
-        match &result {
-            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
-                panic!(
-                    "FIXED: update now enforces space write permissions. \
-                     Update this test to assert Ok or a non-auth error."
-                );
-            }
-            _ => {
-                // Vulnerability confirmed: handler did not reject with 403.
-                // It got past the auth check (owner_or_editor passed) and
-                // either succeeded or failed on a later step (file I/O, rebuild).
-            }
-        }
+        let err = result.err().expect("should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
+            "update must return 403 for restricted space, got {}", err.0);
     }
 
     /// Prove that `move_post` does NOT enforce space write permissions
@@ -873,18 +865,9 @@ mod tests {
             }),
         ).await;
 
-        match &result {
-            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
-                panic!(
-                    "FIXED: move_post now enforces space write on target. \
-                     Update this test to assert Ok or a non-auth error."
-                );
-            }
-            _ => {
-                // Vulnerability confirmed: handler moved the post without
-                // checking write permission on the target space.
-            }
-        }
+        let err = result.err().expect("should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
+            "move_post must return 403 for restricted target space, got {}", err.0);
     }
 
     /// Prove that `delete` does NOT enforce space write permissions.
@@ -917,17 +900,8 @@ mod tests {
             Path(("restricted".into(), "general".into(), "doomed".into())),
         ).await;
 
-        match &result {
-            Err(e) if e.0 == axum::http::StatusCode::FORBIDDEN => {
-                panic!(
-                    "FIXED: delete now enforces space write permissions. \
-                     Update this test to assert Ok or a non-auth error."
-                );
-            }
-            _ => {
-                // Vulnerability confirmed: handler deleted the post without
-                // checking space write permission.
-            }
-        }
+        let err = result.err().expect("should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
+            "delete must return 403 for restricted space, got {}", err.0);
     }
 }
