@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.63.1 - 2026-03-24
+#### Bug Fixes
+- (**engine**) enforce space write permissions on post and category mutations - (f0406d6) - 0xdev
+#### Tests
+- regression tests proving space permission bypass is exploitable - (0367695) - 0xdev
+
+- - -
+
+## 0.73.1 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.63.1
+### Global changes
+
+- - -
+
 ## engine-0.63.0 - 2026-03-24
 #### Features
 - unified search with content type badges and category context - (31325a2) - 0xdev
