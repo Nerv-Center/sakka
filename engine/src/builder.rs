@@ -139,12 +139,19 @@ pub fn build(
     }
 
     // Wikilink resolution pass: replace `href="__wikilink:SLUG"` placeholders
-    // with real URLs now that the full content graph is built. This runs over
-    // all compiled HTML (cached and freshly compiled) on every build so that
-    // a slug rename or new page is always reflected without invalidating the cache.
-    // Also extracts wikilink targets to create References edges in the graph.
-    println!("Resolving wikilinks...");
-    let wl_ids: Vec<_> = graph.all_content().into_iter().map(|(cid, _, _)| cid).collect();
+    // with real URLs now that the full content graph is built. Only posts
+    // containing the marker are processed — posts without wikilinks are skipped
+    // entirely (avoids cloning their HTML in the parallel pass).
+    const WL_MARKER: &str = "__wikilink:";
+    let wl_ids: Vec<_> = graph.all_content().into_iter()
+        .filter_map(|(cid, _, _)| {
+            let html = graph.content(cid).compiled_html.as_ref()?;
+            if html.contains(WL_MARKER) { Some(cid) } else { None }
+        })
+        .collect();
+    if !wl_ids.is_empty() {
+        println!("Resolving wikilinks in {} post{}...", wl_ids.len(), if wl_ids.len() == 1 { "" } else { "s" });
+    }
     let wl_resolved: Vec<_> = wl_ids
         .par_iter()
         .filter_map(|&cid| {

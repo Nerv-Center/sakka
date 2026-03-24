@@ -762,13 +762,19 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         }
                         res.headers_mut().insert(name.clone(), value.clone());
                     }
-                    // Cache static assets and media; skip API/CMS/HTML.
-                    // Static assets are rebuilt on every `sakka build`, so 1 year
-                    // is safe — a rebuild produces fresh files at the same paths.
+                    // Cache control by path type:
+                    // - Static assets + media: immutable, 1-year max-age (rebuilt on `sakka build`)
+                    // - Reader HTML pages: short cache with revalidation (changes on rebuild)
+                    // - API / CMS: no caching (handled by auth middleware)
                     if path.starts_with("/static/") || path.starts_with("/media/") {
                         res.headers_mut().insert(
                             header::CACHE_CONTROL,
                             HeaderValue::from_static("public, max-age=31536000, immutable"),
+                        );
+                    } else if !path.starts_with("/api/") && !path.starts_with("/_kanri") && !is_preview {
+                        res.headers_mut().insert(
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static("public, max-age=3600, must-revalidate"),
                         );
                     }
                     res
