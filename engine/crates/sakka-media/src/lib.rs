@@ -89,6 +89,63 @@ pub fn scoped_prefix(name: &str) -> Option<&str> {
     }
 }
 
+/// Create a single backend from a named `BackendConfig`.
+fn create_single_backend(
+    name: &str,
+    config: &BackendConfig,
+    project_dir: &Path,
+) -> Result<Arc<dyn MediaBackend>> {
+    match config.backend_type.as_str() {
+        "local" => Ok(Arc::new(local::LocalBackend::new(project_dir))),
+        #[cfg(feature = "s3")]
+        "s3" => s3::S3Backend::from_backend_config(config, name)
+            .map(|b| Arc::new(b) as Arc<dyn MediaBackend>),
+        #[cfg(not(feature = "s3"))]
+        "s3" => anyhow::bail!(
+            "S3 support not compiled in. Rebuild with `--features s3` to enable it."
+        ),
+        other => anyhow::bail!(
+            "Unknown media backend type '{}' for backend '{}'. Use 'local' or 's3'.",
+            other,
+            name
+        ),
+    }
+}
+
+/// Create all named backends from the resolved config.
+pub fn create_backends(
+    config: &MediaConfig,
+    project_dir: &Path,
+) -> Result<HashMap<String, Arc<dyn MediaBackend>>> {
+    let resolved = config.resolved_backends();
+    let mut backends = HashMap::new();
+    for (name, bc) in &resolved {
+        let backend = create_single_backend(name, bc, project_dir)?;
+        backends.insert(name.clone(), backend);
+    }
+    if backends.is_empty() {
+        anyhow::bail!("No media backends configured");
+    }
+    Ok(backends)
+}
+
+/// Legacy: create a single backend from flat `MediaConfig` fields.
+pub fn create_backend(
+    config: &MediaConfig,
+    project_dir: &Path,
+) -> Result<Arc<dyn MediaBackend>> {
+    match config.backend.as_str() {
+        "local" => Ok(Arc::new(local::LocalBackend::new(project_dir))),
+        #[cfg(feature = "s3")]
+        "s3" => s3::S3Backend::new(config).map(|b| Arc::new(b) as Arc<dyn MediaBackend>),
+        #[cfg(not(feature = "s3"))]
+        "s3" => anyhow::bail!(
+            "S3 support not compiled in. Rebuild with `--features s3` to enable it."
+        ),
+        other => anyhow::bail!("Unknown media backend: '{}'. Use 'local' or 's3'.", other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,62 +274,5 @@ mod tests {
                 prop_assert!(!is_scoped_path(&path));
             }
         }
-    }
-}
-
-/// Create a single backend from a named `BackendConfig`.
-fn create_single_backend(
-    name: &str,
-    config: &BackendConfig,
-    project_dir: &Path,
-) -> Result<Arc<dyn MediaBackend>> {
-    match config.backend_type.as_str() {
-        "local" => Ok(Arc::new(local::LocalBackend::new(project_dir))),
-        #[cfg(feature = "s3")]
-        "s3" => s3::S3Backend::from_backend_config(config, name)
-            .map(|b| Arc::new(b) as Arc<dyn MediaBackend>),
-        #[cfg(not(feature = "s3"))]
-        "s3" => anyhow::bail!(
-            "S3 support not compiled in. Rebuild with `--features s3` to enable it."
-        ),
-        other => anyhow::bail!(
-            "Unknown media backend type '{}' for backend '{}'. Use 'local' or 's3'.",
-            other,
-            name
-        ),
-    }
-}
-
-/// Create all named backends from the resolved config.
-pub fn create_backends(
-    config: &MediaConfig,
-    project_dir: &Path,
-) -> Result<HashMap<String, Arc<dyn MediaBackend>>> {
-    let resolved = config.resolved_backends();
-    let mut backends = HashMap::new();
-    for (name, bc) in &resolved {
-        let backend = create_single_backend(name, bc, project_dir)?;
-        backends.insert(name.clone(), backend);
-    }
-    if backends.is_empty() {
-        anyhow::bail!("No media backends configured");
-    }
-    Ok(backends)
-}
-
-/// Legacy: create a single backend from flat `MediaConfig` fields.
-pub fn create_backend(
-    config: &MediaConfig,
-    project_dir: &Path,
-) -> Result<Arc<dyn MediaBackend>> {
-    match config.backend.as_str() {
-        "local" => Ok(Arc::new(local::LocalBackend::new(project_dir))),
-        #[cfg(feature = "s3")]
-        "s3" => s3::S3Backend::new(config).map(|b| Arc::new(b) as Arc<dyn MediaBackend>),
-        #[cfg(not(feature = "s3"))]
-        "s3" => anyhow::bail!(
-            "S3 support not compiled in. Rebuild with `--features s3` to enable it."
-        ),
-        other => anyhow::bail!("Unknown media backend: '{}'. Use 'local' or 's3'.", other),
     }
 }

@@ -267,8 +267,7 @@ mod tests {
     use crate::init_in_memory;
 
     async fn setup() -> SqlitePool {
-        let pool = init_in_memory().await.unwrap();
-        pool
+        init_in_memory().await.unwrap()
     }
 
     fn test_space(slug: &str, name: &str) -> SpaceRow {

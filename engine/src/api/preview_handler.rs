@@ -197,14 +197,13 @@ mod tests {
             let mut map = store.lock().unwrap();
             let now = Instant::now();
             map.retain(|_, (_, ts)| now.duration_since(*ts) < TTL);
-            if map.len() >= MAX_ENTRIES {
-                if let Some(oldest) = map
+            if map.len() >= MAX_ENTRIES
+                && let Some(oldest) = map
                     .iter()
                     .min_by_key(|(_, (_, ts))| *ts)
                     .map(|(k, _)| k.clone())
-                {
-                    map.remove(&oldest);
-                }
+            {
+                map.remove(&oldest);
             }
             assert!(map.len() < MAX_ENTRIES);
         }

@@ -826,6 +826,7 @@ mod tests {
             }),
         ).await;
 
+        #[allow(clippy::err_expect)] // Ok type doesn't impl Debug
         let err = result.err().expect("should be rejected");
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
             "update must return 403 for restricted space, got {}", err.0);
@@ -868,6 +869,7 @@ mod tests {
             }),
         ).await;
 
+        #[allow(clippy::err_expect)] // Ok type doesn't impl Debug
         let err = result.err().expect("should be rejected");
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
             "move_post must return 403 for restricted target space, got {}", err.0);
@@ -903,6 +905,7 @@ mod tests {
             Path(("restricted".into(), "general".into(), "doomed".into())),
         ).await;
 
+        #[allow(clippy::err_expect)] // Ok type doesn't impl Debug
         let err = result.err().expect("should be rejected");
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
             "delete must return 403 for restricted space, got {}", err.0);

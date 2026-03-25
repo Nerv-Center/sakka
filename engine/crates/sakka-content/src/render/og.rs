@@ -561,7 +561,7 @@ body { color: var(--fg); }
             fn base64_encode_length(data in proptest::collection::vec(proptest::num::u8::ANY, 0..100)) {
                 let encoded = base64_encode(&data);
                 // Base64 output length is ceil(n/3)*4
-                let expected = ((data.len() + 2) / 3) * 4;
+                let expected = data.len().div_ceil(3) * 4;
                 prop_assert_eq!(encoded.len(), expected);
             }
 

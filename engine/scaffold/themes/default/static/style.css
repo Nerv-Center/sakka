@@ -501,7 +501,6 @@ main {
     z-index: 1;
     background: rgb(0 0 0 / 55%);
     backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
     padding: 0.75rem 1rem;
     border-top: 1px solid rgb(255 255 255 / 10%);
     color: #fff;
@@ -1373,7 +1372,6 @@ table.sortable th:hover { background: var(--border); }
     border-radius: 6px;
     margin: 1.5rem 0;
     cursor: ew-resize;
-    user-select: none;
     user-select: none;
     background: #000;
 }
@@ -2491,7 +2489,6 @@ table.sortable th:hover { background: var(--border); }
 }
 .dir-card-glass {
     background: rgb(0 0 0 / 55%);
-    backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     padding: 0.75rem 1rem;
     border-top: 1px solid rgb(255 255 255 / 10%);

@@ -1113,6 +1113,470 @@ fn extract_wikilink_targets(html: &str, graph: &ContentGraph) -> Vec<ContentId> 
     targets
 }
 
+/// Async version: loads DB overrides, runs the full build on the blocking
+/// thread pool, then appends component CSS vars to the output style.css.
+pub async fn build_async(
+    project_dir: PathBuf,
+    output_dir: PathBuf,
+    include_drafts: bool,
+    pool: sqlx::SqlitePool,
+) -> Result<()> {
+    let minify = true;
+    let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
+    let spoiler_labels_json = build_spoiler_labels_json(&pool).await;
+    let home_sections = sakka_db::settings::home_sections(&pool).await;
+    // Read canary secret + policy to decide whether to inject canary tokens
+    let policy_str = sakka_db::settings::crawler_policy(&pool).await;
+    let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
+    let flags = if policy == sakka_security::crawlers::CrawlerPolicy::Custom {
+        let settings = sakka_db::settings::crawler_custom_flags(&pool).await;
+        sakka_security::crawlers::CrawlerFlags::from_db_settings(&settings)
+    } else {
+        sakka_security::crawlers::CrawlerFlags::from_policy(policy)
+    };
+    let canary = if sakka_security::crawlers::canary_active(&flags) {
+        Some(sakka_db::settings::canary_secret(&pool).await)
+    } else {
+        None
+    };
+    // Custom nav links — read from DB, passed via overrides
+    {
+        use sakka_db::settings as s;
+        if let Ok(Some(json)) = s::get(&pool, s::NAV_LINKS).await
+            && !json.is_empty() && json != "[]"
+                && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
+                    overrides.nav_links = Some(links);
+                }
+    }
+
+    // Contacts page data
+    let contacts_data = {
+        use sakka_db::settings as s;
+        let links = s::get(&pool, s::CONTACTS_LINKS).await.ok().flatten();
+        let path = s::get(&pool, s::CONTACTS_PATH).await.ok().flatten();
+        match links {
+            Some(links_json) if !links_json.is_empty() && links_json != "[]" => {
+                Some(ContactsPageData {
+                    path: path.unwrap_or_else(|| "contact".into()),
+                    title: s::get(&pool, s::CONTACTS_TITLE).await.ok().flatten().unwrap_or_else(|| "Contact".into()),
+                    bio: s::get(&pool, s::CONTACTS_BIO).await.ok().flatten().unwrap_or_default(),
+                    links_json,
+                    in_nav: s::get(&pool, s::CONTACTS_IN_NAV).await.ok().flatten().map(|v| v == "true").unwrap_or(false),
+                })
+            }
+            _ => None,
+        }
+    };
+    // Pre-load space/category metadata from DB for the content graph
+    let preloaded = {
+        use sakka_content::content::graph::PreloadedConfig;
+        use sakka_content::content::space::SpaceConfig;
+        use sakka_content::content::category::CategoryConfig;
+
+        let space_rows = sakka_db::spaces::list(&pool).await.unwrap_or_default();
+        let mut spaces = std::collections::HashMap::new();
+        let mut categories = std::collections::HashMap::new();
+
+        for sr in &space_rows {
+            let sections = sr.sections_json.as_deref()
+                .and_then(|json| serde_json::from_str(json).ok());
+            spaces.insert(sr.slug.clone(), SpaceConfig {
+                name: sr.name.clone(),
+                description: sr.description.clone(),
+                theme: sr.theme.clone(),
+                space_type: sr.space_type.clone(),
+                layout: sr.layout.clone(),
+                sections,
+                cover: sr.cover.clone(),
+                cover_display: sr.cover_display.clone(),
+                visibility: sr.visibility.clone(),
+                default_visibility: sr.default_visibility.clone(),
+                default_license: sr.default_license.clone(),
+            });
+
+            let cat_rows = sakka_db::categories::list(&pool, &sr.slug).await.unwrap_or_default();
+            for cr in cat_rows {
+                categories.insert((sr.slug.clone(), cr.slug.clone()), CategoryConfig {
+                    name: cr.name,
+                    description: cr.description,
+                    icon: cr.icon,
+                    color: cr.color,
+                });
+            }
+        }
+
+        PreloadedConfig { spaces, categories }
+    };
+
+    let proj_for_build = project_dir.clone();
+    let out = output_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify, Some(&preloaded))
+    })
+        .await
+        .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
+
+    // Append component CSS vars to output/static/style.css so they override
+    // any hardcoded vars without requiring a template change.
+    append_component_vars(&output_dir, &pool).await?;
+
+    // Resolve custom code snippets (CSS + JS) from DB.
+    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
+    let (css_block, js_block) = resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
+    if !css_block.is_empty() {
+        append_custom_css(&output_dir, &css_block).await?;
+    }
+    write_custom_js(&output_dir, &js_block).await?;
+
+    // Inject homepage background effect config into index.html
+    inject_bg_effect(&output_dir, &pool).await?;
+
+    // Inject decoration layer config into all HTML pages
+    inject_deco_layers(&output_dir, &pool).await?;
+
+    // Inject analytics script into all HTML pages (only if feature enabled)
+    #[cfg(feature = "analytics")]
+    inject_analytics(&project_dir, &output_dir)?;
+
+    Ok(())
+}
+
+/// Read `[analytics]` from sakka.toml and inject the script into all HTML files.
+#[cfg(feature = "analytics")]
+fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
+    // Read the raw TOML to extract the [analytics] section
+    let toml_path = project_dir.join("sakka.toml");
+    let toml_str = std::fs::read_to_string(&toml_path)?;
+
+    #[derive(serde::Deserialize)]
+    struct Partial {
+        analytics: Option<sakka_analytics::AnalyticsConfig>,
+    }
+    let parsed: Partial = toml::from_str(&toml_str)
+        .unwrap_or(Partial { analytics: None });
+
+    let Some(config) = parsed.analytics else { return Ok(()) };
+    let snippet = config.snippet();
+    if snippet.is_empty() { return Ok(()) }
+
+    // Walk all .html files in output and inject
+    for entry in walkdir::WalkDir::new(output_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
+    {
+        let path = entry.path();
+        let html = std::fs::read_to_string(path)?;
+        if html.contains("</head>") {
+            let injected = html.replacen("</head>", &format!("{snippet}\n</head>"), 1);
+            std::fs::write(path, injected)?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Read per-page background effect configs from DB and inject config scripts
+/// into the appropriate HTML pages so backgrounds.js can auto-initialize.
+async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    use sakka_db::settings as s;
+
+    // Try new per-page format first, fall back to legacy single effect
+    let effects: serde_json::Value = if let Some(raw) = s::get(pool, s::PAGE_BG_EFFECTS).await? {
+        serde_json::from_str(&raw).unwrap_or_default()
+    } else if let Some(raw) = s::get(pool, s::HOMEPAGE_BG_EFFECT).await? {
+        // Legacy migration: single effect → homepage override
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+        serde_json::json!({ "homepage": parsed })
+    } else {
+        return Ok(());
+    };
+
+    // Page → (target CSS selector, output file)
+    let pages = [
+        ("site",     "body",  "index.html"),
+        ("homepage", ".home", "index.html"),
+    ];
+
+    for (key, target, file) in pages {
+        let cfg = match effects.get(key) {
+            Some(v) if v.get("effect").and_then(|e| e.as_str()).unwrap_or("none") != "none" => v,
+            _ => continue,
+        };
+
+        // Merge target into config
+        let mut merged = cfg.clone();
+        if let Some(obj) = merged.as_object_mut() {
+            obj.insert("target".to_string(), serde_json::Value::String(target.to_string()));
+        }
+
+        // Write to external JS file (avoids CSP inline-script violations)
+        let static_dir = output_dir.join("static");
+        tokio::fs::create_dir_all(&static_dir).await?;
+        let js_name = format!("bg-config-{key}.js");
+        tokio::fs::write(
+            static_dir.join(&js_name),
+            format!("window.__sakka_bg={};", serde_json::to_string(&merged).unwrap_or_default()),
+        ).await?;
+
+        let script_tag = format!(r#"<script src="/static/{js_name}"></script>"#);
+        let path = output_dir.join(file);
+        if path.exists() {
+            let html = tokio::fs::read_to_string(&path).await?;
+            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
+            tokio::fs::write(&path, injected).await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Read decoration layer configs from DB and inject into all HTML pages
+/// so decorations.js can create the DOM elements at runtime.
+async fn inject_deco_layers(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    use sakka_db::settings as s;
+
+    let raw = match s::get(pool, s::DECORATION_LAYERS).await? {
+        Some(r) if r != "[]" && !r.is_empty() => r,
+        _ => return Ok(()),
+    };
+
+    // Validate JSON
+    let _: serde_json::Value = serde_json::from_str(&raw)?;
+
+    // Write to external JS file (avoids CSP inline-script violations)
+    let static_dir = output_dir.join("static");
+    tokio::fs::create_dir_all(&static_dir).await?;
+    tokio::fs::write(
+        static_dir.join("deco-config.js"),
+        format!("window.__sakka_deco_layers={};", raw),
+    ).await?;
+
+    let script_tag = r#"<script src="/static/deco-config.js"></script>"#;
+    for entry in walkdir::WalkDir::new(output_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
+    {
+        let path = entry.path();
+        let html = tokio::fs::read_to_string(path).await?;
+        if html.contains("</body>") {
+            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
+            tokio::fs::write(path, injected).await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Build the spoiler labels JSON from DB settings.
+///
+/// Priority: custom translations (reveal_translations) > single reveal_label
+/// wrapped in {"en": label} > default translations.
+async fn build_spoiler_labels_json(pool: &sqlx::SqlitePool) -> String {
+    use sakka_db::settings as s;
+
+    // First check for full translations JSON
+    if let Ok(Some(json)) = s::get(pool, s::SP_REVEAL_TRANSLATIONS).await
+        && !json.is_empty() && json != "{}" {
+            return json;
+        }
+
+    // Fall back to single reveal_label wrapped as {"en": label}
+    if let Ok(Some(label)) = s::get(pool, s::SP_REVEAL_LABEL).await
+        && !label.is_empty() {
+            return serde_json::json!({"en": label}).to_string();
+        }
+
+    // Default translations
+    default_spoiler_labels_json()
+}
+
+/// Read component config from DB and append CSS custom properties to the
+/// built static/style.css. Idempotent — safe to call on every build.
+pub async fn append_component_vars_pub(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    append_component_vars(output_dir, pool).await
+}
+
+async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+    use sakka_db::settings as s;
+    use crate::api::components::pattern_to_css;
+
+    let blur    = s::get(pool, s::SP_BLUR_AMOUNT).await?
+        .unwrap_or_else(|| "10".to_string());
+    let bg      = s::get(pool, s::SP_PLACEHOLDER_BG).await?
+        .unwrap_or_else(|| "#111111".to_string());
+    let fg      = s::get(pool, s::SP_PLACEHOLDER_FG).await?
+        .unwrap_or_else(|| "#ffffff".to_string());
+    let pattern = s::get(pool, s::SP_PLACEHOLDER_PATTERN).await?
+        .unwrap_or_else(|| "none".to_string());
+    let image   = s::get(pool, s::SP_PLACEHOLDER_IMAGE).await?
+        .unwrap_or_default();
+    let placeholder_image = pattern_to_css(&pattern, &image);
+
+    // Carousel vars
+    let cr_speed  = s::get(pool, s::CR_TRANSITION_SPEED).await?
+        .unwrap_or_else(|| "300".to_string());
+    let cr_height = s::get(pool, s::CR_MAX_HEIGHT).await?
+        .unwrap_or_else(|| "500".to_string());
+    let cr_fit    = s::get(pool, s::CR_OBJECT_FIT).await?
+        .unwrap_or_else(|| "contain".to_string());
+    let cr_arrows = s::get(pool, s::CR_SHOW_ARROWS).await?
+        .unwrap_or_else(|| "true".to_string());
+    let cr_dots   = s::get(pool, s::CR_SHOW_DOTS).await?
+        .unwrap_or_else(|| "true".to_string());
+
+    // Compare vars
+    let cm_color  = s::get(pool, s::CM_HANDLE_COLOR).await?
+        .unwrap_or_else(|| "#ffffff".to_string());
+    let cm_width  = s::get(pool, s::CM_HANDLE_WIDTH).await?
+        .unwrap_or_else(|| "3".to_string());
+    let cm_labels = s::get(pool, s::CM_SHOW_LABELS).await?
+        .unwrap_or_else(|| "true".to_string());
+
+    // Layout vars
+    let max_width = s::layout_max_width(pool).await;
+    let sticky_nav = s::layout_sticky_nav(pool).await;
+    let grid_min_width = s::layout_grid_min_width(pool).await;
+
+    let mut css = format!(
+        "\n/* component + layout vars — auto-generated, do not edit manually */\n\
+         :root {{\n\
+         \t--spoiler-blur: {blur}px;\n\
+         \t--spoiler-placeholder-bg: {bg};\n\
+         \t--spoiler-placeholder-fg: {fg};\n\
+         \t--spoiler-placeholder-image: {placeholder_image};\n\
+         \t--carousel-transition: {cr_speed}ms;\n\
+         \t--carousel-max-height: {cr_height}px;\n\
+         \t--carousel-object-fit: {cr_fit};\n\
+         \t--compare-handle-color: {cm_color};\n\
+         \t--compare-handle-width: {cm_width}px;\n\
+         \t--max-width: {max_width}rem;\n\
+         \t--grid-min-width: {grid_min_width}rem;\n\
+         }}\n"
+    );
+    if cr_arrows == "false" {
+        css.push_str(".carousel-prev, .carousel-next { display: none !important; }\n");
+    }
+    if cr_dots == "false" {
+        css.push_str(".carousel-dots { display: none !important; }\n");
+    }
+    if sticky_nav {
+        css.push_str(".site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
+    }
+    if cm_labels == "false" {
+        css.push_str(".compare-label { display: none !important; }\n");
+    }
+
+    use tokio::io::AsyncWriteExt;
+
+    // Append to the default /static/style.css (backward compat)
+    let style_path = output_dir.join("static").join("style.css");
+    if style_path.exists() {
+        let mut file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&style_path)
+            .await?;
+        file.write_all(css.as_bytes()).await?;
+    }
+
+    // Also append to each per-theme CSS copy at /static/themes/{name}/style.css
+    let themes_static = output_dir.join("static").join("themes");
+    if themes_static.exists()
+        && let Ok(entries) = std::fs::read_dir(&themes_static) {
+            for entry in entries.flatten() {
+                let theme_style = entry.path().join("style.css");
+                if theme_style.exists() {
+                    let mut file = tokio::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&theme_style)
+                        .await?;
+                    file.write_all(css.as_bytes()).await?;
+                }
+            }
+        }
+    Ok(())
+}
+
+/// Append user-supplied custom CSS to all output style.css files.
+/// Called after component vars so custom CSS has highest specificity.
+async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+
+    let block = format!("\n/* custom css */\n{}\n", custom_css);
+
+    let style_path = output_dir.join("static").join("style.css");
+    if style_path.exists() {
+        let mut file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&style_path)
+            .await?;
+        file.write_all(block.as_bytes()).await?;
+    }
+
+    let themes_static = output_dir.join("static").join("themes");
+    if themes_static.exists()
+        && let Ok(entries) = std::fs::read_dir(&themes_static) {
+            for entry in entries.flatten() {
+                let theme_style = entry.path().join("style.css");
+                if theme_style.exists() {
+                    let mut file = tokio::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&theme_style)
+                        .await?;
+                    file.write_all(block.as_bytes()).await?;
+                }
+            }
+        }
+    Ok(())
+}
+
+/// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.
+/// Returns `(css_block, js_block)`. JS block is empty if `allow_js` is false.
+async fn resolve_custom_snippets(pool: &sqlx::SqlitePool, allow_js: bool) -> Result<(String, String)> {
+    let json = sakka_db::settings::custom_snippets_migrated(pool).await;
+    let snippets: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+
+    let mut css_parts = Vec::new();
+    let mut js_parts = Vec::new();
+
+    // Sort by sort_order
+    let mut sorted: Vec<&serde_json::Value> = snippets.iter().collect();
+    sorted.sort_by_key(|s| s["sort_order"].as_i64().unwrap_or(0));
+
+    for s in sorted {
+        if s["enabled"].as_bool() != Some(true) { continue; }
+        let code = s["code"].as_str().unwrap_or("");
+        if code.is_empty() { continue; }
+        let name = s["name"].as_str().unwrap_or("untitled");
+        match s["type"].as_str() {
+            Some("css") => css_parts.push(format!("/* snippet: {} */\n{}", name, code)),
+            Some("js") if allow_js => js_parts.push(format!("// snippet: {}\n{}", name, code)),
+            _ => {}
+        }
+    }
+
+    Ok((css_parts.join("\n\n"), js_parts.join("\n\n")))
+}
+
+/// Write custom JS to output/static/custom.js.
+async fn write_custom_js(output_dir: &Path, custom_js: &str) -> Result<()> {
+    let js_path = output_dir.join("static").join("custom.js");
+    tokio::fs::write(&js_path, custom_js).await?;
+    Ok(())
+}
+
+/// Public entry point for watcher: resolve snippets and write CSS + JS.
+pub async fn write_custom_snippets_pub(output_dir: &Path, pool: &sqlx::SqlitePool, project_dir: &Path) -> Result<()> {
+    let config = sakka_content::config::SiteConfig::load(project_dir)?;
+    let (css_block, js_block) = resolve_custom_snippets(pool, config.security.allow_custom_js).await?;
+    if !css_block.is_empty() {
+        append_custom_css(output_dir, &css_block).await?;
+    }
+    write_custom_js(output_dir, &js_block).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1734,468 +2198,4 @@ mod tests {
         assert!(entry.get("tags").is_some());
     }
 
-}
-
-/// Async version: loads DB overrides, runs the full build on the blocking
-/// thread pool, then appends component CSS vars to the output style.css.
-pub async fn build_async(
-    project_dir: PathBuf,
-    output_dir: PathBuf,
-    include_drafts: bool,
-    pool: sqlx::SqlitePool,
-) -> Result<()> {
-    let minify = true;
-    let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    let spoiler_labels_json = build_spoiler_labels_json(&pool).await;
-    let home_sections = sakka_db::settings::home_sections(&pool).await;
-    // Read canary secret + policy to decide whether to inject canary tokens
-    let policy_str = sakka_db::settings::crawler_policy(&pool).await;
-    let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
-    let flags = if policy == sakka_security::crawlers::CrawlerPolicy::Custom {
-        let settings = sakka_db::settings::crawler_custom_flags(&pool).await;
-        sakka_security::crawlers::CrawlerFlags::from_db_settings(&settings)
-    } else {
-        sakka_security::crawlers::CrawlerFlags::from_policy(policy)
-    };
-    let canary = if sakka_security::crawlers::canary_active(&flags) {
-        Some(sakka_db::settings::canary_secret(&pool).await)
-    } else {
-        None
-    };
-    // Custom nav links — read from DB, passed via overrides
-    {
-        use sakka_db::settings as s;
-        if let Ok(Some(json)) = s::get(&pool, s::NAV_LINKS).await
-            && !json.is_empty() && json != "[]"
-                && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
-                    overrides.nav_links = Some(links);
-                }
-    }
-
-    // Contacts page data
-    let contacts_data = {
-        use sakka_db::settings as s;
-        let links = s::get(&pool, s::CONTACTS_LINKS).await.ok().flatten();
-        let path = s::get(&pool, s::CONTACTS_PATH).await.ok().flatten();
-        match links {
-            Some(links_json) if !links_json.is_empty() && links_json != "[]" => {
-                Some(ContactsPageData {
-                    path: path.unwrap_or_else(|| "contact".into()),
-                    title: s::get(&pool, s::CONTACTS_TITLE).await.ok().flatten().unwrap_or_else(|| "Contact".into()),
-                    bio: s::get(&pool, s::CONTACTS_BIO).await.ok().flatten().unwrap_or_default(),
-                    links_json,
-                    in_nav: s::get(&pool, s::CONTACTS_IN_NAV).await.ok().flatten().map(|v| v == "true").unwrap_or(false),
-                })
-            }
-            _ => None,
-        }
-    };
-    // Pre-load space/category metadata from DB for the content graph
-    let preloaded = {
-        use sakka_content::content::graph::PreloadedConfig;
-        use sakka_content::content::space::SpaceConfig;
-        use sakka_content::content::category::CategoryConfig;
-
-        let space_rows = sakka_db::spaces::list(&pool).await.unwrap_or_default();
-        let mut spaces = std::collections::HashMap::new();
-        let mut categories = std::collections::HashMap::new();
-
-        for sr in &space_rows {
-            let sections = sr.sections_json.as_deref()
-                .and_then(|json| serde_json::from_str(json).ok());
-            spaces.insert(sr.slug.clone(), SpaceConfig {
-                name: sr.name.clone(),
-                description: sr.description.clone(),
-                theme: sr.theme.clone(),
-                space_type: sr.space_type.clone(),
-                layout: sr.layout.clone(),
-                sections,
-                cover: sr.cover.clone(),
-                cover_display: sr.cover_display.clone(),
-                visibility: sr.visibility.clone(),
-                default_visibility: sr.default_visibility.clone(),
-                default_license: sr.default_license.clone(),
-            });
-
-            let cat_rows = sakka_db::categories::list(&pool, &sr.slug).await.unwrap_or_default();
-            for cr in cat_rows {
-                categories.insert((sr.slug.clone(), cr.slug.clone()), CategoryConfig {
-                    name: cr.name,
-                    description: cr.description,
-                    icon: cr.icon,
-                    color: cr.color,
-                });
-            }
-        }
-
-        PreloadedConfig { spaces, categories }
-    };
-
-    let proj_for_build = project_dir.clone();
-    let out = output_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify, Some(&preloaded))
-    })
-        .await
-        .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
-
-    // Append component CSS vars to output/static/style.css so they override
-    // any hardcoded vars without requiring a template change.
-    append_component_vars(&output_dir, &pool).await?;
-
-    // Resolve custom code snippets (CSS + JS) from DB.
-    let config = sakka_content::config::SiteConfig::load(&project_dir)?;
-    let (css_block, js_block) = resolve_custom_snippets(&pool, config.security.allow_custom_js).await?;
-    if !css_block.is_empty() {
-        append_custom_css(&output_dir, &css_block).await?;
-    }
-    write_custom_js(&output_dir, &js_block).await?;
-
-    // Inject homepage background effect config into index.html
-    inject_bg_effect(&output_dir, &pool).await?;
-
-    // Inject decoration layer config into all HTML pages
-    inject_deco_layers(&output_dir, &pool).await?;
-
-    // Inject analytics script into all HTML pages (only if feature enabled)
-    #[cfg(feature = "analytics")]
-    inject_analytics(&project_dir, &output_dir)?;
-
-    Ok(())
-}
-
-/// Read `[analytics]` from sakka.toml and inject the script into all HTML files.
-#[cfg(feature = "analytics")]
-fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
-    // Read the raw TOML to extract the [analytics] section
-    let toml_path = project_dir.join("sakka.toml");
-    let toml_str = std::fs::read_to_string(&toml_path)?;
-
-    #[derive(serde::Deserialize)]
-    struct Partial {
-        analytics: Option<sakka_analytics::AnalyticsConfig>,
-    }
-    let parsed: Partial = toml::from_str(&toml_str)
-        .unwrap_or(Partial { analytics: None });
-
-    let Some(config) = parsed.analytics else { return Ok(()) };
-    let snippet = config.snippet();
-    if snippet.is_empty() { return Ok(()) }
-
-    // Walk all .html files in output and inject
-    for entry in walkdir::WalkDir::new(output_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
-    {
-        let path = entry.path();
-        let html = std::fs::read_to_string(path)?;
-        if html.contains("</head>") {
-            let injected = html.replacen("</head>", &format!("{snippet}\n</head>"), 1);
-            std::fs::write(path, injected)?;
-        }
-    }
-
-    Ok(())
-}
-
-/// Read per-page background effect configs from DB and inject config scripts
-/// into the appropriate HTML pages so backgrounds.js can auto-initialize.
-async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
-    use sakka_db::settings as s;
-
-    // Try new per-page format first, fall back to legacy single effect
-    let effects: serde_json::Value = if let Some(raw) = s::get(pool, s::PAGE_BG_EFFECTS).await? {
-        serde_json::from_str(&raw).unwrap_or_default()
-    } else if let Some(raw) = s::get(pool, s::HOMEPAGE_BG_EFFECT).await? {
-        // Legacy migration: single effect → homepage override
-        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-        serde_json::json!({ "homepage": parsed })
-    } else {
-        return Ok(());
-    };
-
-    // Page → (target CSS selector, output file)
-    let pages = [
-        ("site",     "body",  "index.html"),
-        ("homepage", ".home", "index.html"),
-    ];
-
-    for (key, target, file) in pages {
-        let cfg = match effects.get(key) {
-            Some(v) if v.get("effect").and_then(|e| e.as_str()).unwrap_or("none") != "none" => v,
-            _ => continue,
-        };
-
-        // Merge target into config
-        let mut merged = cfg.clone();
-        if let Some(obj) = merged.as_object_mut() {
-            obj.insert("target".to_string(), serde_json::Value::String(target.to_string()));
-        }
-
-        // Write to external JS file (avoids CSP inline-script violations)
-        let static_dir = output_dir.join("static");
-        tokio::fs::create_dir_all(&static_dir).await?;
-        let js_name = format!("bg-config-{key}.js");
-        tokio::fs::write(
-            static_dir.join(&js_name),
-            format!("window.__sakka_bg={};", serde_json::to_string(&merged).unwrap_or_default()),
-        ).await?;
-
-        let script_tag = format!(r#"<script src="/static/{js_name}"></script>"#);
-        let path = output_dir.join(file);
-        if path.exists() {
-            let html = tokio::fs::read_to_string(&path).await?;
-            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
-            tokio::fs::write(&path, injected).await?;
-        }
-    }
-
-    Ok(())
-}
-
-/// Read decoration layer configs from DB and inject into all HTML pages
-/// so decorations.js can create the DOM elements at runtime.
-async fn inject_deco_layers(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
-    use sakka_db::settings as s;
-
-    let raw = match s::get(pool, s::DECORATION_LAYERS).await? {
-        Some(r) if r != "[]" && !r.is_empty() => r,
-        _ => return Ok(()),
-    };
-
-    // Validate JSON
-    let _: serde_json::Value = serde_json::from_str(&raw)?;
-
-    // Write to external JS file (avoids CSP inline-script violations)
-    let static_dir = output_dir.join("static");
-    tokio::fs::create_dir_all(&static_dir).await?;
-    tokio::fs::write(
-        static_dir.join("deco-config.js"),
-        format!("window.__sakka_deco_layers={};", raw),
-    ).await?;
-
-    let script_tag = r#"<script src="/static/deco-config.js"></script>"#;
-    for entry in walkdir::WalkDir::new(output_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
-    {
-        let path = entry.path();
-        let html = tokio::fs::read_to_string(path).await?;
-        if html.contains("</body>") {
-            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
-            tokio::fs::write(path, injected).await?;
-        }
-    }
-
-    Ok(())
-}
-
-/// Build the spoiler labels JSON from DB settings.
-///
-/// Priority: custom translations (reveal_translations) > single reveal_label
-/// wrapped in {"en": label} > default translations.
-async fn build_spoiler_labels_json(pool: &sqlx::SqlitePool) -> String {
-    use sakka_db::settings as s;
-
-    // First check for full translations JSON
-    if let Ok(Some(json)) = s::get(pool, s::SP_REVEAL_TRANSLATIONS).await
-        && !json.is_empty() && json != "{}" {
-            return json;
-        }
-
-    // Fall back to single reveal_label wrapped as {"en": label}
-    if let Ok(Some(label)) = s::get(pool, s::SP_REVEAL_LABEL).await
-        && !label.is_empty() {
-            return serde_json::json!({"en": label}).to_string();
-        }
-
-    // Default translations
-    default_spoiler_labels_json()
-}
-
-/// Read component config from DB and append CSS custom properties to the
-/// built static/style.css. Idempotent — safe to call on every build.
-pub async fn append_component_vars_pub(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
-    append_component_vars(output_dir, pool).await
-}
-
-async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
-    use sakka_db::settings as s;
-    use crate::api::components::pattern_to_css;
-
-    let blur    = s::get(pool, s::SP_BLUR_AMOUNT).await?
-        .unwrap_or_else(|| "10".to_string());
-    let bg      = s::get(pool, s::SP_PLACEHOLDER_BG).await?
-        .unwrap_or_else(|| "#111111".to_string());
-    let fg      = s::get(pool, s::SP_PLACEHOLDER_FG).await?
-        .unwrap_or_else(|| "#ffffff".to_string());
-    let pattern = s::get(pool, s::SP_PLACEHOLDER_PATTERN).await?
-        .unwrap_or_else(|| "none".to_string());
-    let image   = s::get(pool, s::SP_PLACEHOLDER_IMAGE).await?
-        .unwrap_or_default();
-    let placeholder_image = pattern_to_css(&pattern, &image);
-
-    // Carousel vars
-    let cr_speed  = s::get(pool, s::CR_TRANSITION_SPEED).await?
-        .unwrap_or_else(|| "300".to_string());
-    let cr_height = s::get(pool, s::CR_MAX_HEIGHT).await?
-        .unwrap_or_else(|| "500".to_string());
-    let cr_fit    = s::get(pool, s::CR_OBJECT_FIT).await?
-        .unwrap_or_else(|| "contain".to_string());
-    let cr_arrows = s::get(pool, s::CR_SHOW_ARROWS).await?
-        .unwrap_or_else(|| "true".to_string());
-    let cr_dots   = s::get(pool, s::CR_SHOW_DOTS).await?
-        .unwrap_or_else(|| "true".to_string());
-
-    // Compare vars
-    let cm_color  = s::get(pool, s::CM_HANDLE_COLOR).await?
-        .unwrap_or_else(|| "#ffffff".to_string());
-    let cm_width  = s::get(pool, s::CM_HANDLE_WIDTH).await?
-        .unwrap_or_else(|| "3".to_string());
-    let cm_labels = s::get(pool, s::CM_SHOW_LABELS).await?
-        .unwrap_or_else(|| "true".to_string());
-
-    // Layout vars
-    let max_width = s::layout_max_width(pool).await;
-    let sticky_nav = s::layout_sticky_nav(pool).await;
-    let grid_min_width = s::layout_grid_min_width(pool).await;
-
-    let mut css = format!(
-        "\n/* component + layout vars — auto-generated, do not edit manually */\n\
-         :root {{\n\
-         \t--spoiler-blur: {blur}px;\n\
-         \t--spoiler-placeholder-bg: {bg};\n\
-         \t--spoiler-placeholder-fg: {fg};\n\
-         \t--spoiler-placeholder-image: {placeholder_image};\n\
-         \t--carousel-transition: {cr_speed}ms;\n\
-         \t--carousel-max-height: {cr_height}px;\n\
-         \t--carousel-object-fit: {cr_fit};\n\
-         \t--compare-handle-color: {cm_color};\n\
-         \t--compare-handle-width: {cm_width}px;\n\
-         \t--max-width: {max_width}rem;\n\
-         \t--grid-min-width: {grid_min_width}rem;\n\
-         }}\n"
-    );
-    if cr_arrows == "false" {
-        css.push_str(".carousel-prev, .carousel-next { display: none !important; }\n");
-    }
-    if cr_dots == "false" {
-        css.push_str(".carousel-dots { display: none !important; }\n");
-    }
-    if sticky_nav {
-        css.push_str(".site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
-    }
-    if cm_labels == "false" {
-        css.push_str(".compare-label { display: none !important; }\n");
-    }
-
-    use tokio::io::AsyncWriteExt;
-
-    // Append to the default /static/style.css (backward compat)
-    let style_path = output_dir.join("static").join("style.css");
-    if style_path.exists() {
-        let mut file = tokio::fs::OpenOptions::new()
-            .append(true)
-            .open(&style_path)
-            .await?;
-        file.write_all(css.as_bytes()).await?;
-    }
-
-    // Also append to each per-theme CSS copy at /static/themes/{name}/style.css
-    let themes_static = output_dir.join("static").join("themes");
-    if themes_static.exists()
-        && let Ok(entries) = std::fs::read_dir(&themes_static) {
-            for entry in entries.flatten() {
-                let theme_style = entry.path().join("style.css");
-                if theme_style.exists() {
-                    let mut file = tokio::fs::OpenOptions::new()
-                        .append(true)
-                        .open(&theme_style)
-                        .await?;
-                    file.write_all(css.as_bytes()).await?;
-                }
-            }
-        }
-    Ok(())
-}
-
-/// Append user-supplied custom CSS to all output style.css files.
-/// Called after component vars so custom CSS has highest specificity.
-async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
-    use tokio::io::AsyncWriteExt;
-
-    let block = format!("\n/* custom css */\n{}\n", custom_css);
-
-    let style_path = output_dir.join("static").join("style.css");
-    if style_path.exists() {
-        let mut file = tokio::fs::OpenOptions::new()
-            .append(true)
-            .open(&style_path)
-            .await?;
-        file.write_all(block.as_bytes()).await?;
-    }
-
-    let themes_static = output_dir.join("static").join("themes");
-    if themes_static.exists()
-        && let Ok(entries) = std::fs::read_dir(&themes_static) {
-            for entry in entries.flatten() {
-                let theme_style = entry.path().join("style.css");
-                if theme_style.exists() {
-                    let mut file = tokio::fs::OpenOptions::new()
-                        .append(true)
-                        .open(&theme_style)
-                        .await?;
-                    file.write_all(block.as_bytes()).await?;
-                }
-            }
-        }
-    Ok(())
-}
-
-/// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.
-/// Returns `(css_block, js_block)`. JS block is empty if `allow_js` is false.
-async fn resolve_custom_snippets(pool: &sqlx::SqlitePool, allow_js: bool) -> Result<(String, String)> {
-    let json = sakka_db::settings::custom_snippets_migrated(pool).await;
-    let snippets: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
-
-    let mut css_parts = Vec::new();
-    let mut js_parts = Vec::new();
-
-    // Sort by sort_order
-    let mut sorted: Vec<&serde_json::Value> = snippets.iter().collect();
-    sorted.sort_by_key(|s| s["sort_order"].as_i64().unwrap_or(0));
-
-    for s in sorted {
-        if s["enabled"].as_bool() != Some(true) { continue; }
-        let code = s["code"].as_str().unwrap_or("");
-        if code.is_empty() { continue; }
-        let name = s["name"].as_str().unwrap_or("untitled");
-        match s["type"].as_str() {
-            Some("css") => css_parts.push(format!("/* snippet: {} */\n{}", name, code)),
-            Some("js") if allow_js => js_parts.push(format!("// snippet: {}\n{}", name, code)),
-            _ => {}
-        }
-    }
-
-    Ok((css_parts.join("\n\n"), js_parts.join("\n\n")))
-}
-
-/// Write custom JS to output/static/custom.js.
-async fn write_custom_js(output_dir: &Path, custom_js: &str) -> Result<()> {
-    let js_path = output_dir.join("static").join("custom.js");
-    tokio::fs::write(&js_path, custom_js).await?;
-    Ok(())
-}
-
-/// Public entry point for watcher: resolve snippets and write CSS + JS.
-pub async fn write_custom_snippets_pub(output_dir: &Path, pool: &sqlx::SqlitePool, project_dir: &Path) -> Result<()> {
-    let config = sakka_content::config::SiteConfig::load(project_dir)?;
-    let (css_block, js_block) = resolve_custom_snippets(pool, config.security.allow_custom_js).await?;
-    if !css_block.is_empty() {
-        append_custom_css(output_dir, &css_block).await?;
-    }
-    write_custom_js(output_dir, &js_block).await?;
-    Ok(())
 }

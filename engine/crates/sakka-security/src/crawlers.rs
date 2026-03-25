@@ -760,7 +760,7 @@ mod tests {
         assert!(token.ends_with(CANARY_MARKER));
 
         // Extract should recover the fingerprint
-        let extracted = extract_canary(&token).unwrap();
+        let _extracted = extract_canary(&token).unwrap();
 
         // Verify should pass
         assert!(verify_canary(&token, secret, path));

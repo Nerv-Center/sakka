@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "lint:css": "stylelint '../engine/scaffold/themes/default/static/*.css'",
+    "lint:css": "stylelint ../engine/scaffold/themes/default/static/style.css ../engine/scaffold/themes/default/static/page-controls.css",
     "vendor:hljs": "esbuild node_modules/highlight.js/lib/common.js --bundle --minify --format=iife --global-name=hljs --outfile=../engine/scaffold/themes/default/static/highlight.min.js && cp node_modules/highlight.js/styles/github.min.css ../engine/scaffold/themes/default/static/highlight.min.css"
   },
   "dependencies": {

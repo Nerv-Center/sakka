@@ -613,7 +613,7 @@ mod tests {
     async fn test_login_success() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let auth = register_user(state.clone(), "alice", "hunter2hunter2").await;
+        let _auth = register_user(state.clone(), "alice", "hunter2hunter2").await;
 
         let resp = login(
             State(state),

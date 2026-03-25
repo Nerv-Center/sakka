@@ -80,7 +80,6 @@ pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::*;
 
     #[test]
     fn hsts_added_for_https_base_url() {
