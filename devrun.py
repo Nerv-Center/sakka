@@ -9,9 +9,11 @@ Usage:
     python devrun.py --kill server # kill only backend
     python devrun.py --clean       # remove stale build artifacts (public/, dist/, cargo cache)
     python devrun.py --clean --static  # clean then build fresh
-    python devrun.py [port]        # specify backend port (default 4444)
+    python devrun.py --port 8080   # specify backend port (default 4444)
 """
+from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
@@ -232,16 +234,30 @@ def start_vite():
 
 # ── Main ────────────────────────────────────────────────────────────────
 
-def main():
-    args = sys.argv[1:]
+def main() -> None:
+    global PORT
 
-    # --kill [ui|server]
-    if "--kill" in args:
-        kill_idx = args.index("--kill")
-        target = args[kill_idx + 1] if kill_idx + 1 < len(args) else None
-        if target == "ui":
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(
+        prog="devrun",
+        description="Dev runner for Sakka — build, serve, and hot-reload.",
+    )
+    parser.add_argument("--static", action="store_true",
+                        help="Production-like build: bake frontend into binary, no Vite")
+    parser.add_argument("--kill", nargs="?", const="all", default=None,
+                        choices=["all", "ui", "server"],
+                        help="Kill running processes (default: all)")
+    parser.add_argument("--clean", action="store_true",
+                        help="Remove stale build artifacts before building")
+    parser.add_argument("--port", type=str, default=None,
+                        help=f"Backend port (default: {PORT})")
+
+    args: argparse.Namespace = parser.parse_args()
+
+    # --kill [ui|server|all]
+    if args.kill is not None:
+        if args.kill == "ui":
             kill_vite()
-        elif target == "server":
+        elif args.kill == "server":
             kill_sakka()
         else:
             kill_sakka()
@@ -249,18 +265,14 @@ def main():
         return
 
     # --clean: remove stale build artifacts
-    if "--clean" in args:
+    if args.clean:
         clean_build()
-        if len(args) == 1:
-            return  # just clean, don't build
+        # bare --clean with no other flags → just clean, don't build
+        if not args.static and args.port is None and len(sys.argv) == 2:
+            return
 
-    static_mode = "--static" in args
-
-    # Parse port from args
-    global PORT
-    for arg in args:
-        if arg.isdigit():
-            PORT = arg
+    if args.port is not None:
+        PORT = args.port
 
     # Kill everything before restarting
     kill_sakka()
@@ -270,7 +282,7 @@ def main():
     build_frontend()
     build_backend()
 
-    binary = find_binary()
+    binary: str = find_binary()
     if not os.path.isfile(binary):
         print(f"ERROR: Binary not found at {binary}")
         sys.exit(1)
@@ -280,16 +292,16 @@ def main():
     print(f"  Site: http://localhost:{PORT}/")
     print(f"  Log:  {log_path}")
 
-    if static_mode:
-        print(f"\n--- STATIC MODE (production-like) ---")
+    if args.static:
+        print("\n--- STATIC MODE (production-like) ---")
         print(f"  CMS:  http://localhost:{PORT}/_kanri/")
-        print(f"\nStop: python devrun.py --kill")
+        print("\nStop: python devrun.py --kill")
     else:
-        print(f"\n--- Starting Vite HMR ---")
+        print("\n--- Starting Vite HMR ---")
         print(f"  CMS will be at http://localhost:{VITE_PORT}/_kanri/")
-        print(f"  Press Ctrl+C to stop everything\n")
+        print("  Press Ctrl+C to stop everything\n")
 
-        vite_proc = start_vite()
+        vite_proc: subprocess.Popen[bytes] = start_vite()
         if vite_proc:
             try:
                 vite_proc.wait()
@@ -300,7 +312,7 @@ def main():
                 print("Done.")
         else:
             print(f"\nVite failed — use built files at http://localhost:{PORT}/_kanri/")
-            print(f"Stop: python devrun.py --kill")
+            print("Stop: python devrun.py --kill")
 
 
 if __name__ == "__main__":

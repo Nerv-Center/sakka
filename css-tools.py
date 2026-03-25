@@ -1,44 +1,42 @@
 #!/usr/bin/env python3
-"""Dead CSS scanner for Sakka's reader theme.
+"""CSS tools for Sakka's reader theme.
 
-Extracts class selectors from CSS files and checks whether each class
-appears anywhere in HTML templates, JS files, or Rust source code that
-generates HTML. Reports classes defined in CSS but never referenced.
-
-Usage:
-    python dead-css.py              # default scan
-    python dead-css.py --verbose    # show where each class IS referenced
-    python dead-css.py --json       # machine-readable output
+Commands:
+    python css-tools.py dead         # scan for unreferenced CSS classes
+    python css-tools.py dead -v      # show where each class IS referenced
+    python css-tools.py dead --json  # machine-readable output
 """
+from __future__ import annotations
 
 import argparse
 import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
-THEME_DIR = Path("engine/scaffold/themes/default")
-CSS_FILES = [
+THEME_DIR: Path = Path("engine/scaffold/themes/default")
+CSS_FILES: list[Path] = [
     THEME_DIR / "static" / "style.css",
     THEME_DIR / "static" / "page-controls.css",
 ]
 
 # Sources that can reference CSS classes
-TEMPLATE_DIRS = [THEME_DIR, THEME_DIR / "partials"]
-JS_DIR = THEME_DIR / "static"
-RUST_SOURCES = [
+TEMPLATE_DIRS: list[Path] = [THEME_DIR, THEME_DIR / "partials"]
+JS_DIR: Path = THEME_DIR / "static"
+RUST_SOURCES: list[Path] = [
     Path("engine/src/api/components.rs"),
     Path("engine/crates/sakka-content/src/compiler/typst_compiler.rs"),
 ]
 # Typst helper files that generate HTML with class attributes
-TYPST_SOURCES = [
+TYPST_SOURCES: list[Path] = [
     Path("engine/crates/sakka-content/src/compiler/sakka_helpers.typ"),
     Path("engine/crates/sakka-content/src/compiler/sakka_helpers_lsp.typ"),
 ]
 
 # Classes created purely by JS at runtime — no HTML template reference expected.
 # Keep this list small and justified; each entry should have a comment.
-DYNAMIC_CLASSES = {
+DYNAMIC_CLASSES: set[str] = {
     # JS state toggles
     "nav-open",          # theme.js: hamburger menu toggle
     "open",              # reader.js: panel open state
@@ -63,12 +61,9 @@ DYNAMIC_CLASSES = {
     "sakka-bar-backdrop",      # reader.js: backdrop element
 }
 
-# Prefixes where JS constructs class names dynamically (e.g. 'figure-' + value).
-# Any CSS class starting with one of these prefixes is considered potentially
-# referenced and will not be flagged.
 # Utility classes — intentionally not referenced in existing templates.
 # Available for new templates and theme creators. Excluded from dead scan.
-UTILITY_CLASSES = {
+UTILITY_CLASSES: set[str] = {
     "text-fg", "text-muted", "text-accent", "bg-card", "bg-code",
     "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl",
     "font-bold", "font-semi", "text-center", "uppercase", "truncate",
@@ -87,7 +82,9 @@ UTILITY_CLASSES = {
     "w-full", "max-w-content",
 }
 
-DYNAMIC_PREFIXES = [
+# Prefixes where JS/Typst/Tera constructs class names dynamically.
+# Any CSS class starting with one of these is considered potentially referenced.
+DYNAMIC_PREFIXES: list[str] = [
     "figure-",        # components.js: figure-left, figure-right, figure-wide, etc.
     "sakka-bg-",      # backgrounds.js: sakka-bg-{effect}
     "search-type--",  # search.js: search-type--post, search-type--wiki, etc.
@@ -99,18 +96,20 @@ DYNAMIC_PREFIXES = [
 ]
 
 
+# ── Helpers ────────────────────────────────────────────────────────────
+
+
 def extract_css_classes(css_path: Path) -> dict[str, str]:
     """Parse a CSS file and return {class_name: source_file} for every class selector."""
-    classes = {}
-    text = css_path.read_text(encoding="utf-8")
+    classes: dict[str, str] = {}
+    text: str = css_path.read_text(encoding="utf-8")
 
     # Strip comments
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
 
     # Match class selectors: .foo, .foo-bar, .foo--mod
-    # Handles compound selectors (.a.b), combinators (.a > .b), pseudo (.a:hover)
     for m in re.finditer(r"\.([a-zA-Z_][a-zA-Z0-9_-]*)", text):
-        cls = m.group(1)
+        cls: str = m.group(1)
         if cls not in classes:
             classes[cls] = css_path.name
     return classes
@@ -119,11 +118,11 @@ def extract_css_classes(css_path: Path) -> dict[str, str]:
 def scan_file_for_classes(path: Path, classes: set[str]) -> set[str]:
     """Return which of `classes` appear as substrings in the file."""
     try:
-        text = path.read_text(encoding="utf-8")
+        text: str = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return set()
 
-    found = set()
+    found: set[str] = set()
     for cls in classes:
         if cls in text:
             found.add(cls)
@@ -134,29 +133,20 @@ def scan_sources(classes: set[str]) -> dict[str, list[str]]:
     """Scan all source files and return {class_name: [files_where_found]}."""
     references: dict[str, list[str]] = {cls: [] for cls in classes}
 
-    # HTML templates
+    source_globs: list[tuple[Path, str]] = []
     for d in TEMPLATE_DIRS:
-        if not d.exists():
+        source_globs.append((d, "*.html"))
+    source_globs.append((JS_DIR, "*.js"))
+
+    for directory, pattern in source_globs:
+        if not directory.exists():
             continue
-        for f in d.glob("*.html"):
+        for f in directory.glob(pattern):
             for cls in scan_file_for_classes(f, classes):
                 references[cls].append(str(f.relative_to(".")))
 
-    # JS files (non-minified only — minified libs like highlight.min.js
-    # are covered by DYNAMIC_PREFIXES for hljs classes)
-    if JS_DIR.exists():
-        for f in JS_DIR.glob("*.js"):
-            for cls in scan_file_for_classes(f, classes):
-                references[cls].append(str(f.relative_to(".")))
-
-    # Rust source (HTML generation)
-    for f in RUST_SOURCES:
-        if f.exists():
-            for cls in scan_file_for_classes(f, classes):
-                references[cls].append(str(f.relative_to(".")))
-
-    # Typst helpers (emit HTML via html.elem with class attributes)
-    for f in TYPST_SOURCES:
+    # Rust + Typst source files
+    for f in RUST_SOURCES + TYPST_SOURCES:
         if f.exists():
             for cls in scan_file_for_classes(f, classes):
                 references[cls].append(str(f.relative_to(".")))
@@ -171,16 +161,11 @@ def is_dynamic(cls: str) -> bool:
     return any(cls.startswith(p) for p in DYNAMIC_PREFIXES)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Dead CSS scanner for Sakka themes")
-    parser.add_argument("--verbose", "-v", action="store_true",
-                        help="Show where each class is referenced")
-    parser.add_argument("--json", action="store_true",
-                        help="Output JSON instead of text")
-    parser.add_argument("--include-dynamic", action="store_true",
-                        help="Include JS-dynamic classes in dead list")
-    args = parser.parse_args()
+# ── Commands ───────────────────────────────────────────────────────────
 
+
+def cmd_dead(args: argparse.Namespace) -> None:
+    """Scan for unreferenced CSS classes."""
     # 1. Extract all CSS classes
     all_classes: dict[str, str] = {}
     for css in CSS_FILES:
@@ -194,16 +179,16 @@ def main():
         sys.exit(1)
 
     # 2. Scan sources for references
-    references = scan_sources(set(all_classes.keys()))
+    references: dict[str, list[str]] = scan_sources(set(all_classes.keys()))
 
     # 3. Classify
-    dead = []
-    dynamic_only = []
-    utility_only = []
-    used = []
+    dead: list[str] = []
+    dynamic_only: list[str] = []
+    utility_only: list[str] = []
+    used: list[tuple[str, list[str]]] = []
 
     for cls in sorted(all_classes):
-        refs = references[cls]
+        refs: list[str] = references[cls]
         if refs:
             used.append((cls, refs))
         elif cls in UTILITY_CLASSES:
@@ -215,7 +200,7 @@ def main():
 
     # 4. Output
     if args.json:
-        result = {
+        result: dict[str, Any] = {
             "total_classes": len(all_classes),
             "used": len(used),
             "utility": len(utility_only),
@@ -229,7 +214,7 @@ def main():
             result["utility_classes"] = utility_only
         print(json.dumps(result, indent=2))
     else:
-        total = len(all_classes)
+        total: int = len(all_classes)
         print(f"CSS classes scanned: {total}")
         print(f"  Referenced in sources: {len(used)}")
         print(f"  Utility (available):  {len(utility_only)}")
@@ -240,7 +225,7 @@ def main():
         if dead:
             print("Dead classes:")
             for cls in dead:
-                src = all_classes[cls]
+                src: str = all_classes[cls]
                 print(f"  .{cls}  ({src})")
         else:
             print("No dead classes found.")
@@ -258,6 +243,37 @@ def main():
                     print(f"    <- {r}")
 
     sys.exit(1 if dead else 0)
+
+
+# ── CLI ────────────────────────────────────────────────────────────────
+
+
+def main() -> None:
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(
+        prog="css-tools",
+        description="CSS tools for Sakka's reader theme.",
+    )
+    sub = parser.add_subparsers(dest="command", title="commands")
+
+    # dead
+    dead_parser: argparse.ArgumentParser = sub.add_parser(
+        "dead", help="Scan for unreferenced CSS classes",
+    )
+    dead_parser.add_argument("--verbose", "-v", action="store_true",
+                             help="Show where each class is referenced")
+    dead_parser.add_argument("--json", action="store_true",
+                             help="Output JSON instead of text")
+    dead_parser.add_argument("--include-dynamic", action="store_true",
+                             help="Include JS-dynamic classes in output")
+
+    args: argparse.Namespace = parser.parse_args()
+
+    if args.command is None:
+        parser.print_help()
+        sys.exit(0)
+
+    if args.command == "dead":
+        cmd_dead(args)
 
 
 if __name__ == "__main__":
