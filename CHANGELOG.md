@@ -2,6 +2,43 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.69.0 - 2026-03-25
+#### Features
+- add per-backend stats to media stats endpoint - (ccac511) - 0xdev
+#### Tests
+- expand property-based tests across backend and frontend - (48caeb0) - 0xdev
+- property-based tests for permissions, search index, and data table - (1925394) - 0xdev
+#### Refactoring
+- standardize duplicated UI patterns into shared components - (ba1d3dc) - 0xdev
+#### Miscellaneous Chores
+- fix all clippy and stylelint warnings - (facaf3c) - 0xdev
+- add stylelint and fix all CSS warnings - (8baf109) - 0xdev
+- add workspace lint rules and fix all clippy warnings - (55828cb) - 0xdev
+
+- - -
+
+## engine-0.65.0 - 2026-03-25
+#### Features
+- pre-compress static assets with Brotli and Gzip - (5110124) - 0xdev
+- add per-backend stats to media stats endpoint - (ccac511) - 0xdev
+- add CSS utility class layer - (143e33e) - 0xdev
+#### Miscellaneous Chores
+- add release profile for smaller binary - (814d725) - 0xdev
+
+- - -
+
+## 0.75.0 - 2026-03-25
+### Package updates
+- engine bumped to engine-0.65.0
+- web bumped to web-0.69.0
+### Global changes
+#### Features
+- add CSS utility class layer - (143e33e) - 0xdev
+#### Miscellaneous Chores
+- improve dev scripts with argparse and type hints - (4407e46) - 0xdev
+
+- - -
+
 ## engine-0.64.0 - 2026-03-25
 #### Features
 - wire up filter counts on note tag chips - (f03fc58) - 0xdev
