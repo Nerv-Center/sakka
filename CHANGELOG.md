@@ -2,6 +2,39 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.64.0 - 2026-03-25
+#### Features
+- wire up filter counts on note tag chips - (f03fc58) - 0xdev
+#### Performance Improvements
+- (**engine**) add HTML cache headers and skip wikilink no-ops - (a595844) - 0xdev
+- (**engine**) cache crawler checks, add DB indexes, add log retention - (87ca76f) - 0xdev
+#### Tests
+- (**engine**) add regression tests for global API token browser UA rejection - (ff2360b) - 0xdev
+- add proptests to sakka-security and sakka-analytics - (a3c6df5) - 0xdev
+- expand property-based tests across backend and frontend - (48caeb0) - 0xdev
+- property-based tests for permissions, search index, and data table - (1925394) - 0xdev
+#### Refactoring
+- remove dead CSS and style native accordion - (56cf836) - 0xdev
+- modernize reader CSS with @layer and native nesting - (8d710d7) - 0xdev
+- replace hardcoded border-radius with CSS tokens in reader CSS - (08d5b23) - 0xdev
+- standardize duplicated UI patterns into shared components - (ba1d3dc) - 0xdev
+#### Miscellaneous Chores
+- fix all clippy and stylelint warnings - (facaf3c) - 0xdev
+- add stylelint and fix all CSS warnings - (8baf109) - 0xdev
+- add workspace lint rules and fix all clippy warnings - (55828cb) - 0xdev
+- add proptest regression file for parse_hex_color unicode fix - (8d91fe4) - 0xdev
+
+- - -
+
+## 0.74.0 - 2026-03-25
+### Package updates
+- engine bumped to engine-0.64.0
+### Global changes
+#### Miscellaneous Chores
+- add dead CSS scanner script - (5aa1796) - 0xdev
+
+- - -
+
 ## engine-0.63.1 - 2026-03-24
 #### Bug Fixes
 - (**engine**) enforce space write permissions on post and category mutations - (f0406d6) - 0xdev
