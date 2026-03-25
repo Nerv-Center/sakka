@@ -1,50 +1,26 @@
-use std::sync::{Arc, LazyLock};
-
-use rand::RngExt;
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::Extension;
 use axum::Json;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::serve::AppState;
 
 use super::{ApiError, ClientIp};
 
-/// 7-day session lifetime.
-pub(crate) const SESSION_TTL_SECS: i64 = 7 * 24 * 3600;
-
-/// A pre-computed bcrypt hash used when the requested username does not exist.
-///
-/// bcrypt::verify is run against this hash so that the response time for a
-/// non-existent username is indistinguishable from a wrong-password response,
-/// preventing user enumeration via timing. The hash is computed once at first
-/// access and cached; the startup warm-up in serve.rs ensures it is ready
-/// before the first request arrives.
-///
-/// IMPORTANT: the dummy hash MUST be a syntactically valid bcrypt hash so that
-/// bcrypt::verify runs the full computation rather than failing fast on a parse
-/// error (which would reveal that the user does not exist via timing).
-pub(crate) static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
-    bcrypt::hash("__sakka_dummy_timing_password__", bcrypt::DEFAULT_COST)
-        .expect("bcrypt failed to compute dummy hash")
-});
+// Re-export portable auth types from auth_core so existing `use
+// crate::api::auth::AuthUser` etc. continue to work unchanged.
+pub use super::auth_core::{
+    AuthResponse, AuthUser, UserInfo,
+    DUMMY_HASH, SESSION_TTL_SECS,
+    generate_token, sha256_hex, build_auth_response,
+};
 
 // ---------------------------------------------------------------------------
-// AuthUser — injected into request extensions by the auth middleware
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-pub struct AuthUser {
-    pub id:       i64,
-    pub username: String,
-    pub role:     String,
-}
-
-// ---------------------------------------------------------------------------
-// Request / response types
+// Request types (handler-specific, not portable)
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -63,77 +39,16 @@ pub struct RegisterRequest {
     pub email:            Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct AuthResponse {
-    pub token: String,
-    pub user:  UserInfo,
-}
-
-#[derive(Debug, Serialize)]
-pub struct UserInfo {
-    pub id:           i64,
-    pub username:     String,
-    pub role:         String,
-    pub display_name: Option<String>,
-}
-
 // ---------------------------------------------------------------------------
-// Helpers
+// Validation (delegates to auth_core, bridges to ApiError)
 // ---------------------------------------------------------------------------
 
-pub(crate) fn generate_token() -> String {
-    rand::rng()
-        .sample_iter(rand::distr::Alphanumeric)
-        .take(48)
-        .map(char::from)
-        .collect()
-}
-
-/// Sha256 hex of an input string.
-pub(crate) fn sha256_hex(input: &str) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(input.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-/// Validate a username: 3–64 ASCII alphanumeric chars, underscores, or hyphens.
-///
-/// Restrictions prevent unicode lookalike attacks (e.g. Cyrillic `а` vs Latin
-/// `a`) and ensure usernames are safe in URLs and log files.
 fn validate_username(username: &str) -> Result<(), ApiError> {
-    let len = username.len();
-    if len < 3 {
-        return Err(ApiError::bad_request("username must be at least 3 characters"));
-    }
-    if len > 64 {
-        return Err(ApiError::bad_request("username must be at most 64 characters"));
-    }
-    if !username.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
-        return Err(ApiError::bad_request(
-            "username may only contain letters, digits, underscores, and hyphens",
-        ));
-    }
-    Ok(())
+    super::auth_core::validate_username(username).map_err(ApiError::from_auth)
 }
 
-/// Validate a password length.
-///
-/// Minimum 8 characters. Maximum 72 characters — bcrypt silently truncates
-/// inputs beyond 72 bytes, so two passwords differing only after byte 72 would
-/// produce the same hash. We reject over-long passwords rather than silently
-/// truncating them.
 fn validate_password(password: &str) -> Result<(), ApiError> {
-    if password.len() < 8 {
-        return Err(ApiError::bad_request("password must be at least 8 characters"));
-    }
-    if password.len() > 72 {
-        return Err(ApiError::bad_request(
-            "password must be at most 72 characters (bcrypt limit)",
-        ));
-    }
-    Ok(())
+    super::auth_core::validate_password(password).map_err(ApiError::from_auth)
 }
 
 
@@ -230,16 +145,7 @@ pub async fn login(
         ).await;
     });
 
-    Ok(Json(AuthResponse {
-        token,
-        user: UserInfo {
-            id:           user.id,
-            username:     user.username,
-            role:         user.role,
-            display_name: user.display_name,
-        },
-    })
-    .into_response())
+    Ok(Json(build_auth_response(token, &user)).into_response())
 }
 
 /// `POST /auth/logout`

@@ -12,6 +12,7 @@ use crate::serve::AppState;
 pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
+pub mod auth_core;
 pub mod crawlers_handler;
 pub mod honeypot_handler;
 pub mod invitations_handler;
@@ -598,6 +599,21 @@ impl ApiError {
         ApiError(StatusCode::TOO_MANY_REQUESTS, "too many requests, try again later".to_string())
     }
 
+    /// Convert a portable `AuthError` to the framework-specific `ApiError`
+    /// with the appropriate HTTP status code.
+    pub fn from_auth(e: auth_core::AuthError) -> Self {
+        match e {
+            auth_core::AuthError::InvalidCredentials =>
+                ApiError(StatusCode::UNAUTHORIZED, e.to_string()),
+            auth_core::AuthError::InsufficientRole(_) =>
+                ApiError(StatusCode::FORBIDDEN, e.to_string()),
+            auth_core::AuthError::Validation(_) =>
+                ApiError(StatusCode::BAD_REQUEST, e.to_string()),
+            auth_core::AuthError::Internal(_) =>
+                ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        }
+    }
+
     pub fn payload_too_large(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::PAYLOAD_TOO_LARGE, msg.to_string())
     }
@@ -632,44 +648,20 @@ impl<E: Into<anyhow::Error>> From<E> for ApiError {
 /// (site settings, theme management, user management, etc.).  Returns
 /// `403 Forbidden` for non-admins; the caller propagates it with `?`.
 pub(crate) fn require_admin(user: &auth::AuthUser) -> Result<(), ApiError> {
-    if user.role == "admin" {
-        Ok(())
-    } else {
-        Err(ApiError::forbidden("requires admin role"))
-    }
+    auth_core::require_admin(user).map_err(ApiError::from_auth)
 }
 
-/// Require the caller to have `editor` or `admin` role.
-///
-/// Use for structural operations that editors should be able to perform
-/// (category management, triggering builds, restoring files, etc.) but
-/// authors should not.  Returns `403 Forbidden` otherwise.
+/// Require `editor` or `admin` role.
 pub(crate) fn require_editor_or_admin(user: &auth::AuthUser) -> Result<(), ApiError> {
-    if user.role == "admin" || user.role == "editor" {
-        Ok(())
-    } else {
-        Err(ApiError::forbidden("requires editor or admin role"))
-    }
+    auth_core::require_editor_or_admin(user).map_err(ApiError::from_auth)
 }
 
-/// Require the caller to be the resource owner, an editor, or an admin.
-///
-/// Use for post update/delete operations: admins and editors can touch
-/// any content; authors can only touch content they created.
-/// `author_id` is the `user_id` recorded when the resource was created
-/// (may be `None` for legacy content created before auth was wired, in
-/// which case only editors/admins are permitted).
+/// Require ownership, editor, or admin.
 pub(crate) fn require_owner_or_editor(
     user: &auth::AuthUser,
     author_id: Option<i64>,
 ) -> Result<(), ApiError> {
-    if user.role == "admin" || user.role == "editor" {
-        return Ok(());
-    }
-    if user.role == "author" && author_id == Some(user.id) {
-        return Ok(());
-    }
-    Err(ApiError::forbidden("requires ownership or editor role"))
+    auth_core::require_owner_or_editor(user, author_id).map_err(ApiError::from_auth)
 }
 
 /// Enforce space-level write permission for the calling user.

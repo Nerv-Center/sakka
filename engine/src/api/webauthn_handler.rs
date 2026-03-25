@@ -7,7 +7,7 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::{AuthResponse, AuthUser, UserInfo};
+use crate::api::auth::{AuthResponse, AuthUser, build_auth_response};
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -273,15 +273,7 @@ pub async fn authenticate_finish(
     )
     .await?;
 
-    Ok(Json(AuthResponse {
-        token,
-        user: UserInfo {
-            id:           user.id,
-            username:     user.username,
-            role:         user.role,
-            display_name: user.display_name,
-        },
-    }))
+    Ok(Json(build_auth_response(token, &user)))
 }
 
 // ---------------------------------------------------------------------------

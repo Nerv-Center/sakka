@@ -11,7 +11,7 @@ use totp_rs::{Algorithm, Secret, TOTP};
 
 use crate::serve::AppState;
 
-use super::auth::{generate_token, AuthResponse, UserInfo, SESSION_TTL_SECS};
+use super::auth::{generate_token, AuthResponse, SESSION_TTL_SECS, build_auth_response};
 use super::{ApiError, auth::AuthUser};
 
 // ---------------------------------------------------------------------------
@@ -114,15 +114,7 @@ pub async fn verify(
     let token = generate_token();
     sakka_db::sessions::create(&state.pool, &token, user_id, SESSION_TTL_SECS).await?;
 
-    Ok(Json(AuthResponse {
-        token,
-        user: UserInfo {
-            id:           user.id,
-            username:     user.username,
-            role:         user.role,
-            display_name: user.display_name,
-        },
-    }))
+    Ok(Json(build_auth_response(token, &user)))
 }
 
 /// `GET /auth/totp/status`
