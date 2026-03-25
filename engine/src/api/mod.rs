@@ -821,6 +821,169 @@ mod tests {
         assert!(require_admin(&user("admin")).is_ok());
     }
 
+    // ── Global API token: browser UA rejection ────────────────────────
+
+    mod global_token_ua {
+        use super::*;
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use axum::routing::get;
+        use axum::Router;
+        use sakka_media as media;
+        use sakka_security::rate_limit::RateLimiter;
+        use std::time::Duration;
+        use tempfile::TempDir;
+        use tower::ServiceExt; // for oneshot
+
+        const RAW_TOKEN: &str = "test-global-token-abc123";
+
+        async fn make_state_with_global_token(tmp: &std::path::Path) -> Arc<AppState> {
+            let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+            let media_backends = media::create_backends(
+                &sakka_content::config::MediaConfig::default(),
+                tmp,
+            )
+            .unwrap();
+            let hash = bcrypt::hash(RAW_TOKEN, 4).expect("bcrypt hash");
+            Arc::new(AppState {
+                project_dir:       tmp.to_path_buf(),
+                output_dir:        tmp.join("public"),
+                api_token_hash:    Some(hash),
+                media_backends,
+                default_backend:   "local".to_string(),
+                rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+                auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+                write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+                package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+                pool,
+                lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
+                lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                webauthn: {
+                    let origin = url::Url::parse("http://localhost:8080").unwrap();
+                    Arc::new(
+                        webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                            .unwrap()
+                            .rp_name("Sakka Test")
+                            .build()
+                            .unwrap(),
+                    )
+                },
+                webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                oidc_providers:      Vec::new(),
+                oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                ip_reputation:       None,
+                firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+                crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                    flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                    honeypot_ips: Default::default(),
+                })),
+            })
+        }
+
+        /// Build a minimal app with auth middleware protecting a single endpoint.
+        fn app(state: Arc<AppState>) -> Router {
+            Router::new()
+                .route("/test", get(|| async { "ok" }))
+                .layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth_middleware,
+                ))
+                .with_state(state)
+        }
+
+        /// Regression: global API token must be rejected when User-Agent is a browser.
+        #[tokio::test]
+        async fn global_token_rejected_with_browser_ua() {
+            let tmp = TempDir::new().unwrap();
+            let state = make_state_with_global_token(tmp.path()).await;
+            let app = app(state);
+
+            let resp = app
+                .oneshot(
+                    Request::builder()
+                        .uri("/test")
+                        .header("authorization", format!("Bearer {RAW_TOKEN}"))
+                        .header("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        }
+
+        /// Regression: global API token must succeed with a script User-Agent.
+        #[tokio::test]
+        async fn global_token_accepted_with_script_ua() {
+            let tmp = TempDir::new().unwrap();
+            let state = make_state_with_global_token(tmp.path()).await;
+            let app = app(state);
+
+            let resp = app
+                .oneshot(
+                    Request::builder()
+                        .uri("/test")
+                        .header("authorization", format!("Bearer {RAW_TOKEN}"))
+                        .header("user-agent", "curl/8.0")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+
+        /// Regression: global API token must succeed with no User-Agent header at all.
+        #[tokio::test]
+        async fn global_token_accepted_with_no_ua() {
+            let tmp = TempDir::new().unwrap();
+            let state = make_state_with_global_token(tmp.path()).await;
+            let app = app(state);
+
+            let resp = app
+                .oneshot(
+                    Request::builder()
+                        .uri("/test")
+                        .header("authorization", format!("Bearer {RAW_TOKEN}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+
+        /// Wrong token must be rejected regardless of User-Agent.
+        #[tokio::test]
+        async fn wrong_global_token_rejected() {
+            let tmp = TempDir::new().unwrap();
+            let state = make_state_with_global_token(tmp.path()).await;
+            let app = app(state);
+
+            let resp = app
+                .oneshot(
+                    Request::builder()
+                        .uri("/test")
+                        .header("authorization", "Bearer wrong-token")
+                        .header("user-agent", "curl/8.0")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        }
+    }
+
     // ── Property-based tests ─────────────────────────────────────────
 
     mod proptests {
