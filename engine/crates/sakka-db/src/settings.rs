@@ -113,6 +113,13 @@ pub const CRAWLER_AI_XROBOTS: &str = "crawler.ai_xrobots";
 pub const CRAWLER_HONEYPOT:   &str = "crawler.honeypot";
 pub const CRAWLER_TARPIT:     &str = "crawler.tarpit";
 
+// Media conversion settings
+pub const MEDIA_CONVERT_WEBP:    &str = "media.convert.webp";
+pub const MEDIA_CONVERT_AVIF:    &str = "media.convert.avif";
+pub const MEDIA_CONVERT_JXL:     &str = "media.convert.jxl";
+pub const MEDIA_CONVERT_QUALITY: &str = "media.convert.quality";
+pub const MEDIA_CONVERT_VIDEO_THUMBNAILS: &str = "media.convert.video_thumbnails";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());

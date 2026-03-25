@@ -24,6 +24,8 @@ pub const VARIANTS_DIR: &str = ".variants";
 pub struct ConvertConfig {
     pub webp_enabled: bool,
     pub webp_quality: f32,
+    pub avif_enabled: bool,
+    pub avif_quality: u8,
     pub jxl_enabled: bool,
     pub generate_video_thumbnails: bool,
 }
@@ -33,7 +35,9 @@ impl Default for ConvertConfig {
         Self {
             webp_enabled: true,
             webp_quality: 80.0,
-            jxl_enabled: false,  // no browser support — off by default
+            avif_enabled: false,  // requires avifenc CLI
+            avif_quality: 80,
+            jxl_enabled: false,   // no browser support
             generate_video_thumbnails: true,
         }
     }
@@ -42,8 +46,9 @@ impl Default for ConvertConfig {
 /// Result of variant generation for an image upload.
 #[derive(Debug, Default)]
 pub struct ImageVariants {
-    pub jxl: Option<Vec<u8>>,
     pub webp: Option<Vec<u8>>,
+    pub avif: Option<Vec<u8>>,
+    pub jxl: Option<Vec<u8>>,
 }
 
 /// Generate image variants according to the config.
@@ -51,18 +56,21 @@ pub struct ImageVariants {
 pub fn generate_image_variants(source: &[u8], config: &ConvertConfig) -> ImageVariants {
     let mut variants = ImageVariants::default();
 
-    if config.jxl_enabled {
-        variants.jxl = image::to_jxl(source).ok().flatten();
-    }
     if config.webp_enabled {
         variants.webp = image::to_webp(source, config.webp_quality).ok().flatten();
+    }
+    if config.avif_enabled {
+        variants.avif = image::to_avif(source, config.avif_quality).ok().flatten();
+    }
+    if config.jxl_enabled {
+        variants.jxl = image::to_jxl(source).ok().flatten();
     }
 
     variants
 }
 
 /// Given a media filename, return the variant filenames for image formats.
-/// E.g. `"photo.jpg"` → `{jxl: ".variants/photo.jpg.jxl", webp: ".variants/photo.jpg.webp"}`
+/// E.g. `"photo.jpg"` → `{webp: ".variants/photo.jpg.webp", avif: "...", jxl: "..."}`
 pub fn image_variant_paths(filename: &str) -> ImageVariantPaths {
     let (dir, name) = if let Some((d, n)) = filename.rsplit_once('/') {
         (Some(d), n)
@@ -78,16 +86,25 @@ pub fn image_variant_paths(filename: &str) -> ImageVariantPaths {
     };
 
     ImageVariantPaths {
-        jxl: make_path("jxl"),
         webp: make_path("webp"),
+        avif: make_path("avif"),
+        jxl: make_path("jxl"),
     }
 }
 
 /// Paths to image format variants.
 #[derive(Debug, Clone)]
 pub struct ImageVariantPaths {
-    pub jxl: String,
     pub webp: String,
+    pub avif: String,
+    pub jxl: String,
+}
+
+impl ImageVariantPaths {
+    /// Return all paths as a vec for iteration (e.g. cleanup on delete).
+    pub fn all(&self) -> Vec<&str> {
+        vec![&self.webp, &self.avif, &self.jxl]
+    }
 }
 
 // ── Backward compatibility shims ──────────────────────────────────────

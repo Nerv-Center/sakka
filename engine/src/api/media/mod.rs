@@ -19,6 +19,30 @@ use crate::serve::AppState;
 
 use super::{require_admin, require_owner_or_editor, ApiError};
 
+/// Load media conversion settings from DB, falling back to defaults.
+async fn load_convert_config(pool: &sqlx::SqlitePool) -> media::convert::ConvertConfig {
+    use sakka_db::settings as s;
+
+    let bool_setting = |v: Option<String>, default: bool| -> bool {
+        v.map(|s| s == "true").unwrap_or(default)
+    };
+
+    let quality = s::get(pool, s::MEDIA_CONVERT_QUALITY).await.ok().flatten()
+        .and_then(|v| v.parse::<f32>().ok())
+        .unwrap_or(80.0);
+
+    media::convert::ConvertConfig {
+        webp_enabled: bool_setting(s::get(pool, s::MEDIA_CONVERT_WEBP).await.ok().flatten(), true),
+        webp_quality: quality,
+        avif_enabled: bool_setting(s::get(pool, s::MEDIA_CONVERT_AVIF).await.ok().flatten(), false),
+        avif_quality: quality as u8,
+        jxl_enabled:  bool_setting(s::get(pool, s::MEDIA_CONVERT_JXL).await.ok().flatten(), false),
+        generate_video_thumbnails: bool_setting(
+            s::get(pool, s::MEDIA_CONVERT_VIDEO_THUMBNAILS).await.ok().flatten(), true,
+        ),
+    }
+}
+
 pub use move_ops::{move_file, bulk_move, migrate};
 use validation::{
     has_allowed_extension, validate_magic_bytes, validate_svg_safe, sanitize_filename,
@@ -262,24 +286,47 @@ pub async fn upload(
             Some("media"), Some(&scoped_name), None, None,
         ).await;
 
-        // Generate optimized image variants (JXL + WebP) in the background.
-        if media::convert::is_convertible(&scoped_name) {
+        // Generate optimized image variants in the background.
+        if media::convert::is_image_convertible(&scoped_name) {
             let backend = media_backend.clone();
             let name = scoped_name.clone();
             let source = data.to_vec();
+            let config = load_convert_config(&state.pool).await;
             tokio::task::spawn_blocking(move || {
-                let (jxl, webp) = media::convert::generate_variants(&source);
-                let (jxl_path, webp_path) = media::convert::variant_paths(&name);
+                let variants = media::convert::generate_image_variants(&source, &config);
+                let paths = media::convert::image_variant_paths(&name);
                 let rt = tokio::runtime::Handle::current();
-                if let Some(jxl_bytes) = jxl
-                    && let Err(e) = rt.block_on(backend.upload(&jxl_path, &jxl_bytes, "image/jxl")) {
-                        eprintln!("JXL variant for '{}' failed: {}", name, e);
-                    }
-                if let Some(webp_bytes) = webp
-                    && let Err(e) = rt.block_on(backend.upload(&webp_path, &webp_bytes, "image/webp")) {
-                        eprintln!("WebP variant for '{}' failed: {}", name, e);
-                    }
+                let uploads: &[(&Option<Vec<u8>>, &str, &str)] = &[
+                    (&variants.webp, &paths.webp, "image/webp"),
+                    (&variants.avif, &paths.avif, "image/avif"),
+                    (&variants.jxl,  &paths.jxl,  "image/jxl"),
+                ];
+                for (bytes, path, ct) in uploads {
+                    if let Some(data) = bytes
+                        && let Err(e) = rt.block_on(backend.upload(path, data, ct)) {
+                            eprintln!("{ct} variant for '{name}' failed: {e}");
+                        }
+                }
             });
+        }
+
+        // Generate video thumbnail in the background.
+        if media::convert::is_video_convertible(&scoped_name) {
+            let config = load_convert_config(&state.pool).await;
+            if config.generate_video_thumbnails {
+                let backend = media_backend.clone();
+                let name = scoped_name.clone();
+                let source = data.to_vec();
+                tokio::task::spawn_blocking(move || {
+                    if let Ok(Some(thumb)) = media::convert::video::extract_thumbnail(&source, 1.0) {
+                        let thumb_path = media::convert::video::thumbnail_path(&name);
+                        let rt = tokio::runtime::Handle::current();
+                        if let Err(e) = rt.block_on(backend.upload(&thumb_path, &thumb, "image/jpeg")) {
+                            eprintln!("Video thumbnail for '{name}' failed: {e}");
+                        }
+                    }
+                });
+            }
         }
 
         uploaded.push(entry);
@@ -308,9 +355,11 @@ pub async fn delete(
     media_backend.delete(&filename).await?;
 
     // Clean up optimized variants if they exist
-    let (jxl_path, webp_path) = media::convert::variant_paths(&filename);
-    let _ = media_backend.delete(&jxl_path).await;
-    let _ = media_backend.delete(&webp_path).await;
+    for path in media::convert::image_variant_paths(&filename).all() {
+        let _ = media_backend.delete(path).await;
+    }
+    // Clean up video thumbnail if it exists
+    let _ = media_backend.delete(&media::convert::video::thumbnail_path(&filename)).await;
 
     if let Err(e) = sakka_db::media::delete(&state.pool, &filename).await {
         eprintln!("DB media delete failed: {}", e);
@@ -363,6 +412,10 @@ pub async fn bulk_delete(
         };
         match media_backend.delete(filename).await {
             Ok(_) => {
+                // Clean up optimized variants
+                for path in media::convert::image_variant_paths(filename).all() {
+                    let _ = media_backend.delete(path).await;
+                }
                 if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
                     eprintln!("DB media delete failed for {}: {}", filename, e);
                 }

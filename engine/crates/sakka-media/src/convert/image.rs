@@ -1,7 +1,11 @@
-//! Image format encoders: WebP, JXL.
+//! Image format encoders: WebP, AVIF, JXL.
 //!
 //! Each encoder takes raw source bytes (JPEG/PNG) and returns the encoded
 //! output, or `None` if the result would be larger than the original.
+//!
+//! WebP uses libwebp (Rust bindings, always available).
+//! AVIF shells out to `avifenc` CLI (libavif tools, optional).
+//! JXL shells out to `cjxl` CLI (libjxl, optional) with pure-Rust fallback.
 
 use anyhow::{Context, Result};
 
@@ -17,6 +21,60 @@ pub fn to_webp(source: &[u8], quality: f32) -> Result<Option<Vec<u8>>> {
 
     if mem.len() < source.len() {
         Ok(Some(mem.to_vec()))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Encode to AVIF via `avifenc` CLI (libavif tools).
+/// Returns `None` if avifenc isn't installed or the result is larger.
+pub fn to_avif(source: &[u8], quality: u8) -> Result<Option<Vec<u8>>> {
+    use std::process::{Command, Stdio};
+
+    if !Command::new("avifenc").arg("--version")
+        .stdout(Stdio::null()).stderr(Stdio::null())
+        .status().is_ok_and(|s| s.success())
+    {
+        return Ok(None);
+    }
+
+    // avifenc requires a decoded image input (PNG/JPEG), not raw pixels.
+    let tmp_dir = std::env::temp_dir();
+    let input = tmp_dir.join("sakka_avif_in");
+    let output = tmp_dir.join("sakka_avif_out.avif");
+
+    std::fs::write(&input, source)?;
+
+    // --min/--max control quality range (0=lossless, 63=worst).
+    // Map our 0-100 quality scale: q80 → min=18, max=28 (good default).
+    let min_q = ((100 - quality) as f32 * 0.63).round() as u8;
+    let max_q = (min_q + 10).min(63);
+
+    let status = Command::new("avifenc")
+        .arg(&input)
+        .arg(&output)
+        .args(["--min", &min_q.to_string()])
+        .args(["--max", &max_q.to_string()])
+        .args(["--speed", "6"]) // 0=slowest/best, 10=fastest
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+
+    let _ = std::fs::remove_file(&input);
+
+    let Ok(status) = status else {
+        return Ok(None);
+    };
+    if !status.success() {
+        let _ = std::fs::remove_file(&output);
+        return Ok(None);
+    }
+
+    let avif_bytes = std::fs::read(&output)?;
+    let _ = std::fs::remove_file(&output);
+
+    if avif_bytes.len() < source.len() {
+        Ok(Some(avif_bytes))
     } else {
         Ok(None)
     }
@@ -128,6 +186,13 @@ mod tests {
     fn jxl_does_not_panic() {
         let jpeg = make_test_jpeg(8, 8);
         let result = to_jxl(&jpeg);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn avif_does_not_panic() {
+        let jpeg = make_test_jpeg(8, 8);
+        let result = to_avif(&jpeg, 80);
         assert!(result.is_ok());
     }
 

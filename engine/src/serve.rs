@@ -950,30 +950,27 @@ async fn serve_media(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
 
-    let accepts_jxl = accept.contains("image/jxl");
-    let accepts_webp = accept.contains("image/webp");
+    // Content negotiation: serve the best format the browser accepts.
+    // Priority: AVIF > WebP > JXL > original (AVIF has best compression
+    // with broadest modern browser support; JXL has none).
+    if media::convert::is_image_convertible(&path) {
+        let variants = media::convert::image_variant_paths(&path);
 
-    // Only negotiate for convertible image types
-    if media::convert::is_convertible(&path) {
-        let (jxl_variant, webp_variant) = media::convert::variant_paths(&path);
+        let candidates: &[(&str, &str, &str)] = &[
+            ("image/avif", &variants.avif, "image/avif"),
+            ("image/webp", &variants.webp, "image/webp"),
+            ("image/jxl",  &variants.jxl,  "image/jxl"),
+        ];
 
-        if accepts_jxl {
-            let jxl_path = media_dir.join(&jxl_variant);
-            if let Ok(data) = fs::read(&jxl_path).await {
-                let mut res = data.into_response();
-                res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jxl"));
-                res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
-                return res;
-            }
-        }
-
-        if accepts_webp {
-            let webp_path = media_dir.join(&webp_variant);
-            if let Ok(data) = fs::read(&webp_path).await {
-                let mut res = data.into_response();
-                res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
-                res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
-                return res;
+        for (accept_mime, variant_path, content_type) in candidates {
+            if accept.contains(accept_mime) {
+                let full_path = media_dir.join(variant_path);
+                if let Ok(data) = fs::read(&full_path).await {
+                    let mut res = data.into_response();
+                    res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+                    res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+                    return res;
+                }
             }
         }
     }
@@ -988,7 +985,7 @@ async fn serve_media(
                 .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
             let mut res = (StatusCode::OK, data).into_response();
             res.headers_mut().insert(header::CONTENT_TYPE, ct);
-            if media::convert::is_convertible(&path) {
+            if media::convert::is_image_convertible(&path) {
                 res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
             }
             res
