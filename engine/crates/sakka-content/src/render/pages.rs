@@ -83,6 +83,12 @@ struct TocEntry {
 }
 
 #[derive(Serialize)]
+struct TagWithCount {
+    name: String,
+    count: usize,
+}
+
+#[derive(Serialize)]
 struct PostLink {
     title: String,
     url: String,
@@ -1251,14 +1257,18 @@ fn render_notes_index(
         },
     );
 
-    // Collect unique tags across all notes for the filter bar
-    let mut all_tags: Vec<String> = notes
-        .iter()
-        .flat_map(|n| n.tags.iter().cloned())
-        .collect::<std::collections::HashSet<_>>()
+    // Collect tags with counts for the filter bar chips
+    let mut tag_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for note in &notes {
+        for tag in &note.tags {
+            *tag_counts.entry(tag.clone()).or_default() += 1;
+        }
+    }
+    let mut all_tags: Vec<TagWithCount> = tag_counts
         .into_iter()
+        .map(|(name, count)| TagWithCount { name, count })
         .collect();
-    all_tags.sort();
+    all_tags.sort_by(|a, b| a.name.cmp(&b.name));
 
     // Group notes by month for date-grouped display
     let note_groups = group_notes_by_month(notes);

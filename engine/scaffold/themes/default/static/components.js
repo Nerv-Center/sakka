@@ -566,15 +566,22 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
 
     input.addEventListener('input', applyFilter);
 
+    // Pre-compute per-entry tag lists once
+    var entryTags = entries.map(function(entry) {
+        return Array.from(entry.querySelectorAll('.note-tag')).map(function(el) {
+            return el.textContent.trim();
+        });
+    });
+
     function applyFilter() {
         var q = input.value.trim().toLowerCase();
         var shown = 0;
+        var tagHits = {};
 
-        entries.forEach(function(entry) {
+        entries.forEach(function(entry, i) {
             var title   = (entry.querySelector('.note-title') || {}).textContent || '';
             var excerpt = (entry.querySelector('.note-excerpt') || {}).textContent || '';
-            var tagEls  = Array.from(entry.querySelectorAll('.note-tag'));
-            var tags    = tagEls.map(function(el) { return el.textContent.trim(); });
+            var tags    = entryTags[i];
 
             // Text match: title + excerpt + tags
             var textMatch = !q || (title + ' ' + excerpt + ' ' + tags.join(' ')).toLowerCase().indexOf(q) !== -1;
@@ -584,7 +591,16 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
 
             var visible = textMatch && tagMatch;
             entry.classList.toggle('filter-hidden', !visible);
-            if (visible) shown++;
+            if (visible) {
+                shown++;
+                tags.forEach(function(t) { tagHits[t] = (tagHits[t] || 0) + 1; });
+            }
+        });
+
+        // Update per-chip counts to reflect visible entries
+        chips.forEach(function(chip) {
+            var el = chip.querySelector('.filter-count');
+            if (el) el.textContent = '(' + (tagHits[chip.dataset.tag] || 0) + ')';
         });
 
         // Update count display

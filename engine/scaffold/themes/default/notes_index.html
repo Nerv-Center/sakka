@@ -31,7 +31,7 @@
             </div>
             <div class="notes-tag-chips">
                 {% for tag in all_tags %}
-                <a href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag }}/" class="note-tag-chip" data-tag="{{ tag }}">{{ tag }}</a>
+                <a href="{{ site.base_url }}{{ space.base_path }}/tags/{{ tag.name }}/" class="note-tag-chip" data-tag="{{ tag.name }}">{{ tag.name }} <span class="filter-count">({{ tag.count }})</span></a>
                 {% endfor %}
             </div>
         </div>
