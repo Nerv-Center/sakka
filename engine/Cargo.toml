@@ -123,3 +123,8 @@ s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]
 monitor = ["dep:sakka-monitor"]
 monitor-sentry = ["monitor", "sakka-monitor/sentry"]
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
