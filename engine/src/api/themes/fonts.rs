@@ -131,7 +131,7 @@ pub fn font_meta_from_filename(filename: &str) -> FontMeta {
 /// - Preserves consecutive uppercase runs ("IBMPlexMono" → "IBM Plex Mono")
 /// - Title-cases each word
 fn humanize_family(stem: &str) -> String {
-    let parts: Vec<&str> = stem.split(|c: char| c == '-' || c == '_').collect();
+    let parts: Vec<&str> = stem.split(['-', '_']).collect();
     let mut words = Vec::new();
 
     for part in parts {

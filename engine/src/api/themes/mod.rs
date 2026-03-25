@@ -89,7 +89,7 @@ pub async fn create(
 
     let theme_type = payload.theme_type.as_deref().unwrap_or("full");
     copy_theme_filtered(&source, &target, theme_type)
-        .map_err(|e| ApiError::from(e))?;
+        .map_err(ApiError::from)?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -308,16 +308,15 @@ fn collect_files_recursive(
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            if name.starts_with('.') {
+        if let Some(name) = path.file_name().and_then(|n| n.to_str())
+            && name.starts_with('.') {
                 continue;
             }
-        }
 
         if path.is_dir() {
             collect_files_recursive(base, &path, files);
-        } else if path.is_file() {
-            if let Ok(rel) = path.strip_prefix(base) {
+        } else if path.is_file()
+            && let Ok(rel) = path.strip_prefix(base) {
                 let rel_str = rel.to_string_lossy().replace('\\', "/");
                 let kind = if rel_str.starts_with("static/") {
                     "static"
@@ -329,7 +328,6 @@ fn collect_files_recursive(
                     kind: kind.to_string(),
                 });
             }
-        }
     }
 }
 
@@ -339,16 +337,14 @@ fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {
     if let Ok(entries) = std::fs::read_dir(themes_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if !name.starts_with('.') {
+            if path.is_dir()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && !name.starts_with('.') {
                         themes.push(ThemeInfo {
                             slug: name.to_string(),
                             templates: list_templates(&path),
                         });
                     }
-                }
-            }
         }
     }
 
@@ -362,13 +358,11 @@ fn list_templates(theme_dir: &std::path::Path) -> Vec<String> {
     if let Ok(entries) = std::fs::read_dir(theme_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if name.ends_with(".html") {
+            if path.is_file()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && name.ends_with(".html") {
                         templates.push(name.to_string());
                     }
-                }
-            }
         }
     }
 

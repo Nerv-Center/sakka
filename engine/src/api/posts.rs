@@ -447,14 +447,13 @@ pub async fn update(
 
     // Publishing clears stale publish_at — but not if a new schedule was
     // explicitly set in the same request (draft → scheduled transition).
-    if payload.draft == Some(false) && !fm.draft {
-        if fm.publish_at.is_some()
+    if payload.draft == Some(false) && !fm.draft
+        && fm.publish_at.is_some()
             && changes.contains(&"publish")
             && !changes.contains(&"schedule")
         {
             fm.publish_at = None;
         }
-    }
 
     // Use proper TOML serialization (prevents injection)
     let content = serialize_post(&fm, &body)?;

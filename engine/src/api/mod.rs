@@ -104,15 +104,14 @@ async fn rate_limit_middleware(
     }
 
     // IP reputation check (if configured)
-    if let Some(ref checker) = state.ip_reputation {
-        if !checker.is_allowed(ip).await {
+    if let Some(ref checker) = state.ip_reputation
+        && !checker.is_allowed(ip).await {
             return (
                 StatusCode::FORBIDDEN,
                 serde_json::json!({ "error": "blocked by IP reputation" }).to_string(),
             )
                 .into_response();
         }
-    }
 
     next.run(req).await
 }
@@ -180,7 +179,7 @@ async fn write_rate_limit_middleware(
     next.run(req).await
 }
 
-fn bearer_token<'a>(req: &'a axum::http::Request<axum::body::Body>) -> Option<&'a str> {
+fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
     req.headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -208,9 +207,9 @@ async fn auth_middleware(
     // bcrypt API token (lines below) injects __machine__ on success.
     if state.api_token_hash.is_none() {
         let mut identified = false;
-        if let Some(token) = bearer_token(&req) {
-            if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await {
-                if let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
+        if let Some(token) = bearer_token(&req)
+            && let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
+                && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
                     req.extensions_mut().insert(auth::AuthUser {
                         id:       user.id,
                         username: user.username,
@@ -218,8 +217,6 @@ async fn auth_middleware(
                     });
                     identified = true;
                 }
-            }
-        }
         if !identified {
             req.extensions_mut().insert(auth::AuthUser {
                 id:       0,
@@ -235,8 +232,8 @@ async fn auth_middleware(
     };
 
     // 1. Fast path: session token → sha256 DB lookup → inject AuthUser
-    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await {
-        if let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
+    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
+        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
             req.extensions_mut().insert(auth::AuthUser {
                 id:       user.id,
                 username: user.username,
@@ -244,7 +241,6 @@ async fn auth_middleware(
             });
             return next.run(req).await;
         }
-    }
 
     // 2. Personal API token: sha256 DB lookup → inject AuthUser + touch last_used.
     {
@@ -253,8 +249,8 @@ async fn auth_middleware(
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        if let Ok(Some(tok)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await {
-            if let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await {
+        if let Ok(Some(tok)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await
+            && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await {
                 let pool = state.pool.clone();
                 tokio::spawn(async move {
                     let _ = sakka_db::api_tokens::touch_last_used(&pool, tok.id).await;
@@ -266,7 +262,6 @@ async fn auth_middleware(
                 });
                 return next.run(req).await;
             }
-        }
     }
 
     // 3. Slow path: global bcrypt API token (for CLI/scripting only).

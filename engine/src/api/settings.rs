@@ -187,19 +187,17 @@ pub async fn update_settings(
             if open { "true" } else { "false" },
         ).await?;
     }
-    if let Some(role) = payload.default_role {
-        if matches!(role.as_str(), "admin" | "editor" | "author") {
+    if let Some(role) = payload.default_role
+        && matches!(role.as_str(), "admin" | "editor" | "author") {
             s::set(&state.pool, s::DEFAULT_ROLE, &role).await?;
         }
-    }
     if let Some(ttl) = payload.invite_ttl_hours {
         s::set(&state.pool, s::INVITE_TTL_HOURS, &ttl.to_string()).await?;
     }
-    if let Some(style) = payload.admin_bar_style {
-        if matches!(style.as_str(), "floating" | "strip") {
+    if let Some(style) = payload.admin_bar_style
+        && matches!(style.as_str(), "floating" | "strip") {
             s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await?;
         }
-    }
     if let Some(v) = payload.show_license_footer {
         s::set(&state.pool, s::SHOW_LICENSE_FOOTER, if v { "true" } else { "false" }).await?;
     }
@@ -260,16 +258,14 @@ pub async fn update_settings(
     if let Some(ref url) = payload.logo_url {
         s::set(&state.pool, s::HEADER_LOGO_URL, url).await?;
     }
-    if let Some(ref pos) = payload.logo_position {
-        if matches!(pos.as_str(), "left" | "right" | "") {
+    if let Some(ref pos) = payload.logo_position
+        && matches!(pos.as_str(), "left" | "right" | "") {
             s::set(&state.pool, s::HEADER_LOGO_POSITION, pos).await?;
         }
-    }
-    if let Some(ref size) = payload.logo_size {
-        if matches!(size.as_str(), "small" | "medium" | "large" | "") {
+    if let Some(ref size) = payload.logo_size
+        && matches!(size.as_str(), "small" | "medium" | "large" | "") {
             s::set(&state.pool, s::HEADER_LOGO_SIZE, size).await?;
         }
-    }
     if let Some(v) = payload.show_title {
         s::set(&state.pool, s::HEADER_SHOW_TITLE, if v { "true" } else { "false" }).await?;
     }
@@ -288,11 +284,10 @@ pub async fn update_settings(
             .map_err(|e| ApiError::bad_request(format!("failed to serialize snippets: {e}")))?;
         s::set(&state.pool, s::SITE_CUSTOM_SNIPPETS, &json).await?;
     }
-    if let Some(ref policy) = payload.crawler_policy {
-        if matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown" | "custom") {
+    if let Some(ref policy) = payload.crawler_policy
+        && matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown" | "custom") {
             s::set(&state.pool, s::CRAWLER_POLICY, policy).await?;
         }
-    }
     // Store custom crawler flags when policy is "custom"
     let is_custom = payload.crawler_policy.as_deref() == Some("custom");
     if is_custom {
@@ -395,7 +390,7 @@ fn path_to_file_uri(path: &std::path::Path) -> String {
         // canonicalize() on Windows prepends `\\?\` (extended-length path prefix).
         // Strip it before building the URI — it is not valid in a file:// URL.
         let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
-        return format!("file:///{}", s.replace('\\', "/"));
+        format!("file:///{}", s.replace('\\', "/"))
     }
     #[cfg(not(windows))]
     return format!("file://{}", s);
@@ -408,13 +403,11 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
     if let Ok(entries) = std::fs::read_dir(&themes_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if !name.starts_with('.') {
+            if path.is_dir()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && !name.starts_with('.') {
                         themes.push(name.to_string());
                     }
-                }
-            }
         }
     }
 

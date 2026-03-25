@@ -112,11 +112,10 @@ impl PackageCache {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
 
         // Return cached if still fresh
-        if let Some(ref cached) = *guard {
-            if cached.fetched_at.elapsed() < CACHE_TTL {
+        if let Some(ref cached) = *guard
+            && cached.fetched_at.elapsed() < CACHE_TTL {
                 return Ok((cached.packages.clone(), cached.categories.clone()));
             }
-        }
 
         // Try to fetch fresh data
         match fetch_and_dedup() {

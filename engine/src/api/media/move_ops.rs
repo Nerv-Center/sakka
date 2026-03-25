@@ -79,24 +79,22 @@ fn update_media_references(project_dir: &StdPath, old_name: &str, new_name: &str
 
         match filename {
             "_space.toml" | "_category.toml" => {
-                if let Ok(content) = std::fs::read_to_string(path) {
-                    if content.contains(&old_quoted) {
+                if let Ok(content) = std::fs::read_to_string(path)
+                    && content.contains(&old_quoted) {
                         let updated = content.replace(&old_quoted, &new_quoted);
                         if let Err(e) = std::fs::write(path, &updated) {
                             tracing::warn!("Failed to update {}: {}", path.display(), e);
                         }
                     }
-                }
             }
             _ if filename.ends_with(".typ") => {
-                if let Ok(content) = std::fs::read_to_string(path) {
-                    if content.contains(&old_quoted) {
+                if let Ok(content) = std::fs::read_to_string(path)
+                    && content.contains(&old_quoted) {
                         let updated = content.replace(&old_quoted, &new_quoted);
                         if let Err(e) = std::fs::write(path, &updated) {
                             tracing::warn!("Failed to update {}: {}", path.display(), e);
                         }
                     }
-                }
             }
             _ => {}
         }
@@ -154,11 +152,10 @@ fn bulk_update_media_references(project_dir: &StdPath, renames: &[BulkMoveEntry]
                 changed = true;
             }
         }
-        if changed {
-            if let Err(e) = std::fs::write(path, &updated) {
+        if changed
+            && let Err(e) = std::fs::write(path, &updated) {
                 tracing::warn!("Failed to update {}: {}", path.display(), e);
             }
-        }
     }
 }
 
@@ -368,12 +365,11 @@ pub async fn migrate(
         let mut rows = Vec::new();
         for name in &body.filenames {
             if let Some(row) = sakka_db::media::find(&state.pool, name).await
-                .map_err(|e| ApiError::internal(format!("DB lookup failed: {e}")))? {
-                if row.backend == body.source {
+                .map_err(|e| ApiError::internal(format!("DB lookup failed: {e}")))?
+                && row.backend == body.source {
                     rows.push(row);
                 }
                 // If file is on a different backend, it's silently skipped
-            }
         }
         rows
     };
@@ -434,12 +430,11 @@ pub async fn migrate(
         }
 
         // Delete from source if requested
-        if body.delete_source {
-            if let Err(e) = src.delete(&row.filename).await {
+        if body.delete_source
+            && let Err(e) = src.delete(&row.filename).await {
                 // File is migrated and DB updated — source delete is best-effort
                 eprintln!("migrate: source delete failed for {}: {e}", row.filename);
             }
-        }
 
         migrated += 1;
     }

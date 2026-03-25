@@ -13,11 +13,31 @@ members = [
 version = "0.63.1"
 edition = "2024"
 
+[workspace.lints.rust]
+unsafe_code       = "deny"
+unused_must_use   = "warn"
+
+[workspace.lints.clippy]
+# Style — enforced
+collapsible_if         = "warn"
+single_match           = "warn"
+manual_clamp           = "warn"
+redundant_closure      = "warn"
+# Complexity — advisory (allow where needed)
+too_many_arguments     = "allow"
+large_enum_variant     = "allow"
+type_complexity        = "allow"
+needless_pass_by_value = "allow"
+only_used_in_recursion = "allow"
+
 [package]
 name    = "sakka"
 version.workspace = true
 edition.workspace = true
 publish = false
+
+[lints]
+workspace = true
 
 [dependencies]
 # Always present — needed by CLI commands and build pipeline

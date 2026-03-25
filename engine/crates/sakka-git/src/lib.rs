@@ -117,8 +117,8 @@ fn commit_content_impl(project_dir: &Path, message: &str) -> Result<Option<Oid>>
     let tree = repo.find_tree(tree_oid)?;
 
     // Check if there are actual changes vs HEAD
-    if let Ok(head) = repo.head() {
-        if let Ok(head_commit) = head.peel_to_commit() {
+    if let Ok(head) = repo.head()
+        && let Ok(head_commit) = head.peel_to_commit() {
             let head_tree = head_commit.tree()?;
             let diff = repo.diff_tree_to_tree(Some(&head_tree), Some(&tree), None)?;
             if diff.deltas().count() == 0 {
@@ -136,7 +136,6 @@ fn commit_content_impl(project_dir: &Path, message: &str) -> Result<Option<Oid>>
             )?;
             return Ok(Some(oid));
         }
-    }
 
     // No HEAD yet — first content commit
     let sig = signature()?;

@@ -271,16 +271,14 @@ pub async fn upload(
                 let (jxl, webp) = media::convert::generate_variants(&source);
                 let (jxl_path, webp_path) = media::convert::variant_paths(&name);
                 let rt = tokio::runtime::Handle::current();
-                if let Some(jxl_bytes) = jxl {
-                    if let Err(e) = rt.block_on(backend.upload(&jxl_path, &jxl_bytes, "image/jxl")) {
+                if let Some(jxl_bytes) = jxl
+                    && let Err(e) = rt.block_on(backend.upload(&jxl_path, &jxl_bytes, "image/jxl")) {
                         eprintln!("JXL variant for '{}' failed: {}", name, e);
                     }
-                }
-                if let Some(webp_bytes) = webp {
-                    if let Err(e) = rt.block_on(backend.upload(&webp_path, &webp_bytes, "image/webp")) {
+                if let Some(webp_bytes) = webp
+                    && let Err(e) = rt.block_on(backend.upload(&webp_path, &webp_bytes, "image/webp")) {
                         eprintln!("WebP variant for '{}' failed: {}", name, e);
                     }
-                }
             });
         }
 

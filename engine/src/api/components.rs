@@ -40,11 +40,11 @@ impl ValueKind {
             ValueKind::Integer { min, max } => value
                 .trim()
                 .parse::<i32>()
-                .map_or(false, |n| n >= min && n <= max),
+                .is_ok_and(|n| n >= min && n <= max),
             ValueKind::Float { min, max } => value
                 .trim()
                 .parse::<f64>()
-                .map_or(false, |n| n >= min && n <= max),
+                .is_ok_and(|n| n >= min && n <= max),
             ValueKind::HexColor => {
                 let v = value.trim();
                 v.starts_with('#') && {
@@ -61,7 +61,7 @@ impl ValueKind {
                     value.starts_with("data:image/")
                         && value.contains(";base64,")
                         && value.split(";base64,").nth(1)
-                            .map_or(false, |b64| b64.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='))
+                            .is_some_and(|b64| b64.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='))
                 }
             }
             ValueKind::JsonStringMap { max_len } => {

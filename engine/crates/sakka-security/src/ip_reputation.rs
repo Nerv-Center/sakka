@@ -903,8 +903,7 @@ impl IpReputationChecker {
                 return true;
             }
             self.block_log.record_cache_miss();
-            match self.query(ip).await {
-                Some(result) => {
+            if let Some(result) = self.query(ip).await {
                     if result.blocked {
                         self.block_log.record_block_with_country(ip, BlockReason::Reputation {
                             score: result.score,
@@ -915,8 +914,6 @@ impl IpReputationChecker {
                     }
                     return !result.blocked;
                 }
-                None => {} // All providers failed — fall through to allow
-            }
         }
 
         self.block_log.record_allowed();

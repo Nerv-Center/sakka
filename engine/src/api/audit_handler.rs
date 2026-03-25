@@ -54,7 +54,7 @@ pub async fn list(
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
     require_admin(&auth_user)?;
 
-    let limit  = query.limit.unwrap_or(50).min(200).max(1);
+    let limit  = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
 
     let rows = sakka_db::audit::list(&state.pool, limit, offset).await?;
@@ -70,7 +70,7 @@ pub async fn list_for_user(
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
     require_admin(&auth_user)?;
 
-    let limit  = query.limit.unwrap_or(50).min(200).max(1);
+    let limit  = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
 
     let rows = sakka_db::audit::list_for_user(&state.pool, user_id, limit, offset).await?;

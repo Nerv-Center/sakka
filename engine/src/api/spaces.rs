@@ -207,11 +207,10 @@ pub async fn update(
     if let Some(cd) = payload.cover_display {
         row.cover_display = if cd.is_empty() { None } else { Some(cd) };
     }
-    if let Some(vis) = payload.visibility {
-        if sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str()) {
+    if let Some(vis) = payload.visibility
+        && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str()) {
             row.visibility = vis;
         }
-    }
     if let Some(dv) = payload.default_visibility {
         row.default_visibility = if dv.is_empty() { None } else { Some(dv) };
     }

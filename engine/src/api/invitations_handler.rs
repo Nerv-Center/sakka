@@ -192,11 +192,10 @@ pub async fn create(
     }
 
     // Validate theme
-    if let Some(ref theme) = payload.theme {
-        if !is_valid_theme(theme) {
+    if let Some(ref theme) = payload.theme
+        && !is_valid_theme(theme) {
             return Err(ApiError::bad_request(format!("Invalid theme: '{theme}'")));
         }
-    }
 
     // Validate max_uses
     let max_uses = payload.max_uses.unwrap_or(1).max(1);
@@ -271,17 +270,15 @@ pub async fn update_invitation(
     let token_hash = &payload.token_hash;
 
     // Validate role if provided
-    if let Some(ref role) = payload.role {
-        if !VALID_ROLES.contains(&role.as_str()) {
-            return Err(ApiError::bad_request(&format!("invalid role: {role}")));
+    if let Some(ref role) = payload.role
+        && !VALID_ROLES.contains(&role.as_str()) {
+            return Err(ApiError::bad_request(format!("invalid role: {role}")));
         }
-    }
     // Validate scope_type if provided
-    if let Some(ref scope) = payload.scope_type {
-        if !VALID_SCOPES.contains(&scope.as_str()) {
-            return Err(ApiError::bad_request(&format!("invalid scope_type: {scope}")));
+    if let Some(ref scope) = payload.scope_type
+        && !VALID_SCOPES.contains(&scope.as_str()) {
+            return Err(ApiError::bad_request(format!("invalid scope_type: {scope}")));
         }
-    }
 
     let params = sakka_db::invitations::UpdateParams {
         role:        payload.role,

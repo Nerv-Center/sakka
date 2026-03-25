@@ -218,9 +218,8 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBu
                         if pending.len() < frame_end { break; }
                         let frame = pending[header_end..frame_end].to_vec();
                         pending.drain(..frame_end);
-                        if let Ok(text) = String::from_utf8(frame) {
-                            if tx.send(text).is_err() { return; }
-                        }
+                        if let Ok(text) = String::from_utf8(frame)
+                            && tx.send(text).is_err() { return; }
                     }
                 }
             }
@@ -239,12 +238,11 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBu
                         if t.len() > MAX_LSP_MSG_BYTES { break; }
                         // Before the first textDocument/didOpen, inject sakka.typ
                         // so that `#import "sakka.typ": …` resolves correctly.
-                        if !sakka_injected {
-                            if let Some(inject) = maybe_inject_sakka(t.as_bytes()) {
+                        if !sakka_injected
+                            && let Some(inject) = maybe_inject_sakka(t.as_bytes()) {
                                 if stdin.write_all(&inject).await.is_err() { break; }
                                 sakka_injected = true;
                             }
-                        }
                         let framed = lsp_frame(t.as_bytes());
                         if stdin.write_all(&framed).await.is_err() { break; }
                     }

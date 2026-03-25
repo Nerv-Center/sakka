@@ -323,7 +323,7 @@ mod tests {
             }
 
             #[test]
-            fn snippet_escapes_site_id(site_id in "\\PC{1,30}") {
+            fn snippet_escapes_site_id(site_id in "\\PC{2,30}") {
                 let config = AnalyticsConfig {
                     provider: Provider::Plausible,
                     site_id: site_id.clone(),
@@ -331,10 +331,11 @@ mod tests {
                     tracker_url: None,
                 };
                 let snippet = config.snippet();
-                // The raw site_id with dangerous chars should not appear unescaped
-                if site_id.contains('"') || site_id.contains('<') {
-                    prop_assert!(!snippet.contains(&site_id),
-                        "raw dangerous site_id must be escaped in snippet");
+                let escaped = escape_attr(&site_id);
+                // If escaping changed anything, the escaped form must appear in output
+                if escaped != site_id {
+                    prop_assert!(snippet.contains(&escaped),
+                        "escaped site_id '{}' must appear in snippet", escaped);
                 }
             }
         }

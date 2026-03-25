@@ -369,13 +369,12 @@ pub async fn delete(
         0
     };
 
-    if moved_to_general > 0 {
-        if let Err(e) = sakka_db::posts::move_category_posts(
+    if moved_to_general > 0
+        && let Err(e) = sakka_db::posts::move_category_posts(
             &state.pool, &space, &slug, &space, "general",
         ).await {
             eprintln!("DB move_category_posts (to general) failed: {}", e);
         }
-    }
 
     // 3. Remove category from DB and filesystem
     sakka_db::categories::delete(&state.pool, &space, &slug).await?;

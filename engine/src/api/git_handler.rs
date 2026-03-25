@@ -192,8 +192,8 @@ pub async fn restore(
     // Sync restored file into the DB index so metadata (title, tags, etc.)
     // reflects the restored version immediately — not only after server restart.
     let abs_path = state.project_dir.join(&rel_path);
-    if let Ok(raw) = std::fs::read_to_string(&abs_path) {
-        if let Ok((fm, _)) = parse_frontmatter(&raw) {
+    if let Ok(raw) = std::fs::read_to_string(&abs_path)
+        && let Ok((fm, _)) = parse_frontmatter(&raw) {
             let row = sakka_db::posts::row_from_fm(
                 &payload.space,
                 &payload.category,
@@ -206,7 +206,6 @@ pub async fn restore(
                 eprintln!("DB upsert after restore failed: {}", e);
             }
         }
-    }
 
     // Commit the restore
     let msg = format!("Restore {} to earlier version", payload.slug);
@@ -323,11 +322,10 @@ pub async fn update_config(
     }
 
     // If remote URL changed, update the git remote too
-    if let Some(ref url) = config.git.remote_url {
-        if let Err(e) = git::configure_remote(&state.project_dir, url) {
+    if let Some(ref url) = config.git.remote_url
+        && let Err(e) = git::configure_remote(&state.project_dir, url) {
             eprintln!("Warning: failed to configure git remote: {}", e);
         }
-    }
 
     config.save(&state.project_dir)?;
 

@@ -183,7 +183,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // but makes the risk visible.
         if let Ok(u) = url::Url::parse(&config.base_url) {
             let is_http = u.scheme() == "http";
-            let is_local = u.host_str().map_or(true, |h| {
+            let is_local = u.host_str().is_none_or(|h| {
                 h == "localhost" || h == "127.0.0.1" || h == "::1"
             });
             if is_http && !is_local {
@@ -825,7 +825,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             let has_cookie = req.headers()
                                 .get(header::COOKIE)
                                 .and_then(|v| v.to_str().ok())
-                                .map_or(false, |c| c.contains(crawlers::JS_CHALLENGE_COOKIE));
+                                .is_some_and(|c| c.contains(crawlers::JS_CHALLENGE_COOKIE));
 
                             if !has_cookie {
                                 tracing::debug!(path = %path, "serving JS challenge");
@@ -846,16 +846,14 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     let mut res = next.run(req).await;
 
                     // Add X-Robots-Tag header to public pages
-                    if is_public {
-                        if let Some(tag) = crawlers::x_robots_tag(&flags) {
-                            if let Ok(val) = HeaderValue::from_str(tag) {
+                    if is_public
+                        && let Some(tag) = crawlers::x_robots_tag(&flags)
+                            && let Ok(val) = HeaderValue::from_str(tag) {
                                 res.headers_mut().insert(
                                     HeaderName::from_static("x-robots-tag"),
                                     val,
                                 );
                             }
-                        }
-                    }
 
                     res
                 }

@@ -45,12 +45,11 @@ pub fn build(
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
     // Set contacts page nav info on config so templates can render a nav link
-    if let Some(cp) = contacts {
-        if cp.in_nav {
+    if let Some(cp) = contacts
+        && cp.in_nav {
             config.contacts_path = format!("/{}", cp.path.trim_matches('/'));
             config.contacts_label = cp.title.clone();
         }
-    }
     // Custom nav links are set on config by build_async before calling build()
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
@@ -209,15 +208,14 @@ pub fn build(
     if let Some(cp) = contacts {
         let links: Vec<pages::ContactLink> = serde_json::from_str(&cp.links_json)
             .unwrap_or_default();
-        if !links.is_empty() {
-            if let Ok(html) = pages::render_contacts(&templates, &graph, &cp.title, &cp.bio, &links) {
+        if !links.is_empty()
+            && let Ok(html) = pages::render_contacts(&templates, &graph, &cp.title, &cp.bio, &links) {
                 let path = cp.path.trim_matches('/');
                 let dir = output_dir.join(path);
                 std::fs::create_dir_all(&dir)?;
                 let page_path = format!("/{}", path);
                 std::fs::write(dir.join("index.html"), bar(&html, None, None, &page_path))?;
             }
-        }
     }
 
     // Directory pages (only rendered when spaces of that type exist)
@@ -550,7 +548,9 @@ fn strip_js_comments(input: &str) -> String {
         i += 1;
     }
 
-    // Safety: input was valid UTF-8 and we only removed/replaced ASCII chars
+    // Safety: input was valid UTF-8 and we only removed/replaced ASCII chars.
+    // The minifier only strips/replaces ASCII bytes, preserving multi-byte sequences.
+    #[allow(unsafe_code)]
     unsafe { String::from_utf8_unchecked(out) }
 }
 
@@ -677,7 +677,7 @@ fn strip_font_face_blocks(css: &str) -> String {
         // Skip past the block + any trailing whitespace
         let block_end = start + brace_offset + close_offset + 1;
         remaining = &remaining[block_end..];
-        remaining = remaining.trim_start_matches(|c: char| c == '\n' || c == '\r');
+        remaining = remaining.trim_start_matches(['\n', '\r']);
     }
 
     result.push_str(remaining);
@@ -850,11 +850,9 @@ fn generate_og_images(
                 site_title,
             ]);
 
-            let cover_bytes = data.frontmatter.cover.as_ref().and_then(|name| {
-                Some(Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
+            let cover_bytes = data.frontmatter.cover.as_ref().map(|name| Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
                     Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
-                })))
-            }).filter(|b| !b.is_empty());
+                }))).filter(|b| !b.is_empty());
 
             PostOgData {
                 title: data.frontmatter.title.clone(),
@@ -1070,8 +1068,8 @@ fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> String {
         // Auto-replace slug text with the page title when the link text is
         // exactly the slug (i.e. author used `[[slug]]` without a label).
         // Pattern after href attr: `...>SLUG</a>`
-        if let Some(ref title) = opt_title {
-            if let Some(tag_close) = rest.find('>') {
+        if let Some(ref title) = opt_title
+            && let Some(tag_close) = rest.find('>') {
                 let remaining_attrs = &rest[..tag_close]; // attrs between `"` and `>`
                 let after_gt = &rest[tag_close + 1..];
                 let slug_end_tag = format!("{}</a>", slug);
@@ -1089,7 +1087,6 @@ fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> String {
                 out.push('>');
                 rest = after_gt;
             }
-        }
     }
 
     out.push_str(rest);
@@ -1768,13 +1765,11 @@ pub async fn build_async(
     // Custom nav links — read from DB, passed via overrides
     {
         use sakka_db::settings as s;
-        if let Ok(Some(json)) = s::get(&pool, s::NAV_LINKS).await {
-            if !json.is_empty() && json != "[]" {
-                if let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
+        if let Ok(Some(json)) = s::get(&pool, s::NAV_LINKS).await
+            && !json.is_empty() && json != "[]"
+                && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
                     overrides.nav_links = Some(links);
                 }
-            }
-        }
     }
 
     // Contacts page data
@@ -2005,18 +2000,16 @@ async fn build_spoiler_labels_json(pool: &sqlx::SqlitePool) -> String {
     use sakka_db::settings as s;
 
     // First check for full translations JSON
-    if let Ok(Some(json)) = s::get(pool, s::SP_REVEAL_TRANSLATIONS).await {
-        if !json.is_empty() && json != "{}" {
+    if let Ok(Some(json)) = s::get(pool, s::SP_REVEAL_TRANSLATIONS).await
+        && !json.is_empty() && json != "{}" {
             return json;
         }
-    }
 
     // Fall back to single reveal_label wrapped as {"en": label}
-    if let Ok(Some(label)) = s::get(pool, s::SP_REVEAL_LABEL).await {
-        if !label.is_empty() {
+    if let Ok(Some(label)) = s::get(pool, s::SP_REVEAL_LABEL).await
+        && !label.is_empty() {
             return serde_json::json!({"en": label}).to_string();
         }
-    }
 
     // Default translations
     default_spoiler_labels_json()
@@ -2112,8 +2105,8 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
 
     // Also append to each per-theme CSS copy at /static/themes/{name}/style.css
     let themes_static = output_dir.join("static").join("themes");
-    if themes_static.exists() {
-        if let Ok(entries) = std::fs::read_dir(&themes_static) {
+    if themes_static.exists()
+        && let Ok(entries) = std::fs::read_dir(&themes_static) {
             for entry in entries.flatten() {
                 let theme_style = entry.path().join("style.css");
                 if theme_style.exists() {
@@ -2125,7 +2118,6 @@ async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Re
                 }
             }
         }
-    }
     Ok(())
 }
 
@@ -2146,8 +2138,8 @@ async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
     }
 
     let themes_static = output_dir.join("static").join("themes");
-    if themes_static.exists() {
-        if let Ok(entries) = std::fs::read_dir(&themes_static) {
+    if themes_static.exists()
+        && let Ok(entries) = std::fs::read_dir(&themes_static) {
             for entry in entries.flatten() {
                 let theme_style = entry.path().join("style.css");
                 if theme_style.exists() {
@@ -2159,7 +2151,6 @@ async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
                 }
             }
         }
-    }
     Ok(())
 }
 

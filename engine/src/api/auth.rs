@@ -320,10 +320,9 @@ pub async fn register(
     };
 
     // --- Identity validation for identity-based invitations ---
-    if let Some(ref inv) = invitation {
-        if let Some(ref id_type) = inv.identity_type {
-            match id_type.as_str() {
-                "email" => {
+    if let Some(ref inv) = invitation
+        && let Some(ref id_type) = inv.identity_type
+        && id_type == "email" {
                     let expected = inv.identity_value.as_deref().unwrap_or("");
                     let provided = body.email.as_deref().unwrap_or("");
                     if provided.is_empty() {
@@ -338,14 +337,7 @@ pub async fn register(
                             "email does not match invitation".to_string(),
                         ));
                     }
-                }
-                // OAuth and eUID identity types require their respective auth
-                // flows to validate identity. Not enforced at registration time
-                // since those flows are not yet implemented.
-                _ => {}
-            }
         }
-    }
 
     // --- Registration gate ---
     if !is_bootstrap && invitation.is_none() {
