@@ -1,0 +1,250 @@
+//! Media conversion pipeline.
+//!
+//! Converts uploaded media to modern formats for optimal delivery.
+//! Image variants are stored alongside originals in a `.variants/`
+//! subdirectory; the server uses content negotiation (`Accept` header)
+//! to serve the best format the browser supports.
+//!
+//! # Modules
+//! - [`probe`] — detect media kind from filename
+//! - [`image`] — image encoders (WebP, JXL)
+//! - [`video`] — ffmpeg detection + thumbnail extraction
+
+pub mod image;
+pub mod probe;
+pub mod video;
+
+pub use probe::{MediaKind, is_image_convertible, is_video_convertible};
+
+/// The directory name inside media/ where variants are stored.
+pub const VARIANTS_DIR: &str = ".variants";
+
+/// Which image formats to generate variants for.
+#[derive(Debug, Clone)]
+pub struct ConvertConfig {
+    pub webp_enabled: bool,
+    pub webp_quality: f32,
+    pub jxl_enabled: bool,
+    pub generate_video_thumbnails: bool,
+}
+
+impl Default for ConvertConfig {
+    fn default() -> Self {
+        Self {
+            webp_enabled: true,
+            webp_quality: 80.0,
+            jxl_enabled: false,  // no browser support — off by default
+            generate_video_thumbnails: true,
+        }
+    }
+}
+
+/// Result of variant generation for an image upload.
+#[derive(Debug, Default)]
+pub struct ImageVariants {
+    pub jxl: Option<Vec<u8>>,
+    pub webp: Option<Vec<u8>>,
+}
+
+/// Generate image variants according to the config.
+/// Intended to be called from a blocking context (e.g. `spawn_blocking`).
+pub fn generate_image_variants(source: &[u8], config: &ConvertConfig) -> ImageVariants {
+    let mut variants = ImageVariants::default();
+
+    if config.jxl_enabled {
+        variants.jxl = image::to_jxl(source).ok().flatten();
+    }
+    if config.webp_enabled {
+        variants.webp = image::to_webp(source, config.webp_quality).ok().flatten();
+    }
+
+    variants
+}
+
+/// Given a media filename, return the variant filenames for image formats.
+/// E.g. `"photo.jpg"` → `{jxl: ".variants/photo.jpg.jxl", webp: ".variants/photo.jpg.webp"}`
+pub fn image_variant_paths(filename: &str) -> ImageVariantPaths {
+    let (dir, name) = if let Some((d, n)) = filename.rsplit_once('/') {
+        (Some(d), n)
+    } else {
+        (None, filename)
+    };
+
+    let make_path = |ext: &str| -> String {
+        match dir {
+            Some(d) => format!("{d}/{VARIANTS_DIR}/{name}.{ext}"),
+            None => format!("{VARIANTS_DIR}/{name}.{ext}"),
+        }
+    };
+
+    ImageVariantPaths {
+        jxl: make_path("jxl"),
+        webp: make_path("webp"),
+    }
+}
+
+/// Paths to image format variants.
+#[derive(Debug, Clone)]
+pub struct ImageVariantPaths {
+    pub jxl: String,
+    pub webp: String,
+}
+
+// ── Backward compatibility shims ──────────────────────────────────────
+// These preserve the old `convert::is_convertible`, `convert::variant_paths`,
+// and `convert::generate_variants` signatures so callers don't need to
+// change in this commit. They delegate to the new modular API.
+
+/// Check if a source file can have image variants generated.
+/// Alias for [`probe::is_image_convertible`].
+pub fn is_convertible(filename: &str) -> bool {
+    is_image_convertible(filename)
+}
+
+/// Return `(jxl_path, webp_path)` for a filename.
+/// Alias for [`image_variant_paths`] unpacked as a tuple.
+pub fn variant_paths(filename: &str) -> (String, String) {
+    let p = image_variant_paths(filename);
+    (p.jxl, p.webp)
+}
+
+/// Generate JXL + WebP variants using default config.
+/// Alias for [`generate_image_variants`] with defaults, returned as tuple.
+pub fn generate_variants(source: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    let config = ConvertConfig::default();
+    let v = generate_image_variants(source, &config);
+    (v.jxl, v.webp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── variant_paths ────────────────────────────────────────────────
+
+    #[test]
+    fn variant_paths_flat() {
+        let (jxl, webp) = variant_paths("photo.jpg");
+        assert_eq!(jxl, ".variants/photo.jpg.jxl");
+        assert_eq!(webp, ".variants/photo.jpg.webp");
+    }
+
+    #[test]
+    fn variant_paths_scoped() {
+        let (jxl, webp) = variant_paths("blog/header.png");
+        assert_eq!(jxl, "blog/.variants/header.png.jxl");
+        assert_eq!(webp, "blog/.variants/header.png.webp");
+    }
+
+    // ── image_variant_paths (structured) ─────────────────────────────
+
+    #[test]
+    fn image_variant_paths_flat() {
+        let p = image_variant_paths("photo.jpg");
+        assert_eq!(p.jxl, ".variants/photo.jpg.jxl");
+        assert_eq!(p.webp, ".variants/photo.jpg.webp");
+    }
+
+    #[test]
+    fn image_variant_paths_scoped() {
+        let p = image_variant_paths("wiki/diagram.png");
+        assert_eq!(p.jxl, "wiki/.variants/diagram.png.jxl");
+        assert_eq!(p.webp, "wiki/.variants/diagram.png.webp");
+    }
+
+    // ── ConvertConfig ────────────────────────────────────────────────
+
+    #[test]
+    fn default_config_enables_webp_only() {
+        let cfg = ConvertConfig::default();
+        assert!(cfg.webp_enabled);
+        assert!(!cfg.jxl_enabled); // no browser support
+        assert_eq!(cfg.webp_quality, 80.0);
+    }
+
+    // ── generate_image_variants ──────────────────────────────────────
+
+    #[test]
+    fn generate_with_nothing_enabled_returns_empty() {
+        let cfg = ConvertConfig {
+            webp_enabled: false,
+            jxl_enabled: false,
+            ..Default::default()
+        };
+        let jpeg = make_test_jpeg(8, 8);
+        let v = generate_image_variants(&jpeg, &cfg);
+        assert!(v.jxl.is_none());
+        assert!(v.webp.is_none());
+    }
+
+    #[test]
+    fn generate_with_webp_enabled() {
+        let cfg = ConvertConfig {
+            webp_enabled: true,
+            jxl_enabled: false,
+            ..Default::default()
+        };
+        let jpeg = make_test_jpeg(64, 64);
+        let v = generate_image_variants(&jpeg, &cfg);
+        assert!(v.jxl.is_none());
+        // WebP may or may not be smaller — just check it didn't error
+    }
+
+    // ── backward compat shims ────────────────────────────────────────
+
+    #[test]
+    fn compat_is_convertible() {
+        assert!(is_convertible("photo.jpg"));
+        assert!(!is_convertible("doc.pdf"));
+    }
+
+    #[test]
+    fn compat_variant_paths() {
+        let (jxl, webp) = variant_paths("test.png");
+        assert!(jxl.ends_with(".jxl"));
+        assert!(webp.ends_with(".webp"));
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────
+
+    fn make_test_jpeg(w: u32, h: u32) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        let img = ::image::RgbImage::from_pixel(w, h, ::image::Rgb([255, 0, 0]));
+        ::image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut buf, ::image::ImageFormat::Jpeg)
+            .unwrap();
+        buf.into_inner()
+    }
+
+    mod proptests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn variant_paths_always_contain_variants_dir(name in "[a-z]{1,20}\\.[a-z]{2,4}") {
+                let (jxl, webp) = variant_paths(&name);
+                prop_assert!(jxl.contains(VARIANTS_DIR));
+                prop_assert!(webp.contains(VARIANTS_DIR));
+            }
+
+            #[test]
+            fn variant_paths_end_with_correct_extension(name in "[a-z]{1,20}\\.[a-z]{2,4}") {
+                let (jxl, webp) = variant_paths(&name);
+                prop_assert!(jxl.ends_with(".jxl"), "jxl path: {}", jxl);
+                prop_assert!(webp.ends_with(".webp"), "webp path: {}", webp);
+            }
+
+            #[test]
+            fn variant_paths_scoped_preserve_directory(
+                dir in "[a-z]{1,10}",
+                file in "[a-z]{1,10}\\.[a-z]{2,4}"
+            ) {
+                let name = format!("{}/{}", dir, file);
+                let (jxl, webp) = variant_paths(&name);
+                prop_assert!(jxl.starts_with(&format!("{}/", dir)), "jxl: {}", jxl);
+                prop_assert!(webp.starts_with(&format!("{}/", dir)), "webp: {}", webp);
+            }
+        }
+    }
+}
