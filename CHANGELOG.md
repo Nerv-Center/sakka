@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.67.1 - 2026-03-25
+#### Bug Fixes
+- (**engine**) accept localhost + 127.0.0.1 for passkey in dev mode - (1b9fc9e) - 0xdev
+#### Miscellaneous Chores
+- type-annotate devrun.py + normalize Cargo.toml versions - (3addcb2) - 0xdev
+
+- - -
+
+## 0.77.1 - 2026-03-25
+### Package updates
+- engine bumped to engine-0.67.1
+### Global changes
+#### Miscellaneous Chores
+- type-annotate devrun.py + normalize Cargo.toml versions - (3addcb2) - 0xdev
+- merge Dockerfile + Containerfile into one - (5863f16) - 0xdev
+
+- - -
+
 ## engine-0.67.0 - 2026-03-25
 #### Features
 - (**media**) add dry-run mode and variant migration to backend migration - (ff516ff) - 0xdev
