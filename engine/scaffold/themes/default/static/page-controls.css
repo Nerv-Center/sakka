@@ -6,24 +6,24 @@
 @layer theme {
 
 .sakka-bar {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
     /* ── Color system: internal vars with hardcoded defaults ─────────── */
-    --bar-bg: rgba(15, 23, 42, 0.95);
+    --bar-bg: rgb(15 23 42 / 95%);
     --bar-bg-solid: #0f172a;
     --bar-fg: #e2e8f0;
     --bar-muted: #94a3b8;
     --bar-dim: #64748b;
     --bar-section: #475569;
-    --bar-border: rgba(255,255,255,0.06);
-    --bar-hover: rgba(255,255,255,0.08);
-    --bar-shadow: 0 4px 24px rgba(0,0,0,0.25);
-    --bar-shadow-sm: 0 2px 12px rgba(0,0,0,0.2);
+    --bar-border: rgb(255 255 255 / 6%);
+    --bar-hover: rgb(255 255 255 / 8%);
+    --bar-shadow: 0 4px 24px rgb(0 0 0 / 25%);
+    --bar-shadow-sm: 0 2px 12px rgb(0 0 0 / 20%);
     --bar-radius: var(--radius, 12px);
     /* ── Accent: blue by default (admin mode) ───────────────────────── */
     --bar-accent: #60a5fa;
     --bar-accent-hover: #93c5fd;
-    --bar-accent-bg: rgba(96,165,250,0.1);
-    --bar-accent-bg-hover: rgba(96,165,250,0.18);
+    --bar-accent-bg: rgb(96 165 250 / 10%);
+    --bar-accent-bg-hover: rgb(96 165 250 / 18%);
 }
 
 /* Reader mode: inherit the active theme's palette */
@@ -34,10 +34,10 @@
     --bar-muted: var(--muted, #94a3b8);
     --bar-dim: var(--muted, #64748b);
     --bar-section: var(--muted, #475569);
-    --bar-border: var(--border, rgba(255,255,255,0.06));
+    --bar-border: var(--border, rgb(255 255 255 / 6%));
     --bar-hover: color-mix(in srgb, var(--fg, #fff) 8%, transparent);
-    --bar-shadow: var(--shadow-lg, 0 4px 24px rgba(0,0,0,0.25));
-    --bar-shadow-sm: var(--shadow, 0 2px 12px rgba(0,0,0,0.2));
+    --bar-shadow: var(--shadow-lg, 0 4px 24px rgb(0 0 0 / 25%));
+    --bar-shadow-sm: var(--shadow, 0 2px 12px rgb(0 0 0 / 20%));
     /* Accent follows theme */
     --bar-accent: var(--accent, #60a5fa);
     --bar-accent-hover: var(--accent, #93c5fd);
@@ -95,13 +95,13 @@
     box-shadow: var(--bar-shadow);
     overflow: hidden;
     transform: translateY(8px) scale(0.95);
-    opacity: 0;
+    opacity: 0%;
     pointer-events: none;
     transition: transform 0.2s ease, opacity 0.2s ease;
 }
 .sakka-bar--floating .sakka-bar-panel.open {
     transform: translateY(0) scale(1);
-    opacity: 1;
+    opacity: 100%;
     pointer-events: auto;
 }
 
@@ -232,7 +232,7 @@
     background: var(--bar-accent-bg-hover);
 }
 .sakka-bar-footer .sakka-bar-rebuild:disabled {
-    opacity: 0.5;
+    opacity: 50%;
     cursor: wait;
 }
 
@@ -284,7 +284,7 @@
 .sakka-bar--strip .sakka-bar-brand { color: var(--bar-accent); font-weight: 600; }
 .sakka-bar--strip .sakka-bar-edit { color: var(--bar-accent); }
 .sakka-bar--strip .sakka-bar-edit:hover { color: var(--bar-accent-hover); background: var(--bar-accent-bg); }
-.sakka-bar--strip .sakka-bar-rebuild:disabled { opacity: 0.5; cursor: wait; }
+.sakka-bar--strip .sakka-bar-rebuild:disabled { opacity: 50%; cursor: wait; }
 .sakka-bar--strip .sakka-bar-spacer { flex: 1; }
 .sakka-bar--strip .sakka-bar-user { color: var(--bar-dim); font-size: 11px; padding: 3px 6px; }
 .sakka-bar--strip .sakka-bar-reader-dropdown { position: relative; }
@@ -322,19 +322,19 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
 
 /* ── Mobile: bottom sheet instead of dropdown ──────────────────────────────── */
 
-@media (max-width: 767px) {
+@media (width <= 767px) {
     /* Backdrop overlay */
     .sakka-bar-backdrop {
         position: fixed;
         inset: 0;
-        background: rgba(0,0,0,0.5);
+        background: rgb(0 0 0 / 50%);
         z-index: 9998;
-        opacity: 0;
+        opacity: 0%;
         pointer-events: none;
         transition: opacity 0.25s ease;
     }
     .sakka-bar-backdrop.open {
-        opacity: 1;
+        opacity: 100%;
         pointer-events: auto;
     }
 
@@ -352,7 +352,7 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
         padding: 8px 16px 24px;
         transform: translateY(100%);
         display: block;
-        opacity: 1;
+        opacity: 100%;
         overflow-y: auto;
         z-index: 9999;
         transition: transform 0.3s ease;
@@ -386,7 +386,7 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
 }
 
 /* Hide drag handle on desktop */
-@media (min-width: 768px) {
+@media (width >= 768px) {
     .sakka-bar-sheet-handle { display: none; }
 }
 
