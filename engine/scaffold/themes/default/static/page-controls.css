@@ -392,8 +392,6 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
 
 /* Hide old theme reader settings when unified bar is active */
 #reader-settings-btn,
-#reader-settings-popover,
-.reader-settings-btn,
-.reader-popover { display: none !important; }
+#reader-settings-popover { display: none !important; }
 
 } /* end @layer theme */
