@@ -76,7 +76,7 @@ mod tests {
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
-            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn: {
                 let origin = url::Url::parse("http://localhost:8080").unwrap();
                 Arc::new(
@@ -87,20 +87,21 @@ mod tests {
                         .unwrap(),
                 )
             },
-            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             oidc_providers:      Vec::new(),
-            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None,
             firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
             crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
                 flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
                 honeypot_ips: Default::default(),
             })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
         });
         match list(State(state)).await {
             Ok(Json(tags)) => tags,

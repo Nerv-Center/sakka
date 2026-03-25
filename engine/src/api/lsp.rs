@@ -51,7 +51,7 @@ pub async fn lsp_ws_handler(
         //    Redeemed and discarded here so it cannot be replayed even if the URL is logged.
         let ticket_ok = {
             let hash = crate::api::auth::sha256_hex(token);
-            let mut tickets = state.lsp_tickets.lock().unwrap_or_else(|e| e.into_inner());
+            let mut tickets = state.lsp_tickets.lock().await;
             let now = std::time::Instant::now();
             match tickets.get(&hash).copied() {
                 Some(exp) if exp > now => {

@@ -101,4 +101,101 @@ mod tests {
         );
         assert!(result.unwrap(), "request should be allowed after recovery");
     }
+
+    // ── Scalability regression tests ────────────────────────────────────
+
+    /// Scalability regression: `std::sync::Mutex` blocks the tokio worker
+    /// thread, starving ALL other async tasks on that thread — even tasks
+    /// that don't need the mutex.
+    ///
+    /// Setup: single-threaded tokio runtime. Task A holds a
+    /// `std::sync::Mutex` and calls `std::thread::sleep(50ms)`,
+    /// simulating a lock holder doing synchronous work (identical to the
+    /// cleanup loop in serve.rs that locks 8 maps sequentially).
+    /// Task B is independent — it just records when it starts running.
+    ///
+    /// Result: Task B cannot run until Task A releases the thread (~50ms
+    /// delay), even though B has no dependency on the mutex.
+    ///
+    /// After fix: replacing `std::sync::Mutex` with `tokio::sync::Mutex`
+    /// and using async sleep eliminates thread blocking — Task B runs
+    /// promptly at ~0ms.
+    #[tokio::test(flavor = "current_thread")]
+    async fn scalability_std_mutex_starves_independent_async_tasks() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+
+        let mutex = Arc::new(Mutex::new(()));
+        let observer_ran_at_ms = Arc::new(AtomicU64::new(0));
+        let start = Instant::now();
+
+        // Task A: acquire std::sync::Mutex, block the thread for 50ms
+        let m = mutex.clone();
+        let blocker = tokio::spawn(async move {
+            let _guard = m.lock().unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        });
+
+        // Task B: independent work — just records when it executes
+        let obs = observer_ran_at_ms.clone();
+        let s = start;
+        let observer = tokio::spawn(async move {
+            obs.store(s.elapsed().as_millis() as u64, Ordering::SeqCst);
+        });
+
+        blocker.await.unwrap();
+        observer.await.unwrap();
+
+        let delay = observer_ran_at_ms.load(Ordering::SeqCst);
+        // Task B was starved for ~50ms because std::thread::sleep blocked
+        // the only tokio worker thread. With tokio::sync::Mutex + async
+        // sleep, Task B would start at ~0ms.
+        assert!(
+            delay >= 40,
+            "observer started at {delay}ms — expected >= 40ms starvation. \
+             std::sync::Mutex blocks the tokio worker thread, starving \
+             all other tasks even when they don't need the lock."
+        );
+    }
+
+    /// Companion: `tokio::sync::Mutex` does NOT starve independent tasks.
+    ///
+    /// Same setup as above, but using `tokio::sync::Mutex` +
+    /// `tokio::time::sleep`. The lock holder yields the thread at each
+    /// `.await` point, allowing Task B to run promptly.
+    #[tokio::test(flavor = "current_thread")]
+    async fn scalability_tokio_mutex_does_not_starve_tasks() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+
+        let mutex = Arc::new(tokio::sync::Mutex::new(()));
+        let observer_ran_at_ms = Arc::new(AtomicU64::new(0));
+        let start = Instant::now();
+
+        // Task A: acquire tokio::sync::Mutex, yield-sleep for 50ms
+        let m = mutex.clone();
+        let blocker = tokio::spawn(async move {
+            let _guard = m.lock().await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        });
+
+        // Task B: independent work — just records when it executes
+        let obs = observer_ran_at_ms.clone();
+        let s = start;
+        let observer = tokio::spawn(async move {
+            obs.store(s.elapsed().as_millis() as u64, Ordering::SeqCst);
+        });
+
+        blocker.await.unwrap();
+        observer.await.unwrap();
+
+        let delay = observer_ran_at_ms.load(Ordering::SeqCst);
+        // Task B runs promptly — the tokio::sync::Mutex holder yields
+        // the thread at .await points, so the executor can poll other tasks.
+        assert!(
+            delay < 20,
+            "observer started at {delay}ms — expected < 20ms. \
+             tokio::sync::Mutex should NOT starve independent tasks."
+        );
+    }
 }

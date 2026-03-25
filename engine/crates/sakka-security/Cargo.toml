@@ -25,5 +25,5 @@ http = "1"
 url = "2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "rt", "time", "sync"] }
 proptest = "1"

@@ -114,7 +114,7 @@ pub async fn register_start(
     state
         .webauthn_reg_states
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .await
         .insert(state_id.clone(), (reg_state, Instant::now()));
 
     Ok(Json(RegisterStartResponse { state_id, options }))
@@ -140,7 +140,7 @@ pub async fn register_finish(
     let (reg_state, created) = state
         .webauthn_reg_states
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .await
         .remove(&body.state_id)
         .ok_or_else(|| ApiError::bad_request("registration state not found or already used"))?;
 
@@ -204,7 +204,7 @@ pub async fn authenticate_start(
     state
         .webauthn_auth_states
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .await
         .insert(state_id.clone(), (auth_state, Instant::now()));
 
     Ok(Json(AuthenticateStartResponse { state_id, options }))
@@ -222,7 +222,7 @@ pub async fn authenticate_finish(
     let (auth_state, created) = state
         .webauthn_auth_states
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .await
         .remove(&body.state_id)
         .ok_or_else(|| ApiError::bad_request("authentication state not found or already used"))?;
 
@@ -367,7 +367,7 @@ mod tests {
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
-            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn: Arc::new(
                 webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
                     .unwrap()
@@ -375,20 +375,21 @@ mod tests {
                     .build()
                     .unwrap(),
             ),
-            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             oidc_providers:      Vec::new(),
-            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None,
             firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
             crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
                 flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
                 honeypot_ips: Default::default(),
             })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
         })
     }
 
@@ -446,7 +447,7 @@ mod tests {
         let result = authenticate_start(State(state.clone())).await.unwrap();
         let state_id = result.0.state_id.clone();
 
-        let map = state.webauthn_auth_states.lock().unwrap();
+        let map = state.webauthn_auth_states.lock().await;
         assert!(map.contains_key(&state_id));
     }
 
@@ -479,7 +480,7 @@ mod tests {
         .unwrap();
         let state_id = result.0.state_id.clone();
 
-        let map = state.webauthn_reg_states.lock().unwrap();
+        let map = state.webauthn_reg_states.lock().await;
         assert!(map.contains_key(&state_id));
     }
 

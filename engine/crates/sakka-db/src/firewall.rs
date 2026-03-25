@@ -51,6 +51,88 @@ pub async fn init_in_memory() -> Result<SqlitePool> {
     Ok(pool)
 }
 
+// ── In-memory cache ─────────────────────────────────────────────────────────
+
+/// Pre-parsed in-memory snapshot of firewall rules for fast per-request
+/// lookups. Loaded from the DB periodically (e.g. every 60 s) to avoid
+/// 2-4 SQL queries on every API request.
+///
+/// Exact IPs use a `HashSet` for O(1) lookup; CIDR ranges are pre-parsed
+/// and checked linearly (typically < 100 rules).
+pub struct FirewallSnapshot {
+    allow_exact: std::collections::HashSet<IpAddr>,
+    allow_cidrs: Vec<(IpAddr, u32)>,
+    block_exact: std::collections::HashSet<IpAddr>,
+    block_cidrs: Vec<(IpAddr, u32)>,
+}
+
+impl FirewallSnapshot {
+    /// Build an empty snapshot (nothing allowed or blocked).
+    pub fn empty() -> Self {
+        Self {
+            allow_exact: Default::default(),
+            allow_cidrs: Vec::new(),
+            block_exact: Default::default(),
+            block_cidrs: Vec::new(),
+        }
+    }
+
+    /// Load a fresh snapshot from the firewall database.
+    pub async fn load(pool: &SqlitePool) -> Result<Self> {
+        let allow_rows = sqlx::query_scalar::<_, String>("SELECT ip FROM allowlist")
+            .fetch_all(pool)
+            .await?;
+        let block_rows = sqlx::query_scalar::<_, String>("SELECT ip FROM blocklist")
+            .fetch_all(pool)
+            .await?;
+
+        let (allow_exact, allow_cidrs) = parse_ip_list(&allow_rows);
+        let (block_exact, block_cidrs) = parse_ip_list(&block_rows);
+
+        Ok(Self { allow_exact, allow_cidrs, block_exact, block_cidrs })
+    }
+
+    /// Check if an IP is in the cached allowlist.
+    pub fn is_allowed(&self, ip: &str) -> bool {
+        let addr: IpAddr = match ip.parse() {
+            Ok(a) => a,
+            Err(_) => return false,
+        };
+        if self.allow_exact.contains(&addr) {
+            return true;
+        }
+        self.allow_cidrs.iter().any(|&(net, prefix)| cidr_match(net, prefix, addr))
+    }
+
+    /// Check if an IP is in the cached blocklist.
+    pub fn is_blocked(&self, ip: &str) -> bool {
+        let addr: IpAddr = match ip.parse() {
+            Ok(a) => a,
+            Err(_) => return false,
+        };
+        if self.block_exact.contains(&addr) {
+            return true;
+        }
+        self.block_cidrs.iter().any(|&(net, prefix)| cidr_match(net, prefix, addr))
+    }
+}
+
+/// Parse a list of IP/CIDR strings into exact addresses and CIDR ranges.
+fn parse_ip_list(rows: &[String]) -> (std::collections::HashSet<IpAddr>, Vec<(IpAddr, u32)>) {
+    let mut exact = std::collections::HashSet::new();
+    let mut cidrs = Vec::new();
+    for s in rows {
+        if let Some((ip_str, prefix_str)) = s.split_once('/') {
+            if let (Ok(ip), Ok(prefix)) = (ip_str.parse::<IpAddr>(), prefix_str.parse::<u32>()) {
+                cidrs.push((ip, prefix));
+            }
+        } else if let Ok(ip) = s.parse::<IpAddr>() {
+            exact.insert(ip);
+        }
+    }
+    (exact, cidrs)
+}
+
 // ── Types ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -271,13 +353,28 @@ pub async fn log_count(pool: &SqlitePool) -> Result<i64> {
     Ok(count)
 }
 
-/// Move a blocked IP to the allowlist (remove from blocklist, add to allowlist).
+/// Move a blocked IP to the allowlist atomically (transaction: remove from
+/// blocklist + add to allowlist). If either step fails, neither takes effect.
 pub async fn move_block_to_allow(pool: &SqlitePool, ip: &str) -> Result<AllowEntry> {
-    // Remove from blocklist if present
-    block_remove(pool, ip).await.ok();
+    validate_ip_or_cidr(ip)?;
 
-    // Add to allowlist (validate first)
-    allow_add(pool, ip, "Moved from blocklist").await
+    let mut tx = pool.begin().await?;
+
+    sqlx::query("DELETE FROM blocklist WHERE ip = ?")
+        .bind(ip)
+        .execute(&mut *tx)
+        .await?;
+
+    let row = sqlx::query_as::<_, AllowEntry>(
+        "INSERT INTO allowlist (ip, note) VALUES (?, ?) RETURNING id, ip, note, created_at",
+    )
+    .bind(ip)
+    .bind("Moved from blocklist")
+    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(row)
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -301,7 +398,7 @@ fn validate_ip_or_cidr(s: &str) -> Result<()> {
     Ok(())
 }
 
-/// Check if a CIDR range contains an IP address.
+/// Check if a CIDR range (as a string) contains an IP address.
 fn cidr_contains(cidr: &str, addr: IpAddr) -> bool {
     let parts: Vec<&str> = cidr.splitn(2, '/').collect();
     if parts.len() != 2 {
@@ -309,7 +406,11 @@ fn cidr_contains(cidr: &str, addr: IpAddr) -> bool {
     }
     let Ok(network) = parts[0].parse::<IpAddr>() else { return false };
     let Ok(prefix) = parts[1].parse::<u32>() else { return false };
+    cidr_match(network, prefix, addr)
+}
 
+/// Check if `addr` falls within the CIDR range defined by `network`/`prefix`.
+fn cidr_match(network: IpAddr, prefix: u32, addr: IpAddr) -> bool {
     match (network, addr) {
         (IpAddr::V4(net), IpAddr::V4(ip)) => {
             if prefix > 32 { return false; }
@@ -564,5 +665,160 @@ mod tests {
         let entry = move_block_to_allow(&pool, "9.9.9.9").await.unwrap();
         assert_eq!(entry.ip, "9.9.9.9");
         assert!(allow_contains(&pool, "9.9.9.9").await.unwrap());
+    }
+
+    // ── Scalability regression tests ────────────────────────────────────
+
+    /// Scalability regression: `block_contains` and `allow_contains` query
+    /// the database on every invocation — there is no in-memory cache.
+    ///
+    /// Proof: closing the pool makes subsequent lookups fail immediately,
+    /// demonstrating that each call requires a live DB connection. With an
+    /// in-memory cache, lookups would still succeed on cached data even
+    /// after the pool is closed.
+    ///
+    /// Impact: every API request triggers 2-4 DB queries just for firewall
+    /// checks (allow exact + CIDR, block exact + CIDR) before any business
+    /// logic runs.
+    #[tokio::test]
+    async fn scalability_firewall_lookups_hit_db_every_call() {
+        let pool = init_in_memory().await.unwrap();
+        block_add(&pool, "10.0.0.1", "test").await.unwrap();
+        allow_add(&pool, "192.168.1.0/24", "trusted net").await.unwrap();
+
+        // Works while pool is alive — proves the DB path is exercised
+        assert!(block_contains(&pool, "10.0.0.1").await.unwrap());
+        assert!(allow_contains(&pool, "192.168.1.50").await.unwrap());
+
+        // Close the pool — all connections dropped
+        pool.close().await;
+
+        // Both fail — no cache layer exists to serve stale results
+        assert!(
+            block_contains(&pool, "10.0.0.1").await.is_err(),
+            "block_contains must fail without DB — no in-memory cache exists"
+        );
+        assert!(
+            allow_contains(&pool, "192.168.1.50").await.is_err(),
+            "allow_contains must fail without DB — no in-memory cache exists"
+        );
+    }
+
+    /// Scalability regression: every `block_contains` call independently
+    /// round-trips to the DB. Mutations are visible on the very next call,
+    /// confirming there is no stale-read window from caching.
+    ///
+    /// After adding a `FirewallCache` with periodic refresh, this test
+    /// should be updated: mutations will NOT be immediately visible — they
+    /// appear only after the next cache refresh cycle.
+    #[tokio::test]
+    async fn scalability_firewall_mutations_visible_immediately() {
+        let pool = init_in_memory().await.unwrap();
+
+        // Not blocked yet
+        assert!(!block_contains(&pool, "10.0.0.1").await.unwrap());
+
+        // Block, immediately visible
+        block_add(&pool, "10.0.0.1", "test").await.unwrap();
+        assert!(block_contains(&pool, "10.0.0.1").await.unwrap());
+
+        // Unblock, immediately invisible
+        block_remove(&pool, "10.0.0.1").await.unwrap();
+        assert!(!block_contains(&pool, "10.0.0.1").await.unwrap());
+
+        // Same for allowlist with CIDR
+        assert!(!allow_contains(&pool, "172.16.5.10").await.unwrap());
+        allow_add(&pool, "172.16.0.0/12", "internal").await.unwrap();
+        assert!(allow_contains(&pool, "172.16.5.10").await.unwrap());
+        allow_remove(&pool, "172.16.0.0/12").await.unwrap();
+        assert!(!allow_contains(&pool, "172.16.5.10").await.unwrap());
+    }
+
+    /// Regression: `move_block_to_allow` is atomic — if `allow_add` fails
+    /// (e.g. unique constraint), the blocklist removal rolls back too.
+    #[tokio::test]
+    async fn move_block_to_allow_is_atomic() {
+        let pool = init_in_memory().await.unwrap();
+
+        // Pre-populate: IP already in allowlist + blocklist
+        allow_add(&pool, "5.5.5.5", "pre-existing").await.unwrap();
+        block_add(&pool, "5.5.5.5", "flagged").await.unwrap();
+
+        // move_block_to_allow fails because IP already in allowlist
+        let result = move_block_to_allow(&pool, "5.5.5.5").await;
+        assert!(result.is_err(), "should fail: IP already in allowlist");
+
+        // Transaction rolled back: IP is STILL in the blocklist
+        assert!(
+            block_contains(&pool, "5.5.5.5").await.unwrap(),
+            "IP must remain in blocklist when transaction rolls back"
+        );
+        // IP is still in allowlist (pre-existing entry, untouched)
+        assert!(allow_contains(&pool, "5.5.5.5").await.unwrap());
+    }
+
+    // ── FirewallSnapshot tests ──────────────────────────────────────────
+
+    #[tokio::test]
+    async fn snapshot_load_and_exact_match() {
+        let pool = init_in_memory().await.unwrap();
+        allow_add(&pool, "1.2.3.4", "trusted").await.unwrap();
+        block_add(&pool, "9.8.7.6", "malicious").await.unwrap();
+
+        let snap = FirewallSnapshot::load(&pool).await.unwrap();
+
+        assert!(snap.is_allowed("1.2.3.4"));
+        assert!(!snap.is_allowed("5.5.5.5"));
+        assert!(snap.is_blocked("9.8.7.6"));
+        assert!(!snap.is_blocked("1.1.1.1"));
+    }
+
+    #[tokio::test]
+    async fn snapshot_cidr_matching() {
+        let pool = init_in_memory().await.unwrap();
+        allow_add(&pool, "10.0.0.0/8", "private").await.unwrap();
+        block_add(&pool, "198.51.100.0/24", "test range").await.unwrap();
+
+        let snap = FirewallSnapshot::load(&pool).await.unwrap();
+
+        assert!(snap.is_allowed("10.1.2.3"));
+        assert!(snap.is_allowed("10.255.255.255"));
+        assert!(!snap.is_allowed("11.0.0.1"));
+
+        assert!(snap.is_blocked("198.51.100.1"));
+        assert!(snap.is_blocked("198.51.100.254"));
+        assert!(!snap.is_blocked("198.51.101.1"));
+    }
+
+    /// The cache serves lookups after the pool is closed — the whole point
+    /// of the cache is to avoid DB dependency on every request.
+    #[tokio::test]
+    async fn snapshot_survives_closed_pool() {
+        let pool = init_in_memory().await.unwrap();
+        block_add(&pool, "10.0.0.1", "test").await.unwrap();
+        allow_add(&pool, "192.168.1.0/24", "net").await.unwrap();
+
+        let snap = FirewallSnapshot::load(&pool).await.unwrap();
+
+        // Close the pool — snapshot still works
+        pool.close().await;
+
+        assert!(snap.is_blocked("10.0.0.1"));
+        assert!(snap.is_allowed("192.168.1.50"));
+        assert!(!snap.is_blocked("99.99.99.99"));
+    }
+
+    #[test]
+    fn snapshot_empty_matches_nothing() {
+        let snap = FirewallSnapshot::empty();
+        assert!(!snap.is_allowed("1.2.3.4"));
+        assert!(!snap.is_blocked("1.2.3.4"));
+    }
+
+    #[test]
+    fn snapshot_invalid_ip_returns_false() {
+        let snap = FirewallSnapshot::empty();
+        assert!(!snap.is_allowed("not-an-ip"));
+        assert!(!snap.is_blocked("not-an-ip"));
     }
 }

@@ -107,38 +107,38 @@ pub struct AppState {
     /// single-use token. The LSP endpoint redeems it and then discards it.
     ///
     /// Map key: sha256(raw_ticket); value: expiry instant.
-    pub lsp_tickets: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    pub lsp_tickets: Arc<tokio::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
     /// WebAuthn relying-party instance (RP ID + origin derived from `base_url`).
     pub webauthn: Arc<webauthn_rs::prelude::Webauthn>,
     /// In-flight passkey registration ceremonies.
     /// Key = random state_id; value = (PasskeyRegistration, creation Instant).
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub webauthn_reg_states:  Arc<std::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::PasskeyRegistration, std::time::Instant)>>>,
+    pub webauthn_reg_states:  Arc<tokio::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::PasskeyRegistration, std::time::Instant)>>>,
     /// In-flight passkey authentication ceremonies.
     /// Key = random state_id; value = (DiscoverableAuthentication, creation Instant).
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub webauthn_auth_states: Arc<std::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::DiscoverableAuthentication, std::time::Instant)>>>,
+    pub webauthn_auth_states: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (webauthn_rs::prelude::DiscoverableAuthentication, std::time::Instant)>>>,
     /// Resolved OIDC provider metadata. Empty when no providers are configured.
     pub oidc_providers: Vec<OidcProviderMeta>,
     /// In-flight OIDC authorization state entries.
     /// Key = `state` parameter; value = (OidcFlowState, creation Instant).
     /// Evicted after 5 minutes by the periodic cleanup task.
-    pub oidc_states: Arc<std::sync::Mutex<std::collections::HashMap<String, (OidcFlowState, std::time::Instant)>>>,
+    pub oidc_states: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (OidcFlowState, std::time::Instant)>>>,
     /// Short-lived exchange codes after OIDC callback.
     /// Key = 64-char code; value = (raw_session_token, user_id, creation Instant).
     /// Single-use: removed on first successful exchange. Evicted after 60 s.
-    pub oidc_exchange_codes: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, i64, std::time::Instant)>>>,
+    pub oidc_exchange_codes: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (String, i64, std::time::Instant)>>>,
     /// In-flight MFA verification states after a successful password login for TOTP-enrolled users.
     /// Key = random 48-char token; value = (user_id, creation Instant). TTL: 5 minutes.
     /// The frontend redeems this token alongside a TOTP code to obtain a full session.
-    pub mfa_pending: Arc<std::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>>,
+    pub mfa_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>>,
     /// Pending TOTP secrets during the setup wizard (not yet confirmed by the user).
     /// Key = user_id; value = (base32_secret, creation Instant). TTL: 10 minutes.
-    pub totp_pending: Arc<std::sync::Mutex<std::collections::HashMap<i64, (String, std::time::Instant)>>>,
+    pub totp_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<i64, (String, std::time::Instant)>>>,
     /// Short-lived single-use HTML preview pages for the theme editor.
     /// Key = sha256(raw_token); value = (html_string, creation Instant). TTL: 60 s.
     /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
-    pub preview_store: Arc<std::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
+    pub preview_store: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
     /// IP reputation checker (optional — only active when configured with API keys).
     pub ip_reputation: Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>,
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
@@ -146,6 +146,9 @@ pub struct AppState {
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
     /// Firewall database (allow/blocklist) — separate from the main content DB.
     pub firewall_pool: sqlx::SqlitePool,
+    /// In-memory snapshot of firewall allow/blocklist rules, refreshed every
+    /// 60 s. Eliminates 2-4 DB queries per API request for firewall checks.
+    pub firewall_cache: Arc<tokio::sync::RwLock<sakka_db::firewall::FirewallSnapshot>>,
 }
 
 impl AppState {
@@ -443,20 +446,23 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
-            lsp_tickets: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            lsp_tickets: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn,
-            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             oidc_providers,
-            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None, // Loaded from DB below
-            firewall_pool,
+            firewall_pool: firewall_pool.clone(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
+            )),
+            firewall_cache: Arc::new(tokio::sync::RwLock::new(
+                db::firewall::FirewallSnapshot::empty()
             )),
         });
 
@@ -464,6 +470,14 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         {
             let cache = CrawlerCache::load(&pool).await;
             *state.crawler_cache.write().await = cache;
+        }
+
+        // Load initial firewall snapshot from DB
+        {
+            match db::firewall::FirewallSnapshot::load(&firewall_pool).await {
+                Ok(snapshot) => *state.firewall_cache.write().await = snapshot,
+                Err(e) => tracing::warn!("Failed to load firewall snapshot (non-fatal): {e}"),
+            }
         }
 
         // Load IP reputation config from DB settings
@@ -606,27 +620,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     let cutoff_5m  = now.checked_sub(Duration::from_secs(300)).unwrap_or(now);
                     let cutoff_10m = now.checked_sub(Duration::from_secs(600)).unwrap_or(now);
                     let cutoff_60s = now.checked_sub(Duration::from_secs(60)).unwrap_or(now);
-                    if let Ok(mut map) = reg_states.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
-                    }
-                    if let Ok(mut map) = auth_states.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
-                    }
-                    if let Ok(mut map) = oidc_states.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
-                    }
-                    if let Ok(mut map) = exchange_codes.lock() {
-                        map.retain(|_, (_, _, ts)| *ts > cutoff_60s);
-                    }
-                    if let Ok(mut map) = mfa_pending.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff_5m);
-                    }
-                    if let Ok(mut map) = totp_pending.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff_10m);
-                    }
-                    if let Ok(mut map) = preview_store.lock() {
-                        map.retain(|_, (_, ts)| *ts > cutoff_60s);
-                    }
+                    reg_states.lock().await.retain(|_, (_, ts)| *ts > cutoff_5m);
+                    auth_states.lock().await.retain(|_, (_, ts)| *ts > cutoff_5m);
+                    oidc_states.lock().await.retain(|_, (_, ts)| *ts > cutoff_5m);
+                    exchange_codes.lock().await.retain(|_, (_, _, ts)| *ts > cutoff_60s);
+                    mfa_pending.lock().await.retain(|_, (_, ts)| *ts > cutoff_5m);
+                    totp_pending.lock().await.retain(|_, (_, ts)| *ts > cutoff_10m);
+                    preview_store.lock().await.retain(|_, (_, ts)| *ts > cutoff_60s);
                     // Refresh block lists (each internally rate-limited)
                     if let Some(ref checker) = ip_reputation {
                         checker.refresh_lists();
@@ -651,6 +651,23 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         interval.tick().await;
                         let fresh = CrawlerCache::load(&cache_pool).await;
                         *cache.write().await = fresh;
+                    }
+                });
+            }
+
+            // Refresh firewall cache every 60s (avoids 2-4 DB queries per API request)
+            {
+                let fw_cache = state.firewall_cache.clone();
+                let fw_pool = state.firewall_pool.clone();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval(Duration::from_secs(60));
+                    interval.tick().await; // skip immediate first tick
+                    loop {
+                        interval.tick().await;
+                        match db::firewall::FirewallSnapshot::load(&fw_pool).await {
+                            Ok(fresh) => *fw_cache.write().await = fresh,
+                            Err(e) => tracing::warn!("Firewall cache refresh failed: {e}"),
+                        }
                     }
                 });
             }

@@ -179,9 +179,8 @@ pub async fn start(
             pkce_verifier,
             redirect_uri,
         };
-        if let Ok(mut map) = state.oidc_states.lock() {
-            map.insert(state_key, (flow, Instant::now()));
-        }
+        let mut map = state.oidc_states.lock().await;
+        map.insert(state_key, (flow, Instant::now()));
     }
 
     Ok(Redirect::to(auth_url.as_str()))
@@ -210,10 +209,7 @@ pub async fn callback(
 
     // --- retrieve + remove flow state (single-use) ---
     let flow = {
-        let mut map = match state.oidc_states.lock() {
-            Ok(m) => m,
-            Err(_) => return Redirect::to("/_kanri/login?oidc_error=server_error"),
-        };
+        let mut map = state.oidc_states.lock().await;
         match map.remove(&state_key) {
             Some((flow, ts)) => {
                 if ts.elapsed() > Duration::from_secs(300) {
@@ -347,12 +343,11 @@ pub async fn callback(
         .collect();
 
     {
-        if let Ok(mut map) = state.oidc_exchange_codes.lock() {
-            map.insert(
-                exchange_code.clone(),
-                (session_token, user_id, Instant::now()),
-            );
-        }
+        let mut map = state.oidc_exchange_codes.lock().await;
+        map.insert(
+            exchange_code.clone(),
+            (session_token, user_id, Instant::now()),
+        );
     }
 
     let dest = format!("/_kanri/login?oidc_code={exchange_code}");
@@ -368,10 +363,7 @@ pub async fn exchange(
     Json(body): Json<ExchangeRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let (session_token, user_id) = {
-        let mut map = state
-            .oidc_exchange_codes
-            .lock()
-            .map_err(|_| ApiError::bad_request("server state error"))?;
+        let mut map = state.oidc_exchange_codes.lock().await;
 
         match map.remove(&body.code) {
             Some((token, uid, ts)) => {

@@ -35,7 +35,7 @@ pub async fn store_preview(
     let now = Instant::now();
 
     {
-        let mut store = state.preview_store.lock().unwrap_or_else(|e| e.into_inner());
+        let mut store = state.preview_store.lock().await;
         // Lazy cleanup: sweep expired entries and cap size
         store.retain(|_, (_, ts)| now.duration_since(*ts) < TTL);
         if store.len() >= MAX_ENTRIES {
@@ -66,7 +66,7 @@ pub async fn get_preview(
     let now = Instant::now();
 
     let html = {
-        let mut store = state.preview_store.lock().unwrap_or_else(|e| e.into_inner());
+        let mut store = state.preview_store.lock().await;
         match store.remove(&hash) {
             Some((html, ts)) if now.duration_since(ts) < TTL => Some(html),
             Some(_) => None, // expired
@@ -116,9 +116,9 @@ mod tests {
         assert_ne!(sha256_hex(&raw2), hash);
     }
 
-    #[test]
-    fn store_and_retrieve() {
-        let store = Arc::new(std::sync::Mutex::new(
+    #[tokio::test]
+    async fn store_and_retrieve() {
+        let store = Arc::new(tokio::sync::Mutex::new(
             HashMap::<String, (String, Instant)>::new(),
         ));
         let html = "<html><body>Hello</body></html>".to_string();
@@ -127,13 +127,13 @@ mod tests {
 
         // Store
         {
-            let mut map = store.lock().unwrap();
+            let mut map = store.lock().await;
             map.insert(hash.clone(), (html.clone(), Instant::now()));
         }
 
         // Retrieve (single-use)
         {
-            let mut map = store.lock().unwrap();
+            let mut map = store.lock().await;
             let entry = map.remove(&hash);
             assert!(entry.is_some());
             let (body, ts) = entry.unwrap();
@@ -143,14 +143,14 @@ mod tests {
 
         // Second retrieval fails (single-use)
         {
-            let map = store.lock().unwrap();
+            let map = store.lock().await;
             assert!(!map.contains_key(&hash));
         }
     }
 
-    #[test]
-    fn expired_entry_not_returned() {
-        let store = Arc::new(std::sync::Mutex::new(
+    #[tokio::test]
+    async fn expired_entry_not_returned() {
+        let store = Arc::new(tokio::sync::Mutex::new(
             HashMap::<String, (String, Instant)>::new(),
         ));
         let raw = generate_token();
@@ -158,14 +158,14 @@ mod tests {
 
         // Store with expired timestamp
         {
-            let mut map = store.lock().unwrap();
+            let mut map = store.lock().await;
             let expired = Instant::now() - Duration::from_secs(120);
             map.insert(hash.clone(), ("old".to_string(), expired));
         }
 
         // Retrieve should treat as expired
         {
-            let mut map = store.lock().unwrap();
+            let mut map = store.lock().await;
             match map.remove(&hash) {
                 Some((_, ts)) => {
                     assert!(Instant::now().duration_since(ts) >= TTL);
@@ -175,16 +175,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn max_entries_evicts_oldest() {
-        let store = Arc::new(std::sync::Mutex::new(
+    #[tokio::test]
+    async fn max_entries_evicts_oldest() {
+        let store = Arc::new(tokio::sync::Mutex::new(
             HashMap::<String, (String, Instant)>::new(),
         ));
         let now = Instant::now();
 
         // Fill to MAX_ENTRIES
         {
-            let mut map = store.lock().unwrap();
+            let mut map = store.lock().await;
             for i in 0..MAX_ENTRIES {
                 let hash = format!("hash_{i:04}");
                 map.insert(hash, (format!("html_{i}"), now + Duration::from_millis(i as u64)));
@@ -194,7 +194,7 @@ mod tests {
 
         // Simulate the eviction logic from store_preview
         {
-            let mut map = store.lock().unwrap();
+            let mut map = store.lock().await;
             let now = Instant::now();
             map.retain(|_, (_, ts)| now.duration_since(*ts) < TTL);
             if map.len() >= MAX_ENTRIES

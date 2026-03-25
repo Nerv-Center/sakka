@@ -57,7 +57,7 @@ pub async fn verify(
 ) -> Result<Json<AuthResponse>, ApiError> {
     // --- Look up and consume the MFA token (single-use) ---
     let user_id = {
-        let mut map = state.mfa_pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = state.mfa_pending.lock().await;
         let cutoff = Instant::now()
             .checked_sub(std::time::Duration::from_secs(300))
             .unwrap_or(Instant::now());
@@ -174,7 +174,8 @@ pub async fn setup_start(
     let otpauth_uri = totp.get_url();
 
     // Store the pending secret (overwrites any previous pending setup)
-    if let Ok(mut map) = state.totp_pending.lock() {
+    {
+        let mut map = state.totp_pending.lock().await;
         map.insert(auth_user.id, (base32.clone(), Instant::now()));
     }
 
@@ -195,7 +196,7 @@ pub async fn setup_confirm(
 ) -> Result<StatusCode, ApiError> {
     // --- Retrieve (and remove) pending secret ---
     let secret = {
-        let mut map = state.totp_pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = state.totp_pending.lock().await;
         let cutoff = Instant::now()
             .checked_sub(std::time::Duration::from_secs(600))
             .unwrap_or(Instant::now());
@@ -224,7 +225,8 @@ pub async fn setup_confirm(
 
     if !valid {
         // Re-insert the secret so the user can retry without restarting setup
-        if let Ok(mut map) = state.totp_pending.lock() {
+        {
+            let mut map = state.totp_pending.lock().await;
             map.insert(auth_user.id, (secret, Instant::now()));
         }
         return Err(ApiError(
@@ -296,7 +298,7 @@ mod tests {
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
-            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn: {
                 let origin = url::Url::parse("http://localhost:8080").unwrap();
                 Arc::new(
@@ -307,20 +309,21 @@ mod tests {
                         .unwrap(),
                 )
             },
-            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             oidc_providers:      Vec::new(),
-            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None,
             firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
             crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
                 flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
                 honeypot_ips: Default::default(),
             })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
         })
     }
 
@@ -361,7 +364,7 @@ mod tests {
         let past = Instant::now()
             .checked_sub(Duration::from_secs(400))
             .unwrap_or(Instant::now());
-        state.mfa_pending.lock().unwrap().insert("expired_token".to_string(), (42, past));
+        state.mfa_pending.lock().await.insert("expired_token".to_string(), (42, past));
 
         let err = verify(
             State(state),
@@ -415,7 +418,7 @@ mod tests {
         assert!(resp.0["otpauth_uri"].as_str().unwrap().starts_with("otpauth://"));
 
         // Pending secret must be stored
-        assert!(state.totp_pending.lock().unwrap().contains_key(&uid));
+        assert!(state.totp_pending.lock().await.contains_key(&uid));
     }
 
     #[tokio::test]

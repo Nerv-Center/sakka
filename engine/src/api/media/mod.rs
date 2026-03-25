@@ -287,42 +287,52 @@ pub async fn upload(
         ).await;
 
         // Generate optimized image variants in the background.
+        // CPU-bound conversion runs in spawn_blocking; async uploads run
+        // in a separate tokio task (avoids nested block_on deadlock risk).
         if media::convert::is_image_convertible(&scoped_name) {
             let backend = media_backend.clone();
             let name = scoped_name.clone();
             let source = data.to_vec();
             let config = load_convert_config(&state.pool).await;
-            tokio::task::spawn_blocking(move || {
-                let variants = media::convert::generate_image_variants(&source, &config);
-                let paths = media::convert::image_variant_paths(&name);
-                let rt = tokio::runtime::Handle::current();
-                let uploads: &[(&Option<Vec<u8>>, &str, &str)] = &[
-                    (&variants.webp, &paths.webp, "image/webp"),
-                    (&variants.avif, &paths.avif, "image/avif"),
-                    (&variants.jxl,  &paths.jxl,  "image/jxl"),
+            tokio::spawn(async move {
+                let name2 = name.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    media::convert::generate_image_variants(&source, &config)
+                }).await;
+                let Ok(variants) = result else { return };
+                let paths = media::convert::image_variant_paths(&name2);
+                let uploads: [(Option<Vec<u8>>, String, &str); 3] = [
+                    (variants.webp, paths.webp, "image/webp"),
+                    (variants.avif, paths.avif, "image/avif"),
+                    (variants.jxl,  paths.jxl,  "image/jxl"),
                 ];
                 for (bytes, path, ct) in uploads {
-                    if let Some(data) = bytes
-                        && let Err(e) = rt.block_on(backend.upload(path, data, ct)) {
-                            eprintln!("{ct} variant for '{name}' failed: {e}");
+                    if let Some(data) = bytes {
+                        if let Err(e) = backend.upload(&path, &data, ct).await {
+                            eprintln!("{ct} variant for '{name2}' failed: {e}");
                         }
+                    }
                 }
             });
         }
 
         // Generate video thumbnail in the background.
+        // Same pattern: CPU work in spawn_blocking, async upload outside.
         if media::convert::is_video_convertible(&scoped_name) {
             let config = load_convert_config(&state.pool).await;
             if config.generate_video_thumbnails {
                 let backend = media_backend.clone();
                 let name = scoped_name.clone();
                 let source = data.to_vec();
-                tokio::task::spawn_blocking(move || {
-                    if let Ok(Some(thumb)) = media::convert::video::extract_thumbnail(&source, 1.0) {
-                        let thumb_path = media::convert::video::thumbnail_path(&name);
-                        let rt = tokio::runtime::Handle::current();
-                        if let Err(e) = rt.block_on(backend.upload(&thumb_path, &thumb, "image/jpeg")) {
-                            eprintln!("Video thumbnail for '{name}' failed: {e}");
+                tokio::spawn(async move {
+                    let name2 = name.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        media::convert::video::extract_thumbnail(&source, 1.0)
+                    }).await;
+                    if let Ok(Ok(Some(thumb))) = result {
+                        let thumb_path = media::convert::video::thumbnail_path(&name2);
+                        if let Err(e) = backend.upload(&thumb_path, &thumb, "image/jpeg").await {
+                            eprintln!("Video thumbnail for '{name2}' failed: {e}");
                         }
                     }
                 });

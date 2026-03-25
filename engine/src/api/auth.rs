@@ -202,7 +202,8 @@ pub async fn login(
     let has_totp = sakka_db::totp::has_totp(&state.pool, user.id).await?;
     if has_totp {
         let mfa_token = generate_token();
-        if let Ok(mut map) = state.mfa_pending.lock() {
+        {
+            let mut map = state.mfa_pending.lock().await;
             map.insert(mfa_token.clone(), (user.id, std::time::Instant::now()));
         }
         return Ok((
@@ -484,7 +485,7 @@ pub async fn lsp_ticket(
     let expiry = std::time::Instant::now() + std::time::Duration::from_secs(60);
 
     {
-        let mut tickets = state.lsp_tickets.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tickets = state.lsp_tickets.lock().await;
         // Lazy cleanup: sweep expired tickets while we have the lock.
         let now = std::time::Instant::now();
         tickets.retain(|_, exp| *exp > now);
@@ -552,7 +553,7 @@ mod tests {
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
-            lsp_tickets:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn: {
                 let origin = url::Url::parse("http://localhost:8080").unwrap();
                 Arc::new(
@@ -563,20 +564,21 @@ mod tests {
                         .unwrap(),
                 )
             },
-            webauthn_reg_states:  Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            webauthn_auth_states: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             oidc_providers:      Vec::new(),
-            oidc_states:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            oidc_exchange_codes: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            mfa_pending:         Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            totp_pending:        Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-            preview_store:       Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       None,
             firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
             crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
                 flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
                 honeypot_ips: Default::default(),
             })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
         })
     }
 
@@ -700,7 +702,7 @@ mod tests {
         assert!(!mfa_token.is_empty());
 
         // The MFA token must be stored in state
-        assert!(state.mfa_pending.lock().unwrap().contains_key(mfa_token));
+        assert!(state.mfa_pending.lock().await.contains_key(mfa_token));
 
         // No session must have been created yet
         assert!(
@@ -1060,11 +1062,11 @@ mod tests {
 
         // Ticket must be in the store
         let hash = sha256_hex(&ticket);
-        assert!(state.lsp_tickets.lock().unwrap().contains_key(&hash));
+        assert!(state.lsp_tickets.lock().await.contains_key(&hash));
 
         // Simulate ticket redemption (as lsp_ws_handler does it)
         let redeemed = {
-            let mut tickets = state.lsp_tickets.lock().unwrap();
+            let mut tickets = state.lsp_tickets.lock().await;
             let now = std::time::Instant::now();
             match tickets.get(&hash).copied() {
                 Some(exp) if exp > now => { tickets.remove(&hash); true }
@@ -1074,7 +1076,7 @@ mod tests {
         assert!(redeemed, "ticket must be redeemable");
 
         // After redemption the ticket must be gone (single-use)
-        assert!(!state.lsp_tickets.lock().unwrap().contains_key(&hash));
+        assert!(!state.lsp_tickets.lock().await.contains_key(&hash));
     }
 
     // --- me ---
