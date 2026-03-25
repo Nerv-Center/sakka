@@ -2,6 +2,29 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.66.0 - 2026-03-25
+#### Features
+- (**media**) add conversion settings UI in Media Settings - (460edf1) - 0xdev
+- (**media**) add AVIF support, configurable conversion, video thumbnails - (3beb6bc) - 0xdev
+#### Refactoring
+- (**media**) modularize conversion pipeline into image/video/probe - (5eef610) - 0xdev
+
+- - -
+
+## web-0.70.0 - 2026-03-25
+#### Features
+- (**media**) add conversion settings UI in Media Settings - (460edf1) - 0xdev
+
+- - -
+
+## 0.76.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.70.0
+- engine bumped to engine-0.66.0
+### Global changes
+
+- - -
+
 ## web-0.69.0 - 2026-03-25
 #### Features
 - add per-backend stats to media stats endpoint - (ccac511) - 0xdev
