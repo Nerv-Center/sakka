@@ -7,6 +7,15 @@ when:
 steps:
   # ── Test (every push + tag) ──────────────────────────────────────────────
 
+  audit-deps:
+    image: rust:1.89
+    when:
+      - event: [push, tag]
+    commands:
+      - cargo install cargo-deny --locked
+      - cd engine
+      - cargo deny check
+
   test-engine:
     image: rust:1.89
     when:

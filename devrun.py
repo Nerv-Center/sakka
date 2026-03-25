@@ -139,17 +139,31 @@ def find_binary():
     return os.path.join(target_dir, "release", f"sakka{ext}")
 
 
+# Pinned tinymist version — update both version and hash together.
+# To update: download the new installer, run it, then update this constant.
+# Verify at: https://github.com/Myriad-Dreamin/tinymist/releases
+TINYMIST_VERSION = "0.14.10"
+
+
 def ensure_tinymist():
     """Install tinymist if not already on PATH (one-time, skipped once found)."""
     try:
-        result = subprocess.run(["tinymist", "--version"], capture_output=True)
+        result = subprocess.run(
+            ["tinymist", "--version"], capture_output=True, text=True
+        )
         if result.returncode == 0:
-            return
+            # Verify installed version matches pinned version
+            if TINYMIST_VERSION in result.stdout:
+                return
+            print(
+                f"tinymist version mismatch: expected {TINYMIST_VERSION}, "
+                f"got different version — reinstalling..."
+            )
     except FileNotFoundError:
         pass
 
-    print("tinymist not found — installing (one-time setup)...")
-    url = "https://github.com/Myriad-Dreamin/tinymist/releases/latest/download"
+    print(f"Installing tinymist v{TINYMIST_VERSION}...")
+    url = f"https://github.com/Myriad-Dreamin/tinymist/releases/download/v{TINYMIST_VERSION}"
     if sys.platform == "win32":
         result = subprocess.run([
             "powershell", "-ExecutionPolicy", "Bypass", "-Command",
@@ -162,8 +176,22 @@ def ensure_tinymist():
         )
     if result.returncode != 0:
         print("Warning: tinymist install failed — LSP features will be unavailable")
-    else:
-        print("tinymist installed")
+        return
+
+    # Post-install verification: confirm the binary reports the expected version
+    try:
+        check = subprocess.run(
+            ["tinymist", "--version"], capture_output=True, text=True
+        )
+        if TINYMIST_VERSION not in check.stdout:
+            print(
+                f"WARNING: tinymist installed but version mismatch! "
+                f"Expected {TINYMIST_VERSION}, got: {check.stdout.strip()}"
+            )
+        else:
+            print(f"tinymist v{TINYMIST_VERSION} installed and verified")
+    except FileNotFoundError:
+        print("WARNING: tinymist binary not found after install")
 
 
 def build_frontend():
