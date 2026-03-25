@@ -87,6 +87,57 @@ impl CrawlerCache {
     }
 }
 
+/// In-memory session cache — avoids 2 DB queries per authenticated
+/// request (session lookup + user lookup). Entries have a 5-minute TTL
+/// and are explicitly invalidated on logout and role changes.
+pub struct SessionCache {
+    entries: tokio::sync::RwLock<std::collections::HashMap<String, CachedSession>>,
+}
+
+struct CachedSession {
+    user: crate::api::auth::AuthUser,
+    cached_at: std::time::Instant,
+}
+
+impl SessionCache {
+    const TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+    pub fn new() -> Self {
+        Self { entries: tokio::sync::RwLock::new(std::collections::HashMap::new()) }
+    }
+
+    /// Look up a session by token hash. Returns `None` if missing or expired.
+    pub async fn get(&self, token_hash: &str) -> Option<crate::api::auth::AuthUser> {
+        let map = self.entries.read().await;
+        let entry = map.get(token_hash)?;
+        if entry.cached_at.elapsed() > Self::TTL {
+            return None;
+        }
+        Some(entry.user.clone())
+    }
+
+    /// Cache a session after a successful DB lookup.
+    pub async fn insert(&self, token_hash: String, user: crate::api::auth::AuthUser) {
+        let mut map = self.entries.write().await;
+        map.insert(token_hash, CachedSession { user, cached_at: std::time::Instant::now() });
+    }
+
+    /// Remove a specific session (called on logout).
+    pub async fn invalidate(&self, token_hash: &str) {
+        self.entries.write().await.remove(token_hash);
+    }
+
+    /// Remove all cached sessions for a user (called on role change).
+    pub async fn invalidate_user(&self, user_id: i64) {
+        self.entries.write().await.retain(|_, e| e.user.id != user_id);
+    }
+
+    /// Evict expired entries (called by the periodic cleanup loop).
+    pub async fn sweep_expired(&self) {
+        self.entries.write().await.retain(|_, e| e.cached_at.elapsed() <= Self::TTL);
+    }
+}
+
 pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
@@ -102,6 +153,10 @@ pub struct AppState {
     pub write_rate_limiter: RateLimiter,
     pub package_cache: Arc<PackageCache>,
     pub pool: sqlx::SqlitePool,
+    /// In-memory session cache — serves authenticated requests from memory
+    /// instead of 2 DB queries per request. 5-minute TTL, invalidated on
+    /// logout and role changes.
+    pub session_cache: Arc<SessionCache>,
     /// Bounds the number of concurrent tinymist LSP child processes.
     pub lsp_semaphore: Arc<tokio::sync::Semaphore>,
     /// Bounds concurrent media conversion tasks (image variant generation
@@ -453,6 +508,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             write_rate_limiter: RateLimiter::new(60, std::time::Duration::from_secs(60)),
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
+            session_cache: Arc::new(SessionCache::new()),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             lsp_tickets: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -621,6 +677,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let mfa_pending    = state.mfa_pending.clone();
             let totp_pending   = state.totp_pending.clone();
             let preview_store  = state.preview_store.clone();
+            let session_cache  = state.session_cache.clone();
             let ip_reputation  = state.ip_reputation.clone();
             let cleanup_pool   = pool.clone();
             let cleanup_fw_pool = state.firewall_pool.clone();
@@ -640,6 +697,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     mfa_pending.lock().await.retain(|_, (_, ts)| *ts > cutoff_5m);
                     totp_pending.lock().await.retain(|_, (_, ts)| *ts > cutoff_10m);
                     preview_store.lock().await.retain(|_, (_, ts)| *ts > cutoff_60s);
+                    session_cache.sweep_expired().await;
                     // Refresh block lists (each internally rate-limited)
                     if let Some(ref checker) = ip_reputation {
                         checker.refresh_lists();

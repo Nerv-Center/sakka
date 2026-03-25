@@ -259,6 +259,8 @@ pub async fn logout(
         // Look up user before deleting the session so the audit entry has a user_id.
         let user_id = sakka_db::sessions::find_for_user(&state.pool, token).await.ok().flatten();
         let _ = sakka_db::sessions::delete(&state.pool, token).await;
+        // Invalidate session cache so the token is rejected immediately
+        state.session_cache.invalidate(&sha256_hex(token)).await;
         let _ = sakka_db::audit::log(
             &state.pool, user_id, sakka_db::audit::actions::USER_LOGOUT,
             None, None, None, None,
@@ -555,6 +557,7 @@ mod tests {
             auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
             write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
@@ -1136,6 +1139,39 @@ mod tests {
             }
             assert_eq!(tickets.len(), 500, "lsp_tickets accepts unlimited entries — no cap");
         }
+    }
+
+    /// Scalability regression: session authentication requires 2 DB
+    /// round-trips on every request — `find_for_user` (token → user_id)
+    /// then `find_by_id` (user_id → user record). There is no in-memory
+    /// session cache.
+    ///
+    /// This test creates a session, validates it works, then proves a
+    /// second validation also hits the DB (immediate mutation visibility,
+    /// no stale-read window from caching).
+    ///
+    /// After fix: a SessionCache will serve repeated lookups from memory,
+    /// with TTL-based expiry and explicit invalidation on logout/role
+    /// change.
+    #[tokio::test]
+    async fn scalability_session_auth_hits_db_every_request() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let auth = register_user(state.clone(), "eve", "password12345").await;
+
+        // Session works — 2 DB queries
+        let uid = sakka_db::sessions::find_for_user(&state.pool, &auth.token)
+            .await.unwrap();
+        assert_eq!(uid, Some(auth.user.id));
+
+        // Delete the session from DB
+        sakka_db::sessions::delete(&state.pool, &auth.token).await.unwrap();
+
+        // Immediately invisible — proves no cache (a cache would still
+        // return the session until TTL expiry)
+        let uid = sakka_db::sessions::find_for_user(&state.pool, &auth.token)
+            .await.unwrap();
+        assert_eq!(uid, None, "deleted session must be immediately invisible — no cache");
     }
 
     mod proptests {

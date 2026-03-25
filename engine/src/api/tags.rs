@@ -74,6 +74,7 @@ mod tests {
             auth_rate_limiter:  sakka_security::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
             write_rate_limiter: sakka_security::rate_limit::RateLimiter::new(100, std::time::Duration::from_secs(60)),
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),

@@ -67,6 +67,9 @@ pub async fn update_role(
     };
 
     sakka_db::users::update_role(&state.pool, id, role).await?;
+    // Invalidate all cached sessions for this user so the stale role
+    // doesn't persist until TTL expiry.
+    state.session_cache.invalidate_user(id).await;
 
     let detail = format!("role changed to {}", payload.role);
     let _ = sakka_db::audit::log(

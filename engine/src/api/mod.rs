@@ -209,16 +209,24 @@ async fn auth_middleware(
     // bcrypt API token (lines below) injects __machine__ on success.
     if state.api_token_hash.is_none() {
         let mut identified = false;
-        if let Some(token) = bearer_token(&req)
-            && let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
+        if let Some(token) = bearer_token(&req) {
+            let token_hash = auth::sha256_hex(token);
+            // Check session cache first (zero DB queries on hit)
+            if let Some(user) = state.session_cache.get(&token_hash).await {
+                req.extensions_mut().insert(user);
+                identified = true;
+            } else if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
                 && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
-                    req.extensions_mut().insert(auth::AuthUser {
+                    let auth_user = auth::AuthUser {
                         id:       user.id,
                         username: user.username,
                         role:     user.role,
-                    });
+                    };
+                    state.session_cache.insert(token_hash, auth_user.clone()).await;
+                    req.extensions_mut().insert(auth_user);
                     identified = true;
                 }
+        }
         if !identified {
             req.extensions_mut().insert(auth::AuthUser {
                 id:       0,
@@ -233,14 +241,23 @@ async fn auth_middleware(
         return unauthorized_response();
     };
 
-    // 1. Fast path: session token → sha256 DB lookup → inject AuthUser
+    // 1. Fast path: session cache (zero DB queries on hit)
+    let token_hash = auth::sha256_hex(token);
+    if let Some(user) = state.session_cache.get(&token_hash).await {
+        req.extensions_mut().insert(user);
+        return next.run(req).await;
+    }
+
+    // 2. Session token → DB lookup → cache + inject AuthUser
     if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
         && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await {
-            req.extensions_mut().insert(auth::AuthUser {
+            let auth_user = auth::AuthUser {
                 id:       user.id,
                 username: user.username,
                 role:     user.role,
-            });
+            };
+            state.session_cache.insert(token_hash, auth_user.clone()).await;
+            req.extensions_mut().insert(auth_user);
             return next.run(req).await;
         }
 
@@ -861,6 +878,7 @@ mod tests {
                 auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
                 write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
                 package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
                 pool,
                 lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
