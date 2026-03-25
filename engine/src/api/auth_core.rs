@@ -171,7 +171,6 @@ pub static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
 /// follows this pattern: OIDC (provider + subject), EU eID (issuer +
 /// personal ID), ActivityPub (actor URI), SSI (DID). Implementing this
 /// trait lets new auth methods plug in without touching handler code.
-#[allow(dead_code)] // Forward-looking: implemented by OIDC, eID, ActivityPub, SSI
 pub trait IdentityResolver: Send + Sync {
     /// Find the local user_id for an external identity.
     /// Returns `None` if no account is linked.
@@ -179,6 +178,45 @@ pub trait IdentityResolver: Send + Sync {
 
     /// Link an external identity to an existing local user.
     async fn link(&self, provider: &str, subject: &str, user_id: i64) -> Result<(), AuthError>;
+
+    /// Unlink an external identity from a user (cleanup on user deletion, etc.)
+    async fn unlink(&self, provider: &str, user_id: i64) -> Result<(), AuthError>;
+}
+
+/// OIDC implementation of `IdentityResolver` — delegates to `sakka_db::oidc`.
+///
+/// This is the reference implementation. EU eID, ActivityPub actor
+/// resolution, and SSI will follow the same pattern with different
+/// backing stores.
+pub struct OidcIdentityResolver {
+    pool: sqlx::SqlitePool,
+}
+
+impl OidcIdentityResolver {
+    pub fn new(pool: sqlx::SqlitePool) -> Self {
+        Self { pool }
+    }
+}
+
+impl IdentityResolver for OidcIdentityResolver {
+    async fn resolve(&self, provider: &str, subject: &str) -> Result<Option<i64>, AuthError> {
+        sakka_db::oidc::find_by_subject(&self.pool, provider, subject)
+            .await
+            .map_err(|e| AuthError::Internal(e.to_string()))
+    }
+
+    async fn link(&self, provider: &str, subject: &str, user_id: i64) -> Result<(), AuthError> {
+        sakka_db::oidc::link(&self.pool, user_id, provider, subject)
+            .await
+            .map_err(|e| AuthError::Internal(e.to_string()))
+    }
+
+    async fn unlink(&self, provider: &str, user_id: i64) -> Result<(), AuthError> {
+        sakka_db::oidc::unlink(&self.pool, user_id, provider)
+            .await
+            .map(|_| ())
+            .map_err(|e| AuthError::Internal(e.to_string()))
+    }
 }
 
 // ── Session creation ────────────────────────────────────────────────────────

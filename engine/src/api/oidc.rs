@@ -408,14 +408,20 @@ async fn find_or_create_user(
     sub:      &str,
     userinfo: &serde_json::Value,
 ) -> anyhow::Result<i64> {
+    use super::auth_core::{IdentityResolver, OidcIdentityResolver};
+
+    let resolver = OidcIdentityResolver::new(state.pool.clone());
+
     // Fast path: identity already linked
-    if let Some(uid) = sakka_db::oidc::find_by_subject(&state.pool, provider, sub).await? {
+    if let Some(uid) = resolver.resolve(provider, sub).await
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+    {
         // Verify the user row still exists (shouldn't be deleted, but be safe)
         if sakka_db::users::find_by_id(&state.pool, uid).await?.is_some() {
             return Ok(uid);
         }
         // User deleted but identity row remains — clean it up and recreate
-        sakka_db::oidc::unlink(&state.pool, uid, provider).await?;
+        resolver.unlink(provider, uid).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     }
 
     // Derive a username from userinfo claims
@@ -444,7 +450,7 @@ async fn find_or_create_user(
                 sakka_db::users::Role::Author,
             )
             .await?;
-            sakka_db::oidc::link(&state.pool, uid, provider, sub).await?;
+            resolver.link(provider, sub, uid).await.map_err(|e| anyhow::anyhow!("{e}"))?;
             tracing::info!("OIDC: created new user '{candidate}' for {provider}:{sub}");
             return Ok(uid);
         }
