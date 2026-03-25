@@ -409,7 +409,7 @@ pub async fn migrate(
         };
 
         // Verify checksum
-        let hash = format!("{:x}", Sha256::digest(&data));
+        let hash: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
         if hash != row.sha256 {
             failed.push(BulkDeleteFailure {
                 filename: row.filename.clone(),

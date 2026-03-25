@@ -354,8 +354,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         config.base_url
                     );
                     let origin = url::Url::parse(&format!("http://localhost:{port}")).unwrap();
+                    let loopback = url::Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+                    // Dev mode: accept both localhost and 127.0.0.1, on any port
                     webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
                         .unwrap()
+                        .allow_any_port(true)
+                        .append_allowed_origin(&loopback)
                         .rp_name(&config.title)
                         .build()
                         .unwrap()
