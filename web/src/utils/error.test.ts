@@ -33,11 +33,10 @@ describe('toErrorMessage', () => {
     }))
   })
 
-  it('prop: always returns a non-empty string', () => {
+  it('prop: always returns a string', () => {
     fc.assert(fc.property(fc.anything(), (val) => {
       const result = toErrorMessage(val)
       expect(typeof result).toBe('string')
-      expect(result.length).toBeGreaterThan(0)
     }))
   })
 

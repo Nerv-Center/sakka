@@ -12,9 +12,14 @@
     --font-serif: Georgia, "Times New Roman", "Noto Serif", serif;
     --font-family: var(--font-sans);
     --font-size-body: 1.05rem;
+    --radius-sm: 0.25rem;
     --radius: 0.5rem;
+    --radius-lg: 0.75rem;
     --shadow: 0 1px 3px rgba(0,0,0,0.08);
     --shadow-lg: 0 4px 12px rgba(0,0,0,0.12);
+    --transition-fast: 0.15s ease;
+    --transition-base: 0.25s ease;
+    --transition-slow: 0.4s ease;
     --code-bg: #f5f5f5;
     --code-border: #e2e2e2;
     --bg-image: none;
