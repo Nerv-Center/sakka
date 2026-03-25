@@ -66,6 +66,27 @@ DYNAMIC_CLASSES = {
 # Prefixes where JS constructs class names dynamically (e.g. 'figure-' + value).
 # Any CSS class starting with one of these prefixes is considered potentially
 # referenced and will not be flagged.
+# Utility classes — intentionally not referenced in existing templates.
+# Available for new templates and theme creators. Excluded from dead scan.
+UTILITY_CLASSES = {
+    "text-fg", "text-muted", "text-accent", "bg-card", "bg-code",
+    "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl",
+    "font-bold", "font-semi", "text-center", "uppercase", "truncate",
+    "no-underline", "leading-tight", "leading-relaxed",
+    "flex", "flex-col", "flex-wrap", "flex-1", "inline-flex", "grid",
+    "hidden", "items-center", "items-baseline", "items-start",
+    "justify-center", "justify-between",
+    "gap-xs", "gap-sm", "gap-md", "gap-lg", "gap-xl", "gap-2xl",
+    "m-0", "mt-sm", "mt-md", "mt-lg", "mt-xl", "mt-2xl",
+    "mb-sm", "mb-md", "mb-lg", "mb-xl", "mb-2xl",
+    "p-sm", "p-md", "p-lg", "p-xl",
+    "px-sm", "px-md", "px-lg", "py-sm", "py-md", "py-lg",
+    "border", "border-t", "border-b",
+    "rounded", "rounded-sm", "rounded-lg", "rounded-full",
+    "shadow", "shadow-lg", "overflow-hidden", "sr-only",
+    "w-full", "max-w-content",
+}
+
 DYNAMIC_PREFIXES = [
     "figure-",        # components.js: figure-left, figure-right, figure-wide, etc.
     "sakka-bg-",      # backgrounds.js: sakka-bg-{effect}
@@ -178,12 +199,15 @@ def main():
     # 3. Classify
     dead = []
     dynamic_only = []
+    utility_only = []
     used = []
 
     for cls in sorted(all_classes):
         refs = references[cls]
         if refs:
             used.append((cls, refs))
+        elif cls in UTILITY_CLASSES:
+            utility_only.append(cls)
         elif is_dynamic(cls):
             dynamic_only.append(cls)
         else:
@@ -194,6 +218,7 @@ def main():
         result = {
             "total_classes": len(all_classes),
             "used": len(used),
+            "utility": len(utility_only),
             "dynamic": len(dynamic_only),
             "dead": dead,
             "dead_count": len(dead),
@@ -201,11 +226,13 @@ def main():
         if args.verbose:
             result["used_details"] = {cls: refs for cls, refs in used}
             result["dynamic_classes"] = dynamic_only
+            result["utility_classes"] = utility_only
         print(json.dumps(result, indent=2))
     else:
         total = len(all_classes)
         print(f"CSS classes scanned: {total}")
         print(f"  Referenced in sources: {len(used)}")
+        print(f"  Utility (available):  {len(utility_only)}")
         print(f"  JS-dynamic (skipped): {len(dynamic_only)}")
         print(f"  Dead (unreferenced):  {len(dead)}")
         print()
