@@ -1,18 +1,58 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia } from '@/api/client'
+import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia, getSettings, updateSettings } from '@/api/client'
 import type { MediaConfigResponse, BackendConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useSettingsSave } from '@/composables/useSettingsSave'
 import { toErrorMessage } from '@/utils/error'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
 
 const config = ref<MediaConfigResponse | null>(null)
 const error = ref('')
 const saving = ref(false)
+
+// --- Conversion settings ---
+const convertWebp = ref(true)
+const convertAvif = ref(false)
+const convertJxl = ref(false)
+const convertQuality = ref(80)
+const videoThumbnails = ref(true)
+
+const { isDirty, takeSnapshot } = useFormSnapshot(() => [
+  convertWebp.value, convertAvif.value, convertJxl.value,
+  convertQuality.value, videoThumbnails.value,
+])
+
+async function saveConversion() {
+  await updateSettings({
+    media_convert_webp: convertWebp.value,
+    media_convert_avif: convertAvif.value,
+    media_convert_jxl: convertJxl.value,
+    media_convert_quality: convertQuality.value,
+    media_convert_video_thumbnails: videoThumbnails.value,
+  })
+  takeSnapshot()
+}
+
+async function loadConversionSettings() {
+  const settings = await getSettings()
+  const rs = settings.runtime_settings
+  convertWebp.value = (rs['media.convert.webp'] ?? 'true') === 'true'
+  convertAvif.value = rs['media.convert.avif'] === 'true'
+  convertJxl.value = rs['media.convert.jxl'] === 'true'
+  convertQuality.value = parseInt(rs['media.convert.quality'] ?? '80', 10) || 80
+  videoThumbnails.value = (rs['media.convert.video_thumbnails'] ?? 'true') === 'true'
+  takeSnapshot()
+}
+
+useSettingsSave(isDirty, saveConversion, loadConversionSettings)
 
 // Editing state for each backend
 const editing = ref<Record<string, {
@@ -32,7 +72,7 @@ const newName = ref('')
 const newType = ref('s3')
 
 async function loadConfig() {
-  const c = await getMediaConfig()
+  const [c] = await Promise.all([getMediaConfig(), loadConversionSettings()])
   config.value = c
   // Init editing state per backend
   const ed: typeof editing.value = {}
@@ -177,6 +217,58 @@ async function runMigration() {
   <template v-else-if="config">
     <div class="max-w-xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+
+      <!-- Image Conversion -->
+      <SectionCard title="Image Conversion">
+        <p class="text-xs text-gray-400 -mt-3 mb-4">
+          Uploaded JPEG and PNG images are automatically converted to modern formats.
+          Browsers receive the best format they support via content negotiation.
+        </p>
+
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-gray-900">WebP</div>
+              <div class="text-xs text-gray-400">Universal support (97%+). Good all-rounder.</div>
+            </div>
+            <ToggleSwitch v-model="convertWebp" />
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-gray-900">AVIF</div>
+              <div class="text-xs text-gray-400">Best compression for photos. Requires <span class="font-mono">avifenc</span> CLI.</div>
+            </div>
+            <ToggleSwitch v-model="convertAvif" />
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-gray-900">JPEG XL</div>
+              <div class="text-xs text-gray-400">No browser support. Future-proofing only.</div>
+            </div>
+            <ToggleSwitch v-model="convertJxl" />
+          </div>
+
+          <FormField label="Quality" :hint="`${convertQuality}% — higher = larger files, better quality`">
+            <RangeSlider v-model="convertQuality" :min="50" :max="100" :step="5" />
+          </FormField>
+        </div>
+      </SectionCard>
+
+      <!-- Video -->
+      <SectionCard title="Video Processing">
+        <p class="text-xs text-gray-400 -mt-3 mb-4">
+          Generate poster thumbnails for uploaded videos. Requires <span class="font-mono">ffmpeg</span> on the server.
+        </p>
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-sm text-gray-900">Video thumbnails</div>
+            <div class="text-xs text-gray-400">Extract a frame at 1 second as JPEG poster image.</div>
+          </div>
+          <ToggleSwitch v-model="videoThumbnails" />
+        </div>
+      </SectionCard>
 
       <!-- Backend Cards -->
       <SectionCard

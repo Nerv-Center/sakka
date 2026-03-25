@@ -232,6 +232,12 @@ export interface UpdateSettings {
   show_title?: boolean
   homepage_theme?: string
   homepage_bg_effect?: string
+  // Media conversion
+  media_convert_webp?: boolean
+  media_convert_avif?: boolean
+  media_convert_jxl?: boolean
+  media_convert_quality?: number
+  media_convert_video_thumbnails?: boolean
   page_bg_effects?: string
   decoration_layers?: string
   custom_snippets?: string

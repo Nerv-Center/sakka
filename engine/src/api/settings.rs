@@ -88,6 +88,12 @@ pub struct UpdateSettings {
     pub geoip_path: Option<String>,
     pub geoip_blocked_countries: Option<String>,
     pub geoip_allowed_countries: Option<String>,
+    // Media conversion
+    pub media_convert_webp: Option<bool>,
+    pub media_convert_avif: Option<bool>,
+    pub media_convert_jxl: Option<bool>,
+    pub media_convert_quality: Option<u8>,
+    pub media_convert_video_thumbnails: Option<bool>,
 }
 
 pub async fn get_settings(
@@ -344,6 +350,23 @@ pub async fn update_settings(
     }
     if let Some(ref v) = payload.geoip_allowed_countries {
         s::set(&state.pool, "geoip.allowed_countries", v).await?;
+    }
+
+    // --- Media conversion ---
+    if let Some(v) = payload.media_convert_webp {
+        s::set(&state.pool, s::MEDIA_CONVERT_WEBP, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.media_convert_avif {
+        s::set(&state.pool, s::MEDIA_CONVERT_AVIF, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.media_convert_jxl {
+        s::set(&state.pool, s::MEDIA_CONVERT_JXL, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.media_convert_quality {
+        s::set(&state.pool, s::MEDIA_CONVERT_QUALITY, &v.to_string()).await?;
+    }
+    if let Some(v) = payload.media_convert_video_thumbnails {
+        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_THUMBNAILS, if v { "true" } else { "false" }).await?;
     }
 
     let _ = sakka_db::audit::log(
