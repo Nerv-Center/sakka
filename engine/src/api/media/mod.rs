@@ -288,13 +288,16 @@ pub async fn upload(
 
         // Generate optimized image variants in the background.
         // CPU-bound conversion runs in spawn_blocking; async uploads run
-        // in a separate tokio task (avoids nested block_on deadlock risk).
+        // in a separate tokio task. Semaphore caps concurrency to avoid
+        // exhausting the blocking thread pool under upload bursts.
         if media::convert::is_image_convertible(&scoped_name) {
             let backend = media_backend.clone();
             let name = scoped_name.clone();
             let source = data.to_vec();
             let config = load_convert_config(&state.pool).await;
+            let sem = state.conversion_semaphore.clone();
             tokio::spawn(async move {
+                let Ok(_permit) = sem.acquire().await else { return };
                 let name2 = name.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     media::convert::generate_image_variants(&source, &config)
@@ -316,15 +319,16 @@ pub async fn upload(
             });
         }
 
-        // Generate video thumbnail in the background.
-        // Same pattern: CPU work in spawn_blocking, async upload outside.
+        // Generate video thumbnail in the background (same semaphore).
         if media::convert::is_video_convertible(&scoped_name) {
             let config = load_convert_config(&state.pool).await;
             if config.generate_video_thumbnails {
                 let backend = media_backend.clone();
                 let name = scoped_name.clone();
                 let source = data.to_vec();
+                let sem = state.conversion_semaphore.clone();
                 tokio::spawn(async move {
+                    let Ok(_permit) = sem.acquire().await else { return };
                     let name2 = name.clone();
                     let result = tokio::task::spawn_blocking(move || {
                         media::convert::video::extract_thumbnail(&source, 1.0)

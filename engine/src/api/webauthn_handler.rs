@@ -367,6 +367,7 @@ mod tests {
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn: Arc::new(
                 webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)

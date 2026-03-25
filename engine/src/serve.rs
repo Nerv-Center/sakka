@@ -35,6 +35,11 @@ struct CmsAssets;
 /// Each connection spawns a tinymist child process, so this caps resource usage.
 const MAX_LSP_CONNECTIONS: usize = 5;
 
+/// Maximum concurrent media conversion tasks (image variants + video
+/// thumbnails). Each is CPU-heavy in `spawn_blocking`, so capping
+/// prevents exhausting tokio's blocking thread pool under upload bursts.
+const MAX_CONVERSION_TASKS: usize = 4;
+
 /// Resolved OIDC / OAuth2 provider ready for use in request handlers.
 /// Computed once at startup from `sakka.toml` and cached for the server lifetime.
 #[derive(Clone)]
@@ -99,6 +104,9 @@ pub struct AppState {
     pub pool: sqlx::SqlitePool,
     /// Bounds the number of concurrent tinymist LSP child processes.
     pub lsp_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Bounds concurrent media conversion tasks (image variant generation
+    /// + video thumbnail extraction) to avoid blocking pool exhaustion.
+    pub conversion_semaphore: Arc<tokio::sync::Semaphore>,
     /// Short-lived single-use tickets for LSP WebSocket auth.
     ///
     /// Storing the raw session token in the WebSocket URL is unsafe (it appears
@@ -446,6 +454,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             lsp_tickets: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn,
             webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -573,7 +582,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             });
         }
 
-        // Hourly cleanup of expired sessions and invitations.
+        // Hourly cleanup of expired/stale data.
         {
             let cleanup_pool = pool.clone();
             tokio::spawn(async move {
@@ -589,6 +598,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     }
                     if let Err(e) = db::api_tokens::delete_expired(&cleanup_pool).await {
                         tracing::warn!("API token cleanup error: {e}");
+                    }
+                    // Honeypot retention: drop entries not seen in 30 days.
+                    if let Err(e) = db::honeypot::delete_older_than(&cleanup_pool, 30).await {
+                        tracing::warn!("Honeypot cleanup error: {e}");
                     }
                 }
             });

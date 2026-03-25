@@ -59,6 +59,17 @@ pub async fn unblock(pool: &SqlitePool, ip: &str) -> Result<bool, sqlx::Error> {
     Ok(res.rows_affected() > 0)
 }
 
+/// Delete honeypot entries older than `retention_days` days.
+/// Returns the number of rows deleted.
+pub async fn delete_older_than(pool: &SqlitePool, retention_days: i64) -> Result<u64, sqlx::Error> {
+    let cutoff = chrono::Utc::now().timestamp() - retention_days * 86_400;
+    let res = sqlx::query("DELETE FROM honeypot_hits WHERE last_seen < ?")
+        .bind(cutoff)
+        .execute(pool)
+        .await?;
+    Ok(res.rows_affected())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +157,47 @@ mod tests {
         // list_blocked returns everything — no limit/offset parameters
         let all = list_blocked(&pool).await.unwrap();
         assert_eq!(all.len(), 50, "all 50 returned — no pagination support");
+    }
+
+    // ── Retention cleanup tests ─────────────────────────────────────────
+
+    #[tokio::test]
+    async fn delete_older_than_removes_stale_entries() {
+        let pool = crate::init_in_memory().await.unwrap();
+
+        // Insert two entries
+        record_hit(&pool, "1.1.1.1", "old-bot").await.unwrap();
+        record_hit(&pool, "2.2.2.2", "new-bot").await.unwrap();
+
+        // Backdate the first entry to 60 days ago
+        let old_ts = chrono::Utc::now().timestamp() - 60 * 86_400;
+        sqlx::query("UPDATE honeypot_hits SET last_seen = ? WHERE ip = ?")
+            .bind(old_ts)
+            .bind("1.1.1.1")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Delete entries older than 30 days
+        let deleted = delete_older_than(&pool, 30).await.unwrap();
+        assert_eq!(deleted, 1);
+
+        // Only the recent entry remains
+        let set = blocked_ip_set(&pool).await.unwrap();
+        assert_eq!(set.len(), 1);
+        assert!(set.contains("2.2.2.2"));
+        assert!(!set.contains("1.1.1.1"));
+    }
+
+    #[tokio::test]
+    async fn delete_older_than_noop_when_all_recent() {
+        let pool = crate::init_in_memory().await.unwrap();
+
+        record_hit(&pool, "3.3.3.3", "bot").await.unwrap();
+
+        let deleted = delete_older_than(&pool, 30).await.unwrap();
+        assert_eq!(deleted, 0);
+        assert!(is_blocked(&pool, "3.3.3.3").await);
     }
 }
 

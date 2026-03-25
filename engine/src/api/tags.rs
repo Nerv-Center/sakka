@@ -76,6 +76,7 @@ mod tests {
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             pool,
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn: {
                 let origin = url::Url::parse("http://localhost:8080").unwrap();
