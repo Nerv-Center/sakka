@@ -355,7 +355,7 @@ export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise
   })
 }
 
-export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[] }> {
+export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[]; total_bytes?: number }> {
   return request('/admin/media/migrate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -364,6 +364,7 @@ export function migrateMedia(source: string, destination: string, options?: { fi
       destination,
       filenames: options?.filenames ?? [],
       delete_source: options?.deleteSource ?? false,
+      dry_run: options?.dryRun ?? false,
     }),
   })
 }

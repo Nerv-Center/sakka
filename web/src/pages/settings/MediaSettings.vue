@@ -185,7 +185,8 @@ const migrateSource = ref('')
 const migrateDest = ref('')
 const migrateDeleteSource = ref(false)
 const migrating = ref(false)
-const migrateResult = ref<{ migrated: number; failed: { filename: string; error: string }[] } | null>(null)
+const migrateResult = ref<{ migrated: number; failed: { filename: string; error: string }[]; total_bytes?: number } | null>(null)
+const dryRunResult = ref<{ migrated: number; total_bytes?: number } | null>(null)
 
 const hasMultipleBackends = computed(() => (config.value?.backends.length ?? 0) >= 2)
 
@@ -193,10 +194,33 @@ const migrateBackendOptions = computed(() =>
   (config.value?.backends ?? []).map(b => ({ name: b.name, slug: b.name }))
 )
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
+}
+
+async function runDryRun() {
+  if (!migrateSource.value || !migrateDest.value) return
+  migrating.value = true
+  dryRunResult.value = null
+  error.value = ''
+  try {
+    const result = await migrateMedia(migrateSource.value, migrateDest.value, { dryRun: true })
+    dryRunResult.value = result
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Dry run failed')
+  } finally {
+    migrating.value = false
+  }
+}
+
 async function runMigration() {
   if (!migrateSource.value || !migrateDest.value) return
   migrating.value = true
   migrateResult.value = null
+  dryRunResult.value = null
   error.value = ''
   try {
     const result = await migrateMedia(migrateSource.value, migrateDest.value, {
@@ -461,6 +485,13 @@ async function runMigration() {
 
           <div class="flex items-center gap-3">
             <button
+              class="btn-secondary text-xs"
+              :disabled="migrating || !migrateSource || !migrateDest || migrateSource === migrateDest"
+              @click="runDryRun"
+            >
+              Preview
+            </button>
+            <button
               class="btn-primary text-xs"
               :disabled="migrating || !migrateSource || !migrateDest || migrateSource === migrateDest"
               @click="runMigration"
@@ -469,6 +500,13 @@ async function runMigration() {
             </button>
             <span v-if="migrateSource === migrateDest && migrateSource" class="text-xs text-orange-400">
               Source and destination must be different
+            </span>
+          </div>
+
+          <div v-if="dryRunResult" class="text-sm bg-blue-50 border border-blue-200 rounded-lg p-3">
+            <strong>{{ dryRunResult.migrated }}</strong> files would be migrated
+            <span v-if="dryRunResult.total_bytes">
+              ({{ formatBytes(dryRunResult.total_bytes) }} total)
             </span>
           </div>
 

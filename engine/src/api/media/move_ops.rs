@@ -326,6 +326,9 @@ pub struct MigrateRequest {
     /// Delete files from source backend after successful transfer.
     #[serde(default)]
     pub delete_source: bool,
+    /// Preview what would be migrated without transferring any files.
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 #[derive(Serialize)]
@@ -333,6 +336,9 @@ pub struct MigrateResponse {
     pub migrated: usize,
     pub skipped: usize,
     pub failed: Vec<BulkDeleteFailure>,
+    /// Total bytes that would be transferred (populated in dry-run mode).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<i64>,
 }
 
 /// `POST /api/admin/media/migrate`
@@ -374,6 +380,17 @@ pub async fn migrate(
         rows
     };
 
+    // Dry-run: just report what would be migrated
+    if body.dry_run {
+        let total_bytes: i64 = files.iter().map(|r| r.size).sum();
+        return Ok(Json(MigrateResponse {
+            migrated: files.len(),
+            skipped: 0,
+            failed: vec![],
+            total_bytes: Some(total_bytes),
+        }));
+    }
+
     let mut migrated = 0usize;
     let skipped = 0usize;
     let mut failed = Vec::new();
@@ -408,6 +425,25 @@ pub async fn migrate(
                 error: format!("upload failed: {e}"),
             });
             continue;
+        }
+
+        // Migrate image variants (WebP/AVIF/JXL) if they exist on source
+        if sakka_media::convert::is_image_convertible(&row.filename) {
+            for path in sakka_media::convert::image_variant_paths(&row.filename).all() {
+                if let Ok(vdata) = src.get(path).await {
+                    let ct = mime_guess::from_path(path).first_or_octet_stream().to_string();
+                    let _ = dst.upload(path, &vdata, &ct).await;
+                    if body.delete_source { let _ = src.delete(path).await; }
+                }
+            }
+        }
+        // Migrate video thumbnail if it exists
+        if sakka_media::convert::is_video_convertible(&row.filename) {
+            let thumb = sakka_media::convert::video::thumbnail_path(&row.filename);
+            if let Ok(tdata) = src.get(&thumb).await {
+                let _ = dst.upload(&thumb, &tdata, "image/jpeg").await;
+                if body.delete_source { let _ = src.delete(&thumb).await; }
+            }
         }
 
         // Update DB to point to new backend
@@ -451,7 +487,7 @@ pub async fn migrate(
         Some(&detail), None,
     ).await;
 
-    Ok(Json(MigrateResponse { migrated, skipped, failed }))
+    Ok(Json(MigrateResponse { migrated, skipped, failed, total_bytes: None }))
 }
 
 #[cfg(test)]
