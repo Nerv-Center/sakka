@@ -15,25 +15,34 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import glob
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+from typing import IO
 
-PORT = "4444"
-VITE_PORT = "5173"
-ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-ENGINE_DIR = os.path.join(ROOT_DIR, "engine")
-WEB_DIR = os.path.join(ROOT_DIR, "web")
+_port: str = "4444"
+VITE_PORT: str = "5173"
+ROOT_DIR: str = os.path.dirname(os.path.abspath(__file__))
+ENGINE_DIR: str = os.path.join(ROOT_DIR, "engine")
+WEB_DIR: str = os.path.join(ROOT_DIR, "web")
+
+# Pinned tinymist version — update both version and hash together.
+# To update: download the new installer, run it, then update this constant.
+# Verify at: https://github.com/Myriad-Dreamin/tinymist/releases
+TINYMIST_VERSION: str = "0.14.10"
 
 
 # ── Process management ──────────────────────────────────────────────────
 
-def kill_sakka():
+
+def kill_sakka() -> None:
     """Kill any running sakka process."""
     if sys.platform == "win32":
-        result = subprocess.run(
+        result: subprocess.CompletedProcess[str] = subprocess.run(
             ["taskkill", "/F", "/IM", "sakka.exe"],
             capture_output=True, text=True,
         )
@@ -43,17 +52,19 @@ def kill_sakka():
         else:
             print("No running sakka found")
     else:
-        result = subprocess.run(["pkill", "-f", "sakka serve"], capture_output=True)
-        if result.returncode == 0:
+        result_bytes: subprocess.CompletedProcess[bytes] = subprocess.run(
+            ["pkill", "-f", "sakka serve"], capture_output=True,
+        )
+        if result_bytes.returncode == 0:
             print("Stopped sakka server")
             time.sleep(0.5)
         else:
             print("No running sakka found")
 
 
-def kill_vite():
+def kill_vite() -> None:
     """Kill any running Vite dev server (by process name + by port)."""
-    killed = False
+    killed: bool = False
     if sys.platform == "win32":
         subprocess.run(
             ["powershell", "-Command",
@@ -64,7 +75,7 @@ def kill_vite():
         )
         # Also kill anything listening on common Vite ports (5173-5180)
         for port in range(5173, 5181):
-            result = subprocess.run(
+            result: subprocess.CompletedProcess[bytes] = subprocess.run(
                 ["powershell", "-Command",
                  f"$p = Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | "
                  f"Select-Object -ExpandProperty OwningProcess -Unique; "
@@ -74,18 +85,19 @@ def kill_vite():
             if result.returncode == 0:
                 killed = True
     else:
-        result = subprocess.run(["pkill", "-f", "vite"], capture_output=True)
-        killed = result.returncode == 0
+        result_bytes: subprocess.CompletedProcess[bytes] = subprocess.run(
+            ["pkill", "-f", "vite"], capture_output=True,
+        )
+        killed = result_bytes.returncode == 0
     print("Stopped Vite" if killed else "No running Vite found")
 
 
 # ── Clean ──────────────────────────────────────────────────────────────
 
-def clean_build():
-    """Remove stale build artifacts so the next build starts fresh."""
-    import shutil
 
-    stale = [
+def clean_build() -> None:
+    """Remove stale build artifacts so the next build starts fresh."""
+    stale: list[str] = [
         os.path.join(ENGINE_DIR, "public"),
         os.path.join(ENGINE_DIR, "themes", "default"),
         os.path.join(WEB_DIR, "dist"),
@@ -97,21 +109,19 @@ def clean_build():
 
     # Clean cargo cache for sakka crate (forces scaffold re-embed)
     try:
-        result = subprocess.run(
+        result: subprocess.CompletedProcess[str] = subprocess.run(
             ["cargo", "metadata", "--format-version", "1", "--no-deps"],
             capture_output=True, text=True, cwd=ENGINE_DIR,
         )
-        import json
-        meta = json.loads(result.stdout)
-        target_dir = meta["target_directory"]
+        meta: dict[str, object] = json.loads(result.stdout)
+        target_dir: str = str(meta["target_directory"])
         for pattern in ["build/sakka-*", ".fingerprint/sakka-*"]:
-            import glob
             for p in glob.glob(os.path.join(target_dir, "release", pattern)):
                 shutil.rmtree(p)
                 print(f"Cleaned {os.path.basename(p)}")
         # Remove the binary itself so linker doesn't conflict
-        ext = ".exe" if sys.platform == "win32" else ""
-        binary = os.path.join(target_dir, "release", f"sakka{ext}")
+        ext: str = ".exe" if sys.platform == "win32" else ""
+        binary: str = os.path.join(target_dir, "release", f"sakka{ext}")
         if os.path.exists(binary):
             os.remove(binary)
             print("Cleaned sakka binary")
@@ -123,36 +133,30 @@ def clean_build():
 
 # ── Build helpers ───────────────────────────────────────────────────────
 
-def find_binary():
+
+def find_binary() -> str:
     """Find the built binary using cargo metadata."""
     try:
-        result = subprocess.run(
+        result: subprocess.CompletedProcess[str] = subprocess.run(
             ["cargo", "metadata", "--format-version", "1", "--no-deps"],
             capture_output=True, text=True, cwd=ENGINE_DIR,
         )
-        meta = json.loads(result.stdout)
-        target_dir = meta["target_directory"]
+        meta: dict[str, object] = json.loads(result.stdout)
+        target_dir: str = str(meta["target_directory"])
     except Exception:
         target_dir = os.path.join(ENGINE_DIR, "target")
 
-    ext = ".exe" if sys.platform == "win32" else ""
+    ext: str = ".exe" if sys.platform == "win32" else ""
     return os.path.join(target_dir, "release", f"sakka{ext}")
 
 
-# Pinned tinymist version — update both version and hash together.
-# To update: download the new installer, run it, then update this constant.
-# Verify at: https://github.com/Myriad-Dreamin/tinymist/releases
-TINYMIST_VERSION = "0.14.10"
-
-
-def ensure_tinymist():
+def ensure_tinymist() -> None:
     """Install tinymist if not already on PATH (one-time, skipped once found)."""
     try:
-        result = subprocess.run(
-            ["tinymist", "--version"], capture_output=True, text=True
+        result: subprocess.CompletedProcess[str] = subprocess.run(
+            ["tinymist", "--version"], capture_output=True, text=True,
         )
         if result.returncode == 0:
-            # Verify installed version matches pinned version
             if TINYMIST_VERSION in result.stdout:
                 return
             print(
@@ -163,25 +167,25 @@ def ensure_tinymist():
         pass
 
     print(f"Installing tinymist v{TINYMIST_VERSION}...")
-    url = f"https://github.com/Myriad-Dreamin/tinymist/releases/download/v{TINYMIST_VERSION}"
+    url: str = f"https://github.com/Myriad-Dreamin/tinymist/releases/download/v{TINYMIST_VERSION}"
     if sys.platform == "win32":
-        result = subprocess.run([
+        install_result: subprocess.CompletedProcess[bytes] = subprocess.run([
             "powershell", "-ExecutionPolicy", "Bypass", "-Command",
             f"irm {url}/tinymist-installer.ps1 | iex",
         ])
     else:
-        result = subprocess.run(
+        install_result = subprocess.run(
             f"curl --proto '=https' --tlsv1.2 -LsSf {url}/tinymist-installer.sh | sh",
             shell=True,
         )
-    if result.returncode != 0:
+    if install_result.returncode != 0:
         print("Warning: tinymist install failed — LSP features will be unavailable")
         return
 
-    # Post-install verification: confirm the binary reports the expected version
+    # Post-install verification
     try:
-        check = subprocess.run(
-            ["tinymist", "--version"], capture_output=True, text=True
+        check: subprocess.CompletedProcess[str] = subprocess.run(
+            ["tinymist", "--version"], capture_output=True, text=True,
         )
         if TINYMIST_VERSION not in check.stdout:
             print(
@@ -194,21 +198,23 @@ def ensure_tinymist():
         print("WARNING: tinymist binary not found after install")
 
 
-def build_frontend():
+def build_frontend() -> None:
     """Build CMS frontend (npm run build). Exits on failure."""
     print("Building CMS frontend...")
-    npm = "npm.cmd" if sys.platform == "win32" else "npm"
-    result = subprocess.run([npm, "run", "build"], cwd=WEB_DIR)
+    npm: str = "npm.cmd" if sys.platform == "win32" else "npm"
+    result: subprocess.CompletedProcess[bytes] = subprocess.run([npm, "run", "build"], cwd=WEB_DIR)
     if result.returncode != 0:
         print("CMS build failed!")
         sys.exit(1)
     print("CMS frontend built")
 
 
-def build_backend():
+def build_backend() -> None:
     """Build release binary."""
     print("Building backend...")
-    result = subprocess.run(["cargo", "build", "--release"], cwd=ENGINE_DIR)
+    result: subprocess.CompletedProcess[bytes] = subprocess.run(
+        ["cargo", "build", "--release"], cwd=ENGINE_DIR,
+    )
     if result.returncode != 0:
         print("Build failed!")
         sys.exit(1)
@@ -217,17 +223,18 @@ def build_backend():
 
 # ── Server / Vite start ────────────────────────────────────────────────
 
-def start_server(binary):
+
+def start_server(binary: str, port: str) -> tuple[subprocess.Popen[bytes], str]:
     """Start the sakka server as a detached process."""
-    log_path = os.path.join(ROOT_DIR, "sakka.log")
-    log_file = open(log_path, "w")
+    log_path: str = os.path.join(ROOT_DIR, "sakka.log")
+    log_file: IO[str] = open(log_path, "w")
     log_file.write(f"=== sakka started at {datetime.datetime.now().isoformat()} ===\n")
     log_file.flush()
 
-    env = os.environ.copy()
+    env: dict[str, str] = os.environ.copy()
     env.setdefault("RUST_LOG", "info")
 
-    kwargs = dict(
+    kwargs: dict[str, object] = dict(
         cwd=ENGINE_DIR,
         stdout=log_file,
         stderr=log_file,
@@ -238,7 +245,9 @@ def start_server(binary):
     else:
         kwargs["start_new_session"] = True
 
-    proc = subprocess.Popen([binary, "serve", "--port", PORT], **kwargs)
+    proc: subprocess.Popen[bytes] = subprocess.Popen(
+        [binary, "serve", "--port", port], **kwargs,  # type: ignore[arg-type]
+    )
 
     time.sleep(1)
     if proc.poll() is not None:
@@ -249,21 +258,22 @@ def start_server(binary):
     return proc, log_path
 
 
-def start_vite():
+def start_vite() -> subprocess.Popen[bytes]:
     """Start Vite dev server in the same terminal."""
-    vite_bin = os.path.join(WEB_DIR, "node_modules", ".bin", "vite")
+    vite_bin: str = os.path.join(WEB_DIR, "node_modules", ".bin", "vite")
     if sys.platform == "win32":
         vite_bin += ".cmd"
 
-    proc = subprocess.Popen([vite_bin], cwd=WEB_DIR)
+    proc: subprocess.Popen[bytes] = subprocess.Popen([vite_bin], cwd=WEB_DIR)
     time.sleep(2)
     return proc
 
 
 # ── Main ────────────────────────────────────────────────────────────────
 
+
 def main() -> None:
-    global PORT
+    global _port
 
     parser: argparse.ArgumentParser = argparse.ArgumentParser(
         prog="devrun",
@@ -277,7 +287,7 @@ def main() -> None:
     parser.add_argument("--clean", action="store_true",
                         help="Remove stale build artifacts before building")
     parser.add_argument("--port", type=str, default=None,
-                        help=f"Backend port (default: {PORT})")
+                        help=f"Backend port (default: {_port})")
 
     args: argparse.Namespace = parser.parse_args()
 
@@ -295,12 +305,12 @@ def main() -> None:
     # --clean: remove stale build artifacts
     if args.clean:
         clean_build()
-        # bare --clean with no other flags → just clean, don't build
-        if not args.static and args.port is None and len(sys.argv) == 2:
+        # bare --clean with no other flags -> just clean, don't build
+        if not getattr(args, "static") and args.port is None and len(sys.argv) == 2:
             return
 
     if args.port is not None:
-        PORT = args.port
+        _port = args.port
 
     # Kill everything before restarting
     kill_sakka()
@@ -315,14 +325,16 @@ def main() -> None:
         print(f"ERROR: Binary not found at {binary}")
         sys.exit(1)
 
-    proc, log_path = start_server(binary)
-    print(f"\nsakka running (PID {proc.pid}) on port {PORT}")
-    print(f"  Site: http://localhost:{PORT}/")
+    proc: subprocess.Popen[bytes]
+    log_path: str
+    proc, log_path = start_server(binary, _port)
+    print(f"\nsakka running (PID {proc.pid}) on port {_port}")
+    print(f"  Site: http://localhost:{_port}/")
     print(f"  Log:  {log_path}")
 
-    if args.static:
+    if getattr(args, "static"):
         print("\n--- STATIC MODE (production-like) ---")
-        print(f"  CMS:  http://localhost:{PORT}/_kanri/")
+        print(f"  CMS:  http://localhost:{_port}/_kanri/")
         print("\nStop: python devrun.py --kill")
     else:
         print("\n--- Starting Vite HMR ---")
@@ -330,17 +342,13 @@ def main() -> None:
         print("  Press Ctrl+C to stop everything\n")
 
         vite_proc: subprocess.Popen[bytes] = start_vite()
-        if vite_proc:
-            try:
-                vite_proc.wait()
-            except KeyboardInterrupt:
-                print("\n\nShutting down...")
-                vite_proc.terminate()
-                kill_sakka()
-                print("Done.")
-        else:
-            print(f"\nVite failed — use built files at http://localhost:{PORT}/_kanri/")
-            print("Stop: python devrun.py --kill")
+        try:
+            vite_proc.wait()
+        except KeyboardInterrupt:
+            print("\n\nShutting down...")
+            vite_proc.terminate()
+            kill_sakka()
+            print("Done.")
 
 
 if __name__ == "__main__":
