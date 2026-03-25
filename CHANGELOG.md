@@ -2,6 +2,45 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.67.0 - 2026-03-25
+#### Features
+- (**media**) add dry-run mode and variant migration to backend migration - (ff516ff) - 0xdev
+#### Performance Improvements
+- (**engine**) low tier scalability fixes - (1c738aa) - 0xdev
+- (**engine**) add in-memory session cache - (d118cad) - 0xdev
+- (**engine**) medium tier scalability fixes - (e2864f9) - 0xdev
+- (**engine**) high tier scalability fixes - (5e4da54) - 0xdev
+- (**engine**) critical tier scalability fixes - (e1f133d) - 0xdev
+#### Tests
+- (**engine**) add low-tier scalability regression tests - (ac89513) - 0xdev
+- (**engine**) add medium-tier scalability regression tests - (490832c) - 0xdev
+- (**engine**) add high-tier scalability regression tests - (b36d7b3) - 0xdev
+#### Refactoring
+- (**engine**) wire OidcIdentityResolver as first IdentityResolver impl - (9e910bc) - 0xdev
+- (**engine**) extract auth_core module for future sakka-auth crate - (7bd6482) - 0xdev
+
+- - -
+
+## web-0.71.0 - 2026-03-25
+#### Features
+- (**media**) add dry-run mode and variant migration to backend migration - (ff516ff) - 0xdev
+#### Performance Improvements
+- (**engine**) low tier scalability fixes - (1c738aa) - 0xdev
+#### Refactoring
+- (**web**) remove dead PostMediaPanel component - (a4c5a75) - 0xdev
+
+- - -
+
+## 0.77.0 - 2026-03-25
+### Package updates
+- web bumped to web-0.71.0
+- engine bumped to engine-0.67.0
+### Global changes
+#### Miscellaneous Chores
+- close supply chain security gaps - (b05c484) - 0xdev
+
+- - -
+
 ## engine-0.66.0 - 2026-03-25
 #### Features
 - (**media**) add conversion settings UI in Media Settings - (460edf1) - 0xdev
