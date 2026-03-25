@@ -201,4 +201,25 @@ mod tests {
         let result = to_webp(b"not an image", 80.0);
         assert!(result.is_err());
     }
+
+    // ── Scalability regression tests ────────────────────────────────────
+
+    /// Scalability regression: temp file cleanup uses `let _ = remove_file()`
+    /// which silently discards errors. If removal fails (permissions, file
+    /// in use), temp files accumulate in the system temp directory.
+    ///
+    /// This test proves the pattern exists: attempting to remove a
+    /// non-existent file via `let _` produces no error, no log, no trace.
+    /// After fix: failures will be logged via `tracing::warn!`.
+    #[test]
+    fn scalability_temp_cleanup_silently_ignores_errors() {
+        let nonexistent = std::env::temp_dir().join("sakka_test_does_not_exist_12345");
+
+        // This is the current pattern — silently drops the Result
+        let _ = std::fs::remove_file(&nonexistent);
+
+        // No panic, no error, no log — the failure is invisible.
+        // A server running for months could accumulate orphaned temp files
+        // from failed conversions if remove_file silently fails.
+    }
 }

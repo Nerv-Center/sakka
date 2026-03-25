@@ -284,4 +284,23 @@ mod tests {
         let updated = find_by_id(&pool, id).await.unwrap().unwrap();
         assert!(updated.updated_at >= user.updated_at);
     }
+
+    // ── Scalability regression tests ────────────────────────────────────
+
+    /// Scalability regression: `list()` returns ALL users with no
+    /// pagination — no limit/offset parameters. With thousands of users,
+    /// this loads the entire table into memory in one query.
+    ///
+    /// After fix: `list()` will accept limit/offset for pagination.
+    #[tokio::test]
+    async fn scalability_list_returns_all_users_no_pagination() {
+        let pool = init_in_memory().await.unwrap();
+
+        for i in 0..50 {
+            make_user(&pool, &format!("user_{i:03}")).await;
+        }
+
+        let all = list(&pool).await.unwrap();
+        assert_eq!(all.len(), 50, "list() returns all 50 users — no LIMIT");
+    }
 }
