@@ -36,10 +36,18 @@ pub struct MediaTypeBreakdown {
 }
 
 #[derive(Serialize)]
+pub struct BackendStats {
+    pub name: String,
+    pub file_count: u64,
+    pub total_bytes: u64,
+}
+
+#[derive(Serialize)]
 pub struct StatsResponse {
     pub disk: DiskUsage,
     pub media_types: MediaTypeBreakdown,
     pub media_file_count: u64,
+    pub backends: Vec<BackendStats>,
 }
 
 pub async fn get_stats(
@@ -73,6 +81,8 @@ pub async fn get_stats(
     let mut audio: u64 = 0;
     let mut other: u64 = 0;
     let mut file_count: u64 = 0;
+    let mut backend_map: std::collections::HashMap<String, (u64, u64)> =
+        std::collections::HashMap::new();
 
     for row in &rows {
         file_count += 1;
@@ -87,7 +97,20 @@ pub async fn get_stats(
         } else {
             other += size;
         }
+        let entry = backend_map.entry(row.backend.clone()).or_default();
+        entry.0 += 1;
+        entry.1 += size;
     }
+
+    let mut backends: Vec<BackendStats> = backend_map
+        .into_iter()
+        .map(|(name, (count, bytes))| BackendStats {
+            name,
+            file_count: count,
+            total_bytes: bytes,
+        })
+        .collect();
+    backends.sort_by(|a, b| a.name.cmp(&b.name));
 
     Ok(Json(StatsResponse {
         disk: DiskUsage {
@@ -106,6 +129,7 @@ pub async fn get_stats(
             other,
         },
         media_file_count: file_count,
+        backends,
     }))
 }
 

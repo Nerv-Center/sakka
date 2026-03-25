@@ -702,10 +702,17 @@ export interface MediaTypeBreakdown {
   other: number
 }
 
+export interface BackendStats {
+  name: string
+  file_count: number
+  total_bytes: number
+}
+
 export interface StatsResponse {
   disk: DiskUsage
   media_types: MediaTypeBreakdown
   media_file_count: number
+  backends: BackendStats[]
 }
 
 // --- Users ---
