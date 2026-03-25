@@ -379,6 +379,7 @@ pub fn build(
     // Minify JS/CSS in output static directories (skipped for watcher rebuilds)
     if minify {
         minify_static_assets(&output_dir.join("static"));
+        precompress_static_assets(output_dir);
     }
 
     // Copy content assets (non-.typ files)
@@ -425,6 +426,52 @@ fn minify_static_assets(static_dir: &Path) {
         return;
     }
     minify_static_dir(static_dir);
+}
+
+/// Pre-compress static assets with Brotli and Gzip for zero-cost serving.
+///
+/// tower-http's ServeDir with `.precompressed_br()` / `.precompressed_gzip()`
+/// will serve `file.br` or `file.gz` when the client accepts it, avoiding
+/// any runtime compression overhead.
+fn precompress_static_assets(output_dir: &Path) {
+    use std::io::Write;
+
+    let extensions = ["html", "css", "js", "json", "svg", "xml", "txt"];
+    let min_size = 1024; // skip files under 1KB — compression overhead > savings
+
+    for entry in walkdir::WalkDir::new(output_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+    {
+        let path = entry.path();
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if !extensions.contains(&ext) {
+            continue;
+        }
+        let Ok(data) = std::fs::read(path) else { continue };
+        if data.len() < min_size {
+            continue;
+        }
+
+        // Brotli (quality 6 — good ratio without slow encode)
+        let br_path = path.with_extension(format!("{ext}.br"));
+        if let Ok(mut file) = std::fs::File::create(&br_path) {
+            let mut encoder = brotli::CompressorWriter::new(&mut file, 4096, 6, 22);
+            if encoder.write_all(&data).is_err() || encoder.flush().is_err() {
+                let _ = std::fs::remove_file(&br_path);
+            }
+        }
+
+        // Gzip (level 6 — default balance)
+        let gz_path = path.with_extension(format!("{ext}.gz"));
+        if let Ok(file) = std::fs::File::create(&gz_path) {
+            let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::new(6));
+            if encoder.write_all(&data).is_err() || encoder.finish().is_err() {
+                let _ = std::fs::remove_file(&gz_path);
+            }
+        }
+    }
 }
 
 fn minify_static_dir(dir: &Path) {

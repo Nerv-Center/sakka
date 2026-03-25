@@ -689,6 +689,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         // Serve static files, falling back to 404.html for missing paths
         let fallback = ServeDir::new(&output_dir)
+            .precompressed_br()
+            .precompressed_gzip()
             .not_found_service(ServeFile::new(output_dir.join("404.html")));
 
         // Serve media files directly from media/ directory
