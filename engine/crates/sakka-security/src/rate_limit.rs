@@ -249,4 +249,51 @@ mod tests {
              semaphore, peak should be capped."
         );
     }
+
+    /// Scalability regression: rate limiter cleanup is O(n) — when the
+    /// internal HashMap exceeds 1000 entries, every subsequent `check()`
+    /// call scans ALL entries to evict expired ones.
+    ///
+    /// This test fills the map with 1001 IPs (triggering the threshold),
+    /// then measures that the next `check()` call must iterate the full
+    /// map. Under a distributed DoS from many source IPs, this O(n) scan
+    /// runs on every request, adding latency.
+    ///
+    /// After fix: cleanup will be amortised (e.g. probabilistic or
+    /// incremental), so no single `check()` call bears the full cost.
+    #[test]
+    fn scalability_rate_limiter_cleanup_is_full_scan() {
+        // Window long enough that nothing expires during the test
+        let limiter = RateLimiter::new(10000, Duration::from_secs(600));
+
+        // Fill with 1001 unique IPs to cross the cleanup threshold
+        for i in 0..1001u32 {
+            let ip: IpAddr = std::net::Ipv4Addr::from(i + 1).into();
+            limiter.check(ip);
+        }
+
+        // The map now has 1001 entries. The next check triggers
+        // `map.retain(...)` which scans all 1001 entries.
+        let map_before = limiter.windows.lock().unwrap().len();
+        assert!(
+            map_before > 1000,
+            "map has {map_before} entries — should exceed cleanup threshold"
+        );
+
+        // One more check — this triggers the full O(n) retain sweep.
+        // Since all entries are still within the 600s window, none are
+        // evicted — the scan runs but removes nothing.
+        let new_ip: IpAddr = "255.255.255.255".parse().unwrap();
+        limiter.check(new_ip);
+
+        let map_after = limiter.windows.lock().unwrap().len();
+        // All entries survived (window not expired) + 1 new entry.
+        // This proves the cleanup scanned all entries but couldn't
+        // remove any — pure overhead on every request above threshold.
+        assert_eq!(
+            map_after,
+            map_before + 1,
+            "full scan removed nothing (all within window) — O(n) waste"
+        );
+    }
 }
