@@ -11,6 +11,9 @@ pub struct RateLimiter {
     windows: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     max_requests: u32,
     window: Duration,
+    /// Last time a full cleanup sweep ran (coarse-grained, avoids O(n)
+    /// on every request above the size threshold).
+    last_cleanup: Mutex<Instant>,
 }
 
 impl RateLimiter {
@@ -19,6 +22,7 @@ impl RateLimiter {
             windows: Mutex::new(HashMap::new()),
             max_requests,
             window,
+            last_cleanup: Mutex::new(Instant::now()),
         }
     }
 
@@ -27,9 +31,14 @@ impl RateLimiter {
         let mut map = self.windows.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
 
-        // Lazy cleanup: when map gets large, sweep expired entries
+        // Amortised cleanup: sweep expired entries at most once per window
+        // period. Avoids O(n) scan on every request when map is large.
         if map.len() > 1000 {
-            map.retain(|_, (_, start)| now.duration_since(*start) < self.window);
+            let mut last = self.last_cleanup.lock().unwrap_or_else(|e| e.into_inner());
+            if now.duration_since(*last) >= self.window {
+                map.retain(|_, (_, start)| now.duration_since(*start) < self.window);
+                *last = now;
+            }
         }
 
         let entry = map.entry(ip).or_insert((0, now));

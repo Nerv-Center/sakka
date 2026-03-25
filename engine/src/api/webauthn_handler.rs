@@ -111,11 +111,13 @@ pub async fn register_start(
         .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn registration start failed: {e}")))?;
 
     let state_id = new_state_id();
-    state
-        .webauthn_reg_states
-        .lock()
-        .await
-        .insert(state_id.clone(), (reg_state, Instant::now()));
+    {
+        let mut map = state.webauthn_reg_states.lock().await;
+        let now = Instant::now();
+        map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
+        if map.len() >= 100 { return Err(ApiError::too_many_requests()); }
+        map.insert(state_id.clone(), (reg_state, now));
+    }
 
     Ok(Json(RegisterStartResponse { state_id, options }))
 }
@@ -201,11 +203,13 @@ pub async fn authenticate_start(
         .map_err(|e| ApiError::from(anyhow::anyhow!("WebAuthn authentication start failed: {e}")))?;
 
     let state_id = new_state_id();
-    state
-        .webauthn_auth_states
-        .lock()
-        .await
-        .insert(state_id.clone(), (auth_state, Instant::now()));
+    {
+        let mut map = state.webauthn_auth_states.lock().await;
+        let now = Instant::now();
+        map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
+        if map.len() >= 100 { return Err(ApiError::too_many_requests()); }
+        map.insert(state_id.clone(), (auth_state, now));
+    }
 
     Ok(Json(AuthenticateStartResponse { state_id, options }))
 }

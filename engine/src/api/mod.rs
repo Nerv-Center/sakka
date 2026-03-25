@@ -577,6 +577,10 @@ impl ApiError {
         ApiError(StatusCode::GATEWAY_TIMEOUT, msg.to_string())
     }
 
+    pub fn too_many_requests() -> Self {
+        ApiError(StatusCode::TOO_MANY_REQUESTS, "too many requests, try again later".to_string())
+    }
+
     pub fn payload_too_large(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::PAYLOAD_TOO_LARGE, msg.to_string())
     }

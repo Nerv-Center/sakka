@@ -180,7 +180,12 @@ pub async fn start(
             redirect_uri,
         };
         let mut map = state.oidc_states.lock().await;
-        map.insert(state_key, (flow, Instant::now()));
+        let now = Instant::now();
+        map.retain(|_, (_, ts)| now.duration_since(*ts) < Duration::from_secs(300));
+        if map.len() >= 200 {
+            return Ok(Redirect::to("/_kanri/login?oidc_error=too_many_requests"));
+        }
+        map.insert(state_key, (flow, now));
     }
 
     Ok(Redirect::to(auth_url.as_str()))
@@ -344,10 +349,12 @@ pub async fn callback(
 
     {
         let mut map = state.oidc_exchange_codes.lock().await;
-        map.insert(
-            exchange_code.clone(),
-            (session_token, user_id, Instant::now()),
-        );
+        let now = Instant::now();
+        map.retain(|_, (_, _, ts)| now.duration_since(*ts) < Duration::from_secs(60));
+        if map.len() >= 200 {
+            return Redirect::to("/_kanri/login?oidc_error=too_many_requests");
+        }
+        map.insert(exchange_code.clone(), (session_token, user_id, now));
     }
 
     let dest = format!("/_kanri/login?oidc_code={exchange_code}");

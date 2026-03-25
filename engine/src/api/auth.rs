@@ -204,7 +204,10 @@ pub async fn login(
         let mfa_token = generate_token();
         {
             let mut map = state.mfa_pending.lock().await;
-            map.insert(mfa_token.clone(), (user.id, std::time::Instant::now()));
+            let now = std::time::Instant::now();
+            map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
+            if map.len() >= 200 { return Err(ApiError::too_many_requests()); }
+            map.insert(mfa_token.clone(), (user.id, now));
         }
         return Ok((
             StatusCode::ACCEPTED,
@@ -479,7 +482,7 @@ pub async fn lsp_ticket(
     State(state): State<Arc<AppState>>,
     // Presence of AuthUser proves the caller has a valid session.
     Extension(_auth_user): Extension<AuthUser>,
-) -> impl IntoResponse {
+) -> Result<impl IntoResponse, ApiError> {
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let expiry = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -489,16 +492,17 @@ pub async fn lsp_ticket(
         // Lazy cleanup: sweep expired tickets while we have the lock.
         let now = std::time::Instant::now();
         tickets.retain(|_, exp| *exp > now);
+        if tickets.len() >= 100 { return Err(ApiError::too_many_requests()); }
         tickets.insert(hash, expiry);
     }
 
-    (
+    Ok((
         [(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store, no-cache, must-revalidate"),
         )],
         Json(serde_json::json!({ "ticket": raw })),
-    )
+    ))
 }
 
 /// `GET /auth/me`
