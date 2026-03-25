@@ -263,7 +263,7 @@ a.broadsheet-col-article:hover, a.wiki-lane-page:hover {
 #search-box {
     background: var(--card-bg);
     border: 1px solid var(--border);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-lg);
     width: min(36rem, 90vw);
     box-shadow: 0 8px 32px rgba(0,0,0,0.18);
     overflow: hidden;
@@ -317,7 +317,7 @@ a.broadsheet-col-article:hover, a.wiki-lane-page:hover {
     text-transform: uppercase;
     letter-spacing: 0.04em;
     padding: 0.1rem 0.4rem;
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     background: var(--border);
     color: var(--muted);
 }
@@ -596,7 +596,7 @@ main {
     display: inline-block;
     padding: 0.125rem 0.5rem;
     background: var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     font-size: 0.8rem;
     color: var(--fg);
 }
@@ -626,7 +626,7 @@ main {
     background: var(--code-bg);
     border: 1px solid var(--code-border);
     padding: 0.15em 0.35em;
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
 }
 .post-body img {
     max-width: 100%;
@@ -824,7 +824,7 @@ figure img { cursor: zoom-in; }
     font-size: 0.75rem;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     color: var(--muted);
     cursor: pointer;
     opacity: 0;
@@ -909,7 +909,7 @@ pre:hover .code-copy { opacity: 1; }
     padding: 0.75rem;
     background: var(--card-bg);
     border: 1px solid var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     font-weight: 600;
 }
 .accordion-header:hover { background: var(--code-bg); }
@@ -1096,7 +1096,7 @@ table.sortable th:hover { background: var(--border); }
     gap: 0.75rem;
     padding: 0.875rem 1.25rem;
     border: 1px solid var(--border);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-lg);
     text-decoration: none;
     color: var(--fg);
     font-size: 0.95rem;
@@ -1791,7 +1791,7 @@ table.sortable th:hover { background: var(--border); }
     text-decoration: none;
     padding: 0.15rem 0.5rem;
     border: 1px solid var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
 }
 .wiki-backlinks a:hover {
     border-color: var(--accent);
@@ -1886,7 +1886,7 @@ table.sortable th:hover { background: var(--border); }
     background: var(--card-bg);
     color: var(--muted);
     border: 1px solid var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     text-decoration: none;
     transition: border-color 0.1s, color 0.1s;
 }
@@ -1954,7 +1954,7 @@ table.sortable th:hover { background: var(--border); }
     font-size: 0.68rem;
     padding: 0.15rem 0.45rem;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     color: var(--accent);
     font-weight: 500;
 }
@@ -2053,7 +2053,7 @@ table.sortable th:hover { background: var(--border); }
     padding: 0.25rem 0.65rem;
     background: var(--card-bg);
     border: 1px solid var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     color: var(--muted);
     text-decoration: none;
     transition: border-color 0.1s, color 0.1s;
@@ -2225,7 +2225,7 @@ table.sortable th:hover { background: var(--border); }
     font-size: 0.68rem;
     padding: 0.15rem 0.45rem;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
-    border-radius: 0.25rem;
+    border-radius: var(--radius-sm);
     color: var(--accent);
     font-weight: 500;
 }
