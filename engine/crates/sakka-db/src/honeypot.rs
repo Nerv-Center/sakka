@@ -97,6 +97,56 @@ mod tests {
         assert_eq!(set.contains("10.0.0.1"), is_blocked(&pool, "10.0.0.1").await);
         assert_eq!(set.contains("10.0.0.2"), is_blocked(&pool, "10.0.0.2").await);
     }
+
+    // ── Scalability regression tests ────────────────────────────────────
+
+    /// Scalability regression: honeypot_hits table grows unbounded because
+    /// there is no retention cleanup function.
+    ///
+    /// This test accumulates 100 entries and proves they ALL persist — no
+    /// automatic eviction, no TTL, no size cap. On a long-running server,
+    /// this table grows indefinitely, increasing `blocked_ip_set()` load
+    /// time and memory usage.
+    ///
+    /// After fix: a `delete_older_than(pool, days)` function will be
+    /// added and called in the periodic cleanup loop.
+    #[tokio::test]
+    async fn scalability_honeypot_grows_unbounded() {
+        let pool = crate::init_in_memory().await.unwrap();
+
+        // Accumulate 100 unique IPs
+        for i in 0..100u32 {
+            let ip = format!("10.{}.{}.{}", i / 256 / 256 % 256, i / 256 % 256, i % 256);
+            record_hit(&pool, &ip, "bot").await.unwrap();
+        }
+
+        let set = blocked_ip_set(&pool).await.unwrap();
+        assert_eq!(set.len(), 100, "all 100 entries persist — no eviction");
+
+        // unblock() exists for manual admin removal, but there is no
+        // retention-based cleanup function (e.g. delete_older_than).
+        // This means the only way to shrink the table is one-by-one
+        // manual admin action.
+        let list = list_blocked(&pool).await.unwrap();
+        assert_eq!(list.len(), 100, "list_blocked returns all 100 — no LIMIT, no retention");
+    }
+
+    /// Scalability regression: list_blocked() has no pagination — it
+    /// returns ALL rows in one query. With 10k+ honeypot entries, this
+    /// becomes a memory and latency problem for the admin UI.
+    #[tokio::test]
+    async fn scalability_list_blocked_no_pagination() {
+        let pool = crate::init_in_memory().await.unwrap();
+
+        for i in 0..50u32 {
+            let ip = format!("192.168.{}.{}", i / 256, i % 256);
+            record_hit(&pool, &ip, "scraper").await.unwrap();
+        }
+
+        // list_blocked returns everything — no limit/offset parameters
+        let all = list_blocked(&pool).await.unwrap();
+        assert_eq!(all.len(), 50, "all 50 returned — no pagination support");
+    }
 }
 
 #[derive(Debug, sqlx::FromRow, serde::Serialize)]

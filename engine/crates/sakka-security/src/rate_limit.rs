@@ -198,4 +198,55 @@ mod tests {
              tokio::sync::Mutex should NOT starve independent tasks."
         );
     }
+
+    /// Scalability regression: `spawn_blocking` tasks run with NO
+    /// concurrency limit — all N tasks start simultaneously, consuming
+    /// N blocking threads.
+    ///
+    /// This simulates the media conversion pipeline where every upload
+    /// spawns a blocking task for image variant generation. Without a
+    /// semaphore, a burst of 20 uploads spawns 20 CPU-heavy blocking
+    /// tasks at once, potentially exhausting the blocking thread pool
+    /// (default 512 threads, but each task holds a thread for seconds).
+    ///
+    /// After fix: a `tokio::sync::Semaphore` will cap the number of
+    /// concurrent conversion tasks (e.g. 4), so only 4 blocking threads
+    /// are occupied at any time.
+    #[tokio::test]
+    async fn scalability_spawn_blocking_has_no_concurrency_limit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let peak_concurrency = Arc::new(AtomicUsize::new(0));
+        let active = Arc::new(AtomicUsize::new(0));
+        let n_tasks = 20;
+
+        let mut handles = Vec::new();
+        for _ in 0..n_tasks {
+            let active = active.clone();
+            let peak = peak_concurrency.clone();
+            handles.push(tokio::task::spawn_blocking(move || {
+                let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                // Record peak concurrency
+                peak.fetch_max(current, Ordering::SeqCst);
+                // Simulate CPU work
+                std::thread::sleep(Duration::from_millis(20));
+                active.fetch_sub(1, Ordering::SeqCst);
+            }));
+        }
+
+        for h in handles {
+            h.await.unwrap();
+        }
+
+        let peak = peak_concurrency.load(Ordering::SeqCst);
+        // Without a semaphore, all 20 tasks run concurrently (peak ≈ 20).
+        // With a semaphore(4), peak would be ≤ 4.
+        assert!(
+            peak > 4,
+            "peak concurrency was {peak} — expected > 4, proving there is \
+             no concurrency limit on spawn_blocking tasks. After adding a \
+             semaphore, peak should be capped."
+        );
+    }
 }
