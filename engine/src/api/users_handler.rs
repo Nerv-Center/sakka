@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -35,14 +35,33 @@ impl From<sakka_db::users::UserRow> for UserEntry {
     }
 }
 
-/// `GET /api/admin/users`
+#[derive(Deserialize)]
+pub struct PaginationQuery {
+    pub limit:  Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct UserListResponse {
+    pub users: Vec<UserEntry>,
+    pub total: i64,
+}
+
+/// `GET /api/admin/users[?limit=100&offset=0]`
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
-) -> Result<Json<Vec<UserEntry>>, ApiError> {
+    Query(query): Query<PaginationQuery>,
+) -> Result<Json<UserListResponse>, ApiError> {
     require_admin(&auth_user)?;
-    let rows = sakka_db::users::list(&state.pool).await?;
-    Ok(Json(rows.into_iter().map(UserEntry::from).collect()))
+    let limit = query.limit.unwrap_or(100).min(500);
+    let offset = query.offset.unwrap_or(0);
+    let rows = sakka_db::users::list_paginated(&state.pool, limit, offset).await?;
+    let total = sakka_db::users::count(&state.pool).await?;
+    Ok(Json(UserListResponse {
+        users: rows.into_iter().map(UserEntry::from).collect(),
+        total,
+    }))
 }
 
 #[derive(Deserialize)]

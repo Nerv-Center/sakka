@@ -60,18 +60,18 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<Option<Vec<u8>>> {
         .stderr(Stdio::null())
         .status();
 
-    let _ = std::fs::remove_file(&input);
+    if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
 
     let Ok(status) = status else {
         return Ok(None);
     };
     if !status.success() {
-        let _ = std::fs::remove_file(&output);
+        if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
         return Ok(None);
     }
 
     let avif_bytes = std::fs::read(&output)?;
-    let _ = std::fs::remove_file(&output);
+    if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
 
     if avif_bytes.len() < source.len() {
         Ok(Some(avif_bytes))
@@ -114,18 +114,18 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
         .stderr(Stdio::null())
         .status();
 
-    let _ = std::fs::remove_file(&input);
+    if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
 
     let Ok(status) = status else {
         return Ok(None);
     };
     if !status.success() {
-        let _ = std::fs::remove_file(&output);
+        if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
         return Ok(None);
     }
 
     let jxl_bytes = std::fs::read(&output)?;
-    let _ = std::fs::remove_file(&output);
+    if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
 
     if jxl_bytes.len() < source.len() {
         Ok(Some(jxl_bytes))
@@ -216,7 +216,7 @@ mod tests {
         let nonexistent = std::env::temp_dir().join("sakka_test_does_not_exist_12345");
 
         // This is the current pattern — silently drops the Result
-        let _ = std::fs::remove_file(&nonexistent);
+        if let Err(e) = std::fs::remove_file(&nonexistent) { eprintln!("temp cleanup failed for {}: {e}", &nonexistent.display()); }
 
         // No panic, no error, no log — the failure is invisible.
         // A server running for months could accumulate orphaned temp files

@@ -57,15 +57,15 @@ pub fn extract_thumbnail(source: &[u8], timestamp: f64) -> Result<Option<Vec<u8>
         .status()
         .context("Failed to run ffmpeg")?;
 
-    let _ = std::fs::remove_file(&input);
+    if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
 
     if !status.success() {
-        let _ = std::fs::remove_file(&output);
+        if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
         return Ok(None);
     }
 
     let thumb_bytes = std::fs::read(&output)?;
-    let _ = std::fs::remove_file(&output);
+    if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
 
     Ok(Some(thumb_bytes))
 }

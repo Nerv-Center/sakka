@@ -93,6 +93,26 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<UserRow>> {
     Ok(rows)
 }
 
+/// Paginated user list.
+pub async fn list_paginated(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<UserRow>> {
+    let rows = sqlx::query_as::<_, UserRow>(
+        "SELECT * FROM users ORDER BY created_at ASC LIMIT ? OFFSET ?",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Total number of users (for pagination metadata).
+pub async fn count(pool: &SqlitePool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
+}
+
 pub async fn update_role(pool: &SqlitePool, id: i64, role: Role) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query("UPDATE users SET role = ?, updated_at = ? WHERE id = ?")

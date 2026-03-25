@@ -50,6 +50,26 @@ pub async fn list_blocked(pool: &SqlitePool) -> Result<Vec<HoneypotEntry>, sqlx:
     .await
 }
 
+/// Paginated blocked IPs list.
+pub async fn list_blocked_paginated(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<HoneypotEntry>, sqlx::Error> {
+    sqlx::query_as::<_, HoneypotEntry>(
+        "SELECT ip, user_agent, hits, first_seen, last_seen
+         FROM honeypot_hits ORDER BY last_seen DESC LIMIT ? OFFSET ?",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+}
+
+/// Total number of honeypot entries (for pagination metadata).
+pub async fn count(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
+    let c = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM honeypot_hits")
+        .fetch_one(pool)
+        .await?;
+    Ok(c)
+}
+
 /// Remove an IP from the blocklist (admin action).
 pub async fn unblock(pool: &SqlitePool, ip: &str) -> Result<bool, sqlx::Error> {
     let res = sqlx::query("DELETE FROM honeypot_hits WHERE ip = ?")

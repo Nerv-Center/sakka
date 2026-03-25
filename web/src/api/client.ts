@@ -531,8 +531,9 @@ export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
 
 // --- Users ---
 
-export function listUsers(): Promise<UserEntry[]> {
-  return request('/admin/users')
+export async function listUsers(): Promise<UserEntry[]> {
+  const res: { users: UserEntry[]; total: number } = await request('/admin/users')
+  return res.users
 }
 
 export function updateUserRole(id: number, role: string): Promise<UserEntry> {
