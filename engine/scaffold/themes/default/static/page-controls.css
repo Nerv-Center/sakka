@@ -3,6 +3,8 @@
 /* On post/wiki pages reader.js adds .sakka-bar--reader which picks up the     */
 /* active theme's CSS variables for a native look.                             */
 
+@layer theme {
+
 .sakka-bar {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     /* ── Color system: internal vars with hardcoded defaults ─────────── */
@@ -393,3 +395,5 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
 #reader-settings-popover,
 .reader-settings-btn,
 .reader-popover { display: none !important; }
+
+} /* end @layer theme */
