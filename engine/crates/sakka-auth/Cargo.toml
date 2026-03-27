@@ -15,7 +15,8 @@ path = "src/lib.rs"
 serde   = { version = "1", features = ["derive"] }
 rand    = "0.10"
 sha2    = "0.11"
-argon2  = "0.5"
+argon2         = { version = "0.5", features = ["password-hash"] }
+password-hash  = { version = "0.5", features = ["getrandom"] }
 bcrypt  = "0.19"
 subtle  = "2"
 

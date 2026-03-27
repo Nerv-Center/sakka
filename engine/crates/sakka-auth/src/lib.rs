@@ -227,6 +227,76 @@ pub trait IdentityResolver: Send + Sync {
     fn unlink(&self, provider: &str, user_id: i64) -> impl std::future::Future<Output = Result<(), AuthError>> + Send;
 }
 
+// ── Network zone classification ─────────────────────────────────────────
+
+/// Network zone for MAC policy evaluation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NetworkZone {
+    Local,
+    Lan,
+    Wan,
+}
+
+impl NetworkZone {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Lan   => "lan",
+            Self::Wan   => "wan",
+        }
+    }
+}
+
+impl std::fmt::Display for NetworkZone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Classify a client IP string into a network zone.
+///
+/// - `local`: 127.0.0.0/8, ::1
+/// - `lan`: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fe80::/10
+/// - `wan`: everything else (including unparseable IPs)
+pub fn classify_ip(ip: &str) -> NetworkZone {
+    use std::net::IpAddr;
+
+    let addr: IpAddr = match ip.parse() {
+        Ok(a) => a,
+        Err(_) => return NetworkZone::Wan,
+    };
+
+    match addr {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            if v4.is_loopback() {
+                NetworkZone::Local
+            } else if octets[0] == 10
+                || (octets[0] == 172 && (16..=31).contains(&octets[1]))
+                || (octets[0] == 192 && octets[1] == 168)
+                || (octets[0] == 169 && octets[1] == 254)
+            {
+                NetworkZone::Lan
+            } else {
+                NetworkZone::Wan
+            }
+        }
+        IpAddr::V6(v6) => {
+            if v6.is_loopback() {
+                NetworkZone::Local
+            } else {
+                let segments = v6.segments();
+                if segments[0] & 0xffc0 == 0xfe80 {
+                    NetworkZone::Lan
+                } else {
+                    NetworkZone::Wan
+                }
+            }
+        }
+    }
+}
+
 // ── Tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -370,5 +440,53 @@ mod tests {
     #[test]
     fn dummy_hash_is_argon2() {
         assert!(DUMMY_HASH.starts_with("$argon2id$"), "DUMMY_HASH should be argon2id");
+    }
+
+    #[test]
+    fn classify_localhost_v4() {
+        assert_eq!(classify_ip("127.0.0.1"), NetworkZone::Local);
+    }
+
+    #[test]
+    fn classify_localhost_v6() {
+        assert_eq!(classify_ip("::1"), NetworkZone::Local);
+    }
+
+    #[test]
+    fn classify_lan_10() {
+        assert_eq!(classify_ip("10.0.0.5"), NetworkZone::Lan);
+    }
+
+    #[test]
+    fn classify_lan_172() {
+        assert_eq!(classify_ip("172.16.0.1"), NetworkZone::Lan);
+        assert_eq!(classify_ip("172.31.255.255"), NetworkZone::Lan);
+    }
+
+    #[test]
+    fn classify_lan_192() {
+        assert_eq!(classify_ip("192.168.1.100"), NetworkZone::Lan);
+    }
+
+    #[test]
+    fn classify_lan_link_local() {
+        assert_eq!(classify_ip("169.254.1.1"), NetworkZone::Lan);
+        assert_eq!(classify_ip("fe80::1"), NetworkZone::Lan);
+    }
+
+    #[test]
+    fn classify_wan() {
+        assert_eq!(classify_ip("8.8.8.8"), NetworkZone::Wan);
+        assert_eq!(classify_ip("2001:db8::1"), NetworkZone::Wan);
+    }
+
+    #[test]
+    fn classify_172_outside_lan_range() {
+        assert_eq!(classify_ip("172.32.0.1"), NetworkZone::Wan);
+    }
+
+    #[test]
+    fn classify_invalid_defaults_wan() {
+        assert_eq!(classify_ip("not-an-ip"), NetworkZone::Wan);
     }
 }
