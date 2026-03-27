@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.69.0 - 2026-03-27
+#### Features
+- (**engine**) strip EXIF metadata + prevent polyglot files on upload - (ff057c8) - 0xdev
+- (**engine**) per-account login backoff + API token hardening - (4336a84) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) add cargo-audit to CI + panic=abort in release - (eab727b) - 0xdev
+
+- - -
+
+## 0.79.0 - 2026-03-27
+### Package updates
+- engine bumped to engine-0.69.0
+### Global changes
+#### Miscellaneous Chores
+- (**engine**) add cargo-audit to CI + panic=abort in release - (eab727b) - 0xdev
+
+- - -
+
 ## engine-0.68.0 - 2026-03-27
 #### Features
 - (**engine**) migrate password hashing from bcrypt to argon2id - (98b13c7) - 0xdev
