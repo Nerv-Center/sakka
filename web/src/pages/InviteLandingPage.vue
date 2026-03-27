@@ -43,6 +43,11 @@ const registerUrl = computed(() => `/_kanri/register?token=${encodeURIComponent(
 const VALID_EFFECTS: string[] = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield']
 
 onMounted(async () => {
+  // Restore clean /invite/ URL (main.ts rewrote it to /_kanri/invite/ for router matching)
+  if (window.location.pathname.startsWith('/_kanri/invite/')) {
+    window.history.replaceState(null, '', `/invite/${token}${window.location.search}`)
+  }
+
   try {
     // Fetch invitation data and page theme in parallel
     const [inv, pageTheme] = await Promise.all([

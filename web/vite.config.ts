@@ -47,7 +47,7 @@ function proxyPublicSite(): Plugin {
       server.middlewares.use((req, res, next) => {
         const url = req.url || ''
         // Let Vite handle: SPA routes, HMR, node_modules, vite internals, and already-proxied paths
-        if (url.startsWith('/_kanri') || url.startsWith('/@') || url.startsWith('/node_modules')
+        if (url.startsWith('/_kanri') || url.startsWith('/invite/') || url.startsWith('/@') || url.startsWith('/node_modules')
             || url.startsWith('/__') || url.startsWith('/api/') || url.startsWith('/media/')
             || url.startsWith('/_preview/') || url.startsWith('/src/')) {
           return next()

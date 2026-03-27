@@ -205,7 +205,7 @@ pub async fn create(
         .unwrap_or(72);
     let ttl_secs = (ttl_hours as i64) * 3600;
 
-    let raw_token = uuid::Uuid::new_v4().to_string();
+    let raw_token = bs58::encode(uuid::Uuid::new_v4().as_bytes()).into_string();
     let token_hash = sha256_hex(&raw_token);
 
     let expires_at = chrono::Utc::now().timestamp() + ttl_secs;

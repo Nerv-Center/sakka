@@ -836,6 +836,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             .route("/_kanri", axum::routing::get(serve_cms))
             .route("/_kanri/", axum::routing::get(serve_cms))
             .route("/_kanri/{*path}", axum::routing::get(serve_cms))
+            // Public invite landing page — served as SPA with URL rewrite
+            .route("/invite/{token}", axum::routing::get(serve_cms))
             .fallback_service(fallback)
             .layer(
                 CorsLayer::new()
@@ -1202,7 +1204,10 @@ async fn tarpit_response(path: &str) -> axum::response::Response {
 }
 
 async fn serve_cms(uri: Uri) -> impl IntoResponse {
-    let raw = uri.path().strip_prefix("/_kanri").unwrap_or(uri.path());
+    let raw = uri.path()
+        .strip_prefix("/_kanri")
+        .or_else(|| uri.path().strip_prefix("/invite"))
+        .unwrap_or(uri.path());
     let path = raw.trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
 
