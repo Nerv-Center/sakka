@@ -55,6 +55,9 @@ pub struct OidcProviderMeta {
     pub token_url:    String,
     pub userinfo_url: String,
     pub scopes:       Vec<String>,
+    /// OIDC issuer URL for id_token `iss` validation. Present when loaded
+    /// via discovery; absent for manually-configured OAuth2 providers.
+    pub issuer:       Option<String>,
 }
 
 /// State stored per in-flight OIDC authorization request.
@@ -64,6 +67,8 @@ pub struct OidcFlowState {
     pub pkce_verifier: Zeroizing<String>,
     /// Absolute redirect_uri used in the authorization request.
     pub redirect_uri:  String,
+    /// Random nonce sent in the auth request, verified in the id_token.
+    pub nonce:         String,
 }
 
 /// Cached crawler policy + honeypot blocklist. Refreshed every 60 s by the
@@ -443,6 +448,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                                                 token_url: t,
                                                 userinfo_url: u,
                                                 scopes,
+                                                issuer: p.issuer_url.clone(),
                                             })
                                         }
                                         _ => {
@@ -487,6 +493,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         token_url: t,
                         userinfo_url: u,
                         scopes,
+                        issuer: None, // manual config — no issuer for id_token validation
                     })
                 } else {
                     tracing::warn!(

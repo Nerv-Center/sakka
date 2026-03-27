@@ -21,6 +21,40 @@ type ApiState = Arc<AppState>;
 // Base64url (no-padding) — used for PKCE verifier and challenge
 // ---------------------------------------------------------------------------
 
+fn base64url_decode(input: &str) -> Option<Vec<u8>> {
+    const TABLE: [u8; 128] = {
+        let mut t = [0xFFu8; 128];
+        let mut i = 0u8;
+        while i < 26 { t[(b'A' + i) as usize] = i; i += 1; }
+        i = 0;
+        while i < 26 { t[(b'a' + i) as usize] = 26 + i; i += 1; }
+        i = 0;
+        while i < 10 { t[(b'0' + i) as usize] = 52 + i; i += 1; }
+        t[b'-' as usize] = 62;
+        t[b'_' as usize] = 63;
+        t
+    };
+
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u32;
+    for &b in bytes {
+        if b == b'=' { continue; }
+        if b >= 128 { return None; }
+        let val = TABLE[b as usize];
+        if val == 0xFF { return None; }
+        buf = (buf << 6) | val as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+            buf &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 fn base64url_encode(input: &[u8]) -> String {
     const CHARS: &[u8] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -41,6 +75,68 @@ fn base64url_encode(input: &[u8]) -> String {
         i += 3;
     }
     out // no padding
+}
+
+/// Decode a JWT payload (middle segment) without signature verification.
+///
+/// Signature verification is unnecessary for the authorization code flow:
+/// the token comes directly from the provider's token endpoint via a TLS
+/// connection we initiated — not through the browser.
+fn decode_jwt_claims(jwt: &str) -> Option<serde_json::Value> {
+    let payload = jwt.split('.').nth(1)?;
+    let bytes = base64url_decode(payload)?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Validate id_token claims (iss, aud, exp, nonce).
+///
+/// Returns `Ok(())` if all checks pass, or a descriptive error string.
+/// Skips issuer check if `expected_issuer` is None (manual OAuth2 providers
+/// that don't have a configured issuer URL).
+fn validate_id_token(
+    id_token: &str,
+    expected_issuer: Option<&str>,
+    expected_audience: &str,
+    expected_nonce: &str,
+) -> Result<(), String> {
+    let claims = decode_jwt_claims(id_token)
+        .ok_or("failed to decode id_token JWT payload")?;
+
+    // iss: must match the provider's issuer URL (if known)
+    if let Some(expected_iss) = expected_issuer {
+        let iss = claims["iss"].as_str().ok_or("id_token missing iss")?;
+        let expected_trimmed = expected_iss.trim_end_matches('/');
+        let iss_trimmed = iss.trim_end_matches('/');
+        if iss_trimmed != expected_trimmed {
+            return Err(format!("id_token iss mismatch: expected {expected_trimmed}, got {iss_trimmed}"));
+        }
+    }
+
+    // aud: must contain our client_id
+    match &claims["aud"] {
+        serde_json::Value::String(s) if s == expected_audience => {}
+        serde_json::Value::Array(arr)
+            if arr.iter().any(|v| v.as_str() == Some(expected_audience)) => {}
+        _ => return Err(format!("id_token aud does not contain {expected_audience}")),
+    }
+
+    // exp: must be in the future (with 60s clock skew tolerance)
+    let exp = claims["exp"].as_u64().ok_or("id_token missing exp")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    if exp + 60 < now {
+        return Err(format!("id_token expired: exp={exp}, now={now}"));
+    }
+
+    // nonce: must match what we sent in the auth request
+    let nonce = claims["nonce"].as_str().ok_or("id_token missing nonce")?;
+    if nonce != expected_nonce {
+        return Err("id_token nonce mismatch".to_string());
+    }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -174,12 +270,19 @@ pub async fn start(
         .append_pair("code_challenge", &pkce_challenge)
         .append_pair("code_challenge_method", "S256");
 
+    // --- nonce (binds the id_token to this specific request) ---
+    let mut nonce_bytes = [0u8; 24];
+    rand::rng().fill(&mut nonce_bytes);
+    let nonce: String = nonce_bytes.iter().map(|b| format!("{b:02x}")).collect();
+    auth_url.query_pairs_mut().append_pair("nonce", &nonce);
+
     // --- store in-flight state ---
     {
         let flow = OidcFlowState {
             provider_name: meta.name.clone(),
             pkce_verifier,
             redirect_uri,
+            nonce,
         };
         let mut map = state.oidc_states.lock().await;
         let now = Instant::now();
@@ -287,6 +390,25 @@ pub async fn callback(
             return Redirect::to("/_kanri/login?oidc_error=no_access_token");
         }
     };
+
+    // --- validate id_token (iss, aud, exp, nonce) ---
+    if let Some(id_token) = token_doc["id_token"].as_str() {
+        if let Err(e) = validate_id_token(
+            id_token,
+            meta.issuer.as_deref(),
+            &meta.client_id,
+            &flow.nonce,
+        ) {
+            tracing::warn!("OIDC id_token validation failed: {e}");
+            return Redirect::to("/_kanri/login?oidc_error=id_token_invalid");
+        }
+    } else if meta.issuer.is_some() {
+        // Discovery-based OIDC providers MUST return an id_token when
+        // openid scope is requested. Missing id_token is suspicious.
+        tracing::warn!("OIDC provider '{}': no id_token in token response", meta.name);
+        return Redirect::to("/_kanri/login?oidc_error=no_id_token");
+    }
+    // Manual OAuth2 providers (no issuer) may legitimately omit id_token.
 
     // --- fetch userinfo (blocking HTTP) ---
     let userinfo_result = {
