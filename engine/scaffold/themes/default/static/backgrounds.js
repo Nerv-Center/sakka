@@ -9,9 +9,10 @@
 //     <canvas class="sakka-bg-canvas"></canvas>
 //   </div>
 //
-// 2. Auto-init from global config (injected by builder from theme settings):
-//   <script>window.__sakka_bg={effect:"starfield",target:".home",stars:800,
-//     drift:"left",speed:"slow",shooting:true,parallax:true};</script>
+// 2. Auto-init from per-page config (injected by builder from theme settings):
+//   <script src="/static/bg-config.js"></script>
+//   Sets window.__sakka_bg_scopes with site/homepage/posts scopes.
+//   Page type detected from body class: .page-home, .page-post, etc.
 //
 // Supported effects: starfield, topographic, camouflage, lava, prism,
 //   mondrian, grain, pappi
@@ -89,13 +90,32 @@
   });
 
   // Mode 2: auto-init from global config (injected by builder)
-  var globalCfg = window.__sakka_bg;
-  if (globalCfg && globalCfg.effect) {
-    var target = document.querySelector(globalCfg.target || '.home');
+  // Supports both legacy single-scope and new per-page scopes.
+  var scopes = window.__sakka_bg_scopes;
+  var legacy = window.__sakka_bg;
+
+  if (scopes) {
+    // Pick most specific scope: page-home → homepage, page-post → posts, else → site
+    var body = document.body;
+    var scope = body.classList.contains('page-home') ? 'homepage'
+              : body.classList.contains('page-post') ? 'posts'
+              : 'site';
+    var cfg = scopes[scope] || scopes['site'];
+    if (cfg && cfg.effect) {
+      var target = document.querySelector(cfg.target || 'body');
+      if (target) {
+        target.classList.add('sakka-bg-' + cfg.effect);
+        target.setAttribute('data-sakka-bg', cfg.effect);
+        initEffect(target, cfg.effect, cfg);
+      }
+    }
+  } else if (legacy && legacy.effect) {
+    // Legacy single-config format (backwards compat)
+    var target = document.querySelector(legacy.target || '.home');
     if (target) {
-      target.classList.add('sakka-bg-' + globalCfg.effect);
-      target.setAttribute('data-sakka-bg', globalCfg.effect);
-      initEffect(target, globalCfg.effect, globalCfg);
+      target.classList.add('sakka-bg-' + legacy.effect);
+      target.setAttribute('data-sakka-bg', legacy.effect);
+      initEffect(target, legacy.effect, legacy);
     }
   }
 })();

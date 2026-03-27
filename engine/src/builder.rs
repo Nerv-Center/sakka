@@ -1323,8 +1323,12 @@ fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Read per-page background effect configs from DB and inject config scripts
-/// into the appropriate HTML pages so backgrounds.js can auto-initialize.
+/// Read per-page background effect configs from DB, write a combined
+/// config script, and inject it into every HTML page.
+///
+/// backgrounds.js picks the right scope at runtime based on body class:
+///   `.page-home` → homepage scope, `.page-post` → posts scope,
+///   fallback → site scope.
 async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
     use sakka_db::settings as s;
 
@@ -1332,49 +1336,73 @@ async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<
     let effects: serde_json::Value = if let Some(raw) = s::get(pool, s::PAGE_BG_EFFECTS).await? {
         serde_json::from_str(&raw).unwrap_or_default()
     } else if let Some(raw) = s::get(pool, s::HOMEPAGE_BG_EFFECT).await? {
-        // Legacy migration: single effect → homepage override
         let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
         serde_json::json!({ "homepage": parsed })
     } else {
         return Ok(());
     };
 
-    // Page → (target CSS selector, output file)
-    let pages = [
-        ("site",     "body",  "index.html"),
-        ("homepage", ".home", "index.html"),
+    // Build combined config: scope → {effect, target, ...}
+    // Body classes: page-home → homepage, page-post → posts, else → site
+    let scopes = [
+        ("site",     "body"),
+        ("homepage", ".page-home"),
+        ("posts",    ".page-post"),
     ];
 
-    for (key, target, file) in pages {
-        let cfg = match effects.get(key) {
-            Some(v) if v.get("effect").and_then(|e| e.as_str()).unwrap_or("none") != "none" => v,
-            _ => continue,
-        };
-
-        // Merge target into config
+    let mut combined = serde_json::Map::new();
+    for (key, target) in scopes {
+        let Some(cfg) = effects.get(key) else { continue };
+        if cfg.get("effect").and_then(|e| e.as_str()).unwrap_or("none") == "none" {
+            continue;
+        }
         let mut merged = cfg.clone();
         if let Some(obj) = merged.as_object_mut() {
             obj.insert("target".to_string(), serde_json::Value::String(target.to_string()));
         }
-
-        // Write to external JS file (avoids CSP inline-script violations)
-        let static_dir = output_dir.join("static");
-        tokio::fs::create_dir_all(&static_dir).await?;
-        let js_name = format!("bg-config-{key}.js");
-        tokio::fs::write(
-            static_dir.join(&js_name),
-            format!("window.__sakka_bg={};", serde_json::to_string(&merged).unwrap_or_default()),
-        ).await?;
-
-        let script_tag = format!(r#"<script src="/static/{js_name}"></script>"#);
-        let path = output_dir.join(file);
-        if path.exists() {
-            let html = tokio::fs::read_to_string(&path).await?;
-            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
-            tokio::fs::write(&path, injected).await?;
-        }
+        combined.insert(key.to_string(), merged);
     }
 
+    if combined.is_empty() {
+        return Ok(());
+    }
+
+    // Write one combined config file (CSP-safe external script)
+    let static_dir = output_dir.join("static");
+    tokio::fs::create_dir_all(&static_dir).await?;
+    let js_content = format!(
+        "window.__sakka_bg_scopes={};",
+        serde_json::to_string(&combined).unwrap_or_default(),
+    );
+    tokio::fs::write(static_dir.join("bg-config.js"), &js_content).await?;
+
+    // Inject into every HTML file in the output tree
+    let script_tag = r#"<script src="/static/bg-config.js"></script>"#;
+    inject_script_into_all_html(output_dir, script_tag).await
+}
+
+/// Recursively inject a `<script>` tag before `</body>` in all `.html` files.
+async fn inject_script_into_all_html(dir: &Path, script_tag: &str) -> Result<()> {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let mut entries = tokio::fs::read_dir(&current).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            if path.is_dir() {
+                // Skip dotfiles and static directory
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                if !name.starts_with('.') && name != "static" {
+                    stack.push(path);
+                }
+            } else if path.extension().and_then(|e| e.to_str()) == Some("html") {
+                let html = tokio::fs::read_to_string(&path).await?;
+                if html.contains("</body>") && !html.contains("bg-config.js") {
+                    let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
+                    tokio::fs::write(&path, injected).await?;
+                }
+            }
+        }
+    }
     Ok(())
 }
 
