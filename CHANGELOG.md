@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.70.1 - 2026-03-27
+#### Bug Fixes
+- (**engine**) remove rsa vulnerability by disabling sqlx default features - (ba7640c) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) remove 6 unused dependencies - (2dc250a) - 0xdev
+
+- - -
+
+## 0.81.0 - 2026-03-27
+### Package updates
+- engine bumped to engine-0.70.1
+### Global changes
+#### Features
+- add --test command to devrun.py - (f357cf9) - 0xdev
+#### Bug Fixes
+- (**engine**) remove rsa vulnerability by disabling sqlx default features - (ba7640c) - 0xdev
+- CI audit runs from workspace root + restore release profile - (a851c2b) - 0xdev
+- allow CDLA-Permissive-2.0 license in cargo-deny - (ef8162a) - 0xdev
+- migrate woodpecker secrets to environment.from_secret - (65f5165) - 0xdev
+#### Documentation
+- add docker-compose for Sakka + MinIO deployment - (e024c63) - 0xdev
+
+- - -
+
 ## web-0.72.0 - 2026-03-27
 #### Features
 - (**web**) MAC policy admin UI in Security settings - (a214432) - 0xdev
