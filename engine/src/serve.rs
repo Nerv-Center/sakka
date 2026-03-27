@@ -27,6 +27,7 @@ use sakka_db as db;
 use sakka_media as media;
 use sakka_media::MediaBackend;
 use sakka_security::crawlers::{self, CrawlerFlags, CrawlerPolicy};
+use sakka_security::login_backoff::LoginBackoff;
 use sakka_security::rate_limit::RateLimiter;
 
 #[derive(Embed)]
@@ -153,6 +154,9 @@ pub struct AppState {
     pub auth_rate_limiter: RateLimiter,
     /// Rate limiter for write/mutation endpoints (60 req/min).
     pub write_rate_limiter: RateLimiter,
+    /// Per-username exponential backoff for failed login attempts.
+    /// Slows brute-force regardless of source IP (complements per-IP rate limiter).
+    pub login_backoff: Arc<LoginBackoff>,
     pub package_cache: Arc<PackageCache>,
     pub pool: sqlx::SqlitePool,
     /// In-memory session cache — serves authenticated requests from memory
@@ -512,6 +516,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
             auth_rate_limiter: RateLimiter::new(10, std::time::Duration::from_secs(15 * 60)),
             write_rate_limiter: RateLimiter::new(60, std::time::Duration::from_secs(60)),
+            login_backoff: Arc::new(LoginBackoff::new(
+                std::time::Duration::from_secs(60),   // max delay: 60s
+                std::time::Duration::from_secs(1800),  // expiry: 30 min
+                10_000,                                 // max tracked usernames
+            )),
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
             session_cache: Arc::new(SessionCache::new()),
@@ -675,6 +684,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // - OIDC exchange codes: 60-second TTL
         // - MFA pending states: 5-minute TTL
         // - TOTP setup pending: 10-minute TTL
+        // - Login backoff: 30-minute expiry
         {
             let reg_states     = state.webauthn_reg_states.clone();
             let auth_states    = state.webauthn_auth_states.clone();
@@ -684,6 +694,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let totp_pending   = state.totp_pending.clone();
             let preview_store  = state.preview_store.clone();
             let session_cache  = state.session_cache.clone();
+            let login_backoff  = state.login_backoff.clone();
             let ip_reputation  = state.ip_reputation.clone();
             let cleanup_pool   = pool.clone();
             let cleanup_fw_pool = state.firewall_pool.clone();
@@ -704,6 +715,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     totp_pending.lock().await.retain(|_, (_, ts)| *ts > cutoff_10m);
                     preview_store.lock().await.retain(|_, (_, ts)| *ts > cutoff_60s);
                     session_cache.sweep_expired().await;
+                    login_backoff.sweep_expired();
                     // Refresh block lists (each internally rate-limited)
                     if let Some(ref checker) = ip_reputation {
                         checker.refresh_lists();

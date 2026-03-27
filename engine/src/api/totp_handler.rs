@@ -290,6 +290,7 @@ mod tests {
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
             auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
             write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             session_cache:     Arc::new(crate::serve::SessionCache::new()),
             pool,
@@ -329,7 +330,7 @@ mod tests {
     }
 
     async fn create_user(state: &AppState) -> i64 {
-        let hash = bcrypt::hash("password12345", bcrypt::DEFAULT_COST).unwrap();
+        let hash = crate::api::auth_core::hash_password("password12345").unwrap();
         sakka_db::users::create(&state.pool, "testuser", &hash, sakka_db::users::Role::Admin)
             .await
             .unwrap()

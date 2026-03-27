@@ -74,13 +74,13 @@ pub async fn lsp_ws_handler(
                 .flatten()
                 .is_some();
 
-        // 3. Global bcrypt API token (backwards compat for CLI/scripts).
+        // 3. Global API token (backwards compat for CLI/scripts).
         let api_ok = if !ticket_ok && !session_ok {
             if let Some(hash) = state.api_token_hash.as_deref() {
                 let hash = hash.to_owned();
                 let token = token.to_owned();
                 tokio::task::spawn_blocking(move || {
-                    bcrypt::verify(token, &hash).unwrap_or(false)
+                    super::auth::verify_password(&token, &hash)
                 }).await.unwrap_or(false)
             } else {
                 false

@@ -267,7 +267,8 @@ fn token_set(project_dir: &Path) -> Result<()> {
         return Err(anyhow!("Token cannot be empty"));
     }
 
-    let hash = bcrypt::hash(token, bcrypt::DEFAULT_COST)?;
+    let hash = crate::api::auth_core::hash_password(token)
+        .map_err(|e| anyhow!("{e}"))?;
     config.api_token_hash = Some(hash);
 
     config.save(project_dir)?;
@@ -287,7 +288,8 @@ fn token_generate(project_dir: &Path) -> Result<()> {
         .map(char::from)
         .collect();
 
-    let hash = bcrypt::hash(&token, bcrypt::DEFAULT_COST)?;
+    let hash = crate::api::auth_core::hash_password(&token)
+        .map_err(|e| anyhow!("{e}"))?;
     config.api_token_hash = Some(hash);
 
     config.save(project_dir)?;

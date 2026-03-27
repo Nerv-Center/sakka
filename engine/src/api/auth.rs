@@ -67,6 +67,12 @@ pub async fn login(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<LoginRequest>,
 ) -> Result<axum::response::Response, ApiError> {
+    // Per-username exponential backoff (complements per-IP rate limiter).
+    let backoff_delay = state.login_backoff.delay_for(&body.username);
+    if !backoff_delay.is_zero() {
+        tokio::time::sleep(backoff_delay).await;
+    }
+
     let user_opt = sakka_db::users::find_by_username(&state.pool, &body.username).await?;
 
     let (user, hash) = match user_opt {
@@ -93,6 +99,8 @@ pub async fn login(
     let user = match (user, password_ok) {
         (Some(u), true) => u,
         _ => {
+            state.login_backoff.record_failure(&body.username);
+
             // Fire-and-forget audit event: failed login (user_id unknown)
             let pool = state.pool.clone();
             let ip_clone = ip.clone();
@@ -111,6 +119,8 @@ pub async fn login(
             ));
         }
     };
+
+    state.login_backoff.record_success(&body.username);
 
     // --- Transparent rehash: upgrade legacy bcrypt → argon2id ---
     if needs_rehash(&hash) {
@@ -479,6 +489,7 @@ mod tests {
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
             auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
             write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             session_cache:     Arc::new(crate::serve::SessionCache::new()),
             pool,
@@ -774,7 +785,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
         // Create admin to exit bootstrap mode (registration_open stays false)
         let pool = state.pool.clone();
-        let ph = bcrypt::hash("adminpass12345", bcrypt::DEFAULT_COST).unwrap();
+        let ph = hash_password("adminpass12345").unwrap();
         sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
             .await
             .unwrap();
@@ -801,7 +812,7 @@ mod tests {
         let pool = state.pool.clone();
 
         // Create admin to exit bootstrap
-        let ph = bcrypt::hash("adminpass12345", bcrypt::DEFAULT_COST).unwrap();
+        let ph = hash_password("adminpass12345").unwrap();
         let admin_id = sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
             .await
             .unwrap();

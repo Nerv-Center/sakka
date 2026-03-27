@@ -443,7 +443,7 @@ async fn find_or_create_user(
             .await?
             .is_none()
         {
-            // `"*"` is not a valid bcrypt hash — bcrypt::verify will always return Err/false,
+            // `"*"` is not a valid hash — verify_password always returns false,
             // so password-based login is impossible for OIDC-only accounts.
             let uid = sakka_db::users::create(
                 &state.pool,

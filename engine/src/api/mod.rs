@@ -284,16 +284,14 @@ async fn auth_middleware(
             }
     }
 
-    // 3. Slow path: global bcrypt API token (for CLI/scripting only).
-    //    spawn_blocking: bcrypt::verify is ~300ms CPU-bound; blocking the async
+    // 3. Slow path: global API token (for CLI/scripting only).
+    //    spawn_blocking: password verification is CPU-bound; blocking the async
     //    executor here would starve every other in-flight request.
     //    Browser requests are rejected — the global token is a master key meant
     //    for curl/scripts, not browser localStorage.
+    //    Rate-limited via auth_rate_limiter to prevent CPU exhaustion from
+    //    brute-force attempts against the bcrypt-verified global token.
     if let Some(ref hash) = state.api_token_hash {
-        // Reject browser-originated requests using the global API token.
-        // Browsers send User-Agent starting with "Mozilla/" — scripts use
-        // curl, wget, or custom UAs. This prevents the token from being
-        // pasted into localStorage and used as a browser session.
         let ua = req.headers()
             .get("user-agent")
             .and_then(|v| v.to_str().ok())
@@ -301,10 +299,22 @@ async fn auth_middleware(
         let is_browser = ua.starts_with("Mozilla/");
 
         if !is_browser {
+            // Gate the expensive verify behind the auth rate limiter
+            // (10 req/15 min per IP) to prevent CPU exhaustion.
+            let ip = req
+                .extensions()
+                .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
+                .map(|ci| ci.0.ip())
+                .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+
+            if !state.auth_rate_limiter.check(ip) {
+                return unauthorized_response();
+            }
+
             let token_owned = token.to_string();
             let hash_owned = hash.clone();
             let ok = tokio::task::spawn_blocking(move || {
-                bcrypt::verify(&token_owned, &hash_owned).unwrap_or(false)
+                auth::verify_password(&token_owned, &hash_owned)
             })
             .await
             .unwrap_or(false);
@@ -859,7 +869,7 @@ mod tests {
                 tmp,
             )
             .unwrap();
-            let hash = bcrypt::hash(RAW_TOKEN, 4).expect("bcrypt hash");
+            let hash = auth::hash_password(RAW_TOKEN).expect("hash password");
             Arc::new(AppState {
                 project_dir:       tmp.to_path_buf(),
                 output_dir:        tmp.join("public"),
@@ -869,6 +879,7 @@ mod tests {
                 rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
                 auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
                 write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
                 package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             session_cache:     Arc::new(crate::serve::SessionCache::new()),
                 pool,
