@@ -7,6 +7,9 @@ publish = false
 [lints]
 workspace = true
 
+[package.metadata.cargo-machete]
+ignored = ["rquickjs", "sakka-monitor"]
+
 [dependencies]
 # Always present — needed by CLI commands and build pipeline
 sakka-content = { path = "crates/sakka-content" }
@@ -42,8 +45,6 @@ walkdir            = "2"
 slug               = "0.1"
 chrono             = "0.4"
 anyhow             = "1"
-argon2             = "0.5"
-bcrypt             = "0.19"
 zeroize            = { version = "1", features = ["derive"] }
 rand               = "0.10"
 sha2               = "0.11"

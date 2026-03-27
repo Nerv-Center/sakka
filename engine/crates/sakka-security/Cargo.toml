@@ -21,7 +21,6 @@ ureq = "3"
 maxminddb = "0.27"
 
 # Security headers
-axum-core = "0.5"
 http = "1"
 url = "2"
 
