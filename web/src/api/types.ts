@@ -258,6 +258,7 @@ export interface UpdateSettings {
   geoip_path?: string
   geoip_blocked_countries?: string
   geoip_allowed_countries?: string
+  mac_config?: string
 }
 
 export interface CustomSnippet {
