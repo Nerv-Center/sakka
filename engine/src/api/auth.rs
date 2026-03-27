@@ -81,7 +81,7 @@ pub async fn login(
     // bcrypt::verify is a CPU-bound ~300ms operation. Running it on the async
     // executor would block the thread and starve other tasks. spawn_blocking
     // offloads it to tokio's dedicated blocking thread pool.
-    let password = body.password.clone();
+    let password = zeroize::Zeroizing::new(body.password.clone());
     let password_ok = tokio::task::spawn_blocking(move || {
         bcrypt::verify(&password, &hash).unwrap_or(false)
     })

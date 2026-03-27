@@ -8,6 +8,8 @@ use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use zeroize::Zeroizing;
+
 use crate::serve::{AppState, OidcFlowState};
 
 use super::auth::{AuthResponse, UserInfo, SESSION_TTL_SECS};
@@ -143,7 +145,7 @@ pub async fn start(
     // --- PKCE ---
     let mut verifier_bytes = [0u8; 32];
     rand::rng().fill(&mut verifier_bytes);
-    let pkce_verifier = base64url_encode(&verifier_bytes);
+    let pkce_verifier = Zeroizing::new(base64url_encode(&verifier_bytes));
 
     let challenge_bytes = Sha256::digest(pkce_verifier.as_bytes());
     let pkce_challenge = base64url_encode(&challenge_bytes);
@@ -354,7 +356,7 @@ pub async fn callback(
         if map.len() >= 200 {
             return Redirect::to("/_kanri/login?oidc_error=too_many_requests");
         }
-        map.insert(exchange_code.clone(), (session_token, user_id, now));
+        map.insert(exchange_code.clone(), (Zeroizing::new(session_token), user_id, now));
     }
 
     let dest = format!("/_kanri/login?oidc_code={exchange_code}");
@@ -388,7 +390,7 @@ pub async fn exchange(
         .ok_or_else(|| ApiError::bad_request("user no longer exists"))?;
 
     Ok(Json(AuthResponse {
-        token: session_token,
+        token: (*session_token).clone(),
         user: UserInfo {
             id:           user.id,
             username:     user.username,

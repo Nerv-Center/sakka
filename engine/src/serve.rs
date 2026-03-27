@@ -17,6 +17,8 @@ use tower_http::trace::TraceLayer;
 
 use std::collections::HashMap;
 
+use zeroize::Zeroizing;
+
 use crate::api;
 use crate::api::packages::PackageCache;
 use crate::builder;
@@ -47,7 +49,7 @@ pub struct OidcProviderMeta {
     pub name:         String,
     pub display_name: String,
     pub client_id:    String,
-    pub client_secret: String,
+    pub client_secret: Zeroizing<String>,
     pub auth_url:     String,
     pub token_url:    String,
     pub userinfo_url: String,
@@ -58,7 +60,7 @@ pub struct OidcProviderMeta {
 pub struct OidcFlowState {
     pub provider_name: String,
     /// PKCE code verifier (random bytes, base64url-encoded, no padding).
-    pub pkce_verifier: String,
+    pub pkce_verifier: Zeroizing<String>,
     /// Absolute redirect_uri used in the authorization request.
     pub redirect_uri:  String,
 }
@@ -190,14 +192,14 @@ pub struct AppState {
     /// Short-lived exchange codes after OIDC callback.
     /// Key = 64-char code; value = (raw_session_token, user_id, creation Instant).
     /// Single-use: removed on first successful exchange. Evicted after 60 s.
-    pub oidc_exchange_codes: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (String, i64, std::time::Instant)>>>,
+    pub oidc_exchange_codes: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (Zeroizing<String>, i64, std::time::Instant)>>>,
     /// In-flight MFA verification states after a successful password login for TOTP-enrolled users.
     /// Key = random 48-char token; value = (user_id, creation Instant). TTL: 5 minutes.
     /// The frontend redeems this token alongside a TOTP code to obtain a full session.
     pub mfa_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (i64, std::time::Instant)>>>,
     /// Pending TOTP secrets during the setup wizard (not yet confirmed by the user).
     /// Key = user_id; value = (base32_secret, creation Instant). TTL: 10 minutes.
-    pub totp_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<i64, (String, std::time::Instant)>>>,
+    pub totp_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<i64, (Zeroizing<String>, std::time::Instant)>>>,
     /// Short-lived single-use HTML preview pages for the theme editor.
     /// Key = sha256(raw_token); value = (html_string, creation Instant). TTL: 60 s.
     /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
@@ -375,7 +377,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let mut resolved = Vec::new();
             for p in &config.oidc {
                 let client_secret = match &p.client_secret {
-                    Some(s) => s.clone(),
+                    Some(s) => Zeroizing::new(s.clone()),
                     None => {
                         tracing::warn!(
                             "OIDC provider '{}': no client_secret configured, skipping",

@@ -73,6 +73,7 @@ slug               = "0.1"
 chrono             = "0.4"
 anyhow             = "1"
 bcrypt             = "0.19"
+zeroize            = { version = "1", features = ["derive"] }
 rand               = "0.10"
 sha2               = "0.11"
 sqlx               = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite"], optional = true }

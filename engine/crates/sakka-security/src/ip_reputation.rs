@@ -104,12 +104,12 @@ trait ReputationProvider: Send + Sync {
 // ── AbuseIPDB provider ─────────────────────────────────────────────────────
 
 struct AbuseIpDb {
-    api_key: String,
+    api_key: zeroize::Zeroizing<String>,
 }
 
 impl AbuseIpDb {
     fn new(api_key: String) -> Self {
-        Self { api_key }
+        Self { api_key: zeroize::Zeroizing::new(api_key) }
     }
 }
 
@@ -133,7 +133,7 @@ impl ReputationProvider for AbuseIpDb {
         let resp = ureq::get("https://api.abuseipdb.com/api/v2/check")
             .query("ipAddress", ip.to_string())
             .query("maxAgeInDays", "90")
-            .header("Key", &self.api_key)
+            .header("Key", self.api_key.as_str())
             .header("Accept", "application/json")
             .call()
             .map_err(|e| format!("abuseipdb request failed: {e}"))?;
@@ -154,14 +154,13 @@ impl ReputationProvider for AbuseIpDb {
 
 struct CrowdSec {
     base_url: String,
-    api_key: String,
+    api_key: zeroize::Zeroizing<String>,
 }
 
 impl CrowdSec {
     fn new(base_url: String, api_key: String) -> Self {
-        // Strip trailing slash
         let base_url = base_url.trim_end_matches('/').to_string();
-        Self { base_url, api_key }
+        Self { base_url, api_key: zeroize::Zeroizing::new(api_key) }
     }
 }
 
@@ -180,7 +179,7 @@ impl ReputationProvider for CrowdSec {
         let url = format!("{}/v1/decisions", self.base_url);
         let resp = ureq::get(&url)
             .query("ip", ip.to_string())
-            .header("X-Api-Key", &self.api_key)
+            .header("X-Api-Key", self.api_key.as_str())
             .header("Accept", "application/json")
             .call()
             .map_err(|e| format!("crowdsec request failed: {e}"))?;

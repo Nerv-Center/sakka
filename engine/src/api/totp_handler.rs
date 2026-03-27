@@ -171,7 +171,7 @@ pub async fn setup_start(
         let now = Instant::now();
         map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(600));
         if map.len() >= 100 { return Err(ApiError::too_many_requests()); }
-        map.insert(auth_user.id, (base32.clone(), now));
+        map.insert(auth_user.id, (zeroize::Zeroizing::new(base32.clone()), now));
     }
 
     Ok(Json(serde_json::json!({
