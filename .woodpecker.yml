@@ -121,3 +121,22 @@ steps:
         - dist/checksums-sha256.txt.minisig
       title: ${CI_COMMIT_TAG}
     depends_on: [sign]
+
+  # ── Publish container image ────────────────────────────────────────────
+  # Builds the Containerfile and pushes to Codeberg's container registry.
+  # Uses Kaniko (rootless, no privileged mode needed on hosted CI).
+
+  publish-image:
+    image: plugins/kaniko
+    when:
+      - event: tag
+    settings:
+      repo: codeberg.org/0xdev/sakka
+      registry: codeberg.org
+      tags: latest,${CI_COMMIT_TAG}
+      dockerfile: Containerfile
+      username:
+        from_secret: codeberg_user
+      password:
+        from_secret: codeberg_token
+    depends_on: [test-engine, test-web]

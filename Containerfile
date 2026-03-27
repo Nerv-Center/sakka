@@ -24,7 +24,7 @@ COPY web/ ./
 RUN npm run build
 
 # ── Stage 2: backend ─────────────────────────────────────────────────────────
-FROM docker.io/library/rust:1.89-bookworm AS backend
+FROM docker.io/library/rust:1.94-bookworm AS backend
 
 ARG S3=false
 ARG ANALYTICS=false
