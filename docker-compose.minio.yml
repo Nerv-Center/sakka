@@ -1,0 +1,61 @@
+# Sakka + MinIO — self-hosted CMS with S3 media storage
+#
+# Usage:
+#   docker compose -f docker-compose.minio.yml up -d
+#   podman-compose -f docker-compose.minio.yml up -d
+#
+# First run:
+#   1. Open MinIO console at http://localhost:9001
+#   2. Login with minioadmin / minioadmin (change in production!)
+#   3. Create a bucket named "sakka-media"
+#   4. Create a service account, note the access key + secret key
+#   5. Update the S3 credentials in your site's .secrets.toml
+#
+# Sakka will be available at http://localhost:4444
+#
+# Add to your site's sakka.toml:
+#
+#   [media]
+#   backend = "s3"
+#   endpoint = "http://minio:9000"
+#   bucket = "sakka-media"
+#   region = "us-east-1"
+#   public_url = "http://localhost:9000/sakka-media"
+#   path_style = true
+#
+# Add to your site's .secrets.toml:
+#
+#   [media]
+#   access_key = "your-access-key"
+#   secret_key = "your-secret-key"
+
+services:
+  sakka:
+    build:
+      context: .
+      args:
+        S3: "true"
+        MEDIA_TOOLS: "true"
+    ports:
+      - "4444:4444"
+    volumes:
+      - ./mysite:/site:Z
+    depends_on:
+      - minio
+    restart: unless-stopped
+
+  minio:
+    image: quay.io/minio/minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web console
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+volumes:
+  minio-data:
