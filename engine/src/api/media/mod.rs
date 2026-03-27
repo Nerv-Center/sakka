@@ -246,6 +246,22 @@ pub async fn upload(
             validate_svg_safe(&data, &file_name)?;
         }
 
+        // Strip EXIF/XMP/IPTC metadata and re-encode images to prevent
+        // polyglot file attacks. Decodes to raw pixels (discards all
+        // non-pixel data) then re-encodes in the original format.
+        let data = match media::convert::sanitize_image(&data, &file_name) {
+            Ok(Some(clean)) => {
+                tracing::debug!("sanitized image: {} ({} → {} bytes)", file_name, data.len(), clean.len());
+                clean.into()
+            }
+            Ok(None) => data, // not an image format we sanitize (GIF, SVG, video)
+            Err(e) => {
+                return Err(ApiError::bad_request(format!(
+                    "image sanitization failed for '{}': {e}", file_name
+                )));
+            }
+        };
+
         // Apply space prefix if provided
         let scoped_name = match &space_prefix {
             Some(space) => format!("{}/{}", space, file_name),

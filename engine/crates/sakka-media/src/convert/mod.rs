@@ -14,6 +14,7 @@ pub mod image;
 pub mod probe;
 pub mod video;
 
+pub use image::sanitize_image;
 pub use probe::{MediaKind, is_image_convertible, is_video_convertible};
 
 /// The directory name inside media/ where variants are stored.
