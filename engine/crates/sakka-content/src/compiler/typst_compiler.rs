@@ -3,6 +3,8 @@ use std::path::Path;
 use anyhow::{anyhow, Result};
 use typst_as_lib::{TypstAsLibError, TypstEngine};
 
+use super::sanitize::sanitize_html;
+
 /// Sakka's built-in Typst helper library, injected as a virtual file.
 /// Authors use it via: #import "sakka.typ": youtube, web-img, accordion, sort-table, wikilink
 pub const SAKKA_HELPERS: &str = include_str!("sakka_helpers.typ");
@@ -156,7 +158,7 @@ pub fn compile_typst(
 
     let body = extract_body(&html);
     postprocess_warnings(&body);
-    Ok(body)
+    Ok(sanitize_html(&body))
 }
 
 /// Post-compilation warnings for patterns that indicate suboptimal output.
