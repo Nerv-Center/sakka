@@ -7,6 +7,7 @@ members = [
     "crates/sakka-analytics",
     "crates/sakka-monitor",
     "crates/sakka-security",
+    "crates/sakka-auth",
 ]
 exclude = ["fuzz"]
 
@@ -58,6 +59,9 @@ sakka-monitor = { path = "crates/sakka-monitor", optional = true }
 
 # Security: rate limiting, crawlers, IP reputation, headers
 sakka-security = { path = "crates/sakka-security" }
+
+# Portable auth types, validation, password hashing (argon2id)
+sakka-auth = { path = "crates/sakka-auth" }
 
 # Binary-layer deps: CLI, auth handlers, API middleware
 rayon              = "1"

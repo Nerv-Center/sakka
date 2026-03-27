@@ -1,0 +1,23 @@
+[package]
+name    = "sakka-auth"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "sakka_auth"
+path = "src/lib.rs"
+
+[dependencies]
+serde   = { version = "1", features = ["derive"] }
+rand    = "0.10"
+sha2    = "0.11"
+argon2  = "0.5"
+bcrypt  = "0.19"
+subtle  = "2"
+
+[dev-dependencies]
+proptest = "1"
