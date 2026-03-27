@@ -2,6 +2,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.68.0 - 2026-03-27
+#### Features
+- (**engine**) migrate password hashing from bcrypt to argon2id - (98b13c7) - 0xdev
+- (**engine**) zero secrets in memory on drop via zeroize - (c9c1991) - 0xdev
+- (**engine**) add HTML sanitization to Typst output via ammonia - (776ff23) - 0xdev
+#### Documentation
+- add dual license files and README - (2f17e7a) - 0xdev
+
+- - -
+
+## 0.78.0 - 2026-03-27
+### Package updates
+- engine bumped to engine-0.68.0
+### Global changes
+#### Documentation
+- add dual license files and README - (2f17e7a) - 0xdev
+
+- - -
+
 ## engine-0.67.1 - 2026-03-25
 #### Bug Fixes
 - (**engine**) accept localhost + 127.0.0.1 for passkey in dev mode - (1b9fc9e) - 0xdev
