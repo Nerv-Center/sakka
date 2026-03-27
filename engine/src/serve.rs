@@ -329,9 +329,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             tracing::warn!("media manifest migration failed (non-fatal): {}", e);
         }
 
-        // Pre-warm the dummy bcrypt hash used for timing-safe login. This
-        // triggers the LazyLock computation now (~300ms) rather than on the
-        // first login request for a non-existent user.
+        // Pre-warm the dummy argon2id hash used for timing-safe login. This
+        // triggers the LazyLock computation now rather than on the first
+        // login request for a non-existent user.
         let _ = &*crate::api::auth::DUMMY_HASH;
 
         // Build the WebAuthn instance. RP ID and origin are derived from

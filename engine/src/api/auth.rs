@@ -17,6 +17,7 @@ pub use super::auth_core::{
     AuthResponse, AuthUser, UserInfo,
     DUMMY_HASH, SESSION_TTL_SECS,
     generate_token, sha256_hex, build_auth_response,
+    hash_password, verify_password, needs_rehash,
 };
 
 // ---------------------------------------------------------------------------
@@ -73,17 +74,18 @@ pub async fn login(
             let h = u.password_hash.clone();
             (Some(u), h)
         }
-        // Use the pre-computed valid dummy hash so bcrypt runs the full cost
-        // regardless — prevents user enumeration via response-time measurement.
+        // Use the pre-computed dummy hash so the password verifier runs the
+        // full cost regardless — prevents user enumeration via timing.
         None => (None, DUMMY_HASH.clone()),
     };
 
-    // bcrypt::verify is a CPU-bound ~300ms operation. Running it on the async
-    // executor would block the thread and starve other tasks. spawn_blocking
-    // offloads it to tokio's dedicated blocking thread pool.
+    // Password verification is CPU-bound (~100ms argon2, ~300ms bcrypt).
+    // spawn_blocking offloads it to tokio's blocking thread pool.
     let password = zeroize::Zeroizing::new(body.password.clone());
-    let password_ok = tokio::task::spawn_blocking(move || {
-        bcrypt::verify(&password, &hash).unwrap_or(false)
+    let hash_c = hash.clone();
+    let password_ok = tokio::task::spawn_blocking({
+        let pw = password.clone();
+        move || verify_password(&pw, &hash_c)
     })
     .await
     .unwrap_or(false);
@@ -109,6 +111,21 @@ pub async fn login(
             ));
         }
     };
+
+    // --- Transparent rehash: upgrade legacy bcrypt → argon2id ---
+    if needs_rehash(&hash) {
+        let pw = password.clone();
+        let pool = state.pool.clone();
+        let uname = user.username.clone();
+        tokio::spawn(async move {
+            if let Ok(new_hash) = tokio::task::spawn_blocking(move || hash_password(&pw))
+                .await
+                .unwrap_or(Err(super::auth_core::AuthError::Internal("join".into())))
+            {
+                let _ = sakka_db::users::update_password(&pool, &uname, &new_hash).await;
+            }
+        });
+    }
 
     // --- TOTP check ---
     // If the user has TOTP enrolled, don't issue a session yet. Instead,
@@ -288,11 +305,11 @@ pub async fn register(
     // --- Create user ---
     let password_for_hash = body.password.clone();
     let password_hash = tokio::task::spawn_blocking(move || {
-        bcrypt::hash(&password_for_hash, bcrypt::DEFAULT_COST)
+        hash_password(&password_for_hash)
     })
     .await
     .map_err(|e| anyhow::anyhow!("spawn_blocking join error: {e}"))?
-    .map_err(|e| anyhow::anyhow!("bcrypt error: {e}"))?;
+    .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
 
     let role_enum = match role.as_str() {
         "admin"  => sakka_db::users::Role::Admin,
@@ -935,13 +952,13 @@ mod tests {
     async fn test_register_password_too_long() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        // 73 chars — one over bcrypt's 72-byte truncation limit.
+        // 257 chars — one over the 256-char limit.
         let err = register(
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "newuser".to_string(),
-                password:         "p".repeat(73),
+                password:         "p".repeat(257),
                 invitation_token: None,
                 email: None,
             }),

@@ -123,14 +123,14 @@ pub fn validate_username(username: &str) -> Result<(), AuthError> {
     Ok(())
 }
 
-/// Validate a password length (8–72 chars, bcrypt limit).
+/// Validate a password length (8–256 chars).
 pub fn validate_password(password: &str) -> Result<(), AuthError> {
     if password.len() < 8 {
         return Err(AuthError::Validation("password must be at least 8 characters".into()));
     }
-    if password.len() > 72 {
+    if password.len() > 256 {
         return Err(AuthError::Validation(
-            "password must be at most 72 characters (bcrypt limit)".into(),
+            "password must be at most 256 characters".into(),
         ));
     }
     Ok(())
@@ -157,11 +157,55 @@ pub fn sha256_hex(input: &str) -> String {
         .collect()
 }
 
-/// Pre-computed bcrypt dummy hash for timing-safe login.
+/// Pre-computed argon2id dummy hash for timing-safe login.
+///
+/// When a login attempt targets a non-existent user, this hash is verified
+/// instead — ensuring the response time is indistinguishable from a real
+/// (but wrong) password attempt, preventing user enumeration.
 pub static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
-    bcrypt::hash("__sakka_dummy_timing_password__", bcrypt::DEFAULT_COST)
-        .expect("bcrypt failed to compute dummy hash")
+    hash_password("__sakka_dummy_timing_password__")
+        .expect("argon2 failed to compute dummy hash")
 });
+
+// ── Password hashing (argon2id) ─────────────────────────────────────────
+
+/// Hash a password with argon2id using OWASP-recommended parameters
+/// (19 MiB memory, 2 iterations, 1 thread).
+///
+/// New registrations and password resets use this. Existing bcrypt hashes
+/// are transparently rehashed on the next successful login.
+pub fn hash_password(password: &str) -> Result<String, AuthError> {
+    use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
+
+    let salt = SaltString::generate(&mut argon2::password_hash::rand_core::OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|h| h.to_string())
+        .map_err(|e| AuthError::Internal(format!("argon2 hash failed: {e}")))
+}
+
+/// Verify a password against either an argon2id or bcrypt hash.
+///
+/// Hash format is detected by prefix: `$argon2` → argon2, `$2` → bcrypt.
+/// Unknown formats (including the `"*"` dummy for OIDC-only accounts)
+/// always return false.
+pub fn verify_password(password: &str, hash: &str) -> bool {
+    if hash.starts_with("$argon2") {
+        use argon2::{Argon2, PasswordHash, PasswordVerifier};
+        let Ok(parsed) = PasswordHash::new(hash) else { return false };
+        Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok()
+    } else if hash.starts_with("$2") {
+        bcrypt::verify(password, hash).unwrap_or(false)
+    } else {
+        false
+    }
+}
+
+/// True if the hash uses legacy bcrypt and should be rehashed to argon2id
+/// on the next successful login.
+pub fn needs_rehash(hash: &str) -> bool {
+    hash.starts_with("$2")
+}
 
 // ── Identity resolution trait ───────────────────────────────────────────────
 
@@ -319,7 +363,57 @@ mod tests {
 
     #[test]
     fn validate_password_too_long() {
-        assert!(validate_password(&"a".repeat(73)).is_err());
+        assert!(validate_password(&"a".repeat(257)).is_err());
+    }
+
+    #[test]
+    fn validate_password_former_bcrypt_limit_ok() {
+        // 73 chars was the old bcrypt limit — should pass now with argon2
+        assert!(validate_password(&"a".repeat(73)).is_ok());
+    }
+
+    #[test]
+    fn hash_password_produces_argon2id() {
+        let hash = hash_password("testpassword").unwrap();
+        assert!(hash.starts_with("$argon2id$"), "should produce argon2id hash, got: {hash}");
+    }
+
+    #[test]
+    fn verify_password_argon2() {
+        let hash = hash_password("correcthorse").unwrap();
+        assert!(verify_password("correcthorse", &hash));
+        assert!(!verify_password("wrongpassword", &hash));
+    }
+
+    #[test]
+    fn verify_password_bcrypt_legacy() {
+        let hash = bcrypt::hash("oldpassword", 4).unwrap();
+        assert!(verify_password("oldpassword", &hash));
+        assert!(!verify_password("wrongpassword", &hash));
+    }
+
+    #[test]
+    fn verify_password_unknown_format_fails() {
+        assert!(!verify_password("anything", "*"));
+        assert!(!verify_password("anything", "not-a-hash"));
+        assert!(!verify_password("anything", ""));
+    }
+
+    #[test]
+    fn needs_rehash_bcrypt() {
+        let hash = bcrypt::hash("password", 4).unwrap();
+        assert!(needs_rehash(&hash), "bcrypt hash should need rehash");
+    }
+
+    #[test]
+    fn needs_rehash_argon2_no() {
+        let hash = hash_password("password").unwrap();
+        assert!(!needs_rehash(&hash), "argon2 hash should not need rehash");
+    }
+
+    #[test]
+    fn dummy_hash_is_argon2() {
+        assert!(DUMMY_HASH.starts_with("$argon2id$"), "DUMMY_HASH should be argon2id");
     }
 
     #[test]

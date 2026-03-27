@@ -72,6 +72,7 @@ walkdir            = "2"
 slug               = "0.1"
 chrono             = "0.4"
 anyhow             = "1"
+argon2             = "0.5"
 bcrypt             = "0.19"
 zeroize            = { version = "1", features = ["derive"] }
 rand               = "0.10"

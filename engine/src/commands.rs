@@ -328,11 +328,12 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
     if password.len() < 8 {
         return Err(anyhow!("Password must be at least 8 characters"));
     }
-    if password.len() > 72 {
-        return Err(anyhow!("Password must be at most 72 characters"));
+    if password.len() > 256 {
+        return Err(anyhow!("Password must be at most 256 characters"));
     }
 
-    let new_hash = bcrypt::hash(password, bcrypt::DEFAULT_COST)?;
+    let new_hash = crate::api::auth_core::hash_password(password)
+        .map_err(|e| anyhow!("{e}"))?;
 
     let rt = tokio::runtime::Runtime::new()?;
     let found = rt.block_on(async {
