@@ -82,7 +82,9 @@ steps:
     image: alpine
     when:
       - event: tag
-    secrets: [minisign_key]
+    environment:
+      MINISIGN_KEY:
+        from_secret: minisign_key
     commands:
       - apk add --no-cache minisign
       # Write the private key from secret to a temp file
