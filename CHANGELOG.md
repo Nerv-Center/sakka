@@ -2,6 +2,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.69.1 - 2026-03-27
+#### Bug Fixes
+- (**engine**) validate OIDC id_token claims + add nonce - (37925d2) - 0xdev
+- (**engine**) use constant-time comparison for TOTP verification - (4b7bf23) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) add cargo-fuzz targets for security-critical paths - (6830871) - 0xdev
+
+- - -
+
+## 0.79.1 - 2026-03-27
+### Package updates
+- engine bumped to engine-0.69.1
+### Global changes
+#### Miscellaneous Chores
+- (**engine**) add cargo-fuzz targets for security-critical paths - (6830871) - 0xdev
+- add CycloneDX SBOM to release pipeline - (788b9a2) - 0xdev
+
+- - -
+
 ## engine-0.69.0 - 2026-03-27
 #### Features
 - (**engine**) strip EXIF metadata + prevent polyglot files on upload - (ff057c8) - 0xdev
