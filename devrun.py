@@ -7,6 +7,9 @@ Usage:
     python devrun.py --kill        # kill everything (backend + Vite)
     python devrun.py --kill ui     # kill only Vite dev server
     python devrun.py --kill server # kill only backend
+    python devrun.py --test        # run all tests (Rust + Vue)
+    python devrun.py --test engine # run Rust tests only
+    python devrun.py --test web    # run Vue/Vitest tests only
     python devrun.py --clean       # remove stale build artifacts (public/, dist/, cargo cache)
     python devrun.py --clean --static  # clean then build fresh
     python devrun.py --port 8080   # specify backend port (default 4444)
@@ -221,6 +224,38 @@ def build_backend() -> None:
     print("Backend built")
 
 
+# ── Testing ───────────────────────────────────────────────────────────
+
+
+def run_tests(scope: str) -> None:
+    """Run test suites. scope: 'all', 'engine', or 'web'."""
+    failed: list[str] = []
+
+    if scope in ("all", "engine"):
+        print("Running Rust tests (cargo test --workspace)...")
+        result: subprocess.CompletedProcess[bytes] = subprocess.run(
+            ["cargo", "test", "--workspace"], cwd=ROOT_DIR,
+        )
+        if result.returncode != 0:
+            failed.append("engine")
+        else:
+            print("Rust tests passed.")
+
+    if scope in ("all", "web"):
+        print("Running frontend tests (npm test)...")
+        result = subprocess.run(["npm", "test"], cwd=WEB_DIR, shell=True)
+        if result.returncode != 0:
+            failed.append("web")
+        else:
+            print("Frontend tests passed.")
+
+    if failed:
+        print(f"\nFAILED: {', '.join(failed)}")
+        sys.exit(1)
+    else:
+        print("\nAll tests passed.")
+
+
 # ── Server / Vite start ────────────────────────────────────────────────
 
 
@@ -286,10 +321,18 @@ def main() -> None:
                         help="Kill running processes (default: all)")
     parser.add_argument("--clean", action="store_true",
                         help="Remove stale build artifacts before building")
+    parser.add_argument("--test", nargs="?", const="all", default=None,
+                        choices=["all", "engine", "web"],
+                        help="Run tests (default: all). engine = Rust, web = Vue/Vitest")
     parser.add_argument("--port", type=str, default=None,
                         help=f"Backend port (default: {_port})")
 
     args: argparse.Namespace = parser.parse_args()
+
+    # --test [all|engine|web]
+    if args.test is not None:
+        run_tests(args.test)
+        return
 
     # --kill [ui|server|all]
     if args.kill is not None:
