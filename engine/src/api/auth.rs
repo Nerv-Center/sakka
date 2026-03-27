@@ -441,15 +441,35 @@ pub async fn bootstrap_status(
 pub async fn login_theme(
     State(state): State<Arc<AppState>>,
 ) -> Json<serde_json::Value> {
-    let effect = async {
-        let raw = sakka_db::settings::get(&state.pool, sakka_db::settings::PAGE_BG_EFFECTS).await.ok()??;
-        let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
-        let login = parsed.get("login")?;
-        if login.get("effect")?.as_str()? == "none" { return None; }
-        Some(login.clone())
-    }.await;
+    Json(page_bg_effect(&state.pool, "login").await.unwrap_or(serde_json::Value::Null))
+}
 
-    Json(effect.unwrap_or(serde_json::Value::Null))
+/// `GET /auth/invite-theme`
+///
+/// Public endpoint — returns the background effect configured for invitation landing pages.
+/// Falls back to the site-wide effect if no invitation-specific override is set.
+pub async fn invite_theme(
+    State(state): State<Arc<AppState>>,
+) -> Json<serde_json::Value> {
+    Json(page_bg_effect(&state.pool, "invitation").await.unwrap_or(serde_json::Value::Null))
+}
+
+/// Resolve the background effect for a given page scope, falling back to site-wide.
+async fn page_bg_effect(pool: &sqlx::SqlitePool, scope: &str) -> Option<serde_json::Value> {
+    let raw = sakka_db::settings::get(pool, sakka_db::settings::PAGE_BG_EFFECTS).await.ok()??;
+    let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
+
+    // Try the specific page scope first
+    if let Some(page) = parsed.get(scope) {
+        if page.get("effect")?.as_str()? != "none" {
+            return Some(page.clone());
+        }
+    }
+
+    // Fall back to site-wide
+    let site = parsed.get("site")?;
+    if site.get("effect")?.as_str()? == "none" { return None; }
+    Some(site.clone())
 }
 
 /// `POST /auth/lsp-ticket`

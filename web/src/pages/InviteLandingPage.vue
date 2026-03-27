@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { getPublicInvitation } from '@/api/client'
+import { getPublicInvitation, getInviteTheme } from '@/api/client'
 import type { PublicInvitation } from '@/api/types'
 import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
 import { toErrorMessage } from '@/utils/error'
@@ -44,12 +44,20 @@ const VALID_EFFECTS: string[] = ['topographic', 'camouflage', 'lava', 'prism', '
 
 onMounted(async () => {
   try {
-    invitation.value = await getPublicInvitation(token)
+    // Fetch invitation data and page theme in parallel
+    const [inv, pageTheme] = await Promise.all([
+      getPublicInvitation(token),
+      getInviteTheme().catch(() => null),
+    ])
+    invitation.value = inv
 
-    // Start background effect
-    const theme = invitation.value.theme
-    if (theme && VALID_EFFECTS.includes(theme)) {
-      effect = createEffect(theme as EffectName, { canvas: '#effect-canvas' } as any)
+    // Priority: per-invitation theme > page bg effect > nothing
+    const invTheme = inv.theme
+    if (invTheme && VALID_EFFECTS.includes(invTheme)) {
+      effect = createEffect(invTheme as EffectName, { canvas: '#effect-canvas' } as any)
+      effect.start()
+    } else if (pageTheme && typeof pageTheme.effect === 'string' && VALID_EFFECTS.includes(pageTheme.effect)) {
+      effect = createEffect(pageTheme.effect as EffectName, { canvas: '#effect-canvas', ...pageTheme } as any)
       effect.start()
     }
   } catch (e: unknown) {

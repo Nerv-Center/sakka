@@ -397,6 +397,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/oidc/providers", get(oidc::list_providers))
         .route("/auth/bootstrap", get(auth::bootstrap_status))
         .route("/auth/login-theme", get(auth::login_theme))
+        .route("/auth/invite-theme", get(auth::invite_theme))
         .route("/health", get(|| async { (StatusCode::OK, "ok") }))
         .route("/invite/{token}", get(invitations_handler::get_public))
         // Serve stored preview HTML (single-use token, no auth needed).
