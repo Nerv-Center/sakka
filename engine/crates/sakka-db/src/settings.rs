@@ -74,6 +74,7 @@ pub const IP_REPUTATION_CROWDSEC_KEY: &str = "security.crowdsec_key";
 pub const IP_REPUTATION_BLOCK_TOR: &str = "security.block_tor";
 pub const IP_REPUTATION_BLOCK_VPN: &str = "security.block_vpn";
 pub const IP_REPUTATION_GETIPINTEL_EMAIL: &str = "security.getipintel_email";
+pub const MAC_CONFIG: &str = "security.mac_config";
 
 // License display
 pub const SHOW_LICENSE_FOOTER: &str = "site.show_license_footer";

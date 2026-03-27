@@ -11,6 +11,7 @@ pub mod categories;
 pub mod firewall;
 pub mod honeypot;
 pub mod invitations;
+pub mod mac;
 pub mod media;
 pub mod oidc;
 pub mod passkeys;
