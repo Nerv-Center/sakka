@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::auth::{AuthResponse, AuthUser, build_auth_response};
 use crate::serve::AppState;
+use sakka_auth::{classify_ip, mac::MacDecision};
 
-use super::ApiError;
+use super::{ApiError, ClientIp};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -221,6 +222,7 @@ pub async fn authenticate_start(
 /// `POST /auth/login` — so the frontend can reuse the same token handler.
 pub async fn authenticate_finish(
     State(state): State<Arc<AppState>>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<AuthenticateFinishPayload>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     let (auth_state, created) = state
@@ -261,6 +263,16 @@ pub async fn authenticate_finish(
         sakka_db::passkeys::find_row_id_by_cred_id(&state.pool, user.id, cred_id_bytes).await
     {
         let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
+    }
+
+    // --- MAC zone check ---
+    let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
+    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
+    if let MacDecision::Deny = mac_config.evaluate(user.id, &user.role, zone) {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            format!("login from {zone} is not allowed for this account"),
+        ));
     }
 
     // Issue a session token — identical flow to password login.
@@ -551,6 +563,7 @@ mod tests {
 
         let err = authenticate_finish(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(AuthenticateFinishPayload {
                 state_id:   "no-such-state".to_string(),
                 credential: dummy_auth_cred(),

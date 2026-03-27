@@ -10,9 +10,10 @@ use serde::Deserialize;
 use totp_rs::{Algorithm, Secret, TOTP};
 
 use crate::serve::AppState;
+use sakka_auth::{classify_ip, mac::MacDecision};
 
 use super::auth::{generate_token, AuthResponse, SESSION_TTL_SECS, build_auth_response};
-use super::{ApiError, auth::AuthUser};
+use super::{ApiError, ClientIp, auth::AuthUser};
 
 // ---------------------------------------------------------------------------
 // Request types
@@ -82,6 +83,7 @@ fn ct_check_totp(totp: &TOTP, code: &str) -> Result<bool, ApiError> {
 /// an AuthResponse identical to a normal login.
 pub async fn verify(
     State(state): State<Arc<AppState>>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<VerifyRequest>,
 ) -> Result<Json<AuthResponse>, ApiError> {
     // --- Look up and consume the MFA token (single-use) ---
@@ -137,6 +139,16 @@ pub async fn verify(
                 "User not found".to_string(),
             )
         })?;
+
+    // --- MAC zone check (re-evaluate in case policy changed since login) ---
+    let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
+    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
+    if let MacDecision::Deny = mac_config.evaluate(user.id, &user.role, zone) {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            format!("login from {zone} is not allowed for this account"),
+        ));
+    }
 
     let token = generate_token();
     sakka_db::sessions::create(&state.pool, &token, user_id, SESSION_TTL_SECS).await?;
@@ -368,6 +380,7 @@ mod tests {
 
         let err = verify(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(VerifyRequest {
                 mfa_token: "nonexistent".to_string(),
                 code:      "000000".to_string(),
@@ -391,6 +404,7 @@ mod tests {
 
         let err = verify(
             State(state),
+            Extension(crate::api::ClientIp(None)),
             Json(VerifyRequest {
                 mfa_token: "expired_token".to_string(),
                 code:      "000000".to_string(),

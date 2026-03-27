@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect};
+use axum::Extension;
 use axum::Json;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -11,9 +12,10 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::serve::{AppState, OidcFlowState};
+use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
 
 use super::auth::{AuthResponse, UserInfo, SESSION_TTL_SECS};
-use super::ApiError;
+use super::{ApiError, ClientIp};
 
 type ApiState = Arc<AppState>;
 
@@ -303,6 +305,7 @@ pub async fn start(
 /// to `/_kanri/login?oidc_code=<exchange_code>`.
 pub async fn callback(
     State(state): State<ApiState>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
     Query(params): Query<CallbackQuery>,
 ) -> impl IntoResponse {
     // Provider-side error (e.g. user denied)
@@ -454,6 +457,30 @@ pub async fn callback(
             return Redirect::to("/_kanri/login?oidc_error=user_error");
         }
     };
+
+    // --- MAC enforcement ---
+    let user_row = match sakka_db::users::find_by_id(&state.pool, user_id).await {
+        Ok(Some(u)) => u,
+        _ => return Redirect::to("/_kanri/login?oidc_error=user_error"),
+    };
+    let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
+    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
+    match mac_config.evaluate(user_id, &user_row.role, zone) {
+        MacDecision::Deny => {
+            return Redirect::to("/_kanri/login?oidc_error=zone_denied");
+        }
+        MacDecision::Allow(MfaRequirement::Required) => {
+            let has_totp = sakka_db::totp::has_totp(&state.pool, user_id)
+                .await
+                .unwrap_or(false);
+            if !has_totp {
+                return Redirect::to("/_kanri/login?oidc_error=mfa_required");
+            }
+            // TOTP enrolled — session will be created. Sensitive actions
+            // can still require TOTP verification independently.
+        }
+        _ => {}
+    }
 
     // --- create session ---
     let session_token = super::auth::generate_token();

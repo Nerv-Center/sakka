@@ -8,6 +8,7 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::serve::AppState;
+use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
 
 use super::{ApiError, ClientIp};
 
@@ -52,6 +53,29 @@ fn validate_password(password: &str) -> Result<(), ApiError> {
     super::auth_core::validate_password(password).map_err(ApiError::from_auth)
 }
 
+
+// ---------------------------------------------------------------------------
+// MAC enforcement
+// ---------------------------------------------------------------------------
+
+/// Enforce MAC policy. Returns the MFA requirement on success, or an
+/// ApiError on denial. Call this before creating a session.
+async fn enforce_mac(
+    pool: &sqlx::SqlitePool,
+    user_id: i64,
+    role: &str,
+    ip: Option<&str>,
+) -> Result<MfaRequirement, ApiError> {
+    let config = sakka_db::mac::load_config(pool).await.unwrap_or_default();
+    let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
+    match config.evaluate(user_id, role, zone) {
+        MacDecision::Allow(mfa) => Ok(mfa),
+        MacDecision::Deny => Err(ApiError(
+            StatusCode::FORBIDDEN,
+            format!("login from {zone} is not allowed for this account"),
+        )),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Handlers
@@ -137,25 +161,49 @@ pub async fn login(
         });
     }
 
-    // --- TOTP check ---
-    // If the user has TOTP enrolled, don't issue a session yet. Instead,
-    // return a short-lived `mfa_token` the client exchanges for a session
-    // after providing a valid TOTP code (via POST /auth/totp/verify).
+    // --- MAC enforcement ---
+    let mfa_req = enforce_mac(&state.pool, user.id, &user.role, ip.as_deref()).await?;
+
+    // --- TOTP / MFA check ---
+    // The MAC policy may require MFA, exempt it, or leave it optional.
     let has_totp = sakka_db::totp::has_totp(&state.pool, user.id).await?;
-    if has_totp {
-        let mfa_token = generate_token();
-        {
-            let mut map = state.mfa_pending.lock().await;
-            let now = std::time::Instant::now();
-            map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
-            if map.len() >= 200 { return Err(ApiError::too_many_requests()); }
-            map.insert(mfa_token.clone(), (user.id, now));
+
+    match mfa_req {
+        MfaRequirement::Required if !has_totp => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "MFA is required for this account but not enrolled. \
+                 Set up TOTP or a passkey first."
+                    .to_string(),
+            ));
         }
-        return Ok((
-            StatusCode::ACCEPTED,
-            Json(serde_json::json!({ "needs_totp": true, "mfa_token": mfa_token })),
-        )
-            .into_response());
+        MfaRequirement::Exempt => {
+            // Skip MFA even if enrolled — trusted zone.
+            // Fall through to session creation below.
+        }
+        _ if has_totp => {
+            // MFA enrolled and not exempt — require TOTP verification.
+            let mfa_token = generate_token();
+            {
+                let mut map = state.mfa_pending.lock().await;
+                let now = std::time::Instant::now();
+                map.retain(|_, (_, ts)| {
+                    now.duration_since(*ts) < std::time::Duration::from_secs(300)
+                });
+                if map.len() >= 200 {
+                    return Err(ApiError::too_many_requests());
+                }
+                map.insert(mfa_token.clone(), (user.id, now));
+            }
+            return Ok((
+                StatusCode::ACCEPTED,
+                Json(serde_json::json!({ "needs_totp": true, "mfa_token": mfa_token })),
+            )
+                .into_response());
+        }
+        _ => {
+            // No MFA enrolled, not required — proceed to session creation.
+        }
     }
 
     let token = generate_token();
