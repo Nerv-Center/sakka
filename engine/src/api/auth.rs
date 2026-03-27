@@ -1156,6 +1156,89 @@ mod tests {
         assert_eq!(uid, None, "deleted session must be immediately invisible — no cache");
     }
 
+    // --- MAC enforcement ---
+
+    #[tokio::test]
+    async fn test_mac_denies_wan_admin() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        register_user(state.clone(), "admin", "password12345").await;
+
+        let config = sakka_auth::mac::MacConfig {
+            roles: std::collections::HashMap::from([(
+                "admin".to_string(),
+                sakka_auth::mac::ZonePolicies {
+                    wan: sakka_auth::mac::ZonePolicy {
+                        allowed: false,
+                        mfa: sakka_auth::mac::MfaRequirement::Optional,
+                    },
+                    ..Default::default()
+                },
+            )]),
+            users: std::collections::HashMap::new(),
+        };
+        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+
+        let err = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Json(LoginRequest {
+                username: "admin".to_string(),
+                password: "password12345".to_string(),
+            }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_mac_requires_mfa_not_enrolled() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        register_user(state.clone(), "admin", "password12345").await;
+
+        let config = sakka_auth::mac::MacConfig {
+            roles: std::collections::HashMap::from([(
+                "admin".to_string(),
+                sakka_auth::mac::ZonePolicies {
+                    wan: sakka_auth::mac::ZonePolicy {
+                        allowed: true,
+                        mfa: sakka_auth::mac::MfaRequirement::Required,
+                    },
+                    ..Default::default()
+                },
+            )]),
+            users: std::collections::HashMap::new(),
+        };
+        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+
+        let err = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Json(LoginRequest {
+                username: "admin".to_string(),
+                password: "password12345".to_string(),
+            }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_mac_default_allows_all() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        register_user(state.clone(), "admin", "password12345").await;
+
+        let resp = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Json(LoginRequest {
+                username: "admin".to_string(),
+                password: "password12345".to_string(),
+            }),
+        ).await;
+        assert!(resp.is_ok(), "default MAC should allow all logins");
+    }
+
     mod proptests {
         use super::*;
         use proptest::prelude::*;
