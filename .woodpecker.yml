@@ -12,9 +12,10 @@ steps:
     when:
       - event: [push, tag]
     commands:
-      - cargo install cargo-deny --locked
+      - cargo install cargo-deny cargo-audit --locked
       - cd engine
       - cargo deny check
+      - cargo audit
 
   test-engine:
     image: rust:1.89
