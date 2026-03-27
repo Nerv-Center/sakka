@@ -7,6 +7,8 @@
 //! Consumers: the main Sakka binary, the convert server sidecar,
 //! the plugin runtime, and (eventually) federation endpoints.
 
+pub mod mac;
+
 use std::sync::LazyLock;
 
 // ── Types ───────────────────────────────────────────────────────────────────
