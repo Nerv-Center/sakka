@@ -8,6 +8,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 // ── Types ──
 
@@ -31,10 +32,10 @@ interface MacConfig {
 
 type ZoneName = 'local' | 'lan' | 'wan'
 
-const ZONES: { key: ZoneName; label: string }[] = [
-  { key: 'local', label: 'Local' },
-  { key: 'lan', label: 'LAN' },
-  { key: 'wan', label: 'WAN' },
+const ZONES: { key: ZoneName; label: string; desc: string }[] = [
+  { key: 'local', label: 'Local', desc: '127.0.0.1 / ::1' },
+  { key: 'lan', label: 'LAN', desc: '10.x / 172.16-31.x / 192.168.x' },
+  { key: 'wan', label: 'WAN', desc: 'Public internet' },
 ]
 
 const ROLES = ['admin', 'editor', 'author'] as const
@@ -47,20 +48,45 @@ const MFA_OPTIONS: { value: MfaMode; label: string }[] = [
 
 // ── Helpers ──
 
-function defaultZonePolicy(): ZonePolicy {
-  return { allowed: true, mfa: 'optional' }
+/** Default policy per role. Admin = local only. Others = all zones allowed. */
+function defaultPoliciesForRole(role: string): ZonePolicies {
+  if (role === 'admin') {
+    return {
+      local: { allowed: true, mfa: 'exempt' },
+      lan:   { allowed: false, mfa: 'optional' },
+      wan:   { allowed: false, mfa: 'optional' },
+    }
+  }
+  return {
+    local: { allowed: true, mfa: 'optional' },
+    lan:   { allowed: true, mfa: 'optional' },
+    wan:   { allowed: true, mfa: 'optional' },
+  }
 }
 
 function defaultZonePolicies(): ZonePolicies {
-  return { local: defaultZonePolicy(), lan: defaultZonePolicy(), wan: defaultZonePolicy() }
+  return {
+    local: { allowed: true, mfa: 'optional' },
+    lan:   { allowed: true, mfa: 'optional' },
+    wan:   { allowed: true, mfa: 'optional' },
+  }
 }
 
 function cloneZonePolicies(src: ZonePolicies): ZonePolicies {
   return {
     local: { ...src.local },
-    lan: { ...src.lan },
-    wan: { ...src.wan },
+    lan:   { ...src.lan },
+    wan:   { ...src.wan },
   }
+}
+
+function zoneStatusText(policies: ZonePolicies): string {
+  const allowed = ZONES.filter(z => policies[z.key].allowed).length
+  const required = ZONES.filter(z => policies[z.key].allowed && policies[z.key].mfa === 'required').length
+  const parts: string[] = []
+  parts.push(`${allowed}/3 zones`)
+  if (required > 0) parts.push(`${required} MFA required`)
+  return parts.join(', ')
 }
 
 // ── State ──
@@ -77,9 +103,9 @@ const userOverrides = ref<UserOverride[]>([])
 const addingUser = ref(false)
 const newUserId = ref('')
 
-// Initialize role policies with defaults
+// Initialize role policies with role-specific defaults
 for (const role of ROLES) {
-  rolePolicies[role] = defaultZonePolicies()
+  rolePolicies[role] = defaultPoliciesForRole(role)
   expandedRoles[role] = false
 }
 
@@ -125,9 +151,9 @@ async function loadSettings() {
   const raw = settings.runtime_settings['security.mac_config']
   const config = parseMacConfig(raw)
 
-  // Apply role policies from config, falling back to defaults
+  // Apply role policies from config, falling back to role-specific defaults
   for (const role of ROLES) {
-    rolePolicies[role] = defaultZonePolicies()
+    rolePolicies[role] = defaultPoliciesForRole(role)
     applyZonePolicies(rolePolicies[role], config.roles[role])
   }
 
@@ -140,10 +166,8 @@ async function loadSettings() {
   }
   userOverrides.value = overrides
 
-  // Reset UI state
   addingUser.value = false
   newUserId.value = ''
-
   takeSnapshot()
 }
 
@@ -168,9 +192,7 @@ function buildMacConfig(): MacConfig {
 
 async function saveSettings() {
   const config = buildMacConfig()
-  await updateSettings({
-    mac_config: JSON.stringify(config),
-  })
+  await updateSettings({ mac_config: JSON.stringify(config) })
   takeSnapshot()
 }
 
@@ -179,7 +201,6 @@ async function saveSettings() {
 function addUserOverride() {
   const id = newUserId.value.trim()
   if (!id) return
-  // Don't add duplicates
   if (userOverrides.value.some(o => o.userId === id)) return
   userOverrides.value.push({ userId: id, policies: defaultZonePolicies() })
   newUserId.value = ''
@@ -226,32 +247,50 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           >
             <template #header-right>
               <span class="text-[10px] text-gray-400 font-normal">
-                {{ ZONES.filter(z => rolePolicies[role][z.key].allowed).length }}/3 zones allowed
+                {{ zoneStatusText(rolePolicies[role]) }}
               </span>
             </template>
 
             <div class="grid grid-cols-3 gap-3">
-              <div v-for="zone in ZONES" :key="zone.key" class="border border-gray-100 rounded-md p-3">
-                <div class="text-xs font-medium text-gray-600 mb-2.5">{{ zone.label }}</div>
+              <div
+                v-for="zone in ZONES"
+                :key="zone.key"
+                class="rounded-lg p-3 transition-colors"
+                :class="rolePolicies[role][zone.key].allowed
+                  ? 'bg-white border border-gray-150'
+                  : 'bg-gray-50 border border-gray-100 opacity-60'"
+              >
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-xs font-semibold text-gray-700">{{ zone.label }}</span>
+                  <ToggleSwitch
+                    :model-value="rolePolicies[role][zone.key].allowed"
+                    @update:model-value="rolePolicies[role][zone.key].allowed = $event"
+                  />
+                </div>
+                <div class="text-[10px] text-gray-400 mb-3">{{ zone.desc }}</div>
 
-                <label class="flex items-center gap-2 cursor-pointer mb-2">
-                  <input
-                    v-model="rolePolicies[role][zone.key].allowed"
-                    type="checkbox"
-                    class="w-3.5 h-3.5 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
-                  >
-                  <span class="text-xs text-gray-700">Allowed</span>
-                </label>
-
-                <div class="text-[10px] text-gray-400 mb-1">MFA</div>
-                <select
-                  v-model="rolePolicies[role][zone.key].mfa"
-                  class="w-full text-xs px-2 py-1 border border-gray-200 rounded bg-white focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+                <div
+                  v-if="rolePolicies[role][zone.key].allowed"
+                  class="space-y-1.5"
                 >
-                  <option v-for="opt in MFA_OPTIONS" :key="opt.value" :value="opt.value">
-                    {{ opt.label }}
-                  </option>
-                </select>
+                  <div class="text-[10px] text-gray-400 uppercase tracking-wider">MFA</div>
+                  <div class="flex rounded-md border border-gray-200 overflow-hidden">
+                    <button
+                      v-for="opt in MFA_OPTIONS"
+                      :key="opt.value"
+                      type="button"
+                      class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
+                      :class="rolePolicies[role][zone.key].mfa === opt.value
+                        ? 'bg-indigo-500 text-white font-medium'
+                        : 'bg-white text-gray-500 hover:bg-gray-50'"
+                      @click="rolePolicies[role][zone.key].mfa = opt.value"
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                </div>
+
+                <div v-else class="text-[10px] text-gray-400 italic">Blocked</div>
               </div>
             </div>
           </DisclosureSection>
@@ -264,16 +303,16 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           Override role policies for specific users.
         </p>
 
-        <div v-if="userOverrides.length > 0" class="mb-4 space-y-2">
+        <div v-if="userOverrides.length > 0" class="mb-4 space-y-3">
           <div
             v-for="(override, idx) in userOverrides"
             :key="override.userId"
-            class="border border-gray-100 rounded-md p-3"
+            class="border border-gray-100 rounded-lg p-3"
           >
             <div class="flex items-center justify-between mb-3">
               <span class="text-sm font-medium text-gray-700">{{ override.userId }}</span>
               <button
-                class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer px-2 py-0.5"
+                class="text-[10px] text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer px-2 py-0.5 rounded hover:bg-red-50 transition-colors"
                 @click="removeUserOverride(idx)"
               >
                 Remove
@@ -281,27 +320,44 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
             </div>
 
             <div class="grid grid-cols-3 gap-3">
-              <div v-for="zone in ZONES" :key="zone.key" class="border border-gray-50 rounded bg-gray-50/50 p-2.5">
-                <div class="text-xs font-medium text-gray-600 mb-2">{{ zone.label }}</div>
+              <div
+                v-for="zone in ZONES"
+                :key="zone.key"
+                class="rounded-md p-2.5 transition-colors"
+                :class="override.policies[zone.key].allowed
+                  ? 'bg-gray-50/50 border border-gray-100'
+                  : 'bg-gray-50 border border-gray-100 opacity-60'"
+              >
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-xs font-medium text-gray-600">{{ zone.label }}</span>
+                  <ToggleSwitch
+                    :model-value="override.policies[zone.key].allowed"
+                    @update:model-value="override.policies[zone.key].allowed = $event"
+                  />
+                </div>
 
-                <label class="flex items-center gap-2 cursor-pointer mb-2">
-                  <input
-                    v-model="override.policies[zone.key].allowed"
-                    type="checkbox"
-                    class="w-3.5 h-3.5 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
-                  >
-                  <span class="text-xs text-gray-700">Allowed</span>
-                </label>
-
-                <div class="text-[10px] text-gray-400 mb-1">MFA</div>
-                <select
-                  v-model="override.policies[zone.key].mfa"
-                  class="w-full text-xs px-2 py-1 border border-gray-200 rounded bg-white focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+                <div
+                  v-if="override.policies[zone.key].allowed"
+                  class="mt-2"
                 >
-                  <option v-for="opt in MFA_OPTIONS" :key="opt.value" :value="opt.value">
-                    {{ opt.label }}
-                  </option>
-                </select>
+                  <div class="text-[10px] text-gray-400 uppercase tracking-wider mb-1">MFA</div>
+                  <div class="flex rounded-md border border-gray-200 overflow-hidden">
+                    <button
+                      v-for="opt in MFA_OPTIONS"
+                      :key="opt.value"
+                      type="button"
+                      class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
+                      :class="override.policies[zone.key].mfa === opt.value
+                        ? 'bg-indigo-500 text-white font-medium'
+                        : 'bg-white text-gray-500 hover:bg-gray-50'"
+                      @click="override.policies[zone.key].mfa = opt.value"
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                </div>
+
+                <div v-else class="text-[10px] text-gray-400 italic mt-1">Blocked</div>
               </div>
             </div>
           </div>
