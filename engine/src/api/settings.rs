@@ -88,6 +88,8 @@ pub struct UpdateSettings {
     pub geoip_path: Option<String>,
     pub geoip_blocked_countries: Option<String>,
     pub geoip_allowed_countries: Option<String>,
+    // Security — MAC config (JSON, stored in DB)
+    pub mac_config: Option<String>,
     // Media conversion
     pub media_convert_webp: Option<bool>,
     pub media_convert_avif: Option<bool>,
@@ -350,6 +352,13 @@ pub async fn update_settings(
     }
     if let Some(ref v) = payload.geoip_allowed_countries {
         s::set(&state.pool, "geoip.allowed_countries", v).await?;
+    }
+
+    // --- MAC config ---
+    if let Some(ref raw) = payload.mac_config {
+        let _: sakka_auth::mac::MacConfig = serde_json::from_str(raw)
+            .map_err(|e| ApiError::bad_request(format!("invalid mac_config JSON: {e}")))?;
+        s::set(&state.pool, s::MAC_CONFIG, raw).await?;
     }
 
     // --- Media conversion ---
