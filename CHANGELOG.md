@@ -2,6 +2,47 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.72.0 - 2026-03-27
+#### Features
+- (**web**) MAC policy admin UI in Security settings - (a214432) - 0xdev
+#### Bug Fixes
+- (**web**) add zone icons + fix security tab icon - (1f1819e) - 0xdev
+- (**web**) improve MAC security settings UX - (a130643) - 0xdev
+#### Documentation
+- add dual license files and README - (2f17e7a) - 0xdev
+
+- - -
+
+## engine-0.70.0 - 2026-03-27
+#### Features
+- (**engine**) MAC config save/load via settings API - (1b2ef87) - 0xdev
+- (**engine**) enforce MAC policies across all auth paths - (39a70af) - 0xdev
+- (**engine**) MAC config persistence in sakka-db - (3603185) - 0xdev
+- (**engine**) MAC policy types and evaluator in sakka-auth - (eb44e05) - 0xdev
+- (**engine**) add network zone classifier to sakka-auth - (4bd2b5e) - 0xdev
+- (**engine**) per-page background effects for posts - (f34b6d6) - 0xdev
+#### Tests
+- (**engine**) MAC integration tests for login enforcement - (d9bee75) - 0xdev
+#### Refactoring
+- (**engine**) replace better-minify-js with oxc for JS minification - (8c2550f) - 0xdev
+- (**engine**) extract sakka-auth crate from auth_core.rs - (dbf6b36) - 0xdev
+#### Miscellaneous Chores
+- unify workspace root to repo root - (ba54fbf) - 0xdev
+
+- - -
+
+## 0.80.0 - 2026-03-27
+### Package updates
+- engine bumped to engine-0.70.0
+- web bumped to web-0.72.0
+### Global changes
+#### Refactoring
+- (**engine**) replace better-minify-js with oxc for JS minification - (8c2550f) - 0xdev
+#### Miscellaneous Chores
+- unify workspace root to repo root - (ba54fbf) - 0xdev
+
+- - -
+
 ## engine-0.69.1 - 2026-03-27
 #### Bug Fixes
 - (**engine**) validate OIDC id_token claims + add nonce - (37925d2) - 0xdev
