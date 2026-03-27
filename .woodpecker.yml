@@ -8,7 +8,7 @@ steps:
   # ── Test (every push + tag) ──────────────────────────────────────────────
 
   audit-deps:
-    image: rust:1.89
+    image: rust:1.94
     when:
       - event: [push, tag]
     commands:
@@ -18,7 +18,7 @@ steps:
       - cargo audit
 
   test-engine:
-    image: rust:1.89
+    image: rust:1.94
     when:
       - event: [push, tag]
     commands:
@@ -39,7 +39,7 @@ steps:
   # Binaries go into dist/ (workspace-relative, shared across steps).
 
   build-x86_64:
-    image: rust:1.89
+    image: rust:1.94
     when:
       - event: tag
     commands:
@@ -55,7 +55,7 @@ steps:
     depends_on: [test-engine, test-web]
 
   build-aarch64:
-    image: rust:1.89
+    image: rust:1.94
     when:
       - event: tag
     commands:

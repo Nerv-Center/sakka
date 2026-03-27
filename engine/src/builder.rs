@@ -490,38 +490,46 @@ fn minify_static_dir(dir: &Path) {
     }
 }
 
-/// Minify a JavaScript file in-place. Tries better-minify-js first (proper
-/// tree-shaking + name mangling); falls back to comment/whitespace stripping
-/// if the full minifier panics or fails.
+/// Minify a JavaScript file in-place using oxc (parse → minify → codegen).
+/// Falls back to comment/whitespace stripping if oxc fails to parse.
 fn minify_js_file(path: &Path) {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if name.ends_with(".min.js") {
         return;
     }
     let Ok(source) = std::fs::read(path) else { return };
+    let Ok(source_text) = std::str::from_utf8(&source) else { return };
 
-    // Try full minification (catches panics from parser edge cases)
-    let result = std::panic::catch_unwind(|| {
-        let session = better_minify_js::Session::new();
-        let mut out = Vec::new();
-        if better_minify_js::minify(&session, better_minify_js::TopLevelMode::Global, &source, &mut out).is_ok()
-            && !out.is_empty()
-            && out.len() < source.len()
-        {
-            Some(out)
-        } else {
-            None
+    // Parse → minify → codegen via oxc
+    let allocator = oxc::allocator::Allocator::default();
+    let source_type = oxc::span::SourceType::mjs();
+    let ret = oxc::parser::Parser::new(&allocator, source_text, source_type).parse();
+
+    if ret.errors.is_empty() {
+        let mut program = ret.program;
+        let options = oxc::minifier::MinifierOptions {
+            mangle: Some(oxc::mangler::MangleOptions::default()),
+            compress: Some(oxc::minifier::CompressOptions::smallest()),
+        };
+        let min_ret = oxc::minifier::Minifier::new(options).minify(&allocator, &mut program);
+        let code = oxc::codegen::Codegen::new()
+            .with_options(oxc::codegen::CodegenOptions {
+                minify: true,
+                comments: oxc::codegen::CommentOptions::disabled(),
+                ..oxc::codegen::CodegenOptions::default()
+            })
+            .with_scoping(min_ret.scoping)
+            .build(&program)
+            .code;
+
+        if !code.is_empty() && code.len() < source.len() {
+            let _ = std::fs::write(path, code.as_bytes());
+            return;
         }
-    });
-
-    if let Ok(Some(out)) = result {
-        let _ = std::fs::write(path, &out);
-        return;
     }
 
     // Fallback: strip comments and collapse whitespace
-    let Ok(text) = std::str::from_utf8(&source) else { return };
-    let stripped = strip_js_comments(text);
+    let stripped = strip_js_comments(source_text);
     if stripped.len() < source.len() {
         let _ = std::fs::write(path, stripped.as_bytes());
     }

@@ -97,9 +97,9 @@
   if (scopes) {
     // Pick most specific scope: page-home → homepage, page-post → posts, else → site
     var body = document.body;
-    var scope = body.classList.contains('page-home') ? 'homepage'
-              : body.classList.contains('page-post') ? 'posts'
-              : 'site';
+    var scope = 'site';
+    if (body.classList.contains('page-home')) scope = 'homepage';
+    else if (body.classList.contains('page-post')) scope = 'posts';
     var cfg = scopes[scope] || scopes['site'];
     if (cfg && cfg.effect) {
       var target = document.querySelector(cfg.target || 'body');

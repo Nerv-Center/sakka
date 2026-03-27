@@ -67,7 +67,7 @@ sakka-auth = { path = "crates/sakka-auth" }
 rayon              = "1"
 flate2             = "1"
 brotli             = "8"
-better-minify-js   = "0.7"
+oxc = { version = "0.122", features = ["codegen", "minifier", "mangler"] }
 include_dir        = "0.7"
 clap               = { version = "4", features = ["derive"] }
 serde              = { version = "1", features = ["derive"] }
