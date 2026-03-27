@@ -13,7 +13,6 @@ steps:
       - event: [push, tag]
     commands:
       - cargo install cargo-deny cargo-audit --locked
-      - cd engine
       - cargo deny check
       - cargo audit
 

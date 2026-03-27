@@ -34,3 +34,9 @@ large_enum_variant     = "allow"
 type_complexity        = "allow"
 needless_pass_by_value = "allow"
 only_used_in_recursion = "allow"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+panic = "abort"
