@@ -1,4 +1,36 @@
 [workspace]
 resolver = "3"
-members = ["engine"]
+members = [
+    "engine",
+    "engine/crates/sakka-auth",
+    "engine/crates/sakka-db",
+    "engine/crates/sakka-content",
+    "engine/crates/sakka-git",
+    "engine/crates/sakka-media",
+    "engine/crates/sakka-analytics",
+    "engine/crates/sakka-monitor",
+    "engine/crates/sakka-security",
+]
 exclude = ["spikes/dioxus-editor", "engine/fuzz"]
+
+[workspace.package]
+version = "0.69.1"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code       = "deny"
+unused_must_use   = "warn"
+
+[workspace.lints.clippy]
+# Style — enforced
+collapsible_if         = "warn"
+single_match           = "warn"
+manual_clamp           = "warn"
+redundant_closure      = "warn"
+# Complexity — advisory (allow where needed)
+too_many_arguments     = "allow"
+large_enum_variant     = "allow"
+type_complexity        = "allow"
+needless_pass_by_value = "allow"
+only_used_in_recursion = "allow"

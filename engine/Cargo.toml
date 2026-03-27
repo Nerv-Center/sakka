@@ -1,38 +1,3 @@
-[workspace]
-members = [
-    "crates/sakka-db",
-    "crates/sakka-content",
-    "crates/sakka-git",
-    "crates/sakka-media",
-    "crates/sakka-analytics",
-    "crates/sakka-monitor",
-    "crates/sakka-security",
-    "crates/sakka-auth",
-]
-exclude = ["fuzz"]
-
-[workspace.package]
-version = "0.69.1"
-edition = "2024"
-license = "AGPL-3.0-or-later"
-
-[workspace.lints.rust]
-unsafe_code       = "deny"
-unused_must_use   = "warn"
-
-[workspace.lints.clippy]
-# Style — enforced
-collapsible_if         = "warn"
-single_match           = "warn"
-manual_clamp           = "warn"
-redundant_closure      = "warn"
-# Complexity — advisory (allow where needed)
-too_many_arguments     = "allow"
-large_enum_variant     = "allow"
-type_complexity        = "allow"
-needless_pass_by_value = "allow"
-only_used_in_recursion = "allow"
-
 [package]
 name    = "sakka"
 version.workspace = true
