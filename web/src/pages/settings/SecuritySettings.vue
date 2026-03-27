@@ -32,10 +32,10 @@ interface MacConfig {
 
 type ZoneName = 'local' | 'lan' | 'wan'
 
-const ZONES: { key: ZoneName; label: string; desc: string }[] = [
-  { key: 'local', label: 'Local', desc: '127.0.0.1 / ::1' },
-  { key: 'lan', label: 'LAN', desc: '10.x / 172.16-31.x / 192.168.x' },
-  { key: 'wan', label: 'WAN', desc: 'Public internet' },
+const ZONES: { key: ZoneName; label: string; desc: string; icon: string }[] = [
+  { key: 'local', label: 'Local', desc: '127.0.0.1 / ::1', icon: 'i-carbon-laptop' },
+  { key: 'lan', label: 'LAN', desc: '10.x / 172.16-31.x / 192.168.x', icon: 'i-carbon-network-2' },
+  { key: 'wan', label: 'WAN', desc: 'Public internet', icon: 'i-carbon-earth' },
 ]
 
 const ROLES = ['admin', 'editor', 'author'] as const
@@ -261,7 +261,10 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   : 'bg-gray-50 border border-gray-100 opacity-60'"
               >
                 <div class="flex items-center justify-between mb-1">
-                  <span class="text-xs font-semibold text-gray-700">{{ zone.label }}</span>
+                  <span class="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                    <div :class="zone.icon" class="text-sm op-60" />
+                    {{ zone.label }}
+                  </span>
                   <ToggleSwitch
                     :model-value="rolePolicies[role][zone.key].allowed"
                     @update:model-value="rolePolicies[role][zone.key].allowed = $event"
@@ -329,7 +332,10 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   : 'bg-gray-50 border border-gray-100 opacity-60'"
               >
                 <div class="flex items-center justify-between mb-1">
-                  <span class="text-xs font-medium text-gray-600">{{ zone.label }}</span>
+                  <span class="flex items-center gap-1.5 text-xs font-medium text-gray-600">
+                    <div :class="zone.icon" class="text-sm op-60" />
+                    {{ zone.label }}
+                  </span>
                   <ToggleSwitch
                     :model-value="override.policies[zone.key].allowed"
                     @update:model-value="override.policies[zone.key].allowed = $event"

@@ -41,7 +41,7 @@ export const settingsSections: SettingsSection[] = [
   {
     id: 'security',
     label: 'Security',
-    icon: 'i-carbon-locked',
+    icon: 'i-carbon-lock',
     component: () => import('./SecuritySettings.vue'),
   },
 ]
