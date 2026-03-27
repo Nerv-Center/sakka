@@ -42,6 +42,35 @@ fn totp_from_base32(base32: &str) -> Result<TOTP, ApiError> {
         .map_err(|e| ApiError::bad_request(format!("TOTP init error: {e}")))
 }
 
+/// Constant-time TOTP code verification.
+///
+/// Replaces `totp.check_current()` which uses non-constant-time `==`.
+/// Generates codes for the current period and +-1 (skew=1) and compares
+/// each with `subtle::ConstantTimeEq` to prevent timing side-channels.
+fn ct_check_totp(totp: &TOTP, code: &str) -> Result<bool, ApiError> {
+    use subtle::ConstantTimeEq;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| ApiError::bad_request(format!("Time error: {e}")))?
+        .as_secs();
+
+    let step = totp.step;
+    let current = now / step;
+    let code_bytes = code.as_bytes();
+
+    // Check current period and +-1 for clock skew (matches totp-rs skew=1).
+    // Bitwise OR ensures all three comparisons always execute (no short-circuit).
+    let mut valid = 0u8;
+    for period in [current.saturating_sub(1), current, current + 1] {
+        let expected = totp.generate(period * step);
+        if expected.len() == code.len() {
+            valid |= expected.as_bytes().ct_eq(code_bytes).unwrap_u8();
+        }
+    }
+    Ok(valid != 0)
+}
+
 // ---------------------------------------------------------------------------
 // Handlers
 // ---------------------------------------------------------------------------
@@ -88,11 +117,9 @@ pub async fn verify(
             )
         })?;
 
-    // --- Verify the provided code ---
+    // --- Verify the provided code (constant-time) ---
     let totp = totp_from_base32(&secret)?;
-    let valid = totp
-        .check_current(&body.code)
-        .map_err(|e| ApiError::bad_request(format!("Time error: {e}")))?;
+    let valid = ct_check_totp(&totp, &body.code)?;
 
     if !valid {
         return Err(ApiError(
@@ -212,11 +239,9 @@ pub async fn setup_confirm(
         }
     };
 
-    // --- Verify code ---
+    // --- Verify code (constant-time) ---
     let totp = totp_from_base32(&secret)?;
-    let valid = totp
-        .check_current(&body.code)
-        .map_err(|e| ApiError::bad_request(format!("Time error: {e}")))?;
+    let valid = ct_check_totp(&totp, &body.code)?;
 
     if !valid {
         // Re-insert the secret so the user can retry without restarting setup

@@ -78,6 +78,7 @@ bcrypt             = "0.19"
 zeroize            = { version = "1", features = ["derive"] }
 rand               = "0.10"
 sha2               = "0.11"
+subtle             = "2"
 sqlx               = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite"], optional = true }
 
 # Serve-only binary deps
