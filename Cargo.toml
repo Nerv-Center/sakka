@@ -1,4 +1,4 @@
 [workspace]
 resolver = "3"
 members = ["engine"]
-exclude = ["spikes/dioxus-editor"]
+exclude = ["spikes/dioxus-editor", "engine/fuzz"]

@@ -1,0 +1,39 @@
+[package]
+name = "sakka-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+sakka-content = { path = "../crates/sakka-content" }
+sakka-media   = { path = "../crates/sakka-media" }
+
+# Prevent slow debug builds; optimised fuzz targets find bugs faster.
+[profile.release]
+debug = true
+
+[[bin]]
+name = "typst_compile"
+path = "fuzz_targets/typst_compile.rs"
+doc = false
+
+[[bin]]
+name = "html_sanitize"
+path = "fuzz_targets/html_sanitize.rs"
+doc = false
+
+[[bin]]
+name = "wikilinks"
+path = "fuzz_targets/wikilinks.rs"
+doc = false
+
+[[bin]]
+name = "image_sanitize"
+path = "fuzz_targets/image_sanitize.rs"
+doc = false

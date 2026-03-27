@@ -8,6 +8,7 @@ members = [
     "crates/sakka-monitor",
     "crates/sakka-security",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.69.0"
