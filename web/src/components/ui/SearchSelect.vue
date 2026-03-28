@@ -269,7 +269,7 @@ const sz = computed(() => {
       trigger: 'text-[11px] px-1.5 py-0.5 gap-1 h-6.5',
       icon: 'text-[11px]',
       chevron: 'text-[9px]',
-      clear: 'w-3.5 h-3.5 text-[9px]',
+      clear: 'w-4 h-4 text-xs',
       dropdown: 'text-[11px]',
       searchPad: 'py-0.5 pl-6 pr-2',
       searchIcon: 'left-2 text-[11px]',
@@ -280,7 +280,7 @@ const sz = computed(() => {
       trigger: 'text-sm px-2.5 py-1.5 gap-1.5 h-9',
       icon: 'text-sm',
       chevron: 'text-[11px]',
-      clear: 'w-4.5 h-4.5 text-xs',
+      clear: 'w-5 h-5 text-sm',
       dropdown: 'text-sm',
       searchPad: 'py-1.5 pl-8 pr-2.5',
       searchIcon: 'left-2.5 text-sm',
@@ -291,7 +291,7 @@ const sz = computed(() => {
       trigger: 'text-xs px-2 py-1 gap-1 h-7.5',
       icon: 'text-xs',
       chevron: 'text-[10px]',
-      clear: 'w-4 h-4 text-[10px]',
+      clear: 'w-4.5 h-4.5 text-xs',
       dropdown: 'text-xs',
       searchPad: 'py-1 pl-7 pr-2',
       searchIcon: 'left-2 text-xs',
@@ -326,7 +326,7 @@ const sz = computed(() => {
           v-if="showClear"
           role="button"
           tabindex="-1"
-          class="shrink-0 inline-flex items-center justify-center rounded-full text-gray-300 hover:text-gray-500 hover:bg-gray-100 transition-colors"
+          class="shrink-0 inline-flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
           :class="sz.clear"
           title="Clear"
           @click="clearSelection"
