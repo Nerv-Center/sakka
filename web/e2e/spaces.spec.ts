@@ -8,7 +8,7 @@ test.describe('Spaces', () => {
     await request.delete(`${API}/spaces/e2e-test-blog`).catch(() => {})
   })
 
-  test('shows spaces list', async ({ page }) => {
+  test('shows spaces list', async ({ page }) => { // smoke test
     await page.goto('/_kanri/spaces')
     await expect(page.getByRole('heading', { name: 'Spaces', exact: true })).toBeVisible()
     // Scaffold has "example" space
@@ -31,5 +31,10 @@ test.describe('Spaces', () => {
     // Should appear in list
     await expect(page.getByText('E2E Test Blog')).toBeVisible({ timeout: 5000 })
     await expect(page.getByText('e2e-test-blog')).toBeVisible()
+
+    // Verify persistence via API
+    const response = await page.request.get('/api/spaces')
+    const spaces = await response.json()
+    expect(spaces.some((s: any) => s.slug === 'e2e-test-blog')).toBe(true)
   })
 })

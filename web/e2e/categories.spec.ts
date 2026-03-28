@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Categories in Space Editor', () => {
-  test('shows categories section with general', async ({ page }) => {
+  test('shows categories section with general', async ({ page }) => { // smoke test
     await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
     // General category name button
@@ -10,7 +10,7 @@ test.describe('Categories in Space Editor', () => {
     await expect(page.getByText(/\d+ posts?/).first()).toBeVisible()
   })
 
-  test('general category has no delete button', async ({ page }) => {
+  test('general category has no delete button', async ({ page }) => { // smoke test
     await page.goto('/_kanri/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
 
@@ -38,6 +38,15 @@ test.describe('Categories in Space Editor', () => {
     await expect(page.getByText('E2E Test Category')).toBeVisible({ timeout: 5000 })
     await expect(page.getByText('e2e-test-category')).toBeVisible()
     await expect(page.getByText('0 posts').first()).toBeVisible()
+
+    // Verify persistence via API
+    const response = await page.request.get('/api/spaces/example/categories')
+    const cats = await response.json()
+    expect(cats.some((c: any) => c.slug === 'e2e-test-category')).toBe(true)
+
+    // Clean up
+    await page.request.delete('/api/spaces/example/categories/e2e-test-category',
+      { data: {} })
   })
 
   test('rename category by clicking name', async ({ page }) => {
@@ -64,6 +73,15 @@ test.describe('Categories in Space Editor', () => {
 
     // Renamed category should appear
     await expect(page.getByRole('button', { name: 'Renamed Category' })).toBeVisible({ timeout: 5000 })
+
+    // Verify persistence via API
+    const response = await page.request.get('/api/spaces/example/categories')
+    const cats = await response.json()
+    expect(cats.some((c: any) => c.slug === 'renamed-category')).toBe(true)
+
+    // Clean up
+    await page.request.delete('/api/spaces/example/categories/renamed-category',
+      { data: {} })
   })
 
   test('delete empty category with confirm modal', async ({ page }) => {
