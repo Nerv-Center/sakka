@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
 
+// The scope dropdown is a live preview filter, not a persisted setting.
+// These tests verify the dynamic tab filtering behavior.
 test.describe('Theme Editor - Preview tabs filter by page scope', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/_kanri/themes/default')
