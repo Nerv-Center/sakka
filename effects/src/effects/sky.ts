@@ -270,10 +270,25 @@ export function createSky(opts: SkyOptions): EffectInstance {
   let smoothMX = 0.5, smoothMY = 0.5
   let running = false
   let raf = 0
+  let lastFrameTime = 0
+  const FRAME_INTERVAL = 1000 / 30  // 30fps — slow-moving clouds don't need 60
 
-  // Offscreen canvas for night cloud tinting
-  const nightCloudOff = document.createElement('canvas')
-  const nightCloudCtx = nightCloudOff.getContext('2d')!
+  // Cached sky gradient (recreated only on timeOfDay or height change)
+  let cachedSkyGrad: CanvasGradient | null = null
+  let cachedSkyTime = ''
+  let cachedSkyH = 0
+
+  // Pre-rendered floor puff stamps (avoids per-frame radial gradient creation)
+  interface PuffStamp { canvas: HTMLCanvasElement; isHighlight: boolean }
+  let puffStamps: PuffStamp[] = []
+  let puffStampTime = ''
+
+  // Cached night cloud composites (avoids per-frame multi-pass compositing)
+  let nightStampCache: Map<number, HTMLCanvasElement> = new Map()
+  let nightStampTime = ''
+
+  // Pre-sorted entity draw order (depth never changes, sort once)
+  let sortedEntities: Entity[] = []
 
   // Offscreen canvas for castle (opacity + atmospheric perspective)
   const castleOff = document.createElement('canvas')
@@ -395,12 +410,68 @@ export function createSky(opts: SkyOptions): EffectInstance {
     }
   }
 
+  function initPuffStamps(): void {
+    if (puffStampTime === timeOfDay) return
+    const p = PALETTES[timeOfDay]
+    const [cr, cg, cb] = p.cloud
+    const [sr, sg, sb] = p.shadow
+    const isNight = timeOfDay === 'night'
+    const dimFactor = isNight ? 0.35 : 1
+    const hr = Math.min(cr + Math.round(40 * dimFactor), 255)
+    const hg = Math.min(cg + Math.round(40 * dimFactor), 255)
+    const hb = Math.min(cb + Math.round(40 * dimFactor), 255)
+
+    puffStamps = []
+    const size = 200  // stamp resolution
+
+    for (const isHL of [true, false]) {
+      const cvs = document.createElement('canvas')
+      cvs.width = size; cvs.height = size
+      const c = cvs.getContext('2d')!
+      const cx = size / 2, cy = size / 2, r = size / 2
+
+      let g: CanvasGradient
+      if (isHL) {
+        g = c.createRadialGradient(cx, cy - r * 0.3, r * 0.05, cx, cy, r)
+        g.addColorStop(0, rgba(hr, hg, hb, 0.9))
+        g.addColorStop(0.4, rgba(cr, cg, cb, 0.5))
+        g.addColorStop(1, rgba(cr, cg, cb, 0))
+      } else {
+        g = c.createRadialGradient(cx, cy - r * 0.2, r * 0.05, cx, cy + r * 0.1, r)
+        g.addColorStop(0, rgba(cr, cg, cb, 0.75))
+        g.addColorStop(0.5, rgba(cr, cg, cb, 0.35))
+        g.addColorStop(1, rgba(sr, sg, sb, 0))
+      }
+      c.fillStyle = g
+      c.fillRect(0, 0, size, size)
+      puffStamps.push({ canvas: cvs, isHighlight: isHL })
+    }
+    puffStampTime = timeOfDay
+  }
+
+  function rebuildEntityOrder(): void {
+    sortedEntities = []
+    for (const c of clouds) sortedEntities.push({ kind: 'cloud', d: c, depth: c.depth })
+    for (const s of ships) sortedEntities.push({ kind: 'ship', d: s, depth: s.depth })
+    if (showCastle) sortedEntities.push({ kind: 'castle', depth: 0.35 })
+    sortedEntities.sort((a, b) => a.depth - b.depth)
+  }
+
+  function invalidateCaches(): void {
+    cachedSkyGrad = null
+    puffStampTime = ''
+    nightStampTime = ''
+    nightStampCache.clear()
+  }
+
   function initAll(): void {
     if (cloudStamps.length === 0) cloudStamps = generateStamps()
     initClouds()
     initShips()
     initStars()
     initCloudFloor()
+    initPuffStamps()
+    rebuildEntityOrder()
   }
 
   // ------------------------------------------------------------------
@@ -409,10 +480,14 @@ export function createSky(opts: SkyOptions): EffectInstance {
 
   function drawSky(): void {
     const W = screen.width, H = screen.height
-    const stops = PALETTES[timeOfDay].sky
-    const grad = ctx.createLinearGradient(0, 0, 0, H)
-    for (let i = 0; i < stops.length; i++) grad.addColorStop(i / (stops.length - 1), stops[i])
-    ctx.fillStyle = grad
+    if (!cachedSkyGrad || cachedSkyTime !== timeOfDay || cachedSkyH !== H) {
+      const stops = PALETTES[timeOfDay].sky
+      cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, H)
+      for (let i = 0; i < stops.length; i++) cachedSkyGrad.addColorStop(i / (stops.length - 1), stops[i])
+      cachedSkyTime = timeOfDay
+      cachedSkyH = H
+    }
+    ctx.fillStyle = cachedSkyGrad
     ctx.fillRect(0, 0, W, H)
   }
 
@@ -457,6 +532,54 @@ export function createSky(opts: SkyOptions): EffectInstance {
     }
   }
 
+  function getNightStamp(stampIdx: number): HTMLCanvasElement {
+    // Invalidate cache when timeOfDay changes
+    if (nightStampTime !== timeOfDay) {
+      nightStampCache.clear()
+      nightStampTime = timeOfDay
+    }
+    const cached = nightStampCache.get(stampIdx)
+    if (cached) return cached
+
+    const stamp = cloudStamps[stampIdx]
+    const sw = stamp.canvas.width, sh = stamp.canvas.height
+    const cvs = document.createElement('canvas')
+    cvs.width = sw; cvs.height = sh
+    const c = cvs.getContext('2d')!
+
+    // Draw the original stamp (white body, gray bottom)
+    c.drawImage(stamp.canvas, 0, 0)
+
+    // Darken everything
+    c.globalCompositeOperation = 'source-atop'
+    c.fillStyle = 'rgba(15, 25, 50, 1)'
+    c.fillRect(0, 0, sw, sh)
+
+    // Silver edge glow — draw stamp slightly enlarged in multiple directions
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 0.5
+    const spread = 3
+    for (let dx = -spread; dx <= spread; dx += spread) {
+      for (let dy = -spread; dy <= spread; dy += spread) {
+        if (dx === 0 && dy === 0) continue
+        c.drawImage(stamp.canvas, dx, dy)
+      }
+    }
+    c.globalAlpha = 1
+
+    // Tint the glow silver
+    c.globalCompositeOperation = 'source-atop'
+    const silverGrad = c.createLinearGradient(0, 0, 0, sh)
+    silverGrad.addColorStop(0, 'rgba(180, 200, 230, 1)')
+    silverGrad.addColorStop(0.4, 'rgba(140, 165, 200, 1)')
+    silverGrad.addColorStop(1, 'rgba(40, 60, 100, 1)')
+    c.fillStyle = silverGrad
+    c.fillRect(0, 0, sw, sh)
+
+    nightStampCache.set(stampIdx, cvs)
+    return cvs
+  }
+
   function drawCloud(cloud: Cloud): void {
     const px = parallaxEnabled ? (smoothMX - 0.5) * (cloud.depth + 0.3) * -22 : 0
     const py = parallaxEnabled ? (smoothMY - 0.5) * (cloud.depth + 0.3) * -10 : 0
@@ -476,51 +599,13 @@ export function createSky(opts: SkyOptions): EffectInstance {
     ctx.save()
 
     if (timeOfDay === 'night') {
-      // Moonlit clouds: dark body, bright silver edges
-      const sw = stamp.canvas.width
-      const sh = stamp.canvas.height
-      nightCloudOff.width = sw
-      nightCloudOff.height = sh
-      nightCloudCtx.clearRect(0, 0, sw, sh)
-
-      // Draw the original stamp (white body, gray bottom)
-      nightCloudCtx.drawImage(stamp.canvas, 0, 0)
-
-      // Darken everything
-      nightCloudCtx.globalCompositeOperation = 'source-atop'
-      nightCloudCtx.fillStyle = 'rgba(15, 25, 50, 1)'
-      nightCloudCtx.fillRect(0, 0, sw, sh)
-
-      // Silver edge glow — draw stamp slightly enlarged in multiple directions
-      nightCloudCtx.globalCompositeOperation = 'source-over'
-      nightCloudCtx.globalAlpha = 0.5
-      const spread = 3
-      for (let dx = -spread; dx <= spread; dx += spread) {
-        for (let dy = -spread; dy <= spread; dy += spread) {
-          if (dx === 0 && dy === 0) continue
-          nightCloudCtx.drawImage(stamp.canvas, dx, dy)
-        }
-      }
-      nightCloudCtx.globalAlpha = 1
-
-      // Tint the glow silver
-      nightCloudCtx.globalCompositeOperation = 'source-atop'
-      const silverGrad = nightCloudCtx.createLinearGradient(0, 0, 0, sh)
-      silverGrad.addColorStop(0, 'rgba(180, 200, 230, 1)')
-      silverGrad.addColorStop(0.4, 'rgba(140, 165, 200, 1)')
-      silverGrad.addColorStop(1, 'rgba(40, 60, 100, 1)')
-      nightCloudCtx.fillStyle = silverGrad
-      nightCloudCtx.fillRect(0, 0, sw, sh)
-
-      nightCloudCtx.globalCompositeOperation = 'source-over'
-
-      // Blit to main canvas
+      const nightCanvas = getNightStamp(cloud.stamp)
       ctx.globalAlpha = cloud.alpha * 0.8
       if (cloud.flipX) {
         ctx.scale(-1, 1)
-        ctx.drawImage(nightCloudOff, -(drawX + drawW), drawY, drawW, drawH)
+        ctx.drawImage(nightCanvas, -(drawX + drawW), drawY, drawW, drawH)
       } else {
-        ctx.drawImage(nightCloudOff, drawX, drawY, drawW, drawH)
+        ctx.drawImage(nightCanvas, drawX, drawY, drawW, drawH)
       }
     } else {
       // Day / sunset: draw stamp directly
@@ -540,12 +625,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
     const W = screen.width, H = screen.height
     const p = PALETTES[timeOfDay]
     const [cr, cg, cb] = p.cloud
-    const [sr, sg, sb] = p.shadow
     const isNight = timeOfDay === 'night'
-    const dimFactor = isNight ? 0.35 : 1
-    const hr = Math.min(cr + Math.round(40 * dimFactor), 255)
-    const hg = Math.min(cg + Math.round(40 * dimFactor), 255)
-    const hb = Math.min(cb + Math.round(40 * dimFactor), 255)
 
     // Soft gradient fade from sky to cloud floor
     const fade = ctx.createLinearGradient(0, H * 0.65, 0, H * 0.78)
@@ -564,29 +644,21 @@ export function createSky(opts: SkyOptions): EffectInstance {
     const px = parallaxEnabled ? (smoothMX - 0.5) * -8 : 0
     const alphaMult = isNight ? 0.4 : 1
 
+    // Ensure stamps match current palette
+    initPuffStamps()
+    const hlStamp = puffStamps.find(s => s.isHighlight)!
+    const shStamp = puffStamps.find(s => !s.isHighlight)!
+
     for (const puff of floorPuffs) {
       const x = puff.x + px * (puff.layer + 1) * 0.5
       const y = puff.y
       const a = puff.alpha * alphaMult
-      let g: CanvasGradient
+      const stamp = puff.isHighlight ? hlStamp : shStamp
 
-      if (puff.isHighlight) {
-        g = ctx.createRadialGradient(x, y - puff.ry * 0.3, puff.rx * 0.05, x, y, puff.rx)
-        g.addColorStop(0, rgba(hr, hg, hb, a * 0.9))
-        g.addColorStop(0.4, rgba(cr, cg, cb, a * 0.5))
-        g.addColorStop(1, rgba(cr, cg, cb, 0))
-      } else {
-        g = ctx.createRadialGradient(x, y - puff.ry * 0.2, puff.rx * 0.05, x, y + puff.ry * 0.1, puff.rx)
-        g.addColorStop(0, rgba(cr, cg, cb, a * 0.75))
-        g.addColorStop(0.5, rgba(cr, cg, cb, a * 0.35))
-        g.addColorStop(1, rgba(sr, sg, sb, 0))
-      }
-
-      ctx.fillStyle = g
-      ctx.beginPath()
-      ctx.ellipse(x, y, puff.rx, puff.ry, 0, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.globalAlpha = a
+      ctx.drawImage(stamp.canvas, x - puff.rx, y - puff.ry, puff.rx * 2, puff.ry * 2)
     }
+    ctx.globalAlpha = 1
   }
 
   // ------------------------------------------------------------------
@@ -980,9 +1052,15 @@ export function createSky(opts: SkyOptions): EffectInstance {
 
   function draw(): void {
     if (!running) return
+    raf = requestAnimationFrame(draw)
+
+    const now = performance.now()
+    if (now - lastFrameTime < FRAME_INTERVAL) return
+    lastFrameTime = now
+
     const W = screen.width, H = screen.height
     const dpr = Math.min(window.devicePixelRatio || 1, opts.maxDpr ?? 1.5)
-    const t = performance.now() / 1000
+    const t = now / 1000
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
     smoothMX += (mouseX - smoothMX) * 0.03
@@ -992,21 +1070,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
     drawStars(t)
     drawCelestial()
 
-    // Build depth-sorted entity list
-    const entities: Entity[] = []
-    for (const c of clouds) {
-      entities.push({ kind: 'cloud', d: c, depth: c.depth })
-    }
-    for (const s of ships) {
-      entities.push({ kind: 'ship', d: s, depth: s.depth })
-    }
-    if (showCastle) {
-      entities.push({ kind: 'castle', depth: 0.35 })
-    }
-
-    entities.sort((a, b) => a.depth - b.depth)
-
-    for (const e of entities) {
+    for (const e of sortedEntities) {
       if (e.kind === 'cloud') {
         const cloud = e.d as Cloud
         cloud.x += cloud.speed
@@ -1027,8 +1091,6 @@ export function createSky(opts: SkyOptions): EffectInstance {
       if (puff.x - puff.rx > W + 100) puff.x = -puff.rx * 2
     }
     drawCloudFloor()
-
-    raf = requestAnimationFrame(draw)
   }
 
   // ------------------------------------------------------------------
@@ -1053,7 +1115,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
         timeOfDay = autoTimeOfDay()
         autoTimeInterval = window.setInterval(() => {
           const resolved = autoTimeOfDay()
-          if (resolved !== timeOfDay) { timeOfDay = resolved; initStars() }
+          if (resolved !== timeOfDay) { timeOfDay = resolved; invalidateCaches(); initStars() }
         }, 60_000)
       }
       initAll()
@@ -1071,10 +1133,15 @@ export function createSky(opts: SkyOptions): EffectInstance {
       ships = []
       stars = []
       cloudStamps = []
+      sortedEntities = []
+      puffStamps = []
+      nightStampCache.clear()
+      cachedSkyGrad = null
       screen.cleanup()
     },
 
     update(o) {
+      let entityOrderDirty = false
       if (o.timeOfDay != null) {
         timeMode = o.timeOfDay as string
         if (timeMode === 'auto') {
@@ -1082,13 +1149,14 @@ export function createSky(opts: SkyOptions): EffectInstance {
           if (!autoTimeInterval) {
             autoTimeInterval = window.setInterval(() => {
               const resolved = autoTimeOfDay()
-              if (resolved !== timeOfDay) { timeOfDay = resolved; initStars() }
+              if (resolved !== timeOfDay) { timeOfDay = resolved; invalidateCaches(); initStars() }
             }, 60_000)
           }
         } else {
           if (autoTimeInterval) { clearInterval(autoTimeInterval); autoTimeInterval = 0 }
           timeOfDay = timeMode
         }
+        invalidateCaches()
       }
       if (o.windSpeed != null) {
         windSpeed = o.windSpeed as number
@@ -1096,14 +1164,15 @@ export function createSky(opts: SkyOptions): EffectInstance {
         ships.forEach(s => { s.speed = (0.04 + 0.04) * windSpeed })
         floorPuffs.forEach(p => { p.speed = (0.03 + p.layer * 0.04) * windSpeed })
       }
-      if (o.clouds != null) { cloudCount = o.clouds as number; initClouds() }
-      if (o.ships != null) { shipCount = o.ships as number; initShips() }
+      if (o.clouds != null) { cloudCount = o.clouds as number; initClouds(); entityOrderDirty = true }
+      if (o.ships != null) { shipCount = o.ships as number; initShips(); entityOrderDirty = true }
       if (o.showZeppelins != null || o.showGalleons != null) {
         if (o.showZeppelins != null) showZeppelins = o.showZeppelins as boolean
         if (o.showGalleons != null) showGalleons = o.showGalleons as boolean
         initShips()
+        entityOrderDirty = true
       }
-      if (o.castle != null) showCastle = o.castle as boolean
+      if (o.castle != null) { showCastle = o.castle as boolean; entityOrderDirty = true }
       if (o.parallax != null) {
         parallaxEnabled = o.parallax as boolean
         if (parallaxEnabled) {
@@ -1112,10 +1181,12 @@ export function createSky(opts: SkyOptions): EffectInstance {
           document.removeEventListener('mousemove', onMouseMove)
         }
       }
+      if (entityOrderDirty) rebuildEntityOrder()
     },
 
     resize() {
       screen.resize()
+      invalidateCaches()
       initAll()
     },
   }
