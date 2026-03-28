@@ -736,13 +736,45 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 }
             });
 
-            // Refresh crawler cache every 60s (avoids 2 DB queries per public request)
+            // Refresh crawler cache: instant on PG (LISTEN/NOTIFY), 60s poll on SQLite
             {
                 let cache = state.crawler_cache.clone();
                 let cache_pool = pool.clone();
+                #[cfg(feature = "postgres")]
+                tokio::spawn(async move {
+                    let channels = &[
+                        db::notify::channels::SETTINGS,
+                        db::notify::channels::HONEYPOT,
+                    ];
+                    match db::notify::subscribe(&cache_pool, channels).await {
+                        Ok(mut listener) => loop {
+                            match listener.recv().await {
+                                Ok(_) => {
+                                    let fresh = CrawlerCache::load(&cache_pool).await;
+                                    *cache.write().await = fresh;
+                                }
+                                Err(e) => {
+                                    tracing::warn!("Crawler cache LISTEN error: {e}, retrying in 5s");
+                                    tokio::time::sleep(Duration::from_secs(5)).await;
+                                }
+                            }
+                        },
+                        Err(e) => {
+                            tracing::error!("PG LISTEN failed for crawler cache, falling back to polling: {e}");
+                            let mut interval = tokio::time::interval(Duration::from_secs(60));
+                            interval.tick().await;
+                            loop {
+                                interval.tick().await;
+                                let fresh = CrawlerCache::load(&cache_pool).await;
+                                *cache.write().await = fresh;
+                            }
+                        }
+                    }
+                });
+                #[cfg(feature = "sqlite")]
                 tokio::spawn(async move {
                     let mut interval = tokio::time::interval(Duration::from_secs(60));
-                    interval.tick().await; // skip immediate first tick
+                    interval.tick().await;
                     loop {
                         interval.tick().await;
                         let fresh = CrawlerCache::load(&cache_pool).await;
@@ -751,13 +783,46 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 });
             }
 
-            // Refresh firewall cache every 60s (avoids 2-4 DB queries per API request)
+            // Refresh firewall cache: instant on PG (LISTEN/NOTIFY), 60s poll on SQLite
             {
                 let fw_cache = state.firewall_cache.clone();
                 let fw_pool = state.firewall_pool.clone();
+                #[cfg(feature = "postgres")]
+                tokio::spawn(async move {
+                    let channels = &[db::notify::channels::FIREWALL];
+                    match db::notify::subscribe(&fw_pool, channels).await {
+                        Ok(mut listener) => loop {
+                            match listener.recv().await {
+                                Ok(_) => {
+                                    match db::firewall::FirewallSnapshot::load(&fw_pool).await {
+                                        Ok(fresh) => *fw_cache.write().await = fresh,
+                                        Err(e) => tracing::warn!("Firewall cache refresh failed: {e}"),
+                                    }
+                                }
+                                Err(e) => {
+                                    tracing::warn!("Firewall cache LISTEN error: {e}, retrying in 5s");
+                                    tokio::time::sleep(Duration::from_secs(5)).await;
+                                }
+                            }
+                        },
+                        Err(e) => {
+                            tracing::error!("PG LISTEN failed for firewall cache, falling back to polling: {e}");
+                            let mut interval = tokio::time::interval(Duration::from_secs(60));
+                            interval.tick().await;
+                            loop {
+                                interval.tick().await;
+                                match db::firewall::FirewallSnapshot::load(&fw_pool).await {
+                                    Ok(fresh) => *fw_cache.write().await = fresh,
+                                    Err(e) => tracing::warn!("Firewall cache refresh failed: {e}"),
+                                }
+                            }
+                        }
+                    }
+                });
+                #[cfg(feature = "sqlite")]
                 tokio::spawn(async move {
                     let mut interval = tokio::time::interval(Duration::from_secs(60));
-                    interval.tick().await; // skip immediate first tick
+                    interval.tick().await;
                     loop {
                         interval.tick().await;
                         match db::firewall::FirewallSnapshot::load(&fw_pool).await {
