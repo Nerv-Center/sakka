@@ -10,6 +10,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useLocale } from '@/composables/useLocale'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -27,6 +28,38 @@ const { loading } = usePageLoad(async () => {
 
 const headerCount = computed(() => `${items.value.length} items`)
 
+const filterLocation = ref('')
+const locationOptions = computed(() => {
+  const locs = new Set(items.value.map(p => `${p.space}/${p.category}`))
+  return [...locs].sort().map(loc => ({ value: loc, label: loc }))
+})
+
+const filterAge = ref('')
+const ageOptions = [
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: 'older', label: 'Older than 30 days' },
+]
+
+const filteredItems = computed(() => {
+  let result = items.value
+  if (filterLocation.value) {
+    result = result.filter(p => `${p.space}/${p.category}` === filterLocation.value)
+  }
+  if (filterAge.value) {
+    const now = Date.now()
+    if (filterAge.value === 'older') {
+      const cutoff = now - 30 * 86400_000
+      result = result.filter(p => new Date(p.deleted_at).getTime() < cutoff)
+    } else {
+      const days = parseInt(filterAge.value)
+      const cutoff = now - days * 86400_000
+      result = result.filter(p => new Date(p.deleted_at).getTime() >= cutoff)
+    }
+  }
+  return result
+})
+
 function itemKey(p: TrashedPost) {
   return `${p.space}/${p.category}/${p.slug}`
 }
@@ -41,7 +74,7 @@ const columns: ColumnDef[] = [
 ]
 
 const table = useDataTable<TrashedPost>({
-  rows: items,
+  rows: filteredItems,
   columns,
   keyFn: itemKey,
   searchFields: ['title', 'space', 'category', 'slug', 'tags'],
@@ -141,7 +174,15 @@ async function executeDestroy() {
     <LoadingPlaceholder v-if="loading" text="Loading trash..." />
 
     <template v-else>
-      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search trash..." class="mb-4" />
+      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search trash..." class="mb-4">
+        <template #filters>
+          <SearchSelect v-model="filterLocation" :options="locationOptions" placeholder="All locations" icon="i-carbon-folder" />
+          <select v-model="filterAge" class="select-trigger h-7.5 px-2 text-xs gap-1">
+            <option value="">Any time</option>
+            <option v-for="o in ageOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </template>
+      </FilterBar>
 
       <DataTable
         selectable
