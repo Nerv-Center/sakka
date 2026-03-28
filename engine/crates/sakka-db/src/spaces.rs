@@ -1,4 +1,4 @@
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpaceRow {
@@ -17,35 +17,35 @@ pub struct SpaceRow {
     pub sort_order: i32,
 }
 
-pub async fn list(pool: &SqlitePool) -> Result<Vec<SpaceRow>, sqlx::Error> {
+pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
-        "SELECT slug, name, description, theme, space_type, layout, sections_json,
+        &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, visibility, default_visibility, default_license,
                 sort_order
-         FROM spaces ORDER BY sort_order, name",
+         FROM spaces ORDER BY sort_order, name"),
     )
     .fetch_all(pool)
     .await
 }
 
-pub async fn get(pool: &SqlitePool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
+pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
-        "SELECT slug, name, description, theme, space_type, layout, sections_json,
+        &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, visibility, default_visibility, default_license,
                 sort_order
-         FROM spaces WHERE slug = ?",
+         FROM spaces WHERE slug = $1"),
     )
     .bind(slug)
     .fetch_optional(pool)
     .await
 }
 
-pub async fn insert(pool: &SqlitePool, row: &SpaceRow) -> Result<(), sqlx::Error> {
+pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO spaces (slug, name, description, theme, space_type, layout,
+        &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_display, visibility, default_visibility,
             default_license, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"),
     )
     .bind(&row.slug)
     .bind(&row.name)
@@ -65,13 +65,13 @@ pub async fn insert(pool: &SqlitePool, row: &SpaceRow) -> Result<(), sqlx::Error
     Ok(())
 }
 
-pub async fn update(pool: &SqlitePool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
+pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE spaces SET name = ?, description = ?, theme = ?, space_type = ?,
-            layout = ?, sections_json = ?, cover = ?, cover_display = ?,
-            visibility = ?, default_visibility = ?, default_license = ?,
-            sort_order = ?
-         WHERE slug = ?",
+        &q("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
+            layout = $5, sections_json = $6, cover = $7, cover_display = $8,
+            visibility = $9, default_visibility = $10, default_license = $11,
+            sort_order = $12
+         WHERE slug = $13"),
     )
     .bind(&row.name)
     .bind(&row.description)
@@ -91,16 +91,16 @@ pub async fn update(pool: &SqlitePool, slug: &str, row: &SpaceRow) -> Result<(),
     Ok(())
 }
 
-pub async fn delete(pool: &SqlitePool, slug: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM spaces WHERE slug = ?")
+pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(&q("DELETE FROM spaces WHERE slug = $1"))
         .bind(slug)
         .execute(pool)
         .await?;
     Ok(())
 }
 
-pub async fn rename(pool: &SqlitePool, old_slug: &str, new_slug: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE spaces SET slug = ? WHERE slug = ?")
+pub async fn rename(pool: &Pool, old_slug: &str, new_slug: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(&q("UPDATE spaces SET slug = $1 WHERE slug = $2"))
         .bind(new_slug)
         .bind(old_slug)
         .execute(pool)
@@ -110,11 +110,11 @@ pub async fn rename(pool: &SqlitePool, old_slug: &str, new_slug: &str) -> Result
 
 /// Update cover references when a media file is moved/renamed.
 pub async fn update_cover_refs(
-    pool: &SqlitePool,
+    pool: &Pool,
     old_name: &str,
     new_name: &str,
 ) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query("UPDATE spaces SET cover = ? WHERE cover = ?")
+    let result = sqlx::query(&q("UPDATE spaces SET cover = $1 WHERE cover = $2"))
         .bind(new_name)
         .bind(old_name)
         .execute(pool)
@@ -122,8 +122,8 @@ pub async fn update_cover_refs(
     Ok(result.rows_affected())
 }
 
-pub async fn exists(pool: &SqlitePool, slug: &str) -> Result<bool, sqlx::Error> {
-    let row: (i32,) = sqlx::query_as("SELECT COUNT(*) FROM spaces WHERE slug = ?")
+pub async fn exists(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
+    let row: (i32,) = sqlx::query_as(&q("SELECT COUNT(*) FROM spaces WHERE slug = $1"))
         .bind(slug)
         .fetch_one(pool)
         .await?;
@@ -133,7 +133,7 @@ pub async fn exists(pool: &SqlitePool, slug: &str) -> Result<bool, sqlx::Error> 
 /// Ingest existing _space.toml and _category.toml files into DB on first boot.
 /// Idempotent: skips spaces/categories that already exist in DB.
 pub async fn ingest_from_filesystem(
-    pool: &SqlitePool,
+    pool: &Pool,
     content_dir: &std::path::Path,
 ) -> Result<(usize, usize), sqlx::Error> {
     let mut spaces_added = 0usize;
@@ -266,7 +266,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn setup() -> SqlitePool {
+    async fn setup() -> Pool {
         init_in_memory().await.unwrap()
     }
 
