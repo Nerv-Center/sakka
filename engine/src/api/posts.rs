@@ -1041,4 +1041,286 @@ mod tests {
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
             "delete must return 403 for restricted space, got {}", err.0);
     }
+
+    // -----------------------------------------------------------------------
+    // Per-post access control integration tests
+    // -----------------------------------------------------------------------
+
+    /// Insert a DB record for a post without an author (no FK constraint).
+    async fn create_post_in_db_no_author(
+        pool: &sqlx::SqlitePool, space: &str, category: &str, slug: &str,
+    ) {
+        sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
+            space: space.into(), category: category.into(), slug: slug.into(),
+            title: "Test Post".into(), date: "2026-01-01".into(),
+            summary: None, draft: false, sticky: false,
+            visibility: "private".into(), publish_at: None,
+            content_type: "post".into(), parent: None,
+            tags: "[]".into(), file_mtime: 0,
+            author_id: None, license: None, cover: None,
+        }).await.unwrap();
+    }
+
+    fn create_private_post_on_disk(
+        project_dir: &std::path::Path,
+        space: &str, category: &str, slug: &str,
+    ) {
+        let dir = project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            "---\ntitle = \"Private Post\"\ndate = \"2026-01-01\"\nvisibility = \"private\"\n---\n= Secret Content",
+        ).unwrap();
+    }
+
+    #[tokio::test]
+    async fn public_post_serves_without_auth() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_post_on_disk(tmp.path(), "blog", "general", "hello");
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "hello".into())),
+            HeaderMap::new(),
+            Query(PostAccessQuery { token: None }),
+        ).await;
+
+        assert!(result.is_ok(), "public post should serve without auth");
+        assert_eq!(result.unwrap().info.slug, "hello");
+    }
+
+    #[tokio::test]
+    async fn private_post_denied_without_auth() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "secret".into())),
+            HeaderMap::new(),
+            Query(PostAccessQuery { token: None }),
+        ).await;
+
+        #[allow(clippy::err_expect)]
+        let err = result.err().expect("private post without auth should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn admin_bypasses_private_post_check() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+
+        // Create admin user
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        // Set up session in cache
+        let raw_token = "test-admin-session-token";
+        let token_hash = auth::sha256_hex(raw_token);
+        state.session_cache.insert(
+            token_hash,
+            AuthUser { id: user_id, username: "admin1".into(), role: "admin".into() },
+        ).await;
+
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {raw_token}").parse().unwrap());
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "secret".into())),
+            headers,
+            Query(PostAccessQuery { token: None }),
+        ).await;
+
+        assert!(result.is_ok(), "admin should bypass private post check");
+    }
+
+    #[tokio::test]
+    async fn bitfield_grant_allows_private_access() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+
+        // Create DB record for the post (needed for bit_index)
+        create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
+
+        // Create viewer user (author role, no admin bypass)
+        let user_id = sakka_db::users::create(
+            &state.pool, "viewer1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Author,
+        ).await.unwrap();
+
+        // Assign bit_index to post and grant user access
+        let bit_idx = sakka_db::post_access::ensure_bit_index(
+            &state.pool, "blog", "general", "secret",
+        ).await.unwrap();
+        sakka_db::post_access::grant(&state.pool, user_id, bit_idx).await.unwrap();
+
+        // Set up session in cache
+        let raw_token = "test-viewer-session-token";
+        let token_hash = auth::sha256_hex(raw_token);
+        state.session_cache.insert(
+            token_hash,
+            AuthUser { id: user_id, username: "viewer1".into(), role: "author".into() },
+        ).await;
+
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {raw_token}").parse().unwrap());
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "secret".into())),
+            headers,
+            Query(PostAccessQuery { token: None }),
+        ).await;
+
+        assert!(result.is_ok(), "bitfield grant should allow private post access");
+    }
+
+    #[tokio::test]
+    async fn bitfield_revoke_denies_access() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+        create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "viewer2",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Author,
+        ).await.unwrap();
+
+        // Grant then revoke
+        let bit_idx = sakka_db::post_access::ensure_bit_index(
+            &state.pool, "blog", "general", "secret",
+        ).await.unwrap();
+        sakka_db::post_access::grant(&state.pool, user_id, bit_idx).await.unwrap();
+        sakka_db::post_access::revoke(&state.pool, user_id, bit_idx).await.unwrap();
+
+        // Set up session
+        let raw_token = "test-viewer2-session-token";
+        let token_hash = auth::sha256_hex(raw_token);
+        state.session_cache.insert(
+            token_hash,
+            AuthUser { id: user_id, username: "viewer2".into(), role: "author".into() },
+        ).await;
+
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {raw_token}").parse().unwrap());
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "secret".into())),
+            headers,
+            Query(PostAccessQuery { token: None }),
+        ).await;
+
+        #[allow(clippy::err_expect)]
+        let err = result.err().expect("revoked bitfield should deny access");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn share_token_allows_private_access() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+        create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
+
+        // Ensure a share nonce exists
+        let nonce = sakka_db::post_access::ensure_share_nonce(
+            &state.pool, "blog", "general", "secret",
+        ).await.unwrap();
+
+        // api_token_hash is None, so the secret falls back to default
+        let secret = b"sakka-default-share-secret";
+        let post_path = "blog/general/secret";
+        // Far-future expiry
+        let expires_at = u64::MAX;
+        let token = sakka_auth::share_token::create_share_token(
+            secret, post_path, &nonce, expires_at,
+        );
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "secret".into())),
+            HeaderMap::new(),
+            Query(PostAccessQuery { token: Some(token) }),
+        ).await;
+
+        assert!(result.is_ok(), "valid share token should allow private post access");
+    }
+
+    #[tokio::test]
+    async fn expired_share_token_denied() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+        create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
+
+        let nonce = sakka_db::post_access::ensure_share_nonce(
+            &state.pool, "blog", "general", "secret",
+        ).await.unwrap();
+
+        let secret = b"sakka-default-share-secret";
+        let post_path = "blog/general/secret";
+        // Already expired (Unix epoch)
+        let token = sakka_auth::share_token::create_share_token(
+            secret, post_path, &nonce, 0,
+        );
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "secret".into())),
+            HeaderMap::new(),
+            Query(PostAccessQuery { token: Some(token) }),
+        ).await;
+
+        #[allow(clippy::err_expect)]
+        let err = result.err().expect("expired share token should be denied");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn rotated_nonce_revokes_share_token() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+        create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
+
+        // Create a token with the original nonce
+        let nonce = sakka_db::post_access::ensure_share_nonce(
+            &state.pool, "blog", "general", "secret",
+        ).await.unwrap();
+
+        let secret = b"sakka-default-share-secret";
+        let post_path = "blog/general/secret";
+        let token = sakka_auth::share_token::create_share_token(
+            secret, post_path, &nonce, u64::MAX,
+        );
+
+        // Rotate the nonce (invalidates the token)
+        sakka_db::post_access::rotate_share_nonce(
+            &state.pool, "blog", "general", "secret",
+        ).await.unwrap();
+
+        let result = get_one(
+            State(state),
+            Path(("blog".into(), "general".into(), "secret".into())),
+            HeaderMap::new(),
+            Query(PostAccessQuery { token: Some(token) }),
+        ).await;
+
+        #[allow(clippy::err_expect)]
+        let err = result.err().expect("rotated nonce should revoke share token");
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
 }
