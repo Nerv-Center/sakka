@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Badge from '@/components/ui/Badge.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -38,6 +39,9 @@ const table = useDataTable<UserEntry>({
 
 const ROLES = ['admin', 'moderator', 'editor', 'author', 'viewer']
 
+const pendingDelete = ref<UserEntry | null>(null)
+const deleting = ref(false)
+
 function roleBadgeVariant(role: string): string {
   const map: Record<string, string> = { admin: 'red', moderator: 'indigo', editor: 'blue', author: 'emerald', viewer: 'gray' }
   return map[role] ?? 'gray'
@@ -54,13 +58,18 @@ async function handleRoleChange(user: UserEntry, newRole: string) {
   }
 }
 
-async function handleDelete(user: UserEntry) {
-  if (!confirm(`Delete user "${user.username}"? This cannot be undone.`)) return
+async function confirmDelete() {
+  const user = pendingDelete.value
+  if (!user) return
+  deleting.value = true
   try {
     await deleteUser(user.id)
     users.value = users.value.filter(u => u.id !== user.id)
+    pendingDelete.value = null
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to delete user')
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -70,7 +79,13 @@ function formatDate(ts: number): string {
 </script>
 
 <template>
-  <PageHeader title="Users" :count="`${users.length} users`" />
+  <PageHeader title="Users" :count="`${users.length} users`">
+    <template #actions>
+      <router-link :to="{ name: 'invitations' }" class="btn-primary text-sm">
+        <i class="i-carbon-send-alt mr-1" />Invite User
+      </router-link>
+    </template>
+  </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
     <LoadingPlaceholder v-if="loading" text="Loading users..." />
@@ -121,7 +136,7 @@ function formatDate(ts: number): string {
               </select>
               <button
                 class="text-xs text-red-400 hover:text-red-600 transition-colors"
-                @click="handleDelete(row)"
+                @click="pendingDelete = row"
               >Delete</button>
             </div>
           </td>
@@ -135,4 +150,14 @@ function formatDate(ts: number): string {
       </DataTable>
     </template>
   </div>
+
+  <ConfirmModal
+    v-if="pendingDelete"
+    title="Delete user"
+    :message="`Permanently delete &quot;${pendingDelete.username}&quot;? This cannot be undone.`"
+    confirm-label="Delete"
+    :loading="deleting"
+    @confirm="confirmDelete"
+    @close="pendingDelete = null"
+  />
 </template>
