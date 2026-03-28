@@ -74,7 +74,12 @@ pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
     .bind(&row.publish_at)
     .bind(&row.content_type)
     .bind(&row.parent)
-    .bind(&row.tags)
+    .bind({
+        #[cfg(feature = "sqlite")]
+        { &row.tags }
+        #[cfg(feature = "postgres")]
+        { serde_json::from_str::<Vec<String>>(&row.tags).unwrap_or_default() }
+    })
     .bind(row.file_mtime)
     .bind(row.author_id)
     .bind(&row.license)
@@ -165,10 +170,10 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
                  ORDER BY value");
 
     #[cfg(feature = "postgres")]
-    let sql = q("SELECT t.value, COUNT(*) as cnt \
-                 FROM posts, jsonb_array_elements_text(posts.tags::jsonb) AS t(value) \
-                 GROUP BY t.value \
-                 ORDER BY t.value");
+    let sql = q("SELECT t.tag, COUNT(*) as cnt \
+                 FROM posts, unnest(posts.tags) AS t(tag) \
+                 GROUP BY t.tag \
+                 ORDER BY t.tag");
 
     let rows: Vec<(String, i64)> = sqlx::query_as(&sql)
         .fetch_all(pool)

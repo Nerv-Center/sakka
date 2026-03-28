@@ -1,0 +1,1 @@
+-- Placeholder: PostgreSQL tags TEXT[] migration (SQLite keeps JSON text).
