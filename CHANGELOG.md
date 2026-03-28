@@ -2,6 +2,20 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.75.0 - 2026-03-28
+#### Features
+- (**web**) add location and date filters to trash page - (bacf5fb) - 0xdev
+- (**web**) standardize FilterBar across all DataTable pages, fix expand bug - (542bc21) - 0xdev
+
+- - -
+
+## 0.87.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.75.0
+### Global changes
+
+- - -
+
 ## web-0.74.1 - 2026-03-28
 #### Bug Fixes
 - (**web**) make invitation URL prominent and show in detail panel - (151d51c) - 0xdev
