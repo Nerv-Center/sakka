@@ -1,0 +1,2 @@
+-- Placeholder: PostgreSQL-specific partial indexes (no SQLite equivalent needed).
+-- Keeps migration numbering aligned between databases.
