@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
+use crate::api::auth::{self, AuthUser};
 use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
 use crate::serve::AppState;
 
@@ -82,6 +83,12 @@ pub struct UpdatePost {
     parent: Option<String>,
     license: Option<String>,
     cover: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PostAccessQuery {
+    /// Share token for anonymous access to private posts.
+    pub token: Option<String>,
 }
 
 /// Wrapper around `Frontmatter::serialize_with_body` for convenience.
@@ -198,6 +205,8 @@ pub async fn list(
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
+    Query(query): Query<PostAccessQuery>,
 ) -> Result<Json<PostFull>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
@@ -220,10 +229,128 @@ pub async fn get_one(
     let raw = std::fs::read_to_string(&path)?;
     let (fm, body) = parse_frontmatter(&raw)?;
 
+    // Enforce visibility for private posts
+    if fm.visibility == "private" {
+        let user = try_extract_auth(&state, &headers).await;
+        let post_path = format!("{}/{}/{}", space, category, slug);
+        check_private_access(
+            &state, user, query.token.as_deref(),
+            &space, &category, &slug, &post_path,
+        ).await?;
+    }
+
     Ok(Json(PostFull {
         info: post_info(slug, &fm),
         body,
     }))
+}
+
+/// Attempt to extract an `AuthUser` from the request headers without
+/// rejecting unauthenticated requests. This mirrors the auth middleware
+/// logic (session cache → DB session lookup) but returns `None` instead
+/// of a 401 when no valid credentials are present.
+///
+/// Used by public routes that need *optional* auth (e.g. `get_one` for
+/// private-post visibility checks).
+async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> Option<AuthUser> {
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))?;
+
+    let token_hash = auth::sha256_hex(token);
+
+    // Fast path: session cache (zero DB queries on hit)
+    if let Some(user) = state.session_cache.get(&token_hash).await {
+        return Some(user);
+    }
+
+    // Slow path: session token → DB lookup → cache
+    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
+        && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
+    {
+        let auth_user = AuthUser {
+            id:       user.id,
+            username: user.username,
+            role:     user.role,
+        };
+        state.session_cache.insert(token_hash, auth_user.clone()).await;
+        return Some(auth_user);
+    }
+
+    None
+}
+
+/// Verify the caller has access to a private post.
+///
+/// Access is granted if any of the following hold:
+/// 1. Authenticated user with admin/editor/moderator role
+/// 2. Authenticated user whose `post_access` bitfield includes this post
+/// 3. Valid, non-revoked share token in the `?token=` query param
+async fn check_private_access(
+    state: &AppState,
+    user: Option<AuthUser>,
+    share_token: Option<&str>,
+    space: &str,
+    category: &str,
+    slug: &str,
+    post_path: &str,
+) -> Result<(), ApiError> {
+    // Admin/editor/moderator bypasses all checks
+    if let Some(ref u) = user {
+        if u.role == "admin" || u.role == "editor" || u.role == "moderator" {
+            return Ok(());
+        }
+    }
+
+    // Check bitfield access for authenticated users
+    if let Some(ref u) = user {
+        if let Some(bit_idx) = sakka_db::post_access::get_bit_index(&state.pool, space, category, slug).await? {
+            if sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await? {
+                return Ok(());
+            }
+        }
+    }
+
+    // Check share token for anonymous access
+    if let Some(token) = share_token {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+
+        let secret = state
+            .api_token_hash
+            .as_deref()
+            .unwrap_or("sakka-default-share-secret")
+            .as_bytes();
+
+        match sakka_auth::share_token::validate_share_token(secret, token, now) {
+            Ok(payload) => {
+                if payload.post_path != post_path {
+                    return Err(ApiError::forbidden("Share token is for a different post"));
+                }
+                // Verify nonce matches (revocation check)
+                let db_nonce: Option<(Option<String>,)> = sqlx::query_as(
+                    "SELECT share_nonce FROM posts WHERE space = ? AND category = ? AND slug = ?",
+                )
+                .bind(space).bind(category).bind(slug)
+                .fetch_optional(&state.pool)
+                .await?;
+
+                let current_nonce = db_nonce.and_then(|(n,)| n).unwrap_or_default();
+                if payload.nonce != current_nonce {
+                    return Err(ApiError::forbidden("Share link has been revoked"));
+                }
+                return Ok(());
+            }
+            Err(_) => {
+                return Err(ApiError::forbidden("Invalid or expired share token"));
+            }
+        }
+    }
+
+    Err(ApiError::forbidden("This post requires access — sign in or use a share link"))
 }
 
 pub async fn create(
