@@ -31,7 +31,7 @@ defineEmits<{
 </script>
 
 <template>
-  <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+  <div class="table-card">
     <!-- Header slot (search, filters, bulk actions) -->
     <div v-if="$slots.header" class="px-4 py-2.5 border-b border-gray-100">
       <slot name="header" />
