@@ -2,6 +2,44 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.71.0 - 2026-03-28
+#### Features
+- (**auth**) add HMAC-signed stateless share tokens for post access - (8777dd0) - 0xdev
+- (**auth**) add bitfield operations for per-post access control - (846e770) - 0xdev
+- (**db**) add post access DB layer (bit index assignment, user bitmask CRUD) - (e4f4706) - 0xdev
+- (**db**) add post access control columns (bit_index, post_access, share_nonce) - (a848d0e) - 0xdev
+- (**effects**) add sky background effect with configurable options - (f332737) - 0xdev
+- per-post access control with bitfield grants and signed share tokens - (5eb4dba) - 0xdev
+- add admin API for post access grants and share links - (9a80c73) - 0xdev
+- enforce visibility checks on reader API for private posts - (82b0515) - 0xdev
+- move invitation URL to /invite/ with base58 tokens - (c85cf02) - 0xdev
+- wire per-page background effects to invitation landing page - (ed3ed47) - 0xdev
+#### Tests
+- add integration tests for per-post access control - (41f89dd) - 0xdev
+
+- - -
+
+## web-0.73.0 - 2026-03-28
+#### Features
+- (**effects**) add sky background effect with configurable options - (f332737) - 0xdev
+- move invitation URL to /invite/ with base58 tokens - (c85cf02) - 0xdev
+- wire per-page background effects to invitation landing page - (ed3ed47) - 0xdev
+#### Bug Fixes
+- (**web**) patch npm audit vulnerabilities in dev dependencies - (0812a73) - 0xdev
+
+- - -
+
+## 0.82.0 - 2026-03-28
+### Package updates
+- web bumped to web-0.73.0
+- engine bumped to engine-0.71.0
+### Global changes
+#### Features
+- (**ci**) publish container image to Codeberg registry on tag - (0d61d3a) - 0xdev
+- (**effects**) add sky background effect with configurable options - (f332737) - 0xdev
+
+- - -
+
 ## engine-0.70.1 - 2026-03-27
 #### Bug Fixes
 - (**engine**) remove rsa vulnerability by disabling sqlx default features - (ba7640c) - 0xdev
