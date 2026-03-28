@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Badge from '@/components/ui/Badge.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import IconButton from '@/components/ui/IconButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -134,10 +135,12 @@ function formatDate(ts: number): string {
               >
                 <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
               </select>
-              <button
-                class="text-xs text-red-400 hover:text-red-600 transition-colors"
+              <IconButton
+                icon="i-carbon-trash-can"
+                label="Delete user"
+                variant="danger"
                 @click="pendingDelete = row"
-              >Delete</button>
+              />
             </div>
           </td>
         </template>

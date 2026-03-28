@@ -11,6 +11,7 @@ import FormField from '@/components/ui/FormField.vue'
 import Badge from '@/components/ui/Badge.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
+import IconButton from '@/components/ui/IconButton.vue'
 
 const allInvitations = ref<InvitationEntry[]>([])
 const counts = ref<StatusCounts>({ active: 0, used: 0, expired: 0 })
@@ -380,11 +381,13 @@ function copyUrl() {
               {{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}
             </td>
             <td class="px-4 py-2.5 text-right">
-              <button
+              <IconButton
                 v-if="isActive(row)"
-                class="text-xs text-gray-400 hover:text-red-500 transition-colors"
+                icon="i-carbon-trash-can"
+                label="Revoke invitation"
+                variant="danger"
                 @click="handleRevoke(row.token_hash)"
-              >Revoke</button>
+              />
             </td>
           </template>
 
