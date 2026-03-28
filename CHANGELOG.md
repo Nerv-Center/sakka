@@ -2,6 +2,28 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.73.0 - 2026-03-28
+#### Features
+- (**sakka-db**) add PG NOTIFY triggers for settings/firewall/honeypot - (d1c33cd) - 0xdev
+- (**sakka-db**) add notify module for PG LISTEN/NOTIFY - (c956209) - 0xdev
+- (**sakka-db**) use TEXT[] for tags on PostgreSQL - (b7811cb) - 0xdev
+- (**sakka-db**) add PostgreSQL partial indexes - (b14a74a) - 0xdev
+- (**sakka-db**) add cross-database FTS search function - (0a94a3f) - 0xdev
+- replace cache polling with LISTEN/NOTIFY on PostgreSQL - (2b54966) - 0xdev
+#### Bug Fixes
+- prevent sqlite feature leak when building with postgres only - (108ba66) - 0xdev
+#### Miscellaneous Chores
+- (**sakka-db**) tune PostgreSQL connection pool settings - (ab8b145) - 0xdev
+
+- - -
+
+## 0.84.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.73.0
+### Global changes
+
+- - -
+
 ## engine-0.72.0 - 2026-03-28
 #### Features
 - (**sakka-db**) add PostgreSQL migration files - (c6c8b01) - 0xdev
