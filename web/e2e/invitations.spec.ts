@@ -35,7 +35,7 @@ async function adminFetch(path: string, options: RequestInit = {}) {
 // ── Invitations settings page (authenticated) ────────────────────────
 
 test.describe('Invitations settings', () => {
-  test('shows invitations page', async ({ page }) => {
+  test('shows invitations page', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/settings/invitations')
     await expect(page.getByRole('heading', { name: 'Invitations' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Create invitation' })).toBeVisible()
@@ -52,6 +52,11 @@ test.describe('Invitations settings', () => {
 
     await expect(page.getByText('Invitation created')).toBeVisible({ timeout: 5_000 })
     await expect(page.locator('code')).toContainText('register?token=')
+
+    // Verify invitation was persisted to the backend
+    const listRes = await page.request.get(`${API}/admin/invitations`)
+    const invitations = await listRes.json()
+    expect(invitations.length).toBeGreaterThan(0)
   })
 
   test('created invitation appears in list', async ({ page }) => {
@@ -138,7 +143,7 @@ test.describe('Registration', () => {
     expect(used!.used_at).not.toBeNull()
   })
 
-  test('register without token is rejected', async ({ page }) => {
+  test('register without token is rejected', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/register')
 
     await expect(page.getByText('Invitation required')).toBeVisible()

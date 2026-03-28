@@ -31,9 +31,12 @@ test.describe('New Post Modal', () => {
 
     // Should navigate to editor with space/category in URL
     await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general$/, { timeout: 5000 })
+
+    // Verify editor opened with correct space/category context
+    await expect(page.locator('[data-testid="editor"], .cm-editor, textarea')).toBeVisible({ timeout: 5000 })
   })
 
-  test('content page: pre-selects filtered space', async ({ page }) => {
+  test('content page: pre-selects filtered space', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
@@ -50,7 +53,7 @@ test.describe('New Post Modal', () => {
     await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
   })
 
-  test('escape closes modal', async ({ page }) => {
+  test('escape closes modal', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
@@ -59,7 +62,7 @@ test.describe('New Post Modal', () => {
     await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
   })
 
-  test('backdrop click closes modal', async ({ page }) => {
+  test('backdrop click closes modal', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
@@ -70,7 +73,7 @@ test.describe('New Post Modal', () => {
     await expect(page.getByRole('heading', { name: 'New Post' })).not.toBeVisible()
   })
 
-  test('cancel button closes modal', async ({ page }) => {
+  test('cancel button closes modal', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
@@ -109,7 +112,12 @@ test.describe('New Post Modal', () => {
 
     await expect(page).toHaveURL(/\/_kanri\/editor\/example\/e2e-modal-cat$/, { timeout: 5000 })
 
-    // Cleanup: delete the category via API
-    await fetch(`${API}/spaces/example/categories/e2e-modal-cat`, { method: 'DELETE' })
+    // Verify category was persisted to the backend
+    const catRes = await page.request.get(`${API}/spaces/example/categories`)
+    const cats = await catRes.json()
+    expect(cats.some((c: { slug: string }) => c.slug === 'e2e-modal-cat')).toBe(true)
+
+    // Cleanup: delete the category via authenticated request
+    await page.request.delete(`${API}/spaces/example/categories/e2e-modal-cat`)
   })
 })
