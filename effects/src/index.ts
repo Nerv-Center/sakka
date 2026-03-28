@@ -21,6 +21,7 @@ export type {
   GrainOptions,
   PappiOptions,
   StarfieldOptions,
+  SkyOptions,
 } from './types'
 
 // Core utilities
@@ -38,6 +39,7 @@ export {
   createGrain,
   createPappi,
   createStarfield,
+  createSky,
 } from './effects'
 
 // Factory
@@ -51,6 +53,7 @@ import {
   createGrain,
   createPappi,
   createStarfield,
+  createSky,
 } from './effects'
 
 const FACTORIES: Record<EffectName, (opts: any) => EffectInstance> = {
@@ -62,6 +65,7 @@ const FACTORIES: Record<EffectName, (opts: any) => EffectInstance> = {
   grain: createGrain,
   pappi: createPappi,
   starfield: createStarfield,
+  sky: createSky,
 }
 
 /**

@@ -21,7 +21,7 @@ const token = ref<string | null>(null)
 // Background effect (same as login page)
 let bgEffect: EffectInstance | null = null
 const hasEffect = ref(false)
-const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield']
+const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
 
 onBeforeUnmount(() => { bgEffect?.destroy() })
 

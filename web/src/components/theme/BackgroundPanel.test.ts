@@ -13,6 +13,7 @@ const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   mondrian: { speed: 5, cardStyle: 'glass' },
   grain: { mode: 'still-life', grain: 40 },
   pappi: { mode: 'dark' },
+  sky: { timeOfDay: 'day', windSpeed: 0.4, clouds: 18, ships: 3, showZeppelins: true, showGalleons: true, castle: true, parallax: true },
 }
 
 /** Replicates the effect switch logic: reset to clean defaults */
@@ -475,6 +476,47 @@ describe('WebGL effect detection', () => {
     expect(needsWebgl('mondrian')).toBe(false)
     expect(needsWebgl('pappi')).toBe(false)
     expect(needsWebgl('none')).toBe(false)
+  })
+})
+
+// ── Sky effect defaults ──
+
+describe('Sky effect defaults and switching', () => {
+  it('sky defaults include all configurable options', () => {
+    const sky = switchEffect('sky')
+    expect(sky.effect).toBe('sky')
+    expect(sky.timeOfDay).toBe('day')
+    expect(sky.windSpeed).toBe(0.4)
+    expect(sky.clouds).toBe(18)
+    expect(sky.ships).toBe(3)
+    expect(sky.showZeppelins).toBe(true)
+    expect(sky.showGalleons).toBe(true)
+    expect(sky.castle).toBe(true)
+    expect(sky.parallax).toBe(true)
+  })
+
+  it('switching from sky to another effect does not carry sky options', () => {
+    const result = switchEffect('starfield')
+    expect(result).not.toHaveProperty('timeOfDay')
+    expect(result).not.toHaveProperty('windSpeed')
+    expect(result).not.toHaveProperty('clouds')
+    expect(result).not.toHaveProperty('showZeppelins')
+    expect(result).not.toHaveProperty('showGalleons')
+    expect(result).not.toHaveProperty('castle')
+  })
+
+  it('switching from starfield to sky resets to sky defaults', () => {
+    const result = switchEffect('sky')
+    expect(result.effect).toBe('sky')
+    expect(result.timeOfDay).toBe('day')
+    expect(result).not.toHaveProperty('stars')
+    expect(result).not.toHaveProperty('drift')
+    expect(result).not.toHaveProperty('shooting')
+  })
+
+  it('sky does not require WebGL', () => {
+    const WEBGL_EFFECTS = ['lava', 'prism']
+    expect(WEBGL_EFFECTS.includes('sky')).toBe(false)
   })
 })
 

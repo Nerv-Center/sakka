@@ -25,6 +25,7 @@ const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   mondrian: { speed: 5, cardStyle: 'glass' },
   grain: { grain: 40, grainSize: 1, speed: 'normal', colorMode: 'mono', vignette: 0, flicker: 0, brightnessGrain: 'off' },
   pappi: { mode: 'dark' },
+  sky: { timeOfDay: 'day', windSpeed: 0.4, clouds: 18, ships: 3, showZeppelins: true, showGalleons: true, castle: true, parallax: true },
 }
 
 const CSS_BG_PRESETS = [
@@ -501,6 +502,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
         <option value="prism">Prism</option>
         <option value="mondrian">Mondrian</option>
         <option value="pappi">Pappi</option>
+        <option value="sky">Sky</option>
       </select>
 
       <!-- WebGL warning -->
@@ -694,6 +696,55 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
             :class="(bgEffect.mode ?? 'dark') === m ? 'bg-seg-active' : ''"
             @click="emit('update:bgEffect', { ...bgEffect, mode: m })"
           >{{ m }}</button>
+        </div>
+      </template>
+
+      <!-- Sky options -->
+      <template v-if="bgEffect.effect === 'sky'">
+        <label class="bg-sublabel">Time of Day</label>
+        <div class="bg-segmented mb-3">
+          <button v-for="tod in ['auto', 'day', 'sunset', 'night']" :key="tod" :disabled="readOnly" class="bg-seg-btn"
+            :class="(bgEffect.timeOfDay ?? 'day') === tod ? 'bg-seg-active' : ''"
+            @click="emit('update:bgEffect', { ...bgEffect, timeOfDay: tod })"
+          >{{ tod }}</button>
+        </div>
+
+        <RangeSlider :model-value="(bgEffect.clouds as number) ?? 18" :min="0" :max="40" :step="1"
+          label="Clouds" :default-value="18" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, clouds: $event })"
+        />
+
+        <RangeSlider :model-value="(bgEffect.windSpeed as number) ?? 0.4" :min="0" :max="2" :step="0.1"
+          label="Wind Speed" :default-value="0.4" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, windSpeed: $event })"
+        />
+
+        <RangeSlider :model-value="(bgEffect.ships as number) ?? 3" :min="0" :max="8" :step="1"
+          label="Ships" :default-value="3" :disabled="readOnly" class="mb-3"
+          @update:model-value="emit('update:bgEffect', { ...bgEffect, ships: $event })"
+        />
+
+        <div class="flex flex-col gap-2 mb-3">
+          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+            <input type="checkbox" :checked="bgEffect.showZeppelins ?? true" :disabled="readOnly" class="accent-indigo-500"
+              @change="emit('update:bgEffect', { ...bgEffect, showZeppelins: ($event.target as HTMLInputElement).checked })"
+            > Zeppelins
+          </label>
+          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+            <input type="checkbox" :checked="bgEffect.showGalleons ?? true" :disabled="readOnly" class="accent-indigo-500"
+              @change="emit('update:bgEffect', { ...bgEffect, showGalleons: ($event.target as HTMLInputElement).checked })"
+            > Galleons
+          </label>
+          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+            <input type="checkbox" :checked="bgEffect.castle ?? true" :disabled="readOnly" class="accent-indigo-500"
+              @change="emit('update:bgEffect', { ...bgEffect, castle: ($event.target as HTMLInputElement).checked })"
+            > Castle
+          </label>
+          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+            <input type="checkbox" :checked="bgEffect.parallax ?? true" :disabled="readOnly" class="accent-indigo-500"
+              @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
+            > Mouse parallax
+          </label>
         </div>
       </template>
 

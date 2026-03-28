@@ -118,6 +118,25 @@ export interface StarfieldOptions extends Canvas2DEffectOptions {
   invertColors?: boolean
 }
 
+export interface SkyOptions extends Canvas2DEffectOptions {
+  /** Time of day palette (default: 'day'). 'auto' follows the user's local clock. */
+  timeOfDay?: 'auto' | 'day' | 'sunset' | 'night'
+  /** Wind / drift speed (default: 0.4) */
+  windSpeed?: number
+  /** Number of floating clouds (default: 18) */
+  clouds?: number
+  /** Number of ships — zeppelins and galleons (default: 3) */
+  ships?: number
+  /** Show zeppelins (default: true) */
+  showZeppelins?: boolean
+  /** Show galleons (default: true) */
+  showGalleons?: boolean
+  /** Show the floating castle (default: true) */
+  castle?: boolean
+  /** Enable mouse parallax (default: true) */
+  parallax?: boolean
+}
+
 /** All effect names */
 export type EffectName =
   | 'camouflage'
@@ -128,6 +147,7 @@ export type EffectName =
   | 'grain'
   | 'pappi'
   | 'starfield'
+  | 'sky'
 
 /** Map effect names to their option types */
 export interface EffectOptionsMap {
@@ -139,4 +159,5 @@ export interface EffectOptionsMap {
   grain: GrainOptions
   pappi: PappiOptions
   starfield: StarfieldOptions
+  sky: SkyOptions
 }

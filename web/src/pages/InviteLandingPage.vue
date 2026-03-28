@@ -40,7 +40,7 @@ const timeLeft = computed(() => {
 
 const registerUrl = computed(() => `/_kanri/register?token=${encodeURIComponent(token)}`)
 
-const VALID_EFFECTS: string[] = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield']
+const VALID_EFFECTS: string[] = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
 
 onMounted(async () => {
   // Restore clean /invite/ URL (main.ts rewrote it to /_kanri/invite/ for router matching)

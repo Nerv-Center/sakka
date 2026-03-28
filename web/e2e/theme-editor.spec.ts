@@ -256,6 +256,75 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await expect(effectBtn.locator('.bg-mode-live')).toBeVisible()
   })
 
+  test('Sky effect shows all option controls', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Background' }).click()
+    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
+    await page.locator('.bg-select').selectOption('sky')
+
+    // Time of Day segmented buttons
+    await expect(page.getByRole('button', { name: 'auto' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'day' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'sunset' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'night' })).toBeVisible()
+
+    // Range sliders
+    await expect(page.getByText('Clouds')).toBeVisible()
+    await expect(page.getByText('Wind Speed')).toBeVisible()
+    await expect(page.getByText('Ships')).toBeVisible()
+
+    // Checkboxes
+    await expect(page.getByLabel('Zeppelins')).toBeVisible()
+    await expect(page.getByLabel('Galleons')).toBeVisible()
+    await expect(page.getByLabel('Castle')).toBeVisible()
+    await expect(page.getByLabel('Mouse parallax')).toBeVisible()
+  })
+
+  test('Sky effect time-of-day buttons toggle correctly', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Background' }).click()
+    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
+    await page.locator('.bg-select').selectOption('sky')
+
+    // Default is 'day'
+    const dayBtn = page.locator('.bg-seg-btn').filter({ hasText: 'day' })
+    await expect(dayBtn).toHaveClass(/bg-seg-active/)
+
+    // Click night
+    await page.locator('.bg-seg-btn').filter({ hasText: 'night' }).click()
+    await expect(page.locator('.bg-seg-btn').filter({ hasText: 'night' })).toHaveClass(/bg-seg-active/)
+    await expect(dayBtn).not.toHaveClass(/bg-seg-active/)
+
+    // Click auto
+    await page.locator('.bg-seg-btn').filter({ hasText: 'auto' }).click()
+    await expect(page.locator('.bg-seg-btn').filter({ hasText: 'auto' })).toHaveClass(/bg-seg-active/)
+  })
+
+  test('Sky effect checkboxes toggle independently', async ({ page }) => {
+    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Background' }).click()
+    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
+    await page.locator('.bg-select').selectOption('sky')
+
+    // All checked by default
+    await expect(page.getByLabel('Zeppelins')).toBeChecked()
+    await expect(page.getByLabel('Galleons')).toBeChecked()
+    await expect(page.getByLabel('Castle')).toBeChecked()
+    await expect(page.getByLabel('Mouse parallax')).toBeChecked()
+
+    // Uncheck zeppelins
+    await page.getByLabel('Zeppelins').uncheck()
+    await expect(page.getByLabel('Zeppelins')).not.toBeChecked()
+    // Galleons should still be checked
+    await expect(page.getByLabel('Galleons')).toBeChecked()
+  })
+
   test('Decoration panel shows empty state and add button', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('[data-group-tabs]')).toBeVisible()

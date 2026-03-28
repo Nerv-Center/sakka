@@ -39,7 +39,7 @@ const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(window.location.h
 // Background effect
 let bgEffect: EffectInstance | null = null
 const hasEffect = ref(false)
-const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield']
+const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
 
 onBeforeUnmount(() => { bgEffect?.destroy() })
 
