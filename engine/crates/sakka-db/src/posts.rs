@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 use sakka_content::content::frontmatter::parse_frontmatter;
 
@@ -33,7 +33,7 @@ pub struct PostRow {
     pub cover: Option<String>,
 }
 
-pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
+pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
     // Use ON CONFLICT DO UPDATE (not INSERT OR REPLACE) so that the AFTER UPDATE
     // trigger fires on existing rows, keeping the FTS5 index in sync.
     // INSERT OR REPLACE fires a DELETE + INSERT internally, but SQLite suppresses
@@ -43,10 +43,10 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     // author_id is included in INSERT but intentionally excluded from the
     // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
     sqlx::query(
-        "INSERT INTO posts
+        &q("INSERT INTO posts
          (space, category, slug, title, date, summary, draft, sticky,
           visibility, publish_at, content_type, parent, tags, file_mtime, author_id, license, cover)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          ON CONFLICT(space, category, slug) DO UPDATE SET
            title        = excluded.title,
            date         = excluded.date,
@@ -60,7 +60,7 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
            tags         = excluded.tags,
            file_mtime   = excluded.file_mtime,
            license      = excluded.license,
-           cover        = excluded.cover",
+           cover        = excluded.cover"),
     )
     .bind(&row.space)
     .bind(&row.category)
@@ -85,8 +85,8 @@ pub async fn upsert(pool: &SqlitePool, row: &PostRow) -> Result<()> {
     Ok(())
 }
 
-pub async fn delete(pool: &SqlitePool, space: &str, category: &str, slug: &str) -> Result<()> {
-    sqlx::query("DELETE FROM posts WHERE space = ? AND category = ? AND slug = ?")
+pub async fn delete(pool: &Pool, space: &str, category: &str, slug: &str) -> Result<()> {
+    sqlx::query(&q("DELETE FROM posts WHERE space = $1 AND category = $2 AND slug = $3"))
         .bind(space)
         .bind(category)
         .bind(slug)
@@ -97,9 +97,9 @@ pub async fn delete(pool: &SqlitePool, space: &str, category: &str, slug: &str) 
 }
 
 /// Update the category slug for all posts in a space when a category is renamed.
-pub async fn rename_category(pool: &SqlitePool, space: &str, old_cat: &str, new_cat: &str) -> Result<u64> {
+pub async fn rename_category(pool: &Pool, space: &str, old_cat: &str, new_cat: &str) -> Result<u64> {
     let result = sqlx::query(
-        "UPDATE posts SET category = ? WHERE space = ? AND category = ?"
+        &q("UPDATE posts SET category = $1 WHERE space = $2 AND category = $3")
     )
         .bind(new_cat)
         .bind(space)
@@ -110,9 +110,9 @@ pub async fn rename_category(pool: &SqlitePool, space: &str, old_cat: &str, new_
 }
 
 /// Move all posts from one space/category to another space/category.
-pub async fn move_category_posts(pool: &SqlitePool, from_space: &str, from_cat: &str, to_space: &str, to_cat: &str) -> Result<u64> {
+pub async fn move_category_posts(pool: &Pool, from_space: &str, from_cat: &str, to_space: &str, to_cat: &str) -> Result<u64> {
     let result = sqlx::query(
-        "UPDATE posts SET space = ?, category = ? WHERE space = ? AND category = ?"
+        &q("UPDATE posts SET space = $1, category = $2 WHERE space = $3 AND category = $4")
     )
         .bind(to_space)
         .bind(to_cat)
@@ -123,9 +123,9 @@ pub async fn move_category_posts(pool: &SqlitePool, from_space: &str, from_cat: 
     Ok(result.rows_affected())
 }
 
-pub async fn list_all(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
+pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
-        "SELECT * FROM posts ORDER BY date DESC LIMIT ? OFFSET ?",
+        &q("SELECT * FROM posts ORDER BY date DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -139,13 +139,13 @@ pub async fn list_all(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<
 /// Returns `None` either when the post doesn't exist or when no author was
 /// recorded (legacy content created before auth was wired).
 pub async fn find_author_id(
-    pool: &SqlitePool,
+    pool: &Pool,
     space: &str,
     category: &str,
     slug: &str,
 ) -> Result<Option<i64>> {
     let row: Option<(Option<i64>,)> = sqlx::query_as(
-        "SELECT author_id FROM posts WHERE space = ? AND category = ? AND slug = ?",
+        &q("SELECT author_id FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
     )
     .bind(space)
     .bind(category)
@@ -157,23 +157,29 @@ pub async fn find_author_id(
 }
 
 /// Returns `(tag, count)` pairs sorted alphabetically by tag name.
-pub async fn list_tags(pool: &SqlitePool) -> Result<Vec<(String, i64)>> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT value, COUNT(*) as cnt \
-         FROM posts, json_each(posts.tags) \
-         GROUP BY value \
-         ORDER BY value",
-    )
-    .fetch_all(pool)
-    .await?;
+pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
+    #[cfg(feature = "sqlite")]
+    let sql = q("SELECT value, COUNT(*) as cnt \
+                 FROM posts, json_each(posts.tags) \
+                 GROUP BY value \
+                 ORDER BY value");
 
+    #[cfg(feature = "postgres")]
+    let sql = q("SELECT t.value, COUNT(*) as cnt \
+                 FROM posts, jsonb_array_elements_text(posts.tags::jsonb) AS t(value) \
+                 GROUP BY t.value \
+                 ORDER BY t.value");
+
+    let rows: Vec<(String, i64)> = sqlx::query_as(&sql)
+        .fetch_all(pool)
+        .await?;
     Ok(rows)
 }
 
 /// Walk `content_dir`, upsert changed posts, delete removed posts.
 ///
 /// Files unchanged since the last sync (same `file_mtime`) are skipped.
-pub async fn sync_from_dir(pool: &SqlitePool, content_dir: &Path) -> Result<()> {
+pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     if !content_dir.exists() {
         return Ok(());
     }
@@ -221,7 +227,7 @@ pub async fn sync_from_dir(pool: &SqlitePool, content_dir: &Path) -> Result<()> 
     // Fetch all current DB mtimes in a single query.
     let db_mtimes: HashMap<(String, String, String), i64> = {
         let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
-            "SELECT space, category, slug, file_mtime FROM posts",
+            &q("SELECT space, category, slug, file_mtime FROM posts"),
         )
         .fetch_all(pool)
         .await?;
@@ -971,6 +977,7 @@ mod tests {
     // ── FTS trigger correctness ────────────────────────────────────────────────
 
     /// After INSERT, the FTS virtual table must contain the title and summary.
+    #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn test_fts_populated_on_insert() {
         let pool = init_in_memory().await.unwrap();
@@ -1016,6 +1023,7 @@ mod tests {
 
     /// After upsert (INSERT OR REPLACE), the old title must be removed from FTS
     /// and the new title must be added (tests posts_ad + posts_ai triggers).
+    #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn test_fts_updated_on_upsert() {
         let pool = init_in_memory().await.unwrap();
@@ -1063,6 +1071,7 @@ mod tests {
     }
 
     /// After delete, FTS must not return the deleted post (tests posts_ad trigger).
+    #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn test_fts_cleaned_on_delete() {
         let pool = init_in_memory().await.unwrap();

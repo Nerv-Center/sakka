@@ -9,11 +9,14 @@ use std::time::Duration;
 
 use anyhow::Result;
 use serde::Serialize;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{FromRow, SqlitePool};
+use sqlx::FromRow;
+use super::{Pool, q};
 
-/// Initialize the firewall database at `<project_dir>/firewall.sqlite`.
-pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
+/// Initialize the firewall database.
+#[cfg(feature = "sqlite")]
+pub async fn init(project_dir: &Path) -> Result<Pool> {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
     let db_path = project_dir.join("firewall.sqlite");
     let options = SqliteConnectOptions::new()
         .filename(&db_path)
@@ -36,8 +39,26 @@ pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
     Ok(pool)
 }
 
+#[cfg(feature = "postgres")]
+pub async fn init(_project_dir: &Path) -> Result<Pool> {
+    use sqlx::postgres::PgPoolOptions;
+    let url = std::env::var("FIREWALL_DATABASE_URL")
+        .or_else(|_| std::env::var("DATABASE_URL"))
+        .map_err(|_| anyhow::anyhow!("FIREWALL_DATABASE_URL or DATABASE_URL must be set"))?;
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .min_connections(1)
+        .connect(&url)
+        .await?;
+    sqlx::migrate!("./firewall-migrations-pg").run(&pool).await?;
+    Ok(pool)
+}
+
 /// In-memory firewall pool for unit tests.
-pub async fn init_in_memory() -> Result<SqlitePool> {
+#[cfg(feature = "sqlite")]
+pub async fn init_in_memory() -> Result<Pool> {
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
     let options = SqliteConnectOptions::new()
         .pragma("foreign_keys", "ON");
 
@@ -78,11 +99,11 @@ impl FirewallSnapshot {
     }
 
     /// Load a fresh snapshot from the firewall database.
-    pub async fn load(pool: &SqlitePool) -> Result<Self> {
-        let allow_rows = sqlx::query_scalar::<_, String>("SELECT ip FROM allowlist")
+    pub async fn load(pool: &Pool) -> Result<Self> {
+        let allow_rows = sqlx::query_scalar::<_, String>(&q("SELECT ip FROM allowlist"))
             .fetch_all(pool)
             .await?;
-        let block_rows = sqlx::query_scalar::<_, String>("SELECT ip FROM blocklist")
+        let block_rows = sqlx::query_scalar::<_, String>(&q("SELECT ip FROM blocklist"))
             .fetch_all(pool)
             .await?;
 
@@ -153,10 +174,10 @@ pub struct BlockEntry {
 
 // ── Allowlist CRUD ──────────────────────────────────────────────────────────
 
-pub async fn allow_add(pool: &SqlitePool, ip: &str, note: &str) -> Result<AllowEntry> {
+pub async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> {
     validate_ip_or_cidr(ip)?;
     let row = sqlx::query_as::<_, AllowEntry>(
-        "INSERT INTO allowlist (ip, note) VALUES (?, ?) RETURNING id, ip, note, created_at",
+        &q("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
     )
     .bind(ip)
     .bind(note)
@@ -165,27 +186,27 @@ pub async fn allow_add(pool: &SqlitePool, ip: &str, note: &str) -> Result<AllowE
     Ok(row)
 }
 
-pub async fn allow_remove(pool: &SqlitePool, ip: &str) -> Result<bool> {
-    let result = sqlx::query("DELETE FROM allowlist WHERE ip = ?")
+pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
+    let result = sqlx::query(&q("DELETE FROM allowlist WHERE ip = $1"))
         .bind(ip)
         .execute(pool)
         .await?;
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn allow_list(pool: &SqlitePool) -> Result<Vec<AllowEntry>> {
+pub async fn allow_list(pool: &Pool) -> Result<Vec<AllowEntry>> {
     let rows = sqlx::query_as::<_, AllowEntry>(
-        "SELECT id, ip, note, created_at FROM allowlist ORDER BY created_at DESC",
+        &q("SELECT id, ip, note, created_at FROM allowlist ORDER BY created_at DESC"),
     )
     .fetch_all(pool)
     .await?;
     Ok(rows)
 }
 
-pub async fn allow_contains(pool: &SqlitePool, ip: &str) -> Result<bool> {
+pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
     // Check exact match first
     let exact = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM allowlist WHERE ip = ?",
+        &q("SELECT COUNT(*) FROM allowlist WHERE ip = $1"),
     )
     .bind(ip)
     .fetch_one(pool)
@@ -197,7 +218,7 @@ pub async fn allow_contains(pool: &SqlitePool, ip: &str) -> Result<bool> {
     // Check CIDR ranges — load all entries and check in Rust
     // (SQLite can't do CIDR matching natively)
     let entries = sqlx::query_scalar::<_, String>(
-        "SELECT ip FROM allowlist WHERE ip LIKE '%/%'",
+        &q("SELECT ip FROM allowlist WHERE ip LIKE '%/%'"),
     )
     .fetch_all(pool)
     .await?;
@@ -216,10 +237,10 @@ pub async fn allow_contains(pool: &SqlitePool, ip: &str) -> Result<bool> {
 
 // ── Blocklist CRUD ──────────────────────────────────────────────────────────
 
-pub async fn block_add(pool: &SqlitePool, ip: &str, reason: &str) -> Result<BlockEntry> {
+pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlockEntry> {
     validate_ip_or_cidr(ip)?;
     let row = sqlx::query_as::<_, BlockEntry>(
-        "INSERT INTO blocklist (ip, reason) VALUES (?, ?) RETURNING id, ip, reason, created_at",
+        &q("INSERT INTO blocklist (ip, reason) VALUES ($1, $2) RETURNING id, ip, reason, created_at"),
     )
     .bind(ip)
     .bind(reason)
@@ -228,26 +249,26 @@ pub async fn block_add(pool: &SqlitePool, ip: &str, reason: &str) -> Result<Bloc
     Ok(row)
 }
 
-pub async fn block_remove(pool: &SqlitePool, ip: &str) -> Result<bool> {
-    let result = sqlx::query("DELETE FROM blocklist WHERE ip = ?")
+pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
+    let result = sqlx::query(&q("DELETE FROM blocklist WHERE ip = $1"))
         .bind(ip)
         .execute(pool)
         .await?;
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn block_list(pool: &SqlitePool) -> Result<Vec<BlockEntry>> {
+pub async fn block_list(pool: &Pool) -> Result<Vec<BlockEntry>> {
     let rows = sqlx::query_as::<_, BlockEntry>(
-        "SELECT id, ip, reason, created_at FROM blocklist ORDER BY created_at DESC",
+        &q("SELECT id, ip, reason, created_at FROM blocklist ORDER BY created_at DESC"),
     )
     .fetch_all(pool)
     .await?;
     Ok(rows)
 }
 
-pub async fn block_contains(pool: &SqlitePool, ip: &str) -> Result<bool> {
+pub async fn block_contains(pool: &Pool, ip: &str) -> Result<bool> {
     let exact = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM blocklist WHERE ip = ?",
+        &q("SELECT COUNT(*) FROM blocklist WHERE ip = $1"),
     )
     .bind(ip)
     .fetch_one(pool)
@@ -257,7 +278,7 @@ pub async fn block_contains(pool: &SqlitePool, ip: &str) -> Result<bool> {
     }
 
     let entries = sqlx::query_scalar::<_, String>(
-        "SELECT ip FROM blocklist WHERE ip LIKE '%/%'",
+        &q("SELECT ip FROM blocklist WHERE ip LIKE '%/%'"),
     )
     .fetch_all(pool)
     .await?;
@@ -292,27 +313,25 @@ pub struct ConnectionLogEntry {
 /// Record a blocked IP in the persistent log. Deduplicates by (ip, reason):
 /// if already logged, increments hits and updates last_seen.
 pub async fn log_block(
-    pool: &SqlitePool,
+    pool: &Pool,
     ip: &str,
     reason: &str,
     score: Option<i64>,
     provider: &str,
     country: Option<&str>,
 ) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO connection_log (ip, reason, score, provider, country)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(ip, reason) DO UPDATE SET
-           hits = connection_log.hits + 1,
-           last_seen = datetime('now'),
-           score = COALESCE(excluded.score, connection_log.score),
-           country = COALESCE(excluded.country, connection_log.country)",
-    )
-    .bind(ip)
-    .bind(reason)
-    .bind(score)
-    .bind(provider)
-    .bind(country)
+    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    sqlx::query(&q(
+        "INSERT INTO connection_log (ip, reason, score, provider, country) \
+         VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT(ip, reason) DO UPDATE SET \
+           hits = connection_log.hits + 1, \
+           last_seen = $6, \
+           score = COALESCE(excluded.score, connection_log.score), \
+           country = COALESCE(excluded.country, connection_log.country)"
+    ))
+    .bind(ip).bind(reason).bind(score).bind(provider).bind(country)
+    .bind(&now)
     .execute(pool)
     .await?;
     Ok(())
@@ -320,23 +339,26 @@ pub async fn log_block(
 
 /// Delete connection log entries older than `retention_days` days.
 /// Returns the number of rows deleted.
-pub async fn delete_log_older_than(pool: &SqlitePool, retention_days: i64) -> Result<u64> {
-    let result = sqlx::query(
-        "DELETE FROM connection_log WHERE last_seen < datetime('now', '-' || ? || ' days')",
-    )
-    .bind(retention_days)
-    .execute(pool)
-    .await?;
+pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
+    let cutoff = chrono::Utc::now()
+        .checked_sub_signed(chrono::Duration::days(retention_days))
+        .unwrap()
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
+    let result = sqlx::query(&q("DELETE FROM connection_log WHERE last_seen < $1"))
+        .bind(&cutoff)
+        .execute(pool)
+        .await?;
     Ok(result.rows_affected())
 }
 
 /// Paginated connection log, most recent first.
-pub async fn log_list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<ConnectionLogEntry>> {
+pub async fn log_list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<ConnectionLogEntry>> {
     let rows = sqlx::query_as::<_, ConnectionLogEntry>(
-        "SELECT id, ip, reason, score, provider, country, hits, first_seen, last_seen
+        &q("SELECT id, ip, reason, score, provider, country, hits, first_seen, last_seen
          FROM connection_log
          ORDER BY last_seen DESC
-         LIMIT ? OFFSET ?",
+         LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -346,8 +368,8 @@ pub async fn log_list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<
 }
 
 /// Total number of entries in the connection log.
-pub async fn log_count(pool: &SqlitePool) -> Result<i64> {
-    let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM connection_log")
+pub async fn log_count(pool: &Pool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(&q("SELECT COUNT(*) FROM connection_log"))
         .fetch_one(pool)
         .await?;
     Ok(count)
@@ -355,18 +377,18 @@ pub async fn log_count(pool: &SqlitePool) -> Result<i64> {
 
 /// Move a blocked IP to the allowlist atomically (transaction: remove from
 /// blocklist + add to allowlist). If either step fails, neither takes effect.
-pub async fn move_block_to_allow(pool: &SqlitePool, ip: &str) -> Result<AllowEntry> {
+pub async fn move_block_to_allow(pool: &Pool, ip: &str) -> Result<AllowEntry> {
     validate_ip_or_cidr(ip)?;
 
     let mut tx = pool.begin().await?;
 
-    sqlx::query("DELETE FROM blocklist WHERE ip = ?")
+    sqlx::query(&q("DELETE FROM blocklist WHERE ip = $1"))
         .bind(ip)
         .execute(&mut *tx)
         .await?;
 
     let row = sqlx::query_as::<_, AllowEntry>(
-        "INSERT INTO allowlist (ip, note) VALUES (?, ?) RETURNING id, ip, note, created_at",
+        &q("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
     )
     .bind(ip)
     .bind("Moved from blocklist")
