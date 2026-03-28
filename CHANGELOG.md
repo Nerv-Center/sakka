@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.72.0 - 2026-03-28
+#### Features
+- (**sakka-db**) add PostgreSQL migration files - (c6c8b01) - 0xdev
+- (**sakka-db**) add dialect module with q() placeholder converter - (632be18) - 0xdev
+#### Refactoring
+- (**sakka-db**) convert firewall, posts to dialect - (28e3c91) - 0xdev
+- (**sakka-db**) convert invitations, audit to dialect - (42e5a0f) - 0xdev
+- (**sakka-db**) convert post_access, spaces to dialect - (900069b) - 0xdev
+- (**sakka-db**) convert totp through settings to dialect - (be518c8) - 0xdev
+- (**sakka-db**) convert api_tokens through sessions to dialect - (c60b7a2) - 0xdev
+- (**sakka-db**) add feature flags, Pool type alias, rename migrations - (fa948d6) - 0xdev
+- move inline SQL into sakka-db, remove engine sqlx dep - (33bc045) - 0xdev
+#### Miscellaneous Chores
+- (**sakka-db**) fix unused import warnings under postgres feature - (758a253) - 0xdev
+
+- - -
+
+## 0.83.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.72.0
+### Global changes
+
+- - -
+
 ## engine-0.71.0 - 2026-03-28
 #### Features
 - (**auth**) add HMAC-signed stateless share tokens for post access - (8777dd0) - 0xdev
