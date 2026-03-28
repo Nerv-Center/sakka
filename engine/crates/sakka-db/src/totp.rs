@@ -1,10 +1,10 @@
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 /// Retrieve the base32-encoded TOTP secret for a user, if enrolled.
-pub async fn get_secret(pool: &SqlitePool, user_id: i64) -> Result<Option<String>> {
+pub async fn get_secret(pool: &Pool, user_id: i64) -> Result<Option<String>> {
     let row: Option<(String,)> =
-        sqlx::query_as("SELECT secret FROM user_totp WHERE user_id = ?")
+        sqlx::query_as(&q("SELECT secret FROM user_totp WHERE user_id = $1"))
             .bind(user_id)
             .fetch_optional(pool)
             .await?;
@@ -12,11 +12,11 @@ pub async fn get_secret(pool: &SqlitePool, user_id: i64) -> Result<Option<String
 }
 
 /// Enrol or update the TOTP secret for a user (upsert).
-pub async fn set_secret(pool: &SqlitePool, user_id: i64, secret: &str) -> Result<()> {
+pub async fn set_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        "INSERT INTO user_totp (user_id, secret, created_at) VALUES (?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at",
+        &q("INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
+         ON CONFLICT(user_id) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at"),
     )
     .bind(user_id)
     .bind(secret)
@@ -27,8 +27,8 @@ pub async fn set_secret(pool: &SqlitePool, user_id: i64, secret: &str) -> Result
 }
 
 /// Remove the TOTP enrolment for a user. No-op if the user has no TOTP.
-pub async fn delete(pool: &SqlitePool, user_id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM user_totp WHERE user_id = ?")
+pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
+    sqlx::query(&q("DELETE FROM user_totp WHERE user_id = $1"))
         .bind(user_id)
         .execute(pool)
         .await?;
@@ -36,8 +36,8 @@ pub async fn delete(pool: &SqlitePool, user_id: i64) -> Result<()> {
 }
 
 /// Returns `true` if the user has a TOTP secret enrolled.
-pub async fn has_totp(pool: &SqlitePool, user_id: i64) -> Result<bool> {
-    let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM user_totp WHERE user_id = ?")
+pub async fn has_totp(pool: &Pool, user_id: i64) -> Result<bool> {
+    let row: (i64,) = sqlx::query_as(&q("SELECT COUNT(*) FROM user_totp WHERE user_id = $1"))
         .bind(user_id)
         .fetch_one(pool)
         .await?;
@@ -49,7 +49,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn make_user(pool: &SqlitePool) -> i64 {
+    async fn make_user(pool: &Pool) -> i64 {
         crate::users::create(pool, "totpuser", "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()

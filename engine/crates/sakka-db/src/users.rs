@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct UserRow {
@@ -45,7 +45,7 @@ impl std::fmt::Display for Role {
 /// Insert a new user. Returns the auto-assigned id.
 /// `password_hash` must be a bcrypt hash — never store plaintext.
 pub async fn create(
-    pool:          &SqlitePool,
+    pool:          &Pool,
     username:      &str,
     password_hash: &str,
     role:          Role,
@@ -53,9 +53,9 @@ pub async fn create(
     let now = chrono::Utc::now().timestamp();
 
     let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO users (username, password_hash, role, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         RETURNING id",
+        &q("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id"),
     )
     .bind(username)
     .bind(password_hash)
@@ -68,25 +68,25 @@ pub async fn create(
     Ok(id)
 }
 
-pub async fn find_by_id(pool: &SqlitePool, id: i64) -> Result<Option<UserRow>> {
-    let row = sqlx::query_as::<_, UserRow>("SELECT * FROM users WHERE id = ?")
+pub async fn find_by_id(pool: &Pool, id: i64) -> Result<Option<UserRow>> {
+    let row = sqlx::query_as::<_, UserRow>(&q("SELECT * FROM users WHERE id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?;
     Ok(row)
 }
 
-pub async fn find_by_username(pool: &SqlitePool, username: &str) -> Result<Option<UserRow>> {
-    let row = sqlx::query_as::<_, UserRow>("SELECT * FROM users WHERE username = ?")
+pub async fn find_by_username(pool: &Pool, username: &str) -> Result<Option<UserRow>> {
+    let row = sqlx::query_as::<_, UserRow>(&q("SELECT * FROM users WHERE username = $1"))
         .bind(username)
         .fetch_optional(pool)
         .await?;
     Ok(row)
 }
 
-pub async fn list(pool: &SqlitePool) -> Result<Vec<UserRow>> {
+pub async fn list(pool: &Pool) -> Result<Vec<UserRow>> {
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT * FROM users ORDER BY created_at ASC",
+        &q("SELECT * FROM users ORDER BY created_at ASC"),
     )
     .fetch_all(pool)
     .await?;
@@ -94,9 +94,9 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<UserRow>> {
 }
 
 /// Paginated user list.
-pub async fn list_paginated(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<UserRow>> {
+pub async fn list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<UserRow>> {
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT * FROM users ORDER BY created_at ASC LIMIT ? OFFSET ?",
+        &q("SELECT * FROM users ORDER BY created_at ASC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -106,16 +106,16 @@ pub async fn list_paginated(pool: &SqlitePool, limit: i64, offset: i64) -> Resul
 }
 
 /// Total number of users (for pagination metadata).
-pub async fn count(pool: &SqlitePool) -> Result<i64> {
-    let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users")
+pub async fn count(pool: &Pool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(&q("SELECT COUNT(*) FROM users"))
         .fetch_one(pool)
         .await?;
     Ok(count)
 }
 
-pub async fn update_role(pool: &SqlitePool, id: i64, role: Role) -> Result<()> {
+pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE users SET role = ?, updated_at = ? WHERE id = ?")
+    sqlx::query(&q("UPDATE users SET role = $1, updated_at = $2 WHERE id = $3"))
         .bind(role.as_str())
         .bind(now)
         .bind(id)
@@ -124,8 +124,8 @@ pub async fn update_role(pool: &SqlitePool, id: i64, role: Role) -> Result<()> {
     Ok(())
 }
 
-pub async fn delete(pool: &SqlitePool, id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM users WHERE id = ?")
+pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
+    sqlx::query(&q("DELETE FROM users WHERE id = $1"))
         .bind(id)
         .execute(pool)
         .await?;
@@ -136,13 +136,13 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> Result<()> {
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
 /// `new_hash` must be a bcrypt hash — never pass plaintext.
 pub async fn update_password(
-    pool:     &SqlitePool,
+    pool:     &Pool,
     username: &str,
     new_hash: &str,
 ) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
     let rows = sqlx::query(
-        "UPDATE users SET password_hash = ?, updated_at = ? WHERE username = ?",
+        &q("UPDATE users SET password_hash = $1, updated_at = $2 WHERE username = $3"),
     )
     .bind(new_hash)
     .bind(now)
@@ -157,7 +157,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
         create(pool, username, "$2b$hash", Role::Author).await.unwrap()
     }
 

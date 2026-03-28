@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct MediaRow {
@@ -15,17 +15,17 @@ pub struct MediaRow {
     pub backend:      String,
 }
 
-pub async fn upsert(pool: &SqlitePool, row: &MediaRow) -> Result<()> {
+pub async fn upsert(pool: &Pool, row: &MediaRow) -> Result<()> {
     sqlx::query(
-        "INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        &q("INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT(filename) DO UPDATE SET
              content_type = excluded.content_type,
              size         = excluded.size,
              sha256       = excluded.sha256,
              uploaded_at  = excluded.uploaded_at,
              uploaded_by  = excluded.uploaded_by,
-             backend      = excluded.backend",
+             backend      = excluded.backend"),
     )
     .bind(&row.filename)
     .bind(&row.content_type)
@@ -39,17 +39,17 @@ pub async fn upsert(pool: &SqlitePool, row: &MediaRow) -> Result<()> {
     Ok(())
 }
 
-pub async fn find(pool: &SqlitePool, filename: &str) -> Result<Option<MediaRow>> {
-    let row = sqlx::query_as::<_, MediaRow>("SELECT * FROM media WHERE filename = ?")
+pub async fn find(pool: &Pool, filename: &str) -> Result<Option<MediaRow>> {
+    let row = sqlx::query_as::<_, MediaRow>(&q("SELECT * FROM media WHERE filename = $1"))
         .bind(filename)
         .fetch_optional(pool)
         .await?;
     Ok(row)
 }
 
-pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<MediaRow>> {
+pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        "SELECT * FROM media ORDER BY uploaded_at DESC LIMIT ? OFFSET ?",
+        &q("SELECT * FROM media ORDER BY uploaded_at DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -59,13 +59,13 @@ pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<Medi
 }
 
 pub async fn list_by_uploader(
-    pool: &SqlitePool,
+    pool: &Pool,
     user_id: i64,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        "SELECT * FROM media WHERE uploaded_by = ? ORDER BY uploaded_at DESC LIMIT ? OFFSET ?",
+        &q("SELECT * FROM media WHERE uploaded_by = $1 ORDER BY uploaded_at DESC LIMIT $2 OFFSET $3"),
     )
     .bind(user_id)
     .bind(limit)
@@ -83,17 +83,17 @@ pub struct MediaRowWithUser {
 }
 
 pub async fn list_with_usernames(
-    pool: &SqlitePool,
+    pool: &Pool,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MediaRowWithUser>> {
     let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, String, Option<String>)>(
-        "SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
+        &q("SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
                 m.backend, COALESCE(u.display_name, u.username) AS uploader_name
          FROM media m
          LEFT JOIN users u ON u.id = m.uploaded_by
          ORDER BY m.uploaded_at DESC
-         LIMIT ? OFFSET ?",
+         LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -111,9 +111,9 @@ pub async fn list_with_usernames(
         .collect())
 }
 
-pub async fn list_by_backend(pool: &SqlitePool, backend: &str) -> Result<Vec<MediaRow>> {
+pub async fn list_by_backend(pool: &Pool, backend: &str) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        "SELECT * FROM media WHERE backend = ? ORDER BY filename",
+        &q("SELECT * FROM media WHERE backend = $1 ORDER BY filename"),
     )
     .bind(backend)
     .fetch_all(pool)
@@ -121,8 +121,8 @@ pub async fn list_by_backend(pool: &SqlitePool, backend: &str) -> Result<Vec<Med
     Ok(rows)
 }
 
-pub async fn delete(pool: &SqlitePool, filename: &str) -> Result<()> {
-    sqlx::query("DELETE FROM media WHERE filename = ?")
+pub async fn delete(pool: &Pool, filename: &str) -> Result<()> {
+    sqlx::query(&q("DELETE FROM media WHERE filename = $1"))
         .bind(filename)
         .execute(pool)
         .await?;
@@ -138,9 +138,9 @@ pub async fn delete(pool: &SqlitePool, filename: &str) -> Result<()> {
 ///
 /// This function is idempotent: it exits early if the `media` table already
 /// contains rows, preventing double-import across server restarts.
-pub async fn sync_from_manifest(pool: &SqlitePool, manifest_path: &Path) -> Result<()> {
+pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()> {
     // Skip if we already have rows — idempotent on restart.
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media")
+    let count: i64 = sqlx::query_scalar(&q("SELECT COUNT(*) FROM media"))
         .fetch_one(pool)
         .await?;
     if count > 0 {
@@ -200,7 +200,7 @@ mod tests {
     use crate::init_in_memory;
     use tempfile::TempDir;
 
-    async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()
@@ -486,7 +486,7 @@ mod tests {
         let uid = make_user(&pool, "alice").await;
 
         // Set a display name on the user.
-        sqlx::query("UPDATE users SET display_name = ? WHERE id = ?")
+        sqlx::query(&q("UPDATE users SET display_name = $1 WHERE id = $2"))
             .bind("Alice W.")
             .bind(uid)
             .execute(&pool)

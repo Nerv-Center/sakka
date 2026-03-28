@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 /// Get a single preference value for a user.
-pub async fn get(pool: &SqlitePool, user_id: i64, key: &str) -> Result<Option<String>> {
+pub async fn get(pool: &Pool, user_id: i64, key: &str) -> Result<Option<String>> {
     let row = sqlx::query_scalar::<_, String>(
-        "SELECT value FROM user_preferences WHERE user_id = ? AND key = ?",
+        &q("SELECT value FROM user_preferences WHERE user_id = $1 AND key = $2"),
     )
     .bind(user_id)
     .bind(key)
@@ -16,9 +16,9 @@ pub async fn get(pool: &SqlitePool, user_id: i64, key: &str) -> Result<Option<St
 }
 
 /// Get all preferences for a user as a key-value map.
-pub async fn get_all(pool: &SqlitePool, user_id: i64) -> Result<HashMap<String, String>> {
+pub async fn get_all(pool: &Pool, user_id: i64) -> Result<HashMap<String, String>> {
     let rows = sqlx::query_as::<_, (String, String)>(
-        "SELECT key, value FROM user_preferences WHERE user_id = ?",
+        &q("SELECT key, value FROM user_preferences WHERE user_id = $1"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -27,10 +27,10 @@ pub async fn get_all(pool: &SqlitePool, user_id: i64) -> Result<HashMap<String, 
 }
 
 /// Set a single preference value for a user (upsert).
-pub async fn set(pool: &SqlitePool, user_id: i64, key: &str, value: &str) -> Result<()> {
+pub async fn set(pool: &Pool, user_id: i64, key: &str, value: &str) -> Result<()> {
     sqlx::query(
-        "INSERT INTO user_preferences (user_id, key, value) VALUES (?, ?, ?)
-         ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
+        &q("INSERT INTO user_preferences (user_id, key, value) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value"),
     )
     .bind(user_id)
     .bind(key)
@@ -42,7 +42,7 @@ pub async fn set(pool: &SqlitePool, user_id: i64, key: &str, value: &str) -> Res
 
 /// Set multiple preferences at once (upsert each).
 pub async fn set_batch(
-    pool: &SqlitePool,
+    pool: &Pool,
     user_id: i64,
     prefs: &HashMap<String, String>,
 ) -> Result<()> {
@@ -53,8 +53,8 @@ pub async fn set_batch(
 }
 
 /// Delete a single preference.
-pub async fn delete(pool: &SqlitePool, user_id: i64, key: &str) -> Result<()> {
-    sqlx::query("DELETE FROM user_preferences WHERE user_id = ? AND key = ?")
+pub async fn delete(pool: &Pool, user_id: i64, key: &str) -> Result<()> {
+    sqlx::query(&q("DELETE FROM user_preferences WHERE user_id = $1 AND key = $2"))
         .bind(user_id)
         .bind(key)
         .execute(pool)

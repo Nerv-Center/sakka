@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use sqlx::SqlitePool;
+use super::{Pool, q};
 pub use sakka_content::config::SiteOverrides;
 
 pub const REGISTRATION_OPEN: &str = "registration_open";
@@ -122,7 +122,7 @@ pub const MEDIA_CONVERT_QUALITY: &str = "media.convert.quality";
 pub const MEDIA_CONVERT_VIDEO_THUMBNAILS: &str = "media.convert.video_thumbnails";
 
 /// Load current mutable site settings from the DB.
-pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
+pub async fn get_site_overrides(pool: &Pool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
     Ok(SiteOverrides {
         title:          non_empty(get(pool, SITE_TITLE).await?),
@@ -152,7 +152,7 @@ pub async fn get_site_overrides(pool: &SqlitePool) -> Result<SiteOverrides> {
 /// Only updates rows where `updated_at = 0` (migration placeholder sentinel).
 /// Subsequent startups are no-ops because user edits set a real timestamp.
 pub async fn seed_site_settings(
-    pool: &SqlitePool,
+    pool: &Pool,
     title: &str,
     description: Option<&str>,
     default_theme: Option<&str>,
@@ -172,7 +172,7 @@ pub async fn seed_site_settings(
     ];
     for (key, val) in str_entries {
         sqlx::query(
-            "UPDATE settings SET value = ?, updated_at = ? WHERE key = ? AND updated_at = 0",
+            &q("UPDATE settings SET value = $1, updated_at = $2 WHERE key = $3 AND updated_at = 0"),
         )
         .bind(*val)
         .bind(now)
@@ -183,20 +183,20 @@ pub async fn seed_site_settings(
     Ok(())
 }
 
-pub async fn get(pool: &SqlitePool, key: &str) -> Result<Option<String>> {
+pub async fn get(pool: &Pool, key: &str) -> Result<Option<String>> {
     let row: Option<(String,)> =
-        sqlx::query_as("SELECT value FROM settings WHERE key = ?")
+        sqlx::query_as(&q("SELECT value FROM settings WHERE key = $1"))
             .bind(key)
             .fetch_optional(pool)
             .await?;
     Ok(row.map(|(v,)| v))
 }
 
-pub async fn set(pool: &SqlitePool, key: &str, value: &str) -> Result<()> {
+pub async fn set(pool: &Pool, key: &str, value: &str) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        &q("INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"),
     )
     .bind(key)
     .bind(value)
@@ -207,14 +207,14 @@ pub async fn set(pool: &SqlitePool, key: &str, value: &str) -> Result<()> {
 }
 
 /// Upsert multiple settings in a single transaction.
-pub async fn set_batch(pool: &SqlitePool, entries: &[(&str, &str)]) -> Result<usize> {
+pub async fn set_batch(pool: &Pool, entries: &[(&str, &str)]) -> Result<usize> {
     let now = chrono::Utc::now().timestamp();
     let mut tx = pool.begin().await?;
     let mut count = 0usize;
     for (key, value) in entries {
         sqlx::query(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            &q("INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"),
         )
         .bind(*key)
         .bind(*value)
@@ -227,9 +227,9 @@ pub async fn set_batch(pool: &SqlitePool, entries: &[(&str, &str)]) -> Result<us
     Ok(count)
 }
 
-pub async fn get_all(pool: &SqlitePool) -> Result<HashMap<String, String>> {
+pub async fn get_all(pool: &Pool) -> Result<HashMap<String, String>> {
     let rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT key, value FROM settings ORDER BY key ASC")
+        sqlx::query_as(&q("SELECT key, value FROM settings ORDER BY key ASC"))
             .fetch_all(pool)
             .await?;
     Ok(rows.into_iter().collect())
@@ -237,20 +237,20 @@ pub async fn get_all(pool: &SqlitePool) -> Result<HashMap<String, String>> {
 
 // --- Typed helpers ---
 
-pub async fn registration_open(pool: &SqlitePool) -> Result<bool> {
+pub async fn registration_open(pool: &Pool) -> Result<bool> {
     let val = get(pool, REGISTRATION_OPEN)
         .await?
         .unwrap_or_else(|| "false".to_string());
     Ok(val.trim() == "true")
 }
 
-pub async fn default_role(pool: &SqlitePool) -> Result<String> {
+pub async fn default_role(pool: &Pool) -> Result<String> {
     Ok(get(pool, DEFAULT_ROLE)
         .await?
         .unwrap_or_else(|| "author".to_string()))
 }
 
-pub async fn invite_ttl_hours(pool: &SqlitePool) -> Result<u64> {
+pub async fn invite_ttl_hours(pool: &Pool) -> Result<u64> {
     let val = get(pool, INVITE_TTL_HOURS)
         .await?
         .unwrap_or_else(|| "72".to_string());
@@ -259,7 +259,7 @@ pub async fn invite_ttl_hours(pool: &SqlitePool) -> Result<u64> {
         .with_context(|| format!("invalid invite_ttl_hours value: {val:?}"))
 }
 
-pub async fn layout_max_width(pool: &SqlitePool) -> i64 {
+pub async fn layout_max_width(pool: &Pool) -> i64 {
     get(pool, LAYOUT_MAX_WIDTH)
         .await
         .ok()
@@ -268,7 +268,7 @@ pub async fn layout_max_width(pool: &SqlitePool) -> i64 {
         .unwrap_or(48)
 }
 
-pub async fn layout_sticky_nav(pool: &SqlitePool) -> bool {
+pub async fn layout_sticky_nav(pool: &Pool) -> bool {
     get(pool, LAYOUT_STICKY_NAV)
         .await
         .ok()
@@ -277,7 +277,7 @@ pub async fn layout_sticky_nav(pool: &SqlitePool) -> bool {
         .unwrap_or(false)
 }
 
-pub async fn layout_grid_min_width(pool: &SqlitePool) -> i64 {
+pub async fn layout_grid_min_width(pool: &Pool) -> i64 {
     get(pool, LAYOUT_GRID_MIN_WIDTH)
         .await
         .ok()
@@ -286,7 +286,7 @@ pub async fn layout_grid_min_width(pool: &SqlitePool) -> i64 {
         .unwrap_or(16)
 }
 
-pub async fn home_sections(pool: &SqlitePool) -> String {
+pub async fn home_sections(pool: &Pool) -> String {
     get(pool, HOME_SECTIONS)
         .await
         .ok()
@@ -294,7 +294,7 @@ pub async fn home_sections(pool: &SqlitePool) -> String {
         .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
 }
 
-pub async fn crawler_policy(pool: &SqlitePool) -> String {
+pub async fn crawler_policy(pool: &Pool) -> String {
     get(pool, CRAWLER_POLICY)
         .await
         .ok()
@@ -304,9 +304,9 @@ pub async fn crawler_policy(pool: &SqlitePool) -> String {
 
 /// Load all `crawler.*` settings needed for custom flag resolution.
 /// Returns a map of key→value for the crawler namespace.
-pub async fn crawler_custom_flags(pool: &SqlitePool) -> HashMap<String, String> {
+pub async fn crawler_custom_flags(pool: &Pool) -> HashMap<String, String> {
     let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT key, value FROM settings WHERE key LIKE 'crawler.%'"
+        &q("SELECT key, value FROM settings WHERE key LIKE 'crawler.%'")
     )
         .fetch_all(pool)
         .await
@@ -316,7 +316,7 @@ pub async fn crawler_custom_flags(pool: &SqlitePool) -> HashMap<String, String> 
 
 /// Get or auto-generate the canary secret (site-specific key for watermarking).
 /// Generated once on first access, then persisted in the settings table.
-pub async fn canary_secret(pool: &SqlitePool) -> String {
+pub async fn canary_secret(pool: &Pool) -> String {
     if let Ok(Some(secret)) = get(pool, CANARY_SECRET).await
         && !secret.is_empty() {
             return secret;
@@ -332,7 +332,7 @@ pub async fn canary_secret(pool: &SqlitePool) -> String {
     secret
 }
 
-pub async fn custom_snippets(pool: &SqlitePool) -> String {
+pub async fn custom_snippets(pool: &Pool) -> String {
     get(pool, SITE_CUSTOM_SNIPPETS)
         .await
         .ok()
@@ -343,7 +343,7 @@ pub async fn custom_snippets(pool: &SqlitePool) -> String {
 /// Load snippets, migrating legacy `site.custom_css` / `site.custom_js` on first call.
 /// If `site.custom_snippets` is already populated, returns it as-is.
 /// Otherwise, creates snippets from legacy values and clears the legacy keys.
-pub async fn custom_snippets_migrated(pool: &SqlitePool) -> String {
+pub async fn custom_snippets_migrated(pool: &Pool) -> String {
     let existing = custom_snippets(pool).await;
     if existing != "[]" && !existing.is_empty() {
         return existing;
@@ -384,7 +384,7 @@ pub async fn custom_snippets_migrated(pool: &SqlitePool) -> String {
     json
 }
 
-pub async fn custom_js(pool: &SqlitePool) -> String {
+pub async fn custom_js(pool: &Pool) -> String {
     get(pool, SITE_CUSTOM_JS)
         .await
         .ok()
@@ -392,7 +392,7 @@ pub async fn custom_js(pool: &SqlitePool) -> String {
         .unwrap_or_default()
 }
 
-pub async fn custom_css(pool: &SqlitePool) -> String {
+pub async fn custom_css(pool: &Pool) -> String {
     get(pool, SITE_CUSTOM_CSS)
         .await
         .ok()
@@ -400,7 +400,7 @@ pub async fn custom_css(pool: &SqlitePool) -> String {
         .unwrap_or_default()
 }
 
-pub async fn footer_text(pool: &SqlitePool) -> String {
+pub async fn footer_text(pool: &Pool) -> String {
     get(pool, SITE_FOOTER_TEXT)
         .await
         .ok()
