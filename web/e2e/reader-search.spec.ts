@@ -17,6 +17,7 @@ test.describe('Reader Search', () => {
     await page.goto('/')
   })
 
+  // smoke test
   test('opens search modal via Ctrl+K', async ({ page }) => {
     await openSearch(page)
 
@@ -28,6 +29,7 @@ test.describe('Reader Search', () => {
     await expect(input).toBeFocused()
   })
 
+  // smoke test
   test('opens search modal via search button', async ({ page }) => {
     await page.locator('#search-trigger').click()
 
@@ -36,6 +38,7 @@ test.describe('Reader Search', () => {
     await expect(page.locator('#search-input')).toBeFocused()
   })
 
+  // smoke test
   test('closes on Escape', async ({ page }) => {
     await openSearch(page)
     await expect(page.locator('#search-overlay')).toBeVisible()
@@ -44,6 +47,7 @@ test.describe('Reader Search', () => {
     await expect(page.locator('#search-overlay')).not.toBeVisible()
   })
 
+  // smoke test
   test('closes on backdrop click', async ({ page }) => {
     await openSearch(page)
     await expect(page.locator('#search-overlay')).toBeVisible()
@@ -53,12 +57,14 @@ test.describe('Reader Search', () => {
     await expect(page.locator('#search-overlay')).not.toBeVisible()
   })
 
+  // smoke test
   test('shows hint text when empty', async ({ page }) => {
     await openSearch(page)
     await expect(page.locator('#search-hint')).toBeVisible()
     await expect(page.locator('#search-hint')).toContainText('Search posts, wiki pages, notes')
   })
 
+  // smoke test
   test('finds content by title', async ({ page }) => {
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
@@ -69,6 +75,7 @@ test.describe('Reader Search', () => {
     await expect(result.locator('.search-title')).toContainText('Hello World')
   })
 
+  // smoke test
   test('shows type badge on results', async ({ page }) => {
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
@@ -82,6 +89,7 @@ test.describe('Reader Search', () => {
     await expect(typeBadge).toHaveText('Post')
   })
 
+  // smoke test
   test('shows space and category in meta', async ({ page }) => {
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
@@ -92,6 +100,7 @@ test.describe('Reader Search', () => {
     await expect(meta).not.toHaveText('')
   })
 
+  // smoke test
   test('hides hint when typing', async ({ page }) => {
     await openSearch(page)
     await expect(page.locator('#search-hint')).toBeVisible()
@@ -100,6 +109,7 @@ test.describe('Reader Search', () => {
     await expect(page.locator('#search-hint')).not.toBeVisible()
   })
 
+  // smoke test
   test('shows no-results message for unmatched query', async ({ page }) => {
     await openSearch(page)
     await page.locator('#search-input').fill('zxqwerty999nonexistent')
@@ -109,6 +119,7 @@ test.describe('Reader Search', () => {
     await expect(noResults).toContainText('No results')
   })
 
+  // smoke test
   test('navigates to result on click', async ({ page }) => {
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
@@ -121,6 +132,7 @@ test.describe('Reader Search', () => {
     await expect(page).not.toHaveURL(/^\/$/)
   })
 
+  // smoke test
   test('keyboard navigation works', async ({ page }) => {
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
@@ -132,6 +144,7 @@ test.describe('Reader Search', () => {
     await expect(firstResult).toBeFocused()
   })
 
+  // smoke test
   test('toggles closed on second Ctrl+K', async ({ page }) => {
     await openSearch(page)
     await expect(page.locator('#search-overlay')).toBeVisible()

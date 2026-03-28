@@ -1,11 +1,13 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Media Page', () => {
+  // smoke test
   test('media page loads and shows upload area', async ({ page }) => {
     await page.goto('/_kanri/media')
     await expect(page.getByRole('heading', { name: /media|library/i })).toBeVisible()
   })
 
+  // smoke test
   test('media list displays files with format info', async ({ page }) => {
     await page.goto('/_kanri/media')
     // After loading, should show file list or empty state

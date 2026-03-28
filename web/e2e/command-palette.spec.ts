@@ -11,6 +11,7 @@ async function openPalette(page: Page) {
 }
 
 test.describe('Command Palette', () => {
+  // smoke test
   test('opens on Ctrl+K and closes on Escape', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -23,6 +24,7 @@ test.describe('Command Palette', () => {
     await expect(input).not.toBeVisible()
   })
 
+  // smoke test
   test('toggles closed on second Ctrl+K', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -33,6 +35,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByPlaceholder('Search commands, posts, spaces…')).not.toBeVisible()
   })
 
+  // smoke test
   test('closes on backdrop click', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -44,6 +47,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByPlaceholder('Search commands, posts, spaces…')).not.toBeVisible()
   })
 
+  // smoke test
   test('shows navigation items by default', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -54,6 +58,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByRole('button', { name: /Settings/ })).toBeVisible()
   })
 
+  // smoke test
   test('filters navigation items by query', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -65,6 +70,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByRole('button', { name: /Dashboard/ })).not.toBeVisible()
   })
 
+  // smoke test
   test('shows post results when query matches', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -75,6 +81,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByRole('button', { name: /Hello World/ })).toBeVisible()
   })
 
+  // smoke test
   test('navigates to post editor via click', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -90,6 +97,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByPlaceholder('Search commands, posts, spaces…')).not.toBeVisible()
   })
 
+  // smoke test
   test('navigates via arrow keys and Enter', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -104,6 +112,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByPlaceholder('Search commands, posts, spaces…')).not.toBeVisible()
   })
 
+  // smoke test
   test('navigates to space editor via click', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -120,6 +129,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByPlaceholder('Search commands, posts, spaces…')).not.toBeVisible()
   })
 
+  // smoke test
   test('shows no results for unmatched query', async ({ page }) => {
     await page.goto('/_kanri/')
 
@@ -129,6 +139,7 @@ test.describe('Command Palette', () => {
     await expect(page.getByText('No results')).toBeVisible()
   })
 
+  // smoke test
   test('clicking a nav item navigates correctly', async ({ page }) => {
     await page.goto('/_kanri/')
 
