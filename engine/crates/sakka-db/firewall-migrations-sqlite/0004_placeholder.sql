@@ -1,0 +1,1 @@
+-- Placeholder: PostgreSQL LISTEN/NOTIFY triggers (SQLite uses polling).
