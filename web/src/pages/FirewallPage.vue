@@ -73,14 +73,14 @@ async function load() {
 
     const rs = settings.runtime_settings ?? {}
     config.value = {
-      enabled: rs['ip_reputation.enabled'] === 'true',
-      threshold: parseInt(rs['ip_reputation.threshold'] ?? '80', 10),
-      abuseipdbKey: rs['ip_reputation.abuseipdb_key'] ?? '',
-      crowdsecUrl: rs['ip_reputation.crowdsec_url'] ?? '',
-      crowdsecKey: rs['ip_reputation.crowdsec_key'] ?? '',
+      enabled: rs['security.ip_reputation_enabled'] === 'true',
+      threshold: parseInt(rs['security.ip_reputation_threshold'] ?? '80', 10),
+      abuseipdbKey: rs['security.abuseipdb_key'] ?? '',
+      crowdsecUrl: rs['security.crowdsec_url'] ?? '',
+      crowdsecKey: rs['security.crowdsec_key'] ?? '',
       getipintelEmail: rs['security.getipintel_email'] ?? '',
-      blockTor: rs['ip_reputation.block_tor'] === 'true',
-      blockVpn: rs['ip_reputation.block_vpn'] === 'true',
+      blockTor: rs['security.block_tor'] === 'true',
+      blockVpn: rs['security.block_vpn'] === 'true',
     }
     takeSnapshot()
   } catch (e: unknown) {
@@ -215,6 +215,7 @@ async function handleMoveToAllow(ip: string) {
 
 // ── Manual overrides (allow/blocklist) ──
 
+const listsOpen = ref(false)
 const allowEntries = ref<AllowEntry[]>([])
 const blockEntries = ref<BlocklistEntry[]>([])
 const newAllowIp = ref('')
@@ -533,7 +534,7 @@ async function handleRemoveBlock(ip: string) {
         </template>
 
         <!-- ── Rules (collapsible) ── -->
-        <DisclosureSection title="Allow & Block Lists" class="mt-6">
+        <DisclosureSection title="Allow & Block Lists" class="mt-6" v-model:open="listsOpen">
           <template #header-right>
             <span class="text-xs text-gray-400">
               {{ allowEntries.length }} allowed, {{ blockEntries.length }} blocked
