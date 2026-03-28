@@ -104,11 +104,7 @@ pub async fn list_access(
         sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug).await?;
 
     let users = if let Some(idx) = bit_index {
-        let rows: Vec<(i64, String, Option<Vec<u8>>)> = sqlx::query_as(
-            "SELECT id, username, post_access FROM users WHERE post_access IS NOT NULL",
-        )
-        .fetch_all(&state.pool)
-        .await?;
+        let rows = sakka_db::post_access::list_users_with_grants(&state.pool).await?;
 
         rows.into_iter()
             .filter(|(_, _, mask)| {

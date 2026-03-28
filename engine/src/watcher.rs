@@ -9,7 +9,7 @@ use sakka_db as db;
 pub fn watch_and_rebuild(
     project_dir: &Path,
     output_dir: &Path,
-    pool: sqlx::SqlitePool,
+    pool: db::Pool,
     handle: tokio::runtime::Handle,
 ) -> Result<()> {
     use notify::{Event, EventKind, RecursiveMode, Watcher};

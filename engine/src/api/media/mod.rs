@@ -20,7 +20,7 @@ use crate::serve::AppState;
 use super::{require_admin, require_owner_or_editor, ApiError};
 
 /// Load media conversion settings from DB, falling back to defaults.
-async fn load_convert_config(pool: &sqlx::SqlitePool) -> media::convert::ConvertConfig {
+async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertConfig {
     use sakka_db::settings as s;
 
     let bool_setting = |v: Option<String>, default: bool| -> bool {

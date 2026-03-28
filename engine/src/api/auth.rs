@@ -61,7 +61,7 @@ fn validate_password(password: &str) -> Result<(), ApiError> {
 /// Enforce MAC policy. Returns the MFA requirement on success, or an
 /// ApiError on denial. Call this before creating a session.
 async fn enforce_mac(
-    pool: &sqlx::SqlitePool,
+    pool: &sakka_db::Pool,
     user_id: i64,
     role: &str,
     ip: Option<&str>,
@@ -264,10 +264,7 @@ pub async fn register(
     let pool = &state.pool;
 
     // --- Bootstrap: allow first user regardless of settings ---
-    let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(pool)
-        .await
-        .unwrap_or(0);
+    let user_count = sakka_db::users::count(pool).await.unwrap_or(0);
 
     let is_bootstrap = user_count == 0;
 
@@ -428,10 +425,7 @@ pub async fn bootstrap_status(
         return Json(serde_json::json!({ "needs_setup": false }));
     }
 
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(&state.pool)
-        .await
-        .unwrap_or(0);
+    let count = sakka_db::users::count(&state.pool).await.unwrap_or(0);
     Json(serde_json::json!({ "needs_setup": count == 0 }))
 }
 
@@ -455,7 +449,7 @@ pub async fn invite_theme(
 }
 
 /// Resolve the background effect for a given page scope, falling back to site-wide.
-async fn page_bg_effect(pool: &sqlx::SqlitePool, scope: &str) -> Option<serde_json::Value> {
+async fn page_bg_effect(pool: &sakka_db::Pool, scope: &str) -> Option<serde_json::Value> {
     let raw = sakka_db::settings::get(pool, sakka_db::settings::PAGE_BG_EFFECTS).await.ok()??;
     let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
 

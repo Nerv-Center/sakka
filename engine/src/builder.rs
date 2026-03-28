@@ -1174,7 +1174,7 @@ pub async fn build_async(
     project_dir: PathBuf,
     output_dir: PathBuf,
     include_drafts: bool,
-    pool: sqlx::SqlitePool,
+    pool: sakka_db::Pool,
 ) -> Result<()> {
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
@@ -1337,7 +1337,7 @@ fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
 /// backgrounds.js picks the right scope at runtime based on body class:
 ///   `.page-home` → homepage scope, `.page-post` → posts scope,
 ///   fallback → site scope.
-async fn inject_bg_effect(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+async fn inject_bg_effect(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
     use sakka_db::settings as s;
 
     // Try new per-page format first, fall back to legacy single effect
@@ -1416,7 +1416,7 @@ async fn inject_script_into_all_html(dir: &Path, script_tag: &str) -> Result<()>
 
 /// Read decoration layer configs from DB and inject into all HTML pages
 /// so decorations.js can create the DOM elements at runtime.
-async fn inject_deco_layers(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+async fn inject_deco_layers(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
     use sakka_db::settings as s;
 
     let raw = match s::get(pool, s::DECORATION_LAYERS).await? {
@@ -1456,7 +1456,7 @@ async fn inject_deco_layers(output_dir: &Path, pool: &sqlx::SqlitePool) -> Resul
 ///
 /// Priority: custom translations (reveal_translations) > single reveal_label
 /// wrapped in {"en": label} > default translations.
-async fn build_spoiler_labels_json(pool: &sqlx::SqlitePool) -> String {
+async fn build_spoiler_labels_json(pool: &sakka_db::Pool) -> String {
     use sakka_db::settings as s;
 
     // First check for full translations JSON
@@ -1477,11 +1477,11 @@ async fn build_spoiler_labels_json(pool: &sqlx::SqlitePool) -> String {
 
 /// Read component config from DB and append CSS custom properties to the
 /// built static/style.css. Idempotent — safe to call on every build.
-pub async fn append_component_vars_pub(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+pub async fn append_component_vars_pub(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
     append_component_vars(output_dir, pool).await
 }
 
-async fn append_component_vars(output_dir: &Path, pool: &sqlx::SqlitePool) -> Result<()> {
+async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
     use sakka_db::settings as s;
     use crate::api::components::pattern_to_css;
 
@@ -1616,7 +1616,7 @@ async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Result<()> {
 
 /// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.
 /// Returns `(css_block, js_block)`. JS block is empty if `allow_js` is false.
-async fn resolve_custom_snippets(pool: &sqlx::SqlitePool, allow_js: bool) -> Result<(String, String)> {
+async fn resolve_custom_snippets(pool: &sakka_db::Pool, allow_js: bool) -> Result<(String, String)> {
     let json = sakka_db::settings::custom_snippets_migrated(pool).await;
     let snippets: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
 
@@ -1650,7 +1650,7 @@ async fn write_custom_js(output_dir: &Path, custom_js: &str) -> Result<()> {
 }
 
 /// Public entry point for watcher: resolve snippets and write CSS + JS.
-pub async fn write_custom_snippets_pub(output_dir: &Path, pool: &sqlx::SqlitePool, project_dir: &Path) -> Result<()> {
+pub async fn write_custom_snippets_pub(output_dir: &Path, pool: &sakka_db::Pool, project_dir: &Path) -> Result<()> {
     let config = sakka_content::config::SiteConfig::load(project_dir)?;
     let (css_block, js_block) = resolve_custom_snippets(pool, config.security.allow_custom_js).await?;
     if !css_block.is_empty() {

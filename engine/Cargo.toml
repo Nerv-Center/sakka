@@ -49,7 +49,6 @@ zeroize            = { version = "1", features = ["derive"] }
 rand               = "0.10"
 sha2               = "0.11"
 subtle             = "2"
-sqlx               = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite"], optional = true }
 
 # Serve-only binary deps
 axum               = { version = "0.8", features = ["multipart", "ws"], optional = true }
@@ -76,10 +75,11 @@ proptest  = "1"
 tower     = { version = "0.5", features = ["util"] }
 
 [features]
-default = ["serve"]
+default = ["serve", "sqlite"]
+sqlite = ["sakka-db?/sqlite"]
+postgres = ["sakka-db?/postgres"]
 serve = [
     "dep:sakka-db",
-    "dep:sqlx",
     "dep:sakka-media",
     "dep:axum",
     "dep:tokio",

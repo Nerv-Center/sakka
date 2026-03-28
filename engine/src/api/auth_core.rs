@@ -15,11 +15,11 @@ pub use sakka_auth::*;
 /// resolution, and SSI will follow the same pattern with different
 /// backing stores.
 pub struct OidcIdentityResolver {
-    pool: sqlx::SqlitePool,
+    pool: sakka_db::Pool,
 }
 
 impl OidcIdentityResolver {
-    pub fn new(pool: sqlx::SqlitePool) -> Self {
+    pub fn new(pool: sakka_db::Pool) -> Self {
         Self { pool }
     }
 }

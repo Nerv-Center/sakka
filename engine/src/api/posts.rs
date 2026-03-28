@@ -331,14 +331,12 @@ async fn check_private_access(
                     return Err(ApiError::forbidden("Share token is for a different post"));
                 }
                 // Verify nonce matches (revocation check)
-                let db_nonce: Option<(Option<String>,)> = sqlx::query_as(
-                    "SELECT share_nonce FROM posts WHERE space = ? AND category = ? AND slug = ?",
+                let current_nonce = sakka_db::post_access::get_share_nonce(
+                    &state.pool, space, category, slug,
                 )
-                .bind(space).bind(category).bind(slug)
-                .fetch_optional(&state.pool)
-                .await?;
-
-                let current_nonce = db_nonce.and_then(|(n,)| n).unwrap_or_default();
+                .await
+                .map_err(ApiError::from)?
+                .unwrap_or_default();
                 if payload.nonce != current_nonce {
                     return Err(ApiError::forbidden("Share link has been revoked"));
                 }
@@ -906,7 +904,7 @@ mod tests {
         ).unwrap();
     }
 
-    async fn create_post_in_db(pool: &sqlx::SqlitePool, space: &str, category: &str, slug: &str, user_id: i64) {
+    async fn create_post_in_db(pool: &sakka_db::Pool, space: &str, category: &str, slug: &str, user_id: i64) {
         sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
             space: space.into(), category: category.into(), slug: slug.into(),
             title: "Test Post".into(), date: "2026-01-01".into(),
@@ -1048,7 +1046,7 @@ mod tests {
 
     /// Insert a DB record for a post without an author (no FK constraint).
     async fn create_post_in_db_no_author(
-        pool: &sqlx::SqlitePool, space: &str, category: &str, slug: &str,
+        pool: &sakka_db::Pool, space: &str, category: &str, slug: &str,
     ) {
         sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
             space: space.into(), category: category.into(), slug: slug.into(),

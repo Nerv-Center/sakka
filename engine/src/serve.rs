@@ -79,7 +79,7 @@ pub struct CrawlerCache {
 }
 
 impl CrawlerCache {
-    pub async fn load(pool: &sqlx::SqlitePool) -> Self {
+    pub async fn load(pool: &db::Pool) -> Self {
         let policy_str = db::settings::crawler_policy(pool).await;
         let policy = CrawlerPolicy::from_str_lossy(&policy_str);
         let flags = if policy == CrawlerPolicy::Custom {
@@ -163,7 +163,7 @@ pub struct AppState {
     /// Slows brute-force regardless of source IP (complements per-IP rate limiter).
     pub login_backoff: Arc<LoginBackoff>,
     pub package_cache: Arc<PackageCache>,
-    pub pool: sqlx::SqlitePool,
+    pub pool: db::Pool,
     /// In-memory session cache — serves authenticated requests from memory
     /// instead of 2 DB queries per request. 5-minute TTL, invalidated on
     /// logout and role changes.
@@ -219,7 +219,7 @@ pub struct AppState {
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
     /// Firewall database (allow/blocklist) — separate from the main content DB.
-    pub firewall_pool: sqlx::SqlitePool,
+    pub firewall_pool: db::Pool,
     /// In-memory snapshot of firewall allow/blocklist rules, refreshed every
     /// 60 s. Eliminates 2-4 DB queries per API request for firewall checks.
     pub firewall_cache: Arc<tokio::sync::RwLock<sakka_db::firewall::FirewallSnapshot>>,
@@ -1057,7 +1057,7 @@ async fn serve_robots_txt(
 }
 
 /// Resolve crawler flags from DB, handling preset vs custom policies.
-async fn resolve_crawler_flags(pool: &sqlx::SqlitePool) -> CrawlerFlags {
+async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
     let policy_str = db::settings::crawler_policy(pool).await;
     let policy = CrawlerPolicy::from_str_lossy(&policy_str);
     if policy == CrawlerPolicy::Custom {

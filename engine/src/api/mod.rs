@@ -692,7 +692,7 @@ pub(crate) fn require_owner_or_editor(
 /// no permission rows also pass (open mode); non-admins with rows must have an
 /// entry for the requested space.
 pub(crate) async fn require_space_write(
-    pool:       &sqlx::SqlitePool,
+    pool:       &sakka_db::Pool,
     user:       &auth::AuthUser,
     space_slug: &str,
 ) -> Result<(), ApiError> {
