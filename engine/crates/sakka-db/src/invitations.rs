@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct InvitationRow {
@@ -37,16 +37,16 @@ pub struct CreateParams<'a> {
 }
 
 /// Create an invitation. `token_hash` must be hex(sha256(raw_token)).
-pub async fn create(pool: &SqlitePool, p: &CreateParams<'_>) -> Result<()> {
+pub async fn create(pool: &Pool, p: &CreateParams<'_>) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let expires_at = now + p.ttl_secs;
 
     sqlx::query(
-        "INSERT INTO invitations
+        &q("INSERT INTO invitations
          (token_hash, email, role, invited_by, created_at, expires_at,
           identity_type, identity_value, scope_type, scope_value,
           max_uses, use_count, theme, message)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, $13)"),
     )
     .bind(p.token_hash)
     .bind(p.email)
@@ -70,16 +70,16 @@ pub async fn create(pool: &SqlitePool, p: &CreateParams<'_>) -> Result<()> {
 /// Find an invitation that is valid: not expired, not fully used.
 /// For multi-use tokens, checks `use_count < max_uses` instead of `used_at IS NULL`.
 pub async fn find_valid(
-    pool:       &SqlitePool,
+    pool:       &Pool,
     token_hash: &str,
 ) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
 
     let row = sqlx::query_as::<_, InvitationRow>(
-        "SELECT * FROM invitations
-         WHERE token_hash = ?
+        &q("SELECT * FROM invitations
+         WHERE token_hash = $1
            AND use_count < max_uses
-           AND expires_at > ?",
+           AND expires_at > $2"),
     )
     .bind(token_hash)
     .bind(now)
@@ -94,20 +94,20 @@ pub async fn find_valid(
 /// For multi-use: increments use_count, sets used_at only when fully consumed.
 ///
 /// Returns `Some(row)` if valid and successfully claimed, `None` otherwise.
-pub async fn claim(pool: &SqlitePool, token_hash: &str) -> Result<Option<InvitationRow>> {
+pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
 
     let row = sqlx::query_as::<_, InvitationRow>(
-        "UPDATE invitations
+        &q("UPDATE invitations
          SET use_count = use_count + 1,
              used_at = CASE
-               WHEN use_count + 1 >= max_uses THEN ?
+               WHEN use_count + 1 >= max_uses THEN $1
                ELSE used_at
              END
-         WHERE token_hash = ?
+         WHERE token_hash = $2
            AND use_count < max_uses
-           AND expires_at > ?
-         RETURNING *",
+           AND expires_at > $3
+         RETURNING *"),
     )
     .bind(now)
     .bind(token_hash)
@@ -121,19 +121,19 @@ pub async fn claim(pool: &SqlitePool, token_hash: &str) -> Result<Option<Invitat
 /// Find a valid invitation by identity (for identity-based invitations).
 /// Used during registration to match an incoming identity against pending invitations.
 pub async fn find_by_identity(
-    pool:           &SqlitePool,
+    pool:           &Pool,
     identity_type:  &str,
     identity_value: &str,
 ) -> Result<Option<InvitationRow>> {
     let now = chrono::Utc::now().timestamp();
 
     let row = sqlx::query_as::<_, InvitationRow>(
-        "SELECT * FROM invitations
-         WHERE identity_type = ?
-           AND identity_value = ?
+        &q("SELECT * FROM invitations
+         WHERE identity_type = $1
+           AND identity_value = $2
            AND use_count < max_uses
-           AND expires_at > ?
-         LIMIT 1",
+           AND expires_at > $3
+         LIMIT 1"),
     )
     .bind(identity_type)
     .bind(identity_value)
@@ -157,35 +157,58 @@ pub struct UpdateParams {
 /// Update an existing invitation. Only non-None fields are changed.
 /// Returns the updated row, or None if the invitation doesn't exist.
 pub async fn update(
-    pool:       &SqlitePool,
+    pool:       &Pool,
     token_hash: &str,
     p:          &UpdateParams,
 ) -> Result<Option<InvitationRow>> {
-    // Build SET clauses dynamically
     let mut sets = Vec::new();
     let mut binds: Vec<String> = Vec::new();
+    let mut param_idx = 1usize;
 
-    if let Some(ref v) = p.role       { sets.push("role = ?");        binds.push(v.clone()); }
-    if let Some(ref v) = p.scope_type { sets.push("scope_type = ?");  binds.push(v.clone()); }
-    if let Some(ref v) = p.scope_value{ sets.push("scope_value = ?"); binds.push(v.clone()); }
-    if let Some(v) = p.max_uses       { sets.push("max_uses = ?");    binds.push(v.to_string()); }
-    if let Some(ref v) = p.theme      { sets.push("theme = ?");       binds.push(v.clone()); }
-    if let Some(ref v) = p.message    { sets.push("message = ?");     binds.push(v.clone()); }
+    if let Some(ref v) = p.role {
+        sets.push(format!("role = ${param_idx}"));
+        param_idx += 1;
+        binds.push(v.clone());
+    }
+    if let Some(ref v) = p.scope_type {
+        sets.push(format!("scope_type = ${param_idx}"));
+        param_idx += 1;
+        binds.push(v.clone());
+    }
+    if let Some(ref v) = p.scope_value {
+        sets.push(format!("scope_value = ${param_idx}"));
+        param_idx += 1;
+        binds.push(v.clone());
+    }
+    if let Some(v) = p.max_uses {
+        sets.push(format!("max_uses = ${param_idx}"));
+        param_idx += 1;
+        binds.push(v.to_string());
+    }
+    if let Some(ref v) = p.theme {
+        sets.push(format!("theme = ${param_idx}"));
+        param_idx += 1;
+        binds.push(v.clone());
+    }
+    if let Some(ref v) = p.message {
+        sets.push(format!("message = ${param_idx}"));
+        param_idx += 1;
+        binds.push(v.clone());
+    }
 
     if sets.is_empty() {
-        // Nothing to update, just return the existing row
         return Ok(sqlx::query_as::<_, InvitationRow>(
-            "SELECT * FROM invitations WHERE token_hash = ?",
+            &q("SELECT * FROM invitations WHERE token_hash = $1"),
         )
         .bind(token_hash)
         .fetch_optional(pool)
         .await?);
     }
 
-    let sql = format!(
-        "UPDATE invitations SET {} WHERE token_hash = ? RETURNING *",
+    let sql = q(&format!(
+        "UPDATE invitations SET {} WHERE token_hash = ${param_idx} RETURNING *",
         sets.join(", ")
-    );
+    ));
 
     let mut query = sqlx::query_as::<_, InvitationRow>(&sql);
     for b in &binds {
@@ -197,17 +220,17 @@ pub async fn update(
 }
 
 /// Delete a single invitation by its token hash (revoke). Returns true if it existed.
-pub async fn delete_one(pool: &SqlitePool, token_hash: &str) -> Result<bool> {
-    let result = sqlx::query("DELETE FROM invitations WHERE token_hash = ?")
+pub async fn delete_one(pool: &Pool, token_hash: &str) -> Result<bool> {
+    let result = sqlx::query(&q("DELETE FROM invitations WHERE token_hash = $1"))
         .bind(token_hash)
         .execute(pool)
         .await?;
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn delete_expired(pool: &SqlitePool) -> Result<()> {
+pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("DELETE FROM invitations WHERE expires_at <= ?")
+    sqlx::query(&q("DELETE FROM invitations WHERE expires_at <= $1"))
         .bind(now)
         .execute(pool)
         .await?;
@@ -215,9 +238,9 @@ pub async fn delete_expired(pool: &SqlitePool) -> Result<()> {
 }
 
 /// List invitations (for the admin UI) with pagination.
-pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<InvitationRow>> {
+pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<InvitationRow>> {
     let rows = sqlx::query_as::<_, InvitationRow>(
-        "SELECT * FROM invitations ORDER BY created_at DESC LIMIT ? OFFSET ?",
+        &q("SELECT * FROM invitations ORDER BY created_at DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -227,15 +250,15 @@ pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<Invi
 }
 
 /// Count invitations by status for the admin summary.
-pub async fn count_by_status(pool: &SqlitePool) -> Result<StatusCounts> {
+pub async fn count_by_status(pool: &Pool) -> Result<StatusCounts> {
     let now = chrono::Utc::now().timestamp();
 
     let row = sqlx::query_as::<_, StatusCounts>(
-        "SELECT
-           COALESCE(SUM(CASE WHEN use_count < max_uses AND expires_at > ? THEN 1 ELSE 0 END), 0) AS active,
+        &q("SELECT
+           COALESCE(SUM(CASE WHEN use_count < max_uses AND expires_at > $1 THEN 1 ELSE 0 END), 0) AS active,
            COALESCE(SUM(CASE WHEN use_count >= max_uses THEN 1 ELSE 0 END), 0) AS used,
-           COALESCE(SUM(CASE WHEN expires_at <= ? AND use_count < max_uses THEN 1 ELSE 0 END), 0) AS expired
-         FROM invitations",
+           COALESCE(SUM(CASE WHEN expires_at <= $2 AND use_count < max_uses THEN 1 ELSE 0 END), 0) AS expired
+         FROM invitations"),
     )
     .bind(now)
     .bind(now)
@@ -257,7 +280,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn make_user(pool: &SqlitePool) -> i64 {
+    async fn make_user(pool: &Pool) -> i64 {
         crate::users::create(pool, "inviter", "$2b$hash", crate::users::Role::Admin)
             .await
             .unwrap()

@@ -1,6 +1,6 @@
 
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AuditRow {
@@ -47,7 +47,7 @@ pub mod actions {
 
 #[allow(clippy::too_many_arguments)]
 pub async fn log(
-    pool:          &SqlitePool,
+    pool:          &Pool,
     user_id:       Option<i64>,
     action:        &str,
     resource_type: Option<&str>,
@@ -57,9 +57,9 @@ pub async fn log(
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        "INSERT INTO audit_log
+        &q("INSERT INTO audit_log
          (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7)"),
     )
     .bind(user_id)
     .bind(action)
@@ -74,9 +74,9 @@ pub async fn log(
 }
 
 /// List all events, newest first. Use `limit`/`offset` for pagination.
-pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<AuditRow>> {
+pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        "SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+        &q("SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -86,16 +86,16 @@ pub async fn list(pool: &SqlitePool, limit: i64, offset: i64) -> Result<Vec<Audi
 }
 
 pub async fn list_for_user(
-    pool:    &SqlitePool,
+    pool:    &Pool,
     user_id: i64,
     limit:   i64,
     offset:  i64,
 ) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        "SELECT * FROM audit_log
-         WHERE user_id = ?
+        &q("SELECT * FROM audit_log
+         WHERE user_id = $1
          ORDER BY created_at DESC, id DESC
-         LIMIT ? OFFSET ?",
+         LIMIT $2 OFFSET $3"),
     )
     .bind(user_id)
     .bind(limit)
@@ -106,14 +106,14 @@ pub async fn list_for_user(
 }
 
 pub async fn list_for_resource(
-    pool:          &SqlitePool,
+    pool:          &Pool,
     resource_type: &str,
     resource_id:   &str,
 ) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        "SELECT * FROM audit_log
-         WHERE resource_type = ? AND resource_id = ?
-         ORDER BY created_at DESC, id DESC",
+        &q("SELECT * FROM audit_log
+         WHERE resource_type = $1 AND resource_id = $2
+         ORDER BY created_at DESC, id DESC"),
     )
     .bind(resource_type)
     .bind(resource_id)
@@ -124,13 +124,12 @@ pub async fn list_for_resource(
 
 /// Delete audit log entries older than `retention_days` days.
 /// Returns the number of rows deleted.
-pub async fn delete_older_than(pool: &SqlitePool, retention_days: i64) -> Result<u64> {
-    let result = sqlx::query(
-        "DELETE FROM audit_log WHERE created_at < unixepoch('now', '-' || ? || ' days')",
-    )
-    .bind(retention_days)
-    .execute(pool)
-    .await?;
+pub async fn delete_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
+    let cutoff = chrono::Utc::now().timestamp() - (retention_days * 86400);
+    let result = sqlx::query(&q("DELETE FROM audit_log WHERE created_at < $1"))
+        .bind(cutoff)
+        .execute(pool)
+        .await?;
     Ok(result.rows_affected())
 }
 
@@ -139,7 +138,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()
@@ -278,7 +277,7 @@ mod tests {
         // Insert entries with artificially old timestamps (91 days ago)
         let old_ts = chrono::Utc::now().timestamp() - (91 * 86400);
         sqlx::query(
-            "INSERT INTO audit_log (user_id, action, created_at) VALUES (?, ?, ?)",
+            &q("INSERT INTO audit_log (user_id, action, created_at) VALUES ($1, $2, $3)"),
         )
         .bind(uid)
         .bind(actions::POST_CREATE)
