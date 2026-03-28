@@ -2,6 +2,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.74.1 - 2026-03-28
+#### Bug Fixes
+- (**web**) make invitation URL prominent and show in detail panel - (151d51c) - 0xdev
+#### Refactoring
+- (**web**) polish firewall page — eliminate ugly browser borders - (ed23ad0) - 0xdev
+- (**web**) add IconButton component, fix delete/revoke buttons - (2f56e8f) - 0xdev
+- (**web**) upgrade UsersPage to use ConfirmModal and Invite link - (07ea967) - 0xdev
+
+- - -
+
+## 0.86.1 - 2026-03-28
+### Package updates
+- web bumped to web-0.74.1
+### Global changes
+#### Performance Improvements
+- optimize sky effect — eliminate per-frame allocations - (9fa4e89) - 0xdev
+
+- - -
+
 ## engine-0.74.0 - 2026-03-28
 #### Features
 - last-admin protection and admin MFA enforcement - (d98fe76) - 0xdev
