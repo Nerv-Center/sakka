@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Components Page', () => {
-  test('lists all registered components', async ({ page }) => {
+  test('lists all registered components', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/components')
     await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible()
 
@@ -11,7 +11,7 @@ test.describe('Components Page', () => {
     await expect(page.getByRole('heading', { name: 'Compare' })).toBeVisible()
   })
 
-  test('search filters components', async ({ page }) => {
+  test('search filters components', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/components')
     await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible()
 
@@ -23,7 +23,7 @@ test.describe('Components Page', () => {
     await expect(page.getByRole('heading', { name: 'Carousel' })).not.toBeVisible()
   })
 
-  test('clicking component card navigates to editor', async ({ page }) => {
+  test('clicking component card navigates to editor', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/components')
     await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible()
 
@@ -83,6 +83,19 @@ test.describe('Compare Editor', () => {
     await slider.fill('5')
 
     await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    // Save and verify the change persists after reload
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
+
+    await page.reload()
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('input[type="range"]')).toHaveValue('5')
+
+    // Restore default
+    await slider.fill('3')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
   })
 
   test('back button returns to components list', async ({ page }) => {
@@ -204,6 +217,21 @@ test.describe('Spoiler Editor', () => {
     // Preview should contain NSFW text
     const preview = page.locator('.bg-gray-900')
     await expect(preview).toContainText('NSFW')
+
+    // Save and verify the preset persists after reload
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
+
+    await page.reload()
+    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await page.getByRole('button', { name: 'Label' }).click()
+    const nsfwBtn = page.getByRole('button', { name: 'NSFW', exact: true })
+    await expect(nsfwBtn).toHaveClass(/bg-indigo-500/)
+
+    // Restore default (Spoiler)
+    await page.getByRole('button', { name: 'Spoiler' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved')).toBeVisible()
   })
 
   test('i18n translations section is collapsible', async ({ page }) => {

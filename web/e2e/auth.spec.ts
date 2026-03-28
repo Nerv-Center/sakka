@@ -12,7 +12,7 @@ test.describe('Auth guard — unauthenticated', () => {
     await expect(page).toHaveURL(/\/login/, { timeout: 5_000 })
   })
 
-  test('login page shows passkey button and password form', async ({ page }) => {
+  test('login page shows passkey button and password form', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/login')
     await expect(page.getByRole('button', { name: /sign in with passkey/i })).toBeVisible()
     await expect(page.getByLabel('Username')).toBeVisible()
@@ -38,6 +38,10 @@ test.describe('Auth guard — unauthenticated', () => {
     // Error banner should appear; we remain on /login.
     await expect(page.getByText(/invalid|credentials|password|failed/i)).toBeVisible({ timeout: 5_000 })
     await expect(page).toHaveURL(/\/login/)
+
+    // Verify login actually failed — no token in localStorage
+    const token = await page.evaluate(() => localStorage.getItem('sakka_token'))
+    expect(token).toBeNull()
   })
 
   // Logout test uses its own fresh login so the shared storageState session
@@ -63,14 +67,14 @@ test.describe('Auth guard — unauthenticated', () => {
 test.describe('Auth guard — authenticated', () => {
   // Default storageState (from playwright.config.ts) provides the admin token.
 
-  test('profile page shows passkeys section', async ({ page }) => {
+  test('profile page shows passkeys section', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/profile')
     // Use getByRole to avoid strict-mode ambiguity with partial text matches.
     await expect(page.getByRole('heading', { name: 'Passkeys' })).toBeVisible()
     await expect(page.getByRole('button', { name: /add passkey/i })).toBeVisible()
   })
 
-  test('sidebar shows username', async ({ page }) => {
+  test('sidebar shows username', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
     // The profile link in the sidebar displays the username as its text.
     // Wait for the async loadUser() to populate the user ref.

@@ -13,24 +13,24 @@ async function triggerBuild(request: any) {
 test.describe('Reader button — all visitors', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test('reader button visible on homepage', async ({ page }) => {
+  test('reader button visible on homepage', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await expect(page.locator('#sakka-reader')).toBeVisible({ timeout: 5000 })
     await expect(page.locator('.sakka-reader-toggle')).toBeVisible()
   })
 
-  test('reader button visible on post pages', async ({ page }) => {
+  test('reader button visible on post pages', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/blogs/example/general/hello-world/')
     await expect(page.locator('#sakka-reader')).toBeVisible({ timeout: 5000 })
   })
 
-  test('clicking reader button opens popover', async ({ page }) => {
+  test('clicking reader button opens popover', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/blogs/example/general/hello-world/')
     await page.locator('.sakka-reader-toggle').click()
     await expect(page.locator('.sakka-reader-popover.open')).toBeVisible()
   })
 
-  test('reader controls visible on post pages', async ({ page }) => {
+  test('reader controls visible on post pages', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/blogs/example/general/hello-world/')
     await page.locator('.sakka-reader-toggle').click()
     await expect(page.getByText('Font')).toBeVisible()
@@ -38,7 +38,7 @@ test.describe('Reader button — all visitors', () => {
     await expect(page.getByText('Width')).toBeVisible()
   })
 
-  test('reader controls NOT shown on homepage', async ({ page }) => {
+  test('reader controls NOT shown on homepage', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await page.locator('.sakka-reader-toggle').click()
     // Homepage has no .post-body, so font/size/width controls are hidden
@@ -63,7 +63,7 @@ test.describe('Reader button — all visitors', () => {
     await expect(page.locator('html')).toHaveAttribute('data-font', 'serif')
   })
 
-  test('no admin controls when not authenticated', async ({ page }) => {
+  test('no admin controls when not authenticated', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await page.locator('.sakka-reader-toggle').click()
     await expect(page.locator('#sakka-admin-slot')).toBeEmpty()
@@ -75,14 +75,14 @@ test.describe('Admin controls — authenticated', () => {
     await triggerBuild(request)
   })
 
-  test('admin section injected into reader popover', async ({ page }) => {
+  test('admin section injected into reader popover', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     // Wait for reader + admin-bar.js to both run
     await page.locator('.sakka-reader-toggle').click()
     await expect(page.locator('.sakka-admin-nav')).toBeVisible({ timeout: 5000 })
   })
 
-  test('admin section shows username', async ({ page }) => {
+  test('admin section shows username', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await page.locator('.sakka-reader-toggle').click()
     await expect(page.locator('.sakka-admin-user')).toBeVisible({ timeout: 5000 })
@@ -94,8 +94,9 @@ test.describe('Admin controls — authenticated', () => {
     await page.locator('.sakka-reader-toggle').click()
     const editLink = page.locator('.sakka-admin-link.primary')
     await expect(editLink).toBeVisible({ timeout: 5000 })
-    await expect(editLink).toHaveAttribute('href', '/_kanri/editor/example/general/hello-world')
     await expect(editLink).toContainText('Edit this page')
+    await editLink.click()
+    await expect(page).toHaveURL(/\/_kanri\/editor\//)
   })
 
   test('dashboard link on homepage', async ({ page }) => {
@@ -103,8 +104,9 @@ test.describe('Admin controls — authenticated', () => {
     await page.locator('.sakka-reader-toggle').click()
     const editLink = page.locator('.sakka-admin-link.primary')
     await expect(editLink).toBeVisible({ timeout: 5000 })
-    await expect(editLink).toHaveAttribute('href', '/_kanri/')
     await expect(editLink).toContainText('Dashboard')
+    await editLink.click()
+    await expect(page).toHaveURL(/\/_kanri\//)
   })
 
   test('rebuild button triggers build', async ({ page }) => {
@@ -116,12 +118,12 @@ test.describe('Admin controls — authenticated', () => {
     await expect(rebuild).toContainText('Done', { timeout: 10000 })
   })
 
-  test('reader toggle gets admin-active class', async ({ page }) => {
+  test('reader toggle gets admin-active class', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/')
     await expect(page.locator('.sakka-reader-toggle.admin-active')).toBeVisible({ timeout: 5000 })
   })
 
-  test('reader settings work alongside admin controls', async ({ page }) => {
+  test('reader settings work alongside admin controls', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/blogs/example/general/hello-world/')
     await page.locator('.sakka-reader-toggle').click()
     // Both admin and reader sections should be present

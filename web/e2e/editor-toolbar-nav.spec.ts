@@ -39,7 +39,7 @@ test.describe.serial('Editor toolbar address bar', () => {
   test.beforeAll(async () => { await createPost(SLUG, 'Pathbar E2E') })
   test.afterAll(async () => { await deletePost(SLUG) })
 
-  test('shows space, category, and slug in toolbar', async ({ page }) => {
+  test('shows space, category, and slug in toolbar', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
     // Use title attributes to verify path-seg buttons exist
     await expect(page.locator(`button[title="All posts in example"]`)).toBeVisible()
@@ -53,6 +53,8 @@ test.describe.serial('Editor toolbar address bar', () => {
     await page.locator('button[title="All posts in example"]').click()
     await expect(page).toHaveURL(/\/posts\?space=example/, { timeout: 5_000 })
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+    // Verify the filter is active — the space dropdown should reflect the selected space
+    await expect(page.locator('button', { hasText: 'example' })).toBeVisible()
   })
 
   test('clicking category navigates to filtered posts', async ({ page }) => {
@@ -62,7 +64,7 @@ test.describe.serial('Editor toolbar address bar', () => {
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
   })
 
-  test('back button navigates to unfiltered posts', async ({ page }) => {
+  test('back button navigates to unfiltered posts', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
     await page.locator('button[title="Back to posts"]').click()
     await expect(page).toHaveURL(/\/posts$/, { timeout: 5_000 })
@@ -97,7 +99,7 @@ test.describe.serial('Inline slug editing', () => {
     await deletePost('slug-edit-renamed')
   })
 
-  test('rename button appears and opens inline input', async ({ page }) => {
+  test('rename button appears and opens inline input', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
 
     // Click "Rename slug" button (there should only be one in the toolbar now
@@ -112,7 +114,7 @@ test.describe.serial('Inline slug editing', () => {
     await expect(slugInput).toHaveValue(SLUG)
   })
 
-  test('cancel button reverts to display mode', async ({ page }) => {
+  test('cancel button reverts to display mode', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
     await page.locator('button[title="Rename slug"]').first().click()
     await expect(page.getByPlaceholder('slug')).toBeVisible({ timeout: 3_000 })
@@ -123,7 +125,7 @@ test.describe.serial('Inline slug editing', () => {
     await expect(page.getByPlaceholder('slug')).not.toBeVisible()
   })
 
-  test('escape key cancels slug edit', async ({ page }) => {
+  test('escape key cancels slug edit', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
     await page.locator('button[title="Rename slug"]').first().click()
 
@@ -156,7 +158,7 @@ test.describe.serial('Inline slug editing', () => {
 // --- LocationBlock visibility ---
 
 test.describe('LocationBlock visibility', () => {
-  test('LocationBlock visible for new posts with space selector', async ({ page }) => {
+  test('LocationBlock visible for new posts with space selector', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/editor')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('button:has-text("Space...")')).toBeVisible({ timeout: 5_000 })
@@ -171,7 +173,7 @@ test.describe.serial('Metadata fields toggle', () => {
   test.beforeAll(async () => { await createPost(SLUG, 'Metadata Toggle Test') })
   test.afterAll(async () => { await deletePost(SLUG) })
 
-  test('metadata fields visible by default', async ({ page }) => {
+  test('metadata fields visible by default', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
     // Title input should be visible in the header zone
     await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).toBeVisible({ timeout: 5_000 })

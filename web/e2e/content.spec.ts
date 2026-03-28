@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Content', () => {
-  test('shows post list with scaffold post', async ({ page }) => {
+  test('shows post list with scaffold post', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
     // Should show the scaffold hello-world post
@@ -39,21 +39,21 @@ test.describe('Content', () => {
     await expect(page.getByText('Hello World')).toBeVisible()
   })
 
-  test('click post title navigates to editor', async ({ page }) => {
+  test('click post title navigates to editor', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
     await page.getByRole('button', { name: 'Hello World' }).click()
     await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/hello-world/)
   })
 
-  test('new post button opens creation modal', async ({ page }) => {
+  test('new post button opens creation modal', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
     await page.getByRole('button', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
   })
 
-  test('filter bar shows dropdowns and tags button', async ({ page }) => {
+  test('filter bar shows dropdowns and tags button', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
@@ -74,9 +74,12 @@ test.describe('Content', () => {
 
     // Active include pill should appear
     await expect(page.locator('span:has-text("+intro")')).toBeVisible()
+
+    // Verify the post with the matching tag is still visible
+    await expect(page.getByText('Hello World')).toBeVisible()
   })
 
-  test('include tag pill clears on click', async ({ page }) => {
+  test('include tag pill clears on click', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
@@ -101,9 +104,12 @@ test.describe('Content', () => {
     // Click again to sort descending
     await page.locator('th:has-text("Title")').click()
     await expect(page.locator('th:has-text("Title") span')).toHaveText('↓')
+
+    // Note: with a single post, sort direction doesn't change visible order.
+    // This test verifies the sort indicator toggles correctly.
   })
 
-  test('header count updates with filters', async ({ page }) => {
+  test('header count updates with filters', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
@@ -115,7 +121,7 @@ test.describe('Content', () => {
     await expect(page.getByText(/^0 of \d+ posts$/)).toBeVisible()
   })
 
-  test('tag filter modal opens and closes', async ({ page }) => {
+  test('tag filter modal opens and closes', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
@@ -151,7 +157,7 @@ test.describe('Content', () => {
     await expect(tagRow).not.toHaveClass(/bg-red-50/)
   })
 
-  test('tag filter modal search filters list', async ({ page }) => {
+  test('tag filter modal search filters list', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 

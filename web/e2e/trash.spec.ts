@@ -142,6 +142,12 @@ test.describe('Trash', () => {
 
     // Should disappear from trash
     await expect(page.locator('tbody').getByText('Perma Delete Post')).not.toBeVisible({ timeout: 5000 })
+
+    // Verify the post is truly gone via API — trash list must not include it
+    const trashItems = await api('/trash')
+    const stillInTrash = Array.isArray(trashItems) &&
+      trashItems.some((item: any) => item.slug === 'perma-delete-post')
+    expect(stillInTrash).toBe(false)
   })
 
   test('editor delete moves to trash and navigates to posts', async ({ page }) => {

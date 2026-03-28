@@ -203,6 +203,7 @@ Paragraph under second.
 
 test.describe('Preview mode buttons', () => {
   test('pan and block mode buttons exist and toggle', async ({ page }) => {
+    // UI behavior test — mode toggles are session-only, not persisted
     // Regression: preview modes renamed hand→pan, edit→block.
     // Verify the buttons exist with correct titles and toggle correctly.
     await page.goto(`/_kanri/editor/example/general/traits`)
