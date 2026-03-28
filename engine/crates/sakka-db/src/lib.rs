@@ -1,10 +1,9 @@
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::Result;
 
 #[cfg(feature = "sqlite")]
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use {std::time::Duration, sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions}};
 
 pub mod dialect;
 pub use dialect::q;
@@ -75,6 +74,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
     #[cfg(feature = "postgres")]
     {
         use sqlx::postgres::PgPoolOptions;
+        let _ = project_dir;
 
         let url = std::env::var("DATABASE_URL")
             .map_err(|_| anyhow::anyhow!("DATABASE_URL must be set for PostgreSQL"))?;

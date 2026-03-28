@@ -5,7 +5,6 @@
 
 use std::net::IpAddr;
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::Result;
 use serde::Serialize;
@@ -15,6 +14,7 @@ use super::{Pool, q};
 /// Initialize the firewall database.
 #[cfg(feature = "sqlite")]
 pub async fn init(project_dir: &Path) -> Result<Pool> {
+    use std::time::Duration;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     let db_path = project_dir.join("firewall.sqlite");
