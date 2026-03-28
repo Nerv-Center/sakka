@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpacePermission {
@@ -10,15 +10,15 @@ pub struct SpacePermission {
 
 /// Insert or replace a user's role in a specific space.
 pub async fn set(
-    pool:       &SqlitePool,
+    pool:       &Pool,
     user_id:    i64,
     space_slug: &str,
     role:       &str,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO space_permissions (user_id, space_slug, role)
-         VALUES (?, ?, ?)
-         ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role",
+        &q("INSERT INTO space_permissions (user_id, space_slug, role)
+         VALUES ($1, $2, $3)
+         ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role"),
     )
     .bind(user_id)
     .bind(space_slug)
@@ -29,12 +29,12 @@ pub async fn set(
 }
 
 pub async fn get(
-    pool:       &SqlitePool,
+    pool:       &Pool,
     user_id:    i64,
     space_slug: &str,
 ) -> Result<Option<SpacePermission>> {
     let row = sqlx::query_as::<_, SpacePermission>(
-        "SELECT * FROM space_permissions WHERE user_id = ? AND space_slug = ?",
+        &q("SELECT * FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
     )
     .bind(user_id)
     .bind(space_slug)
@@ -43,9 +43,9 @@ pub async fn get(
     Ok(row)
 }
 
-pub async fn list_for_user(pool: &SqlitePool, user_id: i64) -> Result<Vec<SpacePermission>> {
+pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<SpacePermission>> {
     let rows = sqlx::query_as::<_, SpacePermission>(
-        "SELECT * FROM space_permissions WHERE user_id = ? ORDER BY space_slug ASC",
+        &q("SELECT * FROM space_permissions WHERE user_id = $1 ORDER BY space_slug ASC"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -54,11 +54,11 @@ pub async fn list_for_user(pool: &SqlitePool, user_id: i64) -> Result<Vec<SpaceP
 }
 
 pub async fn list_for_space(
-    pool:       &SqlitePool,
+    pool:       &Pool,
     space_slug: &str,
 ) -> Result<Vec<SpacePermission>> {
     let rows = sqlx::query_as::<_, SpacePermission>(
-        "SELECT * FROM space_permissions WHERE space_slug = ? ORDER BY user_id ASC",
+        &q("SELECT * FROM space_permissions WHERE space_slug = $1 ORDER BY user_id ASC"),
     )
     .bind(space_slug)
     .fetch_all(pool)
@@ -66,9 +66,9 @@ pub async fn list_for_space(
     Ok(rows)
 }
 
-pub async fn delete(pool: &SqlitePool, user_id: i64, space_slug: &str) -> Result<()> {
+pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
     sqlx::query(
-        "DELETE FROM space_permissions WHERE user_id = ? AND space_slug = ?",
+        &q("DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
     )
     .bind(user_id)
     .bind(space_slug)
@@ -77,8 +77,8 @@ pub async fn delete(pool: &SqlitePool, user_id: i64, space_slug: &str) -> Result
     Ok(())
 }
 
-pub async fn delete_all_for_user(pool: &SqlitePool, user_id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM space_permissions WHERE user_id = ?")
+pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
+    sqlx::query(&q("DELETE FROM space_permissions WHERE user_id = $1"))
         .bind(user_id)
         .execute(pool)
         .await?;
@@ -110,7 +110,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()

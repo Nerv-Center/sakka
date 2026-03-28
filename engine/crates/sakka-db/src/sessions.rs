@@ -1,6 +1,6 @@
 use anyhow::Result;
 use sha2::{Digest, Sha256};
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 /// Compute hex-encoded SHA-256 of the raw token.
 /// The DB never stores raw tokens — only their hashes.
@@ -14,7 +14,7 @@ fn sha256_hex(input: &str) -> String {
 /// Create a session for `user_id` that expires in `ttl_secs` seconds.
 /// Only the sha256 hash of `token` is stored — never the raw token.
 pub async fn create(
-    pool:     &SqlitePool,
+    pool:     &Pool,
     token:    &str,
     user_id:  i64,
     ttl_secs: i64,
@@ -24,7 +24,7 @@ pub async fn create(
     let expires_at = now + ttl_secs;
 
     sqlx::query(
-        "INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES (?, ?, ?, ?)",
+        &q("INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1, $2, $3, $4)"),
     )
     .bind(&hash)
     .bind(now)
@@ -38,13 +38,13 @@ pub async fn create(
 
 /// Return the user_id for a valid, non-expired, user-bound session.
 /// Returns None if the token is invalid, expired, or not tied to a user.
-pub async fn find_for_user(pool: &SqlitePool, token: &str) -> Result<Option<i64>> {
+pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
     let hash = sha256_hex(token);
     let now = chrono::Utc::now().timestamp();
 
     let row: Option<(i64,)> = sqlx::query_as(
-        "SELECT user_id FROM sessions
-         WHERE token = ? AND expires_at > ? AND user_id IS NOT NULL",
+        &q("SELECT user_id FROM sessions
+         WHERE token = $1 AND expires_at > $2 AND user_id IS NOT NULL"),
     )
     .bind(&hash)
     .bind(now)
@@ -55,18 +55,18 @@ pub async fn find_for_user(pool: &SqlitePool, token: &str) -> Result<Option<i64>
 }
 
 /// Delete a specific session by raw token (for logout).
-pub async fn delete(pool: &SqlitePool, token: &str) -> Result<()> {
+pub async fn delete(pool: &Pool, token: &str) -> Result<()> {
     let hash = sha256_hex(token);
-    sqlx::query("DELETE FROM sessions WHERE token = ?")
+    sqlx::query(&q("DELETE FROM sessions WHERE token = $1"))
         .bind(&hash)
         .execute(pool)
         .await?;
     Ok(())
 }
 
-pub async fn delete_expired(pool: &SqlitePool) -> Result<()> {
+pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+    sqlx::query(&q("DELETE FROM sessions WHERE expires_at <= $1"))
         .bind(now)
         .execute(pool)
         .await?;
@@ -78,7 +78,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn make_user(pool: &SqlitePool) -> i64 {
+    async fn make_user(pool: &Pool) -> i64 {
         crate::users::create(pool, "testuser", "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()
@@ -247,6 +247,7 @@ mod tests {
 
     /// PRAGMA foreign_keys must be ON — inserting a session with a
     /// nonexistent user_id must fail with an FK violation.
+    #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn test_foreign_key_enforcement() {
         let pool = init_in_memory().await.unwrap();

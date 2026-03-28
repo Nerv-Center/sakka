@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 use webauthn_rs::prelude::{DiscoverableKey, Passkey};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -13,10 +13,10 @@ pub struct PasskeyRow {
 }
 
 /// List all passkey rows for a user (for display in the profile UI).
-pub async fn list_for_user(pool: &SqlitePool, user_id: i64) -> Result<Vec<PasskeyRow>> {
+pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<PasskeyRow>> {
     Ok(sqlx::query_as::<_, PasskeyRow>(
-        "SELECT id, user_id, credential_json, name, created_at, last_used_at
-           FROM passkeys WHERE user_id = ? ORDER BY created_at ASC",
+        &q("SELECT id, user_id, credential_json, name, created_at, last_used_at
+           FROM passkeys WHERE user_id = $1 ORDER BY created_at ASC"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -28,7 +28,7 @@ pub async fn list_for_user(pool: &SqlitePool, user_id: i64) -> Result<Vec<Passke
 /// `cred_id_hex` is the hex-encoded credential ID extracted from the
 /// credential JSON — stored in its own indexed column for O(1) lookup.
 pub async fn insert(
-    pool:            &SqlitePool,
+    pool:            &Pool,
     user_id:         i64,
     credential_json: &str,
     name:            &str,
@@ -36,8 +36,8 @@ pub async fn insert(
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
-         VALUES (?, ?, ?, ?, ?) RETURNING id",
+        &q("INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id"),
     )
     .bind(user_id)
     .bind(credential_json)
@@ -50,8 +50,8 @@ pub async fn insert(
 }
 
 /// Delete a passkey row, enforcing that it belongs to `user_id`.
-pub async fn delete(pool: &SqlitePool, id: i64, user_id: i64) -> Result<bool> {
-    let rows = sqlx::query("DELETE FROM passkeys WHERE id = ? AND user_id = ?")
+pub async fn delete(pool: &Pool, id: i64, user_id: i64) -> Result<bool> {
+    let rows = sqlx::query(&q("DELETE FROM passkeys WHERE id = $1 AND user_id = $2"))
         .bind(id)
         .bind(user_id)
         .execute(pool)
@@ -62,9 +62,9 @@ pub async fn delete(pool: &SqlitePool, id: i64, user_id: i64) -> Result<bool> {
 
 /// Update `last_used_at` for a credential after a successful authentication.
 /// Enforces ownership: the passkey must belong to `user_id`.
-pub async fn update_last_used(pool: &SqlitePool, id: i64, user_id: i64) -> Result<()> {
+pub async fn update_last_used(pool: &Pool, id: i64, user_id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE passkeys SET last_used_at = ? WHERE id = ? AND user_id = ?")
+    sqlx::query(&q("UPDATE passkeys SET last_used_at = $1 WHERE id = $2 AND user_id = $3"))
         .bind(now)
         .bind(id)
         .bind(user_id)
@@ -76,7 +76,7 @@ pub async fn update_last_used(pool: &SqlitePool, id: i64, user_id: i64) -> Resul
 /// Load and deserialize all passkeys for a user as `Passkey` structs.
 /// Rows that fail to deserialize are silently skipped (handles future
 /// format changes gracefully).
-pub async fn load_passkeys(pool: &SqlitePool, user_id: i64) -> Result<Vec<Passkey>> {
+pub async fn load_passkeys(pool: &Pool, user_id: i64) -> Result<Vec<Passkey>> {
     let rows = list_for_user(pool, user_id).await?;
     let passkeys = rows
         .into_iter()
@@ -87,7 +87,7 @@ pub async fn load_passkeys(pool: &SqlitePool, user_id: i64) -> Result<Vec<Passke
 
 /// Load all passkeys for a user as `DiscoverableKey` (needed for
 /// `finish_discoverable_authentication`).
-pub async fn load_discoverable(pool: &SqlitePool, user_id: i64) -> Result<Vec<DiscoverableKey>> {
+pub async fn load_discoverable(pool: &Pool, user_id: i64) -> Result<Vec<DiscoverableKey>> {
     let passkeys = load_passkeys(pool, user_id).await?;
     Ok(passkeys.into_iter().map(DiscoverableKey::from).collect())
 }
@@ -103,13 +103,13 @@ pub fn cred_id_to_hex(cred_id: &[u8]) -> String {
 /// Uses the indexed `cred_id` column for O(1) lookup instead of
 /// deserializing every credential JSON blob.
 pub async fn find_row_id_by_cred_id(
-    pool:    &SqlitePool,
+    pool:    &Pool,
     user_id: i64,
     cred_id: &[u8],
 ) -> Result<Option<i64>> {
     let hex = cred_id_to_hex(cred_id);
     let row: Option<(i64,)> = sqlx::query_as(
-        "SELECT id FROM passkeys WHERE cred_id = ? AND user_id = ?",
+        &q("SELECT id FROM passkeys WHERE cred_id = $1 AND user_id = $2"),
     )
     .bind(&hex)
     .bind(user_id)
@@ -122,11 +122,11 @@ pub async fn find_row_id_by_cred_id(
 mod tests {
     use super::*;
 
-    async fn pool() -> SqlitePool {
+    async fn pool() -> Pool {
         crate::init_in_memory().await.unwrap()
     }
 
-    async fn create_user(pool: &SqlitePool) -> i64 {
+    async fn create_user(pool: &Pool) -> i64 {
         let ph = bcrypt::hash("password123", 4).unwrap();
         crate::users::create(pool, "alice", &ph, crate::users::Role::Author)
             .await

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::SqlitePool;
+use super::{Pool, q};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ApiTokenRow {
@@ -15,7 +15,7 @@ pub struct ApiTokenRow {
 /// Insert a new API token. Returns the auto-assigned id.
 /// `token_hash` must be hex(sha256(raw_token)) — never store raw tokens.
 pub async fn create(
-    pool:       &SqlitePool,
+    pool:       &Pool,
     user_id:    i64,
     name:       &str,
     token_hash: &str,
@@ -24,9 +24,9 @@ pub async fn create(
     let now = chrono::Utc::now().timestamp();
 
     let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO api_tokens (user_id, name, token_hash, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?)
-         RETURNING id",
+        &q("INSERT INTO api_tokens (user_id, name, token_hash, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id"),
     )
     .bind(user_id)
     .bind(name)
@@ -41,15 +41,15 @@ pub async fn create(
 
 /// Find a valid (non-expired) token by its hash.
 pub async fn find_by_hash(
-    pool:       &SqlitePool,
+    pool:       &Pool,
     token_hash: &str,
 ) -> Result<Option<ApiTokenRow>> {
     let now = chrono::Utc::now().timestamp();
 
     let row = sqlx::query_as::<_, ApiTokenRow>(
-        "SELECT * FROM api_tokens
-         WHERE token_hash = ?
-           AND (expires_at IS NULL OR expires_at > ?)",
+        &q("SELECT * FROM api_tokens
+         WHERE token_hash = $1
+           AND (expires_at IS NULL OR expires_at > $2)"),
     )
     .bind(token_hash)
     .bind(now)
@@ -59,9 +59,9 @@ pub async fn find_by_hash(
     Ok(row)
 }
 
-pub async fn list_for_user(pool: &SqlitePool, user_id: i64) -> Result<Vec<ApiTokenRow>> {
+pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<ApiTokenRow>> {
     let rows = sqlx::query_as::<_, ApiTokenRow>(
-        "SELECT * FROM api_tokens WHERE user_id = ? ORDER BY created_at ASC",
+        &q("SELECT * FROM api_tokens WHERE user_id = $1 ORDER BY created_at ASC"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -70,9 +70,9 @@ pub async fn list_for_user(pool: &SqlitePool, user_id: i64) -> Result<Vec<ApiTok
 }
 
 /// Update last_used_at to now. Called on each successful authenticated request.
-pub async fn touch_last_used(pool: &SqlitePool, id: i64) -> Result<()> {
+pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
+    sqlx::query(&q("UPDATE api_tokens SET last_used_at = $1 WHERE id = $2"))
         .bind(now)
         .bind(id)
         .execute(pool)
@@ -80,17 +80,17 @@ pub async fn touch_last_used(pool: &SqlitePool, id: i64) -> Result<()> {
     Ok(())
 }
 
-pub async fn delete(pool: &SqlitePool, id: i64) -> Result<()> {
-    sqlx::query("DELETE FROM api_tokens WHERE id = ?")
+pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
+    sqlx::query(&q("DELETE FROM api_tokens WHERE id = $1"))
         .bind(id)
         .execute(pool)
         .await?;
     Ok(())
 }
 
-pub async fn delete_expired(pool: &SqlitePool) -> Result<()> {
+pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query("DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= ?")
+    sqlx::query(&q("DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= $1"))
         .bind(now)
         .execute(pool)
         .await?;
@@ -102,7 +102,7 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
-    async fn make_user(pool: &SqlitePool, username: &str) -> i64 {
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
             .await
             .unwrap()
