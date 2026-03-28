@@ -44,6 +44,7 @@ pub mod themes;
 pub mod trash;
 pub mod preview_handler;
 pub mod firewall_handler;
+pub mod post_access_handler;
 
 type ApiState = Arc<AppState>;
 
@@ -549,6 +550,15 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/spaces/{space}/permissions/{user_id}",
                axum::routing::put(permissions_handler::set)
                .delete(permissions_handler::delete))
+        // Post access control
+        .route("/admin/posts/{space}/{category}/{slug}/access",
+            get(post_access_handler::list_access).post(post_access_handler::grant_access))
+        .route("/admin/posts/{space}/{category}/{slug}/access/{user_id}",
+            axum::routing::delete(post_access_handler::revoke_access))
+        .route("/admin/posts/{space}/{category}/{slug}/share",
+            post(post_access_handler::create_share_link))
+        .route("/admin/posts/{space}/{category}/{slug}/share/revoke",
+            post(post_access_handler::revoke_share_links))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         .route("/auth/passkey/register/start",  post(webauthn_handler::register_start))
