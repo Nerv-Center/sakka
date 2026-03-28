@@ -6,6 +6,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
 import DataTable from '@/components/ui/DataTable.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { listAudit } from '@/api/client'
 import type { AuditEntry } from '@/api/types'
@@ -58,15 +59,7 @@ function actionVariant(action: string): string {
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
-      <!-- Search -->
-      <div class="mb-4">
-        <input
-          v-model="table.search.value"
-          type="text"
-          placeholder="Search events..."
-          class="w-full max-w-sm px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400"
-        />
-      </div>
+      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search events..." class="mb-4" />
 
       <DataTable
         :rows="table.rows.value"

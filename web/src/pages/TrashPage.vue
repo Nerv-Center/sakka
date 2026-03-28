@@ -9,6 +9,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
 import DataTable from '@/components/ui/DataTable.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useLocale } from '@/composables/useLocale'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -140,15 +141,7 @@ async function executeDestroy() {
     <LoadingPlaceholder v-if="loading" text="Loading trash..." />
 
     <template v-else>
-      <!-- Search -->
-      <div v-if="items.length > 0" class="mb-4">
-        <input
-          v-model="table.search.value"
-          type="text"
-          placeholder="Search trash..."
-          class="w-full max-w-sm px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400"
-        />
-      </div>
+      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search trash..." class="mb-4" />
 
       <DataTable
         selectable

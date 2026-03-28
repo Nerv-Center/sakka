@@ -1,11 +1,15 @@
 <script setup lang="ts" generic="T">
 import type { SortState, ColumnDef } from '@/composables/useDataTable'
 
-defineProps<{
+const props = defineProps<{
   rows: T[]
   columns: ColumnDef[]
   sort?: SortState
   selectable?: boolean
+  /** Set of selected row keys (for checkbox checked state) */
+  selected?: Set<string>
+  /** Key function to get a unique string key from a row */
+  keyFn?: (row: T) => string
   allSelected?: boolean
   someSelected?: boolean
   /** Total filtered count (for showing "X of Y") */
@@ -74,6 +78,7 @@ defineEmits<{
               <input
                 type="checkbox"
                 class="rounded border-gray-300"
+                :checked="selected && keyFn ? selected.has(keyFn(row)) : false"
                 @change="$emit('select', row)"
               />
             </td>
@@ -99,13 +104,13 @@ defineEmits<{
       <span v-else />
       <div class="flex items-center gap-2">
         <button
-          class="px-2 py-1 rounded border border-gray-200 disabled:opacity-30"
+          class="px-2 py-1 rounded border-none ring-1 ring-gray-200 disabled:opacity-30 cursor-pointer bg-white hover:bg-gray-50"
           :disabled="!hasPrev"
           @click="$emit('prevPage')"
         >←</button>
         <span>{{ (page ?? 0) + 1 }} / {{ totalPages }}</span>
         <button
-          class="px-2 py-1 rounded border border-gray-200 disabled:opacity-30"
+          class="px-2 py-1 rounded border-none ring-1 ring-gray-200 disabled:opacity-30 cursor-pointer bg-white hover:bg-gray-50"
           :disabled="!hasNext"
           @click="$emit('nextPage')"
         >→</button>

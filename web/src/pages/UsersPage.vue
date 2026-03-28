@@ -8,6 +8,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DataTable from '@/components/ui/DataTable.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { listUsers, updateUserRole, deleteUser } from '@/api/client'
 import type { UserEntry } from '@/api/types'
@@ -80,28 +81,20 @@ function formatDate(ts: number): string {
 </script>
 
 <template>
-  <PageHeader title="Users" :count="`${users.length} users`">
-    <template #actions>
-      <router-link :to="{ name: 'invitations' }" class="btn-primary text-sm">
-        <i class="i-carbon-send-alt mr-1" />Invite User
-      </router-link>
-    </template>
-  </PageHeader>
+  <PageHeader title="Users" :count="`${users.length} users`" />
 
   <div class="flex-1 overflow-y-auto p-8">
     <LoadingPlaceholder v-if="loading" text="Loading users..." />
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
-      <!-- Search -->
-      <div class="mb-4">
-        <input
-          v-model="table.search.value"
-          type="text"
-          placeholder="Search users..."
-          class="w-full max-w-sm px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400"
-        />
-      </div>
+      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search users..." class="mb-4">
+        <template #actions>
+          <router-link :to="{ name: 'invitations' }" class="btn-primary text-xs">
+            <i class="i-carbon-send-alt mr-1" />Invite User
+          </router-link>
+        </template>
+      </FilterBar>
 
       <DataTable
         :rows="table.rows.value"

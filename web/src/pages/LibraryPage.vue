@@ -418,7 +418,7 @@ const categoryOptions = computed(() =>
             <FilterBar
               v-model:search="searchQuery"
               placeholder="Search packages..."
-              :expandable="false"
+              expandable="no"
               search-class="flex-1 max-w-xs"
               class="mb-4"
             >

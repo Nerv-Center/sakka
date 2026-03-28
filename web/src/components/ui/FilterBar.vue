@@ -3,7 +3,8 @@ import { ref, computed, useSlots } from 'vue'
 
 const props = withDefaults(defineProps<{
   size?: 'sm' | 'md' | 'lg'
-  expandable?: boolean
+  /** 'yes' = always expandable, 'no' = never, unset = auto (based on size) */
+  expandable?: 'yes' | 'no'
   placeholder?: string
   expandedPlaceholder?: string
   /** Override the search wrapper's default width classes (e.g. "flex-1 max-w-xs") */
@@ -18,7 +19,7 @@ const slots = useSlots()
 const search = defineModel<string>('search', { required: true })
 
 const isExpandable = computed(() =>
-  props.expandable !== undefined ? props.expandable : props.size !== 'sm'
+  props.expandable === 'yes' ? true : props.expandable === 'no' ? false : props.size !== 'sm'
 )
 
 const resolvedExpandedPlaceholder = computed(() =>
