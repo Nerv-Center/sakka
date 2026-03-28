@@ -16,6 +16,7 @@ pub mod media;
 pub mod oidc;
 pub mod passkeys;
 pub mod permissions;
+pub mod post_access;
 pub mod posts;
 pub mod sessions;
 pub mod settings;
