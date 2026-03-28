@@ -21,7 +21,6 @@ steps:
     when:
       - event: [push, tag]
     commands:
-      - cd engine
       - cargo test --workspace
 
   test-web:
@@ -34,6 +33,28 @@ steps:
       - npm audit --audit-level=moderate
       - npm test
 
+  # ── E2E tests (every push + tag) ────────────────────────────────────────
+  # Builds the binary, starts the server, runs Playwright against it.
+  # Uses rust:1.94 as base with Node installed for Playwright.
+
+  test-e2e:
+    image: rust:1.94
+    when:
+      - event: [push, tag]
+    commands:
+      # Install Node.js 22 for Playwright
+      - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+      - apt-get install -y nodejs
+      # Build the frontend
+      - cd web && npm ci && npm run build && cd ..
+      # Build the backend (debug mode — faster compile, tests don't need release)
+      - cargo build
+      # Install Playwright browsers
+      - cd web && npx playwright install --with-deps chromium && cd ..
+      # Run E2E tests
+      - cd web && npm run test:e2e
+    depends_on: [test-engine, test-web]
+
   # ── Build release binaries (tags only) ────────────────────────────────────
   # Binaries go into dist/ (workspace-relative, shared across steps).
 
@@ -45,13 +66,12 @@ steps:
       - apt-get update -qq && apt-get install -yqq musl-tools
       - rustup target add x86_64-unknown-linux-musl
       - cargo install cargo-cyclonedx --locked
-      - cd engine
-      - cargo build --release --target x86_64-unknown-linux-musl
-      - cargo cyclonedx --manifest-path Cargo.toml --format json --output-cdx
-      - mkdir -p ../dist
-      - cp target/x86_64-unknown-linux-musl/release/sakka ../dist/sakka-linux-x86_64
-      - cp bom.json ../dist/sbom.cdx.json 2>/dev/null || cp sakka.cdx.json ../dist/sbom.cdx.json 2>/dev/null || true
-    depends_on: [test-engine, test-web]
+      - cargo build --release --target x86_64-unknown-linux-musl --features s3,analytics,monitor
+      - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --output-cdx
+      - mkdir -p dist
+      - cp target/x86_64-unknown-linux-musl/release/sakka dist/sakka-linux-x86_64
+      - cp bom.json dist/sbom.cdx.json 2>/dev/null || cp sakka.cdx.json dist/sbom.cdx.json 2>/dev/null || true
+    depends_on: [test-engine, test-web, test-e2e]
 
   build-aarch64:
     image: rust:1.94
@@ -61,16 +81,15 @@ steps:
       - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu musl-tools
       - rustup target add aarch64-unknown-linux-musl
       - |
-        mkdir -p engine/.cargo
-        cat > engine/.cargo/config.toml << 'TOML'
+        mkdir -p .cargo
+        cat > .cargo/config.toml << 'TOML'
         [target.aarch64-unknown-linux-musl]
         linker = "aarch64-linux-gnu-gcc"
         TOML
-      - cd engine
-      - cargo build --release --target aarch64-unknown-linux-musl
-      - mkdir -p ../dist
-      - cp target/aarch64-unknown-linux-musl/release/sakka ../dist/sakka-linux-aarch64
-    depends_on: [test-engine, test-web]
+      - cargo build --release --target aarch64-unknown-linux-musl --features s3,analytics,monitor
+      - mkdir -p dist
+      - cp target/aarch64-unknown-linux-musl/release/sakka dist/sakka-linux-aarch64
+    depends_on: [test-engine, test-web, test-e2e]
 
   # ── Checksums + signing ──────────────────────────────────────────────────
   # minisign signs each binary + the checksums file.
@@ -125,6 +144,7 @@ steps:
   # ── Publish container image ────────────────────────────────────────────
   # Builds the Containerfile and pushes to Codeberg's container registry.
   # Uses Kaniko (rootless, no privileged mode needed on hosted CI).
+  # All features compiled in — one universal image.
 
   publish-image:
     image: plugins/kaniko
@@ -135,8 +155,10 @@ steps:
       registry: codeberg.org
       tags: latest,${CI_COMMIT_TAG}
       dockerfile: Containerfile
+      build_args:
+        - MEDIA_TOOLS=true
       username:
         from_secret: codeberg_user
       password:
         from_secret: codeberg_token
-    depends_on: [test-engine, test-web]
+    depends_on: [test-engine, test-web, test-e2e]

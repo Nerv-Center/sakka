@@ -34,7 +34,6 @@ services:
     build:
       context: .
       args:
-        S3: "true"
         MEDIA_TOOLS: "true"
     ports:
       - "4444:4444"

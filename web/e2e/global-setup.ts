@@ -117,7 +117,7 @@ function findBinary(): string {
   }
 
   // Fallback: build and use debug
-  execSync('cargo build', { cwd: join(ROOT, 'engine'), stdio: 'inherit' })
+  execSync('cargo build', { cwd: ROOT, stdio: 'inherit' })
   for (const c of candidates) {
     if (existsSync(c)) return c
   }

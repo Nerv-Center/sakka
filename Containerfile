@@ -2,17 +2,14 @@
 # Works with Podman and Docker. Build from the repo root:
 #
 #   podman build -t sakka .
-#   podman build -t sakka --build-arg S3=true .
-#   podman build -t sakka --build-arg S3=true --build-arg MEDIA_TOOLS=true .
-#
-# Run (mount a sakka project directory as /site):
 #   podman run -v ./mysite:/site:Z -p 4444:4444 sakka
 #
 # Build args:
-#   S3=true         — enable S3 storage backend
-#   ANALYTICS=true  — enable analytics module
-#   MONITOR=true    — enable monitoring module
 #   MEDIA_TOOLS=true — install avifenc + ffmpeg for image/video conversion
+#
+# All Cargo features (s3, analytics, monitor) are compiled in by default.
+# Features are activated at runtime via sakka.toml configuration, not at
+# build time. Users who want a minimal binary can fork and adjust features.
 
 # ── Stage 1: frontend ────────────────────────────────────────────────────────
 FROM docker.io/library/node:22-alpine AS frontend
@@ -26,49 +23,31 @@ RUN npm run build
 # ── Stage 2: backend ─────────────────────────────────────────────────────────
 FROM docker.io/library/rust:1.94-bookworm AS backend
 
-ARG S3=false
-ARG ANALYTICS=false
-ARG MONITOR=false
-
 # Build deps for native crates (openssl, libgit2)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config libssl-dev cmake && \
     rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app/engine
+WORKDIR /app
 
-# Build feature flags from args
-RUN printf '' > /tmp/features.txt && \
-    if [ "$S3" = "true" ]; then printf 's3,' >> /tmp/features.txt; fi && \
-    if [ "$ANALYTICS" = "true" ]; then printf 'analytics,' >> /tmp/features.txt; fi && \
-    if [ "$MONITOR" = "true" ]; then printf 'monitor,' >> /tmp/features.txt; fi
-
-# Cache dependency compilation: manifests first
-COPY engine/Cargo.toml engine/Cargo.lock ./
-COPY engine/crates/ crates/
-RUN mkdir src && echo 'fn main() {}' > src/main.rs && \
-    FEATURES=$(cat /tmp/features.txt) && \
-    if [ -n "$FEATURES" ]; then \
-        cargo build --release --features "$FEATURES"; \
-    else \
-        cargo build --release; \
-    fi && \
-    rm -rf src
+# Cache dependency compilation: workspace manifests + crate manifests first.
+# The workspace root is the repo root (Cargo.toml + Cargo.lock).
+COPY Cargo.toml Cargo.lock ./
+COPY engine/Cargo.toml engine/Cargo.toml
+COPY engine/crates/ engine/crates/
+RUN mkdir -p engine/src && echo 'fn main() {}' > engine/src/main.rs && \
+    cargo build --release --features s3,analytics,monitor && \
+    rm -rf engine/src
 
 # Copy real source + scaffold + pre-built frontend
-COPY engine/src/ src/
-COPY engine/scaffold/ scaffold/
-COPY engine/build.rs ./
-COPY --from=frontend /app/web/dist /app/web/dist
+COPY engine/src/ engine/src/
+COPY engine/scaffold/ engine/scaffold/
+COPY engine/build.rs engine/build.rs
+COPY --from=frontend /app/web/dist web/dist
 
 # Build the binary (strip + LTO configured in Cargo.toml release profile)
-RUN touch src/main.rs && \
-    FEATURES=$(cat /tmp/features.txt) && \
-    if [ -n "$FEATURES" ]; then \
-        cargo build --release --features "$FEATURES"; \
-    else \
-        cargo build --release; \
-    fi
+RUN touch engine/src/main.rs && \
+    cargo build --release --features s3,analytics,monitor
 
 # ── Stage 3: runtime (AlmaLinux — RHEL-compatible, small, security-patched) ─
 FROM docker.io/library/almalinux:9-minimal AS runtime
@@ -89,7 +68,7 @@ RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
         microdnf clean all; \
     fi
 
-COPY --from=backend /app/engine/target/release/sakka /usr/local/bin/sakka
+COPY --from=backend /app/target/release/sakka /usr/local/bin/sakka
 
 # Project directory — mount your sakka site here
 WORKDIR /site
