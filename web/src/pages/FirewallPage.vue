@@ -152,7 +152,7 @@ function reasonLabel(reason: string): string {
 }
 
 function reasonVariant(reason: string): string {
-  const map: Record<string, string> = { reputation: 'red', tor: 'purple', vpn: 'blue', geo: 'indigo' }
+  const map: Record<string, string> = { reputation: 'red', tor: 'purple', vpn: 'blue', geo: 'amber' }
   return map[reason] ?? 'gray'
 }
 
@@ -366,14 +366,14 @@ async function handleRemoveBlock(ip: string) {
                 { key: 'reputation' as const, color: 'red', count: status.counters.reputation },
                 { key: 'tor' as const, color: 'purple', count: status.counters.tor },
                 { key: 'vpn' as const, color: 'blue', count: status.counters.vpn },
-                { key: 'geo' as const, color: 'indigo', count: status.counters.geo },
+                { key: 'geo' as const, color: 'amber', count: status.counters.geo },
                 { key: 'all' as const, color: 'emerald', count: status.counters.allowed },
               ]"
               :key="stat.key"
-              class="flex-1 bg-white border rounded-lg p-3 text-left transition-all cursor-pointer"
+              class="flex-1 rounded-lg p-3 text-left transition-all cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/40"
               :class="activeFilter === stat.key
-                ? `ring-2 ring-${stat.color}-300 border-${stat.color}-300`
-                : 'border-gray-200 hover:border-gray-300'"
+                ? `bg-${stat.color}-50 ring-${stat.color}-200`
+                : 'bg-white ring-gray-200 hover:bg-gray-50 hover:ring-gray-300'"
               @click="setFilter(stat.key)"
             >
               <div class="text-xl font-bold" :class="`text-${stat.color}-600`">{{ stat.count.toLocaleString() }}</div>
@@ -551,12 +551,12 @@ async function handleRemoveBlock(ip: string) {
                 <input
                   v-model="newAllowIp"
                   type="text"
-                  class="flex-1 px-2 py-1 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none font-mono"
+                  class="input-base flex-1 font-mono"
                   placeholder="IP or CIDR"
                   @keydown.enter="handleAddAllow"
                 >
                 <button
-                  class="px-2 py-1 text-xs bg-emerald-50 text-emerald-600 rounded-md hover:bg-emerald-100 border border-emerald-200"
+                  class="px-3 py-1.5 text-xs font-medium text-white bg-emerald-500 rounded-md hover:bg-emerald-600 transition-colors border-none cursor-pointer"
                   @click="handleAddAllow"
                 >Add</button>
               </div>
@@ -569,9 +569,9 @@ async function handleRemoveBlock(ip: string) {
                   <span class="font-mono text-xs text-emerald-700">{{ entry.ip }}</span>
                   <span v-if="entry.note" class="text-xs text-gray-400 truncate">{{ entry.note }}</span>
                   <button
-                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100"
                     @click="handleRemoveAllow(entry.ip)"
-                  >x</button>
+                  ><div class="i-carbon-close text-xs" /></button>
                 </div>
               </div>
               <div v-if="allowEntries.length === 0" class="text-xs text-gray-400">No entries</div>
@@ -584,12 +584,12 @@ async function handleRemoveBlock(ip: string) {
                 <input
                   v-model="newBlockIp"
                   type="text"
-                  class="flex-1 px-2 py-1 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none font-mono"
+                  class="input-base flex-1 font-mono"
                   placeholder="IP or CIDR"
                   @keydown.enter="handleAddBlock"
                 >
                 <button
-                  class="px-2 py-1 text-xs bg-red-50 text-red-600 rounded-md hover:bg-red-100 border border-red-200"
+                  class="px-3 py-1.5 text-xs font-medium text-white bg-red-500 rounded-md hover:bg-red-600 transition-colors border-none cursor-pointer"
                   @click="handleAddBlock"
                 >Add</button>
               </div>
@@ -602,9 +602,9 @@ async function handleRemoveBlock(ip: string) {
                   <span class="font-mono text-xs text-red-700">{{ entry.ip }}</span>
                   <span v-if="entry.reason" class="text-xs text-gray-400 truncate">{{ entry.reason }}</span>
                   <button
-                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100"
                     @click="handleRemoveBlock(entry.ip)"
-                  >x</button>
+                  ><div class="i-carbon-close text-xs" /></button>
                 </div>
               </div>
               <div v-if="blockEntries.length === 0" class="text-xs text-gray-400">No entries</div>
