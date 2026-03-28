@@ -4,11 +4,15 @@
 //! On SQLite, `q()` rewrites them to positional `?`. On PostgreSQL it is a no-op.
 
 /// Convert canonical `$N` placeholders to the active database's syntax.
-///
-/// Currently always uses the SQLite rewrite (replacing `$N` with `?`).
-/// When the `postgres` feature is added in a later task, the PostgreSQL
-/// path will become a no-op and this rewrite will be guarded by
-/// `#[cfg(feature = "sqlite")]`.
+/// On PostgreSQL this is a no-op — `$N` is already native syntax.
+#[cfg(feature = "postgres")]
+#[inline]
+pub fn q(sql: &str) -> String {
+    sql.to_string()
+}
+
+/// Convert canonical `$N` placeholders to SQLite positional `?`.
+#[cfg(feature = "sqlite")]
 pub fn q(sql: &str) -> String {
     let bytes = sql.as_bytes();
     let mut out = String::with_capacity(bytes.len());

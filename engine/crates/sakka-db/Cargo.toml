@@ -15,7 +15,7 @@ path = "src/lib.rs"
 sakka-auth    = { path = "../sakka-auth" }
 sakka-content = { path = "../sakka-content" }
 
-sqlx    = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "macros", "migrate"] }
+sqlx    = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "macros", "migrate"] }
 tokio   = { version = "1", features = ["rt"] }
 chrono  = "0.4"
 serde   = { version = "1", features = ["derive"] }
@@ -33,3 +33,8 @@ tokio    = { version = "1", features = ["rt", "macros"] }
 tempfile = "3"
 bcrypt   = "0.18.0"
 filetime = "0.2"
+
+[features]
+default  = ["sqlite"]
+sqlite   = ["sqlx/sqlite"]
+postgres = ["sqlx/postgres"]

@@ -31,7 +31,7 @@ pub async fn init(project_dir: &Path) -> Result<SqlitePool> {
         .execute(&pool)
         .await?;
 
-    sqlx::migrate!("./firewall-migrations").run(&pool).await?;
+    sqlx::migrate!("./firewall-migrations-sqlite").run(&pool).await?;
 
     Ok(pool)
 }
@@ -46,7 +46,7 @@ pub async fn init_in_memory() -> Result<SqlitePool> {
         .connect_with(options)
         .await?;
 
-    sqlx::migrate!("./firewall-migrations").run(&pool).await?;
+    sqlx::migrate!("./firewall-migrations-sqlite").run(&pool).await?;
 
     Ok(pool)
 }
