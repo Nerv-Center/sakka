@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.74.0 - 2026-03-28
+#### Features
+- last-admin protection and admin MFA enforcement - (d98fe76) - 0xdev
+
+- - -
+
+## 0.86.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.74.0
+### Global changes
+
+- - -
+
 ## web-0.74.0 - 2026-03-28
 #### Features
 - add Playwright E2E to CI, simplify container to compile-all - (e0386be) - 0xdev
