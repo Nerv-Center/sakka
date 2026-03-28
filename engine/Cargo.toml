@@ -16,7 +16,7 @@ sakka-content = { path = "crates/sakka-content" }
 sakka-git     = { path = "crates/sakka-git" }
 
 # Serve-only — gated by the serve feature (mirrors current #[cfg] pattern)
-sakka-db    = { path = "crates/sakka-db",    optional = true }
+sakka-db    = { path = "crates/sakka-db",    optional = true, default-features = false }
 sakka-media = { path = "crates/sakka-media", optional = true }
 
 # Opt-in analytics injection (--features analytics)
