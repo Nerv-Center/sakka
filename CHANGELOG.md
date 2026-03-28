@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.74.0 - 2026-03-28
+#### Features
+- add Playwright E2E to CI, simplify container to compile-all - (e0386be) - 0xdev
+#### Bug Fixes
+- (**web**) correct settings keys in FirewallPage and fix DisclosureSection binding - (0c754e0) - 0xdev
+#### Tests
+- (**web**) upgrade firewall E2E tests with persistence verification - (8271622) - 0xdev
+- Tier 3 sweep — mark smoke tests, add 3 workflow verifications - (d70378e) - 0xdev
+- upgrade Tier 2 E2E tests with persistence and workflow verification - (cd8b544) - 0xdev
+- upgrade home-sections E2E with save+reload verification - (3609985) - 0xdev
+- upgrade new-post-modal + invitations E2E tests - (a56207c) - 0xdev
+- upgrade users + permissions E2E tests with workflow verification - (513c344) - 0xdev
+- upgrade spaces + categories E2E tests with API verification - (da90609) - 0xdev
+
+- - -
+
+## 0.85.0 - 2026-03-28
+### Package updates
+- web bumped to web-0.74.0
+### Global changes
+#### Features
+- add Playwright E2E to CI, simplify container to compile-all - (e0386be) - 0xdev
+
+- - -
+
 ## engine-0.73.0 - 2026-03-28
 #### Features
 - (**sakka-db**) add PG NOTIFY triggers for settings/firewall/honeypot - (d1c33cd) - 0xdev
