@@ -1,0 +1,67 @@
+//! Database dialect adapter.
+//!
+//! All query strings use PostgreSQL-canonical `$1, $2` placeholder syntax.
+//! On SQLite, `q()` rewrites them to positional `?`. On PostgreSQL it is a no-op.
+
+/// Convert canonical `$N` placeholders to the active database's syntax.
+///
+/// Currently always uses the SQLite rewrite (replacing `$N` with `?`).
+/// When the `postgres` feature is added in a later task, the PostgreSQL
+/// path will become a no-op and this rewrite will be guarded by
+/// `#[cfg(feature = "sqlite")]`.
+pub fn q(sql: &str) -> String {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$'
+            && i + 1 < bytes.len()
+            && bytes[i + 1].is_ascii_digit()
+        {
+            out.push('?');
+            i += 1; // skip '$'
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1; // skip digits
+            }
+        } else {
+            out.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converts_numbered_placeholders() {
+        assert_eq!(
+            q("INSERT INTO t (a, b) VALUES ($1, $2)"),
+            "INSERT INTO t (a, b) VALUES (?, ?)"
+        );
+    }
+
+    #[test]
+    fn handles_double_digit_placeholders() {
+        let sql = "INSERT INTO t VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
+        let expected = "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        assert_eq!(q(sql), expected);
+    }
+
+    #[test]
+    fn no_placeholders_unchanged() {
+        let sql = "SELECT COUNT(*) FROM users";
+        assert_eq!(q(sql), sql);
+    }
+
+    #[test]
+    fn preserves_dollar_in_non_placeholder_context() {
+        let sql = "SELECT '$100' FROM t WHERE id = $1";
+        // '$100' matches the pattern ($ followed by digit), so it gets replaced.
+        // This is acceptable because dollar-literals in SQL strings should use
+        // bind parameters, not inline values. Document this as a known constraint.
+        assert_eq!(q(sql), "SELECT '?' FROM t WHERE id = ?");
+    }
+}

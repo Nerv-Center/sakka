@@ -5,6 +5,9 @@ use anyhow::Result;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
+pub mod dialect;
+pub use dialect::q;
+
 pub mod api_tokens;
 pub mod audit;
 pub mod categories;
