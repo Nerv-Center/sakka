@@ -58,6 +58,30 @@ pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<OidcIdentity
     Ok(rows)
 }
 
+/// Batch-load distinct provider names for a set of user IDs.
+pub async fn providers_for_users(pool: &Pool, user_ids: &[i64]) -> Result<std::collections::HashMap<i64, Vec<String>>> {
+    use std::collections::HashMap;
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders: Vec<String> = (1..=user_ids.len()).map(|i| format!("${i}")).collect();
+    let raw = format!(
+        "SELECT user_id, provider FROM oidc_identities WHERE user_id IN ({}) ORDER BY provider",
+        placeholders.join(", "),
+    );
+    let sql = q(&raw);
+    let mut query = sqlx::query_as::<_, (i64, String)>(&sql);
+    for &id in user_ids {
+        query = query.bind(id);
+    }
+    let rows = query.fetch_all(pool).await?;
+    let mut map: HashMap<i64, Vec<String>> = HashMap::new();
+    for (uid, provider) in rows {
+        map.entry(uid).or_default().push(provider);
+    }
+    Ok(map)
+}
+
 /// Unlink a provider from a user (remove the identity row).
 pub async fn unlink(pool: &Pool, user_id: i64, provider: &str) -> Result<bool> {
     let result = sqlx::query(
@@ -115,6 +139,35 @@ mod tests {
         let removed = unlink(&pool, uid, "github").await.unwrap();
         assert!(removed);
         assert!(find_by_subject(&pool, "github", "gh|1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_providers_for_users() {
+        let pool = init_in_memory().await.unwrap();
+        let uid1 = make_user(&pool).await;
+        // second user needs a different username
+        crate::users::create(&pool, "user2", "$2b$hash", crate::users::Role::Viewer)
+            .await
+            .unwrap();
+        let uid2 = uid1 + 1;
+        link(&pool, uid1, "github", "gh|1").await.unwrap();
+        link(&pool, uid1, "google", "goog|1").await.unwrap();
+        link(&pool, uid2, "github", "gh|2").await.unwrap();
+
+        let map = providers_for_users(&pool, &[uid1, uid2]).await.unwrap();
+        assert_eq!(map[&uid1], vec!["github", "google"]);
+        assert_eq!(map[&uid2], vec!["github"]);
+
+        // User with no OIDC identities
+        let uid3 = crate::users::create(&pool, "user3", "$2b$hash", crate::users::Role::Viewer)
+            .await
+            .unwrap();
+        let map2 = providers_for_users(&pool, &[uid3]).await.unwrap();
+        assert!(!map2.contains_key(&uid3));
+
+        // Empty input
+        let empty = providers_for_users(&pool, &[]).await.unwrap();
+        assert!(empty.is_empty());
     }
 
     #[tokio::test]

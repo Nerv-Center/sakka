@@ -26,6 +26,7 @@ const columns: ColumnDef[] = [
   { key: 'username', label: 'Username', sortable: true },
   { key: 'role', label: 'Role', sortable: true },
   { key: 'email', label: 'Email', sortable: true },
+  { key: 'providers', label: 'Origin', sortable: false },
   { key: 'created_at', label: 'Created', sortable: true },
   { key: '_actions', label: '', sortable: false },
 ]
@@ -118,6 +119,12 @@ function formatDate(ts: number): string {
             <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ row.role }}</Badge>
           </td>
           <td class="px-4 py-2.5 text-gray-500">{{ row.email ?? '&mdash;' }}</td>
+          <td class="px-4 py-2.5">
+            <div class="flex items-center gap-1">
+              <Badge variant="gray" size="xs">local</Badge>
+              <Badge v-for="p in row.providers" :key="p" variant="indigo" size="xs">{{ p }}</Badge>
+            </div>
+          </td>
           <td class="px-4 py-2.5 text-gray-400">{{ formatDate(row.created_at) }}</td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-2">

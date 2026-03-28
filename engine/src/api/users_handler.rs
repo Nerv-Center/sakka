@@ -19,10 +19,12 @@ pub struct UserEntry {
     pub email:        Option<String>,
     pub created_at:   i64,
     pub updated_at:   i64,
+    /// OIDC provider names linked to this user (empty = local-only).
+    pub providers:    Vec<String>,
 }
 
-impl From<sakka_db::users::UserRow> for UserEntry {
-    fn from(r: sakka_db::users::UserRow) -> Self {
+impl UserEntry {
+    fn from_row(r: sakka_db::users::UserRow, providers: Vec<String>) -> Self {
         UserEntry {
             id:           r.id,
             username:     r.username,
@@ -31,6 +33,7 @@ impl From<sakka_db::users::UserRow> for UserEntry {
             email:        r.email,
             created_at:   r.created_at,
             updated_at:   r.updated_at,
+            providers,
         }
     }
 }
@@ -58,8 +61,13 @@ pub async fn list(
     let offset = query.offset.unwrap_or(0);
     let rows = sakka_db::users::list_paginated(&state.pool, limit, offset).await?;
     let total = sakka_db::users::count(&state.pool).await?;
+    let user_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+    let mut providers_map = sakka_db::oidc::providers_for_users(&state.pool, &user_ids).await?;
     Ok(Json(UserListResponse {
-        users: rows.into_iter().map(UserEntry::from).collect(),
+        users: rows.into_iter().map(|r| {
+            let providers = providers_map.remove(&r.id).unwrap_or_default();
+            UserEntry::from_row(r, providers)
+        }).collect(),
         total,
     }))
 }
@@ -115,8 +123,13 @@ pub async fn update_role(
     let user = sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+    let providers = sakka_db::oidc::list_for_user(&state.pool, id)
+        .await?
+        .into_iter()
+        .map(|r| r.provider)
+        .collect();
 
-    Ok(Json(UserEntry::from(user)))
+    Ok(Json(UserEntry::from_row(user, providers)))
 }
 
 /// `DELETE /api/admin/users/:id`
