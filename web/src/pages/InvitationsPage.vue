@@ -23,6 +23,10 @@ const creating = ref(false)
 const created = ref<CreateInvitationResponse & { url: string } | null>(null)
 const selectedInvitation = ref<InvitationEntry | null>(null)
 
+/** URLs for recently created invitations (keyed by token_hash). These only
+ *  exist in memory for the current session — the raw token is never stored. */
+const createdUrls = new Map<string, string>()
+
 /** Right panel mode: 'create' form or 'detail' view */
 const panelMode = ref<'create' | 'detail'>('create')
 
@@ -183,6 +187,7 @@ async function handleCreate() {
     const resp = await createInvitation(payload)
     const url = `${window.location.origin}/invite/${encodeURIComponent(resp.token)}`
     created.value = { ...resp, url }
+    createdUrls.set(resp.token_hash, url)
 
     const listResp = await listInvitations()
     allInvitations.value = listResp.invitations
@@ -435,6 +440,23 @@ function copyUrl() {
             </span>
           </div>
 
+          <!-- Invite URL (only available for invitations created this session) -->
+          <FormField v-if="createdUrls.has(selectedInvitation.token_hash)" label="Invite link">
+            <div class="flex items-center gap-2">
+              <code class="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-md px-2 py-1.5 text-gray-600 select-all break-all">{{ createdUrls.get(selectedInvitation.token_hash) }}</code>
+              <button
+                class="p-1.5 text-gray-400 hover:text-indigo-600 transition-colors shrink-0"
+                title="Copy link"
+                @click="navigator.clipboard.writeText(createdUrls.get(selectedInvitation.token_hash)!)"
+              >
+                <div class="i-carbon-copy text-sm" />
+              </button>
+            </div>
+          </FormField>
+          <FormField v-else-if="!selectedInvitation.identity_type" label="Invite link">
+            <p class="text-xs text-gray-400 italic">Link was only shown at creation time</p>
+          </FormField>
+
           <!-- Recipient -->
           <FormField label="Recipient">
             <div class="flex items-center gap-2">
@@ -555,14 +577,26 @@ function copyUrl() {
         </div>
 
         <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          <!-- Success -->
-          <div v-if="created" class="p-3 bg-emerald-50 border border-emerald-200 rounded-md">
-            <p class="text-xs font-medium text-emerald-800 mb-1">Invitation created</p>
-            <div class="flex items-center gap-1.5">
-              <code class="flex-1 text-[10px] bg-white border border-emerald-200 rounded px-1.5 py-1 text-gray-600 select-all overflow-x-auto">{{ created.url }}</code>
-              <button class="btn-secondary text-[10px] py-1 px-2" @click="copyUrl">Copy</button>
+          <!-- Success — prominent, impossible to miss -->
+          <div v-if="created" class="p-4 bg-emerald-50 border-2 border-emerald-300 rounded-lg">
+            <div class="flex items-center gap-2 mb-2">
+              <div class="i-carbon-checkmark-filled text-emerald-600 text-base" />
+              <p class="text-sm font-semibold text-emerald-800">Invitation created</p>
             </div>
-            <p class="text-[10px] text-emerald-600 mt-1">Expires {{ formatDate(created.expires_at) }}</p>
+            <p class="text-xs text-emerald-700 mb-2">
+              Share this link. It cannot be retrieved later.
+            </p>
+            <div class="flex items-center gap-2">
+              <code class="flex-1 text-xs bg-white border border-emerald-200 rounded-md px-3 py-2 text-gray-700 select-all overflow-x-auto break-all">{{ created.url }}</code>
+              <button
+                class="btn-primary text-xs py-2 px-3 shrink-0"
+                @click="copyUrl"
+              >
+                <div class="i-carbon-copy text-xs mr-1 inline-block align-middle" />
+                Copy
+              </button>
+            </div>
+            <p class="text-xs text-emerald-600 mt-2">Expires {{ formatDate(created.expires_at) }}</p>
           </div>
 
           <!-- Type -->
