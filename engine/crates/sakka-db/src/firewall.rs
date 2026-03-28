@@ -48,6 +48,8 @@ pub async fn init(_project_dir: &Path) -> Result<Pool> {
     let pool = PgPoolOptions::new()
         .max_connections(4)
         .min_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(3))
+        .idle_timeout(std::time::Duration::from_secs(600))
         .connect(&url)
         .await?;
     sqlx::migrate!("./firewall-migrations-pg").run(&pool).await?;
