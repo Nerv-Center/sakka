@@ -113,6 +113,17 @@ pub async fn count(pool: &Pool) -> Result<i64> {
     Ok(count)
 }
 
+/// Number of users with the admin role.
+pub async fn count_admins(pool: &Pool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(
+        &q("SELECT COUNT(*) FROM users WHERE role = $1"),
+    )
+    .bind(Role::Admin.as_str())
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
 pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(&q("UPDATE users SET role = $1, updated_at = $2 WHERE id = $3"))
@@ -322,5 +333,25 @@ mod tests {
 
         let all = list(&pool).await.unwrap();
         assert_eq!(all.len(), 50, "list() returns all 50 users — no LIMIT");
+    }
+
+    #[tokio::test]
+    async fn test_count_admins() {
+        let pool = init_in_memory().await.unwrap();
+        assert_eq!(count_admins(&pool).await.unwrap(), 0);
+
+        let id1 = create(&pool, "admin1", "$2b$hash", Role::Admin).await.unwrap();
+        assert_eq!(count_admins(&pool).await.unwrap(), 1);
+
+        let _id2 = create(&pool, "admin2", "$2b$hash", Role::Admin).await.unwrap();
+        assert_eq!(count_admins(&pool).await.unwrap(), 2);
+
+        // Non-admin doesn't affect count
+        make_user(&pool, "regular").await;
+        assert_eq!(count_admins(&pool).await.unwrap(), 2);
+
+        // Demoting an admin reduces the count
+        update_role(&pool, id1, Role::Author).await.unwrap();
+        assert_eq!(count_admins(&pool).await.unwrap(), 1);
     }
 }

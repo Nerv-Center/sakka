@@ -79,11 +79,26 @@ pub async fn update_role(
     require_admin(&auth_user)?;
 
     let role = match payload.role.as_str() {
-        "admin"  => sakka_db::users::Role::Admin,
-        "editor" => sakka_db::users::Role::Editor,
-        "author" => sakka_db::users::Role::Author,
-        other    => return Err(ApiError::bad_request(format!("Invalid role: '{}'", other))),
+        "admin"     => sakka_db::users::Role::Admin,
+        "moderator" => sakka_db::users::Role::Moderator,
+        "editor"    => sakka_db::users::Role::Editor,
+        "author"    => sakka_db::users::Role::Author,
+        "viewer"    => sakka_db::users::Role::Viewer,
+        other       => return Err(ApiError::bad_request(format!("Invalid role: '{}'", other))),
     };
+
+    // Prevent demoting the last admin
+    if role != sakka_db::users::Role::Admin {
+        let target = sakka_db::users::find_by_id(&state.pool, id)
+            .await?
+            .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+        if target.role == "admin" {
+            let admin_count = sakka_db::users::count_admins(&state.pool).await?;
+            if admin_count <= 1 {
+                return Err(ApiError::bad_request("Cannot demote the last admin"));
+            }
+        }
+    }
 
     sakka_db::users::update_role(&state.pool, id, role).await?;
     // Invalidate all cached sessions for this user so the stale role
@@ -116,9 +131,17 @@ pub async fn delete(
         return Err(ApiError::bad_request("Cannot delete your own account"));
     }
 
-    sakka_db::users::find_by_id(&state.pool, id)
+    let target = sakka_db::users::find_by_id(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+
+    // Prevent deleting the last admin
+    if target.role == "admin" {
+        let admin_count = sakka_db::users::count_admins(&state.pool).await?;
+        if admin_count <= 1 {
+            return Err(ApiError::bad_request("Cannot delete the last admin"));
+        }
+    }
 
     sakka_db::users::delete(&state.pool, id).await?;
     // Cascade: remove any space-level permissions for the deleted user.

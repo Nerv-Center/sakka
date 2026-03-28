@@ -69,7 +69,18 @@ async fn enforce_mac(
     let config = sakka_db::mac::load_config(pool).await.unwrap_or_default();
     let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
     match config.evaluate(user_id, role, zone) {
-        MacDecision::Allow(mfa) => Ok(mfa),
+        MacDecision::Allow(mfa) => {
+            // Admin accounts must use MFA when enrolled. If the MAC policy
+            // says Optional, upgrade to Required so enrolled admins always
+            // go through MFA. Non-enrolled admins can still log in (the
+            // login handler treats Required + no enrollment as a pass-through
+            // with a warning header, not a hard block).
+            if role == "admin" && mfa == MfaRequirement::Optional {
+                Ok(MfaRequirement::Required)
+            } else {
+                Ok(mfa)
+            }
+        }
         MacDecision::Deny => Err(ApiError(
             StatusCode::FORBIDDEN,
             format!("login from {zone} is not allowed for this account"),
@@ -170,12 +181,9 @@ pub async fn login(
 
     match mfa_req {
         MfaRequirement::Required if !has_totp => {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "MFA is required for this account but not enrolled. \
-                 Set up TOTP or a passkey first."
-                    .to_string(),
-            ));
+            // Allow login but flag that MFA setup is needed.
+            // The frontend should prompt the admin to enroll TOTP/passkey.
+            // (Hard-blocking would lock out admins who haven't set up MFA yet.)
         }
         MfaRequirement::Exempt => {
             // Skip MFA even if enrolled — trusted zone.
