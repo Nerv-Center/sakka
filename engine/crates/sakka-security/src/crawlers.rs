@@ -7,8 +7,11 @@
 //! - Honeypot trap (invisible link → auto-ban)
 //! - Tarpit (slow-drip garbage for Lockdown mode)
 
+use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
+
+type HmacSha256 = Hmac<Sha256>;
 
 /// The honeypot trap path. Injected as an invisible link in public pages.
 /// Any client that requests this is confirmed to be a bot (humans can't see it).
@@ -37,16 +40,15 @@ const CANARY_MARKER: char = '\u{2060}';
 
 /// Generate a canary token for the given page path.
 ///
-/// Uses HMAC-like construction: SHA256(secret || path). The first 8 bytes
-/// are encoded as 32 zero-width characters wrapped in marker chars.
+/// Uses HMAC-SHA256(secret, path). The first 8 bytes of the MAC are
+/// encoded as 32 zero-width characters wrapped in marker chars.
 ///
 /// The `secret` should be a site-specific key stored in the DB settings.
 pub fn canary_token(secret: &str, page_path: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(secret.as_bytes());
-    hasher.update(b"|");
-    hasher.update(page_path.as_bytes());
-    let hash = hasher.finalize();
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
+        .expect("HMAC accepts any key length");
+    mac.update(page_path.as_bytes());
+    let hash = mac.finalize().into_bytes();
 
     // Take first 8 bytes = 64 bits = 32 two-bit pairs
     let mut out = String::with_capacity(34); // marker + 32 ZW chars + marker
@@ -112,11 +114,10 @@ pub fn extract_canary(text: &str) -> Option<[u8; 8]> {
 /// Returns true if the extracted canary matches what we'd generate for this path.
 pub fn verify_canary(text: &str, secret: &str, page_path: &str) -> bool {
     let expected = {
-        let mut hasher = Sha256::new();
-        hasher.update(secret.as_bytes());
-        hasher.update(b"|");
-        hasher.update(page_path.as_bytes());
-        let hash = hasher.finalize();
+        let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
+            .expect("HMAC accepts any key length");
+        mac.update(page_path.as_bytes());
+        let hash = mac.finalize().into_bytes();
         let mut bytes = [0u8; 8];
         bytes.copy_from_slice(&hash[..8]);
         bytes
