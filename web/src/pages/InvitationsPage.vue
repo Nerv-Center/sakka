@@ -396,6 +396,53 @@ function copyUrl() {
             </td>
           </template>
 
+          <template #card="{ row }">
+            <div class="flex items-center justify-between mb-1.5">
+              <div class="flex items-center gap-2">
+                <div
+                  class="w-6 h-6 rounded flex items-center justify-center shrink-0"
+                  :class="isActive(row) ? 'bg-indigo-50' : 'bg-gray-100'"
+                >
+                  <div
+                    :class="[
+                      row.identity_type === 'email' ? 'i-carbon-email'
+                        : row.identity_type === 'oauth' ? 'i-carbon-locked'
+                        : 'i-carbon-link',
+                      isActive(row) ? 'text-indigo-500' : 'text-gray-400',
+                    ]"
+                    class="text-xs"
+                  />
+                </div>
+                <span class="text-sm text-gray-800 truncate">
+                  {{ row.identity_value ?? row.email ?? row.token_hash.slice(0, 12) + '…' }}
+                </span>
+              </div>
+              <Badge :variant="statusVariant(row)" size="xs">{{ statusLabel(row) }}</Badge>
+            </div>
+            <div class="data-card-field">
+              <span class="data-card-label">Type</span>
+              <span class="data-card-value">{{ row.identity_type ?? 'URL' }}</span>
+              <span class="data-card-label">Role</span>
+              <span class="data-card-value">{{ row.role }}</span>
+              <span class="data-card-label">Scope</span>
+              <span class="data-card-value">{{ row.scope_type }}{{ row.scope_value ? ': ' + row.scope_value : '' }}</span>
+              <span class="data-card-label">Uses</span>
+              <span class="data-card-value">{{ row.use_count }}/{{ row.max_uses >= 999999 ? '\u221E' : row.max_uses }}</span>
+              <span class="data-card-label">Expires</span>
+              <span class="data-card-value">{{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}</span>
+            </div>
+            <div v-if="isActive(row)" class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-gray-50 text-gray-600 border-none cursor-pointer hover:bg-gray-100"
+                @click.stop="selectInvitation(row)"
+              >Details</button>
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
+                @click.stop="handleRevoke(row.token_hash)"
+              >Revoke</button>
+            </div>
+          </template>
+
           <template #empty>
             <div class="flex flex-col items-center gap-2">
               <div class="i-carbon-email text-2xl text-gray-300" />
