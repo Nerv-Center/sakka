@@ -1,11 +1,15 @@
 # Sakka CI — test on every push, build + sign + release on tags.
+#
+# Pipeline strategy (test pyramid):
+#   Every push:  unit tests + lint + smoke E2E (~2 min)
+#   Tags only:   full E2E suite + build + sign + release
 
 when:
   - event: push
   - event: tag
 
 steps:
-  # ── Test (every push + tag) ──────────────────────────────────────────────
+  # ── Fast checks (every push + tag) ─────────────────────────────────────
 
   audit-deps:
     image: rust:1.94
@@ -33,30 +37,41 @@ steps:
       - npm audit --audit-level=moderate
       - npm test
 
-  # ── E2E tests (every push + tag) ────────────────────────────────────────
-  # Builds the binary, starts the server, runs Playwright against it.
-  # Uses rust:1.94 as base with Node installed for Playwright.
+  # ── Smoke E2E (every push) ─────────────────────────────────────────────
+  # Runs only @smoke-tagged tests (~18 tests, ~1-2 min).
+  # Catches critical regressions without blocking the dev loop.
 
-  test-e2e:
+  test-e2e-smoke:
     image: rust:1.94
     when:
       - event: [push, tag]
     commands:
-      # Install Node.js 22 for Playwright
       - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
       - apt-get install -y nodejs
-      # Build the frontend
       - cd web && npm ci && npm run build && cd ..
-      # Build the backend (debug mode — faster compile, tests don't need release)
       - cargo build
-      # Install Playwright browsers
       - cd web && npx playwright install --with-deps chromium && cd ..
-      # Run E2E tests
-      - cd web && npm run test:e2e
+      - cd web && npx playwright test --grep @smoke
     depends_on: [test-engine, test-web]
 
-  # ── Build release binaries (tags only) ────────────────────────────────────
-  # Binaries go into dist/ (workspace-relative, shared across steps).
+  # ── Full E2E (tags only) ───────────────────────────────────────────────
+  # Runs the complete E2E suite before release builds.
+  # Blocks the release if any test fails.
+
+  test-e2e-full:
+    image: rust:1.94
+    when:
+      - event: tag
+    commands:
+      - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+      - apt-get install -y nodejs
+      - cd web && npm ci && npm run build && cd ..
+      - cargo build
+      - cd web && npx playwright install --with-deps chromium && cd ..
+      - cd web && npx playwright test
+    depends_on: [test-engine, test-web]
+
+  # ── Build release binaries (tags only) ────────────────────────────────
 
   build-x86_64:
     image: rust:1.94
@@ -71,7 +86,7 @@ steps:
       - mkdir -p dist
       - cp target/x86_64-unknown-linux-musl/release/sakka dist/sakka-linux-x86_64
       - cp bom.json dist/sbom.cdx.json 2>/dev/null || cp sakka.cdx.json dist/sbom.cdx.json 2>/dev/null || true
-    depends_on: [test-engine, test-web, test-e2e]
+    depends_on: [test-engine, test-web, test-e2e-full]
 
   build-aarch64:
     image: rust:1.94
@@ -89,12 +104,9 @@ steps:
       - cargo build --release --target aarch64-unknown-linux-musl --features s3,analytics,monitor
       - mkdir -p dist
       - cp target/aarch64-unknown-linux-musl/release/sakka dist/sakka-linux-aarch64
-    depends_on: [test-engine, test-web, test-e2e]
+    depends_on: [test-engine, test-web, test-e2e-full]
 
-  # ── Checksums + signing ──────────────────────────────────────────────────
-  # minisign signs each binary + the checksums file.
-  # The private key is stored as a CI secret (MINISIGN_KEY).
-  # The public key is committed to the repo (minisign.pub).
+  # ── Checksums + signing ──────────────────────────────────────────────
 
   sign:
     image: alpine
@@ -105,22 +117,18 @@ steps:
         from_secret: minisign_key
     commands:
       - apk add --no-cache minisign
-      # Write the private key from secret to a temp file
       - echo "$MINISIGN_KEY" > /tmp/minisign.key
       - cd dist
-      # Generate checksums
       - sha256sum sakka-linux-x86_64 sakka-linux-aarch64 sbom.cdx.json > checksums-sha256.txt
       - cat checksums-sha256.txt
-      # Sign each binary and the checksums file
       - minisign -Sm sakka-linux-x86_64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/x86_64"
       - minisign -Sm sakka-linux-aarch64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/aarch64"
       - minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
-      # Clean up private key
       - rm -f /tmp/minisign.key
     depends_on: [build-x86_64, build-aarch64]
 
-  # ── Create release + upload artifacts ────────────────────────────────────
+  # ── Create release + upload artifacts ────────────────────────────────
 
   release:
     image: woodpeckerci/plugin-release
@@ -142,9 +150,6 @@ steps:
     depends_on: [sign]
 
   # ── Publish container image ────────────────────────────────────────────
-  # Builds the Containerfile and pushes to Codeberg's container registry.
-  # Uses Kaniko (rootless, no privileged mode needed on hosted CI).
-  # All features compiled in — one universal image.
 
   publish-image:
     image: plugins/kaniko
@@ -161,4 +166,4 @@ steps:
         from_secret: codeberg_user
       password:
         from_secret: codeberg_token
-    depends_on: [test-engine, test-web, test-e2e]
+    depends_on: [test-engine, test-web, test-e2e-full]
