@@ -2,6 +2,45 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.76.0 - 2026-03-29
+#### Features
+- (**web**) chip mode for OptionSelect inside FilterSheet - (2e1b2d4) - 0xdev
+- (**web**) add mobile filter sheet to FilterBar - (2b6c312) - 0xdev
+- (**web**) add mobile card layout to InvitationsPage - (ecb3383) - 0xdev
+- (**web**) add mobile card layout to AuditPage - (13ebc90) - 0xdev
+- (**web**) add mobile card layout to UsersPage - (43ce0df) - 0xdev
+- (**web**) add mobile card layout to TrashPage - (cccb4cb) - 0xdev
+- (**web**) add responsive card mode to DataTable - (a8497f9) - 0xdev
+- (**web**) add useBreakpoint composable - (0a33f8c) - 0xdev
+- (**web**) add role, origin, and date filters to Users page - (80f928a) - 0xdev
+- (**web**) add action and date filters to audit log, merge detail column - (caa6c3c) - 0xdev
+- (**web**) add identity origin column to admin Users page - (bea1061) - 0xdev
+- (**web**) add OptionSelect component and filter composables - (9bb02ee) - 0xdev
+#### Bug Fixes
+- (**web**) strip browser button chrome via UnoCSS preflight - (7ea1f27) - 0xdev
+- (**web**) make filter components full-width inside FilterSheet - (e552838) - 0xdev
+#### Refactoring
+- (**web**) use table-card UnoCSS shortcut in DataTable - (4d066c0) - 0xdev
+- (**web**) refactor TrashPage filters with composables - (67eb494) - 0xdev
+
+- - -
+
+## engine-0.75.0 - 2026-03-29
+#### Features
+- (**web**) add identity origin column to admin Users page - (bea1061) - 0xdev
+#### Performance Improvements
+- optimize sky effect — eliminate per-frame allocations - (9fa4e89) - 0xdev
+
+- - -
+
+## 0.88.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.75.0
+- web bumped to web-0.76.0
+### Global changes
+
+- - -
+
 ## web-0.75.0 - 2026-03-28
 #### Features
 - (**web**) add location and date filters to trash page - (bacf5fb) - 0xdev
