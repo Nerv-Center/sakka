@@ -1,12 +1,35 @@
 import { test, expect } from '@playwright/test'
+import { readFileSync } from 'fs'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 const MODULE_NAME = 'e2e-test-module'
 
+function adminToken(): string {
+  const state = JSON.parse(
+    readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'),
+  )
+  const origin = state.origins?.find((o: { origin: string }) => o.origin.includes('localhost'))
+  const entry = origin?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
+  if (!entry) throw new Error('No sakka_token found in auth state')
+  return entry.value as string
+}
+
+async function adminDelete(path: string) {
+  await fetch(`${API}${path}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken()}` },
+  }).catch(() => {})
+}
+
 test.describe('Library', () => {
-  test.afterAll(async ({ request }) => {
-    // Clean up test module if it exists
-    await request.delete(`${API}/lib/${MODULE_NAME}`).catch(() => {})
+  test.afterAll(async () => {
+    // Clean up test module if it exists (use Node.js fetch to avoid disposed context)
+    await adminDelete(`/lib/${MODULE_NAME}`)
   })
 
   test('library page loads with scaffold module', async ({ page }) => {
@@ -138,7 +161,7 @@ test.describe('Library', () => {
     // Click delete — accept the confirmation dialog
     page.once('dialog', dialog => dialog.accept())
     const row = page.locator('[data-module="to-delete"]')
-    await row.getByRole('button', { name: /delete/i }).click()
+    await row.getByRole('button', { name: 'Delete' }).click()
 
     await expect(page.getByText('to-delete.typ')).not.toBeVisible({ timeout: 5000 })
   })

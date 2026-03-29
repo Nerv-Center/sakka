@@ -6,8 +6,7 @@ test.describe('Editor Settings', () => {
     await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
     // Tinymist LSP checkbox should be visible and checked by default
-    // Use the label text to find the specific checkbox (multiple checkboxes on this page)
-    const lspCheckbox = page.getByLabel('Tinymist LSP')
+    const lspCheckbox = page.getByRole('checkbox')
     await expect(lspCheckbox).toBeVisible()
     await expect(lspCheckbox).toBeChecked()
 
@@ -19,7 +18,7 @@ test.describe('Editor Settings', () => {
     await page.goto('/_kanri/settings/content')
     await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
-    const lspCheckbox = page.getByLabel('Tinymist LSP')
+    const lspCheckbox = page.getByRole('checkbox')
     const pathInput = page.getByPlaceholder('/usr/local/bin/tinymist')
 
     // Path should be enabled when LSP is checked
@@ -38,7 +37,7 @@ test.describe('Editor Settings', () => {
     await page.goto('/_kanri/settings/content')
     await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
-    const lspCheckbox = page.getByLabel('Tinymist LSP')
+    const lspCheckbox = page.getByRole('checkbox')
 
     // Uncheck LSP
     await lspCheckbox.uncheck()
@@ -46,17 +45,17 @@ test.describe('Editor Settings', () => {
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     // Reload and verify persistence
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
-    await expect(page.getByLabel('Tinymist LSP')).not.toBeChecked()
+    await expect(page.getByRole('checkbox')).not.toBeChecked()
 
     // Restore: check LSP again and save
-    await page.getByLabel('Tinymist LSP').check()
+    await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   })
 })
 
@@ -74,7 +73,7 @@ test.describe('Space Editor Persistence', () => {
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     // Reload and verify persistence
     await page.reload()
@@ -86,7 +85,7 @@ test.describe('Space Editor Persistence', () => {
     await restored.clear()
     await restored.fill('Example')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   })
 
   test('space editor saves description', async ({ page }) => {
@@ -101,7 +100,7 @@ test.describe('Space Editor Persistence', () => {
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     // Reload and verify persistence
     await page.reload()
@@ -111,6 +110,6 @@ test.describe('Space Editor Persistence', () => {
     // Restore: clear description
     await page.getByPlaceholder('Optional description').clear()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   })
 })

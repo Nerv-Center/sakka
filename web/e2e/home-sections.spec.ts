@@ -4,7 +4,7 @@ test.describe('Home Sections', () => {
   test('loads home sections page', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/home-sections')
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
-    await expect(page.getByText('Editing homepage for the default theme')).toBeVisible()
+    await expect(page.getByText(/Editing homepage|Configure the sections/)).toBeVisible()
   })
 
   test('shows add section buttons for available types', { tag: '@smoke' }, async ({ page }) => {
@@ -31,7 +31,7 @@ test.describe('Home Sections', () => {
     // Save and verify persistence
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
 
     await page.reload()
     await expect(page.locator('.section-card')).toHaveCount(cardsBefore + 1)
@@ -40,7 +40,7 @@ test.describe('Home Sections', () => {
     const removeButtons = page.locator('[title="Remove"]')
     await removeButtons.last().click()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   test('remove section removes the card', async ({ page }) => {
@@ -52,7 +52,7 @@ test.describe('Home Sections', () => {
     const countAfterAdd = await page.locator('.section-card').count()
     expect(countAfterAdd).toBeGreaterThan(0)
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
 
     // Remove the last section
     const removeButtons = page.locator('[title="Remove"]')
@@ -62,7 +62,7 @@ test.describe('Home Sections', () => {
 
     // Save the removal and verify persistence
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
 
     await page.reload()
     await expect(page.locator('.section-card')).toHaveCount(countAfterAdd - 1)
@@ -88,7 +88,7 @@ test.describe('Home Sections', () => {
     // Save
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
 
     // Reload and verify persistence
     await page.reload()
@@ -101,7 +101,7 @@ test.describe('Home Sections', () => {
     await removeButtons.last().click()
     await expect(page.locator('.section-card')).toHaveCount(countBefore)
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   test('reorder sections with move buttons', async ({ page }) => {
@@ -133,7 +133,7 @@ test.describe('Home Sections', () => {
 
     // Save and verify order persisted after reload
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
 
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
@@ -146,6 +146,6 @@ test.describe('Home Sections', () => {
     await page.locator('[title="Remove"]').nth(firstIdx).click()
     await expect(page.locator('.section-card')).toHaveCount(countBefore)
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 })

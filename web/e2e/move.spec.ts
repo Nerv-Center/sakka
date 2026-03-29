@@ -31,14 +31,11 @@ async function api(path: string, options: RequestInit = {}) {
   return res.json()
 }
 
-async function authFetch(url: string, options: RequestInit = {}) {
-  return fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${adminToken()}`,
-      ...options.headers,
-    },
-  })
+async function apiDelete(path: string) {
+  await fetch(`${API}${path}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken()}` },
+  }).catch(() => {})
 }
 
 test.describe('Move posts', () => {
@@ -91,8 +88,8 @@ test.describe('Move posts', () => {
       method: 'POST',
       body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
     })
-    await authFetch(`${API}/spaces/example/general/posts/move-test-post`, { method: 'DELETE' })
-    await authFetch(`${API}/trash/example/general/move-test-post`, { method: 'DELETE' })
+    await apiDelete('/spaces/example/general/posts/move-test-post')
+    await apiDelete('/trash/example/general/move-test-post')
   })
 
   test('bulk move posts via content page', async ({ page }) => {
@@ -115,8 +112,8 @@ test.describe('Move posts', () => {
     await rowA.locator('input[type="checkbox"]').check()
     await rowB.locator('input[type="checkbox"]').check()
 
-    // Click bulk Move in the action bar
-    const actionBar = page.locator('.border-indigo-200')
+    // BulkActionBar is teleported to body — find it by the "selected" count text
+    const actionBar = page.locator('.fixed', { hasText: 'selected' })
     await expect(actionBar).toBeVisible({ timeout: 5000 })
     await actionBar.locator('button', { hasText: 'Move' }).first().click()
 
@@ -145,9 +142,9 @@ test.describe('Move posts', () => {
       method: 'POST',
       body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
     })
-    await authFetch(`${API}/spaces/example/general/posts/bulk-move-a`, { method: 'DELETE' })
-    await authFetch(`${API}/spaces/example/general/posts/bulk-move-b`, { method: 'DELETE' })
-    await authFetch(`${API}/trash/example/general/bulk-move-a`, { method: 'DELETE' })
-    await authFetch(`${API}/trash/example/general/bulk-move-b`, { method: 'DELETE' })
+    await apiDelete('/spaces/example/general/posts/bulk-move-a')
+    await apiDelete('/spaces/example/general/posts/bulk-move-b')
+    await apiDelete('/trash/example/general/bulk-move-a')
+    await apiDelete('/trash/example/general/bulk-move-b')
   })
 })

@@ -30,14 +30,11 @@ async function api(path: string, options: RequestInit = {}) {
   return res.json()
 }
 
-async function authFetch(url: string, options: RequestInit = {}) {
-  return fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${adminToken()}`,
-      ...options.headers,
-    },
-  })
+async function apiDelete(path: string) {
+  await fetch(`${API}${path}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken()}` },
+  }).catch(() => {})
 }
 
 test.describe('Trash', () => {
@@ -52,7 +49,7 @@ test.describe('Trash', () => {
     const trashRes = await api('/trash')
     if (Array.isArray(trashRes)) {
       for (const item of trashRes) {
-        await authFetch(`${API}/trash/${item.space}/${item.category}/${item.slug}`, { method: 'DELETE' })
+        await apiDelete(`/trash/${item.space}/${item.category}/${item.slug}`)
       }
     }
 
@@ -67,7 +64,7 @@ test.describe('Trash', () => {
       method: 'POST',
       body: JSON.stringify({ title: 'Table Test Post', body: '= Table Test' }),
     })
-    await authFetch(`${API}/spaces/example/general/posts/table-test-post`, { method: 'DELETE' })
+    await apiDelete('/spaces/example/general/posts/table-test-post')
 
     await page.goto('/_kanri/trash')
     await expect(page.getByText('Table Test Post')).toBeVisible({ timeout: 10_000 })
@@ -88,7 +85,7 @@ test.describe('Trash', () => {
     await expect(row.getByText('Just now')).toBeVisible()
 
     // Clean up
-    await authFetch(`${API}/trash/example/general/table-test-post`, { method: 'DELETE' })
+    await apiDelete('/trash/example/general/table-test-post')
   })
 
   test('deleting a post moves it to trash', async ({ page }) => {
@@ -120,7 +117,7 @@ test.describe('Trash', () => {
     await expect(trashRow.getByText('example/general')).toBeVisible()
 
     // Clean up: permanently delete from trash
-    await authFetch(`${API}/trash/example/general/trash-test-post`, { method: 'DELETE' })
+    await apiDelete('/trash/example/general/trash-test-post')
   })
 
   test('restore post from trash', async ({ page }) => {
@@ -129,7 +126,7 @@ test.describe('Trash', () => {
       method: 'POST',
       body: JSON.stringify({ title: 'Restore Test Post', body: '= Restore Test\n\nContent.' }),
     })
-    await authFetch(`${API}/spaces/example/general/posts/restore-test-post`, { method: 'DELETE' })
+    await apiDelete('/spaces/example/general/posts/restore-test-post')
 
     await page.goto('/_kanri/trash')
     await expect(page.getByText('Restore Test Post')).toBeVisible({ timeout: 10_000 })
@@ -146,8 +143,8 @@ test.describe('Trash', () => {
     await expect(page.getByText('Restore Test Post')).toBeVisible({ timeout: 10_000 })
 
     // Clean up: delete and permanently remove
-    await authFetch(`${API}/spaces/example/general/posts/restore-test-post`, { method: 'DELETE' })
-    await authFetch(`${API}/trash/example/general/restore-test-post`, { method: 'DELETE' })
+    await apiDelete('/spaces/example/general/posts/restore-test-post')
+    await apiDelete('/trash/example/general/restore-test-post')
   })
 
   test('permanently delete from trash', async ({ page }) => {
@@ -156,7 +153,7 @@ test.describe('Trash', () => {
       method: 'POST',
       body: JSON.stringify({ title: 'Perma Delete Post', body: '= Delete\n\nContent.' }),
     })
-    await authFetch(`${API}/spaces/example/general/posts/perma-delete-post`, { method: 'DELETE' })
+    await apiDelete('/spaces/example/general/posts/perma-delete-post')
 
     await page.goto('/_kanri/trash')
     await expect(page.getByText('Perma Delete Post')).toBeVisible({ timeout: 10_000 })
@@ -202,6 +199,6 @@ test.describe('Trash', () => {
     await expect(page.getByText('Editor Trash Test')).toBeVisible({ timeout: 10_000 })
 
     // Clean up
-    await authFetch(`${API}/trash/example/general/editor-trash-test`, { method: 'DELETE' })
+    await apiDelete('/trash/example/general/editor-trash-test')
   })
 })

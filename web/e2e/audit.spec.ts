@@ -12,24 +12,23 @@ test.describe('Audit Log Page', () => {
   // smoke test
   test('shows audit table or empty state', async ({ page }) => {
     await page.goto('/_kanri/audit')
-    // Either shows the table columns or empty state
-    const table = page.getByText('Action')
+    // Either shows the DataTable column headers or the empty state
+    const header = page.locator('th', { hasText: 'Action' })
     const empty = page.getByText(/no audit events/i)
-    await expect(table.or(empty)).toBeVisible({ timeout: 5_000 })
+    await expect(header.or(empty)).toBeVisible({ timeout: 5_000 })
   })
 
   // smoke test
   test('audit entries display action badges', async ({ page }) => {
     await page.goto('/_kanri/audit')
-    // If there are entries, they should have action badges
-    // The page shows: Action, Resource, IP, Time columns (via DataTable)
-    await expect(page.getByText('Action')).toBeVisible()
-    await expect(page.getByText('Resource')).toBeVisible()
-    await expect(page.getByText('Time')).toBeVisible()
+    // DataTable column headers: Action, Resource, IP, Time
+    await expect(page.locator('th', { hasText: 'Action' })).toBeVisible()
+    await expect(page.locator('th', { hasText: 'Resource' })).toBeVisible()
+    await expect(page.locator('th', { hasText: 'Time' })).toBeVisible()
   })
 
   // smoke test
-  test('shows page heading', async ({ page }) => {
+  test('shows page header with title', async ({ page }) => {
     await page.goto('/_kanri/audit')
     await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible()
   })
@@ -37,8 +36,8 @@ test.describe('Audit Log Page', () => {
   test('audit log records login event', async ({ page }) => {
     await page.goto('/_kanri/audit')
 
-    // Wait for the table to load (global-setup performs a login, so at least one entry exists)
-    await expect(page.getByText('Action')).toBeVisible({ timeout: 5_000 })
+    // Wait for the DataTable column header to appear
+    await expect(page.locator('th', { hasText: 'Action' })).toBeVisible({ timeout: 5_000 })
 
     // At least one row must be present — the login from global-setup
     const firstRow = page.locator('table tbody tr').first()

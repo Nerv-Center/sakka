@@ -5,8 +5,8 @@ const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 test.describe('Layout', () => {
   test('loads layout page with default values', async ({ page }) => {
     await page.goto('/_kanri/layout')
-    // "Layout" text in the toolbar (use main to avoid sidebar link)
-    await expect(page.getByRole('main').getByText('Layout')).toBeVisible()
+    // "Layout" label in the toolbar
+    await expect(page.locator('.ui-toolbar').getByText('Layout')).toBeVisible()
 
     // Default settings labels visible
     await expect(page.getByText('Content Max Width')).toBeVisible()
@@ -20,19 +20,19 @@ test.describe('Layout', () => {
   test('save button disabled when no changes', async ({ page }) => {
     await page.goto('/_kanri/layout')
     await expect(page.getByText('Content Max Width')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   })
 
   test('changing max width enables save', async ({ page }) => {
     await page.goto('/_kanri/layout')
     await expect(page.getByText('Content Max Width')).toBeVisible()
 
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
 
     const slider = page.locator('input[type="range"]').first()
     await slider.fill('60')
 
-    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   })
 
   test('save layout changes and verify persistence', async ({ page }) => {
@@ -45,7 +45,7 @@ test.describe('Layout', () => {
     const stickyCheckbox = page.locator('.toggle-input')
     await stickyCheckbox.check()
 
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 })
 
     // Reload and verify
@@ -56,7 +56,7 @@ test.describe('Layout', () => {
     // Restore
     await page.locator('input[type="range"]').first().fill('48')
     await page.locator('.toggle-input').uncheck()
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 })
   })
 

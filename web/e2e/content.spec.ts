@@ -14,7 +14,7 @@ test.describe('Content', () => {
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Search for something that doesn't match
-    await page.getByPlaceholder('Search...').fill('nonexistent')
+    await page.getByPlaceholder(/Search/).fill('nonexistent')
     await expect(page.getByText('No posts match your filters.')).toBeVisible()
 
     // Clear and search for existing

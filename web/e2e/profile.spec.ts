@@ -7,7 +7,7 @@ test.describe('Profile Page', () => {
     await expect(page.getByText('Account')).toBeVisible()
     await expect(page.getByText('Username')).toBeVisible()
     await expect(page.getByText('Role')).toBeVisible()
-    await expect(page.getByText('e2e_admin')).toBeVisible()
+    await expect(page.locator('.font-mono', { hasText: 'e2e_admin' })).toBeVisible()
   })
 
   // smoke test

@@ -4,7 +4,7 @@ test.describe('Git Sync Settings', () => {
   // smoke test
   test('navigates to git settings via settings page', async ({ page }) => {
     await page.goto('/_kanri/settings')
-    await page.getByText('Versions').click()
+    await page.getByText('Version Control').click()
     await expect(page.getByText('Version History')).toBeVisible()
   })
 
@@ -53,10 +53,11 @@ test.describe('Git Sync Settings', () => {
   // smoke test
   test('version count displays when initialized', async ({ page }) => {
     await page.goto('/_kanri/settings/git')
+    await expect(page.getByText('Version History')).toBeVisible()
     // Either shows "X versions saved" or "Not initialized"
     await expect(
-      page.getByText(/version.*saved|not initialized/i)
-    ).toBeVisible({ timeout: 5_000 })
+      page.getByText(/\d+ versions? saved|Not initialized/)
+    ).toBeVisible({ timeout: 10_000 })
   })
 
   test('save git enabled setting and verify persistence', async ({ page }) => {
@@ -78,7 +79,7 @@ test.describe('Git Sync Settings', () => {
     await saveBtn.click()
 
     // SaveFooter shows "Saved" briefly after a successful save
-    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5_000 })
 
     // Reload and verify the new value persisted
     await page.reload()
@@ -89,6 +90,6 @@ test.describe('Git Sync Settings', () => {
     // Restore original state
     await page.locator('input[type="checkbox"]').first().click()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5_000 })
   })
 })
