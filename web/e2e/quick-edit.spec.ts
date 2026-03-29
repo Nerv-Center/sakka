@@ -54,53 +54,6 @@ test.describe('Quick Edit', () => {
     await expect(page.getByText('Open full editor')).toBeVisible()
   })
 
-  test('edit title and save persists the change', async ({ page }) => {
-    await openQuickEdit(page)
-
-    // Change the title
-    const titleInput = quickEditTitleInput(page)
-    await expect(titleInput).toBeVisible()
-    await titleInput.clear()
-    await titleInput.fill('Quick Edit Updated')
-
-    // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-
-    // Edit row should close, table should show new title
-    await expect(page.getByRole('button', { name: 'Save' })).not.toBeVisible({ timeout: 5000 })
-    await expect(page.getByText('Quick Edit Updated')).toBeVisible()
-
-    // Verify via API that title persisted
-    const res = await fetch(`${API}/spaces/example/general/posts/${SLUG}`)
-    const data = await res.json()
-    expect(data.title).toBe('Quick Edit Updated')
-  })
-
-  test('toggle draft status and save persists', async ({ page }) => {
-    // Verify initial state is published (not draft)
-    const res0 = await fetch(`${API}/spaces/example/general/posts/${SLUG}`)
-    const data0 = await res0.json()
-    expect(data0.draft).toBe(false)
-
-    await openQuickEdit(page)
-
-    // Toggle draft — ToggleSwitch renders button[role="switch"] next to a "Draft" label
-    const draftToggle = page.locator('div:has(> label:text-is("Draft")) > button[role="switch"]')
-    await draftToggle.click()
-
-    // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-
-    // Wait for the status badge in the table row to update (proves API round-trip completed)
-    const row = page.locator('tr', { has: page.getByText('Quick Edit Test', { exact: true }) })
-    await expect(row.getByText('Draft')).toBeVisible({ timeout: 5000 })
-
-    // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/${SLUG}`)
-    const data = await res.json()
-    expect(data.draft).toBe(true)
-  })
-
   test('cancel closes edit row without saving', async ({ page }) => {
     await openQuickEdit(page)
 

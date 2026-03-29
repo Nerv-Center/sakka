@@ -367,3 +367,276 @@ pub struct ThemeResponse {
     pub name: String,
     pub i18n: std::collections::HashMap<String, String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::auth::AuthUser;
+    use sakka_media as media;
+    use sakka_security::rate_limit::RateLimiter;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(), tmp,
+        ).unwrap();
+        Arc::new(AppState {
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
+            media_backends,
+            default_backend:   "local".into(),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap().rp_name("Test").build().unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                honeypot_ips: Default::default(),
+            })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+        })
+    }
+
+    fn admin_user(id: i64) -> AuthUser {
+        AuthUser { id, role: "admin".into(), username: "admin".into() }
+    }
+
+    fn author_user(id: i64) -> AuthUser {
+        AuthUser { id, role: "author".into(), username: "author".into() }
+    }
+
+    /// Create a real admin user in the DB and return (user_id, AuthUser).
+    async fn create_db_admin(state: &Arc<AppState>) -> (i64, AuthUser) {
+        let id = sakka_db::users::create(
+            &state.pool, "admin",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        (id, admin_user(id))
+    }
+
+    #[tokio::test]
+    async fn test_create_invitation_returns_token() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let (_, auth) = create_db_admin(&state).await;
+
+        let Json(resp) = create(
+            State(state.clone()),
+            Extension(auth),
+            Json(CreateInvitation {
+                email: Some("user@example.com".into()),
+                role: Some("editor".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.unwrap();
+
+        assert!(!resp.token.is_empty(), "token must be non-empty");
+        assert!(!resp.token_hash.is_empty(), "token_hash must be non-empty");
+        assert!(resp.expires_at > 0, "expires_at must be positive");
+    }
+
+    #[tokio::test]
+    async fn test_create_requires_admin() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = create(
+            State(state),
+            Extension(author_user(2)),
+            Json(CreateInvitation {
+                email: None, role: None,
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.err().expect("should be rejected");
+
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_create_rejects_invalid_role() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = create(
+            State(state),
+            Extension(admin_user(1)),
+            Json(CreateInvitation {
+                email: None, role: Some("superuser".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.err().expect("should be rejected");
+
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_create_rejects_invalid_theme() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = create(
+            State(state),
+            Extension(admin_user(1)),
+            Json(CreateInvitation {
+                email: None, role: None,
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: Some("nonexistent".into()),
+                message: None,
+            }),
+        ).await.err().expect("should be rejected");
+
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_list_returns_created_invitations() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let (_, auth) = create_db_admin(&state).await;
+
+        // Create two invitations
+        for email in ["a@b.com", "c@d.com"] {
+            let _ = create(
+                State(state.clone()),
+                Extension(auth.clone()),
+                Json(CreateInvitation {
+                    email: Some(email.into()),
+                    role: None,
+                    identity_type: None, identity_value: None,
+                    scope_type: None, scope_value: None,
+                    max_uses: None, theme: None, message: None,
+                }),
+            ).await.unwrap();
+        }
+
+        let Json(resp) = list(
+            State(state),
+            Extension(auth),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.unwrap();
+
+        assert_eq!(resp.invitations.len(), 2);
+        assert_eq!(resp.counts.active, 2);
+    }
+
+    #[tokio::test]
+    async fn test_revoke_deletes_invitation() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let (_, auth) = create_db_admin(&state).await;
+
+        let Json(created) = create(
+            State(state.clone()),
+            Extension(auth.clone()),
+            Json(CreateInvitation {
+                email: Some("revoke@test.com".into()),
+                role: None,
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.unwrap();
+
+        // Revoke it
+        let status = revoke(
+            State(state.clone()),
+            Extension(auth.clone()),
+            Path(created.token_hash.clone()),
+        ).await.unwrap();
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        // List should now be empty
+        let Json(resp) = list(
+            State(state),
+            Extension(auth),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.unwrap();
+        assert_eq!(resp.invitations.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_revoke_nonexistent_returns_404() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = revoke(
+            State(state),
+            Extension(admin_user(1)),
+            Path("nonexistent_hash".into()),
+        ).await.err().expect("should be rejected");
+
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn test_create_rejects_scope_without_value() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = create(
+            State(state),
+            Extension(admin_user(1)),
+            Json(CreateInvitation {
+                email: None, role: None,
+                identity_type: None, identity_value: None,
+                scope_type: Some("space".into()), scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.err().expect("should be rejected");
+
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_create_rejects_identity_type_without_value() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = create(
+            State(state),
+            Extension(admin_user(1)),
+            Json(CreateInvitation {
+                email: None, role: None,
+                identity_type: Some("email".into()), identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.err().expect("should be rejected");
+
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+}

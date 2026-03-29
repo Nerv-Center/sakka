@@ -595,4 +595,26 @@ mod tests {
         }).await.unwrap();
         assert!(inv.is_none());
     }
+
+    #[tokio::test]
+    async fn test_delete_one_removes_invitation() {
+        let pool = init_in_memory().await.unwrap();
+        create(&pool, &default_params("del1")).await.unwrap();
+        assert!(find_valid(&pool, "del1").await.unwrap().is_some());
+
+        let found = delete_one(&pool, "del1").await.unwrap();
+        assert!(found, "delete_one must return true for existing invitation");
+        assert!(find_valid(&pool, "del1").await.unwrap().is_none());
+
+        // Second delete returns false (already gone)
+        let found2 = delete_one(&pool, "del1").await.unwrap();
+        assert!(!found2, "delete_one must return false when invitation is already deleted");
+    }
+
+    #[tokio::test]
+    async fn test_delete_one_nonexistent_returns_false() {
+        let pool = init_in_memory().await.unwrap();
+        let found = delete_one(&pool, "nosuchhash").await.unwrap();
+        assert!(!found);
+    }
 }
