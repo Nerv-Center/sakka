@@ -214,6 +214,43 @@ function formatDate(ts: number): string {
           </td>
         </template>
 
+        <template #card="{ row }">
+          <div class="flex items-center justify-between mb-1.5">
+            <div>
+              <div class="font-medium text-sm text-gray-900">{{ row.username }}</div>
+              <div v-if="row.display_name" class="text-xs text-gray-400">{{ row.display_name }}</div>
+            </div>
+            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ row.role }}</Badge>
+          </div>
+          <div class="data-card-field">
+            <span class="data-card-label">Email</span>
+            <span class="data-card-value">{{ row.email ?? '—' }}</span>
+            <span class="data-card-label">Origin</span>
+            <span class="data-card-value">
+              <span class="flex items-center gap-1">
+                <Badge variant="gray" size="xs">local</Badge>
+                <Badge v-for="p in row.providers" :key="p" variant="indigo" size="xs">{{ p }}</Badge>
+              </span>
+            </span>
+            <span class="data-card-label">Created</span>
+            <span class="data-card-value">{{ formatDate(row.created_at) }}</span>
+          </div>
+          <div class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
+            <select
+              :value="row.role"
+              class="flex-1 text-xs border border-gray-200 rounded px-1.5 py-1 bg-white"
+              @click.stop
+              @change.stop="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+            </select>
+            <button
+              class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
+              @click.stop="pendingDelete = row"
+            >Delete</button>
+          </div>
+        </template>
+
         <template #empty>
           <EmptyState icon="i-carbon-user-multiple">
             No users found.
