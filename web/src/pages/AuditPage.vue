@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -7,7 +7,9 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useDateFilter } from '@/composables/useDateFilter'
 import { listAudit } from '@/api/client'
 import type { AuditEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -19,16 +21,45 @@ const { loading } = usePageLoad(async () => {
   entries.value = await listAudit(500, 0)
 }, error)
 
+// ── Filters ────────────────────────────────────────────────────────────────
+
+const filterCategory = ref('')
+const categoryOptions = computed(() => {
+  const prefixes = new Set(entries.value.map(e => e.action.split('.')[0]))
+  return [...prefixes].sort().map(p => ({ value: p, label: p }))
+})
+
+const dateFilter = useDateFilter([
+  { value: '1', label: 'Last 24 hours', days: 1 },
+  { value: '7', label: 'Last 7 days', days: 7 },
+  { value: '30', label: 'Last 30 days', days: 30 },
+  { value: '90', label: 'Last 90 days', days: 90 },
+])
+const dateSelectRef = ref<InstanceType<typeof OptionSelect> | null>(null)
+
+function onCustomRangeChange() {
+  if (dateFilter.applyCustomRange()) dateSelectRef.value?.close()
+}
+
+const filteredEntries = computed(() =>
+  entries.value.filter(e => {
+    if (filterCategory.value && !e.action.startsWith(filterCategory.value + '.')) return false
+    if (!dateFilter.matches(new Date(e.created_at * 1000).toISOString())) return false
+    return true
+  })
+)
+
+// ── DataTable ──────────────────────────────────────────────────────────────
+
 const columns: ColumnDef[] = [
   { key: 'action', label: 'Action', sortable: true },
   { key: 'resource_type', label: 'Resource', sortable: true },
-  { key: 'detail', label: 'Detail', sortable: false },
   { key: 'ip_addr', label: 'IP', sortable: true },
   { key: 'created_at', label: 'Time', sortable: true },
 ]
 
 const table = useDataTable<AuditEntry>({
-  rows: entries,
+  rows: filteredEntries,
   columns,
   keyFn: r => String(r.id),
   searchFields: ['action', 'resource_type', 'resource_id', 'detail', 'ip_addr'],
@@ -59,7 +90,31 @@ function actionVariant(action: string): string {
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
-      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search events..." class="mb-4" />
+      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search events..." class="mb-4">
+        <template #filters>
+          <OptionSelect v-model="filterCategory" :options="categoryOptions" placeholder="All actions" icon="i-carbon-activity" />
+          <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
+            <template #footer>
+              <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+              <div class="flex items-center gap-1.5" @mousedown.stop>
+                <input
+                  v-model="dateFilter.customFrom.value"
+                  type="date"
+                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                  @change="onCustomRangeChange"
+                >
+                <span class="text-gray-400 text-[10px]">–</span>
+                <input
+                  v-model="dateFilter.customTo.value"
+                  type="date"
+                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                  @change="onCustomRangeChange"
+                >
+              </div>
+            </template>
+          </OptionSelect>
+        </template>
+      </FilterBar>
 
       <DataTable
         :rows="table.rows.value"
@@ -78,13 +133,14 @@ function actionVariant(action: string): string {
           <td class="px-4 py-2.5">
             <Badge :variant="actionVariant(row.action)" size="xs">{{ row.action }}</Badge>
           </td>
-          <td class="px-4 py-2.5 text-gray-600">
-            <span v-if="row.resource_type" class="text-xs">
-              {{ row.resource_type }}{{ row.resource_id ? ': ' + row.resource_id : '' }}
-            </span>
+          <td class="px-4 py-2.5">
+            <template v-if="row.resource_type">
+              <span class="text-xs text-gray-600">{{ row.resource_type }}{{ row.resource_id ? ': ' + row.resource_id : '' }}</span>
+              <div v-if="row.detail" class="text-[11px] text-gray-400 mt-0.5">{{ row.detail }}</div>
+            </template>
+            <span v-else-if="row.detail" class="text-xs text-gray-500">{{ row.detail }}</span>
             <span v-else class="text-gray-300">&mdash;</span>
           </td>
-          <td class="px-4 py-2.5 text-xs text-gray-500 max-w-xs truncate">{{ row.detail ?? '&mdash;' }}</td>
           <td class="px-4 py-2.5 font-mono text-xs text-gray-400">{{ row.ip_addr ?? '&mdash;' }}</td>
           <td class="px-4 py-2.5 text-xs text-gray-400">{{ formatDate(row.created_at) }}</td>
         </template>
