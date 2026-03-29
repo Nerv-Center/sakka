@@ -1,101 +1,169 @@
 <script setup lang="ts" generic="T">
+import { computed } from 'vue'
 import type { SortState, ColumnDef } from '@/composables/useDataTable'
+import { useBreakpoint } from '@/composables/useBreakpoint'
 
 const props = defineProps<{
   rows: T[]
   columns: ColumnDef[]
   sort?: SortState
   selectable?: boolean
-  /** Set of selected row keys (for checkbox checked state) */
   selected?: Set<string>
-  /** Key function to get a unique string key from a row */
   keyFn?: (row: T) => string
   allSelected?: boolean
   someSelected?: boolean
-  /** Total filtered count (for showing "X of Y") */
   totalCount?: number
-  /** Current page info */
   page?: number
   totalPages?: number
   hasNext?: boolean
   hasPrev?: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   sort: [column: string]
   select: [row: T]
   selectAll: []
   nextPage: []
   prevPage: []
 }>()
+
+const isMobile = useBreakpoint('(max-width: 767px)')
+
+const sortableColumns = computed(() => props.columns.filter(c => c.sortable !== false))
+
+function onMobileSortChange(e: Event) {
+  const value = (e.target as HTMLSelectElement).value
+  if (!value) return
+  emit('sort', value)
+}
+
+function isRowSelected(row: T): boolean {
+  return !!(props.selected && props.keyFn && props.selected.has(props.keyFn(row)))
+}
 </script>
 
 <template>
   <div class="table-card">
-    <!-- Header slot (search, filters, bulk actions) -->
+    <!-- Header slot -->
     <div v-if="$slots.header" class="px-4 py-2.5 border-b border-gray-100">
       <slot name="header" />
     </div>
 
-    <!-- Table -->
-    <div class="overflow-x-auto">
-      <table class="w-full">
-        <thead>
-          <tr>
-            <th v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
-              <input
-                type="checkbox"
-                class="rounded border-gray-300"
-                :checked="allSelected"
-                :indeterminate="someSelected"
-                @change="$emit('selectAll')"
-              />
-            </th>
-            <th
-              v-for="col in columns"
-              :key="col.key"
-              class="text-left text-[11px] font-semibold text-gray-400 uppercase tracking-wide px-4 py-2.5 border-b border-gray-100"
-              :class="col.sortable !== false && 'cursor-pointer hover:text-gray-600 select-none'"
-              @click="col.sortable !== false && $emit('sort', col.key)"
+    <!-- ══ Desktop: table ══ -->
+    <template v-if="!isMobile">
+      <div class="overflow-x-auto">
+        <table class="w-full">
+          <thead>
+            <tr>
+              <th v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
+                <input
+                  type="checkbox"
+                  class="rounded border-gray-300"
+                  :checked="allSelected"
+                  :indeterminate="someSelected"
+                  @change="$emit('selectAll')"
+                />
+              </th>
+              <th
+                v-for="col in columns"
+                :key="col.key"
+                class="text-left text-[11px] font-semibold text-gray-400 uppercase tracking-wide px-4 py-2.5 border-b border-gray-100"
+                :class="col.sortable !== false && 'cursor-pointer hover:text-gray-600 select-none'"
+                @click="col.sortable !== false && $emit('sort', col.key)"
+              >
+                <span class="flex items-center gap-1">
+                  {{ col.label }}
+                  <template v-if="sort?.column === col.key">
+                    <div v-if="sort.direction === 'asc'" class="i-carbon-arrow-up text-indigo-500 text-[9px]" />
+                    <div v-else-if="sort.direction === 'desc'" class="i-carbon-arrow-down text-indigo-500 text-[9px]" />
+                  </template>
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-50">
+            <tr
+              v-for="(row, i) in rows"
+              :key="i"
+              class="hover:bg-gray-50 transition-colors"
             >
-              <span class="flex items-center gap-1">
-                {{ col.label }}
-                <template v-if="sort?.column === col.key">
-                  <div v-if="sort.direction === 'asc'" class="i-carbon-arrow-up text-indigo-500 text-[9px]" />
-                  <div v-else-if="sort.direction === 'desc'" class="i-carbon-arrow-down text-indigo-500 text-[9px]" />
-                </template>
-              </span>
-            </th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-50">
-          <tr
-            v-for="(row, i) in rows"
-            :key="i"
-            class="hover:bg-gray-50 transition-colors"
-          >
-            <td v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
-              <input
-                type="checkbox"
-                class="rounded border-gray-300"
-                :checked="selected && keyFn ? selected.has(keyFn(row)) : false"
-                @change="$emit('select', row)"
-              />
-            </td>
-            <slot name="row" :row="row" :index="i" />
-          </tr>
-          <tr v-if="rows.length === 0">
-            <td :colspan="columns.length + (selectable ? 1 : 0)" class="py-8 text-center">
-              <slot name="empty">
-                <span class="text-sm text-gray-400">No data.</span>
-              </slot>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+              <td v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
+                <input
+                  type="checkbox"
+                  class="rounded border-gray-300"
+                  :checked="isRowSelected(row)"
+                  @change="$emit('select', row)"
+                />
+              </td>
+              <slot name="row" :row="row" :index="i" />
+            </tr>
+            <tr v-if="rows.length === 0">
+              <td :colspan="columns.length + (selectable ? 1 : 0)" class="py-8 text-center">
+                <slot name="empty">
+                  <span class="text-sm text-gray-400">No data.</span>
+                </slot>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
 
-    <!-- Footer: pagination -->
+    <!-- ══ Mobile: card list ══ -->
+    <template v-else>
+      <!-- Sort bar -->
+      <div class="px-3 py-2.5 flex items-center gap-2 text-xs text-gray-500 border-b border-gray-100">
+        <span>Sort by</span>
+        <select
+          class="text-xs py-1 px-2 rounded-md ring-1 ring-gray-200 border-none bg-white text-gray-700 cursor-pointer"
+          :value="sort?.column ?? ''"
+          @change="onMobileSortChange"
+        >
+          <option v-for="col in sortableColumns" :key="col.key" :value="col.key">
+            {{ col.label }}{{ sort?.column === col.key ? (sort.direction === 'desc' ? ' \u2193' : ' \u2191') : '' }}
+          </option>
+        </select>
+        <span
+          v-if="selectable"
+          class="ml-auto text-indigo-500 font-medium cursor-pointer select-none"
+          @click="$emit('selectAll')"
+        >
+          {{ allSelected || someSelected ? 'Deselect all' : 'Select all' }}
+        </span>
+      </div>
+
+      <!-- Cards -->
+      <div class="p-3 flex flex-col gap-2">
+        <div
+          v-for="(row, i) in rows"
+          :key="i"
+          class="data-card"
+          :class="isRowSelected(row) && 'data-card-selected'"
+          @click="selectable && $emit('select', row)"
+        >
+          <slot name="card" :row="row" :index="i" :selected="isRowSelected(row)">
+            <!-- Auto-fallback: label:value from columns -->
+            <div class="data-card-field">
+              <template v-for="col in columns" :key="col.key">
+                <template v-if="col.label">
+                  <span class="data-card-label">{{ col.label }}</span>
+                  <span class="data-card-value">{{ (row as Record<string, unknown>)[col.key] ?? '\u2014' }}</span>
+                </template>
+              </template>
+            </div>
+          </slot>
+        </div>
+
+        <!-- Empty state -->
+        <div v-if="rows.length === 0" class="py-8 text-center">
+          <slot name="empty">
+            <span class="text-sm text-gray-400">No data.</span>
+          </slot>
+        </div>
+      </div>
+    </template>
+
+    <!-- Footer: pagination (shared) -->
     <div
       v-if="totalPages != null && totalPages > 1"
       class="px-4 py-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400"
@@ -107,13 +175,13 @@ defineEmits<{
           class="px-2 py-1 rounded border-none ring-1 ring-gray-200 disabled:opacity-30 cursor-pointer bg-white hover:bg-gray-50"
           :disabled="!hasPrev"
           @click="$emit('prevPage')"
-        >←</button>
+        >&larr;</button>
         <span>{{ (page ?? 0) + 1 }} / {{ totalPages }}</span>
         <button
           class="px-2 py-1 rounded border-none ring-1 ring-gray-200 disabled:opacity-30 cursor-pointer bg-white hover:bg-gray-50"
           :disabled="!hasNext"
           @click="$emit('nextPage')"
-        >→</button>
+        >&rarr;</button>
       </div>
     </div>
   </div>

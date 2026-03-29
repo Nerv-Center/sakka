@@ -220,6 +220,11 @@ export default defineConfig({
   ],
   shortcuts: {
     'table-card': 'bg-white border-none ring-1 ring-gray-200 rounded-lg overflow-hidden',
+    'data-card': 'bg-white ring-1 ring-gray-200 rounded-lg p-3.5 transition-shadow hover:shadow-sm',
+    'data-card-selected': 'ring-indigo-400 bg-indigo-50/40',
+    'data-card-field': 'grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs',
+    'data-card-label': 'text-gray-400 font-medium whitespace-nowrap',
+    'data-card-value': 'text-gray-600',
     'input-base': 'w-full px-3 py-1.5 text-sm rounded-md border-none ring-1 ring-gray-300 bg-white outline-none focus:ring-indigo-400',
     'btn-primary': 'px-3 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed border-none cursor-pointer',
     'btn-secondary': 'px-3 py-1.5 text-sm rounded-md border-none ring-1 ring-gray-300 text-gray-600 bg-white hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer',
