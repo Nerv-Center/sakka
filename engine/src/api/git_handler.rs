@@ -599,4 +599,21 @@ mod tests {
             }
         }
     }
+
+    // --- Secrets isolation: GitConfigResponse never exposes raw token ---
+
+    #[test]
+    fn git_config_response_has_no_token_field() {
+        let resp = GitConfigResponse {
+            enabled: true,
+            remote_url: Some("https://example.com/repo.git".into()),
+            auth_method: Some("token".into()),
+            username: Some("deploy".into()),
+            has_token: true,
+        };
+        let json = serde_json::to_value(&resp).unwrap();
+        assert!(json.get("has_token").is_some(), "must expose has_token boolean");
+        assert!(json.get("token").is_none(), "must NOT expose raw token");
+        assert!(json.get("ssh_key_path").is_none(), "must NOT expose SSH key path");
+    }
 }

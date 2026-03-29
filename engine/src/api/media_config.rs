@@ -196,3 +196,30 @@ fn ensure_backends_map(config: &mut SiteConfig) {
         config.media.backends = resolved;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Security regression: the API response must expose has_access_key /
+    /// has_secret_key booleans, NEVER the raw credentials.
+    #[test]
+    fn backend_response_hides_raw_credentials() {
+        let resp = BackendConfigResponse {
+            name: "s3-prod".into(),
+            backend_type: "s3".into(),
+            endpoint: Some("https://s3.example.com".into()),
+            bucket: Some("my-bucket".into()),
+            region: Some("us-east-1".into()),
+            public_url: None,
+            path_style: false,
+            has_access_key: true,
+            has_secret_key: true,
+        };
+        let json = serde_json::to_value(&resp).unwrap();
+        assert!(json.get("has_access_key").is_some());
+        assert!(json.get("has_secret_key").is_some());
+        assert!(json.get("access_key").is_none(), "must NOT expose raw access_key");
+        assert!(json.get("secret_key").is_none(), "must NOT expose raw secret_key");
+    }
+}
