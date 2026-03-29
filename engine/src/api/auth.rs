@@ -1284,6 +1284,85 @@ mod tests {
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
+    #[tokio::test]
+    async fn test_mac_admin_wan_with_mfa_gets_202() {
+        // Admin + WAN + MFA enrolled — should get 202 (TOTP challenge), not 403.
+        // This proves WAN access works when MFA is properly set up.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        register_user(state.clone(), "admin", "password12345").await;
+
+        // Enroll TOTP for admin (user_id = 1)
+        sakka_db::totp::set_secret(&state.pool, 1, "JBSWY3DPEHPK3PXP").await.unwrap();
+
+        let resp = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Json(LoginRequest {
+                username: "admin".to_string(),
+                password: "password12345".to_string(),
+            }),
+        ).await.unwrap();
+        // 202 = MFA challenge issued (not 200, not 403)
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    }
+
+    #[tokio::test]
+    async fn test_mac_admin_wan_exempt_override() {
+        // Admin explicitly sets MFA to Exempt on WAN — login succeeds.
+        // This is the "your funeral" override path.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        register_user(state.clone(), "admin", "password12345").await;
+
+        let config = sakka_auth::mac::MacConfig {
+            roles: std::collections::HashMap::from([(
+                "admin".to_string(),
+                sakka_auth::mac::ZonePolicies {
+                    wan: sakka_auth::mac::ZonePolicy {
+                        allowed: true,
+                        mfa: sakka_auth::mac::MfaRequirement::Exempt,
+                    },
+                    ..Default::default()
+                },
+            )]),
+            users: std::collections::HashMap::new(),
+        };
+        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+
+        let resp = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Json(LoginRequest {
+                username: "admin".to_string(),
+                password: "password12345".to_string(),
+            }),
+        ).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_mac_non_admin_wan_no_mfa_allowed() {
+        // Non-admin (author) + WAN + no MFA — should succeed.
+        // Only admin role gets the MFA upgrade.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // First user is admin
+        register_user(state.clone(), "admin", "password12345").await;
+        // Second user is author (default for non-first)
+        register_user(state.clone(), "writer", "password12345").await;
+
+        let resp = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Json(LoginRequest {
+                username: "writer".to_string(),
+                password: "password12345".to_string(),
+            }),
+        ).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
     mod proptests {
         use super::*;
         use proptest::prelude::*;
