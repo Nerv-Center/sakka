@@ -145,6 +145,27 @@ function actionVariant(action: string): string {
           <td class="px-4 py-2.5 text-xs text-gray-400">{{ formatDate(row.created_at) }}</td>
         </template>
 
+        <template #card="{ row }">
+          <div class="flex items-center justify-between mb-1.5">
+            <Badge :variant="actionVariant(row.action)" size="xs">{{ row.action }}</Badge>
+            <span class="text-xs text-gray-400">{{ formatDate(row.created_at) }}</span>
+          </div>
+          <div class="data-card-field">
+            <template v-if="row.resource_type">
+              <span class="data-card-label">Resource</span>
+              <span class="data-card-value">{{ row.resource_type }}{{ row.resource_id ? ': ' + row.resource_id : '' }}</span>
+            </template>
+            <template v-if="row.detail">
+              <span class="data-card-label">Detail</span>
+              <span class="data-card-value">{{ row.detail }}</span>
+            </template>
+            <template v-if="row.ip_addr">
+              <span class="data-card-label">IP</span>
+              <span class="data-card-value font-mono">{{ row.ip_addr }}</span>
+            </template>
+          </div>
+        </template>
+
         <template #empty>
           <EmptyState icon="i-carbon-activity">
             No audit events recorded yet.
