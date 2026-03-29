@@ -41,5 +41,7 @@ fn main() -> Result<()> {
         Command::Token { action } => commands::token(&project_dir, action),
         #[cfg(feature = "serve")]
         Command::ResetPassword { username } => commands::reset_password(&project_dir, &username),
+        #[cfg(feature = "serve")]
+        Command::Setup => commands::setup(&project_dir),
     }
 }

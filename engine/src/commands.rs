@@ -351,3 +351,8 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
 
     Ok(())
 }
+
+#[cfg(feature = "serve")]
+pub fn setup(_project_dir: &Path) -> Result<()> {
+    todo!("CLI admin setup")
+}

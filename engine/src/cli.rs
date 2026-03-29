@@ -54,6 +54,9 @@ pub enum Command {
         /// Username of the account to reset
         username: String,
     },
+    /// Create an admin user and optionally enroll TOTP (headless setup)
+    #[cfg(feature = "serve")]
+    Setup,
 }
 
 #[derive(Subcommand)]
