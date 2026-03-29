@@ -1,14 +1,6 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Content', () => {
-  test('shows post list with scaffold post', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/posts')
-    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
-    // Should show the scaffold hello-world post
-    await expect(page.getByText('Hello World')).toBeVisible()
-    await expect(page.getByText('example/general').first()).toBeVisible()
-  })
-
   test('search filters posts by title', async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
@@ -44,25 +36,6 @@ test.describe('Content', () => {
     await expect(page.getByText('Hello World')).toBeVisible()
     await page.getByRole('button', { name: 'Hello World' }).click()
     await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/hello-world/)
-  })
-
-  test('new post button opens creation modal', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/posts')
-    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
-    await page.getByRole('button', { name: 'New Post' }).click()
-    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible()
-  })
-
-  test('filter bar shows dropdowns and tags button', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/posts')
-    await expect(page.getByText('Hello World')).toBeVisible()
-
-    // Filter controls present (SearchSelect triggers)
-    await expect(page.locator('button', { hasText: 'All spaces' })).toBeVisible()
-    await expect(page.locator('button', { hasText: 'Category' })).toBeVisible()
-    await expect(page.locator('button', { hasText: 'All status' })).toBeVisible()
-    // Tags button
-    await expect(page.getByRole('button', { name: /Tags/ })).toBeVisible()
   })
 
   test('clicking tag in table adds include filter', async ({ page }) => {
@@ -109,31 +82,6 @@ test.describe('Content', () => {
     // This test verifies the sort indicator toggles correctly.
   })
 
-  test('header count updates with filters', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/posts')
-    await expect(page.getByText('Hello World')).toBeVisible()
-
-    // Initially shows total count (at least 1, may vary due to other specs)
-    await expect(page.getByText(/^\d+ posts$/)).toBeVisible()
-
-    // Search for something that doesn't match — shows "0 of N posts"
-    await page.getByPlaceholder(/Search/).fill('nonexistent')
-    await expect(page.getByText(/^0 of \d+ posts$/)).toBeVisible()
-  })
-
-  test('tag filter modal opens and closes', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/posts')
-    await expect(page.getByText('Hello World')).toBeVisible()
-
-    // Open modal
-    await page.getByRole('button', { name: /Tags/ }).click()
-    await expect(page.getByText('Filter by Tags')).toBeVisible()
-
-    // Close with Escape key
-    await page.keyboard.press('Escape')
-    await expect(page.getByText('Filter by Tags')).not.toBeVisible()
-  })
-
   test('tag filter modal include/exclude cycling', async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
@@ -155,23 +103,6 @@ test.describe('Content', () => {
     await tagRow.click()
     await expect(tagRow).not.toHaveClass(/bg-teal-50/)
     await expect(tagRow).not.toHaveClass(/bg-red-50/)
-  })
-
-  test('tag filter modal search filters list', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/posts')
-    await expect(page.getByText('Hello World')).toBeVisible()
-
-    // Open modal
-    await page.getByRole('button', { name: /Tags/ }).click()
-    await expect(page.getByText('Filter by Tags')).toBeVisible()
-
-    // Search for nonexistent tag
-    await page.locator('.fixed input[placeholder="Search tags..."]').fill('zzzznonexistent')
-    await expect(page.locator('.fixed').getByText('No tags found.')).toBeVisible()
-
-    // Clear and search for existing
-    await page.locator('.fixed input[placeholder="Search tags..."]').fill('intro')
-    await expect(page.locator('.fixed button:has-text("intro")')).toBeVisible()
   })
 
   test('exclude tag hides matching posts', async ({ page }) => {

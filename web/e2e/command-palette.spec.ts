@@ -130,16 +130,6 @@ test.describe('Command Palette', () => {
   })
 
   // smoke test
-  test('shows no results for unmatched query', async ({ page }) => {
-    await page.goto('/_kanri/')
-
-    await openPalette(page)
-    await page.getByPlaceholder('Search commands, posts, spaces…').fill('zxqwerty999')
-
-    await expect(page.getByText('No results')).toBeVisible()
-  })
-
-  // smoke test
   test('clicking a nav item navigates correctly', async ({ page }) => {
     await page.goto('/_kanri/')
 

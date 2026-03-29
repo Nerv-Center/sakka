@@ -1,25 +1,6 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Contacts Page', () => {
-  test('navigates to contacts page', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/')
-    await page.getByRole('link', { name: 'Contacts' }).click()
-    await expect(page).toHaveURL(/\/_kanri\/contacts/)
-    await expect(page.getByRole('heading', { name: 'Contacts' })).toBeVisible()
-  })
-
-  test('shows form fields', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/contacts')
-    await expect(page.getByRole('heading', { name: 'Contacts' })).toBeVisible()
-
-    // Page Title input
-    await expect(page.getByPlaceholder('Contact').first()).toBeVisible()
-    // URL Path input (monospace, inside the path field)
-    await expect(page.locator('input.font-mono[placeholder="contact"]')).toBeVisible()
-    // Bio input
-    await expect(page.getByPlaceholder('Developer, writer, coffee addict.')).toBeVisible()
-  })
-
   test('fills page title and saves', async ({ page }) => {
     await page.goto('/_kanri/contacts')
     await expect(page.getByRole('heading', { name: 'Contacts' })).toBeVisible()

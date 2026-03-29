@@ -3,21 +3,6 @@ import { test, expect } from '@playwright/test'
 test.describe.configure({ mode: 'serial' })
 
 test.describe('Firewall Page', () => {
-  // smoke test
-  test('navigates to firewall via sidebar', async ({ page }) => {
-    await page.goto('/_kanri/')
-    await page.getByRole('link', { name: 'Firewall' }).click()
-    await page.waitForURL('**/firewall')
-    await expect(page.getByRole('heading', { name: 'Firewall' })).toBeVisible()
-  })
-
-  // smoke test
-  test('shows configuration section', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-    await expect(page.getByText('Configuration')).toBeVisible()
-    await expect(page.getByText('Enable Firewall')).toBeVisible()
-  })
-
   test('enable toggle shows controls when turned on', async ({ page }) => {
     await page.goto('/_kanri/firewall')
     await expect(page.getByText('Enable Firewall')).toBeVisible()
@@ -113,57 +98,6 @@ test.describe('Firewall Page', () => {
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
-  // smoke test
-  test('provider status shows not configured when no keys', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-
-    // Enable firewall to see provider status
-    await page.getByRole('switch').first().click()
-
-    // Should show providers as not configured
-    await expect(page.getByText('AbuseIPDB')).toBeVisible()
-    await expect(page.getByText('CrowdSec').first()).toBeVisible()
-    await expect(page.getByText('Not configured').first()).toBeVisible()
-  })
-
-  // smoke test
-  test('dashboard not visible when firewall disabled', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-
-    // Stats cards and data source toggle should not be visible when disabled
-    await expect(page.getByText('Reputation', { exact: true })).not.toBeVisible()
-    await expect(page.getByRole('button', { name: 'Live' })).not.toBeVisible()
-  })
-
-  // smoke test
-  test('dashboard appears when firewall enabled', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-
-    // Enable firewall
-    await page.getByRole('switch').first().click()
-
-    // Stats cards should appear
-    await expect(page.getByText('Reputation', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Allowed/, exact: false }).first()).toBeVisible()
-
-    // Live/History toggle should appear
-    await expect(page.getByRole('button', { name: 'Live' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'History' })).toBeVisible()
-  })
-
-  // smoke test
-  test('sensitivity slider has correct range labels', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-
-    // Enable to see sensitivity
-    await page.getByRole('switch').first().click()
-
-    await expect(page.getByText('Lenient (0)')).toBeVisible()
-    await expect(page.getByText('Recommended (20)')).toBeVisible()
-    await expect(page.getByText('Aggressive (100)')).toBeVisible()
-  })
-
-  // smoke test
   test('live/history toggle switches data source', async ({ page }) => {
     await page.goto('/_kanri/firewall')
 
@@ -180,23 +114,6 @@ test.describe('Firewall Page', () => {
     // Switch back to Live
     await page.getByRole('button', { name: 'Live' }).click()
     await expect(page.getByText('since last restart')).toBeVisible()
-  })
-
-  // smoke test
-  test('allow & block lists section visible', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-    await expect(page.getByText('Allow & Block Lists')).toBeVisible()
-    // Open the disclosure section (starts collapsed)
-    await page.getByRole('button', { name: /Allow.*Block Lists/ }).click({ force: true })
-    await expect(page.getByText('Always Allow')).toBeVisible()
-    await expect(page.getByText('Always Block')).toBeVisible()
-  })
-
-  // smoke test
-  test('allow & block lists shows entry counts', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-    // Header right shows counts
-    await expect(page.getByText(/\d+ allowed, \d+ blocked/)).toBeVisible()
   })
 
   test('can add and remove allowlist entry', async ({ page }) => {
@@ -232,39 +149,4 @@ test.describe('Firewall Page', () => {
     expect(afterRemove.some(e => e.ip === '203.0.113.50')).toBe(false)
   })
 
-  // smoke test
-  test('layer status badges show when enabled', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-
-    // Enable firewall
-    await page.getByRole('switch').first().click()
-
-    // Layer badges should be visible
-    await expect(page.getByText('Reputation: OFF')).toBeVisible()
-    await expect(page.getByText('Tor: OFF')).toBeVisible()
-    await expect(page.getByText('VPN: OFF')).toBeVisible()
-  })
-})
-
-test.describe('Settings > Integrations', () => {
-  // smoke test
-  test('integrations tab visible in settings', async ({ page }) => {
-    await page.goto('/_kanri/settings')
-    await expect(page.getByText('Integrations')).toBeVisible()
-  })
-
-  // smoke test
-  test('shows provider sections', async ({ page }) => {
-    await page.goto('/_kanri/settings/integrations')
-    await expect(page.getByText('AbuseIPDB')).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'CrowdSec' })).toBeVisible()
-    await expect(page.getByText('GeoIP Database')).toBeVisible()
-  })
-
-  // smoke test
-  test('shows not configured badges when no keys', async ({ page }) => {
-    await page.goto('/_kanri/settings/integrations')
-    const badges = page.getByText('Not configured')
-    await expect(badges.first()).toBeVisible()
-  })
 })

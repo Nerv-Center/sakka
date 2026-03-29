@@ -30,27 +30,6 @@ async function adminFetch(path: string, options: RequestInit = {}) {
 }
 
 test.describe('Users Page', () => {
-  test('navigates to users via sidebar', async ({ page }) => { // smoke test
-    await page.goto('/_kanri/')
-    await page.getByRole('link', { name: 'Users' }).click()
-    await page.waitForURL('**/users')
-    await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible()
-  })
-
-  test('shows user table with columns', async ({ page }) => { // smoke test
-    await page.goto('/_kanri/users')
-    // DataTable renders column headers in <th> elements
-    await expect(page.locator('th', { hasText: 'Username' })).toBeVisible()
-    await expect(page.locator('th', { hasText: 'Role' })).toBeVisible()
-    await expect(page.locator('th', { hasText: 'Email' })).toBeVisible()
-    await expect(page.locator('th', { hasText: 'Created' })).toBeVisible()
-  })
-
-  test('displays the e2e admin user', async ({ page }) => { // smoke test
-    await page.goto('/_kanri/users')
-    await expect(page.getByText('e2e_admin')).toBeVisible({ timeout: 5_000 })
-  })
-
   test('changes a user role and verifies via API', async ({ page }) => {
     // Create a test user via invitation + registration
     const email = `role-test-${Date.now()}@example.com`

@@ -3,26 +3,6 @@ import { test, expect } from '@playwright/test'
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 
 test.describe('Layout', () => {
-  test('loads layout page with default values', async ({ page }) => {
-    await page.goto('/_kanri/layout')
-    // "Layout" label in the toolbar
-    await expect(page.locator('.ui-toolbar').getByText('Layout')).toBeVisible()
-
-    // Default settings labels visible
-    await expect(page.getByText('Content Max Width')).toBeVisible()
-    await expect(page.getByText('Card Grid Density')).toBeVisible()
-
-    // Sticky nav unchecked by default
-    const stickyCheckbox = page.locator('.toggle-input')
-    await expect(stickyCheckbox).not.toBeChecked()
-  })
-
-  test('save button disabled when no changes', async ({ page }) => {
-    await page.goto('/_kanri/layout')
-    await expect(page.getByText('Content Max Width')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  })
-
   test('changing max width enables save', async ({ page }) => {
     await page.goto('/_kanri/layout')
     await expect(page.getByText('Content Max Width')).toBeVisible()

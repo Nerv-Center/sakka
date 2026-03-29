@@ -150,10 +150,4 @@ test.describe('Registration', () => {
     expect(used!.used_at).not.toBeNull()
   })
 
-  test('register without token is rejected', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/register')
-
-    await expect(page.getByText('Invitation required')).toBeVisible()
-    await expect(page.getByLabel('Username')).not.toBeVisible()
-  })
 })

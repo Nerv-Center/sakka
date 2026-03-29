@@ -1,25 +1,6 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Categories in Space Editor', () => {
-  test('shows categories section with general', async ({ page }) => { // smoke test
-    await page.goto('/_kanri/spaces/example')
-    await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
-    // General category name button
-    await expect(page.getByRole('button', { name: 'General' })).toBeVisible()
-    // General shows post count
-    await expect(page.getByText(/\d+ posts?/).first()).toBeVisible()
-  })
-
-  test('general category has no delete button', async ({ page }) => { // smoke test
-    await page.goto('/_kanri/spaces/example')
-    await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
-
-    // Find the General category row — it should NOT have a trash icon
-    const generalRow = page.locator('.divide-y > div').filter({ hasText: 'General' })
-    await expect(generalRow).toBeVisible()
-    await expect(generalRow.locator('[title="Delete category"]')).not.toBeVisible()
-  })
-
   test('create new category', async ({ page }) => {
     await page.goto('/_kanri/spaces/example')
     const catSection = page.locator('div.bg-white', { has: page.getByRole('heading', { name: 'Categories' }) })

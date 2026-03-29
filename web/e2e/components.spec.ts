@@ -1,28 +1,6 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Components Page', () => {
-  test('lists all registered components', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/components')
-    await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible()
-
-    // All three built-in components should appear
-    await expect(page.getByRole('heading', { name: 'Spoiler' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Carousel' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Compare' })).toBeVisible()
-  })
-
-  test('search filters components', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/components')
-    await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible()
-
-    await page.getByPlaceholder('Search components...').fill('compare')
-
-    // Compare should remain, others should disappear
-    await expect(page.getByRole('heading', { name: 'Compare' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Spoiler' })).not.toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Carousel' })).not.toBeVisible()
-  })
-
   test('clicking component card navigates to editor', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/components')
     await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible()

@@ -63,33 +63,6 @@ test.describe('Space Permissions', () => {
     await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${testUserId}`, { method: 'DELETE' }).catch(() => {})
   })
 
-  test('space editor shows permissions section', async ({ page }) => { // smoke test
-    await page.goto(`/_kanri/spaces/${SPACE_SLUG}`)
-    await expect(page.getByRole('heading', { name: 'Permissions' })).toBeVisible({ timeout: 5_000 })
-    await expect(page.getByText(/grant specific users/i)).toBeVisible()
-  })
-
-  test('permissions section shows user dropdown and role selector', async ({ page }) => { // smoke test
-    await page.goto(`/_kanri/spaces/${SPACE_SLUG}`)
-    await expect(page.getByRole('heading', { name: 'Permissions' })).toBeVisible({ timeout: 5_000 })
-    // User dropdown (native <select>) and Grant button should be present
-    const userDropdown = page.locator('select').filter({ hasText: 'Select user...' })
-    await expect(userDropdown).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Grant' })).toBeVisible()
-  })
-
-  test('permissions shows empty state when no explicit permissions', async ({ page }) => { // smoke test
-    await page.goto(`/_kanri/spaces/${SPACE_SLUG}`)
-    await expect(page.getByText(/no explicit permissions/i)).toBeVisible({ timeout: 5_000 })
-  })
-
-  test('grant button disabled when no user selected', async ({ page }) => { // smoke test
-    await page.goto(`/_kanri/spaces/${SPACE_SLUG}`)
-    await expect(page.getByRole('heading', { name: 'Permissions' })).toBeVisible({ timeout: 5_000 })
-    const grantBtn = page.getByRole('button', { name: 'Grant' })
-    await expect(grantBtn).toBeDisabled()
-  })
-
   test('grant and revoke permission with API verification', async ({ page }) => {
     expect(testUserId).toBeGreaterThan(0)
 

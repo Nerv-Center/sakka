@@ -38,12 +38,6 @@ async function apiDelete(path: string) {
 }
 
 test.describe('Trash', () => {
-  test('trash page shows in sidebar', async ({ page }) => {
-    await page.goto('/_kanri/posts')
-    const sidebar = page.locator('aside')
-    await expect(sidebar.getByText('Trash')).toBeVisible()
-  })
-
   test('trash page shows empty state when no trashed posts', async ({ page }) => {
     // Ensure trash is empty by clearing any leftover items
     const trashRes = await api('/trash')

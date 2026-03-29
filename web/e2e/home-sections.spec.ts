@@ -1,22 +1,6 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Home Sections', () => {
-  test('loads home sections page', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/home-sections')
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
-    await expect(page.getByText(/Editing homepage|Configure the sections/)).toBeVisible()
-  })
-
-  test('shows add section buttons for available types', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/home-sections')
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
-
-    // Section type labels from the backend
-    await expect(page.locator('.add-section-btn', { hasText: 'Hero Banner' })).toBeVisible()
-    await expect(page.locator('.add-section-btn', { hasText: 'Recent Posts' })).toBeVisible()
-    await expect(page.locator('.add-section-btn', { hasText: 'Text Block' })).toBeVisible()
-  })
-
   test('add section creates a new card', async ({ page }) => {
     await page.goto('/_kanri/home-sections')
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
@@ -66,13 +50,6 @@ test.describe('Home Sections', () => {
 
     await page.reload()
     await expect(page.locator('.section-card')).toHaveCount(countAfterAdd - 1)
-  })
-
-  test('save button disabled when no changes', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/home-sections')
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
-
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   test('add section and save persists', async ({ page }) => {

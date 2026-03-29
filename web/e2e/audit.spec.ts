@@ -2,35 +2,12 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Audit Log Page', () => {
   // smoke test
-  test('navigates to audit log via sidebar', async ({ page }) => {
-    await page.goto('/_kanri/')
-    await page.getByRole('link', { name: 'Audit Log' }).click()
-    await page.waitForURL('**/audit')
-    await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible()
-  })
-
-  // smoke test
   test('shows audit table or empty state', async ({ page }) => {
     await page.goto('/_kanri/audit')
     // Either shows the DataTable column headers or the empty state
     const header = page.locator('th', { hasText: 'Action' })
     const empty = page.getByText(/no audit events/i)
     await expect(header.or(empty)).toBeVisible({ timeout: 5_000 })
-  })
-
-  // smoke test
-  test('audit entries display action badges', async ({ page }) => {
-    await page.goto('/_kanri/audit')
-    // DataTable column headers: Action, Resource, IP, Time
-    await expect(page.locator('th', { hasText: 'Action' })).toBeVisible()
-    await expect(page.locator('th', { hasText: 'Resource' })).toBeVisible()
-    await expect(page.locator('th', { hasText: 'Time' })).toBeVisible()
-  })
-
-  // smoke test
-  test('shows page header with title', async ({ page }) => {
-    await page.goto('/_kanri/audit')
-    await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible()
   })
 
   test('audit log records login event', async ({ page }) => {

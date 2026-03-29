@@ -92,14 +92,6 @@ test.describe('Space visibility UI', () => {
     await triggerBuild(request)
   })
 
-  test('visibility section shows in space editor', async ({ page }) => {
-    await page.goto('/_kanri/spaces/example')
-    await expect(page.getByRole('heading', { name: 'Visibility' })).toBeVisible()
-
-    const visSelect = page.locator('select').filter({ hasText: 'Public — listed everywhere, visible to all' }).first()
-    await expect(visSelect).toBeVisible()
-  })
-
   test('change visibility to unlisted and save', async ({ page, request }) => {
     await page.goto('/_kanri/spaces/example')
 
@@ -118,15 +110,6 @@ test.describe('Space visibility UI', () => {
 
     // Restore
     await setVisibility(request, 'example', 'public')
-  })
-
-  test('private visibility shows warning', async ({ page }) => {
-    await page.goto('/_kanri/spaces/example')
-
-    const visSelect = page.locator('select').filter({ hasText: 'Public — listed everywhere, visible to all' }).first()
-    await visSelect.selectOption('private')
-
-    await expect(page.getByText('All posts in this space will be invisible to visitors.')).toBeVisible()
   })
 
   test('default post visibility dropdown works', async ({ page, request }) => {

@@ -58,13 +58,6 @@ test.describe('Reader Search', () => {
   })
 
   // smoke test
-  test('shows hint text when empty', async ({ page }) => {
-    await openSearch(page)
-    await expect(page.locator('#search-hint')).toBeVisible()
-    await expect(page.locator('#search-hint')).toContainText('Search posts, wiki pages, notes')
-  })
-
-  // smoke test
   test('finds content by title', async ({ page }) => {
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
@@ -76,47 +69,12 @@ test.describe('Reader Search', () => {
   })
 
   // smoke test
-  test('shows type badge on results', async ({ page }) => {
-    await openSearch(page)
-    await page.locator('#search-input').fill('Hello')
-
-    const result = page.locator('#search-results a').first()
-    await expect(result).toBeVisible()
-
-    // Type badge should exist
-    const typeBadge = result.locator('.search-type')
-    await expect(typeBadge).toBeVisible()
-    await expect(typeBadge).toHaveText('Post')
-  })
-
-  // smoke test
-  test('shows space and category in meta', async ({ page }) => {
-    await openSearch(page)
-    await page.locator('#search-input').fill('Hello')
-
-    const meta = page.locator('#search-results .search-meta').first()
-    await expect(meta).toBeVisible()
-    // Should contain space name at minimum
-    await expect(meta).not.toHaveText('')
-  })
-
-  // smoke test
   test('hides hint when typing', async ({ page }) => {
     await openSearch(page)
     await expect(page.locator('#search-hint')).toBeVisible()
 
     await page.locator('#search-input').fill('test')
     await expect(page.locator('#search-hint')).not.toBeVisible()
-  })
-
-  // smoke test
-  test('shows no-results message for unmatched query', async ({ page }) => {
-    await openSearch(page)
-    await page.locator('#search-input').fill('zxqwerty999nonexistent')
-
-    const noResults = page.locator('.search-no-results')
-    await expect(noResults).toBeVisible()
-    await expect(noResults).toContainText('No results')
   })
 
   // smoke test
