@@ -190,3 +190,331 @@ pub async fn list_users_with_grants(pool: &Pool) -> Result<Vec<(i64, String, Opt
     .fetch_all(pool)
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::init_in_memory;
+
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
+        crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
+            .await
+            .unwrap()
+    }
+
+    fn post_row(space: &str, category: &str, slug: &str) -> crate::posts::PostRow {
+        crate::posts::PostRow {
+            space: space.into(),
+            category: category.into(),
+            slug: slug.into(),
+            title: slug.into(),
+            date: "2026-01-01".into(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".into(),
+            publish_at: None,
+            content_type: "post".into(),
+            parent: None,
+            tags: "[]".into(),
+            file_mtime: 1000,
+            author_id: None,
+            license: None,
+            cover: None,
+        }
+    }
+
+    // ── ensure_bit_index ──────────────────────────────────────────
+
+    #[tokio::test]
+    async fn ensure_bit_index_assigns_zero_to_first_post() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "first")).await.unwrap();
+
+        let idx = ensure_bit_index(&pool, "blog", "general", "first").await.unwrap();
+        assert_eq!(idx, 0);
+    }
+
+    #[tokio::test]
+    async fn ensure_bit_index_assigns_sequential_indices() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "a")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "b")).await.unwrap();
+
+        let idx_a = ensure_bit_index(&pool, "blog", "general", "a").await.unwrap();
+        let idx_b = ensure_bit_index(&pool, "blog", "general", "b").await.unwrap();
+        assert_eq!(idx_a, 0);
+        assert_eq!(idx_b, 1);
+    }
+
+    #[tokio::test]
+    async fn ensure_bit_index_is_idempotent() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+
+        let first = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        let second = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        assert_eq!(first, second);
+    }
+
+    // ── get_bit_index ─────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn get_bit_index_returns_none_before_ensure() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+
+        assert!(get_bit_index(&pool, "blog", "general", "post").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn get_bit_index_returns_some_after_ensure() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+
+        let expected = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        let got = get_bit_index(&pool, "blog", "general", "post").await.unwrap();
+        assert_eq!(got, Some(expected));
+    }
+
+    // ── ensure_share_nonce / get_share_nonce ──────────────────────
+
+    #[tokio::test]
+    async fn get_share_nonce_returns_none_initially() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+
+        assert!(get_share_nonce(&pool, "blog", "general", "post").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn ensure_share_nonce_creates_nonce() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+
+        let nonce = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        assert!(!nonce.is_empty());
+
+        let fetched = get_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        assert_eq!(fetched, Some(nonce));
+    }
+
+    #[tokio::test]
+    async fn ensure_share_nonce_is_idempotent() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+
+        let first = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        let second = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        assert_eq!(first, second);
+    }
+
+    // ── rotate_share_nonce ────────────────────────────────────────
+
+    #[tokio::test]
+    async fn rotate_share_nonce_produces_new_value() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+
+        let original = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        let rotated = rotate_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        assert_ne!(original, rotated);
+
+        let fetched = get_share_nonce(&pool, "blog", "general", "post").await.unwrap();
+        assert_eq!(fetched, Some(rotated));
+    }
+
+    // ── get_user_mask ─────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn get_user_mask_empty_for_new_user() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        let mask = get_user_mask(&pool, uid).await.unwrap();
+        assert!(mask.is_empty());
+    }
+
+    // ── grant + has_access ────────────────────────────────────────
+
+    #[tokio::test]
+    async fn grant_enables_access() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        let idx = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+
+        assert!(!has_access(&pool, uid, idx).await.unwrap());
+        grant(&pool, uid, idx).await.unwrap();
+        assert!(has_access(&pool, uid, idx).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn grant_is_idempotent() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
+        let idx = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
+
+        grant(&pool, uid, idx).await.unwrap();
+        grant(&pool, uid, idx).await.unwrap();
+        assert!(has_access(&pool, uid, idx).await.unwrap());
+
+        // Mask should not grow from double-grant
+        let mask = get_user_mask(&pool, uid).await.unwrap();
+        assert_eq!(mask.len(), 1);
+    }
+
+    // ── revoke + has_access ───────────────────────────────────────
+
+    #[tokio::test]
+    async fn revoke_removes_access() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        grant(&pool, uid, 0).await.unwrap();
+        assert!(has_access(&pool, uid, 0).await.unwrap());
+
+        revoke(&pool, uid, 0).await.unwrap();
+        assert!(!has_access(&pool, uid, 0).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn revoke_on_ungranted_bit_is_noop() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        // Should not error even though user has no grants at all
+        revoke(&pool, uid, 42).await.unwrap();
+        assert!(!has_access(&pool, uid, 42).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn revoke_sets_null_when_mask_empty() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        grant(&pool, uid, 0).await.unwrap();
+        revoke(&pool, uid, 0).await.unwrap();
+
+        // After revoking the only grant the mask column should be NULL,
+        // which get_user_mask returns as an empty vec.
+        let mask = get_user_mask(&pool, uid).await.unwrap();
+        assert!(mask.is_empty());
+    }
+
+    // ── grant multiple + selective revoke ─────────────────────────
+
+    #[tokio::test]
+    async fn grant_multiple_posts() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        grant(&pool, uid, 0).await.unwrap();
+        grant(&pool, uid, 3).await.unwrap();
+        grant(&pool, uid, 7).await.unwrap();
+
+        assert!(has_access(&pool, uid, 0).await.unwrap());
+        assert!(has_access(&pool, uid, 3).await.unwrap());
+        assert!(has_access(&pool, uid, 7).await.unwrap());
+        assert!(!has_access(&pool, uid, 1).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn revoke_one_does_not_affect_others() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        grant(&pool, uid, 0).await.unwrap();
+        grant(&pool, uid, 5).await.unwrap();
+        grant(&pool, uid, 10).await.unwrap();
+
+        revoke(&pool, uid, 5).await.unwrap();
+
+        assert!(has_access(&pool, uid, 0).await.unwrap());
+        assert!(!has_access(&pool, uid, 5).await.unwrap());
+        assert!(has_access(&pool, uid, 10).await.unwrap());
+    }
+
+    // ── list_access ───────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn list_access_empty_for_new_user() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        assert!(list_access(&pool, uid).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn list_access_returns_all_granted_indices() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        grant(&pool, uid, 2).await.unwrap();
+        grant(&pool, uid, 5).await.unwrap();
+        grant(&pool, uid, 11).await.unwrap();
+
+        let mut indices = list_access(&pool, uid).await.unwrap();
+        indices.sort();
+        assert_eq!(indices, vec![2, 5, 11]);
+    }
+
+    #[tokio::test]
+    async fn list_access_reflects_revoke() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        grant(&pool, uid, 1).await.unwrap();
+        grant(&pool, uid, 4).await.unwrap();
+        revoke(&pool, uid, 1).await.unwrap();
+
+        assert_eq!(list_access(&pool, uid).await.unwrap(), vec![4]);
+    }
+
+    // ── list_users_with_grants ────────────────────────────────────
+
+    #[tokio::test]
+    async fn list_users_with_grants_excludes_users_without_mask() {
+        let pool = init_in_memory().await.unwrap();
+        let alice = make_user(&pool, "alice").await;
+        let _bob = make_user(&pool, "bob").await;
+
+        grant(&pool, alice, 0).await.unwrap();
+
+        let rows = list_users_with_grants(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, alice);
+        assert_eq!(rows[0].1, "alice");
+        assert!(rows[0].2.is_some());
+    }
+
+    #[tokio::test]
+    async fn list_users_with_grants_empty_after_full_revoke() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+
+        grant(&pool, uid, 0).await.unwrap();
+        revoke(&pool, uid, 0).await.unwrap();
+
+        // revoke sets mask to NULL when empty, so user should vanish
+        let rows = list_users_with_grants(&pool).await.unwrap();
+        assert!(rows.is_empty());
+    }
+
+    #[tokio::test]
+    async fn list_users_with_grants_includes_multiple_users() {
+        let pool = init_in_memory().await.unwrap();
+        let alice = make_user(&pool, "alice").await;
+        let bob = make_user(&pool, "bob").await;
+
+        grant(&pool, alice, 0).await.unwrap();
+        grant(&pool, bob, 1).await.unwrap();
+
+        let mut rows = list_users_with_grants(&pool).await.unwrap();
+        rows.sort_by_key(|r| r.0);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].1, "alice");
+        assert_eq!(rows[1].1, "bob");
+    }
+}

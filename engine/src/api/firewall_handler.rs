@@ -196,3 +196,256 @@ pub async fn remove_blocklist(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({ "removed": removed })))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sakka_security::rate_limit::RateLimiter;
+    use sakka_media as media;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(),
+            tmp,
+        )
+        .unwrap();
+        let default_backend = "local".to_string();
+        Arc::new(AppState {
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
+            media_backends,
+            default_backend,
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap()
+                        .rp_name("Sakka Test")
+                        .build()
+                        .unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                honeypot_ips: Default::default(),
+            })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+        })
+    }
+
+    // ── get_status ─────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_get_status_no_reputation() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(status) = get_status(State(state)).await;
+
+        assert!(!status.enabled);
+        assert!(!status.reputation_enabled);
+        assert!(!status.tor_enabled);
+        assert!(!status.vpn_enabled);
+        assert!(!status.geoip_enabled);
+        assert_eq!(status.threshold, 80);
+        assert_eq!(status.counters.reputation, 0);
+        assert_eq!(status.counters.tor, 0);
+        assert_eq!(status.counters.geo, 0);
+        assert_eq!(status.counters.vpn, 0);
+        assert_eq!(status.counters.allowed, 0);
+        assert_eq!(status.counters.cache_hits, 0);
+        assert_eq!(status.counters.cache_misses, 0);
+        assert_eq!(status.cache_hit_rate, 0.0);
+        assert!(status.recent_blocks.is_empty());
+    }
+
+    // ── get_connection_log ─────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_get_connection_log_empty() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let query = axum::extract::Query(LogQuery {
+            page: default_page(),
+            limit: default_limit(),
+        });
+        let Json(resp) = get_connection_log(State(state), query).await.unwrap();
+
+        assert!(resp.entries.is_empty());
+        assert_eq!(resp.total, 0);
+        assert_eq!(resp.page, 1);
+        assert_eq!(resp.limit, 50);
+    }
+
+    #[tokio::test]
+    async fn test_get_connection_log_clamps_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Limit above 200 should be clamped
+        let query = axum::extract::Query(LogQuery { page: 1, limit: 999 });
+        let Json(resp) = get_connection_log(State(state.clone()), query).await.unwrap();
+        assert_eq!(resp.limit, 200);
+
+        // Limit below 1 should be clamped
+        let query = axum::extract::Query(LogQuery { page: 1, limit: 0 });
+        let Json(resp) = get_connection_log(State(state.clone()), query).await.unwrap();
+        assert_eq!(resp.limit, 1);
+
+        // Page below 1 should be clamped
+        let query = axum::extract::Query(LogQuery { page: -5, limit: 50 });
+        let Json(resp) = get_connection_log(State(state), query).await.unwrap();
+        assert_eq!(resp.page, 1);
+    }
+
+    // ── allowlist CRUD ─────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_list_allowlist_empty() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
+        assert!(list.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_add_and_list_allowlist() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let payload = AddIpPayload { ip: "10.0.0.1".to_string(), note: String::new() };
+        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].ip, "10.0.0.1");
+    }
+
+    #[tokio::test]
+    async fn test_remove_allowlist() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let payload = AddIpPayload { ip: "10.0.0.2".to_string(), note: String::new() };
+        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+
+        let Json(result) = remove_allowlist(State(state.clone()), Path("10.0.0.2".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(result["removed"], serde_json::json!(true));
+
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
+        assert!(list.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_add_allowlist_with_note() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let payload = AddIpPayload {
+            ip: "192.168.1.100".to_string(),
+            note: "Office gateway".to_string(),
+        };
+        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].ip, "192.168.1.100");
+        assert_eq!(list[0].note, "Office gateway");
+    }
+
+    // ── blocklist CRUD ─────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_list_blocklist_empty() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(list) = list_blocklist(State(state)).await.unwrap();
+        assert!(list.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_add_and_list_blocklist() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let payload = AddIpPayload { ip: "203.0.113.50".to_string(), note: "Spam source".to_string() };
+        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+
+        let Json(list) = list_blocklist(State(state)).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].ip, "203.0.113.50");
+        assert_eq!(list[0].reason, "Spam source");
+    }
+
+    #[tokio::test]
+    async fn test_remove_blocklist() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let payload = AddIpPayload { ip: "203.0.113.51".to_string(), note: String::new() };
+        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+
+        let Json(result) = remove_blocklist(State(state.clone()), Path("203.0.113.51".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(result["removed"], serde_json::json!(true));
+
+        let Json(list) = list_blocklist(State(state)).await.unwrap();
+        assert!(list.is_empty());
+    }
+
+    // ── move_to_allow ──────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_move_to_allow() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // First add to blocklist
+        let payload = AddIpPayload { ip: "198.51.100.1".to_string(), note: "False positive".to_string() };
+        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+
+        // Move to allowlist
+        let payload = AddIpPayload { ip: "198.51.100.1".to_string(), note: String::new() };
+        move_to_allow(State(state.clone()), Json(payload)).await.unwrap();
+
+        // Blocklist should be empty
+        let Json(blocks) = list_blocklist(State(state.clone())).await.unwrap();
+        assert!(blocks.is_empty());
+
+        // Allowlist should contain the moved IP
+        let Json(allows) = list_allowlist(State(state)).await.unwrap();
+        assert_eq!(allows.len(), 1);
+        assert_eq!(allows[0].ip, "198.51.100.1");
+        assert_eq!(allows[0].note, "Moved from blocklist");
+    }
+}
