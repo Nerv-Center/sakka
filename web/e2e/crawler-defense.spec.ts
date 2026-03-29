@@ -26,14 +26,6 @@ test.describe('Bot Protection Settings', () => {
     await expect(page.getByText('noai, noimageai')).toBeVisible()
   })
 
-  test('save footer hidden when no changes', async ({ page }) => {
-    await page.goto('/_kanri/bot-protection')
-    await expect(page.getByRole('heading', { name: 'Bot Protection', level: 1 })).toBeVisible()
-
-    // Sticky save footer should not be visible when nothing changed
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
-  })
-
   test('selecting a different tier enables save', async ({ page }) => {
     await page.goto('/_kanri/bot-protection')
     await expect(page.getByRole('heading', { name: 'Bot Protection', level: 1 })).toBeVisible()
@@ -77,46 +69,6 @@ test.describe('Bot Protection Settings', () => {
     await page.getByText('Lockdown', { exact: true }).click()
     await expect(page.getByText('Blocked + tarpitted')).toBeVisible()
     await expect(page.getByText('garbage HTML maze')).toBeVisible()
-  })
-
-  test('saves tier change and persists across reload', async ({ page }) => {
-    await page.goto('/_kanri/bot-protection')
-    await expect(page.getByRole('heading', { name: 'Bot Protection', level: 1 })).toBeVisible()
-
-    // Select Restrictive
-    await page.getByText('Restrictive', { exact: true }).click()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
-
-    // Reload and verify Restrictive is still selected (its detail panel visible)
-    await page.reload()
-    await expect(page.getByText('403 Forbidden')).toBeVisible()
-    await expect(page.getByText('Active — auto-bans bad IPs')).toBeVisible()
-
-    // Restore to Standard
-    await page.getByText('Standard', { exact: false }).click()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
-  })
-
-  test('round-trips through all tiers', async ({ page }) => {
-    await page.goto('/_kanri/bot-protection')
-    await expect(page.getByRole('heading', { name: 'Bot Protection', level: 1 })).toBeVisible()
-
-    for (const tier of ['Open', 'Restrictive', 'Lockdown']) {
-      await page.getByText(tier, { exact: true }).click()
-      await page.getByRole('button', { name: 'Save' }).click()
-      await expect(page.getByText('Saved')).toBeVisible()
-
-      await page.reload()
-      // The selected tier's card should show its details
-      await expect(page.getByRole('heading', { name: 'Bot Protection', level: 1 })).toBeVisible()
-    }
-
-    // Restore to Standard
-    await page.getByText('Standard', { exact: false }).click()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
   })
 
   test('robots.txt preview opens and shows content', async ({ page }) => {

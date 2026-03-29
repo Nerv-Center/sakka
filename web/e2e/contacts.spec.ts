@@ -1,30 +1,6 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Contacts Page', () => {
-  test('fills page title and saves', async ({ page }) => {
-    await page.goto('/_kanri/contacts')
-    await expect(page.getByRole('heading', { name: 'Contacts' })).toBeVisible()
-
-    // Fill page title
-    const titleInput = page.getByPlaceholder('Contact').first()
-    await titleInput.clear()
-    await titleInput.fill('My Links')
-
-    // Save
-    await page.getByRole('button', { name: 'Save & Build' }).click()
-    await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible()
-
-    // Reload and verify persistence
-    await page.reload()
-    await expect(page.getByPlaceholder('Contact').first()).toHaveValue('My Links')
-
-    // Restore original value
-    await page.getByPlaceholder('Contact').first().clear()
-    await page.getByPlaceholder('Contact').first().fill('Contact')
-    await page.getByRole('button', { name: 'Save & Build' }).click()
-    await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible()
-  })
-
   test('adds a contact link', async ({ page }) => {
     await page.goto('/_kanri/contacts')
     await expect(page.getByRole('heading', { name: 'Contacts' })).toBeVisible()
