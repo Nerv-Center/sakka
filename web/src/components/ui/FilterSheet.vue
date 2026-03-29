@@ -44,7 +44,7 @@ defineExpose({ close })
             >Done</button>
           </div>
 
-          <div class="px-4 pb-6 flex flex-col gap-3">
+          <div class="px-4 pb-6 flex flex-col gap-3 filter-sheet-body">
             <slot />
           </div>
         </div>
@@ -62,4 +62,8 @@ defineExpose({ close })
 .fs-enter-from > :last-child { transform: translateY(100%); }
 .fs-leave-to { opacity: 0; }
 .fs-leave-to > :last-child { transform: translateY(100%); }
+
+/* Stretch filter components to full width inside the sheet */
+.filter-sheet-body > :deep(*) { width: 100%; display: flex; }
+.filter-sheet-body > :deep(*) > .select-trigger { width: 100%; }
 </style>
