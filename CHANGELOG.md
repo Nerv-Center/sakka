@@ -2,6 +2,34 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.75.2 - 2026-03-29
+#### Bug Fixes
+- use localhost IP in all auth tests - (e1bc52e) - 0xdev
+#### Tests
+- add comprehensive MAC policy tests - (5afb2db) - 0xdev
+
+- - -
+
+## web-0.77.0 - 2026-03-29
+#### Features
+- (**web**) warn when privileged roles have WAN access without MFA - (35e7786) - 0xdev
+#### Bug Fixes
+- correct changelog dates and stale E2E route references - (22bfde5) - 0xdev
+#### Tests
+- (**e2e**) add security settings WAN MFA warning tests - (dcbb552) - 0xdev
+
+- - -
+
+## 0.89.0 - 2026-03-29
+### Package updates
+- web bumped to web-0.77.0
+- engine bumped to engine-0.75.2
+### Global changes
+#### Bug Fixes
+- correct changelog dates and stale E2E route references - (22bfde5) - 0xdev
+
+- - -
+
 ## engine-0.75.1 - 2026-03-29
 #### Bug Fixes
 - hard-block WAN login when MFA required but not enrolled - (bfe2f67) - 0xdev
