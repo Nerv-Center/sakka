@@ -120,4 +120,29 @@ test.describe('Settings', () => {
     await page.locator('input').first().fill('Test Blog')
     await page.getByRole('button', { name: 'Save' }).click()
   })
+
+  test('security tab shows WAN MFA warning for default config', async ({ page }) => {
+    await page.goto('/_kanri/settings/security')
+    await expect(page.getByRole('heading', { name: 'Access Control Policies' })).toBeVisible()
+
+    // Default config has Editor + Author on WAN without MFA required
+    const warning = page.getByTestId('wan-mfa-warning')
+    await expect(warning).toBeVisible()
+    await expect(warning).toContainText('Insecure WAN access')
+    await expect(warning).toContainText('Editor can access from WAN without MFA required')
+    await expect(warning).toContainText('Author can access from WAN without MFA required')
+  })
+
+  test('security tab shows role disclosure sections', async ({ page }) => {
+    await page.goto('/_kanri/settings/security')
+    await expect(page.getByRole('heading', { name: 'Access Control Policies' })).toBeVisible()
+
+    // Three role sections
+    await expect(page.getByRole('button', { name: /Admin/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Editor/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Author/ })).toBeVisible()
+
+    // Admin defaults to 1/3 zones (only local)
+    await expect(page.getByRole('button', { name: /Admin.*1\/3/ })).toBeVisible()
+  })
 })
