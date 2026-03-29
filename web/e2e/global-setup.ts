@@ -23,7 +23,7 @@ export default async function globalSetup() {
   // initialisation succeeds (hostname is required for the RP ID).
   writeFileSync(
     join(tempDir, 'sakka.toml'),
-    `title = "Test Blog"\nbase_url = "http://localhost:${PORT}"\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n`,
+    `title = "Test Blog"\nbase_url = "http://localhost:${PORT}"\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n\n[security]\nallow_custom_js = true\n`,
   )
 
   // 2. Copy web/dist into the temp project so CMS is served
