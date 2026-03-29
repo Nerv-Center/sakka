@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.75.1 - 2026-03-29
+#### Bug Fixes
+- hard-block WAN login when MFA required but not enrolled - (bfe2f67) - 0xdev
+
+- - -
+
+## 0.88.1 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.75.1
+### Global changes
+
+- - -
+
 ## web-0.76.0 - 2026-03-29
 #### Features
 - (**web**) chip mode for OptionSelect inside FilterSheet - (2e1b2d4) - 0xdev
