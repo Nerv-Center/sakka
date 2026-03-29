@@ -72,13 +72,13 @@ test.describe('Editor', () => {
 
     // Should redirect to edit URL
     await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/e2e-test-post/, { timeout: 10_000 })
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^Saved/)).toBeVisible()
 
     // 4. Edit the title
     await titleInput.clear()
     await titleInput.fill('E2E Test Post Updated')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^Saved/)).toBeVisible()
 
     // 5. Delete — open overflow menu, then click trash
     page.once('dialog', dialog => dialog.accept())
@@ -99,8 +99,8 @@ test.describe('Editor', () => {
 
     // Preview pane should appear with "Preview" header text
     await expect(page.getByText('Preview').first()).toBeVisible({ timeout: 10_000 })
-    // The iframe should be rendered
-    await expect(page.locator('iframe')).toBeVisible()
+    // The preview pane (Shadow DOM host) should be rendered
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible()
   })
 
   test('shows context-aware save buttons and status in panel', async ({ page }) => {
@@ -209,7 +209,7 @@ test.describe('Publishing settings', () => {
     // Close dialog, then save
     await page.locator('.fixed button:has(div.i-carbon-close)').click()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 10_000 })
 
     // Reload and verify date persisted
     await page.reload()
@@ -268,7 +268,7 @@ test.describe('Publishing settings', () => {
 
     // Click Publish
     await publishBtn.click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
 
     // Toolbar should now show Save (not Save Draft / Publish)
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
@@ -316,7 +316,7 @@ test.describe('Publishing settings', () => {
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
 
     // Reload and verify
     await page.reload()
@@ -365,7 +365,7 @@ test.describe('Publishing settings', () => {
 
     // Save
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
 
     // Reload and verify
     await page.reload()
@@ -411,7 +411,7 @@ test.describe('Publishing settings', () => {
 
     // Click Schedule
     await scheduleBtn.click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
 
     // Toolbar should now show Save (published/scheduled mode — not draft anymore)
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
@@ -444,7 +444,7 @@ test.describe('Keyboard shortcuts', () => {
 
       // Save via Ctrl+S
       await page.keyboard.press('Control+s')
-      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
     } finally {
       await deleteTestPost(slug)
     }
@@ -456,11 +456,11 @@ test.describe('Keyboard shortcuts', () => {
 
     // Open preview
     await page.keyboard.press('Control+Shift+p')
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
 
     // Close preview
     await page.keyboard.press('Control+Shift+p')
-    await expect(page.locator('iframe')).not.toBeVisible()
+    await expect(page.locator('[data-testid="preview-pane"]')).not.toBeVisible()
   })
 
   test('Ctrl+Shift+H toggles sidebar', async ({ page }) => {
@@ -482,11 +482,11 @@ test.describe('Keyboard shortcuts', () => {
 
     // Open preview
     await page.keyboard.press('Control+Shift+p')
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
 
     // Close with Escape
     await page.keyboard.press('Escape')
-    await expect(page.locator('iframe')).not.toBeVisible()
+    await expect(page.locator('[data-testid="preview-pane"]')).not.toBeVisible()
   })
 
   test('Ctrl+S works inside CodeMirror', async ({ page }) => {
@@ -504,7 +504,7 @@ test.describe('Keyboard shortcuts', () => {
 
       // Save via Ctrl+S while CodeMirror has focus
       await page.keyboard.press('Control+s')
-      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
     } finally {
       await deleteTestPost(slug)
     }
@@ -572,7 +572,7 @@ test.describe('Gutter diff', () => {
 
       // Save
       await page.keyboard.press('Control+s')
-      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
 
       // Markers should clear (baseline updated to saved content)
       await expect(page.locator('.cm-diff-added')).toHaveCount(0, { timeout: 5000 })
@@ -908,7 +908,7 @@ test.describe('Dirty tracking', () => {
 
     // No status indicator should show
     await expect(page.getByText('Unsaved')).not.toBeVisible()
-    await expect(page.getByText('Saved', { exact: true })).not.toBeVisible()
+    await expect(page.getByText(/^Saved/)).not.toBeVisible()
   })
 
   test('published post: Save enables after editing', async ({ page }) => {
@@ -964,7 +964,7 @@ test.describe('Dirty tracking', () => {
 
     // Brief wait: testing that "Saved" does NOT appear — need grace period
     await page.waitForTimeout(500)  // intentional: asserting absence
-    await expect(page.getByText('Saved', { exact: true })).not.toBeVisible()
+    await expect(page.getByText(/^Saved/)).not.toBeVisible()
   })
 
   test('save disables button until next change', async ({ page }) => {
@@ -981,7 +981,7 @@ test.describe('Dirty tracking', () => {
       await titleInput.fill('Save Cycle Title')
       await expect(saveBtn).toBeEnabled()
       await saveBtn.click()
-      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
 
       // Button should be disabled again (snapshot updated)
       await expect(saveBtn).toBeDisabled()
@@ -1057,7 +1057,7 @@ test.describe('Autosave draft', () => {
 
       // Save — should clear the draft
       await page.keyboard.press('Control+s')
-      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 })
+      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5000 })
 
       // Brief pause: draft clearing in localStorage is async after save
       await page.waitForTimeout(500)  // intentional: localStorage propagation
@@ -1476,14 +1476,14 @@ test.describe('Editor toolbar redesign', () => {
 
     // Open preview
     await page.getByTitle(/preview/i).click()
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 5_000 })
 
     // Open sidebar while preview is open
     await page.getByTitle(/sidebar/i).click()
     await expect(page.locator('.w-76')).toBeVisible({ timeout: 5_000 })
 
     // Both should be visible
-    await expect(page.locator('iframe')).toBeVisible()
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible()
     await expect(page.locator('.w-76')).toBeVisible()
   })
 
@@ -1493,14 +1493,14 @@ test.describe('Editor toolbar redesign', () => {
 
     // Open preview
     await page.getByTitle(/preview/i).click()
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 5_000 })
 
     // Click focus button
     await page.getByTitle('Focus preview').click()
 
     // Editor should be hidden, preview takes full width
     await expect(page.locator('.cm-editor')).not.toBeVisible()
-    await expect(page.locator('iframe')).toBeVisible()
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible()
 
     // Click exit focus to restore
     await page.getByTitle('Exit focus mode (Escape)').click()
@@ -1517,7 +1517,7 @@ test.describe('Editor toolbar redesign', () => {
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Preview should be open without clicking (restored from localStorage)
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
   })
 
   test('resizable split has drag handle between editor and preview', async ({ page }) => {
@@ -1526,7 +1526,7 @@ test.describe('Editor toolbar redesign', () => {
 
     // Open preview
     await page.getByTitle(/preview/i).click()
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 5_000 })
 
     // Drag handle should be visible (the circle with draggable icon)
     const handle = page.locator('.cursor-col-resize')
@@ -1540,7 +1540,7 @@ test.describe('Editor toolbar redesign', () => {
 
     // Open preview
     await page.getByTitle(/preview/i).click()
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 5_000 })
 
     // Drag handle circle should be visible (unlocked)
     const handle = page.locator('.cursor-col-resize')
@@ -1586,8 +1586,9 @@ test.describe('Editor settings', () => {
     await expect(page.getByRole('button', { name: 'Editor' })).toBeVisible()
 
     // Should show sidebar settings on Layout tab by default
-    await expect(page.getByText('Sidebar mode')).toBeVisible()
-    await expect(page.getByText('Preview layout')).toBeVisible()
+    // Layout tab has "Sidebar" and "Preview" section headers with settings underneath
+    await expect(page.getByText('Sidebar', { exact: true })).toBeVisible()
+    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible()
   })
 
   test('editor tab shows word wrap and font size', async ({ page }) => {
@@ -1651,7 +1652,7 @@ test.describe('Editor settings', () => {
 
     // Click Preview tab — should show preview content
     await page.getByRole('button', { name: 'Preview' }).click()
-    await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 5_000 })
 
     // Reset to split for other tests
     await page.evaluate(() => localStorage.setItem('sakka-editor-preview-layout', 'split'))

@@ -730,5 +730,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="containerRef" class="w-full flex-1"></div>
+  <div ref="containerRef" data-testid="preview-pane" class="w-full flex-1"></div>
 </template>
