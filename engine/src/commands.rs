@@ -352,7 +352,76 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
     Ok(())
 }
 
+/// Core logic for creating an admin user. Validates inputs, hashes password,
+/// checks for duplicate username, and inserts into DB. Returns the new user ID.
+///
+/// Separated from `setup()` for testability (no stdin dependency).
+#[cfg(feature = "serve")]
+async fn create_admin(
+    pool: &sakka_db::Pool,
+    username: &str,
+    password: &str,
+) -> Result<i64> {
+    sakka_auth::validate_username(username)
+        .map_err(|e| anyhow!("{e}"))?;
+    sakka_auth::validate_password(password)
+        .map_err(|e| anyhow!("{e}"))?;
+
+    if sakka_db::users::find_by_username(pool, username).await?.is_some() {
+        return Err(anyhow!("Username '{}' is already taken", username));
+    }
+
+    let hash = sakka_auth::hash_password(password)
+        .map_err(|e| anyhow!("{e}"))?;
+
+    let user_id = sakka_db::users::create(
+        pool, username, &hash, sakka_db::users::Role::Admin,
+    ).await?;
+
+    Ok(user_id)
+}
+
 #[cfg(feature = "serve")]
 pub fn setup(_project_dir: &Path) -> Result<()> {
     todo!("CLI admin setup")
+}
+
+#[cfg(all(test, feature = "serve"))]
+mod setup_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_setup_creates_admin() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let uid = create_admin(&pool, "myadmin", "securepass123").await.unwrap();
+        let user = sakka_db::users::find_by_id(&pool, uid).await.unwrap().unwrap();
+        assert_eq!(user.username, "myadmin");
+        assert_eq!(user.role, "admin");
+        // Password must be argon2id, not plaintext
+        assert!(user.password_hash.starts_with("$argon2id$"));
+    }
+
+    #[tokio::test]
+    async fn test_setup_rejects_duplicate_username() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        create_admin(&pool, "myadmin", "securepass123").await.unwrap();
+        let err = create_admin(&pool, "myadmin", "otherpass456").await;
+        assert!(err.is_err());
+        let msg = err.unwrap_err().to_string();
+        assert!(msg.contains("already taken"), "expected 'already taken', got: {msg}");
+    }
+
+    #[tokio::test]
+    async fn test_setup_rejects_short_password() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let err = create_admin(&pool, "myadmin", "short").await;
+        assert!(err.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_setup_rejects_invalid_username() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let err = create_admin(&pool, "ab", "securepass123").await;
+        assert!(err.is_err(), "username too short must be rejected");
+    }
 }
