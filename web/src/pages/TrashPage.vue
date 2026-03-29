@@ -246,6 +246,45 @@ async function executeDestroy() {
           </td>
         </template>
 
+        <template #card="{ row, selected }">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <input
+                v-if="selected !== undefined"
+                type="checkbox"
+                class="rounded border-gray-300"
+                :checked="selected"
+                @click.stop
+                @change="table.toggle(row)"
+              />
+              <span class="font-medium text-sm text-gray-900">{{ row.title }}</span>
+            </div>
+            <span class="text-xs text-gray-400">{{ formatRelative(row.deleted_at) }}</span>
+          </div>
+          <div v-if="row.tags?.length" class="flex flex-wrap gap-1 mb-2">
+            <span
+              v-for="tag in row.tags"
+              :key="tag"
+              class="px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-500"
+            >{{ tag }}</span>
+          </div>
+          <div class="data-card-field">
+            <span class="data-card-label">Location</span>
+            <span class="data-card-value font-mono">{{ row.space }}/{{ row.category }}</span>
+          </div>
+          <div class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
+            <button
+              class="px-2.5 py-1 text-xs rounded-md bg-emerald-50 text-emerald-600 border-none cursor-pointer hover:bg-emerald-100"
+              :disabled="restoring"
+              @click.stop="restoreOne(row)"
+            >Restore</button>
+            <button
+              class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
+              @click.stop="askDestroyOne(row)"
+            >Delete</button>
+          </div>
+        </template>
+
         <template #empty>
           <EmptyState icon="i-carbon-trash-can">
             Trash is empty.
