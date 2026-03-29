@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Badge from '@/components/ui/Badge.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -9,7 +9,9 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DataTable from '@/components/ui/DataTable.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
+import OptionSelect from '@/components/ui/OptionSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useDateFilter } from '@/composables/useDateFilter'
 import { listUsers, updateUserRole, deleteUser } from '@/api/client'
 import type { UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -22,6 +24,49 @@ const { loading } = usePageLoad(async () => {
   users.value = await listUsers()
 }, error)
 
+// ── Filters ────────────────────────────────────────────────────────────────
+
+const filterRole = ref('')
+const roleOptions = [
+  { value: 'admin', label: 'admin' },
+  { value: 'moderator', label: 'moderator' },
+  { value: 'editor', label: 'editor' },
+  { value: 'author', label: 'author' },
+  { value: 'viewer', label: 'viewer' },
+]
+
+const filterOrigin = ref('')
+const originOptions = computed(() => {
+  const providers = new Set(users.value.flatMap(u => u.providers))
+  const opts = [{ value: 'local', label: 'local' }]
+  for (const p of [...providers].sort()) opts.push({ value: p, label: p })
+  return opts
+})
+
+const dateFilter = useDateFilter([
+  { value: '7', label: 'Last 7 days', days: 7 },
+  { value: '30', label: 'Last 30 days', days: 30 },
+  { value: '90', label: 'Last 90 days', days: 90 },
+])
+const dateSelectRef = ref<InstanceType<typeof OptionSelect> | null>(null)
+
+function onCustomRangeChange() {
+  if (dateFilter.applyCustomRange()) dateSelectRef.value?.close()
+}
+
+const filteredUsers = computed(() =>
+  users.value.filter(u => {
+    if (filterRole.value && u.role !== filterRole.value) return false
+    if (filterOrigin.value) {
+      if (filterOrigin.value === 'local') {
+        if (u.providers.length > 0) return false
+      } else if (!u.providers.includes(filterOrigin.value)) return false
+    }
+    if (!dateFilter.matches(new Date(u.created_at * 1000).toISOString())) return false
+    return true
+  })
+)
+
 const columns: ColumnDef[] = [
   { key: 'username', label: 'Username', sortable: true },
   { key: 'role', label: 'Role', sortable: true },
@@ -32,7 +77,7 @@ const columns: ColumnDef[] = [
 ]
 
 const table = useDataTable<UserEntry>({
-  rows: users,
+  rows: filteredUsers,
   columns,
   keyFn: r => r.id,
   searchFields: ['username', 'display_name', 'email', 'role'],
@@ -90,6 +135,30 @@ function formatDate(ts: number): string {
 
     <template v-else>
       <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search users..." class="mb-4">
+        <template #filters>
+          <OptionSelect v-model="filterRole" :options="roleOptions" placeholder="Role" icon="i-carbon-user-role" />
+          <OptionSelect v-model="filterOrigin" :options="originOptions" placeholder="Origin" icon="i-carbon-connect" />
+          <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Joined" icon="i-carbon-calendar">
+            <template #footer>
+              <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+              <div class="flex items-center gap-1.5" @mousedown.stop>
+                <input
+                  v-model="dateFilter.customFrom.value"
+                  type="date"
+                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                  @change="onCustomRangeChange"
+                >
+                <span class="text-gray-400 text-[10px]">–</span>
+                <input
+                  v-model="dateFilter.customTo.value"
+                  type="date"
+                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                  @change="onCustomRangeChange"
+                >
+              </div>
+            </template>
+          </OptionSelect>
+        </template>
         <template #actions>
           <router-link :to="{ name: 'invitations' }" class="btn-primary text-xs">
             <i class="i-carbon-send-alt mr-1" />Invite User
