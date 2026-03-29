@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { getSettings, updateSettings } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
@@ -211,6 +211,22 @@ function removeUserOverride(index: number) {
   userOverrides.value.splice(index, 1)
 }
 
+// ── Warnings ──
+
+const PRIVILEGED_ROLES = ['admin', 'editor'] as const
+
+const wanMfaWarnings = computed(() => {
+  const warnings: string[] = []
+  for (const role of ROLES) {
+    const wan = rolePolicies[role]?.wan
+    if (wan?.allowed && wan.mfa !== 'required') {
+      const label = role.charAt(0).toUpperCase() + role.slice(1)
+      warnings.push(`${label} can access from WAN without MFA required`)
+    }
+  }
+  return warnings
+})
+
 function _handleAddUserKeydown(event: KeyboardEvent) {
   if (event.key === 'Enter') {
     event.preventDefault()
@@ -234,6 +250,26 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
         <p class="text-xs text-gray-400 -mt-3 mb-4">
           Control who can log in from which network zones and whether MFA is required.
         </p>
+
+        <!-- WAN without MFA warning -->
+        <div
+          v-if="wanMfaWarnings.length > 0"
+          class="mb-4 rounded-lg bg-amber-50 ring-1 ring-amber-200 px-3.5 py-3"
+          data-testid="wan-mfa-warning"
+        >
+          <div class="flex items-start gap-2">
+            <div class="i-carbon-warning-alt text-amber-500 text-base shrink-0 mt-0.5" />
+            <div>
+              <div class="text-xs font-semibold text-amber-800 mb-1">Insecure WAN access</div>
+              <ul class="text-xs text-amber-700 space-y-0.5 list-none m-0 p-0">
+                <li v-for="w in wanMfaWarnings" :key="w">{{ w }}</li>
+              </ul>
+              <p class="text-[11px] text-amber-600 mt-1.5">
+                Privileged roles exposed to the public internet without MFA are vulnerable to credential attacks. Set MFA to Required or disable WAN access.
+              </p>
+            </div>
+          </div>
+        </div>
 
         <div class="space-y-2">
           <DisclosureSection
