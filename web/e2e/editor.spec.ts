@@ -732,7 +732,7 @@ test.describe('Tag autocomplete', () => {
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // The hello-world post has tags ["intro", "sakka"]
-    const tagChips = page.locator('span:has-text("×")').filter({ hasText: /^(intro|sakka)/ })
+    const tagChips = page.locator('[data-testid="tag-chip"]')
     await expect(tagChips).toHaveCount(2)
   })
 
@@ -741,16 +741,14 @@ test.describe('Tag autocomplete', () => {
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Remove existing tags first so they appear as suggestions
-    const removeButtons = page.locator('span:has-text("intro") button')
-    await removeButtons.click()
+    await page.locator('[data-testid="tag-chip"]:has-text("intro") button').click()
 
     // Type in the tag input
     const tagInput = page.locator('input[placeholder="Add tag..."]')
     await tagInput.fill('int')
 
     // Should show dropdown with "intro" suggestion
-    const dropdown = page.locator('div:has-text("intro")').filter({ hasText: /^\d+$/ }).locator('..')
-    await expect(page.locator('text=intro').last()).toBeVisible({ timeout: 3000 })
+    await expect(page.locator('.rounded-lg.z-40 div').filter({ hasText: 'intro' }).first()).toBeVisible({ timeout: 3000 })
   })
 
   test('Enter adds a new custom tag', async ({ page }) => {
@@ -762,7 +760,7 @@ test.describe('Tag autocomplete', () => {
     await tagInput.press('Enter')
 
     // New tag should appear as a chip
-    await expect(page.locator('span:has-text("newtag")')).toBeVisible()
+    await expect(page.locator('[data-testid="tag-chip"]:has-text("newtag")')).toBeVisible()
     // Input should be cleared
     await expect(tagInput).toHaveValue('')
   })
@@ -795,7 +793,7 @@ test.describe('Tag autocomplete', () => {
     // Type to trigger autocomplete and click the suggestion
     const tagInput = page.locator('input[placeholder="Add tag..."]')
     await tagInput.fill('int')
-    const suggestion = page.locator('.shadow-lg div').filter({ hasText: 'intro' }).first()
+    const suggestion = page.locator('.rounded-lg.z-40 div').filter({ hasText: 'intro' }).first()
     await expect(suggestion).toBeVisible({ timeout: 3000 })
     await suggestion.click()
 
@@ -805,7 +803,7 @@ test.describe('Tag autocomplete', () => {
     await expect(tagInput).toHaveValue('')
   })
 
-  test('× button removes a tag', async ({ page }) => {
+  test('remove button removes a tag', async ({ page }) => {
     await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
@@ -842,7 +840,7 @@ test.describe('Tag autocomplete', () => {
     await page.locator('input[placeholder="Post title"]').click()
 
     // Tag should have been committed (auto-retries until visible)
-    await expect(page.locator('span:has-text("blurtag")')).toBeVisible()
+    await expect(page.locator('[data-testid="tag-chip"]:has-text("blurtag")')).toBeVisible()
     await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(3)
   })
 
@@ -857,7 +855,7 @@ test.describe('Tag autocomplete', () => {
     // The dropdown should either not appear or not contain "intro"
     // Brief wait: testing a negative — give the dropdown time to appear if it would
     await page.waitForTimeout(300)  // intentional: asserting absence requires a grace period
-    const dropdown = page.locator('.shadow-lg .max-h-48, .shadow-lg.py-1')
+    const dropdown = page.locator('.rounded-lg.z-40.max-h-48')
     const introInDropdown = dropdown.locator('div').filter({ hasText: /^intro/ })
     await expect(introInDropdown).toHaveCount(0)
   })
@@ -872,7 +870,7 @@ test.describe('Tag autocomplete', () => {
     await tagInput.press(',')
 
     // Tag should appear as a chip
-    await expect(page.locator('span:has-text("commatag")')).toBeVisible()
+    await expect(page.locator('[data-testid="tag-chip"]:has-text("commatag")')).toBeVisible()
     await expect(tagInput).toHaveValue('')
   })
 
@@ -887,7 +885,7 @@ test.describe('Tag autocomplete', () => {
     await tagInput.fill('int')
 
     // The suggestion row should show a count number
-    const suggestionRow = page.locator('.shadow-lg div').filter({ hasText: 'intro' }).first()
+    const suggestionRow = page.locator('.rounded-lg.z-40 div').filter({ hasText: 'intro' }).first()
     await expect(suggestionRow).toBeVisible({ timeout: 3000 })
     // Count is rendered as a secondary span with text-gray-400
     const countSpan = suggestionRow.locator('.text-gray-400')
@@ -1397,7 +1395,7 @@ test.describe('Editor toolbar redesign', () => {
       // Back button
       await expect(page.getByTitle('Back to posts')).toBeVisible()
       // Breadcrumb shows slug (rendered after post loads)
-      await expect(page.locator('.font-medium.truncate').first()).toContainText(slug)
+      await expect(page.locator('.path-seg-current').first()).toContainText(slug)
       // Preview toggle (icon button)
       await expect(page.getByTitle(/preview/i)).toBeVisible()
       // Sidebar toggle (icon button)
@@ -1464,8 +1462,8 @@ test.describe('Editor toolbar redesign', () => {
     const sidebar = page.locator('.w-76')
     await expect(sidebar).toBeVisible({ timeout: 5_000 })
 
-    // Media tab should show "Post Media" content by default
-    await expect(page.getByText('Post Media')).toBeVisible()
+    // Media tab should show the space media tab by default
+    await expect(page.getByText('All Media')).toBeVisible()
 
     // Close sidebar via the X button inside the sidebar
     await sidebar.getByTitle('Close sidebar').click()
@@ -1489,7 +1487,7 @@ test.describe('Editor toolbar redesign', () => {
     await expect(page.locator('.w-76')).toBeVisible()
   })
 
-  test('preview fullscreen button hides editor', async ({ page }) => {
+  test('preview focus mode hides editor', async ({ page }) => {
     await page.goto('/_kanri/editor/example/general/hello-world')
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
@@ -1497,15 +1495,15 @@ test.describe('Editor toolbar redesign', () => {
     await page.getByTitle(/preview/i).click()
     await expect(page.locator('iframe')).toBeVisible({ timeout: 5_000 })
 
-    // Click fullscreen button
-    await page.getByTitle('Fullscreen preview').click()
+    // Click focus button
+    await page.getByTitle('Focus preview').click()
 
     // Editor should be hidden, preview takes full width
     await expect(page.locator('.cm-editor')).not.toBeVisible()
     await expect(page.locator('iframe')).toBeVisible()
 
-    // Click minimize to restore
-    await page.getByTitle('Exit fullscreen').click()
+    // Click exit focus to restore
+    await page.getByTitle('Exit focus mode (Escape)').click()
     await expect(page.locator('.cm-editor')).toBeVisible()
   })
 
@@ -1624,7 +1622,7 @@ test.describe('Editor settings', () => {
 
     // Open sidebar — should be floating (has backdrop)
     await page.getByTitle(/sidebar/i).click()
-    await expect(page.locator('.absolute.inset-0.bg-black\\/8')).toBeVisible({ timeout: 5_000 })
+    await expect(page.locator('.floating-sidebar-backdrop')).toBeVisible({ timeout: 5_000 })
 
     // Reset to inline for other tests
     await page.evaluate(() => localStorage.setItem('sakka-sidebar-mode', 'inline'))
@@ -1702,16 +1700,14 @@ test.describe('Editor settings', () => {
 })
 
 test.describe('Editor metadata display', () => {
-  test('breadcrumb shows creation date', async ({ page }) => {
+  test('toolbar shows creation date', async ({ page }) => {
     await page.goto('/_kanri/editor/example/general/hello-world')
     const titleInput = page.locator('input[placeholder="Post title"]')
     await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
 
-    // Breadcrumb should contain the creation date (formatted)
-    const breadcrumb = page.locator('.flex.items-center.gap-1.text-xs.text-gray-400')
-    await expect(breadcrumb).toBeVisible()
-    // Date should be present as a subtle gray span after the slug
-    await expect(breadcrumb.locator('.text-gray-300').last()).toBeVisible()
+    // Date should be present as a subtle gray span after the breadcrumb
+    const dateSpan = page.locator('span.text-xs.text-gray-300.shrink-0')
+    await expect(dateSpan).toBeVisible()
   })
 
   test('status bar shows relative save time after saving', async ({ page }) => {

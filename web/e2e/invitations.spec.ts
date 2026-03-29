@@ -36,41 +36,48 @@ async function adminFetch(path: string, options: RequestInit = {}) {
 
 test.describe('Invitations settings', () => {
   test('shows invitations page', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/settings/invitations')
+    await page.goto('/_kanri/invitations')
     await expect(page.getByRole('heading', { name: 'Invitations' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Create invitation' })).toBeVisible()
+    // Right panel shows "New invitation" heading and Create button
+    await expect(page.getByText('New invitation')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create' })).toBeVisible()
   })
 
   test('create invitation shows link', async ({ page }) => {
-    await page.goto('/_kanri/settings/invitations')
-    await expect(page.getByRole('button', { name: 'Create invitation' })).toBeVisible()
+    await page.goto('/_kanri/invitations')
+    await expect(page.getByRole('button', { name: 'Create' })).toBeVisible()
 
-    await page.getByPlaceholder('user@example.com').fill('test@example.com')
-    await page.locator('select').selectOption('editor')
+    // Select role
+    const roleSelect = page.locator('select').filter({ hasText: 'Author' })
+    await roleSelect.selectOption('editor')
 
-    await page.getByRole('button', { name: 'Create invitation' }).click()
+    await page.getByRole('button', { name: 'Create' }).click()
 
     await expect(page.getByText('Invitation created')).toBeVisible({ timeout: 5_000 })
-    await expect(page.locator('code')).toContainText('register?token=')
+    await expect(page.locator('code')).toContainText('/invite/')
 
     // Verify invitation was persisted to the backend
     const listRes = await page.request.get(`${API}/admin/invitations`)
-    const invitations = await listRes.json()
+    const { invitations } = await listRes.json() as { invitations: unknown[] }
     expect(invitations.length).toBeGreaterThan(0)
   })
 
   test('created invitation appears in list', async ({ page }) => {
     const email = `list-${Date.now()}@example.com`
-    await page.goto('/_kanri/settings/invitations')
-    await expect(page.getByRole('button', { name: 'Create invitation' })).toBeVisible()
+    await page.goto('/_kanri/invitations')
+    await expect(page.getByRole('button', { name: 'Create' })).toBeVisible()
 
+    // Switch to Email delivery type
+    await page.locator('button', { hasText: 'Email' }).click()
     await page.getByPlaceholder('user@example.com').fill(email)
-    await page.locator('select').selectOption('author')
-    await page.getByRole('button', { name: 'Create invitation' }).click()
+    await page.locator('select').filter({ hasText: 'Author' }).selectOption('author')
+    await page.getByRole('button', { name: 'Create' }).click()
     await expect(page.getByText('Invitation created')).toBeVisible({ timeout: 5_000 })
 
+    // Invitation should appear in the DataTable list
     await expect(page.getByText(email)).toBeVisible()
-    await expect(page.locator('li').filter({ hasText: email }).getByText('pending')).toBeVisible()
+    // Status badge should show "active"
+    await expect(page.locator('tr, [data-row]').filter({ hasText: email }).getByText('active')).toBeVisible()
   })
 
   test('revoke invitation removes it from backend', async ({ request }) => {
@@ -85,7 +92,7 @@ test.describe('Invitations settings', () => {
 
     // Verify it exists in list
     const listBefore = await request.get(`${API}/admin/invitations`)
-    const before = await listBefore.json() as Array<{ email?: string; token_hash: string }>
+    const { invitations: before } = await listBefore.json() as { invitations: Array<{ email?: string; token_hash: string }> }
     expect(before.find(i => i.token_hash === token_hash)).toBeTruthy()
 
     // Revoke via API
@@ -94,7 +101,7 @@ test.describe('Invitations settings', () => {
 
     // Verify it's gone from list
     const listAfter = await request.get(`${API}/admin/invitations`)
-    const after = await listAfter.json() as Array<{ token_hash: string }>
+    const { invitations: after } = await listAfter.json() as { invitations: Array<{ token_hash: string }> }
     expect(after.find(i => i.token_hash === token_hash)).toBeUndefined()
   })
 })
@@ -134,11 +141,11 @@ test.describe('Registration', () => {
     // Verify the invitation is now marked as used
     const listRes = await adminFetch('/admin/invitations')
     expect(listRes.ok).toBeTruthy()
-    const invitations = await listRes.json() as Array<{
+    const listData = await listRes.json() as { invitations: Array<{
       email?: string
       used_at?: number | null
-    }>
-    const used = invitations.find(i => i.email === email)
+    }> }
+    const used = listData.invitations.find(i => i.email === email)
     expect(used).toBeDefined()
     expect(used!.used_at).not.toBeNull()
   })

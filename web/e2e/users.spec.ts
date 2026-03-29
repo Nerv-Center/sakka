@@ -97,12 +97,14 @@ test.describe('Users Page', () => {
     await page.goto('/_kanri/users')
     await expect(page.getByText(username)).toBeVisible({ timeout: 5_000 })
 
-    // Register the dialog handler before clicking Delete (confirm() fires synchronously)
-    page.once('dialog', dialog => dialog.accept())
-
     // Click Delete on the test user's row
     const userRow = page.locator('tr, [data-row]').filter({ hasText: username })
-    await userRow.getByText('Delete').click()
+    await userRow.getByRole('button', { name: /delete/i }).click()
+
+    // Confirm in the modal
+    const modal = page.locator('.fixed')
+    await expect(modal.getByText(/permanently delete/i)).toBeVisible()
+    await modal.getByRole('button', { name: 'Delete' }).click()
 
     // Verify the user is gone from the list
     await expect(page.getByText(username)).not.toBeVisible({ timeout: 5_000 })

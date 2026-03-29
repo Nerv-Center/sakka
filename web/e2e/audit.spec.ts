@@ -22,16 +22,16 @@ test.describe('Audit Log Page', () => {
   test('audit entries display action badges', async ({ page }) => {
     await page.goto('/_kanri/audit')
     // If there are entries, they should have action badges
-    // The page always shows: Action, Resource, Detail, IP, Time columns
+    // The page shows: Action, Resource, IP, Time columns (via DataTable)
     await expect(page.getByText('Action')).toBeVisible()
     await expect(page.getByText('Resource')).toBeVisible()
     await expect(page.getByText('Time')).toBeVisible()
   })
 
   // smoke test
-  test('shows activity subtitle', async ({ page }) => {
+  test('shows page heading', async ({ page }) => {
     await page.goto('/_kanri/audit')
-    await expect(page.getByText(/activity trail.*security/i)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible()
   })
 
   test('audit log records login event', async ({ page }) => {

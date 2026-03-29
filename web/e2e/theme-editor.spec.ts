@@ -6,8 +6,8 @@ test.describe('Theme Editor - Default (read-only)', () => {
   test('themes page lists default theme with built-in label', async ({ page }) => {
     await page.goto('/_kanri/themes')
     await expect(page.getByRole('heading', { name: 'Themes' })).toBeVisible()
-    await expect(page.getByText('default')).toBeVisible()
-    await expect(page.getByText('built-in')).toBeVisible()
+    await expect(page.locator('.theme-name', { hasText: 'default' })).toBeVisible()
+    await expect(page.getByText('Built-in')).toBeVisible()
   })
 
   test('clicking theme card navigates to editor', async ({ page }) => {
@@ -24,13 +24,13 @@ test.describe('Theme Editor - Default (read-only)', () => {
 
   test('default theme has no Save button', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save' })).not.toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).not.toBeVisible()
   })
 
   test('default theme inputs are disabled', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Text inputs in the active group should be disabled
     const inputs = page.locator('input[type="text"]')
@@ -43,9 +43,10 @@ test.describe('Theme Editor - Default (read-only)', () => {
 
   test('default theme color swatch does not open picker', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const swatch = page.locator('button[data-swatch="bg"]')
+    // Colors group is active by default — swatches are inside the panel
+    const swatch = page.locator('button[data-swatch="accent"]')
     await expect(swatch).toBeVisible({ timeout: 10_000 })
     await swatch.click()
     await expect(page.locator(PICKER)).not.toBeVisible()
@@ -53,21 +54,22 @@ test.describe('Theme Editor - Default (read-only)', () => {
 
   test('editor shows group tabs', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await expect(page.getByRole('button', { name: 'Colors' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Type' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Sections' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Background' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Header' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Footer' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Decoration' })).toBeVisible()
   })
 
   test('Colors group shows color variables by default', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    // Labels include CSS var name as child span, so target <label> by title attribute
-    await expect(page.locator('label[title="Background"]')).toBeVisible()
+    // Colors group is active by default — wait for the panel to render
+    // The Colors group vars are: fg, accent, muted, border, card-bg
     await expect(page.locator('label[title="Foreground"]')).toBeVisible()
     await expect(page.locator('label[title="Accent"]')).toBeVisible()
     await expect(page.locator('label[title="Muted Text"]')).toBeVisible()
@@ -77,7 +79,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
 
   test('clicking group tab switches controls', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Switch to Type group
     await page.getByRole('button', { name: 'Type' }).click()
@@ -85,27 +87,28 @@ test.describe('Theme Editor - Default (read-only)', () => {
     // Color vars should not be visible
     await expect(page.locator('label[title="Foreground"]')).not.toBeVisible()
 
-    // Switch to Sections group
-    await page.getByRole('button', { name: 'Sections' }).click()
+    // Switch to Header group (formerly part of Sections)
+    await page.getByRole('button', { name: 'Header' }).click()
     await expect(page.getByText('Header Background')).toBeVisible()
 
     // Switch to Background group
     await page.getByRole('button', { name: 'Background' }).click()
-    await expect(page.getByText('Background Image')).toBeVisible()
+    await expect(page.getByText('Background Color')).toBeVisible()
   })
 
   test('Decoration group shows layer panel with empty state', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
     await expect(page.getByText('No decoration layers')).toBeVisible()
-    await expect(page.getByText('Add image layer')).toBeVisible()
+    // Read-only theme: add buttons are hidden (v-if="!readOnly")
+    await expect(page.getByText('Add images to overlay')).toBeVisible()
   })
 
   test('back button returns to themes list', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Themes' }).click()
     await expect(page).toHaveURL(/\/_kanri\/themes$/)
@@ -113,9 +116,10 @@ test.describe('Theme Editor - Default (read-only)', () => {
 
   test('preview iframe loads a page', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const iframe = page.locator('iframe')
+    // Double-buffered iframes: one visible, one hidden
+    const iframe = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
     await expect(iframe).toBeVisible()
 
     const src = await iframe.getAttribute('src')
@@ -124,7 +128,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
 
   test('no scope selector dropdown', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await expect(page.locator('[data-scope-selector]')).not.toBeVisible()
   })
@@ -146,24 +150,25 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('custom theme has Save button', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const saveBtn = page.getByRole('button', { name: 'Save' })
+    const saveBtn = page.getByRole('button', { name: 'Save', exact: true })
     await expect(saveBtn).toBeVisible()
     await expect(saveBtn).toBeDisabled()
   })
 
   test('custom theme has no read-only banner', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
     await expect(page.getByText('Default theme is read-only')).not.toBeVisible()
   })
 
   test('color swatch opens picker on click', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const swatch = page.locator('button[data-swatch="bg"]')
+    // Colors group is active by default; accent is in the Colors group
+    const swatch = page.locator('button[data-swatch="accent"]')
     await expect(swatch).toBeVisible({ timeout: 10_000 })
     await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
@@ -171,9 +176,9 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('color picker stays open while interacting', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const swatch = page.locator('button[data-swatch="bg"]')
+    const swatch = page.locator('button[data-swatch="accent"]')
     await expect(swatch).toBeVisible({ timeout: 10_000 })
     await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
@@ -184,20 +189,21 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('color picker closes on outside click', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const swatch = page.locator('button[data-swatch="bg"]')
+    const swatch = page.locator('button[data-swatch="accent"]')
     await expect(swatch).toBeVisible({ timeout: 10_000 })
     await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
 
-    await page.getByText('Preview').click()
+    // Click outside the picker on the toolbar (not on an iframe or picker)
+    await page.locator('.ui-toolbar').click()
     await expect(page.locator(PICKER)).not.toBeVisible()
   })
 
   test('changing color in picker marks as unsaved', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
@@ -215,7 +221,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('typing hex in text input marks as unsaved', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     const accentInput = page.locator('input[data-var="accent"]')
     await expect(accentInput).toBeVisible({ timeout: 10_000 })
@@ -228,7 +234,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('Background Image tab shows controls when image mode selected', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
     // Click Image mode tab
@@ -241,7 +247,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('Background Image and Effect can both be active (coexistence)', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
 
@@ -258,7 +264,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('Sky effect shows all option controls', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
     await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
@@ -284,7 +290,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('Sky effect time-of-day buttons toggle correctly', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
     await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
@@ -306,7 +312,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('Sky effect checkboxes toggle independently', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
     await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
@@ -327,20 +333,21 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('Decoration panel shows empty state and add button', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
     await expect(page.getByText('No decoration layers')).toBeVisible()
-    await expect(page.getByText('Add image layer')).toBeVisible()
+    await expect(page.getByRole('button', { name: '+ Image layer' })).toBeVisible()
   })
 
   test('Body panel shows preset/custom toggle on auth scope', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Switch to login scope
-    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
-    await scopeSelect.selectOption('login')
+    // Open the SearchSelect scope picker and choose Login / Register
+    await page.getByRole('button', { name: /All pages/ }).click()
+    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
 
     // Switch to Body group
     await page.getByRole('button', { name: 'Body' }).click()
@@ -352,10 +359,11 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('preset grid shows on auth scope Body panel', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
-    await scopeSelect.selectOption('login')
+    // Open the SearchSelect scope picker and choose Login / Register
+    await page.getByRole('button', { name: /All pages/ }).click()
+    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
     await page.getByRole('button', { name: 'Body' }).click()
 
     // Preset cards should be visible
@@ -367,10 +375,11 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('clicking a preset marks it as unsaved', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
-    await scopeSelect.selectOption('login')
+    // Open the SearchSelect scope picker and choose Login / Register
+    await page.getByRole('button', { name: /All pages/ }).click()
+    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
     await page.getByRole('button', { name: 'Body' }).click()
 
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
@@ -383,10 +392,11 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('custom mode shows effect dropdown and card grid', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
-    await scopeSelect.selectOption('login')
+    // Open the SearchSelect scope picker and choose Login / Register
+    await page.getByRole('button', { name: /All pages/ }).click()
+    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
     await page.getByRole('button', { name: 'Body' }).click()
 
     // Switch to Custom mode
@@ -399,10 +409,11 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('selecting effect in custom mode shows paired badge on matching card', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const scopeSelect = page.locator('select').filter({ hasText: 'All pages' })
-    await scopeSelect.selectOption('login')
+    // Open the SearchSelect scope picker and choose Login / Register
+    await page.getByRole('button', { name: /All pages/ }).click()
+    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
     await page.getByRole('button', { name: 'Body' }).click()
 
     // Switch to Custom
@@ -417,7 +428,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test('double-buffer preview has two iframes', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     const iframes = page.locator('iframe.preview-frame')
     await expect(iframes).toHaveCount(2)
@@ -431,20 +442,26 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 })
 
 test.describe('Theme Editor - Image Variables', () => {
-  test('bg-image variable shows in Background group', async ({ page }) => {
+  test('Background group shows mode tabs', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
-    await expect(page.getByText('Background Image')).toBeVisible({ timeout: 10_000 })
+    // Default mode is Solid — verify mode tabs are visible
+    await expect(page.locator('.bg-mode-btn').filter({ hasText: 'Solid' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.bg-mode-btn').filter({ hasText: 'Image' })).toBeVisible()
+    await expect(page.locator('.bg-mode-btn').filter({ hasText: 'Effect' })).toBeVisible()
+    // Solid mode shows Background Color
+    await expect(page.getByText('Background Color')).toBeVisible()
   })
 
-  test('Decoration group shows add layer button', async ({ page }) => {
+  test('Decoration group shows empty state text', async ({ page }) => {
     await page.goto('/_kanri/themes/default')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
-    await expect(page.getByText('Add image layer')).toBeVisible({ timeout: 10_000 })
+    // Read-only theme: no add buttons, but description text is visible
+    await expect(page.getByText('No decoration layers')).toBeVisible({ timeout: 10_000 })
   })
 })
 
@@ -469,7 +486,7 @@ test.describe('Theme CRUD', () => {
     await expect(createBtn).toBeDisabled()
 
     // Fill the name
-    await page.getByPlaceholder('e.g. dark-mode').fill(THEME)
+    await page.getByPlaceholder('e.g. cyberpunk-home').fill(THEME)
     await expect(createBtn).toBeEnabled()
     await createBtn.click()
 
@@ -488,8 +505,11 @@ test.describe('Theme CRUD', () => {
     await page.goto('/_kanri/themes')
     await expect(page.getByText(THEME)).toBeVisible({ timeout: 5000 })
 
+    // Handle the confirm dialog
+    page.on('dialog', dialog => dialog.accept())
+
     // Click delete on the theme row (use title to find the right button)
-    await page.getByTitle('Delete theme').click()
+    await page.getByTitle('Delete').click()
 
     // Theme should disappear
     await expect(page.getByText(THEME)).not.toBeVisible({ timeout: 5000 })
@@ -497,11 +517,12 @@ test.describe('Theme CRUD', () => {
 
   test('default theme has no delete button', async ({ page }) => {
     await page.goto('/_kanri/themes')
-    await expect(page.getByText('built-in')).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText('Built-in')).toBeVisible({ timeout: 5000 })
 
     // Default theme uses v-if — no Delete button rendered for it.
-    // Scope to the specific row containing "built-in" marker.
-    const defaultRow = page.locator('div.flex.items-center').filter({ hasText: 'built-in' })
-    await expect(defaultRow.locator('button')).not.toBeVisible()
+    // Scope to the theme card containing the "Built-in" badge.
+    const defaultCard = page.locator('.theme-card').filter({ hasText: 'Built-in' })
+    // The footer actions should only have a Duplicate button, no Delete
+    await expect(defaultCard.getByTitle('Delete')).not.toBeVisible()
   })
 })

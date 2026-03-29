@@ -3,10 +3,11 @@ import { test, expect } from '@playwright/test'
 test.describe('Editor Settings', () => {
   test('shows editor settings', async ({ page }) => {
     await page.goto('/_kanri/settings/content')
-    await expect(page.getByRole('heading', { name: 'Editor Features' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
     // Tinymist LSP checkbox should be visible and checked by default
-    const lspCheckbox = page.getByRole('checkbox')
+    // Use the label text to find the specific checkbox (multiple checkboxes on this page)
+    const lspCheckbox = page.getByLabel('Tinymist LSP')
     await expect(lspCheckbox).toBeVisible()
     await expect(lspCheckbox).toBeChecked()
 
@@ -16,9 +17,9 @@ test.describe('Editor Settings', () => {
 
   test('tinymist path disabled when LSP unchecked', async ({ page }) => {
     await page.goto('/_kanri/settings/content')
-    await expect(page.getByRole('heading', { name: 'Editor Features' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
-    const lspCheckbox = page.getByRole('checkbox')
+    const lspCheckbox = page.getByLabel('Tinymist LSP')
     const pathInput = page.getByPlaceholder('/usr/local/bin/tinymist')
 
     // Path should be enabled when LSP is checked
@@ -35,9 +36,9 @@ test.describe('Editor Settings', () => {
 
   test('save editor settings and verify persistence', async ({ page }) => {
     await page.goto('/_kanri/settings/content')
-    await expect(page.getByRole('heading', { name: 'Editor Features' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
-    const lspCheckbox = page.getByRole('checkbox')
+    const lspCheckbox = page.getByLabel('Tinymist LSP')
 
     // Uncheck LSP
     await lspCheckbox.uncheck()
@@ -49,11 +50,11 @@ test.describe('Editor Settings', () => {
 
     // Reload and verify persistence
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Editor Features' })).toBeVisible()
-    await expect(page.getByRole('checkbox')).not.toBeChecked()
+    await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
+    await expect(page.getByLabel('Tinymist LSP')).not.toBeChecked()
 
     // Restore: check LSP again and save
-    await page.getByRole('checkbox').check()
+    await page.getByLabel('Tinymist LSP').check()
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Saved')).toBeVisible()
   })

@@ -138,7 +138,7 @@ test.describe('Library', () => {
     // Click delete — accept the confirmation dialog
     page.once('dialog', dialog => dialog.accept())
     const row = page.locator('[data-module="to-delete"]')
-    await row.getByRole('button', { name: 'Delete' }).click()
+    await row.getByRole('button', { name: /delete/i }).click()
 
     await expect(page.getByText('to-delete.typ')).not.toBeVisible({ timeout: 5000 })
   })

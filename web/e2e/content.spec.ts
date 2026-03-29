@@ -14,11 +14,11 @@ test.describe('Content', () => {
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Search for something that doesn't match
-    await page.getByPlaceholder('Search title, tags, slug...').fill('nonexistent')
+    await page.getByPlaceholder('Search...').fill('nonexistent')
     await expect(page.getByText('No posts match your filters.')).toBeVisible()
 
     // Clear and search for existing
-    await page.getByPlaceholder('Search title, tags, slug...').fill('Hello')
+    await page.getByPlaceholder(/Search/).fill('Hello')
     await expect(page.getByText('Hello World')).toBeVisible()
   })
 
@@ -27,7 +27,7 @@ test.describe('Content', () => {
     await expect(page.getByText('Hello World')).toBeVisible()
 
     // Search for a tag name
-    await page.getByPlaceholder('Search title, tags, slug...').fill('intro')
+    await page.getByPlaceholder(/Search/).fill('intro')
     await expect(page.getByText('Hello World')).toBeVisible()
   })
 
@@ -35,7 +35,7 @@ test.describe('Content', () => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
-    await page.getByPlaceholder('Search title, tags, slug...').fill('hello-world')
+    await page.getByPlaceholder(/Search/).fill('hello-world')
     await expect(page.getByText('Hello World')).toBeVisible()
   })
 
@@ -59,7 +59,7 @@ test.describe('Content', () => {
 
     // Filter controls present (SearchSelect triggers)
     await expect(page.locator('button', { hasText: 'All spaces' })).toBeVisible()
-    await expect(page.locator('button', { hasText: 'All categories' })).toBeVisible()
+    await expect(page.locator('button', { hasText: 'Category' })).toBeVisible()
     await expect(page.locator('button', { hasText: 'All status' })).toBeVisible()
     // Tags button
     await expect(page.getByRole('button', { name: /Tags/ })).toBeVisible()
@@ -99,11 +99,11 @@ test.describe('Content', () => {
 
     // Click Title header to sort ascending
     await page.locator('th:has-text("Title")').click()
-    await expect(page.locator('th:has-text("Title") span')).toHaveText('↑')
+    await expect(page.locator('th:has-text("Title") .i-carbon-arrow-up')).toBeVisible()
 
     // Click again to sort descending
     await page.locator('th:has-text("Title")').click()
-    await expect(page.locator('th:has-text("Title") span')).toHaveText('↓')
+    await expect(page.locator('th:has-text("Title") .i-carbon-arrow-down')).toBeVisible()
 
     // Note: with a single post, sort direction doesn't change visible order.
     // This test verifies the sort indicator toggles correctly.
@@ -117,7 +117,7 @@ test.describe('Content', () => {
     await expect(page.getByText(/^\d+ posts$/)).toBeVisible()
 
     // Search for something that doesn't match — shows "0 of N posts"
-    await page.getByPlaceholder('Search title, tags, slug...').fill('nonexistent')
+    await page.getByPlaceholder(/Search/).fill('nonexistent')
     await expect(page.getByText(/^0 of \d+ posts$/)).toBeVisible()
   })
 

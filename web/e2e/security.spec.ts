@@ -6,13 +6,45 @@
  * start failing, it means a security control has been removed or weakened.
  */
 import { test, expect } from '@playwright/test'
+import { readFileSync } from 'fs'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
+/** Read the admin token from the Playwright auth state file. */
+function adminToken(): string {
+  const state = JSON.parse(
+    readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'),
+  )
+  const origin = state.origins?.find((o: { origin: string }) => o.origin.includes('localhost'))
+  const entry = origin?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
+  if (!entry) throw new Error('No sakka_token found in auth state')
+  return entry.value as string
+}
 
 async function api(path: string, options: RequestInit = {}) {
   return fetch(`${API}${path}`, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...options.headers },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken()}`,
+      ...options.headers,
+    },
+  })
+}
+
+/** Authenticated fetch for non-JSON requests (media uploads, deletes). */
+async function authFetch(url: string, options: RequestInit = {}) {
+  return fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${adminToken()}`,
+      ...options.headers,
+    },
   })
 }
 
@@ -61,8 +93,8 @@ test.describe('Path traversal', () => {
     expect(res.status).toBe(400)
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/traversal-move-test`, { method: 'DELETE' })
-    await fetch(`${API}/trash/example/general/traversal-move-test`, { method: 'DELETE' })
+    await authFetch(`${API}/spaces/example/general/posts/traversal-move-test`, { method: 'DELETE' })
+    await authFetch(`${API}/trash/example/general/traversal-move-test`, { method: 'DELETE' })
   })
 
   test('reject traversal in move target_category', async () => {
@@ -77,8 +109,8 @@ test.describe('Path traversal', () => {
     })
     expect(res.status).toBe(400)
 
-    await fetch(`${API}/spaces/example/general/posts/traversal-cat-test`, { method: 'DELETE' })
-    await fetch(`${API}/trash/example/general/traversal-cat-test`, { method: 'DELETE' })
+    await authFetch(`${API}/spaces/example/general/posts/traversal-cat-test`, { method: 'DELETE' })
+    await authFetch(`${API}/trash/example/general/traversal-cat-test`, { method: 'DELETE' })
   })
 
   test('reject traversal in trash restore slug', async () => {
@@ -140,7 +172,7 @@ test.describe('Theme path traversal', () => {
   })
 
   test('reject theme file update with traversal path', async () => {
-    const res = await fetch(`${API}/themes/default/files/..%2F..%2Fsakka.toml`, {
+    const res = await authFetch(`${API}/themes/default/files/..%2F..%2Fsakka.toml`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content: 'malicious content' }),
@@ -160,7 +192,7 @@ test.describe('Media upload restrictions', () => {
     form.append('files', new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), 'evil.html')
 
     try {
-      const res = await fetch(`${API}/media`, { method: 'POST', body: form })
+      const res = await authFetch(`${API}/media`, { method: 'POST', body: form })
       expect(res.status).toBe(400)
       const body = await res.json()
       expect(body.error).toContain('not allowed')
@@ -174,7 +206,7 @@ test.describe('Media upload restrictions', () => {
     form.append('files', new Blob(['alert(1)'], { type: 'application/javascript' }), 'evil.js')
 
     try {
-      const res = await fetch(`${API}/media`, { method: 'POST', body: form })
+      const res = await authFetch(`${API}/media`, { method: 'POST', body: form })
       expect(res.status).toBe(400)
     } catch {
       // Connection abort is acceptable
@@ -186,7 +218,7 @@ test.describe('Media upload restrictions', () => {
     form.append('files', new Blob(['\x7fELF'], { type: 'application/octet-stream' }), 'malware.exe')
 
     try {
-      const res = await fetch(`${API}/media`, { method: 'POST', body: form })
+      const res = await authFetch(`${API}/media`, { method: 'POST', body: form })
       expect(res.status).toBe(400)
     } catch {
       // Connection abort is acceptable
@@ -198,7 +230,7 @@ test.describe('Media upload restrictions', () => {
     form.append('files', new Blob(['<?php echo "pwned"; ?>'], { type: 'text/plain' }), 'shell.php')
 
     try {
-      const res = await fetch(`${API}/media`, { method: 'POST', body: form })
+      const res = await authFetch(`${API}/media`, { method: 'POST', body: form })
       expect(res.status).toBe(400)
     } catch {
       // Connection abort is acceptable
@@ -212,12 +244,12 @@ test.describe('Media upload restrictions', () => {
     // .svg IS allowed (images), but the key defense is the extension check
     // This should succeed because .svg is allowed — but the file name is evil.html.svg
     // which ends in .svg. This is a valid image extension.
-    const res = await fetch(`${API}/media`, { method: 'POST', body: form })
+    const res = await authFetch(`${API}/media`, { method: 'POST', body: form })
     // SVG is allowed, so this should succeed. The defense here is X-Content-Type-Options: nosniff
     // and serving with correct content type. This test documents the behavior.
     if (res.ok) {
       // Clean up
-      await fetch(`${API}/media/evil.html.svg`, { method: 'DELETE' })
+      await authFetch(`${API}/media/evil.html.svg`, { method: 'DELETE' })
     }
   })
 
@@ -230,20 +262,20 @@ test.describe('Media upload restrictions', () => {
     const form = new FormData()
     form.append('files', new Blob([pngBytes], { type: 'image/png' }), 'test-sec.png')
 
-    const res = await fetch(`${API}/media`, { method: 'POST', body: form })
+    const res = await authFetch(`${API}/media`, { method: 'POST', body: form })
     expect(res.ok).toBe(true)
 
     // Clean up
-    await fetch(`${API}/media/test-sec.png`, { method: 'DELETE' })
+    await authFetch(`${API}/media/test-sec.png`, { method: 'DELETE' })
   })
 
   test('reject media delete with path traversal', async () => {
-    const res = await fetch(`${API}/media/..%2Fsakka.toml`, { method: 'DELETE' })
+    const res = await authFetch(`${API}/media/..%2Fsakka.toml`, { method: 'DELETE' })
     expect(res.ok).toBe(false)
   })
 
   test('reject media delete of hidden files', async () => {
-    const res = await fetch(`${API}/media/.manifest.json`, { method: 'DELETE' })
+    const res = await authFetch(`${API}/media/.manifest.json`, { method: 'DELETE' })
     expect(res.ok).toBe(false)
   })
 })
@@ -277,8 +309,8 @@ test.describe('Slug validation on create', () => {
     expect(res.ok).toBe(true)
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/xss-test-post`, { method: 'DELETE' })
-    await fetch(`${API}/trash/example/general/xss-test-post`, { method: 'DELETE' })
+    await authFetch(`${API}/spaces/example/general/posts/xss-test-post`, { method: 'DELETE' })
+    await authFetch(`${API}/trash/example/general/xss-test-post`, { method: 'DELETE' })
   })
 })
 
@@ -370,19 +402,19 @@ test.describe('CORS policy', () => {
 
 test.describe('Security headers', () => {
   test('X-Content-Type-Options is nosniff', async () => {
-    const res = await fetch(`${API}/posts`)
+    const res = await authFetch(`${API}/posts`)
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
   })
 
   test('Content-Security-Policy is set', async () => {
-    const res = await fetch(`${API}/posts`)
+    const res = await authFetch(`${API}/posts`)
     const csp = res.headers.get('content-security-policy')
     expect(csp).toBeTruthy()
     expect(csp).toContain("default-src 'self'")
   })
 
   test('X-Frame-Options is SAMEORIGIN', async () => {
-    const res = await fetch(`${API}/posts`)
+    const res = await authFetch(`${API}/posts`)
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
   })
 })
@@ -415,8 +447,8 @@ test.describe('Preview sandbox', () => {
     expect(sandbox).not.toContain('allow-scripts')
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/sandbox-test`, { method: 'DELETE' })
-    await fetch(`${API}/trash/example/general/sandbox-test`, { method: 'DELETE' })
+    await authFetch(`${API}/spaces/example/general/posts/sandbox-test`, { method: 'DELETE' })
+    await authFetch(`${API}/trash/example/general/sandbox-test`, { method: 'DELETE' })
   })
 })
 
@@ -442,7 +474,7 @@ test.describe('Error message sanitization', () => {
 
   test('config parse errors do not leak paths', async () => {
     // A malformed request that might trigger toml/serde errors
-    const res = await fetch(`${API}/settings`, {
+    const res = await authFetch(`${API}/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: '{"title": 123}', // wrong type — should produce a parse/validation error
@@ -462,7 +494,7 @@ test.describe('Error message sanitization', () => {
 test.describe('Secrets file isolation', () => {
   test('.secrets.toml is gitignored', async () => {
     // The .gitignore should contain .secrets.toml
-    const res = await fetch(`${API}/../.gitignore`)
+    const res = await authFetch(`${API}/../.gitignore`)
     // We can't read .gitignore via the API, but we can verify the
     // git config endpoint doesn't leak the actual token value
     const configRes = await api('/git/config')

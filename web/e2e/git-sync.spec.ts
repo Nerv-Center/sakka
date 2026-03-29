@@ -4,7 +4,7 @@ test.describe('Git Sync Settings', () => {
   // smoke test
   test('navigates to git settings via settings page', async ({ page }) => {
     await page.goto('/_kanri/settings')
-    await page.getByText('Version Control').click()
+    await page.getByText('Versions').click()
     await expect(page.getByText('Version History')).toBeVisible()
   })
 

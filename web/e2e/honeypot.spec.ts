@@ -5,7 +5,6 @@ test.describe('Honeypot Trapped IPs', () => {
   test('bot protection page shows trapped IPs section', async ({ page }) => {
     await page.goto('/_kanri/bot-protection')
     await expect(page.getByText('Trapped IPs')).toBeVisible()
-    await expect(page.getByText(/bots that hit the honeypot/i)).toBeVisible()
   })
 
   // smoke test

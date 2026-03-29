@@ -218,10 +218,10 @@ test.describe('Firewall Page', () => {
     const afterAdd = await addResponse.json() as Array<{ ip: string }>
     expect(afterAdd.some(e => e.ip === '203.0.113.50')).toBe(true)
 
-    // Remove it
+    // Remove it — the remove button uses an icon (i-carbon-close), no text
     const entry = page.locator('text=203.0.113.50').locator('..')
     await entry.hover()
-    await entry.getByRole('button', { name: 'x' }).click()
+    await entry.locator('button:has(.i-carbon-close)').click()
 
     // Should be gone from UI
     await expect(page.getByText('203.0.113.50')).not.toBeVisible()

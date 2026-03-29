@@ -36,7 +36,7 @@ test.describe('Components Page', () => {
 test.describe('Compare Editor', () => {
   test('loads with group tabs', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Should show Style and Labels group tabs
     await expect(page.getByRole('button', { name: 'Style' })).toBeVisible()
@@ -45,7 +45,7 @@ test.describe('Compare Editor', () => {
 
   test('preview iframe loads fixture', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     const iframe = page.locator('iframe')
     await expect(iframe).toBeVisible()
@@ -55,7 +55,7 @@ test.describe('Compare Editor', () => {
 
   test('Style group shows handle controls', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Style is the default group — handle controls should be visible
     await expect(page.getByText('Handle color')).toBeVisible()
@@ -64,7 +64,7 @@ test.describe('Compare Editor', () => {
 
   test('switching to Labels group shows label controls', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Labels' }).click()
     await expect(page.getByText('Show labels')).toBeVisible()
@@ -75,7 +75,7 @@ test.describe('Compare Editor', () => {
 
   test('changing handle width marks as unsaved', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
     // Drag the handle width slider
@@ -85,22 +85,22 @@ test.describe('Compare Editor', () => {
     await expect(page.getByText('Unsaved changes')).toBeVisible()
 
     // Save and verify the change persists after reload
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
     await page.reload()
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
     await expect(page.locator('input[type="range"]')).toHaveValue('5')
 
     // Restore default
     await slider.fill('3')
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
   test('back button returns to components list', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Components' }).click()
     await expect(page).toHaveURL(/\/_kanri\/components$/)
@@ -108,7 +108,7 @@ test.describe('Compare Editor', () => {
 
   test('save persists handle width change', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Change handle width
     const slider = page.locator('input[type="range"]')
@@ -116,23 +116,23 @@ test.describe('Compare Editor', () => {
     await expect(page.getByText('Unsaved changes')).toBeVisible()
 
     // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
     // Reload and verify it persisted
     await page.reload()
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
     await expect(page.locator('input[type="range"]')).toHaveValue('5')
 
     // Restore default
     await slider.fill('3')
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
   test('save persists show_labels toggle', async ({ page }) => {
     await page.goto('/_kanri/components/compare')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Switch to Labels tab
     await page.getByRole('button', { name: 'Labels' }).click()
@@ -144,26 +144,26 @@ test.describe('Compare Editor', () => {
     await expect(page.getByText('Unsaved changes')).toBeVisible()
 
     // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
     // Reload and verify
     await page.reload()
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
     await page.getByRole('button', { name: 'Labels' }).click()
     await expect(page.locator('input[type="checkbox"]')).not.toBeChecked()
 
     // Restore default
     await page.locator('input[type="checkbox"]').check()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 })
 
 test.describe('Spoiler Editor', () => {
   test('loads with group tabs including Label', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await expect(page.getByRole('button', { name: 'Blur' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Box' })).toBeVisible()
@@ -173,7 +173,7 @@ test.describe('Spoiler Editor', () => {
 
   test('Label tab shows preset chips', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
@@ -188,7 +188,7 @@ test.describe('Spoiler Editor', () => {
 
   test('Label tab shows icon picker and preview', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
@@ -204,7 +204,7 @@ test.describe('Spoiler Editor', () => {
 
   test('selecting preset updates preview and marks unsaved', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
@@ -219,24 +219,24 @@ test.describe('Spoiler Editor', () => {
     await expect(preview).toContainText('NSFW')
 
     // Save and verify the preset persists after reload
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
     await page.reload()
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
     await page.getByRole('button', { name: 'Label' }).click()
     const nsfwBtn = page.getByRole('button', { name: 'NSFW', exact: true })
     await expect(nsfwBtn).toHaveClass(/bg-indigo-500/)
 
     // Restore default (Spoiler)
     await page.getByRole('button', { name: 'Spoiler' }).click()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
   test('i18n translations section is collapsible', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
@@ -253,7 +253,7 @@ test.describe('Spoiler Editor', () => {
 
   test('editing translation switches to Custom preset', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
@@ -272,7 +272,7 @@ test.describe('Spoiler Editor', () => {
 
   test('preset selection persists after save and reload', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
@@ -281,12 +281,12 @@ test.describe('Spoiler Editor', () => {
     await expect(page.getByText('Unsaved changes')).toBeVisible()
 
     // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
     // Reload and verify
     await page.reload()
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
     await page.getByRole('button', { name: 'Label' }).click()
 
     // Answer preset should still be active after reload
@@ -295,13 +295,13 @@ test.describe('Spoiler Editor', () => {
 
     // Restore default (Spoiler)
     await page.getByRole('button', { name: 'Spoiler' }).click()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
   test('preview language switcher changes displayed text', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
@@ -320,7 +320,7 @@ test.describe('Spoiler Editor', () => {
 
   test('fixture iframe contains sakka-spoiler wrapper', async ({ page }) => {
     await page.goto('/_kanri/components/spoiler')
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     const iframe = page.locator('iframe')
     await expect(iframe).toBeVisible()

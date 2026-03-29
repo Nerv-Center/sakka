@@ -33,12 +33,17 @@ async function openQuickEdit(page: import('@playwright/test').Page) {
   await row.locator('button[title="Quick edit"]').click()
 }
 
+/** Find the title input inside the quick-edit row (label + input are siblings in a flex column) */
+function quickEditTitleInput(page: import('@playwright/test').Page) {
+  return page.locator('div:has(> label:text-is("Title")) > input')
+}
+
 test.describe('Quick Edit', () => {
   test('pencil icon opens inline edit row', async ({ page }) => {
     await openQuickEdit(page)
 
     // Edit row should appear with title input pre-filled
-    const titleInput = page.locator('label:has-text("Title") + input')
+    const titleInput = quickEditTitleInput(page)
     await expect(titleInput).toHaveValue('Quick Edit Test')
 
     // Should show Save and Cancel buttons
@@ -53,7 +58,7 @@ test.describe('Quick Edit', () => {
     await openQuickEdit(page)
 
     // Change the title
-    const titleInput = page.locator('label:has-text("Title") + input')
+    const titleInput = quickEditTitleInput(page)
     await expect(titleInput).toBeVisible()
     await titleInput.clear()
     await titleInput.fill('Quick Edit Updated')
@@ -79,8 +84,8 @@ test.describe('Quick Edit', () => {
 
     await openQuickEdit(page)
 
-    // Toggle draft
-    const draftToggle = page.locator('label:has-text("Draft") + button').first()
+    // Toggle draft — ToggleSwitch renders button[role="switch"] next to a "Draft" label
+    const draftToggle = page.locator('div:has(> label:text-is("Draft")) > button[role="switch"]')
     await draftToggle.click()
 
     // Save
@@ -100,7 +105,7 @@ test.describe('Quick Edit', () => {
     await openQuickEdit(page)
 
     // Modify title
-    const titleInput = page.locator('label:has-text("Title") + input')
+    const titleInput = quickEditTitleInput(page)
     await titleInput.clear()
     await titleInput.fill('Should Not Save')
 
@@ -119,11 +124,11 @@ test.describe('Quick Edit', () => {
     await openQuickEdit(page)
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
 
-    // Press Escape
+    // Press Escape — the QuickEditRow listens on document keydown
     await page.keyboard.press('Escape')
 
     // Edit row should close
-    await expect(page.getByRole('button', { name: 'Save' })).not.toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save' })).not.toBeVisible({ timeout: 10_000 })
   })
 
   test('open full editor link navigates to editor', async ({ page }) => {

@@ -1,14 +1,44 @@
 import { test, expect } from '@playwright/test'
+import { readFileSync } from 'fs'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
 import { pickSearchSelect } from './helpers'
 
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
+
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
+function adminToken(): string {
+  const state = JSON.parse(
+    readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'),
+  )
+  const origin = state.origins?.find((o: { origin: string }) => o.origin.includes('localhost'))
+  const entry = origin?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
+  if (!entry) throw new Error('No sakka_token found in auth state')
+  return entry.value as string
+}
 
 async function api(path: string, options: RequestInit = {}) {
   const res = await fetch(`${API}${path}`, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...options.headers },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken()}`,
+      ...options.headers,
+    },
   })
   return res.json()
+}
+
+async function authFetch(url: string, options: RequestInit = {}) {
+  return fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${adminToken()}`,
+      ...options.headers,
+    },
+  })
 }
 
 test.describe('Move posts', () => {
@@ -61,8 +91,8 @@ test.describe('Move posts', () => {
       method: 'POST',
       body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
     })
-    await fetch(`${API}/spaces/example/general/posts/move-test-post`, { method: 'DELETE' })
-    await fetch(`${API}/trash/example/general/move-test-post`, { method: 'DELETE' })
+    await authFetch(`${API}/spaces/example/general/posts/move-test-post`, { method: 'DELETE' })
+    await authFetch(`${API}/trash/example/general/move-test-post`, { method: 'DELETE' })
   })
 
   test('bulk move posts via content page', async ({ page }) => {
@@ -115,9 +145,9 @@ test.describe('Move posts', () => {
       method: 'POST',
       body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
     })
-    await fetch(`${API}/spaces/example/general/posts/bulk-move-a`, { method: 'DELETE' })
-    await fetch(`${API}/spaces/example/general/posts/bulk-move-b`, { method: 'DELETE' })
-    await fetch(`${API}/trash/example/general/bulk-move-a`, { method: 'DELETE' })
-    await fetch(`${API}/trash/example/general/bulk-move-b`, { method: 'DELETE' })
+    await authFetch(`${API}/spaces/example/general/posts/bulk-move-a`, { method: 'DELETE' })
+    await authFetch(`${API}/spaces/example/general/posts/bulk-move-b`, { method: 'DELETE' })
+    await authFetch(`${API}/trash/example/general/bulk-move-a`, { method: 'DELETE' })
+    await authFetch(`${API}/trash/example/general/bulk-move-b`, { method: 'DELETE' })
   })
 })

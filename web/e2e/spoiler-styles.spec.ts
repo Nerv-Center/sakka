@@ -1,14 +1,34 @@
 import { test, expect } from '@playwright/test'
+import { readFileSync } from 'fs'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 
+function adminToken(): string {
+  const state = JSON.parse(
+    readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'),
+  )
+  const origin = state.origins?.find((o: { origin: string }) => o.origin.includes('localhost'))
+  const entry = origin?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
+  if (!entry) throw new Error('No sakka_token found in auth state')
+  return entry.value as string
+}
+
 async function createPost(slug: string, title: string, body: string) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${adminToken()}`,
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
-    await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+    await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers }).catch(() => {})
     await new Promise(r => setTimeout(r, 200 * (attempt + 1)))
     const res = await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ title, slug, body, draft: false }),
     })
     if (res.ok) return
@@ -17,7 +37,10 @@ async function createPost(slug: string, title: string, body: string) {
 }
 
 async function deletePost(slug: string) {
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+  await fetch(`${API}/spaces/example/general/posts/${slug}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken()}` },
+  }).catch(() => {})
 }
 
 test.describe.serial('Spoiler styles in editor preview', () => {

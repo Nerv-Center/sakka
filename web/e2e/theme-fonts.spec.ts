@@ -125,7 +125,7 @@ test.describe('Theme Fonts - Custom theme', () => {
 
   test('font list in theme editor UI', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('[data-group-tabs]')).toBeVisible()
+    await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Switch to Typography group tab (labeled "Type")
     await page.getByRole('button', { name: 'Type' }).click()

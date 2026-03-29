@@ -7,12 +7,14 @@ import { expect, type Page } from '@playwright/test'
  */
 export async function pickSearchSelect(page: Page, triggerText: string, optionText: string) {
   const trigger = page.locator('button', { hasText: triggerText }).first()
+  const wrapper = trigger.locator('..')
   await trigger.click()
 
-  const searchInput = page.locator('input[placeholder="Search..."]')
+  // The SearchSelect dropdown opens inside the same wrapper as the trigger
+  const searchInput = wrapper.locator('input[placeholder="Search..."]')
   await expect(searchInput).toBeVisible({ timeout: 3000 })
   await searchInput.fill(optionText)
 
-  const option = page.locator('.max-h-48 > div').filter({ hasText: optionText }).first()
+  const option = wrapper.locator('.max-h-48 > div').filter({ hasText: optionText }).first()
   await option.click()
 }

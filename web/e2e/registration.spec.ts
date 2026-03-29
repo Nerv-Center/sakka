@@ -49,11 +49,9 @@ test.describe('Registration Page', () => {
   })
 
   // smoke test
-  test('register page renders background effect', async ({ page }) => {
+  test('register page renders correctly', async ({ page }) => {
     await page.goto('/_kanri/register')
-    // The register page renders a background canvas for sakka-effects
-    const canvas = page.locator('canvas#register-bg')
-    // Canvas may or may not be visible depending on theme config
-    await expect(page.locator('.page-register, [class*="register"]').first()).toBeVisible({ timeout: 5_000 })
+    // Without a token, the page shows the "Invitation required" card
+    await expect(page.getByText('Invitation required')).toBeVisible({ timeout: 5_000 })
   })
 })

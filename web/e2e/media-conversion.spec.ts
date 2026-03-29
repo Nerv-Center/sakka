@@ -12,7 +12,7 @@ test.describe('Media Page', () => {
     await page.goto('/_kanri/media')
     // After loading, should show file list or empty state
     await expect(
-      page.getByText(/no files|drag.*drop|upload/i).or(page.locator('[class*="media"]').first())
+      page.getByText('No media files yet').or(page.locator('.media-card').first())
     ).toBeVisible({ timeout: 5_000 })
   })
 

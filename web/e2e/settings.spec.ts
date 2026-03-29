@@ -35,12 +35,12 @@ test.describe('Settings', () => {
     // Switch to Media tab (scoped to main to avoid sidebar nav link)
     await page.getByRole('main').getByRole('link', { name: 'Media' }).click()
     await page.waitForURL('**/settings/media')
-    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
   })
 
   test('media tab shows backend selector', async ({ page }) => {
     await page.goto('/_kanri/settings/media')
-    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
 
     // Local should be selected by default (SearchSelect trigger shows label)
     await expect(page.locator('button', { hasText: 'Local filesystem' }).first()).toBeVisible()
@@ -51,15 +51,15 @@ test.describe('Settings', () => {
 
   test('media tab shows restart hint', async ({ page }) => {
     await page.goto('/_kanri/settings/media')
-    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
 
     // Should show restart hint
-    await expect(page.getByText('requires a server restart')).toBeVisible()
+    await expect(page.getByText('require a server restart')).toBeVisible()
   })
 
   test('media tab save footer hidden when clean', async ({ page }) => {
     await page.goto('/_kanri/settings/media')
-    await expect(page.getByRole('heading', { name: 'Storage Backend' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
 
     // Save footer should not be visible when nothing changed
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
@@ -70,16 +70,16 @@ test.describe('Settings', () => {
 
   test('locale picker shows and defaults to auto', async ({ page }) => {
     await page.goto('/_kanri/settings/general')
-    await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Language' })).toBeVisible()
 
-    // Language & Region field should be visible with "Auto" placeholder
-    await expect(page.getByText('Language & Region')).toBeVisible()
+    // Site Language field should be visible with "Auto" placeholder
+    await expect(page.getByText('Site Language')).toBeVisible()
     await expect(page.locator('button', { hasText: 'Auto (browser default)' }).first()).toBeVisible()
   })
 
   test('locale setting saves and persists', async ({ page }) => {
     await page.goto('/_kanri/settings/general')
-    await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Language' })).toBeVisible()
 
     // Pick German locale
     await pickSearchSelect(page, 'Auto (browser default)', 'Deutsch')

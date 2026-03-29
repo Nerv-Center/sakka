@@ -4,7 +4,7 @@ test.describe('Home Sections', () => {
   test('loads home sections page', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/home-sections')
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
-    await expect(page.getByText('Configure the sections displayed')).toBeVisible()
+    await expect(page.getByText('Editing homepage for the default theme')).toBeVisible()
   })
 
   test('shows add section buttons for available types', { tag: '@smoke' }, async ({ page }) => {
