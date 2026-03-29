@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Editor Settings', () => {
   test('shows editor settings', async ({ page }) => {
-    await page.goto('/_kanri/settings/editor')
+    await page.goto('/_kanri/settings/content')
     await expect(page.getByRole('heading', { name: 'Editor Features' })).toBeVisible()
 
     // Tinymist LSP checkbox should be visible and checked by default
@@ -15,7 +15,7 @@ test.describe('Editor Settings', () => {
   })
 
   test('tinymist path disabled when LSP unchecked', async ({ page }) => {
-    await page.goto('/_kanri/settings/editor')
+    await page.goto('/_kanri/settings/content')
     await expect(page.getByRole('heading', { name: 'Editor Features' })).toBeVisible()
 
     const lspCheckbox = page.getByRole('checkbox')
@@ -34,7 +34,7 @@ test.describe('Editor Settings', () => {
   })
 
   test('save editor settings and verify persistence', async ({ page }) => {
-    await page.goto('/_kanri/settings/editor')
+    await page.goto('/_kanri/settings/content')
     await expect(page.getByRole('heading', { name: 'Editor Features' })).toBeVisible()
 
     const lspCheckbox = page.getByRole('checkbox')

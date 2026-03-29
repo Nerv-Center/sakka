@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Bot Protection Settings', () => {
   test('navigates to crawler defense tab', async ({ page }) => {
-    await page.goto('/_kanri/settings/site')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Click bot protection tab

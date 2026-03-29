@@ -4,7 +4,7 @@ import { pickSearchSelect } from './helpers'
 test.describe('Settings', () => {
   test('shows site settings', async ({ page }) => {
     await page.goto('/_kanri/settings')
-    await page.waitForURL('**/settings/site')
+    await page.waitForURL('**/settings/general')
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     await expect(page.getByText('Site Identity')).toBeVisible()
 
@@ -14,7 +14,7 @@ test.describe('Settings', () => {
   })
 
   test('tabs navigate between sections', async ({ page }) => {
-    await page.goto('/_kanri/settings/site')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Switch to Versions tab
@@ -23,13 +23,13 @@ test.describe('Settings', () => {
     await expect(page.getByText('Version History')).toBeVisible()
 
     // Switch back to Site (scoped to main to avoid sidebar "View Site" link)
-    await page.getByRole('main').getByRole('link', { name: 'Site' }).click()
-    await page.waitForURL('**/settings/site')
+    await page.getByRole('main').getByRole('link', { name: 'General' }).click()
+    await page.waitForURL('**/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
   })
 
   test('tabs include media section', async ({ page }) => {
-    await page.goto('/_kanri/settings/site')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Switch to Media tab (scoped to main to avoid sidebar nav link)
@@ -69,7 +69,7 @@ test.describe('Settings', () => {
   })
 
   test('locale picker shows and defaults to auto', async ({ page }) => {
-    await page.goto('/_kanri/settings/preferences')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
 
     // Language & Region field should be visible with "Auto" placeholder
@@ -78,7 +78,7 @@ test.describe('Settings', () => {
   })
 
   test('locale setting saves and persists', async ({ page }) => {
-    await page.goto('/_kanri/settings/preferences')
+    await page.goto('/_kanri/settings/general')
     await expect(page.getByRole('heading', { name: 'Display' })).toBeVisible()
 
     // Pick German locale
@@ -100,7 +100,7 @@ test.describe('Settings', () => {
 
   test('save settings persists changes', async ({ page }) => {
     await page.goto('/_kanri/settings')
-    await page.waitForURL('**/settings/site')
+    await page.waitForURL('**/settings/general')
 
     // Change the title
     const titleInput = page.locator('input').first()
