@@ -23,11 +23,8 @@ input, select, textarea, button {
   font-family: inherit;
 }
 
-/* Remove browser default focus outlines — components use focus-visible
-   ring classes (e.g. focus-visible:ring-2) for accessible focus indicators. */
-button:focus:not(:focus-visible) {
-  outline: none;
-}
+/* Button focus — components use focus-visible ring classes for accessible
+   focus indicators, so hide the default outline on mouse click. */
 
 /* Thin dark scrollbar for dark containers */
 .scrollbar-dark {

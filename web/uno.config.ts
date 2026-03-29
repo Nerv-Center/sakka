@@ -218,6 +218,22 @@ export default defineConfig({
       },
     }),
   ],
+  preflights: [{
+    getCSS: () => `
+      button, [type="button"], [type="reset"], [type="submit"] {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+        border-style: solid;
+        border-width: 0;
+        border-color: transparent;
+        box-shadow: none;
+        outline: none;
+        color: inherit;
+        cursor: pointer;
+      }
+    `,
+  }],
   shortcuts: {
     'table-card': 'bg-white border-none ring-1 ring-gray-200 rounded-lg overflow-hidden',
     'data-card': 'bg-white ring-1 ring-gray-200 rounded-lg p-3.5 transition-shadow hover:shadow-sm',

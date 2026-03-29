@@ -162,10 +162,10 @@ const sz = computed(() => {
         v-for="opt in options"
         :key="opt.value"
         type="button"
-        class="px-2.5 py-1.5 rounded-full text-xs border cursor-pointer transition-colors"
+        class="px-2.5 py-1.5 rounded-full text-xs ring-1 cursor-pointer transition-colors"
         :class="opt.value === modelValue
-          ? 'bg-indigo-50 border-indigo-300 text-indigo-700 font-medium'
-          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'"
+          ? 'bg-indigo-50 ring-indigo-300 text-indigo-700 font-medium'
+          : 'bg-white ring-gray-200 text-gray-600 hover:ring-gray-300 hover:bg-gray-50'"
         @click="select(opt)"
       >{{ opt.label }}</button>
     </div>
