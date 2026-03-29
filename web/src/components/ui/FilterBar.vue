@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, useSlots } from 'vue'
+import FilterSheet from '@/components/ui/FilterSheet.vue'
+import { useBreakpoint } from '@/composables/useBreakpoint'
 
 const props = withDefaults(defineProps<{
   size?: 'sm' | 'md' | 'lg'
@@ -15,6 +17,7 @@ const props = withDefaults(defineProps<{
 })
 
 const slots = useSlots()
+const isMobile = useBreakpoint('(max-width: 767px)')
 
 const search = defineModel<string>('search', { required: true })
 
@@ -96,7 +99,7 @@ const searchWrapClasses = computed(() => {
     <slot name="prepend" />
 
     <!-- Search -->
-    <div class="relative flex items-center transition-all duration-250" :class="searchWrapClasses">
+    <div class="relative flex items-center transition-all duration-250" :class="isMobile ? 'flex-1' : searchWrapClasses">
       <div
         class="i-carbon-search absolute pointer-events-none"
         :class="[sz.searchIcon, searchFocused ? 'text-indigo-500' : 'text-gray-400']"
@@ -111,7 +114,7 @@ const searchWrapClasses = computed(() => {
         @blur="onSearchBlur"
       />
       <button
-        v-if="isExpandable"
+        v-if="isExpandable && !isMobile"
         v-show="searchFocused || searchLocked"
         class="absolute top-1/2 -translate-y-1/2 flex items-center justify-center rounded cursor-pointer border-none transition-all"
         :class="[
@@ -127,11 +130,16 @@ const searchWrapClasses = computed(() => {
       </button>
     </div>
 
-    <!-- Divider + filters -->
-    <template v-if="slots.filters">
+    <!-- Desktop: inline filters -->
+    <template v-if="!isMobile && slots.filters">
       <div :class="sz.divider" />
       <slot name="filters" />
     </template>
+
+    <!-- Mobile: filter sheet -->
+    <FilterSheet v-if="isMobile && slots.filters">
+      <slot name="filters" />
+    </FilterSheet>
 
     <!-- Actions (pushed right) -->
     <div v-if="slots.actions" class="ml-auto flex items-center" :class="sz.actionsGap">
