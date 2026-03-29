@@ -70,12 +70,11 @@ async fn enforce_mac(
     let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
     match config.evaluate(user_id, role, zone) {
         MacDecision::Allow(mfa) => {
-            // Admin accounts must use MFA when enrolled. If the MAC policy
-            // says Optional, upgrade to Required so enrolled admins always
-            // go through MFA. Non-enrolled admins can still log in (the
-            // login handler treats Required + no enrollment as a pass-through
-            // with a warning header, not a hard block).
-            if role == "admin" && mfa == MfaRequirement::Optional {
+            // Admin accounts always require MFA on non-local zones. If the
+            // MAC policy says Optional, upgrade to Required. Non-enrolled
+            // admins are hard-blocked — initial setup must happen via
+            // localhost where MFA is Exempt by default.
+            if role == "admin" && mfa == MfaRequirement::Optional && zone != sakka_auth::NetworkZone::Local {
                 Ok(MfaRequirement::Required)
             } else {
                 Ok(mfa)
@@ -181,9 +180,12 @@ pub async fn login(
 
     match mfa_req {
         MfaRequirement::Required if !has_totp => {
-            // Allow login but flag that MFA setup is needed.
-            // The frontend should prompt the admin to enroll TOTP/passkey.
-            // (Hard-blocking would lock out admins who haven't set up MFA yet.)
+            // Hard block — MFA is required but not enrolled. Initial setup
+            // must happen via localhost (where MFA is typically Exempt/Optional).
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
+            ));
         }
         MfaRequirement::Exempt => {
             // Skip MFA even if enrolled — trusted zone.
@@ -1214,6 +1216,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_mac_requires_mfa_not_enrolled() {
+        // MFA required on WAN but not enrolled — hard block.
+        // Initial setup must happen via localhost where MFA is Exempt.
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         register_user(state.clone(), "admin", "password12345").await;
@@ -1245,20 +1249,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_mac_default_allows_all() {
+    async fn test_mac_default_allows_localhost() {
+        // Default MAC + admin from localhost — should succeed (no MFA needed).
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         register_user(state.clone(), "admin", "password12345").await;
 
         let resp = login(
             State(state),
-            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(LoginRequest {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
         ).await;
-        assert!(resp.is_ok(), "default MAC should allow all logins");
+        assert!(resp.is_ok(), "default MAC should allow localhost logins");
+    }
+
+    #[tokio::test]
+    async fn test_mac_default_blocks_admin_wan_without_mfa() {
+        // Default MAC upgrades admin to MFA Required — WAN without MFA is blocked.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        register_user(state.clone(), "admin", "password12345").await;
+
+        let err = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
+            Json(LoginRequest {
+                username: "admin".to_string(),
+                password: "password12345".to_string(),
+            }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
     mod proptests {
