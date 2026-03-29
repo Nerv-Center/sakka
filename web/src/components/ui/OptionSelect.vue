@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, inject, onMounted, onUnmounted } from 'vue'
 
 export interface SelectOption {
   value: string
@@ -29,6 +29,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
+
+const inSheet = inject<boolean>('filter-sheet', false)
 
 const open = ref(false)
 const highlightIndex = ref(-1)
@@ -69,8 +71,10 @@ function close() {
 
 function select(opt: SelectOption) {
   emit('update:modelValue', opt.value === props.modelValue ? '' : opt.value)
-  close()
-  triggerEl.value?.focus()
+  if (!inSheet) {
+    close()
+    triggerEl.value?.focus()
+  }
 }
 
 function clear(e: Event) {
@@ -150,7 +154,29 @@ const sz = computed(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="relative inline-flex">
+  <!-- ══ Chip mode (inside FilterSheet) ══ -->
+  <div v-if="inSheet" class="w-full">
+    <div class="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">{{ placeholder }}</div>
+    <div class="flex flex-wrap gap-1.5">
+      <button
+        v-for="opt in options"
+        :key="opt.value"
+        type="button"
+        class="px-2.5 py-1.5 rounded-full text-xs border cursor-pointer transition-colors"
+        :class="opt.value === modelValue
+          ? 'bg-indigo-50 border-indigo-300 text-indigo-700 font-medium'
+          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'"
+        @click="select(opt)"
+      >{{ opt.label }}</button>
+    </div>
+    <!-- Footer (e.g. custom date range) -->
+    <div v-if="$slots.footer" class="mt-2.5 pt-2 border-t border-gray-100">
+      <slot name="footer" />
+    </div>
+  </div>
+
+  <!-- ══ Dropdown mode (default) ══ -->
+  <div v-else ref="rootEl" class="relative inline-flex">
     <button
       ref="triggerEl"
       type="button"
