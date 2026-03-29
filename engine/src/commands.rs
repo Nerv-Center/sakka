@@ -642,4 +642,104 @@ mod setup_tests {
             assert!(!sakka_db::totp::has_totp(&pool, uid).await.unwrap());
         }
     }
+
+    // ── Direct ct_check_totp_cli tests ─────────────────────────────────
+
+    #[test]
+    fn test_ct_check_totp_valid_current_code() {
+        use totp_rs::{Algorithm, TOTP};
+
+        let secret = b"12345678901234567890".to_vec();
+        let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret, None, String::new()).unwrap();
+        let code = totp.generate_current().unwrap();
+        assert!(ct_check_totp_cli(&totp, &code).unwrap(), "current code must be valid");
+    }
+
+    #[test]
+    fn test_ct_check_totp_wrong_code_rejected() {
+        use totp_rs::{Algorithm, TOTP};
+
+        let secret = b"12345678901234567890".to_vec();
+        let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret, None, String::new()).unwrap();
+        // "123456" may randomly be valid, but "AAAAAA" is never a valid 6-digit TOTP
+        assert!(!ct_check_totp_cli(&totp, "AAAAAA").unwrap(), "non-digit code must be rejected");
+    }
+
+    #[test]
+    fn test_ct_check_totp_wrong_length_rejected() {
+        use totp_rs::{Algorithm, TOTP};
+
+        let secret = b"12345678901234567890".to_vec();
+        let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret, None, String::new()).unwrap();
+        // Wrong length codes should always fail (the length guard skips comparison)
+        assert!(!ct_check_totp_cli(&totp, "12345").unwrap(), "5-digit code must be rejected");
+        assert!(!ct_check_totp_cli(&totp, "1234567").unwrap(), "7-digit code must be rejected");
+        assert!(!ct_check_totp_cli(&totp, "").unwrap(), "empty code must be rejected");
+    }
+
+    #[test]
+    fn test_ct_check_totp_accepts_adjacent_period() {
+        use totp_rs::{Algorithm, TOTP};
+
+        let secret = b"12345678901234567890".to_vec();
+        let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret, None, String::new()).unwrap();
+
+        // Generate code for previous period (simulates slight clock skew)
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let prev_period = (now / 30).saturating_sub(1);
+        let prev_code = totp.generate(prev_period * 30);
+        assert!(ct_check_totp_cli(&totp, &prev_code).unwrap(), "previous period code must be accepted (skew tolerance)");
+    }
+
+    // ── Validation boundary tests ──────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_setup_rejects_password_too_long() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let long_password = "a".repeat(257);
+        let err = create_admin(&pool, "myadmin", &long_password).await;
+        assert!(err.is_err(), "password >256 chars must be rejected");
+    }
+
+    #[tokio::test]
+    async fn test_setup_accepts_password_at_boundary() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        // Exactly 8 chars (minimum) should succeed
+        let uid = create_admin(&pool, "minadmin", "12345678").await.unwrap();
+        assert!(uid > 0);
+
+        // Exactly 256 chars (maximum) should succeed
+        let max_password = "b".repeat(256);
+        let uid2 = create_admin(&pool, "maxadmin", &max_password).await.unwrap();
+        assert!(uid2 > 0);
+    }
+
+    #[tokio::test]
+    async fn test_setup_rejects_username_too_long() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let long_name = "a".repeat(65);
+        let err = create_admin(&pool, &long_name, "securepass123").await;
+        assert!(err.is_err(), "username >64 chars must be rejected");
+    }
+
+    #[tokio::test]
+    async fn test_setup_rejects_username_special_chars() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        for name in ["has space", "has@at", "has/slash", "has.dot", "café"] {
+            let err = create_admin(&pool, name, "securepass123").await;
+            assert!(err.is_err(), "username '{name}' with special chars must be rejected");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_setup_accepts_valid_username_chars() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        // Underscore and hyphen are allowed alongside alphanumeric
+        create_admin(&pool, "my_admin", "securepass123").await.unwrap();
+        create_admin(&pool, "my-admin", "securepass123").await.unwrap();
+        create_admin(&pool, "Admin123", "securepass123").await.unwrap();
+    }
 }
