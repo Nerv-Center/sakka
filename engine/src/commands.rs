@@ -431,8 +431,136 @@ async fn verify_and_persist_totp(
 }
 
 #[cfg(feature = "serve")]
-pub fn setup(_project_dir: &Path) -> Result<()> {
-    todo!("CLI admin setup")
+pub fn setup(project_dir: &Path) -> Result<()> {
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async {
+        let pool = sakka_db::init(project_dir).await?;
+
+        // --- Check for existing admins ---
+        let admin_count = sakka_db::users::count_admins(&pool).await?;
+        if admin_count > 0 {
+            eprintln!(
+                "Warning: {} admin account{} already exist{}.",
+                admin_count,
+                if admin_count == 1 { "" } else { "s" },
+                if admin_count == 1 { "s" } else { "" },
+            );
+            eprint!("Create another admin? [y/N] ");
+            io::stderr().flush()?;
+            let mut answer = String::new();
+            io::stdin().lock().read_line(&mut answer)?;
+            if !answer.trim().eq_ignore_ascii_case("y") {
+                println!("Aborted.");
+                return Ok(());
+            }
+        }
+
+        // --- Prompt for username ---
+        eprint!("Admin username: ");
+        io::stderr().flush()?;
+        let mut username = String::new();
+        io::stdin().lock().read_line(&mut username)?;
+        let username = username.trim().to_string();
+
+        // --- Prompt for password (twice) ---
+        eprint!("Password: ");
+        io::stderr().flush()?;
+        let mut password = String::new();
+        io::stdin().lock().read_line(&mut password)?;
+        let password = password.trim().to_string();
+
+        eprint!("Confirm password: ");
+        io::stderr().flush()?;
+        let mut confirm = String::new();
+        io::stdin().lock().read_line(&mut confirm)?;
+        if password != confirm.trim() {
+            return Err(anyhow!("Passwords do not match"));
+        }
+
+        // --- Create admin ---
+        let user_id = create_admin(&pool, &username, &password).await?;
+        println!("Admin '{}' created (id: {}).", username, user_id);
+
+        // --- Optional TOTP enrollment ---
+        eprint!("\nEnroll TOTP (recommended for WAN access)? [Y/n] ");
+        io::stderr().flush()?;
+        let mut answer = String::new();
+        io::stdin().lock().read_line(&mut answer)?;
+        let answer = answer.trim();
+
+        if answer.is_empty() || answer.eq_ignore_ascii_case("y") {
+            enroll_totp_interactive(&pool, user_id, &username, project_dir).await?;
+        } else {
+            println!("\nSkipped TOTP enrollment.");
+            println!("Enroll later via the admin UI at /_kanri/settings.");
+        }
+
+        println!("\nSetup complete. Start the server with: sakka serve");
+        Ok(())
+    })
+}
+
+#[cfg(feature = "serve")]
+async fn enroll_totp_interactive(
+    pool: &sakka_db::Pool,
+    user_id: i64,
+    username: &str,
+    project_dir: &Path,
+) -> Result<()> {
+    use rand::RngExt;
+    use totp_rs::{Algorithm, Secret, TOTP};
+
+    // --- Generate 160-bit secret ---
+    let mut secret_bytes = [0u8; 20];
+    rand::rng().fill(&mut secret_bytes);
+
+    let base32 = match Secret::Raw(secret_bytes.to_vec()).to_encoded() {
+        Secret::Encoded(s) => s,
+        _ => unreachable!(),
+    };
+
+    let issuer = SiteConfig::load(project_dir)
+        .map(|c| c.title)
+        .unwrap_or_else(|_| "Sakka".to_string());
+
+    let totp = TOTP::new(
+        Algorithm::SHA1, 6, 1, 30,
+        secret_bytes.to_vec(),
+        Some(issuer),
+        username.to_string(),
+    ).map_err(|e| anyhow!("TOTP setup error: {e}"))?;
+
+    let otpauth_uri = totp.get_url();
+
+    // --- Render QR code in terminal ---
+    println!("\nScan this QR code with your authenticator app:\n");
+    match qrcode::QrCode::new(otpauth_uri.as_bytes()) {
+        Ok(qr) => {
+            let rendered = qr.render::<char>()
+                .quiet_zone(true)
+                .module_dimensions(2, 1)
+                .build();
+            println!("{rendered}");
+        }
+        Err(e) => {
+            eprintln!("(QR generation failed: {e} — use manual entry below)");
+        }
+    }
+
+    println!("Manual entry:  {base32}");
+    println!("Full URI:      {otpauth_uri}\n");
+
+    // --- Prompt for verification code ---
+    eprint!("Enter code from authenticator: ");
+    io::stderr().flush()?;
+    let mut code = String::new();
+    io::stdin().lock().read_line(&mut code)?;
+    let code = code.trim();
+
+    verify_and_persist_totp(pool, user_id, &base32, code).await?;
+    println!("TOTP enrolled successfully.");
+
+    Ok(())
 }
 
 #[cfg(all(test, feature = "serve"))]
