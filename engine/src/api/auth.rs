@@ -633,7 +633,7 @@ mod tests {
 
         let resp = login(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(LoginRequest {
                 username: "alice".to_string(),
                 password: "hunter2hunter2".to_string(),
@@ -655,7 +655,7 @@ mod tests {
 
         let err = login(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(LoginRequest {
                 username: "bob".to_string(),
                 password: "wrongpassword".to_string(),
@@ -673,7 +673,7 @@ mod tests {
 
         let err = login(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(LoginRequest {
                 username: "nobody".to_string(),
                 password: "somepassword".to_string(),
@@ -698,7 +698,7 @@ mod tests {
 
         let resp = login(
             State(state.clone()),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(LoginRequest {
                 username: "mfauser".to_string(),
                 password: "hunter2hunter2".to_string(),
@@ -838,7 +838,7 @@ mod tests {
 
         let resp = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "newuser".to_string(),
                 password:         "password12345".to_string(),
@@ -864,7 +864,7 @@ mod tests {
 
         let err = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "hacker".to_string(),
                 password:         "password12345".to_string(),
@@ -909,7 +909,7 @@ mod tests {
 
         let resp = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "invited".to_string(),
                 password:         "password12345".to_string(),
@@ -936,7 +936,7 @@ mod tests {
 
         let err = register(
             State(state),
-            Extension(crate::api::ClientIp(None)),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
             Json(RegisterRequest {
                 username:         "taken".to_string(),
                 password:         "anotherpassword".to_string(),
