@@ -5,10 +5,10 @@ use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
+use sakka_auth::sha256_hex;
 
 use super::{require_admin, ApiError};
 
@@ -48,13 +48,6 @@ const THEMES: &[ThemeMeta] = &[
 
 fn is_valid_theme(id: &str) -> bool {
     THEMES.iter().any(|t| t.id == id)
-}
-
-fn sha256_hex(input: &str) -> String {
-    Sha256::digest(input.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 #[derive(Serialize)]

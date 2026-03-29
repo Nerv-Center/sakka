@@ -265,11 +265,7 @@ async fn auth_middleware(
 
     // 2. Personal API token: sha256 DB lookup → inject AuthUser + touch last_used.
     {
-        use sha2::{Digest, Sha256};
-        let hash: String = Sha256::digest(token.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let hash = auth::sha256_hex(token);
         if let Ok(Some(tok)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await
             && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await {
                 let pool = state.pool.clone();

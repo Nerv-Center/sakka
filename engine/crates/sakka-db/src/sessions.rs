@@ -1,15 +1,6 @@
 use anyhow::Result;
-use sha2::{Digest, Sha256};
+use sakka_auth::sha256_hex;
 use super::{Pool, q};
-
-/// Compute hex-encoded SHA-256 of the raw token.
-/// The DB never stores raw tokens — only their hashes.
-fn sha256_hex(input: &str) -> String {
-    Sha256::digest(input.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 
 /// Create a session for `user_id` that expires in `ttl_secs` seconds.
 /// Only the sha256 hash of `token` is stored — never the raw token.
