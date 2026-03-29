@@ -508,6 +508,106 @@ mod tests {
         assert!(src.join("readme.md").exists());
     }
 
+    // ── Handler-level guards ──────────────────────────────────────────
+
+    /// Prove that deleting the "general" category is rejected at the
+    /// handler level with 400 Bad Request.
+    #[tokio::test]
+    async fn delete_general_category_is_rejected() {
+        use crate::api::auth::AuthUser;
+        use sakka_media as media;
+        use sakka_security::rate_limit::RateLimiter;
+        use std::time::Duration;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(), tmp.path(),
+        ).unwrap();
+        let state = Arc::new(crate::serve::AppState {
+            project_dir:       tmp.path().to_path_buf(),
+            output_dir:        tmp.path().join("public"),
+            api_token_hash:    None,
+            media_backends,
+            default_backend:   "local".into(),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap().rp_name("Test").build().unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                honeypot_ips: Default::default(),
+            })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+        });
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin1", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(),
+            name: "Blog".into(),
+            description: None,
+            theme: None,
+            space_type: "blog".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_display: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+        }).await.unwrap();
+
+        sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
+            space: "blog".into(),
+            slug: "general".into(),
+            name: "General".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        }).await.unwrap();
+
+        let user = AuthUser { id: user_id, username: "admin1".into(), role: "admin".into() };
+
+        let result = delete(
+            State(state),
+            Extension(user),
+            Path(("blog".into(), "general".into())),
+            Json(DeleteCategoryPayload::default()),
+        ).await;
+
+        let err = result.err().expect("delete general must be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
     // ── Space permission regression tests ─────────────────────────────
 
     /// Prove that category `create` does NOT enforce space write permissions.

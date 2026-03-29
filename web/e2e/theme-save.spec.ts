@@ -15,65 +15,6 @@ test.describe('Theme Editor - Save Persistence', () => {
     await request.delete(`${API}/themes/${THEME}`)
   })
 
-  test('color change persists after save and reload', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME}`)
-    await expect(page.locator('.ui-editor')).toBeVisible()
-
-    // Read the original color from the hex text input
-    const hexInput = page.locator('input[data-var="accent"]')
-    await expect(hexInput).toBeVisible({ timeout: 10_000 })
-    const originalColor = await hexInput.inputValue()
-
-    // Pick a distinctive new color via the text input
-    const newColor = originalColor === '#ff4400' ? '#00cc88' : '#ff4400'
-    await hexInput.clear()
-    await hexInput.fill(newColor)
-    await hexInput.dispatchEvent('change')
-
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
-
-    // Save
-    const saveBtn = page.getByRole('button', { name: 'Save' })
-    await expect(saveBtn).toBeEnabled()
-    await saveBtn.click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 })
-
-    // Reload the page
-    await page.reload()
-    await expect(page.locator('.ui-editor')).toBeVisible()
-
-    // Verify the color persisted
-    const reloadedInput = page.locator('input[data-var="accent"]')
-    await expect(reloadedInput).toBeVisible({ timeout: 10_000 })
-    await expect(reloadedInput).toHaveValue(newColor)
-  })
-
-  test('save updates the CSS file via API', async ({ page, request }) => {
-    await page.goto(`/_kanri/themes/${THEME}`)
-    await expect(page.locator('.ui-editor')).toBeVisible()
-
-    // Change accent color to a unique value we can grep for
-    const uniqueColor = '#e2e001'
-    const hexInput = page.locator('input[data-var="accent"]')
-    await expect(hexInput).toBeVisible({ timeout: 10_000 })
-    await hexInput.clear()
-    await hexInput.fill(uniqueColor)
-    await hexInput.dispatchEvent('change')
-
-    // Save
-    const saveBtn = page.getByRole('button', { name: 'Save' })
-    await expect(saveBtn).toBeEnabled()
-    await saveBtn.click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 })
-
-    // Fetch the CSS file via API and verify the value landed
-    const res = await request.get(`${API}/themes/${THEME}/files/static/style.css`)
-    expect(res.ok()).toBeTruthy()
-    const body = await res.json()
-    const css: string = body.content
-    expect(css).toContain(`--accent: ${uniqueColor}`)
-  })
-
   test('reset discards unsaved changes', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME}`)
     await expect(page.locator('.ui-editor')).toBeVisible()

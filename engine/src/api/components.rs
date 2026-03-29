@@ -931,4 +931,294 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn test_json_string_map_validation() {
+        let kind = ValueKind::JsonStringMap { max_len: 4000 };
+        assert!(kind.validate(r#"{"en":"Spoiler","ja":"ネタバレ"}"#));
+        assert!(kind.validate("{}"));
+        assert!(!kind.validate("not-json"));
+        assert!(!kind.validate(r#"{"en": 42}"#)); // value not a string
+        assert!(!kind.validate(r#"["array"]"#));   // not an object
+    }
+
+    #[test]
+    fn test_float_validation() {
+        let kind = ValueKind::Float { min: 0.0, max: 8.0 };
+        assert!(kind.validate("0"));
+        assert!(kind.validate("1.5"));
+        assert!(kind.validate("8.0"));
+        assert!(!kind.validate("-0.1"));
+        assert!(!kind.validate("8.1"));
+        assert!(!kind.validate("abc"));
+    }
+
+    #[test]
+    fn test_list_components_includes_all() {
+        let Json(list) = tokio::runtime::Runtime::new().unwrap().block_on(list_components());
+        let names: Vec<_> = list.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"spoiler"), "must list spoiler");
+        assert!(names.contains(&"compare"), "must list compare");
+        assert!(names.contains(&"carousel"), "must list carousel");
+        assert!(names.contains(&"figure"), "must list figure");
+    }
+
+    // ── Handler-level round-trip tests ──────────────────────────────
+
+    use sakka_media as media;
+    use sakka_security::rate_limit::RateLimiter;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(), tmp,
+        ).unwrap();
+        Arc::new(AppState {
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
+            media_backends,
+            default_backend:   "local".into(),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap().rp_name("Test").build().unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                honeypot_ips: Default::default(),
+            })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+        })
+    }
+
+    fn admin_user(id: i64) -> crate::api::auth::AuthUser {
+        crate::api::auth::AuthUser { id, username: "admin".into(), role: "admin".into() }
+    }
+
+    #[tokio::test]
+    async fn get_config_returns_defaults_for_compare() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(config) = get_config(State(state), Path("compare".into()))
+            .await
+            .expect("get compare config");
+
+        assert_eq!(config.get("handle_color").unwrap(), "#ffffff");
+        assert_eq!(config.get("handle_width").unwrap(), "3");
+        assert_eq!(config.get("show_labels").unwrap(), "true");
+    }
+
+    #[tokio::test]
+    async fn get_config_returns_defaults_for_spoiler() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(config) = get_config(State(state), Path("spoiler".into()))
+            .await
+            .expect("get spoiler config");
+
+        assert_eq!(config.get("blur_amount").unwrap(), "10");
+        assert!(config.contains_key("reveal_preset"));
+        assert!(config.contains_key("reveal_icon"));
+        assert!(config.contains_key("reveal_translations"));
+    }
+
+    #[tokio::test]
+    async fn get_config_unknown_component_returns_404() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = get_config(State(state), Path("nonexistent".into()))
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn update_config_persists_and_returns_new_values() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let mut body = HashMap::new();
+        body.insert("handle_width".into(), "5".into());
+
+        let Json(result) = update_config(
+            State(state.clone()),
+            Extension(admin_user(user_id)),
+            Path("compare".into()),
+            Json(body),
+        ).await.expect("update compare config");
+
+        assert_eq!(result.get("handle_width").unwrap(), "5");
+
+        // Re-read to confirm persistence
+        let Json(config) = get_config(State(state), Path("compare".into()))
+            .await
+            .expect("re-read compare config");
+        assert_eq!(config.get("handle_width").unwrap(), "5");
+    }
+
+    #[tokio::test]
+    async fn update_config_rejects_invalid_hex_color() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let mut body = HashMap::new();
+        body.insert("handle_color".into(), "not-a-color".into());
+
+        let err = update_config(
+            State(state), Extension(admin_user(user_id)),
+            Path("compare".into()), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_config_rejects_out_of_range_integer() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let mut body = HashMap::new();
+        body.insert("handle_width".into(), "99".into());
+
+        let err = update_config(
+            State(state), Extension(admin_user(user_id)),
+            Path("compare".into()), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_config_rejects_unknown_key() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let mut body = HashMap::new();
+        body.insert("nonexistent_key".into(), "value".into());
+
+        let err = update_config(
+            State(state), Extension(admin_user(user_id)),
+            Path("compare".into()), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_spoiler_preset_and_translations_persist() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let translations = r#"{"en":"Custom label","fr":"Etiquette"}"#;
+        let mut body = HashMap::new();
+        body.insert("reveal_preset".into(), "custom".into());
+        body.insert("reveal_translations".into(), translations.into());
+
+        let Json(result) = update_config(
+            State(state.clone()),
+            Extension(admin_user(user_id)),
+            Path("spoiler".into()),
+            Json(body),
+        ).await.expect("update spoiler config");
+
+        assert_eq!(result.get("reveal_preset").unwrap(), "custom");
+        assert_eq!(result.get("reveal_translations").unwrap(), translations);
+
+        // Re-read
+        let Json(config) = get_config(State(state), Path("spoiler".into()))
+            .await
+            .expect("re-read spoiler config");
+        assert_eq!(config.get("reveal_preset").unwrap(), "custom");
+        assert_eq!(config.get("reveal_translations").unwrap(), translations);
+    }
+
+    #[tokio::test]
+    async fn update_spoiler_rejects_invalid_preset() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let mut body = HashMap::new();
+        body.insert("reveal_preset".into(), "nonexistent".into());
+
+        let err = update_config(
+            State(state), Extension(admin_user(user_id)),
+            Path("spoiler".into()), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_spoiler_rejects_invalid_translations_json() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let mut body = HashMap::new();
+        body.insert("reveal_translations".into(), "not-json".into());
+
+        let err = update_config(
+            State(state), Extension(admin_user(user_id)),
+            Path("spoiler".into()), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
 }

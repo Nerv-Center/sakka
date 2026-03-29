@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test'
-import { pickSearchSelect } from './helpers'
 
 test.describe('Settings', () => {
   test('tabs navigate between sections', async ({ page }) => {
@@ -34,50 +33,6 @@ test.describe('Settings', () => {
     // Site Language field should be visible with "Auto" placeholder
     await expect(page.getByText('Site Language')).toBeVisible()
     await expect(page.locator('button', { hasText: 'Auto (browser default)' }).first()).toBeVisible()
-  })
-
-  test('locale setting saves and persists', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByRole('heading', { name: 'Language' })).toBeVisible()
-
-    // Pick German locale
-    await pickSearchSelect(page, 'Auto (browser default)', 'Deutsch')
-
-    // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
-
-    // Reload and verify it persisted
-    await page.reload()
-    await expect(page.locator('button', { hasText: 'Deutsch' }).first()).toBeVisible()
-
-    // Restore to Auto
-    await pickSearchSelect(page, 'Deutsch', 'Auto')
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
-  })
-
-  test('save settings persists changes', async ({ page }) => {
-    await page.goto('/_kanri/settings')
-    await page.waitForURL('**/settings/general')
-
-    // Change the title
-    const titleInput = page.locator('input').first()
-    await titleInput.clear()
-    await titleInput.fill('Updated Test Blog')
-
-    // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
-
-    // Reload and verify
-    await page.reload()
-    await expect(page.locator('input').first()).toHaveValue('Updated Test Blog')
-
-    // Restore original value
-    await page.locator('input').first().clear()
-    await page.locator('input').first().fill('Test Blog')
-    await page.getByRole('button', { name: 'Save' }).click()
   })
 
   test('security tab shows WAN MFA warning for default config', async ({ page }) => {

@@ -53,3 +53,150 @@ pub async fn update_layout(
 
     Ok(Json(body))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sakka_media as media;
+    use sakka_security::rate_limit::RateLimiter;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(), tmp,
+        ).unwrap();
+        Arc::new(AppState {
+            project_dir:       tmp.to_path_buf(),
+            output_dir:        tmp.join("public"),
+            api_token_hash:    None,
+            media_backends,
+            default_backend:   "local".into(),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
+            pool,
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap().rp_name("Test").build().unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                honeypot_ips: Default::default(),
+            })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+        })
+    }
+
+    fn admin_user(id: i64) -> AuthUser {
+        AuthUser { id, username: "admin".into(), role: "admin".into() }
+    }
+
+    #[tokio::test]
+    async fn get_layout_returns_defaults() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(layout) = get_layout(State(state)).await.expect("get layout");
+        assert_eq!(layout.max_width, 48);
+        assert!(!layout.sticky_nav);
+        assert_eq!(layout.grid_min_width, 16);
+    }
+
+    #[tokio::test]
+    async fn update_layout_persists_values() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let body = LayoutConfig { max_width: 72, sticky_nav: true, grid_min_width: 20 };
+        let Json(result) = update_layout(
+            State(state.clone()), Extension(admin_user(user_id)), Json(body),
+        ).await.expect("update layout");
+
+        assert_eq!(result.max_width, 72);
+        assert!(result.sticky_nav);
+        assert_eq!(result.grid_min_width, 20);
+
+        // Re-read to confirm persistence
+        let Json(layout) = get_layout(State(state)).await.expect("re-read layout");
+        assert_eq!(layout.max_width, 72);
+        assert!(layout.sticky_nav);
+        assert_eq!(layout.grid_min_width, 20);
+    }
+
+    #[tokio::test]
+    async fn update_layout_rejects_max_width_too_low() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let body = LayoutConfig { max_width: 20, sticky_nav: false, grid_min_width: 16 };
+        let err = update_layout(
+            State(state), Extension(admin_user(user_id)), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_layout_rejects_max_width_too_high() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let body = LayoutConfig { max_width: 200, sticky_nav: false, grid_min_width: 16 };
+        let err = update_layout(
+            State(state), Extension(admin_user(user_id)), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_layout_rejects_grid_min_width_out_of_range() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        let body = LayoutConfig { max_width: 48, sticky_nav: false, grid_min_width: 5 };
+        let err = update_layout(
+            State(state), Extension(admin_user(user_id)), Json(body),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+}
