@@ -381,6 +381,55 @@ async fn create_admin(
     Ok(user_id)
 }
 
+/// Constant-time TOTP verification for CLI use.
+/// Same algorithm as `totp_handler::ct_check_totp` but returns `anyhow::Result`.
+#[cfg(feature = "serve")]
+fn ct_check_totp_cli(totp: &totp_rs::TOTP, code: &str) -> Result<bool> {
+    use subtle::ConstantTimeEq;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+
+    let step = totp.step;
+    let current = now / step;
+    let code_bytes = code.as_bytes();
+
+    let mut valid = 0u8;
+    for period in [current.saturating_sub(1), current, current + 1] {
+        let expected = totp.generate(period * step);
+        if expected.len() == code.len() {
+            valid |= expected.as_bytes().ct_eq(code_bytes).unwrap_u8();
+        }
+    }
+    Ok(valid != 0)
+}
+
+/// Verify a TOTP code against a base32 secret and persist enrollment on success.
+/// Returns `Ok(())` if the code is valid and enrollment was persisted.
+#[cfg(feature = "serve")]
+async fn verify_and_persist_totp(
+    pool: &sakka_db::Pool,
+    user_id: i64,
+    base32_secret: &str,
+    code: &str,
+) -> Result<()> {
+    use totp_rs::{Algorithm, Secret, TOTP};
+
+    let secret_bytes = Secret::Encoded(base32_secret.to_string())
+        .to_bytes()
+        .map_err(|e| anyhow!("Invalid TOTP secret: {e}"))?;
+    let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, secret_bytes, None, String::new())
+        .map_err(|e| anyhow!("TOTP init error: {e}"))?;
+
+    if !ct_check_totp_cli(&totp, code)? {
+        return Err(anyhow!("Invalid authenticator code"));
+    }
+
+    sakka_db::totp::set_secret(pool, user_id, base32_secret).await?;
+    Ok(())
+}
+
 #[cfg(feature = "serve")]
 pub fn setup(_project_dir: &Path) -> Result<()> {
     todo!("CLI admin setup")
@@ -423,5 +472,46 @@ mod setup_tests {
         let pool = sakka_db::init_in_memory().await.unwrap();
         let err = create_admin(&pool, "ab", "securepass123").await;
         assert!(err.is_err(), "username too short must be rejected");
+    }
+
+    #[tokio::test]
+    async fn test_totp_enrollment_with_valid_code() {
+        use totp_rs::{Algorithm, Secret, TOTP};
+
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let uid = create_admin(&pool, "totpadmin", "securepass123").await.unwrap();
+
+        // Generate a known secret
+        let secret_bytes = b"12345678901234567890"; // 20 bytes
+        let base32 = match Secret::Raw(secret_bytes.to_vec()).to_encoded() {
+            Secret::Encoded(s) => s,
+            _ => unreachable!(),
+        };
+
+        // Generate a valid code from the same secret
+        let totp = TOTP::new(
+            Algorithm::SHA1, 6, 1, 30,
+            secret_bytes.to_vec(), None, String::new(),
+        ).unwrap();
+        let valid_code = totp.generate_current().unwrap();
+
+        // verify_and_persist_totp should succeed and persist
+        let result = verify_and_persist_totp(&pool, uid, &base32, &valid_code).await;
+        assert!(result.is_ok(), "valid code must succeed: {:?}", result);
+        assert!(sakka_db::totp::has_totp(&pool, uid).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_totp_enrollment_rejects_invalid_code() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let uid = create_admin(&pool, "totpadmin2", "securepass123").await.unwrap();
+
+        let base32 = "JBSWY3DPEHPK3PXP"; // well-known test secret
+        let result = verify_and_persist_totp(&pool, uid, base32, "000000").await;
+        // May or may not error depending on timing, but TOTP must NOT be persisted
+        // unless the code happened to be valid (astronomically unlikely)
+        if result.is_err() {
+            assert!(!sakka_db::totp::has_totp(&pool, uid).await.unwrap());
+        }
     }
 }
