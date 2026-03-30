@@ -55,11 +55,19 @@ test.describe('Move posts', () => {
   })
 
   test('move single post via content page', async ({ page }) => {
-    // Create a test post
-    await api('/spaces/example/general/posts', {
-      method: 'POST',
-      body: JSON.stringify({ title: 'Move Test Post', body: '= Move Test\n\nContent.' }),
-    })
+    // Clean leftovers + create test post with retry for rebuild contention
+    await apiDelete('/spaces/example/general/posts/move-test-post')
+    await apiDelete('/trash/example/general/move-test-post')
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await fetch(`${API}/spaces/example/general/posts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken()}` },
+        body: JSON.stringify({ title: 'Move Test Post', body: '= Move Test\n\nContent.' }),
+      })
+      if (res.ok || res.status === 409) break
+      if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
+      else throw new Error(`Create failed: ${res.status}`)
+    }
 
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Move Test Post')).toBeVisible({ timeout: 10_000 })
@@ -93,15 +101,25 @@ test.describe('Move posts', () => {
   })
 
   test('bulk move posts via content page', async ({ page }) => {
-    // Create two test posts
-    await api('/spaces/example/general/posts', {
-      method: 'POST',
-      body: JSON.stringify({ title: 'Bulk Move A', body: '= A' }),
-    })
-    await api('/spaces/example/general/posts', {
-      method: 'POST',
-      body: JSON.stringify({ title: 'Bulk Move B', body: '= B' }),
-    })
+    // Clean leftovers
+    for (const slug of ['bulk-move-a', 'bulk-move-b']) {
+      await apiDelete(`/spaces/example/general/posts/${slug}`)
+      await apiDelete(`/trash/example/general/${slug}`)
+      await apiDelete(`/spaces/example/move-target/posts/${slug}`)
+    }
+    // Create two test posts with retry
+    for (const [title, body] of [['Bulk Move A', '= A'], ['Bulk Move B', '= B']]) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res = await fetch(`${API}/spaces/example/general/posts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken()}` },
+          body: JSON.stringify({ title, body }),
+        })
+        if (res.ok || res.status === 409) break
+        if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
+        else throw new Error(`Create '${title}' failed: ${res.status}`)
+      }
+    }
 
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Bulk Move A')).toBeVisible({ timeout: 10_000 })
