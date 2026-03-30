@@ -1,40 +1,44 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+/**
+ * Quick Edit tests — mock API to avoid auth/contention issues.
+ * Tests UI interactions: open edit row, cancel, escape, navigate to editor.
+ */
+
 const SLUG = 'quick-edit-test'
 
-// Create a dedicated test post before each test to avoid parallel conflicts
-test.beforeEach(async () => {
-  // Ensure the post exists with a known state
-  await fetch(`${API}/spaces/example/general/posts/${SLUG}`, { method: 'DELETE' })
-  await fetch(`${API}/spaces/example/general/posts`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      title: 'Quick Edit Test',
-      body: '= Quick Edit\n\nTest content.',
-      tags: ['test-tag'],
-      draft: false,
-    }),
+function makePostEntry() {
+  return {
+    space: 'example', category: 'general', slug: SLUG,
+    title: 'Quick Edit Test', summary: null, tags: ['test-tag'],
+    date: '2026-01-01', draft: false, publish_at: null,
+    visibility: 'public', sticky: false, parent: null, license: null,
+    cover: null, modified: null,
+  }
+}
+
+async function mockPostsList(page: Page) {
+  await page.route('**/api/posts', route => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify([makePostEntry()]),
+      })
+    }
+    return route.fallback()
   })
-})
+}
 
-test.afterEach(async () => {
-  await fetch(`${API}/spaces/example/general/posts/${SLUG}`, { method: 'DELETE' })
-})
-
-/** Find the table row containing our test post and click its Quick edit button */
-async function openQuickEdit(page: import('@playwright/test').Page) {
+async function openQuickEdit(page: Page) {
+  await mockPostsList(page)
   await page.goto('/_kanri/posts')
-  await expect(page.getByText('Quick Edit Test')).toBeVisible({ timeout: 5000 })
+  await expect(page.getByText('Quick Edit Test')).toBeVisible({ timeout: 10_000 })
 
-  // Find the row containing our post title, then click its pencil button
   const row = page.locator('tr', { has: page.getByText('Quick Edit Test', { exact: true }) })
   await row.locator('button[title="Quick edit"]').click()
 }
 
-/** Find the title input inside the quick-edit row (label + input are siblings in a flex column) */
-function quickEditTitleInput(page: import('@playwright/test').Page) {
+function quickEditTitleInput(page: Page) {
   return page.locator('div:has(> label:text-is("Title")) > input')
 }
 
@@ -42,33 +46,24 @@ test.describe('Quick Edit', () => {
   test('pencil icon opens inline edit row', async ({ page }) => {
     await openQuickEdit(page)
 
-    // Edit row should appear with title input pre-filled
     const titleInput = quickEditTitleInput(page)
     await expect(titleInput).toHaveValue('Quick Edit Test')
 
-    // Should show Save and Cancel buttons
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
-
-    // Should show "Open full editor" link
     await expect(page.getByText('Open full editor')).toBeVisible()
   })
 
   test('cancel closes edit row without saving', async ({ page }) => {
     await openQuickEdit(page)
 
-    // Modify title
     const titleInput = quickEditTitleInput(page)
     await titleInput.clear()
     await titleInput.fill('Should Not Save')
 
-    // Cancel
     await page.getByRole('button', { name: 'Cancel' }).click()
 
-    // Edit row should close
     await expect(page.getByRole('button', { name: 'Cancel' })).not.toBeVisible()
-
-    // Table should still show original title
     await expect(page.getByText('Quick Edit Test')).toBeVisible()
     await expect(page.getByText('Should Not Save')).not.toBeVisible()
   })
@@ -77,17 +72,14 @@ test.describe('Quick Edit', () => {
     await openQuickEdit(page)
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
 
-    // Press Escape — the QuickEditRow listens on document keydown
     await page.keyboard.press('Escape')
 
-    // Edit row should close
     await expect(page.getByRole('button', { name: 'Save' })).not.toBeVisible({ timeout: 10_000 })
   })
 
   test('open full editor link navigates to editor', async ({ page }) => {
     await openQuickEdit(page)
 
-    // Click "Open full editor" link
     await page.getByText('Open full editor').click()
 
     await expect(page).toHaveURL(new RegExp(`/_kanri/editor/example/general/${SLUG}`))

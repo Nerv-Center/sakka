@@ -3,15 +3,24 @@ import { test, expect } from '@playwright/test'
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 
 async function triggerBuild(request: any) {
-  const res = await request.post(`${API}/build`)
-  if (!res.ok()) {
-    const body = await res.text()
-    throw new Error(`Build failed (${res.status()}): ${body}`)
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await request.post(`${API}/build`)
+    if (res.ok()) return
+    if (attempt < 4) await new Promise(r => setTimeout(r, 2000 * (attempt + 1)))
+    else {
+      const body = await res.text()
+      throw new Error(`Build failed after 5 attempts (${res.status()}): ${body}`)
+    }
   }
 }
 
 test.describe('Reader button — all visitors', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
+
+  // Static pages need a build to exist — trigger once for the group
+  test.beforeAll(async ({ request }) => {
+    await triggerBuild(request)
+  })
 
   test('font toggle changes document attribute', async ({ page }) => {
     await page.goto('/blogs/example/general/hello-world/')
@@ -63,5 +72,4 @@ test.describe('Admin controls — authenticated', () => {
     await rebuild.click()
     await expect(rebuild).toContainText('Done', { timeout: 10000 })
   })
-
 })

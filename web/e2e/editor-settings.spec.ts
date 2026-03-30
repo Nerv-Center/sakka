@@ -5,7 +5,7 @@ test.describe('Editor Settings', () => {
     await page.goto('/_kanri/settings/content')
     await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
-    const lspCheckbox = page.getByRole('checkbox')
+    const lspCheckbox = page.getByRole('checkbox', { name: 'Tinymist LSP' })
     const pathInput = page.getByPlaceholder('/usr/local/bin/tinymist')
 
     // Path should be enabled when LSP is checked
