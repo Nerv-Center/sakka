@@ -370,7 +370,7 @@ pub async fn upload_font(
     } else {
         format!("Add {} fonts to theme {}", uploaded.len(), name)
     };
-    sakka_git::try_commit_async(state.project_dir.clone(), msg).await;
+    state.commit_queue.commit(msg).await;
 
     Ok(Json(scan_theme_fonts(&theme_dir)))
 }
@@ -400,9 +400,7 @@ pub async fn delete_font(
 
     std::fs::remove_file(&font_path)?;
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Remove font {} from theme {}", filename, name),
+    state.commit_queue.commit(format!("Remove font {} from theme {}", filename, name),
     ).await;
 
     Ok(Json(serde_json::json!({ "deleted": filename })))

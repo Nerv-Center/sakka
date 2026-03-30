@@ -545,6 +545,118 @@ pub async fn try_squash_async(project_dir: PathBuf, rel_path: String, message: S
     .await;
 }
 
+// ---------------------------------------------------------------------------
+// Coalescing commit queue — batches rapid commits into one
+// ---------------------------------------------------------------------------
+
+use std::sync::Arc;
+use tokio::sync::{mpsc, Notify};
+
+/// A commit queue that coalesces rapid commits within a short window.
+/// Instead of 4 parallel saves → 4 git commits, they become 1 commit
+/// with combined messages.
+pub struct CommitQueue {
+    tx: mpsc::UnboundedSender<CommitRequest>,
+    /// Notified after each flush — callers can await this to know their
+    /// commit was included in a batch.
+    flushed: Arc<Notify>,
+}
+
+struct CommitRequest {
+    message: String,
+    /// Some requests need squash semantics (publish flow).
+    squash: Option<String>, // rel_path
+}
+
+impl CommitQueue {
+    /// Create a new queue and spawn the background flush task.
+    /// `delay` controls how long to wait for additional commits before flushing.
+    pub fn spawn(project_dir: PathBuf, delay: std::time::Duration) -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let flushed = Arc::new(Notify::new());
+        let flushed_clone = flushed.clone();
+        tokio::spawn(Self::flush_loop(project_dir, rx, flushed_clone, delay));
+        Self { tx, flushed }
+    }
+
+    /// Enqueue a commit and wait until the next flush includes it.
+    pub async fn commit(&self, message: String) {
+        let notified = self.flushed.notified();
+        let _ = self.tx.send(CommitRequest { message, squash: None });
+        notified.await;
+    }
+
+    /// Enqueue a squash commit and wait until the next flush includes it.
+    pub async fn squash(&self, rel_path: String, message: String) {
+        let notified = self.flushed.notified();
+        let _ = self.tx.send(CommitRequest { message, squash: Some(rel_path) });
+        notified.await;
+    }
+
+    /// Enqueue without waiting (fire-and-forget).
+    pub fn commit_fire_and_forget(&self, message: String) {
+        let _ = self.tx.send(CommitRequest { message, squash: None });
+    }
+
+    async fn flush_loop(
+        project_dir: PathBuf,
+        mut rx: mpsc::UnboundedReceiver<CommitRequest>,
+        flushed: Arc<Notify>,
+        delay: std::time::Duration,
+    ) {
+        loop {
+            // Wait for the first request
+            let first = match rx.recv().await {
+                Some(r) => r,
+                None => return, // channel closed
+            };
+
+            // Collect more requests within the delay window
+            tokio::time::sleep(delay).await;
+            let mut requests = vec![first];
+            while let Ok(r) = rx.try_recv() {
+                requests.push(r);
+            }
+
+            // Separate squash requests from regular ones
+            let mut squash_map: std::collections::HashMap<String, Vec<String>> =
+                std::collections::HashMap::new();
+            let mut regular_messages: Vec<String> = Vec::new();
+
+            for req in requests {
+                if let Some(rel_path) = req.squash {
+                    squash_map.entry(rel_path).or_default().push(req.message);
+                } else {
+                    regular_messages.push(req.message);
+                }
+            }
+
+            let dir = project_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                // Handle squash requests first
+                for (rel_path, messages) in &squash_map {
+                    let combined = messages.join("\n");
+                    try_squash_and_commit(&dir, rel_path, &combined);
+                }
+
+                // Handle regular commits — batch into one
+                if !regular_messages.is_empty() {
+                    let combined = if regular_messages.len() == 1 {
+                        regular_messages.into_iter().next().unwrap()
+                    } else {
+                        regular_messages.join("\n")
+                    };
+                    try_commit(&dir, &combined);
+                }
+            })
+            .await;
+
+            // Notify all waiters that the flush completed
+            flushed.notify_waiters();
+        }
+    }
+}
+
 // --- Helpers ---
 
 /// Get the blob OID for a file at a given path in a tree, or None.

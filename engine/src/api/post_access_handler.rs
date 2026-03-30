@@ -229,6 +229,7 @@ mod tests {
                 honeypot_ips: Default::default(),
             })),
             firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+            commit_queue: sakka_git::CommitQueue::spawn(tmp.to_path_buf(), std::time::Duration::from_millis(10)),
         })
     }
 

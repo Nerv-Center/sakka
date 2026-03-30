@@ -169,9 +169,7 @@ pub async fn restore(
         eprintln!("DB upsert after restore failed: {}", e);
     }
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Restore {}/{}/{}", space, category, slug),
+    state.commit_queue.commit(format!("Restore {}/{}/{}", space, category, slug),
     ).await;
 
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
@@ -219,9 +217,7 @@ pub async fn destroy(
     std::fs::remove_file(&trash_path)?;
     clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Permanently delete {}/{}/{}", space, category, slug),
+    state.commit_queue.commit(format!("Permanently delete {}/{}/{}", space, category, slug),
     ).await;
 
     Ok(Json(serde_json::json!({ "deleted": slug })))

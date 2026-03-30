@@ -1,6 +1,6 @@
 # Sakka
 
-A Typst-powered content engine with a built-in CMS. Write in [Typst](https://typst.app), manage via a web dashboard, publish as static HTML.
+Blog platform with CMS written in Rust+Vue, produces static html/css with some javascript interactivity.
 
 ## Features
 

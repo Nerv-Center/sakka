@@ -223,6 +223,10 @@ pub struct AppState {
     /// In-memory snapshot of firewall allow/blocklist rules, refreshed every
     /// 60 s. Eliminates 2-4 DB queries per API request for firewall checks.
     pub firewall_cache: Arc<tokio::sync::RwLock<sakka_db::firewall::FirewallSnapshot>>,
+    /// Coalescing git commit queue — batches rapid commits within a 300ms
+    /// window into a single git commit. Prevents 4 parallel API saves from
+    /// serializing on the git lock (4 commits → 1 commit).
+    pub commit_queue: sakka_git::CommitQueue,
 }
 
 impl AppState {
@@ -551,6 +555,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             firewall_cache: Arc::new(tokio::sync::RwLock::new(
                 db::firewall::FirewallSnapshot::empty()
             )),
+            commit_queue: sakka_git::CommitQueue::spawn(
+                project_dir.clone(),
+                std::time::Duration::from_millis(300),
+            ),
         });
 
         // Load initial crawler cache from DB

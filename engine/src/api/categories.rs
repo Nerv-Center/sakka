@@ -132,7 +132,7 @@ pub async fn create(
     let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
     std::fs::create_dir_all(&cat_dir)?;
 
-    sakka_git::try_commit_async(state.project_dir.clone(), format!("Create category {}/{}", space, slug)).await;
+    state.commit_queue.commit(format!("Create category {}/{}", space, slug)).await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -214,9 +214,7 @@ pub async fn update(
     row.slug = final_slug.clone();
     sakka_db::categories::update(&state.pool, &space, &final_slug, &row).await?;
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        if final_slug != slug {
+    state.commit_queue.commit(if final_slug != slug {
             format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug)
         } else {
             format!("Update category {}/{}", space, slug)
@@ -382,9 +380,7 @@ pub async fn delete(
         std::fs::remove_dir_all(&cat_dir)?;
     }
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Delete category {}/{} ({} to target, {} to general)", space, slug, moved_to_target, moved_to_general),
+    state.commit_queue.commit(format!("Delete category {}/{} ({} to target, {} to general)", space, slug, moved_to_target, moved_to_general),
     ).await;
 
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
@@ -562,6 +558,7 @@ mod tests {
                 honeypot_ips: Default::default(),
             })),
             firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+            commit_queue: sakka_git::CommitQueue::spawn(tmp.path().to_path_buf(), std::time::Duration::from_millis(10)),
         });
 
         let user_id = sakka_db::users::create(
@@ -665,6 +662,7 @@ mod tests {
                 honeypot_ips: Default::default(),
             })),
             firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+            commit_queue: sakka_git::CommitQueue::spawn(tmp.path().to_path_buf(), std::time::Duration::from_millis(10)),
         });
 
         let user_id = sakka_db::users::create(

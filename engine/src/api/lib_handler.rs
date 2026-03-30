@@ -109,9 +109,7 @@ pub async fn update(
     std::fs::write(&path, &payload.content)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to write module: {}", e)))?;
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Update lib module: {}", name),
+    state.commit_queue.commit(format!("Update lib module: {}", name),
     )
     .await;
 
@@ -154,9 +152,7 @@ pub async fn delete(
     std::fs::remove_file(&path)
         .map_err(|e| ApiError::from(anyhow::anyhow!("Failed to delete module: {}", e)))?;
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Delete lib module: {}", name),
+    state.commit_queue.commit(format!("Delete lib module: {}", name),
     )
     .await;
 

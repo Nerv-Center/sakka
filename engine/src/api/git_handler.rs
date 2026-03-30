@@ -209,7 +209,7 @@ pub async fn restore(
 
     // Commit the restore
     let msg = format!("Restore {} to earlier version", payload.slug);
-    git::try_commit_async(state.project_dir.clone(), msg).await;
+    state.commit_queue.commit(msg).await;
 
     // Rebuild
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())

@@ -450,7 +450,7 @@ pub async fn create(
         Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
     ).await;
 
-    sakka_git::try_commit_async(state.project_dir.clone(), format!("Create {}/{}/{}", space, category, slug)).await;
+    state.commit_queue.commit(format!("Create {}/{}/{}", space, category, slug)).await;
 
     // Rebuild so the post is immediately live
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
@@ -658,14 +658,14 @@ pub async fn update(
     if is_publishing {
         let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
         let msg = append_note(format!("Publish {}", new_slug));
-        sakka_git::try_squash_async(state.project_dir.clone(), rel_path, msg).await;
+        state.commit_queue.squash(rel_path, msg).await;
     } else {
         let subject = if changes.is_empty() {
             format!("Touch {}", new_slug)
         } else {
             format!("Update {}: {}", new_slug, changes.join(", "))
         };
-        sakka_git::try_commit_async(state.project_dir.clone(), append_note(subject)).await;
+        state.commit_queue.commit(append_note(subject)).await;
     }
 
     // Rebuild so the changes are immediately live
@@ -751,13 +751,10 @@ pub async fn move_post(
         eprintln!("DB upsert after move failed: {}", e);
     }
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!(
-            "Move {}/{}/{} to {}/{}/{}",
-            space, category, slug, payload.target_space, payload.target_category, slug
-        ),
-    ).await;
+    state.commit_queue.commit(format!(
+        "Move {}/{}/{} to {}/{}/{}",
+        space, category, slug, payload.target_space, payload.target_category, slug
+    )).await;
 
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
         .await
@@ -823,10 +820,7 @@ pub async fn delete(
         Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
     ).await;
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Trash {}/{}/{}", space, category, slug),
-    ).await;
+    state.commit_queue.commit(format!("Trash {}/{}/{}", space, category, slug)).await;
 
     // Rebuild so the deletion is reflected immediately
     crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
@@ -888,6 +882,7 @@ mod tests {
                 honeypot_ips: Default::default(),
             })),
             firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+            commit_queue: sakka_git::CommitQueue::spawn(tmp.to_path_buf(), std::time::Duration::from_millis(10)),
         })
     }
 

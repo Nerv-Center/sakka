@@ -139,7 +139,7 @@ pub async fn create(
     let dir = state.project_dir.join("content").join(&slug).join("general");
     std::fs::create_dir_all(&dir)?;
 
-    sakka_git::try_commit_async(state.project_dir.clone(), format!("Create space {}", slug)).await;
+    state.commit_queue.commit(format!("Create space {}", slug)).await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -220,7 +220,7 @@ pub async fn update(
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;
 
-    sakka_git::try_commit_async(state.project_dir.clone(), format!("Update space {}", space)).await;
+    state.commit_queue.commit(format!("Update space {}", space)).await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;

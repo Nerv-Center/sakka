@@ -228,9 +228,7 @@ pub async fn update_file(
 
     std::fs::write(&resolved, &payload.content)?;
 
-    sakka_git::try_commit_async(
-        state.project_dir.clone(),
-        format!("Update theme {}: {}", name, file_path),
+    state.commit_queue.commit(format!("Update theme {}: {}", name, file_path),
     ).await;
 
     let pool = state.pool.clone();
