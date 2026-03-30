@@ -55,38 +55,27 @@ Text before #spoiler(style: "redacted")[secret text] text after.
 #spoiler[Blur content here.]
 `
 
-  test.beforeAll(async () => { await createPost(SLUG, 'Spoiler Preview Test', body) })
-  test.afterAll(async () => { await deletePost(SLUG) })
+  // Fixture created in global-setup.ts — no beforeAll needed
 
   test('redacted spoiler renders in preview as inline span', async ({ page }) => {
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    // Wait for the post body to load into the editor before opening preview
+    await expect(page.locator('.cm-content')).toContainText('spoiler', { timeout: 10_000 })
 
-    // Open preview
+    // Open preview and wait for the compilation API response
+    const previewResp = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
     await page.locator('button[title*="preview" i]').first().click()
+    const resp = await previewResp
+    expect(resp.ok(), `Preview API returned ${resp.status()}`).toBe(true)
 
-    // Poll shadow DOM for the actual element — handles slow compilation under load
-    const result = await expect(async () => {
-      const r = await page.evaluate(() => {
+    // Poll shadow DOM for the actual element
+    await expect(async () => {
+      const found = await page.evaluate(() => {
         const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
-        for (const host of hosts) {
-          const shadow = host.shadowRoot
-          if (shadow) {
-            const el = shadow.querySelector('.sp-redacted')
-            if (el) {
-              return {
-                found: true,
-                tagName: el.tagName.toLowerCase(),
-                hasInnerText: !!el.querySelector('.sp-redacted-text'),
-                isRevealed: el.classList.contains('revealed'),
-              }
-            }
-          }
-        }
-        return { found: false, tagName: '', hasInnerText: false, isRevealed: false }
+        return hosts.some(h => !!h.shadowRoot?.querySelector('.sp-redacted'))
       })
-      expect(r.found).toBe(true)
-      return r
+      expect(found).toBe(true)
     }).toPass({ timeout: 15_000 })
 
     // result from toPass isn't returned — re-evaluate for assertions
@@ -106,8 +95,11 @@ Text before #spoiler(style: "redacted")[secret text] text after.
   test('block spoiler renders in preview with checkbox toggle', async ({ page }) => {
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.cm-content')).toContainText('spoiler', { timeout: 10_000 })
 
+    const previewResp2 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
     await page.locator('button[title*="preview" i]').first().click()
+    await previewResp2
 
     // Poll for .sakka-spoiler in shadow DOM
     await expect(async () => {
@@ -136,7 +128,10 @@ Text before #spoiler(style: "redacted")[secret text] text after.
     // the editor preview's shadow DOM. Filters silently did nothing.
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.cm-content')).toContainText('spoiler', { timeout: 10_000 })
+    const previewResp3 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
     await page.locator('button[title*="preview" i]').first().click()
+    await previewResp3
 
     // Poll for SVG filters in shadow DOM
     await expect(async () => {
@@ -186,14 +181,16 @@ Paragraph under first.
 Paragraph under second.
 `
 
-  test.beforeAll(async () => { await createPost(SLUG, 'Block Drag Test', body) })
-  test.afterAll(async () => { await deletePost(SLUG) })
+  // Fixture created in global-setup.ts — no beforeAll needed
 
   test('preview injects data-src-block attributes on block elements', async ({ page }) => {
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.cm-content')).toContainText('First Section', { timeout: 10_000 })
 
+    const previewResp4 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
     await page.locator('button[title*="preview" i]').first().click()
+    await previewResp4
 
     // Poll for data-src-block elements in shadow DOM
     await expect(async () => {
@@ -226,8 +223,11 @@ Paragraph under second.
   test('block mode enables draggable attribute on block elements', async ({ page }) => {
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.cm-content')).toContainText('First Section', { timeout: 10_000 })
 
+    const previewResp5 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
     await page.locator('button[title*="preview" i]').first().click()
+    await previewResp5
 
     // Poll for block elements before enabling block mode
     await expect(async () => {
@@ -269,10 +269,12 @@ test.describe('Preview mode buttons', () => {
     // Verify the buttons exist with correct titles and toggle correctly.
     await page.goto(`/_kanri/editor/example/general/traits`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.cm-content')).not.toBeEmpty({ timeout: 10_000 })
 
     // Open split preview
+    const previewResp6 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
     await page.locator('button[title*="preview" i]').first().click()
-    await page.waitForTimeout(1_000)
+    await previewResp6
 
     // Pan button should exist
     const panBtn = page.locator('button[title*="Pan" i], button[title*="pan" i]')

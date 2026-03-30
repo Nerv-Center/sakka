@@ -69,6 +69,31 @@ export default async function globalSetup() {
   })
   const { token } = await loginRes.json() as { token: string }
 
+  // 7. Create fixture posts used by multiple specs.  Done here (zero
+  //    contention) rather than in beforeAll (races with 250 parallel tests).
+  const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+  const fixtures = [
+    {
+      slug: 'spoiler-preview-test',
+      title: 'Spoiler Preview Test',
+      body: '#import "sakka.typ": spoiler\n\nText before #spoiler(style: "redacted")[secret text] text after.\n\n#spoiler[Blur content here.]\n',
+    },
+    {
+      slug: 'block-drag-test',
+      title: 'Block Drag Test',
+      body: '#import "sakka.typ": spoiler\n\n= First Section\n\nParagraph under first.\n\n= Second Section\n\nParagraph under second.\n',
+    },
+  ]
+  for (const fix of fixtures) {
+    // Clean any leftovers
+    await fetch(`${BASE}/spaces/example/general/posts/${fix.slug}`, { method: 'DELETE', headers: authHeaders }).catch(() => {})
+    await fetch(`${BASE}/trash/example/general/${fix.slug}`, { method: 'DELETE', headers: authHeaders }).catch(() => {})
+    await fetch(`${BASE}/spaces/example/general/posts`, {
+      method: 'POST', headers: authHeaders,
+      body: JSON.stringify({ title: fix.title, slug: fix.slug, body: fix.body, draft: false }),
+    })
+  }
+
   // Playwright storage state: inject sakka_token into localStorage for the
   // test origin so all test pages start authenticated.
   const authDir = join(__dirname, '.auth')

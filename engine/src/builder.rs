@@ -27,45 +27,7 @@ pub struct ContactsPageData {
     pub in_nav: bool,
 }
 
-/// Dedicated rayon pool for site builds.  Uses half the available cores
-/// (min 2) so parallel compilations don't monopolise the CPU and starve
-/// preview/API requests that run on tokio's blocking pool.
-fn build_pool() -> &'static rayon::ThreadPool {
-    use std::sync::OnceLock;
-    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        let threads = (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).max(2);
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .thread_name(|i| format!("sakka-build-{i}"))
-            .build()
-            .expect("failed to create build thread pool")
-    })
-}
-
 pub fn build(
-    project_dir: &Path,
-    output_dir: &Path,
-    include_drafts: bool,
-    overrides: &sakka_db::settings::SiteOverrides,
-    spoiler_labels_json: &str,
-    home_sections: &str,
-    contacts: Option<&ContactsPageData>,
-    // If `Some(secret)`, canary tokens are injected into every HTML page.
-    canary_secret: Option<&str>,
-    // When true, JS/CSS in output/static are minified. Skipped for watcher
-    // rebuilds where speed matters more than output size.
-    minify: bool,
-    // Pre-loaded space/category metadata from DB.
-    preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
-) -> Result<()> {
-    // Run all parallel work (Typst compilation, wikilink resolution, OG cards)
-    // on the dedicated build pool so the global rayon pool stays free for
-    // preview compilations and other concurrent work.
-    build_pool().install(|| build_inner(project_dir, output_dir, include_drafts, overrides, spoiler_labels_json, home_sections, contacts, canary_secret, minify, preloaded))
-}
-
-fn build_inner(
     project_dir: &Path,
     output_dir: &Path,
     include_drafts: bool,
@@ -1298,13 +1260,19 @@ pub async fn build_async(
         PreloadedConfig { spaces, categories }
     };
 
+    // Run the build on a dedicated thread (not tokio's blocking pool) so
+    // preview compilations and other spawn_blocking tasks aren't starved.
     let proj_for_build = project_dir.clone();
     let out = output_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify, Some(&preloaded))
-    })
-        .await
-        .map_err(|e| anyhow::anyhow!("Build task panicked: {}", e))??;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("sakka-build".into())
+        .spawn(move || {
+            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify, Some(&preloaded));
+            let _ = tx.send(result);
+        })
+        .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
+    rx.await.map_err(|_| anyhow::anyhow!("Build thread panicked"))??;
 
     // Append component CSS vars to output/static/style.css so they override
     // any hardcoded vars without requiring a template change.
