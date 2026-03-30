@@ -289,7 +289,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await expect(page.getByText('Clean')).toBeVisible()
   })
 
-  test('clicking a preset marks it as unsaved', async ({ page }) => {
+  test('clicking a preset marks it as unsaved', { tag: '@heavy' }, async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 

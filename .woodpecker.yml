@@ -55,8 +55,9 @@ steps:
     depends_on: [test-engine, test-web]
 
   # ── Full E2E (tags only) ───────────────────────────────────────────────
-  # Runs the complete E2E suite before release builds.
-  # Blocks the release if any test fails.
+  # Two steps: the main suite excludes @heavy tests (CPU-bound preview
+  # compilation that needs low contention), and a separate step runs
+  # @heavy tests with a single worker.
 
   test-e2e-full:
     image: rust:1.94
@@ -68,7 +69,20 @@ steps:
       - cd web && npm ci && npm run build && cd ..
       - cargo build
       - cd web && npx playwright install --with-deps chromium && cd ..
-      - cd web && npx playwright test
+      - cd web && npx playwright test --grep-invert @heavy
+    depends_on: [test-engine, test-web]
+
+  test-e2e-heavy:
+    image: rust:1.94
+    when:
+      - event: tag
+    commands:
+      - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+      - apt-get install -y nodejs
+      - cd web && npm ci && npm run build && cd ..
+      - cargo build
+      - cd web && npx playwright install --with-deps chromium && cd ..
+      - cd web && npx playwright test --grep @heavy --workers=1
     depends_on: [test-engine, test-web]
 
   # ── Build release binaries (tags only) ────────────────────────────────
@@ -86,7 +100,7 @@ steps:
       - mkdir -p dist
       - cp target/x86_64-unknown-linux-musl/release/sakka dist/sakka-linux-x86_64
       - cp bom.json dist/sbom.cdx.json 2>/dev/null || cp sakka.cdx.json dist/sbom.cdx.json 2>/dev/null || true
-    depends_on: [test-engine, test-web, test-e2e-full]
+    depends_on: [test-engine, test-web, test-e2e-full, test-e2e-heavy]
 
   build-aarch64:
     image: rust:1.94
@@ -104,7 +118,7 @@ steps:
       - cargo build --release --target aarch64-unknown-linux-musl --features s3,analytics,monitor
       - mkdir -p dist
       - cp target/aarch64-unknown-linux-musl/release/sakka dist/sakka-linux-aarch64
-    depends_on: [test-engine, test-web, test-e2e-full]
+    depends_on: [test-engine, test-web, test-e2e-full, test-e2e-heavy]
 
   # ── Checksums + signing ──────────────────────────────────────────────
 
@@ -166,4 +180,4 @@ steps:
         from_secret: codeberg_user
       password:
         from_secret: codeberg_token
-    depends_on: [test-engine, test-web, test-e2e-full]
+    depends_on: [test-engine, test-web, test-e2e-full, test-e2e-heavy]

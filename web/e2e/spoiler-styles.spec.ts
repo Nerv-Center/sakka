@@ -45,7 +45,7 @@ async function deletePost(slug: string) {
   }).catch(() => {})
 }
 
-test.describe.serial('Spoiler styles in editor preview', () => {
+test.describe.serial('Spoiler styles in editor preview', { tag: '@heavy' }, () => {
   test.describe.configure({ timeout: 60_000 })
   const SLUG = 'spoiler-preview-test'
   const body = `#import "sakka.typ": spoiler
@@ -167,7 +167,7 @@ Text before #spoiler(style: "redacted")[secret text] text after.
   })
 })
 
-test.describe.serial('Block drag-to-reorder', () => {
+test.describe.serial('Block drag-to-reorder', { tag: '@heavy' }, () => {
   test.describe.configure({ timeout: 60_000 })
   const SLUG = 'block-drag-test'
   const body = `#import "sakka.typ": spoiler
@@ -262,12 +262,12 @@ Paragraph under second.
   })
 })
 
-test.describe('Preview mode buttons', () => {
+test.describe('Preview mode buttons', { tag: '@heavy' }, () => {
   test('pan and block mode buttons exist and toggle', async ({ page }) => {
     // UI behavior test — mode toggles are session-only, not persisted
     // Regression: preview modes renamed hand→pan, edit→block.
     // Verify the buttons exist with correct titles and toggle correctly.
-    await page.goto(`/_kanri/editor/example/general/traits`)
+    await page.goto(`/_kanri/editor/example/general/hello-world`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).not.toBeEmpty({ timeout: 10_000 })
 

@@ -1,11 +1,17 @@
 import { defineConfig } from '@playwright/test'
+import { cpus } from 'os'
+
+// Scale workers to available CPU — each worker + server needs ~2 cores
+// for preview compilations to not 504 under load.
+const cores = cpus().length
+const workers = Math.max(1, Math.floor(cores / 4))
 
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
   retries: 0,
   fullyParallel: true,
-  workers: 4,
+  workers,
   use: {
     baseURL: `http://localhost:${process.env.TEST_PORT || 4445}`,
     headless: true,

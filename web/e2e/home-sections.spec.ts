@@ -8,7 +8,7 @@ async function clickSaveAndWait(page: Page) {
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled({ timeout: 10_000 })
 }
 
-test.describe('Home Sections', () => {
+test.describe('Home Sections', { tag: '@heavy' }, () => {
   // All tests modify the same shared home-sections config — must run serially
   test.describe.configure({ mode: 'serial' })
 
