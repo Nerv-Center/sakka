@@ -1730,24 +1730,29 @@ test.describe('Editor metadata display', () => {
   })
 
   test('status bar shows relative save time after saving', async ({ page }) => {
-    const slug = 'save-time-test'
-    await createTestPost(slug)
-    try {
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-      // Edit to make dirty
-      const titleInput = page.locator('input[placeholder="Post title"]')
-      await titleInput.fill('Save Time Test Modified')
+    // Mock the save API — respond instantly without hitting the real server.
+    // This test only cares that the status bar reacts to a successful save,
+    // not that the save actually persists.
+    await page.route('**/api/spaces/example/general/posts/hello-world', route => {
+      if (route.request().method() === 'PUT') {
+        route.fulfill({ status: 200, json: { slug: 'hello-world' } })
+      } else {
+        route.fallback()
+      }
+    })
 
-      // Save
-      await page.keyboard.press('Control+s')
+    // Edit to make dirty
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await titleInput.fill('Save Time Test Modified')
 
-      // Status bar should show "Saved just now"
-      const statusBar = page.locator('.bg-\\[\\#1e1e2e\\]')
-      await expect(statusBar.getByText(/Saved just now/)).toBeVisible({ timeout: 5_000 })
-    } finally {
-      await deleteTestPost(slug)
-    }
+    // Save (instant response from mock)
+    await page.keyboard.press('Control+s')
+
+    // Status bar should show "Saved just now"
+    const statusBar = page.locator('.bg-\\[\\#1e1e2e\\]')
+    await expect(statusBar.getByText(/Saved just now/)).toBeVisible({ timeout: 5_000 })
   })
 })
