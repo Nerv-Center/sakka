@@ -383,9 +383,7 @@ pub async fn delete(
     state.commit_queue.commit(format!("Delete category {}/{} ({} to target, {} to general)", space, slug, moved_to_target, moved_to_general),
     ).await;
 
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
-        .await
-        .map_err(|e| anyhow::anyhow!("Category deleted but rebuild failed: {}", e))?;
+    state.build_queue.build_background();
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -532,7 +530,7 @@ mod tests {
             login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             session_cache:     Arc::new(crate::serve::SessionCache::new()),
-            pool,
+            pool: pool.clone(),
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -559,6 +557,7 @@ mod tests {
             })),
             firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
             commit_queue: sakka_git::CommitQueue::spawn(tmp.path().to_path_buf(), std::time::Duration::from_millis(10)),
+            build_queue: crate::builder::BuildQueue::new(tmp.path().to_path_buf(), tmp.path().to_path_buf(), pool.clone()),
         });
 
         let user_id = sakka_db::users::create(
@@ -636,7 +635,7 @@ mod tests {
             login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             session_cache:     Arc::new(crate::serve::SessionCache::new()),
-            pool,
+            pool: pool.clone(),
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -663,6 +662,7 @@ mod tests {
             })),
             firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
             commit_queue: sakka_git::CommitQueue::spawn(tmp.path().to_path_buf(), std::time::Duration::from_millis(10)),
+            build_queue: crate::builder::BuildQueue::new(tmp.path().to_path_buf(), tmp.path().to_path_buf(), pool.clone()),
         });
 
         let user_id = sakka_db::users::create(

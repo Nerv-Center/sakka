@@ -142,15 +142,7 @@ pub async fn update_home_sections(
     use sakka_db::settings as s;
     s::set(&state.pool, s::HOME_SECTIONS, &json).await?;
 
-    // Trigger rebuild
-    let project_dir = state.project_dir.clone();
-    let output_dir = state.output_dir.clone();
-    let pool = state.pool.clone();
-    tokio::spawn(async move {
-        if let Err(e) = crate::builder::build_async(project_dir, output_dir, false, pool).await {
-            tracing::error!("Rebuild after home sections update failed: {}", e);
-        }
-    });
+    state.build_queue.build_background();
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }

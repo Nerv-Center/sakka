@@ -126,7 +126,7 @@ mod tests {
             login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
             package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             session_cache:     Arc::new(crate::serve::SessionCache::new()),
-            pool,
+            pool: pool.clone(),
             lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
             lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -156,6 +156,7 @@ mod tests {
             })),
             firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
             commit_queue: sakka_git::CommitQueue::spawn(tmp.to_path_buf(), std::time::Duration::from_millis(10)),
+            build_queue: crate::builder::BuildQueue::new(tmp.to_path_buf(), tmp.to_path_buf(), pool.clone()),
         })
     }
 

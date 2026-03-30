@@ -211,10 +211,7 @@ pub async fn restore(
     let msg = format!("Restore {} to earlier version", payload.slug);
     state.commit_queue.commit(msg).await;
 
-    // Rebuild
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
-        .await
-        .map_err(|e| anyhow::anyhow!("Restored but rebuild failed: {}", e))?;
+    state.build_queue.build_background();
 
     Ok(Json(RestoreResponse {
         restored: true,

@@ -227,6 +227,7 @@ pub struct AppState {
     /// window into a single git commit. Prevents 4 parallel API saves from
     /// serializing on the git lock (4 commits → 1 commit).
     pub commit_queue: sakka_git::CommitQueue,
+    pub build_queue: Arc<crate::builder::BuildQueue>,
 }
 
 impl AppState {
@@ -558,6 +559,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             commit_queue: sakka_git::CommitQueue::spawn(
                 project_dir.clone(),
                 std::time::Duration::from_millis(300),
+            ),
+            build_queue: crate::builder::BuildQueue::new(
+                project_dir.clone(),
+                output_dir.clone(),
+                pool.clone(),
             ),
         });
 

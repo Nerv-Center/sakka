@@ -172,9 +172,7 @@ pub async fn restore(
     state.commit_queue.commit(format!("Restore {}/{}/{}", space, category, slug),
     ).await;
 
-    crate::builder::build_async(state.project_dir.clone(), state.output_dir.clone(), false, state.pool.clone())
-        .await
-        .map_err(|e| anyhow::anyhow!("Post restored but rebuild failed: {}", e))?;
+    state.build_queue.build_background();
 
     Ok(Json(TrashedPost {
         slug,
