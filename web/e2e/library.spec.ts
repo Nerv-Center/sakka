@@ -27,6 +27,8 @@ async function adminDelete(path: string) {
 }
 
 test.describe('Library', () => {
+  // Tests share the same module — must run serially to avoid overwrites
+  test.describe.configure({ mode: 'serial' })
   test.afterAll(async () => {
     // Clean up test module if it exists (use Node.js fetch to avoid disposed context)
     await adminDelete(`/lib/${MODULE_NAME}`)

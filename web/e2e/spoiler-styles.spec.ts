@@ -23,16 +23,18 @@ async function createPost(slug: string, title: string, body: string) {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${adminToken()}`,
   }
+  // Clean both posts and trash to avoid 409 from prior failed runs
+  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers }).catch(() => {})
+  await fetch(`${API}/trash/example/general/${slug}`, { method: 'DELETE', headers }).catch(() => {})
   for (let attempt = 0; attempt < 3; attempt++) {
-    await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers }).catch(() => {})
-    await new Promise(r => setTimeout(r, 200 * (attempt + 1)))
     const res = await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ title, slug, body, draft: false }),
     })
-    if (res.ok) return
-    if (attempt === 2) throw new Error(`createPost(${slug}) failed: ${res.status}`)
+    if (res.ok || res.status === 409) return
+    if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
+    else throw new Error(`createPost(${slug}) failed: ${res.status}`)
   }
 }
 
@@ -44,6 +46,7 @@ async function deletePost(slug: string) {
 }
 
 test.describe.serial('Spoiler styles in editor preview', () => {
+  test.describe.configure({ timeout: 60_000 })
   const SLUG = 'spoiler-preview-test'
   const body = `#import "sakka.typ": spoiler
 
@@ -62,63 +65,67 @@ Text before #spoiler(style: "redacted")[secret text] text after.
     // Open preview
     await page.locator('button[title*="preview" i]').first().click()
 
-    // Wait for preview compilation
-    await page.waitForTimeout(3_000)
-
-    // The preview uses shadow DOM — evaluate inside it
-    const result = await page.evaluate(() => {
-      // Find any element with an open shadow root
-      const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
-      for (const host of hosts) {
-        const shadow = host.shadowRoot
-        if (shadow) {
-          const el = shadow.querySelector('.sp-redacted')
-          if (el) {
-            return {
-              found: true,
-              tagName: el.tagName.toLowerCase(),
-              hasInnerText: !!el.querySelector('.sp-redacted-text'),
-              isRevealed: el.classList.contains('revealed'),
+    // Poll shadow DOM for the actual element — handles slow compilation under load
+    const result = await expect(async () => {
+      const r = await page.evaluate(() => {
+        const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+        for (const host of hosts) {
+          const shadow = host.shadowRoot
+          if (shadow) {
+            const el = shadow.querySelector('.sp-redacted')
+            if (el) {
+              return {
+                found: true,
+                tagName: el.tagName.toLowerCase(),
+                hasInnerText: !!el.querySelector('.sp-redacted-text'),
+                isRevealed: el.classList.contains('revealed'),
+              }
             }
           }
         }
-      }
-      return { found: false, tagName: '', hasInnerText: false, isRevealed: false }
-    })
+        return { found: false, tagName: '', hasInnerText: false, isRevealed: false }
+      })
+      expect(r.found).toBe(true)
+      return r
+    }).toPass({ timeout: 15_000 })
 
-    expect(result.found).toBe(true)
-    expect(result.tagName).toBe('span')
-    expect(result.hasInnerText).toBe(true)
-    expect(result.isRevealed).toBe(false)
+    // result from toPass isn't returned — re-evaluate for assertions
+    const check = await page.evaluate(() => {
+      const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+      for (const host of hosts) {
+        const el = host.shadowRoot?.querySelector('.sp-redacted')
+        if (el) return { tagName: el.tagName.toLowerCase(), hasInnerText: !!el.querySelector('.sp-redacted-text'), isRevealed: el.classList.contains('revealed') }
+      }
+      return { tagName: '', hasInnerText: false, isRevealed: false }
+    })
+    expect(check.tagName).toBe('span')
+    expect(check.hasInnerText).toBe(true)
+    expect(check.isRevealed).toBe(false)
   })
 
   test('block spoiler renders in preview with checkbox toggle', async ({ page }) => {
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Open preview
     await page.locator('button[title*="preview" i]').first().click()
-    await page.waitForTimeout(3_000)
 
-    // The preview uses shadow DOM — evaluate inside it
+    // Poll for .sakka-spoiler in shadow DOM
+    await expect(async () => {
+      const found = await page.evaluate(() => {
+        const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+        return hosts.some(h => h.shadowRoot?.querySelector('.sakka-spoiler'))
+      })
+      expect(found).toBe(true)
+    }).toPass({ timeout: 15_000 })
+
     const hasSpoiler = await page.evaluate(() => {
-      // Find any element with an open shadow root
       const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
       for (const host of hosts) {
-        const shadow = host.shadowRoot
-        if (shadow) {
-          const el = shadow.querySelector('.sakka-spoiler')
-          if (el) {
-            const toggle = el.querySelector('.sp-toggle')
-            const btn = el.querySelector('.sp-btn')
-            return { found: true, hasToggle: !!toggle, hasBtn: !!btn }
-          }
-        }
+        const el = host.shadowRoot?.querySelector('.sakka-spoiler')
+        if (el) return { hasToggle: !!el.querySelector('.sp-toggle'), hasBtn: !!el.querySelector('.sp-btn') }
       }
-      return { found: false, hasToggle: false, hasBtn: false }
+      return { hasToggle: false, hasBtn: false }
     })
-
-    expect(hasSpoiler.found).toBe(true)
     expect(hasSpoiler.hasToggle).toBe(true)
     expect(hasSpoiler.hasBtn).toBe(true)
   })
@@ -130,7 +137,15 @@ Text before #spoiler(style: "redacted")[secret text] text after.
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await page.locator('button[title*="preview" i]').first().click()
-    await page.waitForTimeout(3_000)
+
+    // Poll for SVG filters in shadow DOM
+    await expect(async () => {
+      const found = await page.evaluate(() => {
+        const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+        return hosts.some(h => h.shadowRoot?.querySelector('#sp-pixelate'))
+      })
+      expect(found).toBe(true)
+    }).toPass({ timeout: 15_000 })
 
     const filters = await page.evaluate(() => {
       const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
@@ -158,6 +173,7 @@ Text before #spoiler(style: "redacted")[secret text] text after.
 })
 
 test.describe.serial('Block drag-to-reorder', () => {
+  test.describe.configure({ timeout: 60_000 })
   const SLUG = 'block-drag-test'
   const body = `#import "sakka.typ": spoiler
 
@@ -177,9 +193,20 @@ Paragraph under second.
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Open preview
     await page.locator('button[title*="preview" i]').first().click()
-    await page.waitForTimeout(3_000)
+
+    // Poll for data-src-block elements in shadow DOM
+    await expect(async () => {
+      const count = await page.evaluate(() => {
+        const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+        for (const h of hosts) {
+          const n = h.shadowRoot?.querySelectorAll('[data-src-block]').length ?? 0
+          if (n > 0) return n
+        }
+        return 0
+      })
+      expect(count).toBeGreaterThanOrEqual(4)
+    }).toPass({ timeout: 15_000 })
 
     const blockCount = await page.evaluate(() => {
       const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
@@ -200,9 +227,20 @@ Paragraph under second.
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Open preview
     await page.locator('button[title*="preview" i]').first().click()
-    await page.waitForTimeout(3_000)
+
+    // Poll for block elements before enabling block mode
+    await expect(async () => {
+      const count = await page.evaluate(() => {
+        const hosts = Array.from(document.querySelectorAll('*')).filter(el => el.shadowRoot)
+        for (const h of hosts) {
+          const n = h.shadowRoot?.querySelectorAll('[data-src-block]').length ?? 0
+          if (n > 0) return n
+        }
+        return 0
+      })
+      expect(count).toBeGreaterThanOrEqual(4)
+    }).toPass({ timeout: 15_000 })
 
     // Enable block mode
     const blockBtn = page.locator('button[title*="Block" i], button[title*="block" i]')

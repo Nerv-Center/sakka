@@ -290,21 +290,22 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('clicking a preset marks it as unsaved', async ({ page }) => {
-    // Use a fresh page load to avoid dirty state from parallel tests
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('.activity-bar')).toBeVisible()
-
-    // If dirty from parallel test, reset first
-    const resetBtn = page.getByRole('button', { name: 'Reset', exact: true })
-    if (await resetBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
-      await resetBtn.click()
-      await expect(page.getByText('Unsaved changes')).not.toBeVisible({ timeout: 3000 })
-    }
 
     // Open the SearchSelect scope picker and choose Login / Register
     await page.getByRole('button', { name: /All pages/ }).click()
     await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
     await page.getByRole('button', { name: 'Body' }).click()
+
+    // If dirty from a parallel test's save, reload to start clean
+    if (await page.getByText('Unsaved changes').isVisible({ timeout: 1000 }).catch(() => false)) {
+      await page.reload()
+      await expect(page.locator('.activity-bar')).toBeVisible()
+      await page.getByRole('button', { name: /All pages/ }).click()
+      await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
+      await page.getByRole('button', { name: 'Body' }).click()
+    }
 
     await expect(page.getByText('Unsaved changes')).not.toBeVisible({ timeout: 5000 })
 

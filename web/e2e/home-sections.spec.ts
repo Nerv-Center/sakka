@@ -1,8 +1,17 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+
+/** Wait for a home-sections PUT to complete. */
+async function clickSaveAndWait(page: Page) {
+  const resp = page.waitForResponse(r => r.url().includes('/home-sections') && r.request().method() === 'PUT')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await resp
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled({ timeout: 10_000 })
+}
 
 test.describe('Home Sections', () => {
   // All tests modify the same shared home-sections config — must run serially
   test.describe.configure({ mode: 'serial' })
+
   test('add section creates a new card', async ({ page }) => {
     await page.goto('/_kanri/home-sections')
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
@@ -14,10 +23,8 @@ test.describe('Home Sections', () => {
     await expect(page.locator('.section-card')).toHaveCount(cardsBefore + 1)
     await expect(page.locator('.section-type-badge', { hasText: 'Text Block' })).toBeVisible()
 
-    // Save and verify persistence
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
 
     await page.reload()
     await expect(page.locator('.section-card')).toHaveCount(cardsBefore + 1)
@@ -25,8 +32,7 @@ test.describe('Home Sections', () => {
     // Cleanup: remove and save
     const removeButtons = page.locator('[title="Remove"]')
     await removeButtons.last().click()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
   })
 
   test('remove section removes the card', async ({ page }) => {
@@ -37,8 +43,7 @@ test.describe('Home Sections', () => {
     await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
     const countAfterAdd = await page.locator('.section-card').count()
     expect(countAfterAdd).toBeGreaterThan(0)
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
 
     // Remove the last section
     const removeButtons = page.locator('[title="Remove"]')
@@ -46,9 +51,7 @@ test.describe('Home Sections', () => {
 
     await expect(page.locator('.section-card')).toHaveCount(countAfterAdd - 1)
 
-    // Save the removal and verify persistence
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
 
     await page.reload()
     await expect(page.locator('.section-card')).toHaveCount(countAfterAdd - 1)
@@ -60,27 +63,22 @@ test.describe('Home Sections', () => {
 
     const countBefore = await page.locator('.section-card').count()
 
-    // Add a Text Block section
     await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
     await expect(page.locator('.section-card')).toHaveCount(countBefore + 1)
 
-    // Save
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
 
-    // Reload and verify persistence
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
     await expect(page.locator('.section-card')).toHaveCount(countBefore + 1)
     await expect(page.locator('.section-type-badge', { hasText: 'Text Block' }).last()).toBeVisible()
 
-    // Clean up: remove the added section and save
+    // Clean up
     const removeButtons = page.locator('[title="Remove"]')
     await removeButtons.last().click()
     await expect(page.locator('.section-card')).toHaveCount(countBefore)
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
   })
 
   test('reorder sections with move buttons', async ({ page }) => {
@@ -89,12 +87,10 @@ test.describe('Home Sections', () => {
 
     const countBefore = await page.locator('.section-card').count()
 
-    // Add two sections of different types
     await page.locator('.add-section-btn', { hasText: 'Hero Banner' }).click()
     await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
     await expect(page.locator('.section-card')).toHaveCount(countBefore + 2)
 
-    // Get badges of the last two cards
     const badges = page.locator('.section-type-badge')
     const firstIdx = countBefore
     const secondIdx = countBefore + 1
@@ -102,17 +98,13 @@ test.describe('Home Sections', () => {
     await expect(badges.nth(firstIdx)).toHaveText('Hero Banner')
     await expect(badges.nth(secondIdx)).toHaveText('Text Block')
 
-    // Move the last card (Text Block) up
     const moveUpButtons = page.locator('[title="Move up"]')
     await moveUpButtons.nth(secondIdx).click()
 
-    // Verify order swapped
     await expect(badges.nth(firstIdx)).toHaveText('Text Block')
     await expect(badges.nth(secondIdx)).toHaveText('Hero Banner')
 
-    // Save and verify order persisted after reload
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
 
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
@@ -120,11 +112,10 @@ test.describe('Home Sections', () => {
     await expect(reloadedBadges.nth(firstIdx)).toHaveText('Text Block')
     await expect(reloadedBadges.nth(secondIdx)).toHaveText('Hero Banner')
 
-    // Clean up: remove both added sections and save
+    // Clean up
     await page.locator('[title="Remove"]').nth(secondIdx).click()
     await page.locator('[title="Remove"]').nth(firstIdx).click()
     await expect(page.locator('.section-card')).toHaveCount(countBefore)
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await clickSaveAndWait(page)
   })
 })
