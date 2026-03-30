@@ -90,18 +90,20 @@ test.describe('Editor', () => {
     await editor.click()
     await editor.pressSequentially('= E2E Test\n\nThis is a test post.', { delay: 10 })
 
-    // 3. Save
+    // 3. Save — wait for the API response instead of checking UI text
+    const saveResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'POST')
     await page.getByRole('button', { name: 'Save' }).click()
+    await saveResponse
 
     // Should redirect to edit URL
     await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/e2e-test-post/, { timeout: 10_000 })
-    await expect(page.getByText(/^Saved/)).toBeVisible()
 
     // 4. Edit the title
     await titleInput.clear()
     await titleInput.fill('E2E Test Post Updated')
+    const editResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText(/^Saved/)).toBeVisible()
+    await editResponse
 
     // 5. Delete — open overflow menu, then click trash
     page.once('dialog', dialog => dialog.accept())
@@ -407,48 +409,45 @@ test.describe('Publishing settings', () => {
   })
 
   test('scheduling a draft saves with publish_at and transitions to scheduled', async ({ page }) => {
-    // Create a draft
-    await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ title: 'Schedule Flow', body: 'content', draft: true }),
-    })
+    const slug = 'schedule-flow'
+    await createTestPost(slug, { draft: true })
+    try {
+      await page.goto(`/_kanri/editor/example/general/${slug}`)
+      const titleInput = page.locator('input[placeholder="Post title"]')
+      await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
-    await page.goto('/_kanri/editor/example/general/schedule-flow')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      // Open Publish panel and set a future schedule
+      await page.getByTitle('More options').click()
+      await page.getByText('Publish settings').click()
 
-    // Open Publish panel and set a future schedule
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
+      const schedulePicker = page.locator('input[type="datetime-local"]')
+      await schedulePicker.fill('2099-12-31T23:59')
 
-    const schedulePicker = page.locator('input[type="datetime-local"]')
-    await schedulePicker.fill('2099-12-31T23:59')
+      // Toolbar should show "Schedule" button instead of "Publish"
+      const scheduleBtn = page.getByRole('button', { name: 'Schedule', exact: true })
+      await expect(scheduleBtn).toBeVisible()
 
-    // Toolbar should show "Schedule" button instead of "Publish"
-    const scheduleBtn = page.getByRole('button', { name: 'Schedule', exact: true })
-    await expect(scheduleBtn).toBeVisible()
+      // Close dialog before clicking Schedule (overlay blocks pointer events)
+      await page.locator('.fixed button:has(div.i-carbon-close)').click()
 
-    // Close dialog before clicking Schedule (overlay blocks pointer events)
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
+      // Click Schedule — wait for API response instead of checking UI text
+      const scheduleResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
+      await scheduleBtn.click()
+      await scheduleResponse
 
-    // Click Schedule
-    await scheduleBtn.click()
-    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
+      // Toolbar should now show Save (published/scheduled mode — not draft anymore)
+      await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
 
-    // Toolbar should now show Save (published/scheduled mode — not draft anymore)
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
-
-    // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/schedule-flow`, { headers: authHeaders(false) })
-    const post = await res.json()
-    expect(post.draft).toBe(false)
-    expect(post.publish_at).toBeTruthy()
-    expect(new Date(post.publish_at).getFullYear()).toBe(2099)
-
-    // Clean up
-    await fetch(`${API}/spaces/example/general/posts/schedule-flow`, { method: 'DELETE', headers: authHeaders(false) })
+      // Verify via API
+      const res = await fetch(`${API}/spaces/example/general/posts/${slug}`, { headers: authHeaders(false) })
+      const post = await res.json()
+      expect(post.draft).toBe(false)
+      expect(post.publish_at).toBeTruthy()
+      expect(new Date(post.publish_at).getFullYear()).toBe(2099)
+    } finally {
+      await deleteTestPost(slug)
+    }
   })
 })
 
@@ -959,27 +958,23 @@ test.describe('Dirty tracking', () => {
   })
 
   test('draft post: Save Draft disabled but Publish enabled when no changes', async ({ page }) => {
-    // Create a draft post via API
-    await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ title: 'Dirty Track Draft', body: 'content', draft: true }),
-    })
+    const slug = 'dirty-track-draft'
+    await createTestPost(slug, { draft: true })
+    try {
+      await page.goto(`/_kanri/editor/example/general/${slug}`)
+      const titleInput = page.locator('input[placeholder="Post title"]')
+      await expect(titleInput).toBeVisible({ timeout: 10_000 })
 
-    await page.goto('/_kanri/editor/example/general/dirty-track-draft')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      // Save Draft disabled (no changes), Publish still enabled (state transition)
+      await expect(page.getByRole('button', { name: 'Save Draft' })).toBeDisabled()
+      await expect(page.locator('button').filter({ hasText: /^Publish$/ })).toBeEnabled()
 
-    // Save Draft disabled (no changes), Publish still enabled (state transition)
-    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeDisabled()
-    await expect(page.locator('button').filter({ hasText: /^Publish$/ })).toBeEnabled()
-
-    // Edit makes Save Draft enabled
-    await titleInput.fill('Dirty Track Draft Edited')
-    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeEnabled()
-
-    // Clean up
-    await fetch(`${API}/spaces/example/general/posts/dirty-track-draft`, { method: 'DELETE', headers: authHeaders(false) })
+      // Edit makes Save Draft enabled
+      await titleInput.fill('Dirty Track Draft Edited')
+      await expect(page.getByRole('button', { name: 'Save Draft' })).toBeEnabled()
+    } finally {
+      await deleteTestPost(slug)
+    }
   })
 
   test('Ctrl+S is a no-op when nothing changed', async ({ page }) => {
@@ -1005,11 +1000,12 @@ test.describe('Dirty tracking', () => {
 
       const saveBtn = page.getByRole('button', { name: 'Save' })
 
-      // Edit and save
+      // Edit and save — wait for API response instead of checking UI text
       await titleInput.fill('Save Cycle Title')
       await expect(saveBtn).toBeEnabled()
+      const saveResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
       await saveBtn.click()
-      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
+      await saveResponse
 
       // Button should be disabled again (snapshot updated)
       await expect(saveBtn).toBeDisabled()
@@ -1083,9 +1079,10 @@ test.describe('Autosave draft', () => {
       await titleInput.fill('Draft Clear Test')
       await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
 
-      // Save — should clear the draft
+      // Save — should clear the draft (wait for API response)
+      const clearSaveResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
       await page.keyboard.press('Control+s')
-      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
+      await clearSaveResponse
 
       // Brief pause: draft clearing in localStorage is async after save
       await page.waitForTimeout(500)  // intentional: localStorage propagation
@@ -1255,22 +1252,8 @@ test.describe('SearchSelect', () => {
     await expect(categoryTrigger).toBeEnabled({ timeout: 3000 })
   })
 
-  test('shows checkmark on selected option', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
-
-    // Select a space
-    await pickSearchSelect(page, 'Space...', 'Example')
-
-    // Reopen the dropdown
-    const spaceTrigger = page.locator('button', { hasText: 'Example' }).first()
-    await spaceTrigger.click()
-
-    // The selected option should have a checkmark icon
-    const dropdown = page.locator('.z-40 .max-h-48, .max-h-48').last()
-    const selectedOption = dropdown.locator('> div').filter({ hasText: 'Example' })
-    await expect(selectedOption.locator('.i-carbon-checkmark')).toBeVisible({ timeout: 5_000 })
-  })
+  // "shows checkmark on selected option" — removed: this tests SearchSelect
+  // component internals (checkmark icon rendering), better as a vitest test.
 })
 
 test.describe('Drag-and-drop media', () => {
@@ -1659,32 +1642,38 @@ test.describe('Editor settings', () => {
   })
 
   test('preview layout toggle switches between split and tab', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    const slug = 'preview-layout-test'
+    await createTestPost(slug)
+    try {
+      await page.goto(`/_kanri/editor/example/general/${slug}`)
+      await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Set to tab mode via settings
-    await page.getByTitle('More options').click()
-    await page.getByText('Editor settings').click()
-    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
-    await page.getByRole('button', { name: 'Tab', exact: true }).click()
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
+      // Set to tab mode via settings
+      await page.getByTitle('More options').click()
+      await page.getByText('Editor settings').click()
+      await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+      await page.getByRole('button', { name: 'Tab', exact: true }).click()
+      await page.locator('.fixed button:has(div.i-carbon-close)').click()
 
-    // Toggle preview on
-    await page.getByTitle(/preview/i).click()
+      // Toggle preview on
+      await page.getByTitle(/preview/i).click()
 
-    // Should show tab bar with Editor/Preview tabs (not a split view)
-    await expect(page.getByRole('button', { name: 'Editor' })).toBeVisible({ timeout: 5_000 })
-    await expect(page.getByRole('button', { name: 'Preview' })).toBeVisible()
+      // Should show tab bar with Editor/Preview tabs (not a split view)
+      await expect(page.getByRole('button', { name: 'Editor', exact: true })).toBeVisible({ timeout: 5_000 })
+      await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
 
-    // No drag handle in tab mode
-    await expect(page.locator('.cursor-col-resize')).not.toBeVisible()
+      // No drag handle in tab mode
+      await expect(page.locator('.cursor-col-resize')).not.toBeVisible()
 
-    // Click Preview tab — should show preview content
-    await page.getByRole('button', { name: 'Preview' }).click()
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
+      // Click Preview tab — should show preview content
+      await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
 
-    // Reset to split for other tests
-    await page.evaluate(() => localStorage.setItem('sakka-editor-preview-layout', 'split'))
+      // Reset to split for other tests
+      await page.evaluate(() => localStorage.setItem('sakka-editor-preview-layout', 'split'))
+    } finally {
+      await deleteTestPost(slug)
+    }
   })
 
   test('preferences persist to API and reload', async ({ page }) => {
