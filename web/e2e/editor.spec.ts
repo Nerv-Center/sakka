@@ -1,16 +1,34 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
+import { readFileSync } from 'fs'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
 import { pickSearchSelect } from './helpers'
 
+const __dirname = dirname(fileURLToPath(import.meta.url))
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
+function adminToken(): string {
+  const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
+  const entry = state.origins?.[0]?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
+  if (!entry) throw new Error('No sakka_token found in auth state')
+  return entry.value as string
+}
+
+function authHeaders(json = true): Record<string, string> {
+  return {
+    ...(json ? { 'Content-Type': 'application/json' } : {}),
+    Authorization: `Bearer ${adminToken()}`,
+  }
+}
 
 /** Create an isolated test post and return its slug. Caller must delete after. */
 async function createTestPost(slug: string, opts: { draft?: boolean; body?: string } = {}) {
   const title = slug.replace(/-/g, ' ')
   // Delete any leftover from a previous failed run
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
   const res = await fetch(`${API}/spaces/example/general/posts`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     body: JSON.stringify({
       title,
       slug,
@@ -25,7 +43,8 @@ async function createTestPost(slug: string, opts: { draft?: boolean; body?: stri
 }
 
 async function deleteTestPost(slug: string) {
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' })
+  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers: authHeaders(false) })
+  await fetch(`${API}/trash/example/general/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
 }
 
 
@@ -34,7 +53,7 @@ test.describe('Editor', () => {
     // Reset hello-world title in case a previous run left it modified
     await fetch(`${API}/spaces/example/general/posts/hello-world`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Hello World' }),
     })
 
@@ -125,7 +144,7 @@ test.describe('Publishing settings', () => {
     // Create a draft post via API
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Pub Test Draft', body: 'content', draft: true }),
     })
 
@@ -139,7 +158,7 @@ test.describe('Publishing settings', () => {
     await expect(page.locator('button').filter({ hasText: /^Publish$/ })).toBeVisible()
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/pub-test-draft`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/pub-test-draft`, { method: 'DELETE', headers: authHeaders(false) })
   })
 
   test('published post shows Save button', async ({ page }) => {
@@ -172,7 +191,7 @@ test.describe('Publishing settings', () => {
     // Create a draft post
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Schedule Test', body: 'content', draft: true }),
     })
 
@@ -191,7 +210,7 @@ test.describe('Publishing settings', () => {
     await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toBeVisible()
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/schedule-test`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/schedule-test`, { method: 'DELETE', headers: authHeaders(false) })
   })
 
   test('editable date persists after save', async ({ page }) => {
@@ -221,7 +240,7 @@ test.describe('Publishing settings', () => {
     // Restore original date
     await fetch(`${API}/spaces/example/general/posts/hello-world`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ date: '2026-01-01' }),
     })
   })
@@ -230,7 +249,7 @@ test.describe('Publishing settings', () => {
     // Create a sticky unlisted post via API
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({
         title: 'Indicator Test', body: 'content', draft: false,
         sticky: true, visibility: 'unlisted',
@@ -246,14 +265,14 @@ test.describe('Publishing settings', () => {
     await expect(row.getByText('Unlisted')).toBeVisible()
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/indicator-test`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/indicator-test`, { method: 'DELETE', headers: authHeaders(false) })
   })
 
   test('clicking Publish transitions draft to published', async ({ page }) => {
     // Create a fresh draft
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Publish Flow', body: 'test content', draft: true }),
     })
 
@@ -280,19 +299,19 @@ test.describe('Publishing settings', () => {
     await expect(page.getByText('Published')).toBeVisible({ timeout: 5000 })
 
     // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/publish-flow`)
+    const res = await fetch(`${API}/spaces/example/general/posts/publish-flow`, { headers: authHeaders(false) })
     const post = await res.json()
     expect(post.draft).toBe(false)
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/publish-flow`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/publish-flow`, { method: 'DELETE', headers: authHeaders(false) })
   })
 
   test('visibility change persists after save', async ({ page }) => {
     // Create a published post with default visibility (public)
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Vis Test', body: 'content', draft: false }),
     })
 
@@ -326,19 +345,19 @@ test.describe('Publishing settings', () => {
     await expect(page.locator('button', { hasText: 'Unlisted' }).first()).toBeVisible({ timeout: 5_000 })
 
     // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/vis-test`)
+    const res = await fetch(`${API}/spaces/example/general/posts/vis-test`, { headers: authHeaders(false) })
     const post = await res.json()
     expect(post.visibility).toBe('unlisted')
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/vis-test`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/vis-test`, { method: 'DELETE', headers: authHeaders(false) })
   })
 
   test('sticky toggle persists after save', async ({ page }) => {
     // Create a published post (sticky defaults to false)
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Sticky Test', body: 'content', draft: false }),
     })
 
@@ -375,19 +394,19 @@ test.describe('Publishing settings', () => {
     await expect(page.locator('button.rounded-full.bg-indigo-500')).toBeVisible()
 
     // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/sticky-test`)
+    const res = await fetch(`${API}/spaces/example/general/posts/sticky-test`, { headers: authHeaders(false) })
     const post = await res.json()
     expect(post.sticky).toBe(true)
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/sticky-test`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/sticky-test`, { method: 'DELETE', headers: authHeaders(false) })
   })
 
   test('scheduling a draft saves with publish_at and transitions to scheduled', async ({ page }) => {
     // Create a draft
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Schedule Flow', body: 'content', draft: true }),
     })
 
@@ -418,14 +437,14 @@ test.describe('Publishing settings', () => {
     await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
 
     // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/schedule-flow`)
+    const res = await fetch(`${API}/spaces/example/general/posts/schedule-flow`, { headers: authHeaders(false) })
     const post = await res.json()
     expect(post.draft).toBe(false)
     expect(post.publish_at).toBeTruthy()
     expect(new Date(post.publish_at).getFullYear()).toBe(2099)
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/schedule-flow`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/schedule-flow`, { method: 'DELETE', headers: authHeaders(false) })
   })
 })
 
@@ -590,7 +609,7 @@ test.describe('MergeView diff', () => {
     // Save again via PUT to create a second git version
     await fetch(`${API}/spaces/example/general/posts/${slug}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: slug.replace(/-/g, ' ') + ' v2' }),
     })
 
@@ -934,7 +953,7 @@ test.describe('Dirty tracking', () => {
     // Create a draft post via API
     await fetch(`${API}/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify({ title: 'Dirty Track Draft', body: 'content', draft: true }),
     })
 
@@ -951,7 +970,7 @@ test.describe('Dirty tracking', () => {
     await expect(page.getByRole('button', { name: 'Save Draft' })).toBeEnabled()
 
     // Clean up
-    await fetch(`${API}/spaces/example/general/posts/dirty-track-draft`, { method: 'DELETE' })
+    await fetch(`${API}/spaces/example/general/posts/dirty-track-draft`, { method: 'DELETE', headers: authHeaders(false) })
   })
 
   test('Ctrl+S is a no-op when nothing changed', async ({ page }) => {
@@ -1320,13 +1339,13 @@ test.describe('Drag-and-drop media', () => {
     await expect(cmContent).toContainText(`#media("/media/example/${filename}")`, { timeout: 10_000 })
 
     // Clean up: delete the uploaded file
-    await fetch(`${API}/media/example/${filename}`, { method: 'DELETE' })
+    await fetch(`${API}/media/example/${filename}`, { method: 'DELETE', headers: authHeaders(false) })
   })
 })
 
 test.describe('Snippet Toolbar', () => {
   test('GET /api/snippets returns built-in snippets', async () => {
-    const res = await fetch(`${API}/snippets`)
+    const res = await fetch(`${API}/snippets`, { headers: authHeaders(false) })
     expect(res.ok).toBe(true)
     const snippets = await res.json()
     expect(Array.isArray(snippets)).toBe(true)
