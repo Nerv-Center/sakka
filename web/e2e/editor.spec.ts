@@ -494,9 +494,12 @@ test.describe('Keyboard shortcuts', () => {
       await titleInput.fill('Ctrl S Shortcut Test')
       await expect(page.getByText('Unsaved')).toBeVisible()
 
-      // Save via Ctrl+S
+      // Save via Ctrl+S — wait for the actual PUT response
+      const saveResponse = page.waitForResponse(r =>
+        r.url().includes('/api/spaces/') && r.request().method() === 'PUT' && r.status() === 200
+      )
       await page.keyboard.press('Control+s')
-      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
+      await saveResponse
     } finally {
       await deleteTestPost(slug)
     }
@@ -554,9 +557,12 @@ test.describe('Keyboard shortcuts', () => {
       await editor.pressSequentially(' ', { delay: 10 })
       await expect(page.getByText('Unsaved')).toBeVisible()
 
-      // Save via Ctrl+S while CodeMirror has focus
+      // Save via Ctrl+S while CodeMirror has focus — wait for PUT response
+      const saveResponse = page.waitForResponse(r =>
+        r.url().includes('/api/spaces/') && r.request().method() === 'PUT' && r.status() === 200
+      )
       await page.keyboard.press('Control+s')
-      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
+      await saveResponse
     } finally {
       await deleteTestPost(slug)
     }
