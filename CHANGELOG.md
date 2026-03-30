@@ -2,6 +2,47 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.76.0 - 2026-03-30
+#### Features
+- (**engine**) add BuildQueue to serialize site rebuilds - (1d18d21) - 0xdev
+- (**engine**) add coalescing git commit queue - (1dd59f3) - 0xdev
+- (**engine**) implement interactive CLI setup command - (52e90ca) - 0xdev
+- (**engine**) add TOTP enrollment helpers with tests - (c825762) - 0xdev
+- (**engine**) add create_admin helper with tests - (9ea5de6) - 0xdev
+- (**engine**) add CLI setup subcommand stub - (dbf05a6) - 0xdev
+#### Bug Fixes
+- (**engine**) replace bare SHA256 with HMAC-SHA256 in canary tokens - (7e2b73c) - 0xdev
+#### Performance Improvements
+- (**engine**) run builds on dedicated OS thread, not blocking pool - (43c098f) - 0xdev
+- (**engine**) dedicate half-core rayon pool for site builds - (e54a550) - 0xdev
+#### Tests
+- (**engine**) add coverage for ct_check_totp_cli and validation boundaries - (266e5ed) - 0xdev
+- add 66 unit tests for security-critical handlers and DB ops - (71a2497) - 0xdev
+#### Refactoring
+- (**e2e**) convert 11 more API-testing E2E to 20 Rust handler tests - (9c92efd) - 0xdev
+- (**e2e**) convert 36 API-testing E2E tests to 19 Rust handler tests - (247d729) - 0xdev
+- (**e2e**) convert security.spec.ts from 38 E2E to Rust unit tests - (054a2de) - 0xdev
+- (**engine**) deduplicate sha256_hex, use sakka_auth canonical copy - (8a7f442) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) add qrcode crate for terminal QR rendering - (86d3d77) - 0xdev
+
+- - -
+
+## 0.90.0 - 2026-03-30
+### Package updates
+- engine bumped to engine-0.76.0
+### Global changes
+#### Features
+- (**engine**) add coalescing git commit queue - (1dd59f3) - 0xdev
+#### Bug Fixes
+- run container as non-root user - (98eb03f) - 0xdev
+#### Tests
+- (**e2e**) split CPU-heavy tests into @heavy tag with 1-worker CI step - (5852d5a) - 0xdev
+#### Continuous Integration
+- split E2E into smoke (every push) and full (tags only) - (8cdcbc4) - 0xdev
+
+- - -
+
 ## engine-0.75.2 - 2026-03-29
 #### Bug Fixes
 - use localhost IP in all auth tests - (e1bc52e) - 0xdev
