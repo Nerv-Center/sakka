@@ -991,32 +991,33 @@ test.describe('Dirty tracking', () => {
   })
 
   test('save disables button until next change', async ({ page }) => {
-    const slug = 'save-disable-cycle-test'
-    await createTestPost(slug)
-    try {
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      const titleInput = page.locator('input[placeholder="Post title"]')
-      await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
 
-      const saveBtn = page.getByRole('button', { name: 'Save' })
+    // Mock the save API — instant success, no server contention
+    await page.route('**/api/spaces/example/general/posts/hello-world', route => {
+      if (route.request().method() === 'PUT') {
+        route.fulfill({ status: 200, json: { slug: 'hello-world' } })
+      } else {
+        route.fallback()
+      }
+    })
 
-      // Edit and save — wait for API response instead of checking UI text
-      await titleInput.fill('Save Cycle Title')
-      await expect(saveBtn).toBeEnabled()
-      const saveResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
-      await saveBtn.click()
-      await saveResponse
+    const saveBtn = page.getByRole('button', { name: 'Save' })
 
-      // Button should be disabled again (snapshot updated)
-      await expect(saveBtn).toBeDisabled()
+    // Edit and save
+    await titleInput.fill('Save Cycle Title')
+    await expect(saveBtn).toBeEnabled()
+    await saveBtn.click()
 
-      // Edit again — button re-enables
-      await titleInput.fill('Save Cycle Title 2')
-      await expect(saveBtn).toBeEnabled()
-      await expect(page.getByText('Unsaved')).toBeVisible()
-    } finally {
-      await deleteTestPost(slug)
-    }
+    // Button should be disabled again (snapshot updated after mock response)
+    await expect(saveBtn).toBeDisabled({ timeout: 5_000 })
+
+    // Edit again — button re-enables
+    await titleInput.fill('Save Cycle Title 2')
+    await expect(saveBtn).toBeEnabled()
+    await expect(page.getByText('Unsaved')).toBeVisible()
   })
 
   test('body edits in CodeMirror enable save', async ({ page }) => {
@@ -1397,28 +1398,38 @@ test.describe('Snippet Toolbar', () => {
 
 test.describe('Editor toolbar redesign', () => {
   test('top bar shows compact layout with icon toggles and overflow menu', async ({ page }) => {
-    const slug = 'toolbar-layout-test'
-    await createTestPost(slug)
-    try {
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      const titleInput = page.locator('input[placeholder="Post title"]')
-      await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+    // Mock the post API so this test doesn't depend on real server state
+    await page.route('**/api/spaces/example/general/posts/hello-world', route => {
+      if (route.request().method() === 'GET') {
+        route.fulfill({
+          status: 200,
+          json: {
+            title: 'Hello World', slug: 'hello-world', body: '= Hello',
+            date: '2026-01-01', draft: false, tags: [], summary: '',
+            visibility: 'public', sticky: false,
+          },
+        })
+      } else {
+        route.fallback()
+      }
+    })
 
-      // Back button
-      await expect(page.getByTitle('Back to posts')).toBeVisible()
-      // Breadcrumb shows slug (rendered after post loads)
-      await expect(page.locator('.path-seg-current').first()).toContainText(slug)
-      // Preview toggle (icon button)
-      await expect(page.getByTitle(/preview/i)).toBeVisible()
-      // Sidebar toggle (icon button)
-      await expect(page.getByTitle(/sidebar/i)).toBeVisible()
-      // Overflow menu
-      await expect(page.getByTitle('More options')).toBeVisible()
-      // Save button
-      await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
-    } finally {
-      await deleteTestPost(slug)
-    }
+    await page.goto('/_kanri/editor/example/general/hello-world')
+    const titleInput = page.locator('input[placeholder="Post title"]')
+    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+
+    // Back button
+    await expect(page.getByTitle('Back to posts')).toBeVisible()
+    // Breadcrumb shows slug
+    await expect(page.locator('.path-seg-current').first()).toContainText('hello-world')
+    // Preview toggle (icon button)
+    await expect(page.getByTitle(/preview/i)).toBeVisible()
+    // Sidebar toggle (icon button)
+    await expect(page.getByTitle(/sidebar/i)).toBeVisible()
+    // Overflow menu
+    await expect(page.getByTitle('More options')).toBeVisible()
+    // Save button
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
   })
 
   test('overflow menu contains publish settings, license, cover, layout, delete', async ({ page }) => {
