@@ -19,8 +19,8 @@ test.describe('Theme Editor - Save Persistence', () => {
     await page.goto(`/_kanri/themes/${THEME}`)
     await expect(page.locator('.ui-editor')).toBeVisible()
 
-    // Read the current saved color
-    const hexInput = page.locator('input[data-var="bg"]')
+    // Read the current saved color (fg is in the default Colors group)
+    const hexInput = page.locator('input[data-var="fg"]')
     await expect(hexInput).toBeVisible({ timeout: 10_000 })
     const savedColor = await hexInput.inputValue()
 
@@ -34,7 +34,7 @@ test.describe('Theme Editor - Save Persistence', () => {
     await expect(hexInput).toHaveValue(tempColor)
 
     // Click Reset
-    const resetBtn = page.getByRole('button', { name: 'Reset' })
+    const resetBtn = page.getByRole('button', { name: 'Reset', exact: true })
     await expect(resetBtn).toBeVisible()
     await resetBtn.click()
 

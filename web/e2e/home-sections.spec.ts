@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Home Sections', () => {
+  // All tests modify the same shared home-sections config — must run serially
+  test.describe.configure({ mode: 'serial' })
   test('add section creates a new card', async ({ page }) => {
     await page.goto('/_kanri/home-sections')
     await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()

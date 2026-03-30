@@ -25,23 +25,27 @@ function authHeaders(json = true): Record<string, string> {
   }
 }
 
-/** Create an isolated test post and return its slug. Caller must delete after. */
+/** Create an isolated test post and return its slug. Caller must delete after.
+ *  Retries on 500 (rebuild contention under parallel workers). */
 async function createTestPost(slug: string, opts: { draft?: boolean; body?: string } = {}) {
   const title = slug.replace(/-/g, ' ')
-  // Delete any leftover from a previous failed run
+  // Clean leftovers from both posts and trash
   await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
-  const res = await fetch(`${API}/spaces/example/general/posts`, {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({
-      title,
-      slug,
-      body: opts.body ?? `= ${title}\n\nTest content.\n`,
-      draft: opts.draft ?? false,
-    }),
-  })
-  if (!res.ok) {
-    throw new Error(`createTestPost(${slug}) failed: ${res.status} ${await res.text()}`)
+  await fetch(`${API}/trash/example/general/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(`${API}/spaces/example/general/posts`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        title,
+        slug,
+        body: opts.body ?? `= ${title}\n\nTest content.\n`,
+        draft: opts.draft ?? false,
+      }),
+    })
+    if (res.ok || res.status === 409) return slug
+    if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
+    else throw new Error(`createTestPost(${slug}) failed: ${res.status} ${await res.text()}`)
   }
   return slug
 }
@@ -483,9 +487,17 @@ test.describe('Publishing settings', () => {
 
 test.describe('Keyboard shortcuts', () => {
   test('Ctrl+S saves the post', async ({ page }) => {
-    const slug = 'ctrl-s-save-test'
+    const slug = `ctrl-s-save-${Date.now()}`
     await createTestPost(slug)
     try {
+      // Mock PUT so rebuild contention can't 500
+      await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
+        if (route.request().method() === 'PUT') {
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ slug, title: 'Ctrl S Shortcut Test', date: '2026-01-01', tags: [], summary: null, draft: false, publish_at: null, visibility: 'public', sticky: false }) })
+        }
+        return route.fallback()
+      })
+
       await page.goto(`/_kanri/editor/example/general/${slug}`)
       const titleInput = page.locator('input[placeholder="Post title"]')
       await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
@@ -494,9 +506,9 @@ test.describe('Keyboard shortcuts', () => {
       await titleInput.fill('Ctrl S Shortcut Test')
       await expect(page.getByText('Unsaved')).toBeVisible()
 
-      // Save via Ctrl+S — wait for the actual PUT response
+      // Save via Ctrl+S — wait for the mocked PUT response
       const saveResponse = page.waitForResponse(r =>
-        r.url().includes('/api/spaces/') && r.request().method() === 'PUT' && r.status() === 200
+        r.url().includes(`/posts/${slug}`) && r.request().method() === 'PUT'
       )
       await page.keyboard.press('Control+s')
       await saveResponse

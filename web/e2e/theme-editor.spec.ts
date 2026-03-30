@@ -293,12 +293,18 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
+    // Reset any leftover dirty state from parallel test runs
+    const resetBtn = page.getByRole('button', { name: 'Reset' })
+    if (await resetBtn.isVisible().catch(() => false)) {
+      await resetBtn.click()
+    }
+
     // Open the SearchSelect scope picker and choose Login / Register
     await page.getByRole('button', { name: /All pages/ }).click()
     await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
     await page.getByRole('button', { name: 'Body' }).click()
 
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible({ timeout: 5000 })
 
     // Click a preset
     await page.locator('.bp-preset').filter({ hasText: 'Mondrian' }).click()
@@ -386,12 +392,10 @@ test.describe('Theme CRUD', () => {
     await expect(page.getByText(THEME)).toBeVisible({ timeout: 5000 })
   })
 
-  test('delete a theme via UI', async ({ page }) => {
-    // Ensure theme exists
-    await fetch(`http://localhost:${port}/api/themes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: THEME, from: 'default' }),
+  test('delete a theme via UI', async ({ page, request }) => {
+    // Ensure theme exists (request fixture carries auth from storageState)
+    await request.post(`http://localhost:${port}/api/themes`, {
+      data: { name: THEME, from: 'default' },
     })
 
     await page.goto('/_kanri/themes')
@@ -400,8 +404,9 @@ test.describe('Theme CRUD', () => {
     // Handle the confirm dialog
     page.on('dialog', dialog => dialog.accept())
 
-    // Click delete on the theme row (use title to find the right button)
-    await page.getByTitle('Delete').click()
+    // Click delete scoped to the row containing our theme name
+    const row = page.locator('.theme-card, tr', { hasText: THEME })
+    await row.getByTitle('Delete').click()
 
     // Theme should disappear
     await expect(page.getByText(THEME)).not.toBeVisible({ timeout: 5000 })
