@@ -70,6 +70,11 @@ RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
 
 COPY --from=backend /app/target/release/sakka /usr/local/bin/sakka
 
+# Run as non-root user for security
+RUN useradd -r -s /sbin/nologin -d /site sakka && \
+    mkdir -p /site && chown sakka:sakka /site
+USER sakka
+
 # Project directory — mount your sakka site here
 WORKDIR /site
 VOLUME /site
