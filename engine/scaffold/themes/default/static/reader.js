@@ -345,3 +345,13 @@
     }, { passive: true });
     updateSpy();
 })();
+
+// "Show all" buttons (wiki lane overflow)
+document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-action="show-all"]');
+    if (!btn) return;
+    btn.parentElement.querySelectorAll('.wiki-lane-page--hidden').forEach(function (el) {
+        el.classList.remove('wiki-lane-page--hidden');
+    });
+    btn.remove();
+});

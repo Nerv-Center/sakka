@@ -75,7 +75,7 @@
                     </a>
                     {% endfor %}
                     {% if cat.extra_count > 0 %}
-                    <button class="wiki-lane-more" onclick="this.parentElement.querySelectorAll('.wiki-lane-page--hidden').forEach(function(el){el.classList.remove('wiki-lane-page--hidden')});this.remove()">+{{ cat.extra_count }} more</button>
+                    <button class="wiki-lane-more" data-action="show-all">+{{ cat.extra_count }} more</button>
                     {% endif %}
                 </div>
                 {% endif %}
