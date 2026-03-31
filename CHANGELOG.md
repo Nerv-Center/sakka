@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.79.0 - 2026-03-31
+#### Features
+- add CDN backend selector to space editor UI - (e03a6b6) - 0xdev
+
+- - -
+
+## engine-0.78.0 - 2026-03-31
+#### Features
+- (**engine**) per-space CDN backend selection - (d8da042) - 0xdev
+- add CDN backend selector to space editor UI - (e03a6b6) - 0xdev
+#### Performance Improvements
+- (**engine**) make PostgreSQL pool max_connections configurable - (244abe4) - 0xdev
+- simplify vintage image filter from 4 operations to 1 - (61c1296) - 0xdev
+
+- - -
+
+## 0.92.0 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.78.0
+- web bumped to web-0.79.0
+### Global changes
+
+- - -
+
 ## web-0.78.0 - 2026-03-31
 #### Features
 - migrate session auth from localStorage Bearer to HttpOnly cookies - (12e7042) - 0xdev
