@@ -31,7 +31,7 @@ webauthn-rs = { version = "0.5", features = ["resident-key-support", "conditiona
 [dev-dependencies]
 tokio    = { version = "1", features = ["rt", "macros"] }
 tempfile = "3"
-bcrypt   = "0.18.0"
+bcrypt   = "0.19"
 filetime = "0.2"
 
 [features]
