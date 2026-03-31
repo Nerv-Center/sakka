@@ -189,6 +189,7 @@ mod tests {
             output_dir:        tmp.join("public"),
             api_token_hash:    Some("test-share-secret".to_string()),
             share_secret:      "test-share-secret".into(),
+            is_https:          false,
             media_backends,
             default_backend,
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
