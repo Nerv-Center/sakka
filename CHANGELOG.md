@@ -2,6 +2,23 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.78.1 - 2026-03-31
+#### Bug Fixes
+- (**engine**) add backend_name to all test SpaceConfig constructions - (991304a) - 0xdev
+
+- - -
+
+## 0.92.1 - 2026-03-31
+### Package updates
+- engine bumped to engine-0.78.1
+### Global changes
+#### Bug Fixes
+- (**engine**) add backend_name to all test SpaceConfig constructions - (991304a) - 0xdev
+#### Miscellaneous Chores
+- add build verification to cog pre-bump hooks - (944f653) - 0xdev
+
+- - -
+
 ## web-0.79.0 - 2026-03-31
 #### Features
 - add CDN backend selector to space editor UI - (e03a6b6) - 0xdev
