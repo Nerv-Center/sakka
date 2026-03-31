@@ -16,6 +16,10 @@ pub struct HeadersConfig {
 }
 
 /// Default CSP — no inline scripts needed (all scripts are external files).
+/// `style-src 'unsafe-inline'` is required for dynamic inline `style=""`
+/// attributes on template elements (cover images, section backgrounds).
+/// Injected `<style>` tags (the actual CSS exfiltration vector) are stripped
+/// by ammonia's HTML sanitizer before content reaches the reader.
 const DEFAULT_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'";
 
 pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
