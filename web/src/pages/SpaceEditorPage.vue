@@ -161,7 +161,7 @@ const pickerCat = computed(() => {
 })
 
 const { loading } = usePageLoad(async () => {
-  const [spaceData, settings, cats, spaces, backends] = await Promise.all([
+  const [spaceData, settings, cats, spaces, , backends] = await Promise.all([
     getSpace(slug),
     getSettings(),
     listCategories(slug),
@@ -395,7 +395,7 @@ async function handleDeleteCategory(
             </div>
             <div>
               <label class="text-xs text-gray-500 block mb-1">Type</label>
-              <SearchSelect v-model="spaceType" :options="spaceTypeOptions" placeholder="Select type..." />
+              <SearchSelect v-model="spaceType" :options="spaceTypeOptions" placeholder="Select type..." :clearable="false" :searchable="false" />
             </div>
           </div>
         </SectionCard>
@@ -448,7 +448,7 @@ async function handleDeleteCategory(
           <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Media</h3>
           <div>
             <label class="text-xs text-gray-500 block mb-1">Storage backend</label>
-            <SearchSelect v-model="spaceBackendName" :options="backendOptions" placeholder="Site default" />
+            <SearchSelect v-model="spaceBackendName" :options="backendOptions" placeholder="Site default" :clearable="false" pinned="" />
             <p class="text-xs text-gray-400 mt-1">
               Media URLs in this space use the selected backend's public URL. Requires a site rebuild to take effect.
             </p>
@@ -460,7 +460,7 @@ async function handleDeleteCategory(
           <div class="space-y-3">
             <div>
               <label class="text-xs text-gray-500 block mb-1">Theme</label>
-              <SearchSelect v-model="spaceTheme" :options="themeOptions" placeholder="Select theme..." />
+              <SearchSelect v-model="spaceTheme" :options="themeOptions" placeholder="Select theme..." :clearable="false" pinned="" />
             </div>
             <div v-if="spaceType === 'blog'">
               <label class="text-xs text-gray-500 block mb-1">Layout</label>
@@ -568,15 +568,22 @@ async function handleDeleteCategory(
               ></button>
 
               <!-- Icon -->
-              <button
-                class="cat-icon-btn"
-                :title="cat.icon ? 'Change icon (right-click to remove)' : 'Set icon'"
-                @click="openIconPicker(cat)"
-                @contextmenu.prevent="cat.icon ? clearIcon(cat) : openIconPicker(cat)"
-              >
-                <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
-                <div v-else class="i-carbon-image text-xs text-gray-300"></div>
-              </button>
+              <div class="relative">
+                <button
+                  class="cat-icon-btn"
+                  title="Set icon"
+                  @click="openIconPicker(cat)"
+                >
+                  <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
+                  <div v-else class="i-carbon-image text-xs text-gray-300"></div>
+                </button>
+                <button
+                  v-if="cat.icon"
+                  class="cat-icon-remove"
+                  title="Remove icon"
+                  @click="clearIcon(cat)"
+                >&times;</button>
+              </div>
 
               <!-- Name (editable) -->
               <div class="flex-1 min-w-0">
@@ -751,6 +758,29 @@ async function handleDeleteCategory(
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.cat-icon-remove {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ef4444;
+  color: white;
+  font-size: 10px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.relative:hover .cat-icon-remove {
+  opacity: 1;
 }
 .cat-color-swatch {
   width: 1.25rem;
