@@ -43,6 +43,17 @@ const MAX_LSP_CONNECTIONS: usize = 5;
 /// prevents exhausting tokio's blocking thread pool under upload bursts.
 const MAX_CONVERSION_TASKS: usize = 4;
 
+// ── Rate limiting & backoff defaults ────────────────────────────────────────
+const RATE_LIMIT_GENERAL: (u32, u64)  = (600, 60);       // 600 req / 60 s
+const RATE_LIMIT_AUTH: (u32, u64)     = (10, 15 * 60);   // 10 req / 15 min
+const RATE_LIMIT_WRITE: (u32, u64)    = (60, 60);        // 60 req / 60 s
+const BACKOFF_MAX_DELAY_SECS: u64     = 60;
+const BACKOFF_EXPIRY_SECS: u64        = 1800;             // 30 min
+const BACKOFF_MAX_ENTRIES: usize      = 10_000;
+const COMMIT_QUEUE_WINDOW_MS: u64     = 300;
+const IP_REP_DEFAULT_THRESHOLD: u8    = 80;
+const IP_REP_CACHE_TTL_SECS: u64     = 3600;
+
 /// Resolved OIDC / OAuth2 provider ready for use in request handlers.
 /// Computed once at startup from `sakka.toml` and cached for the server lifetime.
 #[derive(Clone)]
@@ -525,13 +536,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             api_token_hash: config.api_token_hash,
             media_backends,
             default_backend,
-            rate_limiter: RateLimiter::new(600, std::time::Duration::from_secs(60)),
-            auth_rate_limiter: RateLimiter::new(10, std::time::Duration::from_secs(15 * 60)),
-            write_rate_limiter: RateLimiter::new(60, std::time::Duration::from_secs(60)),
+            rate_limiter: RateLimiter::new(RATE_LIMIT_GENERAL.0, std::time::Duration::from_secs(RATE_LIMIT_GENERAL.1)),
+            auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
+            write_rate_limiter: RateLimiter::new(RATE_LIMIT_WRITE.0, std::time::Duration::from_secs(RATE_LIMIT_WRITE.1)),
             login_backoff: Arc::new(LoginBackoff::new(
-                std::time::Duration::from_secs(60),   // max delay: 60s
-                std::time::Duration::from_secs(1800),  // expiry: 30 min
-                10_000,                                 // max tracked usernames
+                std::time::Duration::from_secs(BACKOFF_MAX_DELAY_SECS),
+                std::time::Duration::from_secs(BACKOFF_EXPIRY_SECS),
+                BACKOFF_MAX_ENTRIES,
             )),
             package_cache: Arc::new(PackageCache::new()),
             pool: pool.clone(),
@@ -558,7 +569,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             )),
             commit_queue: sakka_git::CommitQueue::spawn(
                 project_dir.clone(),
-                std::time::Duration::from_millis(300),
+                std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
             ),
             build_queue: crate::builder::BuildQueue::new(
                 project_dir.clone(),
@@ -584,37 +595,37 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // Load IP reputation config from DB settings
         {
             use sakka_db::settings as s;
-            let enabled = s::get(&pool, s::IP_REPUTATION_ENABLED).await
-                .ok().flatten().map(|v| v == "true").unwrap_or(false);
+
+            /// Load an optional non-empty string setting from the DB.
+            async fn load_setting(pool: &db::Pool, key: &str) -> Option<String> {
+                s::get(pool, key).await.ok().flatten().filter(|v| !v.is_empty())
+            }
+            async fn load_bool(pool: &db::Pool, key: &str) -> bool {
+                load_setting(pool, key).await.map(|v| v == "true").unwrap_or(false)
+            }
+            async fn load_csv(pool: &db::Pool, key: &str) -> Vec<String> {
+                load_setting(pool, key).await
+                    .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
+                    .unwrap_or_default()
+            }
+
+            let enabled = load_bool(&pool, s::IP_REPUTATION_ENABLED).await;
             if enabled {
                 let config = sakka_security::ip_reputation::IpReputationConfig {
                     enabled: true,
-                    block_threshold: s::get(&pool, s::IP_REPUTATION_THRESHOLD).await
-                        .ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(80),
-                    cache_ttl_secs: 3600,
-                    abuseipdb_key: s::get(&pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await
-                        .ok().flatten().filter(|k| !k.is_empty()),
-                    crowdsec_url: s::get(&pool, s::IP_REPUTATION_CROWDSEC_URL).await
-                        .ok().flatten().filter(|k| !k.is_empty()),
-                    crowdsec_key: s::get(&pool, s::IP_REPUTATION_CROWDSEC_KEY).await
-                        .ok().flatten().filter(|k| !k.is_empty()),
-                    getipintel_email: s::get(&pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await
-                        .ok().flatten().filter(|k| !k.is_empty()),
+                    block_threshold: load_setting(&pool, s::IP_REPUTATION_THRESHOLD).await
+                        .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
+                    cache_ttl_secs: IP_REP_CACHE_TTL_SECS,
+                    abuseipdb_key:    load_setting(&pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await,
+                    crowdsec_url:     load_setting(&pool, s::IP_REPUTATION_CROWDSEC_URL).await,
+                    crowdsec_key:     load_setting(&pool, s::IP_REPUTATION_CROWDSEC_KEY).await,
+                    getipintel_email: load_setting(&pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await,
                     skip_private: true,
-                    block_tor: s::get(&pool, s::IP_REPUTATION_BLOCK_TOR).await
-                        .ok().flatten().map(|v| v == "true").unwrap_or(false),
-                    block_vpn: s::get(&pool, s::IP_REPUTATION_BLOCK_VPN).await
-                        .ok().flatten().map(|v| v == "true").unwrap_or(false),
-                    geoip_path: s::get(&pool, "geoip.mmdb_path").await
-                        .ok().flatten().filter(|p| !p.is_empty()),
-                    geoip_blocked_countries: s::get(&pool, "geoip.blocked_countries").await
-                        .ok().flatten()
-                        .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
-                        .unwrap_or_default(),
-                    geoip_allowed_countries: s::get(&pool, "geoip.allowed_countries").await
-                        .ok().flatten()
-                        .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
-                        .unwrap_or_default(),
+                    block_tor: load_bool(&pool, s::IP_REPUTATION_BLOCK_TOR).await,
+                    block_vpn: load_bool(&pool, s::IP_REPUTATION_BLOCK_VPN).await,
+                    geoip_path:              load_setting(&pool, "geoip.mmdb_path").await,
+                    geoip_blocked_countries: load_csv(&pool, "geoip.blocked_countries").await,
+                    geoip_allowed_countries: load_csv(&pool, "geoip.allowed_countries").await,
                 };
                 if let Some(checker) = sakka_security::ip_reputation::IpReputationChecker::new(&config) {
                     // Safety: we just created state with Arc::new, this is the only reference

@@ -216,20 +216,17 @@ pub fn build(
     }
 
     // Directory pages (only rendered when spaces of that type exist)
-    if let Ok(html) = pages::render_blogs_directory(&templates, &graph) {
-        let dir = output_dir.join("blogs");
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), bar(&html, None, None, "/blogs"))?;
-    }
-    if let Ok(html) = pages::render_wikis_directory(&templates, &graph) {
-        let dir = output_dir.join("wikis");
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), bar(&html, None, None, "/wikis"))?;
-    }
-    if let Ok(html) = pages::render_notes_directory(&templates, &graph) {
-        let dir = output_dir.join("notes");
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join("index.html"), bar(&html, None, None, "/notes"))?;
+    let directory_renderers: &[(&str, fn(&TemplateEngine, &ContentGraph) -> Result<String>)] = &[
+        ("blogs", pages::render_blogs_directory),
+        ("wikis", pages::render_wikis_directory),
+        ("notes", pages::render_notes_directory),
+    ];
+    for (kind, render_fn) in directory_renderers {
+        if let Ok(html) = render_fn(&templates, &graph) {
+            let dir = output_dir.join(kind);
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(dir.join("index.html"), bar(&html, None, None, &format!("/{kind}")))?;
+        }
     }
 
     // Global RSS feed
