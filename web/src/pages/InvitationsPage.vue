@@ -1,10 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import { toErrorMessage } from '@/utils/error'
-import { listInvitations, createInvitation, updateInvitation, revokeInvitation, purgeExpiredInvitations, listInvitationThemes } from '@/api/client'
-import { usePageLoad } from '@/composables/usePageLoad'
-import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
-import type { InvitationEntry, StatusCounts, CreateInvitationResponse, CreateInvitationPayload, ThemeInfo } from '@/api/types'
+import { useInvitationCrud } from '@/composables/useInvitationCrud'
+import { useInvitationForm } from '@/composables/useInvitationForm'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -13,246 +9,24 @@ import DataTable from '@/components/ui/DataTable.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 
-const allInvitations = ref<InvitationEntry[]>([])
-const counts = ref<StatusCounts>({ active: 0, used: 0, expired: 0 })
-const themes = ref<ThemeInfo[]>([])
-const error = ref('')
+const {
+  allInvitations, counts, themes, error, loading,
+  showCreate, selectedInvitation, panelMode, activeTab,
+  table,
+  selectInvitation: rawSelectInvitation, backToCreate,
+  handleRevoke, handlePurge,
+  isActive, statusVariant, statusLabel, formatRelative, formatDate,
+} = useInvitationCrud()
 
-const showCreate = ref(true)
-const creating = ref(false)
-const created = ref<CreateInvitationResponse & { url: string } | null>(null)
-const selectedInvitation = ref<InvitationEntry | null>(null)
+const {
+  formType, formIdentityValue, formRole, formScopeType,
+  formScopeValue, formMaxUses, formTheme, formMessage, showAdvanced,
+  creating, created, createdUrls, resetForm, handleCreate, copyUrl,
+  editing, editForm, editSaving, startEdit, cancelEdit, saveEdit,
+} = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, error })
 
-/** URLs for recently created invitations (keyed by token_hash). These only
- *  exist in memory for the current session — the raw token is never stored. */
-const createdUrls = new Map<string, string>()
-
-/** Right panel mode: 'create' form or 'detail' view */
-const panelMode = ref<'create' | 'detail'>('create')
-
-// ── Edit mode state ──
-const editing = ref(false)
-const editForm = ref({ role: '', scope_type: '', scope_value: '', max_uses: 1, theme: '', message: '' })
-const editSaving = ref(false)
-
-function startEdit() {
-  if (!selectedInvitation.value) return
-  const inv = selectedInvitation.value
-  editForm.value = {
-    role: inv.role,
-    scope_type: inv.scope_type,
-    scope_value: inv.scope_value ?? '',
-    max_uses: inv.max_uses,
-    theme: inv.theme ?? '',
-    message: inv.message ?? '',
-  }
-  editing.value = true
-}
-
-function cancelEdit() {
-  editing.value = false
-}
-
-async function saveEdit() {
-  if (!selectedInvitation.value) return
-  editSaving.value = true
-  try {
-    const f = editForm.value
-    const updated = await updateInvitation(selectedInvitation.value.token_hash, {
-      role: f.role,
-      scope_type: f.scope_type,
-      scope_value: f.scope_value || undefined,
-      max_uses: f.max_uses,
-      theme: f.theme || undefined,
-      message: f.message || undefined,
-    })
-    // Update in the list
-    const idx = allInvitations.value.findIndex(i => i.token_hash === updated.token_hash)
-    if (idx !== -1) allInvitations.value[idx] = updated
-    selectedInvitation.value = updated
-    editing.value = false
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update invitation')
-  } finally {
-    editSaving.value = false
-  }
-}
-
-function selectInvitation(inv: InvitationEntry) {
-  selectedInvitation.value = inv
-  editing.value = false
-  panelMode.value = 'detail'
-  showCreate.value = true
-}
-
-function backToCreate() {
-  selectedInvitation.value = null
-  panelMode.value = 'create'
-}
-
-
-const formType = ref<'url' | 'email' | 'oauth'>('url')
-const formIdentityValue = ref('')
-const formRole = ref('author')
-const formScopeType = ref('site')
-const formScopeValue = ref('')
-const formMaxUses = ref(1)
-const formTheme = ref('')
-const formMessage = ref('')
-const showAdvanced = ref(false)
-
-const activeTab = ref<'all' | 'active' | 'used' | 'expired'>('all')
-
-const { loading } = usePageLoad(async () => {
-  const [invResp, themeList] = await Promise.all([
-    listInvitations(),
-    listInvitationThemes(),
-  ])
-  allInvitations.value = invResp.invitations
-  counts.value = invResp.counts
-  themes.value = themeList
-}, error)
-
-// Tab filter
-const tabFiltered = computed(() => {
-  const now = Date.now() / 1000
-  return allInvitations.value.filter(inv => {
-    if (activeTab.value === 'active') return inv.use_count < inv.max_uses && inv.expires_at > now
-    if (activeTab.value === 'used') return inv.use_count >= inv.max_uses
-    if (activeTab.value === 'expired') return inv.expires_at <= now && inv.use_count < inv.max_uses
-    return true
-  })
-})
-
-// DataTable
-const columns: ColumnDef[] = [
-  { key: 'identity_value', label: 'Recipient', sortable: true },
-  { key: 'role', label: 'Role', sortable: true },
-  { key: 'scope_type', label: 'Scope', sortable: true },
-  { key: 'status', label: 'Status', sortable: false },
-  { key: 'use_count', label: 'Uses', sortable: true },
-  { key: 'expires_at', label: 'Expires', sortable: true },
-  { key: '_actions', label: '', sortable: false },
-]
-
-const table = useDataTable<InvitationEntry>({
-  rows: tabFiltered,
-  columns,
-  keyFn: r => r.token_hash,
-  searchFields: ['identity_value', 'email', 'token_hash', 'role', 'scope_type', 'scope_value'],
-  defaultSort: { column: 'expires_at', direction: 'desc' },
-  pageSize: 50,
-})
-
-// Reset page when tab changes
-watch(activeTab, () => table.goToPage(0))
-
-function resetForm() {
-  formType.value = 'url'
-  formIdentityValue.value = ''
-  formRole.value = 'author'
-  formScopeType.value = 'site'
-  formScopeValue.value = ''
-  formMaxUses.value = 1
-  formTheme.value = ''
-  formMessage.value = ''
-  showAdvanced.value = false
-  created.value = null
-}
-
-async function handleCreate() {
-  error.value = ''
-  creating.value = true
-  created.value = null
-  try {
-    const payload: CreateInvitationPayload = {
-      role: formRole.value,
-      scope_type: formScopeType.value,
-      max_uses: formMaxUses.value,
-    }
-    if (formType.value === 'email') {
-      payload.identity_type = 'email'
-      payload.identity_value = formIdentityValue.value.trim()
-      payload.email = formIdentityValue.value.trim()
-    } else if (formType.value === 'oauth') {
-      payload.identity_type = 'oauth'
-      payload.identity_value = formIdentityValue.value.trim()
-    }
-    if (formScopeType.value !== 'site' && formScopeValue.value.trim()) {
-      payload.scope_value = formScopeValue.value.trim()
-    }
-    if (formTheme.value) payload.theme = formTheme.value
-    if (formMessage.value.trim()) payload.message = formMessage.value.trim()
-
-    const resp = await createInvitation(payload)
-    const url = `${window.location.origin}/invite/${encodeURIComponent(resp.token)}`
-    created.value = { ...resp, url }
-    createdUrls.set(resp.token_hash, url)
-
-    const listResp = await listInvitations()
-    allInvitations.value = listResp.invitations
-    counts.value = listResp.counts
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to create invitation')
-  } finally {
-    creating.value = false
-  }
-}
-
-async function handleRevoke(tokenHash: string) {
-  error.value = ''
-  try {
-    await revokeInvitation(tokenHash)
-    allInvitations.value = allInvitations.value.filter(i => i.token_hash !== tokenHash)
-    counts.value = { ...counts.value, active: Math.max(0, counts.value.active - 1) }
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to revoke invitation')
-  }
-}
-
-async function handlePurge() {
-  error.value = ''
-  try {
-    await purgeExpiredInvitations()
-    const resp = await listInvitations()
-    allInvitations.value = resp.invitations
-    counts.value = resp.counts
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to purge')
-  }
-}
-
-function isActive(inv: InvitationEntry) {
-  return inv.use_count < inv.max_uses && inv.expires_at * 1000 > Date.now()
-}
-
-function statusVariant(inv: InvitationEntry): string {
-  if (inv.use_count >= inv.max_uses) return 'published'
-  if (inv.expires_at * 1000 <= Date.now()) return 'unlisted'
-  return 'indigo'
-}
-
-function statusLabel(inv: InvitationEntry): string {
-  if (inv.use_count >= inv.max_uses) return 'used'
-  if (inv.expires_at * 1000 <= Date.now()) return 'expired'
-  return 'active'
-}
-
-function formatRelative(ts: number) {
-  const diff = ts * 1000 - Date.now()
-  if (diff < 0) return 'expired'
-  const days = Math.floor(diff / 86400000)
-  const hours = Math.floor((diff % 86400000) / 3600000)
-  if (days > 0) return `${days}d ${hours}h`
-  return `${hours}h`
-}
-
-function formatDate(ts: number) {
-  return new Date(ts * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
-}
-
-function copyUrl() {
-  if (created.value) navigator.clipboard.writeText(created.value.url)
+function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
+  rawSelectInvitation(inv, () => { editing.value = false })
 }
 </script>
 
