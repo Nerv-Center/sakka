@@ -131,7 +131,7 @@ pub async fn create_share_link(
 
     let nonce =
         sakka_db::post_access::ensure_share_nonce(&state.pool, &space, &category, &slug).await?;
-    let ttl = body.ttl_hours.unwrap_or(72);
+    let ttl = body.ttl_hours.unwrap_or(24);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -481,8 +481,8 @@ mod tests {
         .await
         .unwrap();
 
-        // Default TTL is 72 hours = 259200 seconds
-        let expected = now + 72 * 3600;
+        // Default TTL is 24 hours = 86400 seconds
+        let expected = now + 24 * 3600;
         // Allow 5 seconds of clock drift between now and handler execution
         assert!((resp.0.expires_at as i64 - expected as i64).unsigned_abs() < 5);
     }
