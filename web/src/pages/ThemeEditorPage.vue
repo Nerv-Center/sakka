@@ -243,6 +243,7 @@ function resetAll() {
           :bg-image="tv.previewBgImage.value"
           class="flex-1"
           @loaded="tv.syncPreviewMode"
+          @update:tab="ps.syncScopeFromTab"
         />
       </template>
 

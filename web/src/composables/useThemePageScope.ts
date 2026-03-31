@@ -122,6 +122,28 @@ export function useThemePageScope(
     else if (scope === 'invitation') fixtureRef.value.activeTab = 'invite'
   })
 
+  // Reverse sync: when user clicks a preview tab, update pageScope to match.
+  // This prevents the common mistake of editing "Login" preview with scope
+  // still set to "All pages", which would apply the effect site-wide.
+  const TAB_TO_SCOPE: Record<string, PageScope> = {
+    home: 'homepage',
+    blog: 'posts',
+    wiki: 'posts',
+    space: 'posts',
+    login: 'login',
+    register: 'login',
+    invite: 'invitation',
+  }
+
+  let suppressTabSync = false
+  watch(pageScope, () => { suppressTabSync = true })
+
+  function syncScopeFromTab(tab: string) {
+    if (suppressTabSync) { suppressTabSync = false; return }
+    const scope = TAB_TO_SCOPE[tab]
+    if (scope && scope !== pageScope.value) pageScope.value = scope
+  }
+
   // --- Load from DB ---
   async function loadFromSettings() {
     const settings = await getSettings()
@@ -194,5 +216,6 @@ export function useThemePageScope(
 
     loadFromSettings,
     saveIfDirty,
+    syncScopeFromTab,
   }
 }
