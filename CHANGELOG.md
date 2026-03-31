@@ -2,6 +2,66 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.78.0 - 2026-03-31
+#### Features
+- migrate session auth from localStorage Bearer to HttpOnly cookies - (12e7042) - 0xdev
+#### Bug Fixes
+- (**web**) sandbox HomeSectionsPage preview iframe - (0c1cdc8) - 0xdev
+- (**web**) plug memory leaks in PreviewPane - (4860f28) - 0xdev
+#### Performance Improvements
+- (**web**) throttle PreviewPane mousemove handlers via rAF - (fef6ce7) - 0xdev
+- (**web**) replace JSON.stringify dirty tracking with shallow compare - (33efb6d) - 0xdev
+#### Refactoring
+- (**web**) improve type safety, error visibility, and consistency - (d2d4eea) - 0xdev
+- (**web**) decompose InvitationsPage into 2 composables - (9fc6c8f) - 0xdev
+- (**web**) decompose ThemeEditorPage into 3 composables - (ccfde70) - 0xdev
+- (**web**) decompose EditorPage into 4 composables - (33220d3) - 0xdev
+- (**web**) decompose PreviewPane into 3 composables - (fb0fb75) - 0xdev
+- name Playwright worker scaling constants - (ae6ede9) - 0xdev
+
+- - -
+
+## engine-0.77.0 - 2026-03-31
+#### Features
+- (**engine**) add delete_for_user to session management - (d047f7f) - 0xdev
+- migrate session auth from localStorage Bearer to HttpOnly cookies - (12e7042) - 0xdev
+#### Bug Fixes
+- (**engine**) redact contact email from GetIPIntel error messages - (aeb9485) - 0xdev
+- (**engine**) reduce share token default TTL from 72h to 24h - (2645a1c) - 0xdev
+- (**engine**) add is_https field to remaining test AppState helpers - (b1d0ec9) - 0xdev
+- (**engine**) use per-request CSP nonce for preview inline scripts - (762fd09) - 0xdev
+- (**engine**) eliminate hardcoded share token secret - (7f7392b) - 0xdev
+- (**engine**) unify hmac and sha2 versions across workspace - (1448670) - 0xdev
+- add descriptive alt text to semantic cover images - (9ed7c54) - 0xdev
+- replace inline onclick with event delegation in wiki index - (8ab3bb0) - 0xdev
+#### Performance Improvements
+- defer contact-icons.css loading to non-critical path - (839a5f5) - 0xdev
+- reduce page-controls backdrop-filter blur to 4px - (e266d8c) - 0xdev
+- add aspect-ratio to masonry cards and reduce backdrop-filter blur - (7219ba0) - 0xdev
+#### Documentation
+- (**engine**) document CSP unsafe-inline rationale for style-src - (69c5b67) - 0xdev
+#### Tests
+- (**engine**) add 8 security regression tests - (51e401c) - 0xdev
+#### Refactoring
+- (**engine**) extract magic numbers and deduplicate serve/builder - (a5ec4ff) - 0xdev
+- use CSS custom property for cover background images - (75fe8a9) - 0xdev
+- use CSS transition tokens instead of hardcoded durations - (b86cf50) - 0xdev
+- standardize CSS tokens for z-index, radius, and colors - (83bbbd7) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) align bcrypt dev-dependency to 0.19 - (5479089) - 0xdev
+
+- - -
+
+## 0.91.0 - 2026-03-31
+### Package updates
+- engine bumped to engine-0.77.0
+- web bumped to web-0.78.0
+### Global changes
+#### Miscellaneous Chores
+- (**ci**) remove E2E steps from CI pipeline - (f31ab7f) - 0xdev
+
+- - -
+
 ## engine-0.76.1 - 2026-03-31
 #### Bug Fixes
 - (**ci**) use subshells for cd web and cap Playwright workers - (84bc02f) - 0xdev
