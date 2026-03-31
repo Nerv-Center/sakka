@@ -319,11 +319,7 @@ async fn check_private_access(
             .unwrap()
             .as_secs();
 
-        let secret = state
-            .api_token_hash
-            .as_deref()
-            .unwrap_or("sakka-default-share-secret")
-            .as_bytes();
+        let secret = state.share_secret.as_bytes();
 
         match sakka_auth::share_token::validate_share_token(secret, token, now) {
             Ok(payload) => {
@@ -838,6 +834,7 @@ mod tests {
             project_dir:       tmp.to_path_buf(),
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
+            share_secret:      "test-share-secret".into(),
             media_backends,
             default_backend:   "local".into(),
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
@@ -1225,7 +1222,7 @@ mod tests {
         ).await.unwrap();
 
         // api_token_hash is None, so the secret falls back to default
-        let secret = b"sakka-default-share-secret";
+        let secret = b"test-share-secret";
         let post_path = "blog/general/secret";
         // Far-future expiry
         let expires_at = u64::MAX;
@@ -1254,7 +1251,7 @@ mod tests {
             &state.pool, "blog", "general", "secret",
         ).await.unwrap();
 
-        let secret = b"sakka-default-share-secret";
+        let secret = b"test-share-secret";
         let post_path = "blog/general/secret";
         // Already expired (Unix epoch)
         let token = sakka_auth::share_token::create_share_token(
@@ -1285,7 +1282,7 @@ mod tests {
             &state.pool, "blog", "general", "secret",
         ).await.unwrap();
 
-        let secret = b"sakka-default-share-secret";
+        let secret = b"test-share-secret";
         let post_path = "blog/general/secret";
         let token = sakka_auth::share_token::create_share_token(
             secret, post_path, &nonce, u64::MAX,

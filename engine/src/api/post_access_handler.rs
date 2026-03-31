@@ -138,11 +138,7 @@ pub async fn create_share_link(
         .as_secs();
     let expires_at = now + ttl * 3600;
 
-    let secret = state
-        .api_token_hash
-        .as_deref()
-        .unwrap_or("sakka-default-share-secret")
-        .as_bytes();
+    let secret = state.share_secret.as_bytes();
 
     let post_path = format!("{}/{}/{}", space, category, slug);
     let token =
@@ -192,6 +188,7 @@ mod tests {
             project_dir:       tmp.to_path_buf(),
             output_dir:        tmp.join("public"),
             api_token_hash:    Some("test-share-secret".to_string()),
+            share_secret:      "test-share-secret".into(),
             media_backends,
             default_backend,
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),

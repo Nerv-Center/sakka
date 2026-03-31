@@ -71,6 +71,7 @@ mod tests {
             project_dir:       tmp.to_path_buf(),
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
+            share_secret:      "test-share-secret".into(),
             media_backends,
             default_backend:   "local".into(),
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),

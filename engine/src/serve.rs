@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use axum::extract::Request;
-use axum::http::{header, HeaderName, HeaderValue, StatusCode, Uri};
+use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::Router;
@@ -47,7 +47,7 @@ const MAX_CONVERSION_TASKS: usize = 4;
 const RATE_LIMIT_GENERAL: (u32, u64)  = (600, 60);       // 600 req / 60 s
 const RATE_LIMIT_AUTH: (u32, u64)     = (10, 15 * 60);   // 10 req / 15 min
 const RATE_LIMIT_WRITE: (u32, u64)    = (60, 60);        // 60 req / 60 s
-const BACKOFF_MAX_DELAY_SECS: u64     = 60;
+const BACKOFF_MAX_DELAY_SECS: u64     = 300;
 const BACKOFF_EXPIRY_SECS: u64        = 1800;             // 30 min
 const BACKOFF_MAX_ENTRIES: usize      = 10_000;
 const COMMIT_QUEUE_WINDOW_MS: u64     = 300;
@@ -161,6 +161,10 @@ pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
+    /// HMAC secret for signing share tokens (per-post access links).
+    /// Derived from `api_token_hash` when configured, otherwise
+    /// auto-generated at startup (unique per process, lost on restart).
+    pub share_secret: String,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
     pub default_backend: String,
     /// General per-IP rate limiter (600 req/min) applied to all routes.
@@ -530,10 +534,28 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // Initialize firewall database (separate from content DB)
         let firewall_pool = sakka_db::firewall::init(&project_dir).await?;
 
+        // Share token secret: derive from api_token_hash if set, otherwise
+        // generate a random 32-byte hex string. The random fallback is unique
+        // per process — share links won't survive a server restart, but this
+        // is far safer than a hardcoded default any attacker can look up.
+        let share_secret = match &config.api_token_hash {
+            Some(hash) => hash.clone(),
+            None => {
+                let secret = sakka_auth::generate_token();
+                tracing::warn!(
+                    "No api_token configured — share token secret is ephemeral. \
+                     Share links will break on server restart. Configure an API \
+                     token in sakka.toml for persistent share links."
+                );
+                secret
+            }
+        };
+
         let mut state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
+            share_secret,
             media_backends,
             default_backend,
             rate_limiter: RateLimiter::new(RATE_LIMIT_GENERAL.0, std::time::Duration::from_secs(RATE_LIMIT_GENERAL.1)),
@@ -950,7 +972,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             )
                         }
                     })
-                    .allow_methods(AllowMethods::any())
+                    .allow_methods(AllowMethods::list([
+                        Method::GET,
+                        Method::POST,
+                        Method::PUT,
+                        Method::DELETE,
+                        Method::OPTIONS,
+                    ]))
                     .allow_headers(AllowHeaders::list([
                         header::CONTENT_TYPE,
                         header::AUTHORIZATION,
