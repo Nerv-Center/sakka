@@ -1,3 +1,10 @@
+# Global pre-bump: verify both builds pass before any version bump.
+# If either fails, cog aborts — no broken version tags.
+pre_bump_hooks = [
+    "cargo check --workspace",
+    "cd web && npm run build",
+]
+
 [changelog]
 path = "CHANGELOG.md"
 authors = []
