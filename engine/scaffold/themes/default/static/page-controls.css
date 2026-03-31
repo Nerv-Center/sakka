@@ -64,7 +64,7 @@
     height: 36px;
     border-radius: 50%;
     background: var(--bar-bg);
-    backdrop-filter: blur(8px);
+    backdrop-filter: blur(4px);
     border: 1px solid var(--bar-border);
     color: var(--bar-fg);
     cursor: pointer;
@@ -89,7 +89,7 @@
     right: 0;
     width: 260px;
     background: var(--bar-bg);
-    backdrop-filter: blur(12px);
+    backdrop-filter: blur(4px);
     border: 1px solid var(--bar-border);
     border-radius: var(--bar-radius);
     box-shadow: var(--bar-shadow);
@@ -308,7 +308,7 @@
     margin-top: 4px;
     width: 260px;
     background: var(--bar-bg);
-    backdrop-filter: blur(12px);
+    backdrop-filter: blur(4px);
     border: 1px solid var(--bar-border);
     border-radius: var(--radius);
     box-shadow: var(--bar-shadow);
