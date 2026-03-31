@@ -387,8 +387,8 @@ function renderText(sec: Section): string {
     <div class="editor-panel">
       <div class="sections-header">
         <div>
-          <h1>Home Page</h1>
-          <p class="sections-subtitle">Editing homepage for the default theme.</p>
+          <h1>Portal</h1>
+          <p class="sections-subtitle">Editing the portal page for the default theme.</p>
         </div>
         <div class="sections-actions">
           <span v-if="saveStatus === 'saved'" class="text-xs text-emerald-600">Saved</span>
