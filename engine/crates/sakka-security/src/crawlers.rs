@@ -7,7 +7,7 @@
 //! - Honeypot trap (invisible link → auto-ban)
 //! - Tarpit (slow-drip garbage for Lockdown mode)
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 

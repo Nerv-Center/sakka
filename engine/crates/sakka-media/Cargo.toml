@@ -14,7 +14,7 @@ path = "src/lib.rs"
 [dependencies]
 sakka-content = { path = "../sakka-content" }
 
-sha2          = "0.10"
+sha2          = "0.11"
 image         = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 webp          = "0.3"
 zune-jpegxl   = "0.5"

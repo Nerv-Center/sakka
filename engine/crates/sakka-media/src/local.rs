@@ -113,9 +113,8 @@ impl LocalBackend {
     }
 
     fn sha256_hex(data: &[u8]) -> String {
-        let mut hasher = Sha256::new();
-        hasher.update(data);
-        format!("{:x}", hasher.finalize())
+        let hash = Sha256::digest(data);
+        hash.iter().map(|b| format!("{b:02x}")).collect()
     }
 }
 
