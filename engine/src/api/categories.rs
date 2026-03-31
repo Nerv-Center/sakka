@@ -581,6 +581,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             sort_order: 0,
+            backend_name: None,
         }).await.unwrap();
 
         sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
@@ -692,6 +693,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             sort_order: 0,
+            backend_name: None,
         }).await.unwrap();
 
         // Create content dir so the handler can create the category dir

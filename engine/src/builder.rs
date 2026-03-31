@@ -11,7 +11,7 @@ use sakka_content::compiler::typst_compiler::{
     compile_typst, load_lib_files, default_spoiler_labels_json,
 };
 use sakka_content::config::SiteConfig;
-use sakka_content::content::graph::{type_prefix, ContentGraph, ContentId};
+use sakka_content::content::graph::{type_prefix, ContentGraph, ContentId, SpaceId};
 use sakka_content::render::feed;
 use sakka_content::render::og;
 use sakka_content::render::pages;
@@ -53,13 +53,28 @@ pub fn build(
     let lib_sources = load_lib_files(project_dir);
     let per_page = config.per_page();
     let hooks = config.hooks.clone();
-    let media_base = config.media.base_url();
+    let default_media_base = config.media.base_url();
+    let media_config = config.media.clone();
 
     // Pre-build hooks
     run_hooks(&hooks.pre_build, "pre_build", project_dir)?;
 
     println!("Loading content...");
     let mut graph = ContentGraph::load(&content_dir, config, include_drafts, preloaded)?;
+
+    // Resolve per-space media base URLs. Spaces with a configured backend_name
+    // use that backend's public_url; others fall back to the site default.
+    let space_media_base: std::collections::HashMap<SpaceId, String> = graph
+        .spaces()
+        .iter()
+        .map(|(sid, data)| {
+            let base = match &data.config.backend_name {
+                Some(name) => media_config.backend_base_url(name),
+                None => default_media_base.clone(),
+            };
+            (*sid, base)
+        })
+        .collect();
 
     // Load build cache for incremental compilation
     let mut cache = BuildCache::load(project_dir);
@@ -68,16 +83,17 @@ pub fn build(
     let work: Vec<_> = graph
         .all_content()
         .into_iter()
-        .map(|(cid, _, _)| {
+        .map(|(cid, sid, _)| {
             let cache_key = graph.cache_key(cid);
+            let media_base = space_media_base.get(&sid).unwrap_or(&default_media_base);
             // Include spoiler_labels_json and media_base in the hash so
             // config changes invalidate cached posts and force recompilation.
             let hash = multi_hash(&[
                 spoiler_labels_json,
-                &media_base,
+                media_base,
                 &graph.content(cid).typst_body,
             ]);
-            (cid, cache_key, hash)
+            (cid, sid, cache_key, hash)
         })
         .collect();
 
@@ -85,13 +101,13 @@ pub fn build(
     let mut to_compile = Vec::new();
     let mut cached_hits = 0;
 
-    for (cid, cache_key, hash) in &work {
+    for (cid, sid, cache_key, hash) in &work {
         if let Some(html) = cache.get(cache_key, *hash) {
             graph.set_compiled_html(*cid, html.to_string());
             cached_hits += 1;
         } else {
             let body = graph.content(*cid).typst_body.clone();
-            to_compile.push((*cid, cache_key.clone(), *hash, body));
+            to_compile.push((*cid, *sid, cache_key.clone(), *hash, body));
         }
     }
 
@@ -108,8 +124,9 @@ pub fn build(
     }
     let results: Vec<_> = to_compile
         .par_iter()
-        .map(|(cid, cache_key, _hash, body)| {
-            let result = compile_typst(body, &lib_sources, spoiler_labels_json, &media_base);
+        .map(|(cid, sid, cache_key, _hash, body)| {
+            let media_base = space_media_base.get(sid).unwrap_or(&default_media_base);
+            let result = compile_typst(body, &lib_sources, spoiler_labels_json, media_base);
             (*cid, cache_key.clone(), result)
         })
         .collect();
@@ -119,7 +136,7 @@ pub fn build(
     let mut errors = 0;
 
     for (i, (cid, cache_key, result)) in results.into_iter().enumerate() {
-        let hash = to_compile[i].2;
+        let hash = to_compile[i].3;
         match result {
             Ok(html) => {
                 cache.insert(cache_key.clone(), hash, html.clone());
@@ -1241,6 +1258,7 @@ pub async fn build_async(
                 visibility: sr.visibility.clone(),
                 default_visibility: sr.default_visibility.clone(),
                 default_license: sr.default_license.clone(),
+                backend_name: sr.backend_name.clone(),
             });
 
             let cat_rows = sakka_db::categories::list(&pool, &sr.slug).await.unwrap_or_default();

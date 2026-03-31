@@ -33,6 +33,11 @@ pub struct SpaceConfig {
     /// Falls back to the global `default_license` if unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_license: Option<String>,
+    /// Named media backend for this space (e.g. "bunny", "wasabi").
+    /// When set, media URLs in compiled posts use this backend's public_url
+    /// instead of the site default. Enables per-space CDN selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_name: Option<String>,
 }
 
 pub const SPACE_VISIBILITIES: &[&str] = &["public", "unlisted", "private"];

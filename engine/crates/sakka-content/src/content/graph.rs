@@ -186,6 +186,7 @@ impl ContentGraph {
                     visibility: "public".to_string(),
                     default_visibility: None,
                     default_license: None,
+                    backend_name: None,
                 })
             } else {
                 // Fallback: read from TOML file
@@ -206,6 +207,7 @@ impl ContentGraph {
                         visibility: "public".to_string(),
                         default_visibility: None,
                         default_license: None,
+                        backend_name: None,
                     }
                 }
             };

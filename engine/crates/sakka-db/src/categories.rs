@@ -165,6 +165,7 @@ mod tests {
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
+                backend_name: None,
             },
         )
         .await
@@ -229,6 +230,7 @@ mod tests {
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
+                backend_name: None,
             },
         )
         .await
@@ -316,6 +318,7 @@ mod tests {
                 default_visibility: None,
                 default_license: None,
                 sort_order: 0,
+                backend_name: None,
             },
         )
         .await

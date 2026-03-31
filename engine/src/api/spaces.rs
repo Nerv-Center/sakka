@@ -121,6 +121,7 @@ pub async fn create(
         default_visibility: payload.default_visibility,
         default_license: payload.default_license,
         sort_order: 0,
+        backend_name: None,
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 

@@ -15,13 +15,16 @@ pub struct SpaceRow {
     pub default_visibility: Option<String>,
     pub default_license: Option<String>,
     pub sort_order: i32,
+    /// Named media backend for this space (e.g. "bunny", "wasabi").
+    /// NULL means use the site default backend.
+    pub backend_name: Option<String>,
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, visibility, default_visibility, default_license,
-                sort_order
+                sort_order, backend_name
          FROM spaces ORDER BY sort_order, name"),
     )
     .fetch_all(pool)
@@ -32,7 +35,7 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, visibility, default_visibility, default_license,
-                sort_order
+                sort_order, backend_name
          FROM spaces WHERE slug = $1"),
     )
     .bind(slug)
@@ -44,8 +47,8 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_display, visibility, default_visibility,
-            default_license, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"),
+            default_license, sort_order, backend_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)"),
     )
     .bind(&row.slug)
     .bind(&row.name)
@@ -60,6 +63,7 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.default_visibility)
     .bind(&row.default_license)
     .bind(row.sort_order)
+    .bind(&row.backend_name)
     .execute(pool)
     .await?;
     Ok(())
@@ -70,8 +74,8 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
         &q("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
             layout = $5, sections_json = $6, cover = $7, cover_display = $8,
             visibility = $9, default_visibility = $10, default_license = $11,
-            sort_order = $12
-         WHERE slug = $13"),
+            sort_order = $12, backend_name = $13
+         WHERE slug = $14"),
     )
     .bind(&row.name)
     .bind(&row.description)
@@ -85,6 +89,7 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.default_visibility)
     .bind(&row.default_license)
     .bind(row.sort_order)
+    .bind(&row.backend_name)
     .bind(slug)
     .execute(pool)
     .await?;
@@ -161,7 +166,7 @@ pub async fn ingest_from_filesystem(
         // Try to load _space.toml
         let config_path = path.join("_space.toml");
         let (name, description, theme, space_type, layout, sections_json, cover,
-             cover_display, visibility, default_visibility, default_license) =
+             cover_display, visibility, default_visibility, default_license, backend_name) =
             if config_path.exists() {
                 if let Ok(content) = std::fs::read_to_string(&config_path) {
                     if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
@@ -179,15 +184,16 @@ pub async fn ingest_from_filesystem(
                             t.get("visibility").and_then(|v| v.as_str()).unwrap_or("public").to_string(),
                             t.get("default_visibility").and_then(|v| v.as_str()).map(String::from),
                             t.get("default_license").and_then(|v| v.as_str()).map(String::from),
+                            t.get("backend_name").and_then(|v| v.as_str()).map(String::from),
                         )
                     } else {
-                        (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None)
+                        (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None, None)
                     }
                 } else {
-                    (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None)
+                    (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None, None)
                 }
             } else {
-                (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None)
+                (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None, None)
             };
 
         let row = SpaceRow {
@@ -204,6 +210,7 @@ pub async fn ingest_from_filesystem(
             default_visibility,
             default_license,
             sort_order: 0,
+            backend_name,
         };
         insert(pool, &row).await?;
         spaces_added += 1;
@@ -285,6 +292,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             sort_order: 0,
+            backend_name: None,
         }
     }
 
@@ -533,6 +541,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             sort_order: 0,
+            backend_name: None,
         };
         insert(&pool, &space).await.unwrap();
         let fetched = get(&pool, "minimal").await.unwrap().unwrap();
