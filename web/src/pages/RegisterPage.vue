@@ -3,10 +3,8 @@ import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { register, getLoginTheme } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
-import { setToken } from '@/utils/auth'
 import { toErrorMessage } from '@/utils/error'
-import { type EffectInstance } from 'sakka-effects'
-import { startThemeEffect, VALID_EFFECTS } from '@/composables/useThemeEffect'
+import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
 
 const router = useRouter()
 const route  = useRoute()
@@ -22,6 +20,7 @@ const token = ref<string | null>(null)
 // Background effect (same as login page)
 let bgEffect: EffectInstance | null = null
 const hasEffect = ref(false)
+const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
 
 onBeforeUnmount(() => { bgEffect?.destroy() })
 
@@ -33,7 +32,8 @@ onMounted(async () => {
     if (theme && typeof theme.effect === 'string' && VALID_EFFECTS.includes(theme.effect)) {
       hasEffect.value = true
       await nextTick()
-      bgEffect = startThemeEffect('#register-bg', theme)
+      bgEffect = createEffect(theme.effect as EffectName, { canvas: '#register-bg', ...theme } as any)
+      bgEffect.start()
     }
   } catch { /* non-critical */ }
 })
@@ -84,8 +84,7 @@ onMounted(async () => {
             error = ''
             loading = true
             try {
-              const resp = await register(username.trim(), password, token!)
-              setToken(resp.token)
+              await register(username.trim(), password, token!)
               await loadUser()
               await router.push('/')
             } catch (e: unknown) {

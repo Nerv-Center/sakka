@@ -14,7 +14,8 @@ use zeroize::Zeroizing;
 use crate::serve::{AppState, OidcFlowState};
 use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
 
-use super::auth::{AuthResponse, UserInfo, SESSION_TTL_SECS};
+use axum::http::{header, HeaderValue};
+use super::auth::{AuthResponse, UserInfo, SESSION_TTL_SECS, session_cookie};
 use super::{ApiError, ClientIp};
 
 type ApiState = Arc<AppState>;
@@ -519,7 +520,7 @@ pub async fn callback(
 pub async fn exchange(
     State(state): State<ApiState>,
     Json(body): Json<ExchangeRequest>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
     let (session_token, user_id) = {
         let mut map = state.oidc_exchange_codes.lock().await;
 
@@ -538,15 +539,20 @@ pub async fn exchange(
         .await?
         .ok_or_else(|| ApiError::bad_request("user no longer exists"))?;
 
-    Ok(Json(AuthResponse {
-        token: (*session_token).clone(),
-        user: UserInfo {
-            id:           user.id,
-            username:     user.username,
-            role:         user.role,
-            display_name: user.display_name,
-        },
-    }))
+    let token_str = (*session_token).clone();
+    let cookie = session_cookie(&token_str, state.is_https);
+    Ok((
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        Json(AuthResponse {
+            token: token_str,
+            user: UserInfo {
+                id:           user.id,
+                username:     user.username,
+                role:         user.role,
+                display_name: user.display_name,
+            },
+        }),
+    ).into_response())
 }
 
 // ---------------------------------------------------------------------------

@@ -14,12 +14,9 @@ import {
 } from '@/api/client'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { useAuth } from '@/composables/useAuth'
-import { setToken } from '@/utils/auth'
 import { toErrorMessage } from '@/utils/error'
-import { extractPublicKey } from '@/utils/webauthn'
 import type { OidcProvider } from '@/api/types'
-import { type EffectInstance } from 'sakka-effects'
-import { startThemeEffect, VALID_EFFECTS } from '@/composables/useThemeEffect'
+import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
 
 const router = useRouter()
 const route  = useRoute()
@@ -41,6 +38,7 @@ const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(window.location.h
 // Background effect
 let bgEffect: EffectInstance | null = null
 const hasEffect = ref(false)
+const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
 
 onBeforeUnmount(() => { bgEffect?.destroy() })
 
@@ -51,7 +49,8 @@ onMounted(async () => {
     if (theme && typeof theme.effect === 'string' && VALID_EFFECTS.includes(theme.effect)) {
       hasEffect.value = true
       await nextTick()
-      bgEffect = startThemeEffect('#login-bg', theme)
+      bgEffect = createEffect(theme.effect as EffectName, { canvas: '#login-bg', ...theme } as any)
+      bgEffect.start()
     }
   } catch { /* non-critical */ }
   // 1. Redeem an exchange code produced by the OIDC callback handler
@@ -59,8 +58,7 @@ onMounted(async () => {
   if (oidcCode) {
     loading.value = true
     try {
-      const resp = await exchangeOidcCode(oidcCode)
-      setToken(resp.token)
+      await exchangeOidcCode(oidcCode)
       await loadUser()
       await router.replace('/')
       return
@@ -103,9 +101,11 @@ async function onPasskeyLogin() {
   loading.value = true
   try {
     const { state_id, options } = await startPasskeyAuthentication()
-    const credential = await startAuthentication({ optionsJSON: extractPublicKey(options) })
-    const resp = await finishPasskeyAuthentication(state_id, credential)
-    setToken(resp.token)
+    // webauthn-rs wraps options in { publicKey: ... }; @simplewebauthn/browser v13
+    // expects the inner object directly.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const credential = await startAuthentication({ optionsJSON: (options as any).publicKey })
+    await finishPasskeyAuthentication(state_id, credential)
     await loadUser()
     await router.push('/')
   } catch (e: unknown) {
@@ -129,7 +129,6 @@ async function onPasswordLogin() {
       totpCode.value = ''
       return
     }
-    setToken(resp.token)
     await loadUser()
     await router.push('/')
   } catch (e: unknown) {
@@ -143,8 +142,7 @@ async function onTotpVerify() {
   error.value   = ''
   loading.value = true
   try {
-    const resp = await verifyTotp(mfaToken.value, totpCode.value.trim())
-    setToken(resp.token)
+    await verifyTotp(mfaToken.value, totpCode.value.trim())
     await loadUser()
     await router.push('/')
   } catch (e: unknown) {
@@ -158,8 +156,7 @@ async function onSetup() {
   error.value   = ''
   loading.value = true
   try {
-    const resp = await registerAdmin(username.value.trim(), password.value)
-    setToken(resp.token)
+    await registerAdmin(username.value.trim(), password.value)
     await loadUser()
     // Redirect to MFA setup so the admin can secure their account before
     // accessing the panel. Skipping is allowed from that page.

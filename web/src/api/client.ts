@@ -31,19 +31,11 @@ import type {
   PermissionEntry,
   AuditEntry,
 } from './types'
-import { getToken, removeToken } from '@/utils/auth'
+import { removeToken } from '@/utils/auth'
 
 const API_BASE = '/api'
 
 const e = encodeURIComponent
-
-function getAuthHeaders(): Record<string, string> {
-  const token = getToken()
-  if (token) {
-    return { Authorization: `Bearer ${token}` }
-  }
-  return {}
-}
 
 async function request<T>(
   path: string,
@@ -51,17 +43,16 @@ async function request<T>(
 ): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      ...getAuthHeaders(),
       ...options.headers,
     },
   })
 
   if (!res.ok) {
     if (res.status === 401) {
-      removeToken()
-      // Redirect to login page rather than using prompt()
+      removeToken() // clean up stale localStorage entries
       import('../router').then(m => m.router.push('/login')).catch(() => {})
       throw new Error('Authentication required')
     }
@@ -264,7 +255,7 @@ export async function uploadMedia(
 
   const res = await fetch(`${API_BASE}/media`, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    credentials: 'include',
     body: formData,
   })
 
@@ -315,13 +306,10 @@ export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[
 }
 
 export async function downloadMediaZip(filenames: string[]): Promise<void> {
-  const token = getToken()
   const res = await fetch(`${API_BASE}/admin/media/download-zip`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filenames }),
   })
   if (!res.ok) {
@@ -419,7 +407,7 @@ export async function uploadThemeFont(theme: string, file: File): Promise<FontFa
 
   const res = await fetch(`${API_BASE}/themes/${e(theme)}/fonts`, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    credentials: 'include',
     body: form,
   })
 
@@ -732,11 +720,9 @@ export async function login(username: string, password: string): Promise<LoginRe
 }
 
 export async function logout(): Promise<void> {
-  const token = getToken()
-  if (!token) return
   await fetch(`${API_BASE}/auth/logout`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    credentials: 'include',
   }).catch(() => {})
 }
 

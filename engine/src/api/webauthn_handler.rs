@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::IntoResponse;
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
-
-use crate::api::auth::{AuthResponse, AuthUser, build_auth_response};
+use crate::api::auth::{AuthUser, build_auth_response, session_cookie};
 use crate::serve::AppState;
 use sakka_auth::{classify_ip, mac::MacDecision};
 
@@ -224,7 +224,7 @@ pub async fn authenticate_finish(
     State(state): State<Arc<AppState>>,
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<AuthenticateFinishPayload>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
     let (auth_state, created) = state
         .webauthn_auth_states
         .lock()
@@ -285,7 +285,11 @@ pub async fn authenticate_finish(
     )
     .await?;
 
-    Ok(Json(build_auth_response(token, &user)))
+    let cookie = session_cookie(&token, state.is_https);
+    Ok((
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        Json(build_auth_response(token, &user)),
+    ).into_response())
 }
 
 // ---------------------------------------------------------------------------
@@ -368,6 +372,7 @@ mod tests {
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
             share_secret:      "test-share-secret".into(),
+            is_https:          false,
             media_backends,
             default_backend,
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),

@@ -24,14 +24,14 @@ pub struct AuthUser {
 }
 
 /// Successful authentication response (session token + user info).
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct AuthResponse {
     pub token: String,
     pub user:  UserInfo,
 }
 
 /// Public-facing user info (subset of the full DB row).
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct UserInfo {
     pub id:           i64,
     pub username:     String,

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { getToken } from '@/utils/auth'
 
 import type { DecorationLayer } from '@/types/decoration'
 
@@ -144,13 +143,10 @@ async function renderPreview() {
   const html = buildPage(activeTab.value)
 
   try {
-    const token = getToken()
     const res = await fetch(`${API_BASE}/preview/html`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ html }),
     })
     if (!res.ok) {

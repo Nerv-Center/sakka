@@ -1,6 +1,5 @@
 import { languageServer } from 'codemirror-languageserver'
 import { EditorState, type Extension } from '@codemirror/state'
-import { getToken } from '@/utils/auth'
 
 /**
  * Strip LSP snippet placeholders from inserted text.
@@ -56,22 +55,22 @@ export async function typstLspExtension(
   category: string,
   slug: string,
 ): Promise<Extension> {
-  // Obtain a short-lived (60s) single-use ticket instead of putting the
-  // long-lived session token in the WebSocket URL (which gets logged by
-  // proxies, browser history, and DevTools).
-  const token = getToken() ?? ''
-  let wsToken = token
+  // Obtain a short-lived (60s) single-use ticket for the WebSocket connection.
+  // The session cookie authenticates this request; the ticket is then passed
+  // as a query param on the WebSocket URL (cookies aren't sent on WS upgrade
+  // in all browsers).
+  let wsToken = ''
   try {
     const res = await fetch('/api/auth/lsp-ticket', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
     })
     if (res.ok) {
       const data = await res.json()
       wsToken = data.ticket
     }
   } catch {
-    // Fall back to session token if ticket endpoint is unreachable
+    // Ticket endpoint unreachable — wsToken stays empty, WS will likely fail
   }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const wsUrl = `${proto}//${location.host}/api/lsp?token=${encodeURIComponent(wsToken)}`

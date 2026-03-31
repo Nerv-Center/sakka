@@ -39,9 +39,10 @@ test.describe('Auth guard — unauthenticated', () => {
     await expect(page.getByText(/invalid|credentials|password|failed/i)).toBeVisible({ timeout: 5_000 })
     await expect(page).toHaveURL(/\/login/)
 
-    // Verify login actually failed — no token in localStorage
-    const token = await page.evaluate(() => localStorage.getItem('sakka_token'))
-    expect(token).toBeNull()
+    // Verify login actually failed — navigating to a protected page redirects
+    // back to /login (the HttpOnly cookie is not accessible from JS).
+    await page.goto('/_kanri/')
+    await expect(page).toHaveURL(/\/login/, { timeout: 5_000 })
   })
 
   // Logout test uses its own fresh login so the shared storageState session

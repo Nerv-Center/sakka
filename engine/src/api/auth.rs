@@ -22,6 +22,43 @@ pub use super::auth_core::{
 };
 
 // ---------------------------------------------------------------------------
+// Session cookie helpers
+// ---------------------------------------------------------------------------
+
+pub(crate) const SESSION_COOKIE_NAME: &str = "sakka_session";
+
+/// Build a `Set-Cookie` header value for session authentication.
+pub(crate) fn session_cookie(token: &str, is_https: bool) -> String {
+    let secure = if is_https { "; Secure" } else { "" };
+    format!(
+        "{}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}",
+        SESSION_COOKIE_NAME, token, SESSION_TTL_SECS, secure
+    )
+}
+
+/// Build a `Set-Cookie` header value that clears the session cookie.
+fn clear_session_cookie(is_https: bool) -> String {
+    let secure = if is_https { "; Secure" } else { "" };
+    format!(
+        "{}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{}",
+        SESSION_COOKIE_NAME, secure
+    )
+}
+
+/// Extract session token from the `Cookie` header (for logout).
+fn extract_cookie_token(headers: &HeaderMap) -> Option<String> {
+    let header = headers.get("cookie")?.to_str().ok()?;
+    header.split("; ").find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        if name == SESSION_COOKIE_NAME {
+            Some(value.to_string())
+        } else {
+            None
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
 // Request types (handler-specific, not portable)
 // ---------------------------------------------------------------------------
 
@@ -230,34 +267,43 @@ pub async fn login(
         ).await;
     });
 
-    Ok(Json(build_auth_response(token, &user)).into_response())
+    let cookie = session_cookie(&token, state.is_https);
+    Ok((
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        Json(build_auth_response(token, &user)),
+    ).into_response())
 }
 
 /// `POST /auth/logout`
 ///
-/// Invalidates the current session token. Requires a valid Bearer token.
-/// The token is extracted from the Authorization header here (rather than
-/// from the injected AuthUser) so we can delete the exact session.
+/// Invalidates the current session token. Accepts token from cookie
+/// or Bearer header (dual-path for backward compat).
 pub async fn logout(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    if let Some(token) = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-    {
-        // Look up user before deleting the session so the audit entry has a user_id.
+    // Try cookie first, then Bearer header
+    let token = extract_cookie_token(&headers)
+        .or_else(|| headers.get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(|s| s.to_string()));
+
+    if let Some(token) = &token {
         let user_id = sakka_db::sessions::find_for_user(&state.pool, token).await.ok().flatten();
         let _ = sakka_db::sessions::delete(&state.pool, token).await;
-        // Invalidate session cache so the token is rejected immediately
         state.session_cache.invalidate(&sha256_hex(token)).await;
         let _ = sakka_db::audit::log(
             &state.pool, user_id, sakka_db::audit::actions::USER_LOGOUT,
             None, None, None, None,
         ).await;
     }
-    StatusCode::NO_CONTENT
+
+    let cookie = clear_session_cookie(state.is_https);
+    (
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+    )
 }
 
 /// `POST /auth/register`
@@ -270,7 +316,7 @@ pub async fn register(
     State(state): State<Arc<AppState>>,
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<RegisterRequest>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
     let pool = &state.pool;
 
     // --- Bootstrap: allow first user regardless of settings ---
@@ -406,15 +452,19 @@ pub async fn register(
         ).await;
     });
 
-    Ok(Json(AuthResponse {
-        token,
-        user: UserInfo {
-            id:           user_id,
-            username:     username.to_string(),
-            role,
-            display_name: None,
-        },
-    }))
+    let cookie = session_cookie(&token, state.is_https);
+    Ok((
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        Json(AuthResponse {
+            token,
+            user: UserInfo {
+                id:           user_id,
+                username:     username.to_string(),
+                role,
+                display_name: None,
+            },
+        }),
+    ).into_response())
 }
 
 /// `GET /auth/bootstrap`
@@ -544,6 +594,12 @@ mod tests {
     use std::time::Duration;
     use tempfile::TempDir;
 
+    /// Extract AuthResponse from an axum::response::Response body.
+    async fn auth_response_from(resp: axum::response::Response) -> AuthResponse {
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
         let media_backends = media::create_backends(
@@ -557,6 +613,7 @@ mod tests {
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
             share_secret:      "test-share-secret".into(),
+            is_https:          false,
             media_backends,
             default_backend,
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
@@ -623,7 +680,7 @@ mod tests {
         )
         .await
         .unwrap();
-        resp.0
+        auth_response_from(resp).await
     }
 
     // --- login ---
@@ -771,8 +828,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(resp.0.user.username, "first_admin");
-        assert_eq!(resp.0.user.role, "admin");
+        let auth = auth_response_from(resp).await;
+        assert_eq!(auth.user.username, "first_admin");
+        assert_eq!(auth.user.role, "admin");
     }
 
     #[tokio::test]
@@ -851,7 +909,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(resp.0.user.username, "newuser");
+        assert_eq!(auth_response_from(resp).await.user.username, "newuser");
     }
 
     #[tokio::test]
@@ -922,7 +980,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(resp.0.user.role, "editor");
+        assert_eq!(auth_response_from(resp).await.user.role, "editor");
 
         // Invitation must be consumed
         assert!(

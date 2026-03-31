@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { settingsSections } from '@/pages/settings/sections'
-import { getToken } from '@/utils/auth'
+import { useAuth } from '@/composables/useAuth'
 
 const router = createRouter({
   history: createWebHistory('/_kanri/'),
@@ -176,10 +176,13 @@ const router = createRouter({
 })
 
 // Global navigation guard — redirect unauthenticated visitors to /login.
-router.beforeEach((to) => {
+// useAuth() is a module-level singleton (not provide/inject), so it works
+// outside component setup context.
+router.beforeEach(async (to) => {
   if (to.meta.public) return // allow public routes through
-  const token = getToken()
-  if (!token) return '/login'
+  const { user, ensureLoaded } = useAuth()
+  await ensureLoaded()
+  if (!user.value) return '/login'
 })
 
 export { router }

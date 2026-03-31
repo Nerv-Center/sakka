@@ -23,7 +23,7 @@ export default async function globalSetup() {
   // initialisation succeeds (hostname is required for the RP ID).
   writeFileSync(
     join(tempDir, 'sakka.toml'),
-    `title = "Test Blog"\nbase_url = "http://localhost:${PORT}"\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n\n[security]\nallow_custom_js = true\n`,
+    `title = "Test Blog"\nbase_url = "http://localhost:${PORT}"\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n`,
   )
 
   // 2. Copy web/dist into the temp project so CMS is served
@@ -67,47 +67,35 @@ export default async function globalSetup() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(CREDS),
   })
-  const { token } = await loginRes.json() as { token: string }
 
-  // 7. Create fixture posts used by multiple specs.  Done here (zero
-  //    contention) rather than in beforeAll (races with 250 parallel tests).
-  const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
-  const fixtures = [
-    {
-      slug: 'spoiler-preview-test',
-      title: 'Spoiler Preview Test',
-      body: '#import "sakka.typ": spoiler\n\nText before #spoiler(style: "redacted")[secret text] text after.\n\n#spoiler[Blur content here.]\n',
-    },
-    {
-      slug: 'block-drag-test',
-      title: 'Block Drag Test',
-      body: '#import "sakka.typ": spoiler\n\n= First Section\n\nParagraph under first.\n\n= Second Section\n\nParagraph under second.\n',
-    },
-  ]
-  for (const fix of fixtures) {
-    // Clean any leftovers
-    await fetch(`${BASE}/spaces/example/general/posts/${fix.slug}`, { method: 'DELETE', headers: authHeaders }).catch(() => {})
-    await fetch(`${BASE}/trash/example/general/${fix.slug}`, { method: 'DELETE', headers: authHeaders }).catch(() => {})
-    await fetch(`${BASE}/spaces/example/general/posts`, {
-      method: 'POST', headers: authHeaders,
-      body: JSON.stringify({ title: fix.title, slug: fix.slug, body: fix.body, draft: false }),
-    })
+  // Extract the session cookie from the Set-Cookie header.
+  const setCookie = loginRes.headers.get('set-cookie') ?? ''
+  const match = setCookie.match(/sakka_session=([^;]+)/)
+  const sessionValue = match?.[1] ?? ''
+  if (!sessionValue) {
+    throw new Error('Login response did not include a sakka_session cookie')
   }
 
-  // Playwright storage state: inject sakka_token into localStorage for the
-  // test origin so all test pages start authenticated.
+  // Playwright storage state: inject session cookie so all test pages start
+  // authenticated. This replaces the old localStorage token injection.
   const authDir = join(__dirname, '.auth')
   mkdirSync(authDir, { recursive: true })
   writeFileSync(
     join(authDir, 'state.json'),
     JSON.stringify({
-      cookies: [],
-      origins: [
+      cookies: [
         {
-          origin: `http://localhost:${PORT}`,
-          localStorage: [{ name: 'sakka_token', value: token }],
+          name: 'sakka_session',
+          value: sessionValue,
+          domain: 'localhost',
+          path: '/',
+          httpOnly: true,
+          secure: false,
+          sameSite: 'Strict',
+          expires: -1,
         },
       ],
+      origins: [],
     }),
   )
 }

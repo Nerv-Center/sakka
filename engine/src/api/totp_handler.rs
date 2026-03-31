@@ -12,7 +12,9 @@ use totp_rs::{Algorithm, Secret, TOTP};
 use crate::serve::AppState;
 use sakka_auth::{classify_ip, mac::MacDecision};
 
-use super::auth::{generate_token, AuthResponse, SESSION_TTL_SECS, build_auth_response};
+use axum::http::{header, HeaderValue};
+use axum::response::IntoResponse;
+use super::auth::{generate_token, SESSION_TTL_SECS, build_auth_response, session_cookie};
 use super::{ApiError, ClientIp, auth::AuthUser};
 
 // ---------------------------------------------------------------------------
@@ -85,7 +87,7 @@ pub async fn verify(
     State(state): State<Arc<AppState>>,
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Json(body): Json<VerifyRequest>,
-) -> Result<Json<AuthResponse>, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
     // --- Look up and consume the MFA token (single-use) ---
     let user_id = {
         let mut map = state.mfa_pending.lock().await;
@@ -153,7 +155,11 @@ pub async fn verify(
     let token = generate_token();
     sakka_db::sessions::create(&state.pool, &token, user_id, SESSION_TTL_SECS).await?;
 
-    Ok(Json(build_auth_response(token, &user)))
+    let cookie = session_cookie(&token, state.is_https);
+    Ok((
+        [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
+        Json(build_auth_response(token, &user)),
+    ).into_response())
 }
 
 /// `GET /auth/totp/status`
@@ -323,6 +329,7 @@ mod tests {
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
             share_secret:      "test-share-secret".into(),
+            is_https:          false,
             media_backends,
             default_backend,
             rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),

@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { UserInfo } from '@/api/types'
-import { getToken, removeToken } from '@/utils/auth'
+import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
 // Uses raw fetch() instead of request() to avoid circular dependency with
@@ -11,15 +11,9 @@ let loaded = false
 
 export function useAuth() {
   async function loadUser(): Promise<void> {
-    const token = getToken()
-    if (!token) {
-      user.value = null
-      loaded = true
-      return
-    }
     try {
       const res = await fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       })
       user.value = res.ok ? await res.json() : null
     } catch {
@@ -33,14 +27,11 @@ export function useAuth() {
   }
 
   async function logout(): Promise<void> {
-    const token = getToken()
-    if (token) {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {})
-    }
-    removeToken()
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    }).catch(() => {})
+    removeToken() // clean up stale localStorage entries
     user.value = null
     loaded = false
     // Dynamic import avoids a circular dependency between composable ↔ router.

@@ -165,6 +165,9 @@ pub struct AppState {
     /// Derived from `api_token_hash` when configured, otherwise
     /// auto-generated at startup (unique per process, lost on restart).
     pub share_secret: String,
+    /// Whether the site is served over HTTPS (derived from `base_url`).
+    /// Controls the `Secure` flag on session cookies.
+    pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
     pub default_backend: String,
     /// General per-IP rate limiter (600 req/min) applied to all routes.
@@ -556,6 +559,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
             share_secret,
+            is_https: config.base_url.starts_with("https://"),
             media_backends,
             default_backend,
             rate_limiter: RateLimiter::new(RATE_LIMIT_GENERAL.0, std::time::Duration::from_secs(RATE_LIMIT_GENERAL.1)),
@@ -982,7 +986,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     .allow_headers(AllowHeaders::list([
                         header::CONTENT_TYPE,
                         header::AUTHORIZATION,
-                    ])),
+                    ]))
+                    .allow_credentials(true),
             )
             .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
                 let hdrs = security_headers.clone();

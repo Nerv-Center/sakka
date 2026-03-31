@@ -190,6 +190,20 @@ fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
+/// Extract session token from the `sakka_session` cookie.
+/// Checked before Bearer tokens so browser clients use cookies automatically.
+fn cookie_token(req: &axum::http::Request<axum::body::Body>) -> Option<String> {
+    let header = req.headers().get("cookie")?.to_str().ok()?;
+    header.split("; ").find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        if name == auth::SESSION_COOKIE_NAME {
+            Some(value.to_string())
+        } else {
+            None
+        }
+    })
+}
+
 fn unauthorized_response() -> axum::response::Response {
     (
         StatusCode::UNAUTHORIZED,
@@ -211,7 +225,10 @@ async fn auth_middleware(
     // bcrypt API token (lines below) injects __machine__ on success.
     if state.api_token_hash.is_none() {
         let mut identified = false;
-        if let Some(token) = bearer_token(&req) {
+        // Cookie first (browser sessions), then Bearer (API tokens / legacy)
+        let token_owned = cookie_token(&req);
+        let token_ref = token_owned.as_deref().or_else(|| bearer_token(&req));
+        if let Some(token) = token_ref {
             let token_hash = auth::sha256_hex(token);
             // Check session cache first (zero DB queries on hit)
             if let Some(user) = state.session_cache.get(&token_hash).await {
@@ -239,7 +256,10 @@ async fn auth_middleware(
         return next.run(req).await;
     }
 
-    let Some(token) = bearer_token(&req) else {
+    // Cookie first (browser sessions), then Bearer (API tokens / legacy)
+    let token_from_cookie = cookie_token(&req);
+    let token = token_from_cookie.as_deref().or_else(|| bearer_token(&req));
+    let Some(token) = token else {
         return unauthorized_response();
     };
 
@@ -882,6 +902,7 @@ mod tests {
                 output_dir:        tmp.join("public"),
                 api_token_hash:    Some(hash),
                 share_secret:      "test-share-secret".into(),
+            is_https:          false,
                 media_backends,
                 default_backend:   "local".to_string(),
                 rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
