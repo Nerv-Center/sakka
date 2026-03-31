@@ -14,6 +14,12 @@
 # ── Stage 1: frontend ────────────────────────────────────────────────────────
 FROM docker.io/library/node:22-alpine AS frontend
 
+WORKDIR /app
+
+# Local workspace packages referenced by web/package.json
+COPY effects/ effects/
+COPY cards/ cards/
+
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
