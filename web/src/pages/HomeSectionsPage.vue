@@ -665,6 +665,7 @@ function renderText(sec: Section): string {
       <iframe
         ref="previewRef"
         class="preview-iframe"
+        sandbox="allow-same-origin"
       ></iframe>
     </div>
   </div>
