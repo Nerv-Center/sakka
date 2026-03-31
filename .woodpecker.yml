@@ -42,13 +42,12 @@ steps:
     when:
       - event: tag
     commands:
-      - apt-get update -qq && apt-get install -yqq musl-tools
-      - rustup target add x86_64-unknown-linux-musl
+      - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
       - cargo install cargo-cyclonedx --locked
-      - cargo build --release --target x86_64-unknown-linux-musl --features s3,analytics,monitor
+      - cargo build --release --features s3,analytics,monitor
       - cargo cyclonedx --manifest-path engine/Cargo.toml --format json --output-cdx
       - mkdir -p dist
-      - cp target/x86_64-unknown-linux-musl/release/sakka dist/sakka-linux-x86_64
+      - cp target/release/sakka dist/sakka-linux-x86_64
       - cp bom.json dist/sbom.cdx.json 2>/dev/null || cp sakka.cdx.json dist/sbom.cdx.json 2>/dev/null || true
     depends_on: [test-engine, test-web]
 
@@ -57,17 +56,17 @@ steps:
     when:
       - event: tag
     commands:
-      - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu musl-tools
-      - rustup target add aarch64-unknown-linux-musl
+      - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu pkg-config libssl-dev
+      - rustup target add aarch64-unknown-linux-gnu
       - |
         mkdir -p .cargo
         cat > .cargo/config.toml << 'TOML'
-        [target.aarch64-unknown-linux-musl]
+        [target.aarch64-unknown-linux-gnu]
         linker = "aarch64-linux-gnu-gcc"
         TOML
-      - cargo build --release --target aarch64-unknown-linux-musl --features s3,analytics,monitor
+      - cargo build --release --target aarch64-unknown-linux-gnu --features s3,analytics,monitor
       - mkdir -p dist
-      - cp target/aarch64-unknown-linux-musl/release/sakka dist/sakka-linux-aarch64
+      - cp target/aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64
     depends_on: [test-engine, test-web]
 
   # ── Checksums + signing ──────────────────────────────────────────────
