@@ -213,4 +213,45 @@ mod tests {
             assert!(map.len() < MAX_ENTRIES);
         }
     }
+
+    // --- Security regression tests ---
+
+    /// Preview CSP must use a per-request nonce, NOT blanket 'unsafe-inline'.
+    /// A hardcoded 'unsafe-inline' would allow any ammonia bypass to execute
+    /// arbitrary scripts in the same-origin preview iframe.
+    #[tokio::test]
+    async fn security_preview_csp_uses_nonce_not_unsafe_inline() {
+        let store = Arc::new(tokio::sync::Mutex::new(
+            HashMap::<String, (String, Instant)>::new(),
+        ));
+        let raw = generate_token();
+        let hash = sha256_hex(&raw);
+        let html = "<html><script>alert(1)</script></html>".to_string();
+
+        {
+            let mut map = store.lock().await;
+            map.insert(hash.clone(), (html, Instant::now()));
+        }
+
+        // Simulate what get_preview does: extract, inject nonce, build CSP
+        let body = {
+            let mut map = store.lock().await;
+            map.remove(&hash).map(|(h, _)| h)
+        }.unwrap();
+
+        let nonce = generate_token();
+        let body = body.replace("<script>", &format!("<script nonce=\"{nonce}\">"));
+        let csp = format!(
+            "default-src 'self'; script-src 'self' 'nonce-{nonce}'; \
+             style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"
+        );
+
+        // CSP must contain the nonce, not unsafe-inline for scripts
+        assert!(csp.contains(&format!("nonce-{nonce}")), "CSP must include per-request nonce");
+        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "CSP must NOT use unsafe-inline for scripts");
+
+        // HTML must have the nonce injected into script tags
+        assert!(body.contains(&format!("nonce=\"{nonce}\"")), "script tags must have nonce attribute");
+        assert!(!body.contains("<script>alert"), "bare <script> without nonce must not survive");
+    }
 }

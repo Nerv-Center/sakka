@@ -1152,4 +1152,47 @@ mod tests {
             }
         }
     }
+
+    // --- Security regression tests ---
+
+    /// Cookie-based auth must extract the session token from the Cookie
+    /// header and resolve it to a valid user (dual-path middleware).
+    #[test]
+    fn security_cookie_token_extraction() {
+        use axum::http::Request;
+
+        // Build a request with a sakka_session cookie
+        let req = Request::builder()
+            .header("cookie", "other=foo; sakka_session=test-token-abc; bar=baz")
+            .body(axum::body::Body::empty())
+            .unwrap();
+
+        let token = cookie_token(&req);
+        assert_eq!(token.as_deref(), Some("test-token-abc"));
+    }
+
+    /// Cookie extraction must return None when no sakka_session cookie exists.
+    #[test]
+    fn security_cookie_token_missing() {
+        use axum::http::Request;
+
+        let req = Request::builder()
+            .header("cookie", "other=foo; bar=baz")
+            .body(axum::body::Body::empty())
+            .unwrap();
+
+        assert!(cookie_token(&req).is_none());
+    }
+
+    /// Cookie extraction must return None when no Cookie header exists.
+    #[test]
+    fn security_cookie_token_no_header() {
+        use axum::http::Request;
+
+        let req = Request::builder()
+            .body(axum::body::Body::empty())
+            .unwrap();
+
+        assert!(cookie_token(&req).is_none());
+    }
 }

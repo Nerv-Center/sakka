@@ -1424,6 +1424,91 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
+    // --- Security regression tests ---
+
+    /// The hardcoded default "sakka-default-share-secret" that was
+    /// publicly visible in the source code must never be accepted.
+    /// This is a compile-time check: grep for the string in production code.
+    #[test]
+    fn security_share_secret_hardcoded_default_removed() {
+        // The old fallback was: .unwrap_or("sakka-default-share-secret")
+        // Verify it no longer exists in the cookie/share token code paths
+        let source = include_str!("post_access_handler.rs");
+        assert!(
+            !source.contains("sakka-default-share-secret"),
+            "post_access_handler.rs must not contain the hardcoded default share secret"
+        );
+        let source = include_str!("posts.rs");
+        assert!(
+            !source.contains(r#"unwrap_or("sakka-default-share-secret")"#),
+            "posts.rs must not use the hardcoded default share secret as a fallback"
+        );
+    }
+
+    /// Login response must set a HttpOnly session cookie.
+    #[tokio::test]
+    async fn security_login_sets_session_cookie() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let _auth = register_user(state.clone(), "cookie_user", "password12345").await;
+
+        let resp = login(
+            State(state),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+            Json(LoginRequest {
+                username: "cookie_user".to_string(),
+                password: "password12345".to_string(),
+            }),
+        )
+        .await
+        .unwrap();
+
+        let cookie = resp.headers().get("set-cookie")
+            .expect("login response must include Set-Cookie header")
+            .to_str().unwrap();
+        assert!(cookie.starts_with("sakka_session="), "cookie must be named sakka_session");
+        assert!(cookie.contains("HttpOnly"), "cookie must be HttpOnly");
+        assert!(cookie.contains("SameSite=Strict"), "cookie must be SameSite=Strict");
+        assert!(cookie.contains("Path=/"), "cookie must be scoped to /");
+    }
+
+    /// Logout must clear the session cookie with Max-Age=0.
+    #[tokio::test]
+    async fn security_logout_clears_cookie() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let auth = register_user(state.clone(), "logout_user", "password12345").await;
+
+        // Logout via cookie (not Bearer) to test the new path
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "cookie",
+            format!("sakka_session={}", auth.token).parse().unwrap(),
+        );
+        let resp = logout(State(state.clone()), headers).await.into_response();
+
+        let cookie = resp.headers().get("set-cookie")
+            .expect("logout must include Set-Cookie header to clear cookie")
+            .to_str().unwrap();
+        assert!(cookie.contains("Max-Age=0"), "logout cookie must expire immediately");
+
+        // Session must actually be deleted from DB
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &auth.token)
+                .await.unwrap().is_none(),
+            "session must be deleted from DB after cookie-based logout"
+        );
+    }
+
+    /// Login backoff max delay must be >= 300s to limit brute-force velocity.
+    #[test]
+    fn security_backoff_max_delay_is_sufficient() {
+        assert!(
+            crate::serve::BACKOFF_MAX_DELAY_SECS >= 300,
+            "backoff max delay must be at least 300s"
+        );
+    }
+
     mod proptests {
         use super::*;
         use proptest::prelude::*;
