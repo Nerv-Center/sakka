@@ -2,7 +2,7 @@
 {% for post in posts %}
     <a href="{{ post.url }}" class="post-card">
         {% if post.cover %}
-        <img class="post-card-cover" src="{{ post.cover }}" alt="" loading="lazy">
+        <img class="post-card-cover" src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">
         {% endif %}
         <div class="post-card-body">
             <h3>{{ post.title }}</h3>

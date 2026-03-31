@@ -2,7 +2,7 @@
 <div class="mag-hero">
     <a href="{{ posts.0.url }}" class="mag-hero-card">
         {% if posts.0.cover %}
-        <img src="{{ posts.0.cover }}" alt="" loading="lazy">
+        <img src="{{ posts.0.cover }}" alt="{{ posts.0.title }}" loading="lazy">
         {% endif %}
         <div class="post-card-body">
             <h3>{{ posts.0.title }}</h3>
@@ -23,7 +23,7 @@
         {% if loop.index <= 3 %}
         <a href="{{ post.url }}" class="mag-sidebar-card">
             {% if post.cover %}
-            <img src="{{ post.cover }}" alt="" loading="lazy">
+            <img src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">
             {% endif %}
             <div class="post-card-body">
                 <h3>{{ post.title }}</h3>
@@ -46,7 +46,7 @@
     {% for post in posts | slice(start=4) %}
     <a href="{{ post.url }}" class="post-card">
         {% if post.cover %}
-        <img class="post-card-cover" src="{{ post.cover }}" alt="" loading="lazy">
+        <img class="post-card-cover" src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">
         {% endif %}
         <div class="post-card-body">
             <h3>{{ post.title }}</h3>

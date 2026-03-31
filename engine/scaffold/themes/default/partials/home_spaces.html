@@ -4,7 +4,7 @@
     {% for sb in section.spaces %}
         {% if sb.cover and sb.cover_display == "glass" %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--glass" data-type="{{ sb.space_type }}">
-            <img src="/media/{{ sb.cover }}" alt="" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+            <img src="/media/{{ sb.cover }}" alt="{{ sb.name }}" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
             <div class="space-card-glass">
                 <h2>{{ sb.name }}</h2>
                 {% if sb.description %}
@@ -25,7 +25,7 @@
         {% elif sb.cover and sb.cover_display == "banner" %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--has-cover" data-type="{{ sb.space_type }}">
             <div class="space-card-banner">
-                <img src="/media/{{ sb.cover }}" alt="" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+                <img src="/media/{{ sb.cover }}" alt="{{ sb.name }}" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
                 <div class="space-card-banner-content">
                     <h2>{{ sb.name }}</h2>
                 </div>
@@ -53,7 +53,7 @@
         {% elif sb.cover %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--dominant" data-type="{{ sb.space_type }}">
             <div class="space-card-image">
-                <img src="/media/{{ sb.cover }}" alt="" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+                <img src="/media/{{ sb.cover }}" alt="{{ sb.name }}" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
             </div>
             <div class="space-card-body">
                 <h2>{{ sb.name }}</h2>
