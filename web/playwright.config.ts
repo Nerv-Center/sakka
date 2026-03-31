@@ -4,7 +4,7 @@ import { cpus } from 'os'
 // Scale workers to available CPU — each worker + server needs ~2 cores
 // for preview compilations to not 504 under load.
 const cores = cpus().length
-const workers = Math.max(1, Math.floor(cores / 4))
+const workers = Math.min(4, Math.max(1, Math.floor(cores / 4)))
 
 export default defineConfig({
   testDir: './e2e',

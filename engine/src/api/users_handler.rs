@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -173,6 +172,7 @@ pub async fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::StatusCode;
     use sakka_media as media;
     use sakka_security::rate_limit::RateLimiter;
     use std::time::Duration;

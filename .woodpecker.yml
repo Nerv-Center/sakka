@@ -48,10 +48,10 @@ steps:
     commands:
       - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
       - apt-get install -y nodejs
-      - cd web && npm ci && npm run build && cd ..
+      - (cd web && npm ci && npm run build)
       - cargo build
-      - cd web && npx playwright install --with-deps chromium && cd ..
-      - cd web && npx playwright test --grep @smoke
+      - (cd web && npx playwright install --with-deps chromium)
+      - (cd web && npx playwright test --grep @smoke)
     depends_on: [test-engine, test-web]
 
   # ── Full E2E (tags only) ───────────────────────────────────────────────
@@ -66,10 +66,10 @@ steps:
     commands:
       - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
       - apt-get install -y nodejs
-      - cd web && npm ci && npm run build && cd ..
+      - (cd web && npm ci && npm run build)
       - cargo build
-      - cd web && npx playwright install --with-deps chromium && cd ..
-      - cd web && npx playwright test --grep-invert @heavy
+      - (cd web && npx playwright install --with-deps chromium)
+      - (cd web && npx playwright test --grep-invert @heavy)
     depends_on: [test-engine, test-web]
 
   test-e2e-heavy:
@@ -79,10 +79,10 @@ steps:
     commands:
       - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
       - apt-get install -y nodejs
-      - cd web && npm ci && npm run build && cd ..
+      - (cd web && npm ci && npm run build)
       - cargo build
-      - cd web && npx playwright install --with-deps chromium && cd ..
-      - cd web && npx playwright test --grep @heavy --workers=1
+      - (cd web && npx playwright install --with-deps chromium)
+      - (cd web && npx playwright test --grep @heavy --workers=1)
     depends_on: [test-engine, test-web]
 
   # ── Build release binaries (tags only) ────────────────────────────────
