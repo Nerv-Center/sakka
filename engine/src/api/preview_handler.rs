@@ -75,22 +75,27 @@ pub async fn get_preview(
     };
 
     match html {
-        Some(body) => (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-                // Allow same-origin iframe embedding
-                (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
-                // Don't cache preview pages
-                (header::CACHE_CONTROL, "no-store"),
-                // Preview is a sandboxed, authenticated, single-use page that may
-                // contain inline scripts (effects config). Override the strict
-                // global CSP — the preview token itself is the auth boundary.
-                (header::CONTENT_SECURITY_POLICY, "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"),
-            ],
-            body,
-        )
-            .into_response(),
+        Some(body) => {
+            // Generate a per-request nonce for inline scripts instead of
+            // blanket 'unsafe-inline'. Inject it into existing <script> tags.
+            let nonce = generate_token();
+            let body = body.replace("<script>", &format!("<script nonce=\"{nonce}\">"));
+            let csp = format!(
+                "default-src 'self'; script-src 'self' 'nonce-{nonce}'; \
+                 style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"
+            );
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE.as_str(), "text/html; charset=utf-8"),
+                    (header::X_FRAME_OPTIONS.as_str(), "SAMEORIGIN"),
+                    (header::CACHE_CONTROL.as_str(), "no-store"),
+                    (header::CONTENT_SECURITY_POLICY.as_str(), &csp),
+                ],
+                body,
+            )
+                .into_response()
+        }
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
