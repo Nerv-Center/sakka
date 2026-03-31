@@ -55,6 +55,15 @@ pub async fn delete(pool: &Pool, token: &str) -> Result<()> {
     Ok(())
 }
 
+/// Delete ALL sessions for a specific user (password change, account lockout).
+pub async fn delete_for_user(pool: &Pool, user_id: i64) -> Result<()> {
+    sqlx::query(&q("DELETE FROM sessions WHERE user_id = $1"))
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(&q("DELETE FROM sessions WHERE expires_at <= $1"))
@@ -216,6 +225,22 @@ mod tests {
         // Neither "token-" nor "token" should match
         assert!(find_for_user(&pool, "token-").await.unwrap().is_none());
         assert!(find_for_user(&pool, "token").await.unwrap().is_none());
+    }
+
+    /// delete_for_user removes ALL sessions for that user.
+    #[tokio::test]
+    async fn test_delete_for_user_removes_all_sessions() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await;
+        create(&pool, "sess-1", uid, 3600).await.unwrap();
+        create(&pool, "sess-2", uid, 3600).await.unwrap();
+        create(&pool, "sess-3", uid, 3600).await.unwrap();
+
+        delete_for_user(&pool, uid).await.unwrap();
+
+        assert!(find_for_user(&pool, "sess-1").await.unwrap().is_none());
+        assert!(find_for_user(&pool, "sess-2").await.unwrap().is_none());
+        assert!(find_for_user(&pool, "sess-3").await.unwrap().is_none());
     }
 
     /// Deleting a user must cascade-delete their sessions (ON DELETE CASCADE).
