@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import {
-  getSpace, updateSpace, getSettings,
+  getSpace, updateSpace, getSettings, listMediaBackends,
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
   listSpacePermissions, setSpacePermission, deleteSpacePermission,
@@ -46,10 +46,12 @@ const spaceCoverDisplay = ref('dominant')
 const spaceVisibility = ref('public')
 const spaceDefaultVisibility = ref('')
 const spaceDefaultLicense = ref('')
+const spaceBackendName = ref('')
+const availableBackends = ref<string[]>([])
 const showCoverPicker = ref(false)
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
-  spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value,
+  spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value,
 ])
 
 // Categories
@@ -159,12 +161,13 @@ const pickerCat = computed(() => {
 })
 
 const { loading } = usePageLoad(async () => {
-  const [spaceData, settings, cats, spaces] = await Promise.all([
+  const [spaceData, settings, cats, spaces, backends] = await Promise.all([
     getSpace(slug),
     getSettings(),
     listCategories(slug),
     listSpaces(),
     loadPermissions(),
+    listMediaBackends(),
   ])
   space.value = spaceData
   spaceName.value = spaceData.name
@@ -177,6 +180,8 @@ const { loading } = usePageLoad(async () => {
   spaceVisibility.value = spaceData.visibility ?? 'public'
   spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
   spaceDefaultLicense.value = spaceData.default_license ?? ''
+  spaceBackendName.value = spaceData.backend_name ?? ''
+  availableBackends.value = backends
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'default'
   categories.value = cats
@@ -200,6 +205,11 @@ const themeOptions = computed(() => [
   ...themes.value.filter(t => t !== defaultTheme.value).map(t => ({ name: t, slug: t })),
 ])
 
+const backendOptions = computed(() => [
+  { name: 'Site default', slug: '' },
+  ...availableBackends.value.map(b => ({ name: b, slug: b })),
+])
+
 function saveSpace() {
   save(async () => {
     space.value = await updateSpace(slug, {
@@ -213,6 +223,7 @@ function saveSpace() {
       visibility: spaceVisibility.value,
       default_visibility: spaceDefaultVisibility.value || undefined,
       default_license: spaceDefaultLicense.value || undefined,
+      backend_name: spaceBackendName.value || undefined,
     })
     takeSnapshot()
   })
@@ -429,6 +440,17 @@ async function handleDeleteCategory(
             <LicensePicker v-model="spaceDefaultLicense" size="small" placeholder="Site default" />
             <p class="text-xs text-gray-400 mt-1">
               Posts in this space use this license unless overridden per-post.
+            </p>
+          </div>
+        </SectionCard>
+
+        <SectionCard v-if="availableBackends.length > 1">
+          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Media</h3>
+          <div>
+            <label class="text-xs text-gray-500 block mb-1">Storage backend</label>
+            <SearchSelect v-model="spaceBackendName" :options="backendOptions" placeholder="Site default" />
+            <p class="text-xs text-gray-400 mt-1">
+              Media URLs in this space use the selected backend's public URL. Requires a site rebuild to take effect.
             </p>
           </div>
         </SectionCard>

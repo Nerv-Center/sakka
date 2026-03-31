@@ -435,6 +435,7 @@ pub fn router(state: ApiState) -> Router {
             get(posts::get_one),
         )
         .route("/media", get(media::list))
+        .route("/media/backends", get(media::list_backends))
         .route("/tags", get(tags::list))
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))

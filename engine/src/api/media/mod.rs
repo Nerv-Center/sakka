@@ -19,6 +19,19 @@ use crate::serve::AppState;
 
 use super::{require_admin, require_owner_or_editor, ApiError};
 
+/// `GET /api/media/backends` — list available named media backends.
+///
+/// Returns backend names from sakka.toml config (e.g. ["local", "bunny", "wasabi"]).
+/// Used by the space editor to populate the CDN backend dropdown.
+pub async fn list_backends(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<String>>, ApiError> {
+    let config = SiteConfig::load(&state.project_dir)?;
+    let mut names: Vec<String> = config.media.resolved_backends().keys().cloned().collect();
+    names.sort();
+    Ok(Json(names))
+}
+
 /// Load media conversion settings from DB, falling back to defaults.
 async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertConfig {
     use sakka_db::settings as s;

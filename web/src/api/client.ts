@@ -237,6 +237,10 @@ export function listMedia(): Promise<MediaEntry[]> {
   return request('/media')
 }
 
+export function listMediaBackends(): Promise<string[]> {
+  return request('/media/backends')
+}
+
 export async function uploadMedia(
   files: FileList,
   space?: string,

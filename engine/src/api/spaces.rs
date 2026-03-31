@@ -27,6 +27,7 @@ pub struct SpaceInfo {
     visibility: String,
     default_visibility: Option<String>,
     default_license: Option<String>,
+    backend_name: Option<String>,
 }
 
 fn space_info_from_row(row: SpaceRow) -> SpaceInfo {
@@ -48,6 +49,7 @@ fn space_info_from_row(row: SpaceRow) -> SpaceInfo {
         visibility: row.visibility,
         default_visibility: row.default_visibility,
         default_license: row.default_license,
+        backend_name: row.backend_name,
     }
 }
 
@@ -168,6 +170,7 @@ pub struct UpdateSpace {
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
+    backend_name: Option<String>,
 }
 
 pub async fn update(
@@ -217,6 +220,9 @@ pub async fn update(
     }
     if let Some(dl) = payload.default_license {
         row.default_license = if dl.is_empty() { None } else { Some(dl) };
+    }
+    if let Some(bn) = payload.backend_name {
+        row.backend_name = if bn.is_empty() { None } else { Some(bn) };
     }
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;

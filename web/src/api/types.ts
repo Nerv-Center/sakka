@@ -14,6 +14,7 @@ export interface SpaceInfo {
   visibility: string
   default_visibility: string | null
   default_license: string | null
+  backend_name: string | null
 }
 
 export interface CreateSpace {
@@ -38,6 +39,7 @@ export interface UpdateSpace {
   visibility?: string
   default_visibility?: string
   default_license?: string
+  backend_name?: string
 }
 
 // --- Categories ---
