@@ -81,8 +81,13 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
         let url = std::env::var("DATABASE_URL")
             .map_err(|_| anyhow::anyhow!("DATABASE_URL must be set for PostgreSQL"))?;
 
+        let max_conn: u32 = std::env::var("DATABASE_MAX_CONNECTIONS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(32);
+
         let pool = PgPoolOptions::new()
-            .max_connections(16)
+            .max_connections(max_conn)
             .min_connections(2)
             .acquire_timeout(std::time::Duration::from_secs(3))
             .idle_timeout(std::time::Duration::from_secs(600))
