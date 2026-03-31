@@ -70,7 +70,9 @@ RUN microdnf install -y \
 # Optional: media conversion tools (avifenc for AVIF, ffmpeg for video thumbnails)
 RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
         microdnf install -y epel-release && \
-        microdnf install -y libjxl-tools ffmpeg-free && \
+        /usr/bin/crb enable && \
+        /usr/bin/crb enable && \
+        microdnf install -y libjxl-utils ffmpeg-free && \
         microdnf clean all; \
     fi
 

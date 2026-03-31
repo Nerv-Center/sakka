@@ -6,11 +6,7 @@
 
 when:
   - event: push
-  # Only trigger on the global monorepo tag (e.g. 0.93.1), not on
-  # per-package tags (engine-0.78.2, web-0.80.1) which would cause
-  # duplicate builds of identical code.
   - event: tag
-    tag: "[0-9]*"
 
 steps:
   # ── Fast checks (every push + tag) ─────────────────────────────────────
@@ -45,6 +41,7 @@ steps:
     image: rust:1.94
     when:
       - event: tag
+        ref: "refs/tags/[0-9]*"
     commands:
       - apt-get update -qq && apt-get install -yqq pkg-config libssl-dev
       - cargo install cargo-cyclonedx --locked
@@ -59,6 +56,7 @@ steps:
     image: rust:1.94
     when:
       - event: tag
+        ref: "refs/tags/[0-9]*"
     commands:
       - dpkg --add-architecture arm64
       - apt-get update -qq && apt-get install -yqq gcc-aarch64-linux-gnu pkg-config libssl-dev libssl-dev:arm64
@@ -82,6 +80,7 @@ steps:
     image: alpine
     when:
       - event: tag
+        ref: "refs/tags/[0-9]*"
     environment:
       MINISIGN_KEY:
         from_secret: minisign_key
@@ -104,6 +103,7 @@ steps:
     image: woodpeckerci/plugin-release
     when:
       - event: tag
+        ref: "refs/tags/[0-9]*"
     settings:
       api_key:
         from_secret: codeberg_token
@@ -125,6 +125,7 @@ steps:
     image: plugins/kaniko
     when:
       - event: tag
+        ref: "refs/tags/[0-9]*"
     settings:
       repo: codeberg.org/0xdev/sakka
       registry: codeberg.org

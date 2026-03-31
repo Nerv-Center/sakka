@@ -65,7 +65,7 @@ fn main() {
                     );
                 }
             }
-        } else {
+        } else if !dist_dir.exists() {
             println!("cargo:warning=web/ directory not found, skipping CMS build");
         }
     }
