@@ -18,6 +18,10 @@ const props = withDefaults(defineProps<{
   size?: 'sm' | 'md' | 'lg'
   icon?: string
   clearable?: boolean
+  /** Hide the search input — use for short option lists */
+  searchable?: boolean
+  /** Value(s) that always appear in the dropdown regardless of search query */
+  pinned?: string | string[]
   /** Multi-select display: 'inline' = tag chips + input, 'dropdown' = trigger button with checkmarks */
   multiDisplay?: 'inline' | 'dropdown'
 }>(), {
@@ -32,6 +36,8 @@ const props = withDefaults(defineProps<{
   size: 'md',
   icon: '',
   clearable: true,
+  searchable: true,
+  pinned: () => [],
   multiDisplay: 'inline',
 })
 
@@ -189,6 +195,11 @@ function selectOption(opt: Record<string, any>) {
   }
 }
 
+const pinnedSet = computed(() => {
+  if (!props.pinned) return new Set<string>()
+  return new Set(Array.isArray(props.pinned) ? props.pinned : [props.pinned])
+})
+
 const filtered = computed(() => {
   const q = query.value.toLowerCase().trim()
   let result = props.options
@@ -202,8 +213,9 @@ const filtered = computed(() => {
   // Inline multi: show nothing until user types (TagInput behavior)
   if (!q) return (props.multiple && !isDropdownMulti.value) ? [] : result
 
+  const pins = pinnedSet.value
   return result.filter(o =>
-    String(o[props.labelKey]).toLowerCase().includes(q)
+    pins.has(String(o[props.valueKey])) || String(o[props.labelKey]).toLowerCase().includes(q)
   )
 })
 
@@ -347,7 +359,7 @@ const sz = computed(() => {
           style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04);"
         >
           <!-- Search input -->
-          <div class="p-1 border-b border-gray-100">
+          <div v-if="searchable" class="p-1 border-b border-gray-100">
             <div class="relative">
               <div class="i-carbon-search absolute top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" :class="sz.searchIcon" />
               <input
