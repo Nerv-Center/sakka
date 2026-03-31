@@ -2,6 +2,59 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.76.1 - 2026-03-31
+#### Bug Fixes
+- (**ci**) use subshells for cd web and cap Playwright workers - (84bc02f) - 0xdev
+
+- - -
+
+## web-0.77.1 - 2026-03-31
+#### Bug Fixes
+- (**ci**) use subshells for cd web and cap Playwright workers - (84bc02f) - 0xdev
+#### Performance Improvements
+- (**engine**) run builds on dedicated OS thread, not blocking pool - (43c098f) - 0xdev
+#### Tests
+- (**e2e**) split CPU-heavy tests into @heavy tag with 1-worker CI step - (5852d5a) - 0xdev
+- (**e2e**) fix test-isolation issues in 4 specs - (ef31349) - 0xdev
+- (**e2e**) fix move and theme-editor parallel flakes - (21f012f) - 0xdev
+- (**e2e**) fix 6 stale selectors and parallel flakes across 5 specs - (50d4302) - 0xdev
+- (**e2e**) fix admin-bar, editor-settings, and quick-edit specs - (43d028a) - 0xdev
+- (**e2e**) mock trash API responses to eliminate parallel flakes - (e84053a) - 0xdev
+- (**e2e**) rewrite trash tests with unique slugs + fix editor delete - (4578133) - 0xdev
+- (**e2e**) delete converted media bulk/space tests (340 lines removed) - (03b3494) - 0xdev
+- (**e2e**) replace Saved text assertion with waitForResponse for Ctrl+S - (9038108) - 0xdev
+- (**e2e**) mock API for 6 remaining editor flakes (71/77 passing) - (03f135f) - 0xdev
+- (**e2e**) mock save/load API for 2 more editor tests (67/77 passing) - (b227a1d) - 0xdev
+- (**e2e**) mock save API for status bar test to eliminate parallel flake - (56bbdbc) - 0xdev
+- (**e2e**) fix editor parallel flakes + isolate test data (65/77 passing) - (649ea51) - 0xdev
+- (**e2e**) fix editor selectors + skip MergeView tests (63/78 passing) - (e53447f) - 0xdev
+- (**e2e**) add auth headers to all editor.spec.ts API fetch calls - (09f5ca1) - 0xdev
+- (**e2e**) fix editor preview/save timeouts (31 → 17 failures) - (287a59c) - 0xdev
+- (**e2e**) fix 8 editor tests — iframe→Shadow DOM, save status regex - (dea981c) - 0xdev
+- (**e2e**) remove 105 trivial visibility-only tests - (03b96f8) - 0xdev
+- (**e2e**) fix 27 more stale selector failures across 13 spec files - (06b0d54) - 0xdev
+- (**e2e**) fix 116 stale selector failures across 30 spec files - (5cc1caf) - 0xdev
+- (**e2e**) add snippets and contacts page specs - (cabc8df) - 0xdev
+- (**web**) add 65 vitest tests for critical editor composables - (60775e5) - 0xdev
+- convert media bulk selection E2E to vitest + fix upload test - (7d3ab8f) - 0xdev
+#### Refactoring
+- (**e2e**) final sweep — remove 22 API/trivial tests, delete 2 files - (40dac8e) - 0xdev
+- (**e2e**) convert 11 more API-testing E2E to 20 Rust handler tests - (9c92efd) - 0xdev
+- (**e2e**) convert 36 API-testing E2E tests to 19 Rust handler tests - (247d729) - 0xdev
+- (**e2e**) convert security.spec.ts from 38 E2E to Rust unit tests - (054a2de) - 0xdev
+
+- - -
+
+## 0.90.1 - 2026-03-31
+### Package updates
+- web bumped to web-0.77.1
+- engine bumped to engine-0.76.1
+### Global changes
+#### Bug Fixes
+- (**ci**) use subshells for cd web and cap Playwright workers - (84bc02f) - 0xdev
+
+- - -
+
 ## engine-0.76.0 - 2026-03-30
 #### Features
 - (**engine**) add BuildQueue to serialize site rebuilds - (1d18d21) - 0xdev
