@@ -26,7 +26,7 @@ onMounted(async () => {
 })
 
 function onMediaChanged() {
-  listMedia().then(m => { files.value = m }).catch(() => {})
+  listMedia().then(m => { files.value = m }).catch((e) => { console.warn('Failed to refresh media list:', e) })
 }
 </script>
 

@@ -12,6 +12,7 @@ import {
   deleteTotp,
 } from '@/api/client'
 import { startRegistration } from '@simplewebauthn/browser'
+import { extractPublicKey } from '@/utils/webauthn'
 import { useAuth } from '@/composables/useAuth'
 import type { PasskeyInfo } from '@/api/types'
 import ItemRow from '@/components/ui/ItemRow.vue'
@@ -118,10 +119,7 @@ async function onAddPasskey() {
   actionBusy.value  = true
   try {
     const { state_id, options } = await startPasskeyRegistration()
-    // webauthn-rs wraps options in { publicKey: ... }; @simplewebauthn/browser v13
-    // expects the inner object directly.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const credential = await startRegistration({ optionsJSON: (options as any).publicKey })
+    const credential = await startRegistration({ optionsJSON: extractPublicKey(options) })
     const info = await finishPasskeyRegistration(state_id, name, credential)
     passkeys.value.push(info)
     newKeyName.value   = ''

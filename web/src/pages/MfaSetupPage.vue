@@ -9,6 +9,7 @@ import {
   confirmTotpSetup,
 } from '@/api/client'
 import { startRegistration } from '@simplewebauthn/browser'
+import { extractPublicKey } from '@/utils/webauthn'
 
 const router = useRouter()
 
@@ -33,8 +34,7 @@ async function onAddPasskey() {
   passkeyBusy.value  = true
   try {
     const { state_id, options } = await startPasskeyRegistration()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const credential = await startRegistration({ optionsJSON: (options as any).publicKey })
+    const credential = await startRegistration({ optionsJSON: extractPublicKey(options) })
     await finishPasskeyRegistration(state_id, name, credential)
     // Done — redirect to dashboard
     await router.push('/')

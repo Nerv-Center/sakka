@@ -1,8 +1,9 @@
 import { ref, watch, onBeforeUnmount, type ShallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
-const STORAGE_KEY = 'sakka-editor-split'
-const LOCK_KEY = 'sakka-editor-split-locked'
+const STORAGE_KEY = STORAGE_KEYS.EDITOR_SPLIT
+const LOCK_KEY = STORAGE_KEYS.EDITOR_SPLIT_LOCKED
 const MIN_RATIO = 15 // minimum % for either side
 const MAX_RATIO = 85
 

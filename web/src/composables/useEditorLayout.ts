@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue'
 import { EDITOR_BLOCKS, type BlockZone } from '@/editor/blocks'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 export interface BlockPlacement {
   key: string
@@ -8,7 +9,7 @@ export interface BlockPlacement {
   visible: boolean
 }
 
-const STORAGE_KEY = 'sakka:editor-layout'
+const STORAGE_KEY = STORAGE_KEYS.EDITOR_LAYOUT
 
 // Module-level singleton
 const placements = ref<BlockPlacement[]>(loadOrDefault())

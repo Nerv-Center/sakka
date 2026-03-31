@@ -7,6 +7,7 @@ import { MergeView } from '@codemirror/merge'
 import { getPostVersion } from '@/api/client'
 import type { VersionEntry, VersionContent } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 interface DiffFields {
   body: Ref<string>
@@ -27,7 +28,7 @@ export function useDiffMode(fields: DiffFields) {
   const diffVersionData = ref<VersionContent | null>(null)
   const diffLoading = ref(false)
   const restoringVersion = ref(false)
-  const diffOldLeft = ref(localStorage.getItem('sakka_diff_side') !== 'new-left')
+  const diffOldLeft = ref(localStorage.getItem(STORAGE_KEYS.DIFF_SIDE) !== 'new-left')
   const mergeRef = ref<HTMLElement | null>(null)
   let mergeView: MergeView | null = null
 
@@ -121,7 +122,7 @@ export function useDiffMode(fields: DiffFields) {
 
   function toggleDiffSide() {
     diffOldLeft.value = !diffOldLeft.value
-    localStorage.setItem('sakka_diff_side', diffOldLeft.value ? 'old-left' : 'new-left')
+    localStorage.setItem(STORAGE_KEYS.DIFF_SIDE, diffOldLeft.value ? 'old-left' : 'new-left')
     createMergeView()
   }
 

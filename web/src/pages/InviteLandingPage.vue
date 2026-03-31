@@ -3,8 +3,9 @@ import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { getPublicInvitation, getInviteTheme } from '@/api/client'
 import type { PublicInvitation } from '@/api/types'
-import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
+import { type EffectInstance } from 'sakka-effects'
 import { toErrorMessage } from '@/utils/error'
+import { startThemeEffect, VALID_EFFECTS } from '@/composables/useThemeEffect'
 
 const route = useRoute()
 const token = route.params.token as string
@@ -40,7 +41,6 @@ const timeLeft = computed(() => {
 
 const registerUrl = computed(() => `/_kanri/register?token=${encodeURIComponent(token)}`)
 
-const VALID_EFFECTS: string[] = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
 
 onMounted(async () => {
   // Restore clean /invite/ URL (main.ts rewrote it to /_kanri/invite/ for router matching)
@@ -59,11 +59,9 @@ onMounted(async () => {
     // Priority: per-invitation theme > page bg effect > nothing
     const invTheme = inv.theme
     if (invTheme && VALID_EFFECTS.includes(invTheme)) {
-      effect = createEffect(invTheme as EffectName, { canvas: '#effect-canvas' } as any)
-      effect.start()
+      effect = startThemeEffect('#effect-canvas', { effect: invTheme })
     } else if (pageTheme && typeof pageTheme.effect === 'string' && VALID_EFFECTS.includes(pageTheme.effect)) {
-      effect = createEffect(pageTheme.effect as EffectName, { canvas: '#effect-canvas', ...pageTheme } as any)
-      effect.start()
+      effect = startThemeEffect('#effect-canvas', pageTheme)
     }
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Invitation not found or expired')

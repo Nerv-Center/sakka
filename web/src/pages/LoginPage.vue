@@ -16,8 +16,10 @@ import { startAuthentication } from '@simplewebauthn/browser'
 import { useAuth } from '@/composables/useAuth'
 import { setToken } from '@/utils/auth'
 import { toErrorMessage } from '@/utils/error'
+import { extractPublicKey } from '@/utils/webauthn'
 import type { OidcProvider } from '@/api/types'
-import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
+import { type EffectInstance } from 'sakka-effects'
+import { startThemeEffect, VALID_EFFECTS } from '@/composables/useThemeEffect'
 
 const router = useRouter()
 const route  = useRoute()
@@ -39,7 +41,6 @@ const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(window.location.h
 // Background effect
 let bgEffect: EffectInstance | null = null
 const hasEffect = ref(false)
-const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
 
 onBeforeUnmount(() => { bgEffect?.destroy() })
 
@@ -50,8 +51,7 @@ onMounted(async () => {
     if (theme && typeof theme.effect === 'string' && VALID_EFFECTS.includes(theme.effect)) {
       hasEffect.value = true
       await nextTick()
-      bgEffect = createEffect(theme.effect as EffectName, { canvas: '#login-bg', ...theme } as any)
-      bgEffect.start()
+      bgEffect = startThemeEffect('#login-bg', theme)
     }
   } catch { /* non-critical */ }
   // 1. Redeem an exchange code produced by the OIDC callback handler
@@ -103,10 +103,7 @@ async function onPasskeyLogin() {
   loading.value = true
   try {
     const { state_id, options } = await startPasskeyAuthentication()
-    // webauthn-rs wraps options in { publicKey: ... }; @simplewebauthn/browser v13
-    // expects the inner object directly.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const credential = await startAuthentication({ optionsJSON: (options as any).publicKey })
+    const credential = await startAuthentication({ optionsJSON: extractPublicKey(options) })
     const resp = await finishPasskeyAuthentication(state_id, credential)
     setToken(resp.token)
     await loadUser()

@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { ref, watch, type Component } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import {
+  getPost, listSpaces, listCategories, listTags,
+  getPostHistory, getSettings, getThemeFile,
+} from '@/api/client'
+import type { VersionEntry } from '@/api/types'
+import { toErrorMessage } from '@/utils/error'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import MediaBrowser from '@/components/editor/MediaBrowser.vue'
 import EditorToolbar from '@/components/editor/EditorToolbar.vue'
@@ -13,7 +19,6 @@ import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import CoverBlock from '@/components/editor/CoverBlock.vue'
 import EditorSettingsDialog from '@/components/editor/EditorSettingsDialog.vue'
-import '@/editor/codemirror-tooltip.css'
 import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
 import { useEditorLayout } from '@/composables/useEditorLayout'
@@ -27,11 +32,10 @@ import { useEditorSave } from '@/composables/useEditorSave'
 import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
-import { useEditorViewMode } from '@/composables/useEditorViewMode'
-import { useBlockDrag } from '@/composables/useBlockDrag'
-import { useEditorPanels } from '@/composables/useEditorPanels'
-import { useEditorLifecycle } from '@/composables/useEditorLifecycle'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { EDITOR_BLOCKS } from '@/editor/blocks'
+import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
+import { ensureSakkaImport } from '@/editor/ensureImport'
 import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
 import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
 import PreviewPane from '@/components/editor/PreviewPane.vue'
@@ -58,12 +62,15 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
 
 // --- Block layout ---
 const {
-  headerBlocks, layoutEditMode,
+  headerBlocks, panelBlocks, layoutEditMode,
   handleHeaderDragStart, handleHeaderDragOver, handleHeaderDrop, handleHeaderDragEnd,
 } = useEditorLayout()
 
 function getBlockComponent(key: string): Component | undefined {
   return EDITOR_BLOCKS.find(b => b.key === key)?.component
+}
+function getBlockDef(key: string) {
+  return EDITOR_BLOCKS.find(b => b.key === key)
 }
 
 const route = useRoute()
@@ -82,7 +89,13 @@ if (isNew.value) body.value = defaultBody
 // --- UI state ---
 const loading = ref(!isNew.value)
 const error = ref('')
-const showPreview = ref(localStorage.getItem('sakka-editor-preview') === '1')
+const showPreview = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW) === '1')
+const showSidebar = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_SIDEBAR) === '1')
+const showMetadata = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_METADATA) !== '0') // visible by default
+const previewLayout = ref<'split' | 'tab'>(
+  (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
+)
+const previewTabActive = ref<'editor' | 'preview'>('editor')
 // Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
 const activePanel = ref<string | null>(null)
 
@@ -92,9 +105,37 @@ const toolbarRef = ref<HTMLElement | null>(null)
 // --- Theme CSS for preview ---
 const previewThemeCss = ref('')
 
+// --- Preview mode ---
+type PreviewMode = 'browse' | 'pan' | 'block'
+const previewMode = ref<PreviewMode>('browse')
+const editingImage = ref<{
+  line: number
+  params: import('@/editor/mediaParams').MediaParams
+  /** Click position for floating popover (focus/tab mode) */
+  top?: number
+  left?: number
+} | null>(null)
+
+const imageEditorIsDocked = computed(() =>
+  !focusMode.value && previewLayout.value === 'split'
+)
+
+function cyclePreviewMode() {
+  const modes: PreviewMode[] = ['browse', 'pan', 'block']
+  const idx = modes.indexOf(previewMode.value)
+  previewMode.value = modes[(idx + 1) % modes.length]
+}
+
+function setPreviewMode(m: PreviewMode) {
+  if (previewMode.value === m) previewMode.value = 'browse'
+  else previewMode.value = m
+  if (previewMode.value !== 'block') closeImageEditor()
+}
+
 const {
   previewHtml, previewBlocks, previewStatus,
   schedulePreview, compilePreview,
+  clearCache: clearPreviewCache,
   clearAllCaches: clearAllPreviewCaches,
   loadPersistentCache: loadPreviewCache,
   cleanup: cleanupPreview,
@@ -103,10 +144,9 @@ const {
   paramSpace && paramCategory && paramSlug ? `${paramSpace}/${paramCategory}/${paramSlug}` : undefined,
 )
 
-// --- History entries (shared between diff mode and panels) ---
-const historyEntries = ref<import('@/api/types').VersionEntry[]>([])
+const historyEntries = ref<VersionEntry[]>([])
+const historyLoading = ref(false)
 
-// --- Diff mode (must come before useEditorViewMode which reads diffMode) ---
 const {
   diffMode, diffVersionId, diffVersionLabel, diffLoading,
   restoringVersion, diffOldLeft, mergeRef,
@@ -118,30 +158,6 @@ const {
   editorView: es.editorView,
   historyEntries,
   formatTimestamp: formatRelative,
-})
-
-// --- View mode: preview layout, focus mode, image editor ---
-const {
-  previewLayout, previewTabActive,
-  focusMode, enterFocus, exitFocus,
-  previewMode, setPreviewMode,
-  previewVisible, previewIsFullWidth,
-  editingImage, imageEditorIsDocked,
-  handleImageClick, handleImageUpdate, closeImageEditor,
-} = useEditorViewMode({ showPreview, diffMode, editorView: es.editorView })
-
-// --- Panels: sidebar, metadata, history, multi-media picker ---
-const {
-  showSidebar, sidebarModeRef, sidebarIsFloating,
-  showMetadata, toggleMetadata,
-  historyLoading, loadHistory,
-  mediaPickerMode, openMediaPicker: doOpenMediaPicker, handleMultiMediaSelect: doMultiMediaSelect,
-  handleImportFile,
-} = useEditorPanels({
-  editorView: es.editorView,
-  focusMode,
-  selectedSpace, selectedCategory, slug, body,
-  historyEntries,
 })
 
 const draftAutosave = useDraftAutosave({
@@ -176,13 +192,50 @@ const {
   handleMediaSelect, handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
 } = useEditorMedia({ editorView })
 
+// Media picker mode: 'single' for normal insert, 'carousel' or 'compare' for multi-select
+const mediaPickerMode = ref<'single' | 'carousel' | 'compare'>('single')
+
 function openMediaPicker(mode: 'single' | 'carousel' | 'compare' = 'single') {
-  doOpenMediaPicker(mode, showMediaPicker, loadMediaPanel)
+  mediaPickerMode.value = mode
+  showMediaPicker.value = true
+  // Load media if not already loaded
+  loadMediaPanel()
 }
 
 function handleMultiMediaSelect(urls: string[], options?: { fit?: string }) {
   showMediaPicker.value = false
-  doMultiMediaSelect(urls, options)
+  const view = editorView.value
+  if (!view || urls.length < 2) return
+
+  const filenames = urls.map(u => {
+    if (u.startsWith('/media/')) return u.slice(7)
+    if (u.startsWith('media/')) return u.slice(6)
+    return u
+  })
+
+  let snippet: string
+  if (mediaPickerMode.value === 'carousel') {
+    const slides = filenames.map(f => `  media("${f}"),`).join('\n')
+    const fitParam = options?.fit && options.fit !== 'cover' ? `  fit: "${options.fit}",\n` : ''
+    snippet = `#carousel(\n${fitParam}${slides}\n)\n`
+  } else {
+    snippet = `#compare("${filenames[0]}", "${filenames[1]}")\n`
+  }
+
+  // Ensure imports
+  ensureSakkaImport(view, mediaPickerMode.value === 'carousel' ? 'carousel' : 'compare')
+  if (mediaPickerMode.value === 'carousel') ensureSakkaImport(view, 'media')
+
+  // Insert before the current line (carousel/compare goes above the cursor position)
+  const cursor = view.state.selection.main.head
+  const line = view.state.doc.lineAt(cursor)
+  const insertAt = line.from
+
+  view.dispatch({
+    changes: { from: insertAt, insert: snippet + '\n' },
+    selection: { anchor: insertAt + snippet.length },
+  })
+  view.focus()
 }
 
 const {
@@ -210,14 +263,188 @@ const {
   reloadHistory() { if (showSidebar.value) loadHistory() },
 })
 
-// --- Block/media drag-to-reorder ---
-const { handleBlockDrag, handleMediaDrag } = useBlockDrag(
-  editorView,
-  () => previewBlocks.value,
-)
+// --- Image editor ---
+function handleImageClick(line: number) {
+  const view = editorView.value
+  if (!view) return
+
+  const docLine = view.state.doc.line(line)
+  const params = parseMediaCall(docLine.text)
+  if (!params) return
+
+  editingImage.value = { line, params }
+}
+
+function handleImageUpdate(params: MediaParams) {
+  if (!editingImage.value || !editorView.value) return
+
+  const line = editingImage.value.line
+  const docLine = editorView.value.state.doc.line(line)
+  const newText = replaceMediaOnLine(docLine.text, params)
+
+  editorView.value.dispatch({
+    changes: { from: docLine.from, to: docLine.to, insert: newText },
+  })
+
+  editingImage.value = { ...editingImage.value, params }
+}
+
+function closeImageEditor() {
+  editingImage.value = null
+}
+
+function handleBlockDrag(fromIndex: number, toIndex: number, position: 'before' | 'after') {
+  const view = editorView.value
+  const blocks = previewBlocks.value
+  if (!view || !blocks.length) return
+
+  const fromBlock = blocks[fromIndex]
+  const toBlock = blocks[toIndex]
+  if (!fromBlock || !toBlock || fromIndex === toIndex) return
+
+
+  const doc = view.state.doc
+  const lines = doc.toString().split('\n')
+
+  // Extract the block lines (0-based indices)
+  const fromStart = fromBlock.startLine - 1
+  const fromEnd = fromBlock.endLine - 1
+  const blockLines = lines.slice(fromStart, fromEnd + 1)
+
+  // Include trailing blank line if it exists (visual spacing)
+  const hasTrailingBlank = fromEnd + 1 < lines.length && lines[fromEnd + 1].trim() === ''
+
+  // Remove the block from the array
+  const removeCount = (fromEnd - fromStart + 1) + (hasTrailingBlank ? 1 : 0)
+  lines.splice(fromStart, removeCount)
+
+  // Calculate insertion point (adjusted after removal)
+  let insertAt: number
+  if (position === 'before') {
+    insertAt = toBlock.startLine - 1
+  } else {
+    insertAt = toBlock.endLine // after the last line of the target block
+  }
+
+  // Adjust for the removal if it was before the insertion point
+  if (fromStart < insertAt) {
+    insertAt -= removeCount
+  }
+
+  // Ensure blank line separation
+  const insertLines = [...blockLines, '']
+  lines.splice(insertAt, 0, ...insertLines)
+
+  const newDoc = lines.join('\n')
+  view.dispatch({
+    changes: { from: 0, to: doc.length, insert: newDoc },
+  })
+}
+
+function handleMediaDrag(fromLine: number, toLine: number, position: 'before' | 'after') {
+  const view = editorView.value
+  if (!view) return
+
+  const doc = view.state.doc.toString()
+  const lines = doc.split('\n')
+
+  const fromIdx = fromLine - 1
+  let toIdx = toLine === -1 ? lines.length - 1 : toLine - 1
+  if (fromIdx < 0 || fromIdx >= lines.length) return
+  if (toIdx < 0 || toIdx >= lines.length) return
+  if (fromIdx === toIdx) return
+
+  // Find the block boundary around the target line.
+  // If toIdx is inside an indented block (like #figure), find the
+  // start/end of that block so we insert outside it.
+  if (position === 'before') {
+    // Scan backwards to find the block start (line starting at column 0)
+    while (toIdx > 0 && lines[toIdx].match(/^\s/) && !lines[toIdx].match(/^\S/)) {
+      toIdx--
+    }
+  } else {
+    // Scan forwards to find the block end
+    let endIdx = toIdx
+    while (endIdx + 1 < lines.length && lines[endIdx + 1].match(/^\s+\S/)) {
+      endIdx++
+    }
+    toIdx = endIdx
+  }
+
+  // Don't move into ourselves
+  if (fromIdx === toIdx) return
+
+  // Remove the source line
+  const [movedLine] = lines.splice(fromIdx, 1)
+
+  // Calculate new insertion index (adjusted after removal)
+  let insertIdx = toIdx
+  if (fromIdx < toIdx) insertIdx--
+  if (position === 'after') insertIdx++
+
+  lines.splice(insertIdx, 0, movedLine)
+
+  const newDoc = lines.join('\n')
+  view.dispatch({
+    changes: { from: 0, to: doc.length, insert: newDoc },
+  })
+}
+
+
+
+// --- Import .typ file ---
+function handleImportFile(content: string) {
+  body.value = content
+  const view = editorView.value
+  if (view) {
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: content },
+    })
+  }
+}
 
 // --- Dialogs (from ··· menu) ---
 const openDialog = ref<'publish' | 'license' | 'cover' | 'editor-settings' | null>(null)
+
+// --- Focus mode (full-pane editor or preview with tab switching) ---
+type FocusMode = null | 'editor' | 'preview'
+const focusMode = ref<FocusMode>(null)
+
+function enterFocus(mode: 'editor' | 'preview') {
+  focusMode.value = mode
+}
+function exitFocus() {
+  focusMode.value = null
+}
+
+// Preview visibility: accounts for split, tab, and focus modes
+const previewVisible = computed(() => {
+  if (focusMode.value === 'preview') return true
+  if (!showPreview.value || diffMode.value) return false
+  if (previewLayout.value === 'tab') return previewTabActive.value === 'preview'
+  return true // split mode
+})
+
+const previewIsFullWidth = computed(() =>
+  focusMode.value === 'preview' || previewLayout.value === 'tab'
+)
+
+/** Re-read settings from localStorage after the settings dialog closes */
+function syncSettings() {
+  previewLayout.value = (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
+  splitLocked.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT_LOCKED) === '1'
+  splitRatio.value = parseFloat(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT) ?? '50')
+  sidebarModeRef.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
+  wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
+  fontSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10)
+}
+
+// Sidebar mode
+const sidebarModeRef = ref<'inline' | 'floating'>(
+  (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
+)
+const sidebarIsFloating = computed(() => !!focusMode.value || sidebarModeRef.value === 'floating')
+
 
 const splitZoneRef = ref<HTMLElement | null>(null)
 const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
@@ -227,16 +454,6 @@ function toggleLayoutMode() {
   layoutEditMode.value = !layoutEditMode.value
 }
 
-/** Re-read settings from localStorage after the settings dialog closes */
-function syncSettings() {
-  previewLayout.value = (localStorage.getItem('sakka-editor-preview-layout') as 'split' | 'tab') || 'split'
-  splitLocked.value = localStorage.getItem('sakka-editor-split-locked') === '1'
-  splitRatio.value = parseFloat(localStorage.getItem('sakka-editor-split') ?? '50')
-  sidebarModeRef.value = (localStorage.getItem('sakka-sidebar-mode') as 'inline' | 'floating') || 'inline'
-  wordWrap.value = localStorage.getItem('sakka-editor-wordwrap') === '1'
-  fontSize.value = parseInt(localStorage.getItem('sakka-editor-fontsize') ?? '13', 10)
-}
-
 // --- Keyboard shortcuts ---
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
@@ -244,24 +461,129 @@ useEditorKeybindings({
   saveDraft, updatePublished, toggleLayoutMode, exitDiffMode,
 })
 
-// --- Lifecycle: load, watchers, cleanup ---
-useEditorLifecycle({
-  paramSpace, paramCategory, paramSlug,
-  title, selectedSpace, selectedCategory, date, tags, draft, summary,
-  customSlug, slugEditing, publishAt, visibility, sticky, license, cover,
-  allSpaces, categories, allTags, isNew, body,
-  loading, error, showPreview, previewThemeCss, toolbarRef,
-  focusMode, previewTabActive, layoutEditMode,
-  editorView: es.editorView,
-  loadPost, takeSnapshot,
-  scheduleAutosave, compilePreview, loadPreviewCache, cleanupPreview, resetState,
-  initCM, destroyCM, destroyMergeView,
-  draftAutosave: {
-    setServerHash: draftAutosave.setServerHash,
-    loadDraft: draftAutosave.loadDraft,
-    cleanup: draftAutosave.cleanup,
-  },
+// --- Load ---
+let ready = false
+onMounted(async () => {
+  listTags().then(t => { allTags.value = t }).catch((e) => { console.warn('Failed to load tags:', e) })
+  const settingsPromise = getSettings().catch(() => null)
+
+  try {
+    allSpaces.value = await listSpaces()
+
+    if (selectedSpace.value) {
+      categories.value = await listCategories(selectedSpace.value)
+    }
+
+    if (paramSpace && paramCategory && paramSlug) {
+      const post = await getPost(paramSpace, paramCategory, paramSlug)
+      loadPost(post, paramSlug)
+      draftAutosave.setServerHash(post.title, post.body)
+      takeSnapshot()
+    }
+
+    draftAutosave.loadDraft()
+    if (isNew.value) takeSnapshot()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to load')
+  } finally {
+    const settings = await settingsPromise
+    loading.value = false
+    await nextTick()
+
+    // Set CSS var for floating sidebar top offset (below the toolbar)
+    if (toolbarRef.value) {
+      const bottom = toolbarRef.value.getBoundingClientRect().bottom
+      document.documentElement.style.setProperty('--editor-toolbar-bottom', `${bottom}px`)
+    }
+
+    await initCM({
+      enabled: settings?.config.editor?.tinymist_lsp ?? false,
+      projectRootUri: settings?.project_root_uri ?? '',
+      space: paramSpace ?? '',
+      category: paramCategory ?? '',
+      slug: paramSlug ?? '',
+    })
+    ready = true
+
+    // Load theme CSS for preview (non-blocking)
+    const themeName = settings?.config.default_theme ?? 'default'
+    getThemeFile(themeName, 'static/style.css')
+      .then(f => { previewThemeCss.value = f.content })
+      .catch(() => {})
+
+    // Load cached preview from IndexedDB (instant if body matches)
+    // then compile fresh if needed
+    if (showPreview.value) {
+      await loadPreviewCache()
+      compilePreview()
+    }
+  }
 })
+
+// When space changes, reload categories
+watch(selectedSpace, async (sb) => {
+  if (!sb) {
+    categories.value = []
+    selectedCategory.value = ''
+    return
+  }
+  try {
+    categories.value = await listCategories(sb)
+    if (!categories.value.some(c => c.slug === selectedCategory.value)) {
+      selectedCategory.value = ''
+    }
+  } catch {
+    categories.value = []
+  }
+})
+
+onBeforeUnmount(() => {
+  document.documentElement.style.removeProperty('--editor-toolbar-bottom')
+  layoutEditMode.value = false
+  destroyCM()
+  es.editorView.value = null
+  destroyMergeView()
+  cleanupPreview()
+  draftAutosave.cleanup()
+  resetState()
+})
+
+// Autosave on frontmatter changes
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover], () => {
+  if (ready) scheduleAutosave()
+})
+
+// --- Panel switching ---
+watch(showPreview, (on) => {
+  localStorage.setItem(STORAGE_KEYS.EDITOR_PREVIEW, on ? '1' : '0')
+  if (on) {
+    compilePreview()
+  } else {
+    focusMode.value = null
+    previewTabActive.value = 'editor' // reset tab so it opens on editor next time
+  }
+})
+
+watch(showSidebar, (on) => {
+  localStorage.setItem(STORAGE_KEYS.EDITOR_SIDEBAR, on ? '1' : '0')
+})
+
+function toggleMetadata() {
+  showMetadata.value = !showMetadata.value
+  localStorage.setItem(STORAGE_KEYS.EDITOR_METADATA, showMetadata.value ? '1' : '0')
+}
+
+async function loadHistory() {
+  if (!selectedSpace.value || !selectedCategory.value || !slug.value) return
+  historyLoading.value = true
+  try {
+    historyEntries.value = await getPostHistory(selectedSpace.value, selectedCategory.value, slug.value)
+  } catch {
+    historyEntries.value = []
+  } finally {
+    historyLoading.value = false
+  }
+}
 </script>
 
 <template>
@@ -560,7 +882,7 @@ useEditorLifecycle({
         </div>
       </div>
 
-      <!-- Inline sidebar (inside the split zone for proper flex layout) -->
+      <!-- Inline sidebar -->
       <EditorSidebar
         v-if="showSidebar && !sidebarIsFloating"
         :body="body"
@@ -648,3 +970,161 @@ useEditorLifecycle({
   </div>
 </template>
 
+<style>
+.cm-mergeView {
+  height: 100%;
+}
+.cm-mergeView .cm-editor {
+  height: 100%;
+}
+.cm-mergeView .cm-scroller {
+  overflow: auto;
+}
+
+/* LSP hover tooltip from tinymist (rendered as HTML via marked) */
+/* ── LSP hover tooltip ───────────────────────────────────────────── */
+.cm-tooltip .documentation {
+  max-width: 480px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  border: 1px solid #45475a;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+.cm-tooltip .documentation::-webkit-scrollbar { width: 5px; }
+.cm-tooltip .documentation::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15); border-radius: 3px;
+}
+
+/* Typography */
+.cm-tooltip .documentation p { margin: 0 0 8px; }
+.cm-tooltip .documentation p:last-child { margin-bottom: 0; }
+.cm-tooltip .documentation strong { color: #f5c2e7; }
+.cm-tooltip .documentation em { color: #a6e3a1; font-style: italic; }
+.cm-tooltip .documentation a { color: #89b4fa; text-decoration: none; }
+.cm-tooltip .documentation a:hover { text-decoration: underline; }
+.cm-tooltip .documentation hr {
+  border: none; border-top: 1px solid #45475a;
+  margin: 8px 0;
+}
+
+/* Headings */
+.cm-tooltip .documentation h1 {
+  font-size: 15px; font-weight: 600; color: #cba6f7;
+  margin: 12px 0 6px; border-bottom: 1px solid #45475a; padding-bottom: 4px;
+}
+.cm-tooltip .documentation h2 {
+  font-size: 13px; font-weight: 600; color: #89b4fa;
+  margin: 10px 0 4px;
+}
+
+/* Lists */
+.cm-tooltip .documentation ul, .cm-tooltip .documentation ol {
+  margin: 4px 0 8px; padding-left: 20px;
+}
+.cm-tooltip .documentation li { margin: 2px 0; }
+
+/* Inline code */
+.cm-tooltip .documentation code {
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: #fab387;
+}
+
+/* Code blocks */
+.cm-tooltip .documentation pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  background: #11111b;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  overflow-x: auto;
+  line-height: 1.5;
+}
+.cm-tooltip .documentation pre code {
+  background: transparent;
+  padding: 0;
+  color: #cdd6f4;
+}
+
+/* ── Tabbed tooltip layout ──────────────────────────────────────── */
+.cm-tooltip .documentation.tt-tabbed {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 400px;
+  min-width: 380px;
+}
+.cm-tooltip .tt-sig {
+  padding: 8px 12px;
+  background: #11111b;
+  border-bottom: 1px solid #45475a;
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cdd6f4;
+  overflow-x: auto;
+  white-space: pre;
+  flex-shrink: 0;
+}
+.cm-tooltip .tt-sig .typ-keyword { color: #cba6f7; }
+.cm-tooltip .tt-sig .typ-func { color: #89b4fa; }
+.cm-tooltip .tt-sig .typ-type { color: #f9e2af; }
+.cm-tooltip .tt-sig .typ-string { color: #a6e3a1; }
+.cm-tooltip .tt-sig .typ-number { color: #fab387; }
+.cm-tooltip .tt-sig .typ-comment { color: #6c7086; font-style: italic; }
+.cm-tooltip .tt-sig .typ-punct { color: #9399b2; }
+.cm-tooltip .tt-sig .typ-param { color: #f38ba8; }
+.cm-tooltip .tt-sig .typ-operator { color: #94e2d5; }
+.cm-tooltip .tt-tabs {
+  display: flex;
+  gap: 0;
+  background: #181825;
+  border-bottom: 1px solid #45475a;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+.cm-tooltip .tt-tab {
+  padding: 5px 12px;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #585b70;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+}
+.cm-tooltip .tt-tab:hover { color: #a6adc8; }
+.cm-tooltip .tt-tab.active { color: #89b4fa; border-bottom-color: #89b4fa; }
+.cm-tooltip .tt-body {
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow-y: auto;
+  flex: 1;
+}
+.cm-tooltip .tt-body::-webkit-scrollbar { width: 5px; }
+.cm-tooltip .tt-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+
+/* Typst syntax highlighting in code blocks (typc = expressions, typst = markup) */
+.cm-tooltip .documentation pre code .typ-keyword { color: #cba6f7; }
+.cm-tooltip .documentation pre code .typ-func { color: #89b4fa; }
+.cm-tooltip .documentation pre code .typ-type { color: #f9e2af; }
+.cm-tooltip .documentation pre code .typ-string { color: #a6e3a1; }
+.cm-tooltip .documentation pre code .typ-number { color: #fab387; }
+.cm-tooltip .documentation pre code .typ-comment { color: #6c7086; font-style: italic; }
+.cm-tooltip .documentation pre code .typ-punct { color: #9399b2; }
+.cm-tooltip .documentation pre code .typ-param { color: #f38ba8; }
+.cm-tooltip .documentation pre code .typ-operator { color: #94e2d5; }
+</style>

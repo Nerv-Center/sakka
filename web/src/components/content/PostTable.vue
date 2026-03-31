@@ -7,6 +7,7 @@ import { licenseName } from '@/data/licenses'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
 import Badge from '@/components/ui/Badge.vue'
 import QuickEditRow from './QuickEditRow.vue'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 const { formatDate } = useLocale()
 
@@ -50,7 +51,7 @@ const DEFAULT_VISIBLE: ColumnKey[] = ['title', 'location', 'modified', 'date', '
 
 function loadColumns(): Set<ColumnKey> {
   try {
-    const raw = localStorage.getItem('sakka-post-columns')
+    const raw = localStorage.getItem(STORAGE_KEYS.POST_COLUMNS)
     if (raw) return new Set(JSON.parse(raw) as ColumnKey[])
   } catch { /* ignore */ }
   return new Set(DEFAULT_VISIBLE)
@@ -66,7 +67,7 @@ function toggleColumn(key: ColumnKey) {
   if (set.has(key)) set.delete(key)
   else set.add(key)
   visibleColumns.value = set
-  localStorage.setItem('sakka-post-columns', JSON.stringify([...set]))
+  localStorage.setItem(STORAGE_KEYS.POST_COLUMNS, JSON.stringify([...set]))
 }
 
 function isVisible(key: ColumnKey) {

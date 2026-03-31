@@ -5,12 +5,13 @@ import MediaBrowser from './MediaBrowser.vue'
 import HistoryPanel from './HistoryPanel.vue'
 import LibraryBlock from './LibraryBlock.vue'
 import { useEditorState } from '@/composables/useEditorState'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 const { selectedSpace } = useEditorState()
 
-const TAB_KEY = 'sakka-sidebar-tab'
-const SIDE_KEY = 'sakka-sidebar-side'
-const MODE_KEY = 'sakka-sidebar-mode'
+const TAB_KEY = STORAGE_KEYS.SIDEBAR_TAB
+const SIDE_KEY = STORAGE_KEYS.SIDEBAR_SIDE
+const MODE_KEY = STORAGE_KEYS.SIDEBAR_MODE
 
 const props = defineProps<{
   body: string

@@ -5,6 +5,7 @@ import { listAllPosts, listSpaces } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import CommandPalette from '@/components/CommandPalette.vue'
 import { useAuth } from '@/composables/useAuth'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 const route = useRoute()
 const { user, logout } = useAuth()
@@ -69,7 +70,7 @@ function isActive(path: string): boolean {
 }
 
 // ── Sidebar accordion ──────────────────────────────────────────────────────
-const STORAGE_KEY = 'sakka_nav_collapsed'
+const STORAGE_KEY = STORAGE_KEYS.NAV_COLLAPSED
 
 function loadCollapsed(): Record<string, boolean> {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') }

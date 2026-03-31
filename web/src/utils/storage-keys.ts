@@ -1,0 +1,43 @@
+/**
+ * Central registry of localStorage key strings.
+ *
+ * Keys that are already defined as module-level constants in their own file
+ * (e.g. useResizableSplit, useEditorLayout, AdminLayout, EditorSidebar,
+ * useDraftAutosave) import from here so there is one canonical source of truth.
+ *
+ * Dynamic keys (draft keys that embed space/category/slug, StorageWidget keys
+ * that embed a prop) are intentionally excluded — only static literals belong
+ * here.
+ */
+export const STORAGE_KEYS = {
+  // Auth
+  TOKEN: 'sakka_token',
+
+  // Editor UI toggles
+  EDITOR_PREVIEW: 'sakka-editor-preview',
+  EDITOR_SIDEBAR: 'sakka-editor-sidebar',
+  EDITOR_METADATA: 'sakka-editor-metadata',
+  EDITOR_PREVIEW_LAYOUT: 'sakka-editor-preview-layout',
+  EDITOR_SPLIT: 'sakka-editor-split',
+  EDITOR_SPLIT_LOCKED: 'sakka-editor-split-locked',
+  EDITOR_WORDWRAP: 'sakka-editor-wordwrap',
+  EDITOR_FONTSIZE: 'sakka-editor-fontsize',
+  EDITOR_LAYOUT: 'sakka:editor-layout',
+
+  // Sidebar
+  SIDEBAR_MODE: 'sakka-sidebar-mode',
+  SIDEBAR_SIDE: 'sakka-sidebar-side',
+  SIDEBAR_TAB: 'sakka-sidebar-tab',
+
+  // Navigation
+  NAV_COLLAPSED: 'sakka_nav_collapsed',
+
+  // Diff viewer
+  DIFF_SIDE: 'sakka_diff_side',
+
+  // Post table
+  POST_COLUMNS: 'sakka-post-columns',
+
+  // Draft (static new-post key only; per-post draft keys are dynamic)
+  DRAFT_NEW: 'sakka:draft:new',
+} as const

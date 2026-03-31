@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 interface DraftData {
   title: string
@@ -41,7 +42,7 @@ export function useDraftAutosave(fields: DraftFields) {
     if (fields.slug.value && fields.selectedSpace.value && fields.selectedCategory.value) {
       return `sakka:draft:${fields.selectedSpace.value}/${fields.selectedCategory.value}/${fields.slug.value}`
     }
-    return 'sakka:draft:new'
+    return STORAGE_KEYS.DRAFT_NEW
   }
 
   function persistDraft() {
@@ -139,7 +140,7 @@ export function useDraftAutosave(fields: DraftFields) {
 
   function clearDraft() {
     localStorage.removeItem(draftKey())
-    localStorage.removeItem('sakka:draft:new')
+    localStorage.removeItem(STORAGE_KEYS.DRAFT_NEW)
   }
 
   function cancelPending() {

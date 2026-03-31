@@ -1,4 +1,6 @@
-const TOKEN_KEY = 'sakka_token'
+import { STORAGE_KEYS } from './storage-keys'
+
+const TOKEN_KEY = STORAGE_KEYS.TOKEN
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)

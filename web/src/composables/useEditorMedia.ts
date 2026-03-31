@@ -57,7 +57,7 @@ export function useEditorMedia(opts: UseEditorMediaOptions) {
   }
 
   function handleMediaChanged() {
-    listMedia().then(m => { allMedia.value = m }).catch(() => {})
+    listMedia().then(m => { allMedia.value = m }).catch((e) => { console.warn('Failed to refresh media list:', e) })
   }
 
   async function loadMediaPanel() {

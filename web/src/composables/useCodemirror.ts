@@ -14,6 +14,7 @@ import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighl
 import { startHoverTabs } from '@/editor/hoverTabs'
 import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToolbar'
 import { listLibModules } from '@/api/client'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 interface UseCodemirrorOptions {
   body: Ref<string>
@@ -44,15 +45,15 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const cursorPos = ref<CursorPosition>({ line: 1, col: 1, selected: 0 })
 
   // Dynamic settings via CM6 compartments
-  const wordWrap = ref(localStorage.getItem('sakka-editor-wordwrap') === '1')
-  const fontSize = ref(parseInt(localStorage.getItem('sakka-editor-fontsize') ?? '13', 10))
+  const wordWrap = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1')
+  const fontSize = ref(parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10))
   const wrapCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
 
   let stopHoverTabsFn: (() => void) | null = null
 
   // Pre-fetch lib completions (fire-and-forget)
-  listLibModules().then(mods => setLibCompletions(mods)).catch(() => {})
+  listLibModules().then(mods => setLibCompletions(mods)).catch((e) => { console.warn('Failed to load library modules:', e) })
 
   /**
    * Walk the LSP extension tree and find the autocompletion config's override
@@ -216,7 +217,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     editorView.value?.dispatch({
       effects: wrapCompartment.reconfigure(wrap ? EditorView.lineWrapping : []),
     })
-    localStorage.setItem('sakka-editor-wordwrap', wrap ? '1' : '0')
+    localStorage.setItem(STORAGE_KEYS.EDITOR_WORDWRAP, wrap ? '1' : '0')
   })
 
   watch(fontSize, (size) => {
@@ -226,7 +227,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         '.cm-gutters': { fontSize: size + 'px' },
       })),
     })
-    localStorage.setItem('sakka-editor-fontsize', String(size))
+    localStorage.setItem(STORAGE_KEYS.EDITOR_FONTSIZE, String(size))
   })
 
   function resetBaseline() {

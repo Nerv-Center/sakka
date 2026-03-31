@@ -4,6 +4,7 @@ import EditorDialog from '@/components/ui/EditorDialog.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { getUserPreferences, updateUserPreferences } from '@/api/client'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
 
@@ -17,13 +18,13 @@ const fontSize = ref(13)
 
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
-  'sakka-sidebar-mode': 'sidebar-mode',
-  'sakka-sidebar-side': 'sidebar-side',
-  'sakka-editor-split-locked': 'split-locked',
-  'sakka-editor-split': 'split-ratio',
-  'sakka-editor-preview-layout': 'preview-layout',
-  'sakka-editor-wordwrap': 'word-wrap',
-  'sakka-editor-fontsize': 'font-size',
+  [STORAGE_KEYS.SIDEBAR_MODE]: 'sidebar-mode',
+  [STORAGE_KEYS.SIDEBAR_SIDE]: 'sidebar-side',
+  [STORAGE_KEYS.EDITOR_SPLIT_LOCKED]: 'split-locked',
+  [STORAGE_KEYS.EDITOR_SPLIT]: 'split-ratio',
+  [STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT]: 'preview-layout',
+  [STORAGE_KEYS.EDITOR_WORDWRAP]: 'word-wrap',
+  [STORAGE_KEYS.EDITOR_FONTSIZE]: 'font-size',
 } as const
 
 function loadFromMap(prefs: Record<string, string>) {
@@ -79,17 +80,17 @@ function saveToApi() {
     const val = localStorage.getItem(lsKey)
     if (val) prefs[prefKey] = val
   }
-  updateUserPreferences(prefs).catch(() => {})
+  updateUserPreferences(prefs).catch((e) => { console.warn('Failed to save preferences:', e) })
 }
 
-function setSidebarMode(mode: 'inline' | 'floating') { sidebarMode.value = mode; set('sakka-sidebar-mode', mode) }
-function setSidebarSide(side: 'left' | 'right') { sidebarSide.value = side; set('sakka-sidebar-side', side) }
-function setSplitLocked(locked: boolean) { splitLocked.value = locked; set('sakka-editor-split-locked', locked ? '1' : '0') }
-function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set('sakka-editor-split', String(splitRatio.value)) }
+function setSidebarMode(mode: 'inline' | 'floating') { sidebarMode.value = mode; set(STORAGE_KEYS.SIDEBAR_MODE, mode) }
+function setSidebarSide(side: 'left' | 'right') { sidebarSide.value = side; set(STORAGE_KEYS.SIDEBAR_SIDE, side) }
+function setSplitLocked(locked: boolean) { splitLocked.value = locked; set(STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked ? '1' : '0') }
+function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set(STORAGE_KEYS.EDITOR_SPLIT, String(splitRatio.value)) }
 function resetSplit() { setSplitRatio(50); setSplitLocked(false) }
-function setPreviewLayout(layout: 'split' | 'tab') { previewLayout.value = layout; set('sakka-editor-preview-layout', layout) }
-function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set('sakka-editor-wordwrap', wrap ? '1' : '0') }
-function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set('sakka-editor-fontsize', String(fontSize.value)) }
+function setPreviewLayout(layout: 'split' | 'tab') { previewLayout.value = layout; set(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, layout) }
+function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set(STORAGE_KEYS.EDITOR_WORDWRAP, wrap ? '1' : '0') }
+function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set(STORAGE_KEYS.EDITOR_FONTSIZE, String(fontSize.value)) }
 
 // Tab state
 type SettingsTab = 'layout' | 'editor'
