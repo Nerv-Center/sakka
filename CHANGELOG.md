@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.81.0 - 2026-03-31
+#### Features
+- (**web**) rename Home to Portal in admin UI - (50c0325) - 0xdev
+
+- - -
+
+## 0.94.0 - 2026-03-31
+### Package updates
+- web bumped to web-0.81.0
+### Global changes
+#### Bug Fixes
+- (**ci**) fix ARM cross-compile and container build - (8fa2d7e) - 0xdev
+
+- - -
+
 ## web-0.80.1 - 2026-03-31
 #### Bug Fixes
 - (**web**) sync theme editor scope when clicking preview tabs - (c5ac976) - 0xdev
