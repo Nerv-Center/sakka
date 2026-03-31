@@ -233,9 +233,11 @@ impl ReputationProvider for GetIpIntel {
             "https://check.getipintel.net/check.php?ip={}&contact={}&format=json",
             ip, self.contact_email
         );
+        // Error messages must NOT include the full URL — it contains the
+        // admin's contact email as a query parameter.
         let resp = ureq::get(&url)
             .call()
-            .map_err(|e| format!("getipintel request failed: {e}"))?;
+            .map_err(|_| format!("getipintel request failed for {ip}"))?;
 
         let text = resp
             .into_body()
