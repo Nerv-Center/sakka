@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.80.1 - 2026-03-31
+#### Bug Fixes
+- (**web**) sync theme editor scope when clicking preview tabs - (c5ac976) - 0xdev
+
+- - -
+
+## 0.93.1 - 1970-01-01
+### Package updates
+- web bumped to web-0.80.1
+### Global changes
+
+- - -
+
 ## web-0.80.0 - 2026-03-31
 #### Features
 - (**web**) add searchable and pinned props to SearchSelect - (2ac6ee6) - 0xdev
