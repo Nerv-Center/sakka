@@ -22,6 +22,26 @@ const emit = defineEmits<{
 const containerRef = ref<HTMLDivElement | null>(null)
 let shadowRoot: ShadowRoot | null = null
 
+// --- Enhancement cleanup tracking ---
+// Compare slider and carousel attach document-level listeners and intervals
+// that must be cleaned up before each re-render and on unmount.
+type Cleanup = () => void
+let enhancementCleanups: Cleanup[] = []
+
+function trackListener(target: EventTarget, event: string, handler: EventListenerOrEventListenerObject, options?: AddEventListenerOptions) {
+  target.addEventListener(event, handler, options)
+  enhancementCleanups.push(() => target.removeEventListener(event, handler, options))
+}
+
+function trackInterval(id: ReturnType<typeof setInterval>) {
+  enhancementCleanups.push(() => clearInterval(id))
+}
+
+function clearEnhancements() {
+  for (const cleanup of enhancementCleanups) cleanup()
+  enhancementCleanups = []
+}
+
 const baseStyles = `
   <svg xmlns="http://www.w3.org/2000/svg"
        style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
@@ -130,6 +150,7 @@ const baseStyles = `
 
 function render() {
   if (!shadowRoot) return
+  clearEnhancements()
   // Update theme CSS if changed
   let themeEl = shadowRoot.querySelector('#theme-css') as HTMLStyleElement | null
   if (props.themeCss) {
@@ -374,7 +395,10 @@ function enhanceComponents(root: Element) {
 
     function resetAutoplay() {
       if (timer) clearInterval(timer)
-      if (autoplay) timer = setInterval(next, interval)
+      if (autoplay) {
+        timer = setInterval(next, interval)
+        trackInterval(timer)
+      }
     }
     resetAutoplay()
   })
@@ -422,22 +446,22 @@ function enhanceComponents(root: Element) {
       dragging = true
       updatePosition(pctFromEvent(e))
     })
-    // Use shadow root's host for document-level listeners
+    // Use shadow root's host for document-level listeners (tracked for cleanup)
     const docTarget = containerRef.value ?? document
-    docTarget.addEventListener('mousemove', ((e: Event) => {
+    trackListener(docTarget, 'mousemove', ((e: Event) => {
       if (dragging) updatePosition(pctFromEvent(e as MouseEvent))
     }) as EventListener)
-    docTarget.addEventListener('mouseup', () => { dragging = false })
+    trackListener(docTarget, 'mouseup', () => { dragging = false })
 
     el.addEventListener('touchstart', (e) => {
       if (playBtn?.contains(e.target as Node)) return
       dragging = true
       updatePosition(pctFromEvent(e))
     }, { passive: true })
-    docTarget.addEventListener('touchmove', ((e: Event) => {
+    trackListener(docTarget, 'touchmove', ((e: Event) => {
       if (dragging) updatePosition(pctFromEvent(e as TouchEvent))
     }) as EventListener, { passive: true })
-    docTarget.addEventListener('touchend', () => { dragging = false })
+    trackListener(docTarget, 'touchend', () => { dragging = false })
 
     handle.addEventListener('keydown', (e) => {
       const cur = parseFloat(handle.getAttribute('aria-valuenow') || '50')
@@ -464,11 +488,11 @@ function enhanceComponents(root: Element) {
 
       playBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay() })
 
-      setInterval(() => {
+      trackInterval(setInterval(() => {
         if (playing && afterVideo && Math.abs(beforeMedia!.currentTime - afterVideo.currentTime) > 0.1) {
           afterVideo.currentTime = beforeMedia!.currentTime
         }
-      }, 500)
+      }, 500))
     } else if (playBtn) {
       playBtn.style.display = 'none'
     }
@@ -716,6 +740,7 @@ function applyModeClass(mode: PreviewMode) {
 watch(() => props.mode, applyModeClass)
 
 onBeforeUnmount(() => {
+  clearEnhancements()
   if (shadowRoot) shadowRoot.removeEventListener('click', handleClick)
   containerRef.value?.removeEventListener('mousedown', handleHandDown)
   document.removeEventListener('mousemove', handleHandMove)
@@ -725,6 +750,8 @@ onBeforeUnmount(() => {
     previewRoot.removeEventListener('dragover', handleDragOver as EventListener)
     previewRoot.removeEventListener('dragend', handleDragEnd as EventListener)
     previewRoot.removeEventListener('drop', handleDrop as EventListener)
+    previewRoot.removeEventListener('mousedown', handleMouseDown as EventListener)
+    previewRoot.removeEventListener('mouseup', handleMouseUp as EventListener)
   }
 })
 </script>
