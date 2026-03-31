@@ -723,6 +723,27 @@ pub(crate) async fn require_space_write(
     }
 }
 
+/// Validate that a string is a plausible media filename (e.g. `photo.jpg`
+/// or `space/photo.jpg`).  Rejects empty strings, path traversal, null
+/// bytes, and values that lack a file extension — which catches emoji,
+/// random unicode, and other non-path data that would produce broken
+/// `/media/…` URLs and potential injection vectors.
+pub(crate) fn validate_media_filename(s: &str) -> Result<(), ApiError> {
+    if s.is_empty()
+        || s.contains('\0')
+        || s.contains('\\')
+        || s.contains("..")
+        || s.starts_with('/')
+        || !s.contains('.')
+        || !s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+    {
+        return Err(ApiError::bad_request(format!(
+            "Invalid media filename: '{s}'"
+        )));
+    }
+    Ok(())
+}
+
 /// Reject path segments that could escape the content directory.
 pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
     if s.is_empty()
@@ -872,6 +893,48 @@ mod tests {
     #[test]
     fn regression_admin_role_accepted() {
         assert!(require_admin(&user("admin")).is_ok());
+    }
+
+    // ── validate_media_filename ─────────────────────────────────────────
+
+    #[test]
+    fn media_filename_accepts_valid_paths() {
+        assert!(validate_media_filename("photo.jpg").is_ok());
+        assert!(validate_media_filename("space/cover.png").is_ok());
+        assert!(validate_media_filename("icons/cat-icon.svg").is_ok());
+        assert!(validate_media_filename("my file.webp").is_ok());
+    }
+
+    #[test]
+    fn media_filename_rejects_emoji() {
+        assert!(validate_media_filename("\u{1f4da}").is_err()); // 📚
+        assert!(validate_media_filename("\u{1f4dd}").is_err()); // 📝
+        assert!(validate_media_filename("\u{2705}").is_err());  // ✅
+    }
+
+    #[test]
+    fn media_filename_rejects_no_extension() {
+        assert!(validate_media_filename("noextension").is_err());
+        assert!(validate_media_filename("justtext").is_err());
+    }
+
+    #[test]
+    fn media_filename_rejects_traversal() {
+        assert!(validate_media_filename("../etc/passwd.txt").is_err());
+        assert!(validate_media_filename("..\\windows\\system.ini").is_err());
+        assert!(validate_media_filename("/etc/shadow.bak").is_err());
+    }
+
+    #[test]
+    fn media_filename_rejects_null_and_empty() {
+        assert!(validate_media_filename("").is_err());
+        assert!(validate_media_filename("file\0.jpg").is_err());
+    }
+
+    #[test]
+    fn media_filename_rejects_non_ascii_graphic() {
+        // Non-ASCII bytes (emoji, CJK, etc.) are rejected
+        assert!(validate_media_filename("ファイル.jpg").is_err());
     }
 
     // ── Global API token: browser UA rejection ────────────────────────
@@ -1069,6 +1132,29 @@ mod tests {
             #[test]
             fn validate_slug_accepts_alphanumeric(s in "[a-zA-Z0-9_-]{1,50}") {
                 prop_assert!(validate_slug(&s).is_ok());
+            }
+
+            // ── validate_media_filename property tests ───────────────
+
+            #[test]
+            fn validate_media_filename_never_panics(s in "\\PC*") {
+                let _ = validate_media_filename(&s);
+            }
+
+            #[test]
+            fn validate_media_filename_rejects_traversal(s in "\\PC*") {
+                if s.contains("..") || s.starts_with('/') || s.contains('\\') || s.contains('\0') {
+                    prop_assert!(validate_media_filename(&s).is_err());
+                }
+            }
+
+            #[test]
+            fn validate_media_filename_accepts_safe_names(
+                name in "[a-zA-Z0-9_-]{1,20}",
+                ext in "(jpg|png|svg|webp|gif|avif)"
+            ) {
+                let filename = format!("{name}.{ext}");
+                prop_assert!(validate_media_filename(&filename).is_ok());
             }
 
             // ── RBAC property tests ─────────────────────────────────

@@ -9,7 +9,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_db::categories::CategoryRow;
 
-use super::{require_editor_or_admin, require_space_write, validate_slug, ApiError};
+use super::{require_editor_or_admin, require_space_write, validate_media_filename, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct CategoryInfo {
@@ -117,6 +117,10 @@ pub async fn create(
         return Err(ApiError::conflict(format!("Category '{}' already exists", slug)));
     }
 
+    if let Some(ref icon) = payload.icon {
+        if !icon.is_empty() { validate_media_filename(icon)?; }
+    }
+
     let row = CategoryRow {
         space: space.clone(),
         slug: slug.clone(),
@@ -168,6 +172,7 @@ pub async fn update(
         row.description = if desc.is_empty() { None } else { Some(desc.clone()) };
     }
     if let Some(ref icon) = payload.icon {
+        if !icon.is_empty() { validate_media_filename(icon)?; }
         row.icon = if icon.is_empty() { None } else { Some(icon.clone()) };
     }
     if let Some(ref color) = payload.color {

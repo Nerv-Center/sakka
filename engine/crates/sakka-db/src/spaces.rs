@@ -239,7 +239,9 @@ pub async fn ingest_from_filesystem(
                             (
                                 t.get("name").and_then(|v| v.as_str()).unwrap_or(&cat_slug).to_string(),
                                 t.get("description").and_then(|v| v.as_str()).map(String::from),
-                                t.get("icon").and_then(|v| v.as_str()).map(String::from),
+                                t.get("icon").and_then(|v| v.as_str())
+                                    .filter(|s| s.contains('.') && s.is_ascii())
+                                    .map(String::from),
                                 t.get("color").and_then(|v| v.as_str()).map(String::from),
                             )
                         } else {
@@ -456,7 +458,7 @@ mod tests {
         std::fs::create_dir_all(&cat_dir).unwrap();
         std::fs::write(
             cat_dir.join("_category.toml"),
-            "name = \"Tutorials\"\nicon = \"📚\"\ncolor = \"#6366f1\"\n",
+            "name = \"Tutorials\"\nicon = \"tutorials.svg\"\ncolor = \"#6366f1\"\n",
         ).unwrap();
 
         let (spaces, cats) = ingest_from_filesystem(&pool, content).await.unwrap();
@@ -469,7 +471,7 @@ mod tests {
 
         let cat = crate::categories::get(&pool, "blog", "tutorials").await.unwrap().unwrap();
         assert_eq!(cat.name, "Tutorials");
-        assert_eq!(cat.icon.as_deref(), Some("📚"));
+        assert_eq!(cat.icon.as_deref(), Some("tutorials.svg"));
         assert_eq!(cat.color.as_deref(), Some("#6366f1"));
     }
 

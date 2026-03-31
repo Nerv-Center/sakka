@@ -10,7 +10,7 @@ use crate::serve::AppState;
 use sakka_content::content::space::Section;
 use sakka_db::spaces::SpaceRow;
 
-use super::{require_admin, validate_slug, ApiError};
+use super::{require_admin, validate_media_filename, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct SpaceInfo {
@@ -109,6 +109,10 @@ pub async fn create(
         if s.is_empty() { None } else { serde_json::to_string(s).ok() }
     });
 
+    if let Some(ref cover) = payload.cover {
+        if !cover.is_empty() { validate_media_filename(cover)?; }
+    }
+
     let row = SpaceRow {
         slug: slug.clone(),
         name: payload.name,
@@ -206,6 +210,7 @@ pub async fn update(
         };
     }
     if let Some(cover) = payload.cover {
+        if !cover.is_empty() { validate_media_filename(&cover)?; }
         row.cover = if cover.is_empty() { None } else { Some(cover) };
     }
     if let Some(cd) = payload.cover_display {

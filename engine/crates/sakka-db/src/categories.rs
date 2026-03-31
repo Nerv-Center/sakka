@@ -259,13 +259,13 @@ mod tests {
         insert(&pool, &cat).await.unwrap();
 
         cat.name = "Updated".into();
-        cat.icon = Some("📝".into());
+        cat.icon = Some("notes-icon.png".into());
         cat.color = Some("#ff0000".into());
         update(&pool, "blog", "general", &cat).await.unwrap();
 
         let fetched = get(&pool, "blog", "general").await.unwrap().unwrap();
         assert_eq!(fetched.name, "Updated");
-        assert_eq!(fetched.icon.as_deref(), Some("📝"));
+        assert_eq!(fetched.icon.as_deref(), Some("notes-icon.png"));
         assert_eq!(fetched.color.as_deref(), Some("#ff0000"));
     }
 
@@ -362,15 +362,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unicode_icon_and_name() {
+    async fn unicode_name_and_media_icon() {
         let pool = setup().await;
         let mut cat = test_cat("guides", "ガイド");
-        cat.icon = Some("📚".into());
+        cat.icon = Some("guides-icon.svg".into());
         insert(&pool, &cat).await.unwrap();
 
         let fetched = get(&pool, "blog", "guides").await.unwrap().unwrap();
         assert_eq!(fetched.name, "ガイド");
-        assert_eq!(fetched.icon.as_deref(), Some("📚"));
+        assert_eq!(fetched.icon.as_deref(), Some("guides-icon.svg"));
     }
 
     #[tokio::test]
