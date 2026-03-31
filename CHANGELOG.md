@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.80.0 - 2026-03-31
+#### Features
+- (**web**) add searchable and pinned props to SearchSelect - (2ac6ee6) - 0xdev
+#### Bug Fixes
+- (**web**) space editor bugs — Promise.all destructuring, dropdowns, icon UX - (5ac15a6) - 0xdev
+
+- - -
+
+## engine-0.78.2 - 2026-03-31
+#### Bug Fixes
+- (**engine**) validate media filenames on category icons and space covers - (f57a268) - 0xdev
+
+- - -
+
+## 0.93.0 - 2026-03-31
+### Package updates
+- engine bumped to engine-0.78.2
+- web bumped to web-0.80.0
+### Global changes
+#### Bug Fixes
+- (**ci**) switch release builds from musl to glibc - (d767d4f) - 0xdev
+
+- - -
+
 ## engine-0.78.1 - 2026-03-31
 #### Bug Fixes
 - (**engine**) add backend_name to all test SpaceConfig constructions - (991304a) - 0xdev
