@@ -216,6 +216,7 @@ mod tests {
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
+            backend_name: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -236,6 +237,7 @@ mod tests {
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
+            backend_name: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 3);
@@ -256,6 +258,7 @@ mod tests {
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
+            backend_name: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -276,6 +279,7 @@ mod tests {
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
+            backend_name: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 2);
@@ -381,6 +385,7 @@ default_visibility = "unlisted"
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
+            backend_name: None,
         };
         let serialized = toml::to_string_pretty(&config).unwrap();
         assert!(!serialized.contains("default_visibility"));

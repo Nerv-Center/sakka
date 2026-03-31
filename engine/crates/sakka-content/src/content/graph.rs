@@ -775,6 +775,7 @@ mod tests {
                 visibility: "public".to_string(),
                 default_visibility: None,
                 default_license: None,
+                backend_name: None,
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);
