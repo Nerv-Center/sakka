@@ -26,7 +26,7 @@
     <div class="dir-grid">
         {% for space in spaces %}
         {% if space.cover and space.cover_display == "glass" %}
-        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--glass" data-type="wiki" style="background-image: url('/media/{{ space.cover }}')">
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--glass" data-type="wiki" style="--cover: url('/media/{{ space.cover }}')">
             <div class="dir-card-glass">
                 <h2>{{ space.name }}</h2>
                 {% if space.description %}
@@ -40,7 +40,7 @@
         </a>
         {% elif space.cover and space.cover_display == "banner" %}
         <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-cover" data-type="wiki">
-            <div class="dir-card-banner" style="background-image: url('/media/{{ space.cover }}')">
+            <div class="dir-card-banner" style="--cover: url('/media/{{ space.cover }}')">
                 <div class="dir-card-banner-content">
                     <h2>{{ space.name }}</h2>
                 </div>
@@ -55,7 +55,7 @@
         </a>
         {% elif space.cover %}
         <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--dominant" data-type="wiki">
-            <div class="dir-card-image" style="background-image: url('/media/{{ space.cover }}')"></div>
+            <div class="dir-card-image" style="--cover: url('/media/{{ space.cover }}')"></div>
             <div class="dir-card-body">
                 <h2>{{ space.name }}</h2>
                 {% if space.description %}
