@@ -277,10 +277,14 @@ export function enhanceComponents(
       dragging = true
       updatePosition(pctFromEvent(e))
     })
-    // Use shadow root's host for document-level listeners
+    // Use shadow root's host for document-level listeners (rAF-throttled)
     const docTarget = containerRef.value ?? document
+    let sliderRaf = false
     docTarget.addEventListener('mousemove', ((e: Event) => {
-      if (dragging) updatePosition(pctFromEvent(e as MouseEvent))
+      if (!dragging || sliderRaf) return
+      sliderRaf = true
+      const evt = e as MouseEvent
+      requestAnimationFrame(() => { sliderRaf = false; if (dragging) updatePosition(pctFromEvent(evt)) })
     }) as EventListener)
     docTarget.addEventListener('mouseup', () => { dragging = false })
 
@@ -290,7 +294,10 @@ export function enhanceComponents(
       updatePosition(pctFromEvent(e))
     }, { passive: true })
     docTarget.addEventListener('touchmove', ((e: Event) => {
-      if (dragging) updatePosition(pctFromEvent(e as TouchEvent))
+      if (!dragging || sliderRaf) return
+      sliderRaf = true
+      const evt = e as TouchEvent
+      requestAnimationFrame(() => { sliderRaf = false; if (dragging) updatePosition(pctFromEvent(evt)) })
     }) as EventListener, { passive: true })
     docTarget.addEventListener('touchend', () => { dragging = false })
 

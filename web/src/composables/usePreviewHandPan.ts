@@ -29,16 +29,20 @@ export function usePreviewHandPan(
     host.shadowRoot?.host.classList.add('grabbing')
   }
 
+  let rafPending = false
   function handleHandMove(e: MouseEvent) {
     if (!handActive) return
-    const host = containerRef.value
-    if (!host) return
-    // Scroll the shadow root host (which has overflow: auto via :host)
-    // The shadow root's scrollable container is the host element itself
-    const dx = e.clientX - handStartX
-    const dy = e.clientY - handStartY
-    host.scrollLeft = handScrollX - dx
-    host.scrollTop = handScrollY - dy
+    if (rafPending) return
+    rafPending = true
+    const clientX = e.clientX
+    const clientY = e.clientY
+    requestAnimationFrame(() => {
+      rafPending = false
+      const host = containerRef.value
+      if (!host || !handActive) return
+      host.scrollLeft = handScrollX - (clientX - handStartX)
+      host.scrollTop = handScrollY - (clientY - handStartY)
+    })
   }
 
   function handleHandUp() {
