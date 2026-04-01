@@ -14,6 +14,24 @@ pub struct SearchResult {
     pub title: String,
 }
 
+/// Sanitize a user query for SQLite FTS5 MATCH: wrap each word in double
+/// quotes so FTS5 operators (`*`, `OR`, `AND`, `NOT`, `NEAR`, column
+/// filters like `title:`) are treated as literal text.
+#[cfg(feature = "sqlite")]
+fn sanitize_fts5_query(q_str: &str) -> String {
+    q_str
+        .split_whitespace()
+        .map(|word| {
+            let clean: String = word.chars()
+                .filter(|c| !matches!(c, '*' | '(' | ')' | ':' | '^' | '+' | '-' | '"'))
+                .collect();
+            format!("\"{}\"", clean)
+        })
+        .filter(|token| token != "\"\"")
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Search posts by a free-text query string.
 ///
 /// Returns posts whose title or summary match, ordered by relevance.
@@ -25,6 +43,11 @@ pub async fn search(pool: &Pool, query: &str, limit: i64) -> Result<Vec<SearchRe
 
     #[cfg(feature = "sqlite")]
     {
+        let safe_query = sanitize_fts5_query(query);
+        if safe_query.is_empty() {
+            return Ok(Vec::new());
+        }
+
         sqlx::query_as::<_, SearchResult>(
             &q("SELECT p.space, p.category, p.slug, p.title \
                 FROM posts p \
@@ -32,7 +55,7 @@ pub async fn search(pool: &Pool, query: &str, limit: i64) -> Result<Vec<SearchRe
                 WHERE posts_fts MATCH $1 \
                 LIMIT $2"),
         )
-        .bind(query)
+        .bind(&safe_query)
         .bind(limit)
         .fetch_all(pool)
         .await
@@ -161,6 +184,47 @@ mod tests {
 
         let results = search(&pool, "CompletelyNonexistentTerm", 10).await.unwrap();
         assert!(results.is_empty());
+    }
+
+    // ── FTS5 sanitization ────────────────────────────────────────
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn test_sanitize_fts5_strips_operators() {
+        assert_eq!(
+            super::sanitize_fts5_query("title:* OR secret"),
+            "\"title\" \"OR\" \"secret\""
+        );
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn test_sanitize_fts5_preserves_plain_words() {
+        assert_eq!(
+            super::sanitize_fts5_query("hello world"),
+            "\"hello\" \"world\""
+        );
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn test_sanitize_fts5_strips_all_special_chars() {
+        // Input is nothing but special chars → empty result
+        assert_eq!(
+            super::sanitize_fts5_query("* ( ) : ^ + -"),
+            ""
+        );
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn test_sanitize_fts5_handles_near_and_prefix() {
+        // "NEAR(a" is one whitespace token; parens are stripped, yielding "NEARa"
+        // "b)" likewise becomes "b"
+        assert_eq!(
+            super::sanitize_fts5_query("NEAR(a b)"),
+            "\"NEARa\" \"b\""
+        );
     }
 
     #[tokio::test]
