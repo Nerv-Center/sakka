@@ -1213,6 +1213,14 @@ async fn serve_media(
 
     let file_path = media_dir.join(&path);
 
+    // Resolve symlinks and verify the result stays inside media_dir.
+    // canonicalize() fails if the file doesn't exist — only check when it does.
+    if let (Ok(canonical), Ok(canonical_media)) = (file_path.canonicalize(), media_dir.canonicalize()) {
+        if !canonical.starts_with(&canonical_media) {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+    }
+
     // Parse Accept header for content negotiation
     let accept = req.headers()
         .get(header::ACCEPT)
