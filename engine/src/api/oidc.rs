@@ -477,8 +477,21 @@ pub async fn callback(
             if !has_totp {
                 return Redirect::to("/_kanri/login?oidc_error=mfa_required");
             }
-            // TOTP enrolled — session will be created. Sensitive actions
-            // can still require TOTP verification independently.
+            // TOTP enrolled and MFA required — redirect to TOTP verification
+            // instead of creating a session directly (same flow as password login).
+            let mfa_token = super::auth::generate_token();
+            {
+                let mut map = state.mfa_pending.lock().await;
+                let now = Instant::now();
+                map.retain(|_, (_, ts)| now.duration_since(*ts) < Duration::from_secs(300));
+                if map.len() >= 200 {
+                    return Redirect::to("/_kanri/login?oidc_error=too_many_requests");
+                }
+                map.insert(mfa_token.clone(), (user_id, now));
+            }
+            let encoded = url::form_urlencoded::byte_serialize(mfa_token.as_bytes())
+                .collect::<String>();
+            return Redirect::to(&format!("/_kanri/login?oidc_mfa={}", encoded));
         }
         _ => {}
     }

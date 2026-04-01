@@ -1198,6 +1198,72 @@ mod tests {
         }
     }
 
+    // ── M1/M2/M3 auth security regressions ─────────────────────────
+
+    // Regression: fix(engine) OIDC callback must create mfa_pending token
+    // when MAC requires MFA and TOTP is enrolled, instead of creating a
+    // direct session that bypasses TOTP verification.
+    #[test]
+    fn regression_oidc_requires_totp_when_mac_mfa_required() {
+        let src = include_str!("oidc.rs");
+        let mac_check = src
+            .find("MacDecision::Allow(MfaRequirement::Required)")
+            .expect("MAC MfaRequirement::Required check must exist in OIDC callback");
+        let section_end = (mac_check + 600).min(src.len());
+        let section = &src[mac_check..section_end];
+        assert!(
+            section.contains("mfa_pending"),
+            "OIDC callback must create mfa_pending token when MAC requires MFA"
+        );
+    }
+
+    // Regression: fix(engine) passkey auth must create mfa_pending token
+    // when MAC requires MFA and TOTP is enrolled, instead of issuing a
+    // full session that bypasses TOTP verification.
+    #[test]
+    fn regression_passkey_requires_totp_when_mac_mfa_required() {
+        let src = include_str!("webauthn_handler.rs");
+        assert!(
+            src.contains("MfaRequirement::Required"),
+            "passkey auth must check MfaRequirement::Required (not just MacDecision::Deny)"
+        );
+        assert!(
+            src.contains("mfa_pending"),
+            "passkey auth must create mfa_pending token when MAC requires MFA"
+        );
+    }
+
+    // Regression: fix(engine) TOTP code replay — same code must not be
+    // accepted twice within its validity window.
+    #[test]
+    fn regression_totp_replay_protection() {
+        let src = include_str!("totp_handler.rs");
+        assert!(
+            src.contains("USED_CODES"),
+            "totp_handler.rs must track used codes for replay protection"
+        );
+        assert!(
+            src.contains("TOTP code already used"),
+            "totp_handler.rs must reject replayed TOTP codes"
+        );
+    }
+
+    // Regression: fix(engine) TOTP delete must require password
+    // re-authentication to prevent MFA downgrade via session theft.
+    #[test]
+    fn regression_totp_delete_requires_password() {
+        let src = include_str!("totp_handler.rs");
+        let delete_fn = src.find("pub async fn delete_totp").expect("delete_totp must exist");
+        let next_fn = src[delete_fn + 1..]
+            .find("pub async fn")
+            .map_or(src.len(), |p| p + delete_fn + 1);
+        let body = &src[delete_fn..next_fn];
+        assert!(
+            body.contains("verify_password") || body.contains("password"),
+            "delete_totp must verify the current password before removing TOTP"
+        );
+    }
+
     // ── Property-based tests ─────────────────────────────────────────
 
     mod proptests {
@@ -1371,5 +1437,57 @@ mod tests {
             .unwrap();
 
         assert!(cookie_token(&req).is_none());
+    }
+
+    // ── M4 regression: password reset must invalidate sessions ───
+
+    /// After resetting a user's password, all their sessions must be
+    /// deleted so stolen/cached tokens can't bypass the change.
+    #[test]
+    fn regression_reset_password_invalidates_sessions() {
+        let src = include_str!("../commands.rs");
+        let fn_start = src.find("fn reset_password").expect("reset_password must exist");
+        // Scope to the function body (up to the next top-level fn)
+        let fn_end = src[fn_start + 1..].find("\nfn ").or_else(|| src[fn_start + 1..].find("\npub fn "))
+            .map_or(src.len(), |p| p + fn_start + 1);
+        let body = &src[fn_start..fn_end];
+        assert!(
+            body.contains("delete_for_user"),
+            "reset_password must call sessions::delete_for_user to invalidate existing sessions"
+        );
+    }
+
+    // ── M10 regression: serve_media must canonicalize paths ──────
+
+    /// serve_media must canonicalize file paths to prevent symlink
+    /// escape out of the media directory.
+    #[test]
+    fn regression_serve_media_canonicalizes_paths() {
+        let src = include_str!("../serve.rs");
+        let fn_start = src.find("async fn serve_media").expect("serve_media must exist");
+        let fn_end = src[fn_start + 1..].find("\nasync fn ").or_else(|| src[fn_start + 1..].find("\nfn "))
+            .map_or(src.len(), |p| p + fn_start + 1);
+        let body = &src[fn_start..fn_end];
+        assert!(
+            body.contains("canonicalize"),
+            "serve_media must canonicalize paths to prevent symlink escape"
+        );
+    }
+
+    // ── M12 regression: try_extract_auth must check cookies ─────
+
+    /// try_extract_auth must check the session cookie (browser users),
+    /// not only Bearer tokens (API clients).
+    #[test]
+    fn regression_try_extract_auth_checks_cookies() {
+        let src = include_str!("posts.rs");
+        let fn_start = src.find("async fn try_extract_auth").expect("try_extract_auth must exist");
+        let fn_end = src[fn_start + 1..].find("\nasync fn ").or_else(|| src[fn_start + 1..].find("\nfn "))
+            .map_or(src.len(), |p| p + fn_start + 1);
+        let body = &src[fn_start..fn_end];
+        assert!(
+            body.contains("cookie") || body.contains("sakka_session"),
+            "try_extract_auth must extract session tokens from cookies, not only Bearer"
+        );
     }
 }

@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use axum::extract::State;
@@ -11,6 +12,12 @@ use totp_rs::{Algorithm, Secret, TOTP};
 
 use crate::serve::AppState;
 use sakka_auth::{classify_ip, mac::MacDecision};
+
+/// Tracks recently used TOTP codes to prevent replay within the ~90s
+/// validity window.  Key = (user_id, code), value = time of first use.
+/// Entries older than 90 seconds are pruned on every check.
+static USED_CODES: LazyLock<tokio::sync::Mutex<HashMap<(i64, String), Instant>>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(HashMap::new()));
 
 use axum::http::{header, HeaderValue};
 use axum::response::IntoResponse;
@@ -130,6 +137,23 @@ pub async fn verify(
             StatusCode::UNAUTHORIZED,
             "Invalid authenticator code".to_string(),
         ));
+    }
+
+    // --- Replay protection: reject codes already used in this window ---
+    {
+        let mut used = USED_CODES.lock().await;
+        let cutoff = Instant::now()
+            .checked_sub(std::time::Duration::from_secs(90))
+            .unwrap_or(Instant::now());
+        used.retain(|_, ts| *ts > cutoff);
+        let key = (user_id, body.code.clone());
+        if used.contains_key(&key) {
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "TOTP code already used".to_string(),
+            ));
+        }
+        used.insert(key, Instant::now());
     }
 
     // --- Issue session ---
@@ -281,11 +305,36 @@ pub async fn setup_confirm(
 
 /// `DELETE /auth/totp`
 ///
-/// Removes TOTP enrolment for the current user.
+/// Removes TOTP enrolment for the current user.  Requires the current
+/// password to prevent MFA downgrade attacks (e.g. via session theft).
+#[derive(Deserialize)]
+pub struct DeleteTotpRequest {
+    password: String,
+}
+
 pub async fn delete_totp(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<DeleteTotpRequest>,
 ) -> Result<StatusCode, ApiError> {
+    // Verify current password before allowing MFA removal
+    let user = sakka_db::users::find_by_id(&state.pool, auth_user.id)
+        .await?
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "user not found".into()))?;
+    let password_hash = user.password_hash.clone();
+    let pw = body.password.clone();
+    let valid = tokio::task::spawn_blocking(move || {
+        super::auth::verify_password(&pw, &password_hash)
+    })
+    .await
+    .unwrap_or(false);
+    if !valid {
+        return Err(ApiError(
+            StatusCode::UNAUTHORIZED,
+            "invalid password".into(),
+        ));
+    }
+
     sakka_db::totp::delete(&state.pool, auth_user.id).await?;
 
     // Audit log
@@ -493,10 +542,35 @@ mod tests {
             .await
             .unwrap();
 
-        let status_code = delete_totp(State(state.clone()), Extension(make_auth_user(uid)))
-            .await
-            .unwrap();
+        let status_code = delete_totp(
+            State(state.clone()),
+            Extension(make_auth_user(uid)),
+            Json(DeleteTotpRequest { password: "password12345".to_string() }),
+        )
+        .await
+        .unwrap();
         assert_eq!(status_code, StatusCode::OK);
         assert!(!sakka_db::totp::has_totp(&state.pool, uid).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_delete_totp_rejects_wrong_password() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state).await;
+        sakka_db::totp::set_secret(&state.pool, uid, "JBSWY3DPEHPK3PXP")
+            .await
+            .unwrap();
+
+        let err = delete_totp(
+            State(state.clone()),
+            Extension(make_auth_user(uid)),
+            Json(DeleteTotpRequest { password: "wrong-password".to_string() }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        // TOTP must still be enrolled after a failed delete attempt
+        assert!(sakka_db::totp::has_totp(&state.pool, uid).await.unwrap());
     }
 }

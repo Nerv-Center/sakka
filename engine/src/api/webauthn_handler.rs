@@ -9,7 +9,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use crate::api::auth::{AuthUser, build_auth_response, session_cookie};
 use crate::serve::AppState;
-use sakka_auth::{classify_ip, mac::MacDecision};
+use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
 
 use super::{ApiError, ClientIp};
 
@@ -268,11 +268,42 @@ pub async fn authenticate_finish(
     // --- MAC zone check ---
     let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
     let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
-    if let MacDecision::Deny = mac_config.evaluate(user.id, &user.role, zone) {
-        return Err(ApiError(
-            StatusCode::FORBIDDEN,
-            format!("login from {zone} is not allowed for this account"),
-        ));
+    match mac_config.evaluate(user.id, &user.role, zone) {
+        MacDecision::Deny => {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                format!("login from {zone} is not allowed for this account"),
+            ));
+        }
+        MacDecision::Allow(MfaRequirement::Required) => {
+            let has_totp = sakka_db::totp::has_totp(&state.pool, user.id)
+                .await
+                .unwrap_or(false);
+            if has_totp {
+                // TOTP enrolled and MFA required — issue an MFA pending token
+                // instead of a full session (same flow as password login).
+                let mfa_token = crate::api::auth::generate_token();
+                {
+                    let mut map = state.mfa_pending.lock().await;
+                    let now = Instant::now();
+                    map.retain(|_, (_, ts)| now.duration_since(*ts) < std::time::Duration::from_secs(300));
+                    if map.len() >= 200 {
+                        return Err(ApiError::too_many_requests());
+                    }
+                    map.insert(mfa_token.clone(), (user.id, now));
+                }
+                return Ok(Json(serde_json::json!({
+                    "needs_totp": true,
+                    "mfa_token": mfa_token,
+                })).into_response());
+            }
+            // No TOTP enrolled but MFA required — block login.
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "MFA is required for this network zone but not enrolled. Set up MFA via localhost first.".into(),
+            ));
+        }
+        _ => {} // Allow without MFA requirement, or MFA exempt
     }
 
     // Issue a session token — identical flow to password login.
