@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, watchEffect } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { listAllPosts, listSpaces } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import CommandPalette from '@/components/CommandPalette.vue'
@@ -8,6 +9,7 @@ import { useAuth } from '@/composables/useAuth'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 const route = useRoute()
+const { t } = useI18n()
 const { user, logout } = useAuth()
 
 // ── Command palette ────────────────────────────────────────────────────────
@@ -36,34 +38,34 @@ function handleGlobalKey(e: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', handleGlobalKey))
 onUnmounted(() => document.removeEventListener('keydown', handleGlobalKey))
 
-const navSections = [
+const navSections = computed(() => [
   { items: [
-    { to: '/dashboard', label: 'Dashboard', icon: 'i-carbon-dashboard' },
+    { to: '/dashboard', label: t('nav.dashboard'), icon: 'i-carbon-dashboard' },
   ]},
-  { label: 'Content', items: [
-    { to: '/posts',   label: 'Posts',   icon: 'i-carbon-document' },
-    { to: '/media',   label: 'Media',   icon: 'i-carbon-image' },
-    { to: '/library', label: 'Library', icon: 'i-carbon-catalog' },
-    { to: '/spaces',  label: 'Spaces',  icon: 'i-carbon-categories' },
-    { to: '/trash',   label: 'Trash',   icon: 'i-carbon-trash-can' },
+  { label: t('nav.content'), items: [
+    { to: '/posts',   label: t('nav.posts'),   icon: 'i-carbon-document' },
+    { to: '/media',   label: t('nav.media'),   icon: 'i-carbon-image' },
+    { to: '/library', label: t('nav.library'), icon: 'i-carbon-catalog' },
+    { to: '/spaces',  label: t('nav.spaces'),  icon: 'i-carbon-categories' },
+    { to: '/trash',   label: t('nav.trash'),   icon: 'i-carbon-trash-can' },
   ]},
-  { label: 'Appearance', items: [
-    { to: '/home-sections', label: 'Portal',     icon: 'i-carbon-home' },
-    { to: '/themes',        label: 'Themes',     icon: 'i-carbon-paint-brush' },
-    { to: '/layout',        label: 'Layout',     icon: 'i-carbon-grid' },
-    { to: '/components',    label: 'Components', icon: 'i-carbon-settings-adjust' },
-    { to: '/snippets',      label: 'Snippets',   icon: 'i-carbon-terminal' },
-    { to: '/contacts',       label: 'Contacts',   icon: 'i-carbon-email' },
+  { label: t('nav.appearance'), items: [
+    { to: '/home-sections', label: t('nav.portal'),     icon: 'i-carbon-home' },
+    { to: '/themes',        label: t('nav.themes'),     icon: 'i-carbon-paint-brush' },
+    { to: '/layout',        label: t('nav.layout'),     icon: 'i-carbon-grid' },
+    { to: '/components',    label: t('nav.components'), icon: 'i-carbon-settings-adjust' },
+    { to: '/snippets',      label: t('nav.snippets'),   icon: 'i-carbon-terminal' },
+    { to: '/contacts',      label: t('nav.contacts'),   icon: 'i-carbon-email' },
   ]},
-  { label: 'Configure', items: [
-    { to: '/settings',       label: 'Settings',       icon: 'i-carbon-settings' },
-    { to: '/users',          label: 'Users',           icon: 'i-carbon-user-multiple' },
-    { to: '/invitations',    label: 'Invitations',    icon: 'i-carbon-send-alt' },
-    { to: '/bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot' },
-    { to: '/firewall',       label: 'Firewall',       icon: 'i-carbon-security' },
-    { to: '/audit',          label: 'Audit Log',      icon: 'i-carbon-activity' },
+  { label: t('nav.configure'), items: [
+    { to: '/settings',       label: t('nav.settings'),       icon: 'i-carbon-settings' },
+    { to: '/users',          label: t('nav.users'),           icon: 'i-carbon-user-multiple' },
+    { to: '/invitations',    label: t('nav.invitations'),    icon: 'i-carbon-send-alt' },
+    { to: '/bot-protection', label: t('nav.bot_protection'), icon: 'i-carbon-bot' },
+    { to: '/firewall',       label: t('nav.firewall'),       icon: 'i-carbon-security' },
+    { to: '/audit',          label: t('nav.audit_log'),      icon: 'i-carbon-activity' },
   ]},
-]
+])
 
 function isActive(path: string): boolean {
   return route.path === path || route.path.startsWith(path + '/')
