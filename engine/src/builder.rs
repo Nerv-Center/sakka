@@ -1605,6 +1605,27 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
     let cm_labels = s::get(pool, s::CM_SHOW_LABELS).await?
         .unwrap_or_else(|| "true".to_string());
 
+    // Cards vars — curated presets mapped to CSS tokens
+    let cd_shape   = s::get(pool, s::CD_SHAPE).await?.unwrap_or_else(|| "soft".into());
+    let cd_depth   = s::get(pool, s::CD_DEPTH).await?.unwrap_or_else(|| "subtle".into());
+    let cd_borders = s::get(pool, s::CD_BORDERS).await?.unwrap_or_else(|| "hairline".into());
+
+    let (card_radius, card_radius_sm, card_radius_lg) = match cd_shape.as_str() {
+        "sharp"   => ("0", "0", "0"),
+        "rounded" => ("0.75rem", "0.375rem", "1rem"),
+        _         => ("0.5rem", "0.25rem", "0.75rem"), // soft (default)
+    };
+    let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
+        "flat"     => ("none", "none"),
+        "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
+        _          => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"), // subtle (default)
+    };
+    let card_border = match cd_borders.as_str() {
+        "none"    => "none",
+        "visible" => "1px solid var(--border)",
+        _         => "1px solid color-mix(in srgb, var(--border) 50%, transparent)", // hairline (default)
+    };
+
     // Layout vars
     let max_width = s::layout_max_width(pool).await;
     let sticky_nav = s::layout_sticky_nav(pool).await;
@@ -1622,6 +1643,12 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
          \t--carousel-object-fit: {cr_fit};\n\
          \t--compare-handle-color: {cm_color};\n\
          \t--compare-handle-width: {cm_width}px;\n\
+         \t--radius: {card_radius};\n\
+         \t--radius-sm: {card_radius_sm};\n\
+         \t--radius-lg: {card_radius_lg};\n\
+         \t--shadow: {card_shadow};\n\
+         \t--shadow-lg: {card_shadow_lg};\n\
+         \t--card-border: {card_border};\n\
          \t--max-width: {max_width}rem;\n\
          \t--grid-min-width: {grid_min_width}rem;\n\
          }}\n"

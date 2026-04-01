@@ -40,6 +40,11 @@ pub const CM_HANDLE_COLOR:  &str = "component.compare.handle_color";
 pub const CM_HANDLE_WIDTH:  &str = "component.compare.handle_width";
 pub const CM_SHOW_LABELS:   &str = "component.compare.show_labels";
 
+// Cards component config keys
+pub const CD_SHAPE:     &str = "component.cards.shape";
+pub const CD_DEPTH:     &str = "component.cards.depth";
+pub const CD_BORDERS:   &str = "component.cards.borders";
+
 // Layout config keys
 pub const LAYOUT_MAX_WIDTH:       &str = "layout.max_width";
 pub const LAYOUT_STICKY_NAV:      &str = "layout.sticky_nav";

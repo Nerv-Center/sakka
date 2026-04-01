@@ -8,6 +8,8 @@ import CompareConfig from './CompareConfig.vue'
 import * as compare from './compare'
 import FigureConfig from './FigureConfig.vue'
 import * as figure from './figure'
+import CardsConfig from './CardsConfig.vue'
+import * as cards from './cards'
 
 export type { ComponentEditor } from './types'
 
@@ -36,5 +38,11 @@ export const EDITORS: Record<string, ComponentEditor> = {
     component: markRaw(FigureConfig),
     syncPreview: figure.syncPreview,
     onConfigChange: figure.onConfigChange,
+  },
+  cards: {
+    groups: cards.groups,
+    component: markRaw(CardsConfig),
+    syncPreview: cards.syncPreview,
+    onConfigChange: cards.onConfigChange,
   },
 }

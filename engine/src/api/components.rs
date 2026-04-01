@@ -171,6 +171,18 @@ static COMPONENTS: &[ComponentDef] = &[
             KeyDef { key: "caption_align", kind: ValueKind::Enum { variants: &["center", "left", "right"] }, default: "center" },
         ],
     },
+    ComponentDef {
+        name:        "cards",
+        label:       "Cards",
+        icon:        "i-carbon-tile",
+        description: "Shape, depth, and border treatment for post cards, space cards, and other card-style elements.",
+        db_prefix:   "component.cards.",
+        keys: &[
+            KeyDef { key: "shape",   kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft"    },
+            KeyDef { key: "depth",   kind: ValueKind::Enum { variants: &["flat", "subtle", "elevated"] }, default: "subtle" },
+            KeyDef { key: "borders", kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
+        ],
+    },
 ];
 
 fn find_component(name: &str) -> Option<&'static ComponentDef> {
@@ -277,6 +289,7 @@ pub async fn fixture(
         "carousel" => carousel_fixture(&state).await,
         "compare"  => compare_fixture(&state).await,
         "figure"   => figure_fixture(&state).await,
+        "cards"    => cards_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
 }
@@ -793,6 +806,124 @@ async fn figure_fixture(state: &AppState) -> Result<Response, ApiError> {
         html,
     )
         .into_response())
+}
+
+// ── Cards fixture ────────────────────────────────────────────────────────────
+
+async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
+    let def = find_component("cards").expect("cards is always in COMPONENTS");
+
+    let mut cfg: HashMap<&str, String> = HashMap::new();
+    for kd in def.keys {
+        let db_key = format!("{}{}", def.db_prefix, kd.key);
+        let val = sakka_db::settings::get(&state.pool, &db_key).await?
+            .unwrap_or_else(|| kd.default.to_string());
+        cfg.insert(kd.key, val);
+    }
+
+    let shape   = cfg.get("shape").map(|s| s.as_str()).unwrap_or("soft");
+    let depth   = cfg.get("depth").map(|s| s.as_str()).unwrap_or("subtle");
+    let borders = cfg.get("borders").map(|s| s.as_str()).unwrap_or("hairline");
+
+    let radius = match shape {
+        "sharp"   => "0",
+        "rounded" => "0.75rem",
+        _         => "0.5rem",
+    };
+    let shadow = match depth {
+        "flat"     => "none",
+        "elevated" => "0 2px 8px rgb(0 0 0 / 12%)",
+        _          => "0 1px 3px rgb(0 0 0 / 8%)",
+    };
+    let shadow_lg = match depth {
+        "flat"     => "none",
+        "elevated" => "0 8px 24px rgb(0 0 0 / 18%)",
+        _          => "0 4px 12px rgb(0 0 0 / 12%)",
+    };
+    let border = match borders {
+        "none"    => "none",
+        "visible" => "1px solid #e5e5e5",
+        _         => "1px solid rgba(0,0,0,0.06)",
+    };
+
+    let html = format!(r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cards preview</title>
+  <style>
+    :root {{
+      --radius: {radius}; --shadow: {shadow}; --shadow-lg: {shadow_lg};
+      --card-border: {border}; --accent: #2563eb; --fg: #222; --muted: #666;
+      --card-bg: #fff; --bg: #f5f5f5; --transition-fast: 0.15s ease;
+    }}
+    body {{ padding: 2rem; font-family: system-ui, sans-serif; background: var(--bg); margin: 0; }}
+    .preview-label {{
+      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: #999; margin-bottom: 0.75rem;
+    }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 1rem; margin-bottom: 2rem; }}
+    .card {{
+      background: var(--card-bg); border: var(--card-border); border-radius: var(--radius);
+      box-shadow: var(--shadow); overflow: hidden;
+      transition: box-shadow var(--transition-fast), transform var(--transition-fast);
+    }}
+    .card:hover {{ box-shadow: var(--shadow-lg); transform: translateY(-2px); }}
+    .card-cover {{ height: 8rem; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; }}
+    .card-body {{ padding: 1rem; }}
+    .card-body h3 {{ font-size: 0.95rem; margin: 0 0 0.25rem; color: var(--fg); }}
+    .card-body p {{ font-size: 0.82rem; color: var(--muted); margin: 0; line-height: 1.5; }}
+    .card-meta {{ font-size: 0.72rem; color: var(--muted); margin-top: 0.5rem; }}
+    .tag {{ display: inline-block; font-size: 0.7rem; padding: 0.1rem 0.4rem;
+            background: rgba(0,0,0,0.05); border-radius: 2px; margin-right: 0.25rem; }}
+    .info {{ margin-top: 1.5rem; padding: 1rem; background: #fff; border-radius: var(--radius);
+             border: var(--card-border); font-size: 0.82rem; color: #666; }}
+    .info strong {{ color: #333; }}
+  </style>
+</head>
+<body>
+  <p class="preview-label">Post cards</p>
+  <div class="grid">
+    <div class="card">
+      <div class="card-cover" style="background:linear-gradient(135deg,#667eea,#764ba2);">Post</div>
+      <div class="card-body">
+        <h3>Getting Started with Typst</h3>
+        <p>An introduction to the modern typesetting system.</p>
+        <div class="card-meta">Mar 28 &middot; 5 min &middot; <span class="tag">tutorial</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-cover" style="background:linear-gradient(135deg,#43e97b,#38f9d7);">Post</div>
+      <div class="card-body">
+        <h3>Building a Knowledge Base</h3>
+        <p>How to organize wiki content into spaces and categories.</p>
+        <div class="card-meta">Mar 21 &middot; 8 min &middot; <span class="tag">wiki</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-cover" style="background:linear-gradient(135deg,#f093fb,#f5576c);">Post</div>
+      <div class="card-body">
+        <h3>Theme Customization Guide</h3>
+        <p>CSS variables, fonts, and visual overrides explained.</p>
+        <div class="card-meta">Mar 14 &middot; 6 min &middot; <span class="tag">theming</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="info">
+    <strong>Shape:</strong> {shape} &middot;
+    <strong>Depth:</strong> {depth} &middot;
+    <strong>Borders:</strong> {borders}
+  </div>
+<script src="/static/components.js" defer></script>
+</body>
+</html>"#);
+
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    ).into_response())
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
