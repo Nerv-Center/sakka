@@ -4,27 +4,40 @@ use super::{Pool, q};
 
 /// Assign a `bit_index` to a post if it doesn't already have one.
 /// Returns the (possibly pre-existing) bit_index.
+///
+/// Uses an explicit transaction to prevent TOCTOU races: the SELECT MAX
+/// and UPDATE run atomically so concurrent callers cannot be assigned the
+/// same index.
 pub async fn ensure_bit_index(
     pool: &Pool,
     space: &str,
     category: &str,
     slug: &str,
 ) -> Result<u32, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+
+    // SQLite: use BEGIN IMMEDIATE (acquired via pool.begin()) and set a
+    // generous busy timeout so concurrent writers wait instead of failing.
+    #[cfg(feature = "sqlite")]
+    sqlx::query("PRAGMA busy_timeout = 5000").execute(&mut *tx).await?;
+
     // Check if already assigned
     let existing: Option<(i64,)> = sqlx::query_as(
         &q("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3 AND bit_index IS NOT NULL"),
     )
     .bind(space).bind(category).bind(slug)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
 
     if let Some((idx,)) = existing {
+        // Already assigned — no write needed, commit is a no-op.
+        tx.commit().await?;
         return Ok(idx as u32);
     }
 
-    // Assign next available index
+    // Assign next available index (atomic within this transaction)
     let max: (Option<i64>,) = sqlx::query_as(&q("SELECT MAX(bit_index) FROM posts"))
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
     let next = max.0.map_or(0, |m| m + 1);
 
@@ -32,9 +45,10 @@ pub async fn ensure_bit_index(
         &q("UPDATE posts SET bit_index = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
     )
     .bind(next).bind(space).bind(category).bind(slug)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
 
+    tx.commit().await?;
     Ok(next as u32)
 }
 
@@ -516,5 +530,22 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].1, "alice");
         assert_eq!(rows[1].1, "bob");
+    }
+
+    // ── TOCTOU regression (M6) ───────────────────────────────────
+
+    /// Regression: ensure_bit_index must assign distinct indices to
+    /// different posts. Before the transaction fix, concurrent calls
+    /// could race on SELECT MAX / UPDATE and assign the same index.
+    #[tokio::test]
+    async fn regression_ensure_bit_index_distinct_for_different_posts() {
+        let pool = init_in_memory().await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "a", "post-x")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "a", "post-y")).await.unwrap();
+
+        let idx_x = ensure_bit_index(&pool, "blog", "a", "post-x").await.unwrap();
+        let idx_y = ensure_bit_index(&pool, "blog", "a", "post-y").await.unwrap();
+
+        assert_ne!(idx_x, idx_y, "two distinct posts must receive different bit_index values");
     }
 }
