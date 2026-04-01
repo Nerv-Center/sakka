@@ -904,6 +904,16 @@ mod tests {
     // Written 2026-04-02 to catch RBAC gaps found in deep security audit.
     // These verify handler source contains required role checks.
 
+    // Regression: fix(engine) public settings must not leak secret keys
+    #[test]
+    fn regression_settings_filters_secrets() {
+        let src = include_str!("settings.rs");
+        assert!(
+            src.contains("filter_secret_keys") || src.contains("SECRET_KEY_PREFIXES"),
+            "settings.rs get_settings must filter secret keys from runtime_settings"
+        );
+    }
+
     // Regression: fix(engine) RBAC — firewall endpoints must be admin-only
     #[test]
     fn regression_firewall_handlers_require_admin() {

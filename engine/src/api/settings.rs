@@ -12,6 +12,24 @@ use crate::serve::AppState;
 
 use super::{require_admin, ApiError};
 
+/// Key prefixes that contain secrets and must never appear in the
+/// unauthenticated `GET /settings` response.
+const SECRET_KEY_PREFIXES: &[&str] = &[
+    "security.abuseipdb_key",
+    "security.crowdsec_key",
+    "security.getipintel_email",
+    "security.mac_config",
+    "crawler.canary_secret",
+];
+
+/// Strip secret keys from the runtime settings map.
+fn filter_secret_keys(mut map: HashMap<String, String>) -> HashMap<String, String> {
+    map.retain(|key, _| {
+        !SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
+    });
+    map
+}
+
 #[derive(Serialize)]
 pub struct SettingsResponse {
     pub config: SiteConfigPublic,
@@ -129,7 +147,7 @@ pub async fn get_settings(
         config: public_config,
         themes,
         project_root_uri: path_to_file_uri(&state.project_dir),
-        runtime_settings,
+        runtime_settings: filter_secret_keys(runtime_settings),
     }))
 }
 

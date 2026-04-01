@@ -12,6 +12,23 @@ use crate::serve::AppState;
 use super::{require_admin, ApiError};
 use serde_json;
 
+/// Escape HTML special characters in user-supplied text before
+/// interpolation into fixture HTML.
+fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 // ── Value kinds ───────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy)]
@@ -363,12 +380,14 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
         cfg.insert(kd.key, val);
     }
 
-    // Values are validated on write, so direct interpolation into
-    // CSS/SVG attributes and HTML text is safe.
+    // HexColor / Integer / Float values are validated on write, so direct
+    // interpolation into CSS/SVG attributes is safe.  Text values are
+    // HTML-escaped to prevent stored XSS via the admin config API.
     let blur         = cfg.get("blur_amount").map(|s| s.as_str()).unwrap_or("10");
     let bg           = cfg.get("placeholder_bg").map(|s| s.as_str()).unwrap_or("#111111");
     let fg           = cfg.get("placeholder_fg").map(|s| s.as_str()).unwrap_or("#ffffff");
-    let reveal_label = cfg.get("reveal_label").map(|s| s.as_str()).unwrap_or("⚠ Spoiler — click to reveal");
+    let reveal_label_raw = cfg.get("reveal_label").map(|s| s.as_str()).unwrap_or("⚠ Spoiler — click to reveal");
+    let reveal_label = html_escape(reveal_label_raw);
     let pattern      = cfg.get("placeholder_pattern").map(|s| s.as_str()).unwrap_or("none");
     let image        = cfg.get("placeholder_image").map(|s| s.as_str()).unwrap_or("");
     let placeholder_image_css = pattern_to_css(pattern, image);
@@ -1335,6 +1354,36 @@ mod tests {
             Path("spoiler".into()), Json(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    // Regression: fix(engine) XSS — reveal_label must be HTML-escaped in fixture
+    #[tokio::test]
+    async fn regression_spoiler_fixture_escapes_reveal_label() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Store a malicious reveal_label directly in the DB
+        // (bypassing validation — simulates a compromised admin)
+        sakka_db::settings::set(
+            &state.pool,
+            "component.spoiler.reveal_label",
+            r#"<img src=x onerror=alert(1)>"#,
+        ).await.unwrap();
+
+        let resp = spoiler_fixture(&state).await.unwrap();
+        let body_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000).await.unwrap();
+        let html = String::from_utf8_lossy(&body_bytes);
+
+        // The raw <img> tag must NOT appear unescaped
+        assert!(
+            !html.contains(r#"<img src=x onerror=alert(1)>"#),
+            "spoiler fixture must HTML-escape reveal_label — raw <img> found in output"
+        );
+        // Escaped form must appear instead
+        assert!(
+            html.contains("&lt;img") || html.contains("&lt;"),
+            "spoiler fixture must contain HTML-escaped entities"
+        );
     }
 
     #[tokio::test]
