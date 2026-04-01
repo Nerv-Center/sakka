@@ -45,8 +45,8 @@ fn clear_session_cookie(is_https: bool) -> String {
     )
 }
 
-/// Extract session token from the `Cookie` header (for logout).
-fn extract_cookie_token(headers: &HeaderMap) -> Option<String> {
+/// Extract session token from the `Cookie` header.
+pub(crate) fn extract_cookie_token(headers: &HeaderMap) -> Option<String> {
     let header = headers.get("cookie")?.to_str().ok()?;
     header.split("; ").find_map(|pair| {
         let (name, value) = pair.split_once('=')?;

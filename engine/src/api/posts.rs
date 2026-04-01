@@ -253,12 +253,16 @@ pub async fn get_one(
 /// Used by public routes that need *optional* auth (e.g. `get_one` for
 /// private-post visibility checks).
 async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> Option<AuthUser> {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))?;
+    // Try cookie first (browser sessions), then Bearer token (API clients).
+    // Without the cookie path, logged-in browser users would be treated as
+    // unauthenticated when viewing private posts.
+    let token = auth::extract_cookie_token(headers)
+        .or_else(|| headers.get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(|s| s.to_string()))?;
 
-    let token_hash = auth::sha256_hex(token);
+    let token_hash = auth::sha256_hex(&token);
 
     // Fast path: session cache (zero DB queries on hit)
     if let Some(user) = state.session_cache.get(&token_hash).await {
@@ -266,7 +270,7 @@ async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> Option<AuthU
     }
 
     // Slow path: session token → DB lookup → cache
-    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, token).await
+    if let Ok(Some(uid)) = sakka_db::sessions::find_for_user(&state.pool, &token).await
         && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, uid).await
     {
         let auth_user = AuthUser {
