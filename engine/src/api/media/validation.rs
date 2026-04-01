@@ -126,6 +126,49 @@ pub fn validate_svg_safe(data: &[u8], filename: &str) -> Result<(), ApiError> {
         )));
     }
 
+    // Reject XML character references — prevents entity-encoded bypasses
+    // of all the above checks (e.g. &#x69; to smuggle "script" past the
+    // <script> check).
+    if lower.contains("&#") {
+        return Err(ApiError::bad_request(format!(
+            "SVG file '{}' contains XML character references which are not allowed",
+            filename
+        )));
+    }
+
+    // Reject CDATA sections — can hide arbitrary content from text checks
+    if lower.contains("<![cdata[") {
+        return Err(ApiError::bad_request(format!(
+            "SVG file '{}' contains CDATA sections which are not allowed",
+            filename
+        )));
+    }
+
+    // Reject dangerous SVG animation/embedding elements
+    for tag in &["<animate", "<set ", "<set>", "<embed", "<object", "<iframe"] {
+        if lower.contains(tag) {
+            return Err(ApiError::bad_request(format!(
+                "SVG file '{}' contains '{}' element which is not allowed",
+                filename, tag.trim()
+            )));
+        }
+    }
+
+    // Reject data: URLs except safe raster image types. Note:
+    // data:image/svg+xml is NOT safe (recursive SVG can carry scripts).
+    if lower.contains("data:") {
+        let safe_data = [
+            "data:image/png", "data:image/jpeg", "data:image/gif", "data:image/webp",
+        ];
+        if !safe_data.iter().any(|s| lower.contains(s)) {
+            return Err(ApiError::bad_request(format!(
+                "SVG file '{}' contains data: URLs which are not allowed \
+                 (only PNG/JPEG/GIF/WebP data URIs permitted)",
+                filename
+            )));
+        }
+    }
+
     // Reject <use> with external references (data exfiltration)
     if lower.contains("<use") && (lower.contains("href=\"http") || lower.contains("href='http")) {
         return Err(ApiError::bad_request(format!(
@@ -346,6 +389,89 @@ mod tests {
     fn svg_invalid_utf8_rejected() {
         let svg = b"\xff\xfe<svg></svg>";
         assert!(validate_svg_safe(svg, "bad.svg").is_err());
+    }
+
+    // --- M9 regression: SVG XSS bypass vectors ---
+
+    #[test]
+    fn svg_entity_encoded_script_rejected() {
+        // &#x69; decodes to 'i', forming "script" — bypasses plain <script check
+        let svg = b"<svg><scr&#x69;pt>alert(1)</scr&#x69;pt></svg>";
+        assert!(validate_svg_safe(svg, "entity.svg").is_err());
+    }
+
+    #[test]
+    fn svg_decimal_entity_rejected() {
+        // &#105; is decimal for 'i'
+        let svg = b"<svg><scr&#105;pt>alert(1)</scr&#105;pt></svg>";
+        assert!(validate_svg_safe(svg, "entity.svg").is_err());
+    }
+
+    #[test]
+    fn svg_cdata_section_rejected() {
+        let svg = b"<svg><![CDATA[<script>alert(1)</script>]]></svg>";
+        assert!(validate_svg_safe(svg, "cdata.svg").is_err());
+    }
+
+    #[test]
+    fn svg_animate_element_rejected() {
+        let svg = b"<svg><animate attributeName=\"onmouseover\" to=\"alert(1)\"/></svg>";
+        assert!(validate_svg_safe(svg, "animate.svg").is_err());
+    }
+
+    #[test]
+    fn svg_set_element_rejected() {
+        let svg = b"<svg><set attributeName=\"onclick\" to=\"alert(1)\"/></svg>";
+        assert!(validate_svg_safe(svg, "set.svg").is_err());
+    }
+
+    #[test]
+    fn svg_embed_element_rejected() {
+        let svg = b"<svg><embed src=\"evil.html\"/></svg>";
+        assert!(validate_svg_safe(svg, "embed.svg").is_err());
+    }
+
+    #[test]
+    fn svg_object_element_rejected() {
+        let svg = b"<svg><object data=\"evil.html\"/></svg>";
+        assert!(validate_svg_safe(svg, "object.svg").is_err());
+    }
+
+    #[test]
+    fn svg_iframe_element_rejected() {
+        let svg = b"<svg><iframe src=\"evil.html\"/></svg>";
+        assert!(validate_svg_safe(svg, "iframe.svg").is_err());
+    }
+
+    #[test]
+    fn svg_data_text_html_rejected() {
+        let svg = b"<svg><a href=\"data:text/html,<script>alert(1)</script>\">click</a></svg>";
+        assert!(validate_svg_safe(svg, "data.svg").is_err());
+    }
+
+    #[test]
+    fn svg_data_application_rejected() {
+        let svg = b"<svg><a href=\"data:application/javascript,alert(1)\">click</a></svg>";
+        assert!(validate_svg_safe(svg, "data.svg").is_err());
+    }
+
+    #[test]
+    fn svg_data_image_svg_rejected() {
+        // Recursive SVG data URI can carry scripts
+        let svg = b"<svg><image href=\"data:image/svg+xml,<svg onload='alert(1)'/>\"/></svg>";
+        assert!(validate_svg_safe(svg, "recursive.svg").is_err());
+    }
+
+    #[test]
+    fn svg_safe_data_image_png_accepted() {
+        let svg = b"<svg><image href=\"data:image/png;base64,iVBOR\"/></svg>";
+        assert!(validate_svg_safe(svg, "safe.svg").is_ok());
+    }
+
+    #[test]
+    fn svg_safe_data_image_jpeg_accepted() {
+        let svg = b"<svg><image href=\"data:image/jpeg;base64,/9j/4A\"/></svg>";
+        assert!(validate_svg_safe(svg, "safe.svg").is_ok());
     }
 
     // --- Filename sanitization ---
