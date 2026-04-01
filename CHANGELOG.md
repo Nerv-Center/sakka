@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.79.1 - 2026-04-01
+#### Bug Fixes
+- enforce RBAC on firewall, stats, trash, git, post create, media upload - (6ed8aa9) - 0xdev
+
+- - -
+
+## 0.96.1 - 2026-04-01
+### Package updates
+- engine bumped to engine-0.79.1
+### Global changes
+#### Bug Fixes
+- (**ci**) enable CRB repo via dnf in container build - (3d09f87) - 0xdev
+
+- - -
+
 ## engine-0.79.0 - 2026-04-01
 #### Features
 - add cards component with shape/depth/border presets - (72608b4) - 0xdev
