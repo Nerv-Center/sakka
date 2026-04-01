@@ -39,9 +39,11 @@ pub fn extract_thumbnail(source: &[u8], timestamp: f64) -> Result<Option<Vec<u8>
         return Ok(None);
     }
 
+    // Use random suffix to avoid collisions under concurrency.
+    let id = rand::random::<u64>();
     let tmp_dir = std::env::temp_dir();
-    let input = tmp_dir.join("sakka_ffmpeg_in");
-    let output = tmp_dir.join("sakka_ffmpeg_thumb.jpg");
+    let input = tmp_dir.join(format!("sakka_ffmpeg_in_{id}"));
+    let output = tmp_dir.join(format!("sakka_ffmpeg_thumb_{id}.jpg"));
 
     std::fs::write(&input, source)?;
 

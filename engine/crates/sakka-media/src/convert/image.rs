@@ -19,8 +19,8 @@ use anyhow::{Context, Result};
 /// The resulting bytes are a clean image that cannot be interpreted as
 /// HTML, JavaScript, or any other executable format.
 ///
-/// Returns `Ok(clean_bytes)` for JPEG/PNG/WebP, or `Ok(None)` for
-/// formats that don't need sanitization (GIF, video, SVG, etc.).
+/// Returns `Ok(clean_bytes)` for supported image formats, or `Ok(None)`
+/// for non-image formats (video, SVG, etc.) that are handled elsewhere.
 pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
     let ext = filename.rsplit('.').next().unwrap_or("").to_lowercase();
 
@@ -50,6 +50,50 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             // Lossless re-encode to preserve quality while stripping metadata
             let mem = encoder.encode(95.0);
             Ok(Some(mem.to_vec()))
+        }
+        "gif" => {
+            let img = image::load_from_memory(data)
+                .context("failed to decode GIF for sanitization")?;
+            let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
+            img.write_to(&mut buf, image::ImageFormat::Gif)
+                .context("failed to re-encode GIF")?;
+            Ok(Some(buf.into_inner()))
+        }
+        "bmp" => {
+            let img = image::load_from_memory(data)
+                .context("failed to decode BMP for sanitization")?;
+            let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
+            img.write_to(&mut buf, image::ImageFormat::Bmp)
+                .context("failed to re-encode BMP")?;
+            Ok(Some(buf.into_inner()))
+        }
+        "tif" | "tiff" => {
+            let img = image::load_from_memory(data)
+                .context("failed to decode TIFF for sanitization")?;
+            let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
+            img.write_to(&mut buf, image::ImageFormat::Tiff)
+                .context("failed to re-encode TIFF")?;
+            Ok(Some(buf.into_inner()))
+        }
+        "ico" => {
+            let img = image::load_from_memory(data)
+                .context("failed to decode ICO for sanitization")?;
+            let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
+            img.write_to(&mut buf, image::ImageFormat::Ico)
+                .context("failed to re-encode ICO")?;
+            Ok(Some(buf.into_inner()))
+        }
+        "avif" => {
+            // AVIF encoding requires the `ravif` dep which is heavy. Decode
+            // to pixels (stripping all metadata) and re-encode as PNG. The
+            // upload pipeline generates AVIF variants from the sanitized
+            // source separately via `to_avif()`.
+            let img = image::load_from_memory(data)
+                .context("failed to decode AVIF for sanitization")?;
+            let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
+            img.write_to(&mut buf, image::ImageFormat::Png)
+                .context("failed to re-encode AVIF as PNG for sanitization")?;
+            Ok(Some(buf.into_inner()))
         }
         _ => Ok(None),
     }
@@ -87,9 +131,11 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<Option<Vec<u8>>> {
     }
 
     // avifenc requires a decoded image input (PNG/JPEG), not raw pixels.
+    // Use random suffix to avoid collisions under concurrency.
+    let id = rand::random::<u64>();
     let tmp_dir = std::env::temp_dir();
-    let input = tmp_dir.join("sakka_avif_in");
-    let output = tmp_dir.join("sakka_avif_out.avif");
+    let input = tmp_dir.join(format!("sakka_avif_in_{id}"));
+    let output = tmp_dir.join(format!("sakka_avif_out_{id}.avif"));
 
     std::fs::write(&input, source)?;
 
@@ -148,9 +194,11 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
         return Ok(None);
     }
 
+    // Use random suffix to avoid collisions under concurrency.
+    let id = rand::random::<u64>();
     let tmp_dir = std::env::temp_dir();
-    let input = tmp_dir.join("sakka_jxl_in");
-    let output = tmp_dir.join("sakka_jxl_out.jxl");
+    let input = tmp_dir.join(format!("sakka_jxl_in_{id}"));
+    let output = tmp_dir.join(format!("sakka_jxl_out_{id}.jxl"));
 
     std::fs::write(&input, source)?;
 
@@ -284,8 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_returns_none_for_unsupported_formats() {
-        assert!(sanitize_image(b"GIF89a...", "anim.gif").unwrap().is_none());
+    fn sanitize_returns_none_for_non_image_formats() {
         assert!(sanitize_image(b"data", "clip.mp4").unwrap().is_none());
         assert!(sanitize_image(b"<svg>", "icon.svg").unwrap().is_none());
     }
@@ -308,6 +355,82 @@ mod tests {
         // Still a valid image
         let img = image::load_from_memory(&clean).unwrap();
         assert_eq!(img.width(), 8);
+    }
+
+    // ── M8 regression: GIF/BMP/TIFF/ICO must be sanitized ────────────
+
+    fn make_test_image(format: image::ImageFormat) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(4, 4, image::Rgb([0, 128, 255]));
+        let dyn_img = image::DynamicImage::ImageRgb8(img);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        dyn_img.write_to(&mut buf, format).unwrap();
+        buf.into_inner()
+    }
+
+    #[test]
+    fn sanitize_gif_strips_metadata() {
+        let gif = make_test_image(image::ImageFormat::Gif);
+        let clean = sanitize_image(&gif, "anim.gif").unwrap();
+        assert!(clean.is_some(), "GIF must be sanitized, not passed through");
+        let clean = clean.unwrap();
+        assert!(clean.starts_with(b"GIF"), "output should be valid GIF");
+        let img = image::load_from_memory(&clean).unwrap();
+        assert_eq!((img.width(), img.height()), (4, 4));
+    }
+
+    #[test]
+    fn sanitize_bmp_strips_metadata() {
+        let bmp = make_test_image(image::ImageFormat::Bmp);
+        let clean = sanitize_image(&bmp, "photo.bmp").unwrap();
+        assert!(clean.is_some(), "BMP must be sanitized, not passed through");
+        let clean = clean.unwrap();
+        assert!(clean.starts_with(b"BM"), "output should be valid BMP");
+        let img = image::load_from_memory(&clean).unwrap();
+        assert_eq!((img.width(), img.height()), (4, 4));
+    }
+
+    #[test]
+    fn sanitize_tiff_strips_metadata() {
+        let tiff = make_test_image(image::ImageFormat::Tiff);
+        let clean_tif = sanitize_image(&tiff, "scan.tif").unwrap();
+        assert!(clean_tif.is_some(), "TIFF (.tif) must be sanitized");
+        let clean_tiff = sanitize_image(&tiff, "scan.tiff").unwrap();
+        assert!(clean_tiff.is_some(), "TIFF (.tiff) must be sanitized");
+        // Verify the output is decodable
+        let img = image::load_from_memory(&clean_tif.unwrap()).unwrap();
+        assert_eq!((img.width(), img.height()), (4, 4));
+    }
+
+    #[test]
+    fn sanitize_ico_strips_metadata() {
+        // ICO format requires images <= 256x256 and RGBA
+        let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([255, 0, 0, 255]));
+        let dyn_img = image::DynamicImage::ImageRgba8(img);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        dyn_img.write_to(&mut buf, image::ImageFormat::Ico).unwrap();
+        let ico = buf.into_inner();
+
+        let clean = sanitize_image(&ico, "favicon.ico").unwrap();
+        assert!(clean.is_some(), "ICO must be sanitized, not passed through");
+        let clean = clean.unwrap();
+        // ICO magic: 00 00 01 00
+        assert_eq!(&clean[..4], &[0x00, 0x00, 0x01, 0x00], "output should be valid ICO");
+    }
+
+    #[test]
+    fn sanitize_gif_polyglot_strips_payload() {
+        let mut gif = make_test_image(image::ImageFormat::Gif);
+        gif.extend_from_slice(b"<script>alert('xss')</script>");
+        let clean = sanitize_image(&gif, "polyglot.gif").unwrap().unwrap();
+        assert!(!clean.windows(7).any(|w| w == b"<script"), "script payload should be stripped from GIF");
+    }
+
+    #[test]
+    fn sanitize_bmp_polyglot_strips_payload() {
+        let mut bmp = make_test_image(image::ImageFormat::Bmp);
+        bmp.extend_from_slice(b"<script>alert('xss')</script>");
+        let clean = sanitize_image(&bmp, "polyglot.bmp").unwrap().unwrap();
+        assert!(!clean.windows(7).any(|w| w == b"<script"), "script payload should be stripped from BMP");
     }
 
     // ── Scalability regression tests ────────────────────────────────────
