@@ -2,6 +2,28 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.79.2 - 2026-04-01
+#### Bug Fixes
+- check session cookies in try_extract_auth for private posts - (47c36bc) - 0xdev
+- add path canonicalization to serve_media - (e0ea0c5) - 0xdev
+- harden SVG validation against entity encoding and animation XSS - (1fbc4e1) - 0xdev
+- extend image sanitization to GIF, BMP, TIFF, ICO, AVIF - (f98f657) - 0xdev
+- use random temp file names for media conversion - (ceb8089) - 0xdev
+- wrap ensure_bit_index in transaction to prevent TOCTOU - (4d20718) - 0xdev
+- sanitize FTS5 search input to prevent syntax injection - (55996e3) - 0xdev
+- invalidate sessions on CLI password reset - (385f672) - 0xdev
+- enforce TOTP on OIDC/passkey when MAC requires MFA, add replay protection - (572d564) - 0xdev
+- filter secrets from public settings, escape fixture HTML - (b80f638) - 0xdev
+
+- - -
+
+## 0.96.2 - 1970-01-01
+### Package updates
+- engine bumped to engine-0.79.2
+### Global changes
+
+- - -
+
 ## engine-0.79.1 - 2026-04-01
 #### Bug Fixes
 - enforce RBAC on firewall, stats, trash, git, post create, media upload - (6ed8aa9) - 0xdev
