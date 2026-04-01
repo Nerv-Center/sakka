@@ -1,5 +1,7 @@
 # Sakka
 
+[![Build Status](https://ci.codeberg.org/api/badges/16660/status.svg)](https://ci.codeberg.org/repos/16660)
+
 Blog platform with CMS written in Rust+Vue, produces static html/css with some javascript interactivity.
 
 ## Features
