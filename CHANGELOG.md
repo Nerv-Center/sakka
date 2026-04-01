@@ -2,6 +2,28 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.79.0 - 2026-04-01
+#### Features
+- add cards component with shape/depth/border presets - (72608b4) - 0xdev
+
+- - -
+
+## web-0.83.0 - 2026-04-01
+#### Features
+- add cards component with shape/depth/border presets - (72608b4) - 0xdev
+
+- - -
+
+## 0.96.0 - 2026-04-01
+### Package updates
+- web bumped to web-0.83.0
+- engine bumped to engine-0.79.0
+### Global changes
+#### Bug Fixes
+- (**ci**) use evaluate filter to skip package-tag pipelines - (aec5c6f) - 0xdev
+
+- - -
+
 ## web-0.82.0 - 2026-04-01
 #### Features
 - (**web**) add vue-i18n foundation and extract admin nav strings - (bc8cd83) - 0xdev
