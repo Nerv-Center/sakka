@@ -694,6 +694,11 @@ pub(crate) fn require_editor_or_admin(user: &auth::AuthUser) -> Result<(), ApiEr
     auth_core::require_editor_or_admin(user).map_err(ApiError::from_auth)
 }
 
+/// Require at least `author` role — rejects `viewer`.
+pub(crate) fn require_content_creator(user: &auth::AuthUser) -> Result<(), ApiError> {
+    auth_core::require_content_creator(user).map_err(ApiError::from_auth)
+}
+
 /// Require ownership, editor, or admin.
 pub(crate) fn require_owner_or_editor(
     user: &auth::AuthUser,
@@ -893,6 +898,81 @@ mod tests {
     #[test]
     fn regression_admin_role_accepted() {
         assert!(require_admin(&user("admin")).is_ok());
+    }
+
+    // ── RBAC handler structural regression tests ───────────────────────
+    // Written 2026-04-02 to catch RBAC gaps found in deep security audit.
+    // These verify handler source contains required role checks.
+
+    // Regression: fix(engine) RBAC — firewall endpoints must be admin-only
+    #[test]
+    fn regression_firewall_handlers_require_admin() {
+        let src = include_str!("firewall_handler.rs");
+        assert!(
+            src.contains("require_admin"),
+            "firewall_handler.rs must enforce admin role on all handlers"
+        );
+    }
+
+    // Regression: fix(engine) RBAC — stats endpoint must be admin-only
+    #[test]
+    fn regression_stats_handler_requires_admin() {
+        let src = include_str!("stats.rs");
+        assert!(
+            src.contains("require_admin"),
+            "stats.rs get_stats must enforce admin role"
+        );
+    }
+
+    // Regression: fix(engine) RBAC — trash list must require a role check
+    #[test]
+    fn regression_trash_list_requires_role_check() {
+        let src = include_str!("trash.rs");
+        let list_fn = src.find("pub async fn list").expect("list handler must exist");
+        let next = src[list_fn + 1..].find("pub async fn").map_or(src.len(), |p| p + list_fn + 1);
+        let body = &src[list_fn..next];
+        assert!(
+            body.contains("require_editor_or_admin") || body.contains("require_admin"),
+            "trash.rs list handler must enforce a role check"
+        );
+    }
+
+    // Regression: fix(engine) RBAC — git config read must be admin-only
+    #[test]
+    fn regression_git_config_read_requires_admin() {
+        let src = include_str!("git_handler.rs");
+        let gc = src.find("pub async fn get_config").expect("get_config must exist");
+        let next = src[gc + 1..].find("pub async fn").map_or(src.len(), |p| p + gc + 1);
+        assert!(
+            src[gc..next].contains("require_admin"),
+            "git_handler.rs get_config must enforce admin role"
+        );
+    }
+
+    // Regression: fix(engine) RBAC — post create must reject viewers
+    #[test]
+    fn regression_post_create_rejects_viewer() {
+        let src = include_str!("posts.rs");
+        let pc = src.find("pub async fn create").expect("create handler must exist");
+        let next = src[pc + 1..].find("pub async fn").map_or(src.len(), |p| p + pc + 1);
+        let body = &src[pc..next];
+        assert!(
+            body.contains("require_content_creator") || body.contains("require_author"),
+            "posts.rs create must check minimum role (not just space permissions)"
+        );
+    }
+
+    // Regression: fix(engine) RBAC — media upload must reject viewers
+    #[test]
+    fn regression_media_upload_rejects_viewer() {
+        let src = include_str!("media/mod.rs");
+        let up = src.find("pub async fn upload").expect("upload handler must exist");
+        let next = src[up + 1..].find("pub async fn").map_or(src.len(), |p| p + up + 1);
+        let body = &src[up..next];
+        assert!(
+            body.contains("require_content_creator") || body.contains("require_author"),
+            "media upload must check minimum role"
+        );
     }
 
     // ── validate_media_filename ─────────────────────────────────────────

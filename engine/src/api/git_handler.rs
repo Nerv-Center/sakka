@@ -257,7 +257,9 @@ pub async fn trigger_sync(
 
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
+    require_admin(&auth_user)?;
     let config = SiteConfig::load(&state.project_dir)?;
 
     Ok(Json(GitConfigResponse {

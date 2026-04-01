@@ -6,7 +6,10 @@ use axum::response::Json;
 use fs2::available_space;
 use serde::Serialize;
 
-use crate::api::ApiError;
+use axum::Extension;
+
+use crate::api::auth::AuthUser;
+use crate::api::{require_admin, ApiError};
 use crate::serve::AppState;
 
 #[derive(Serialize)]
@@ -52,7 +55,9 @@ pub struct StatsResponse {
 
 pub async fn get_stats(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<StatsResponse>, ApiError> {
+    require_admin(&auth_user)?;
     let project_dir = &state.project_dir;
 
     // Directory sizes

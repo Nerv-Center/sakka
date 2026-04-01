@@ -93,6 +93,19 @@ pub fn require_editor_or_admin(user: &AuthUser) -> Result<(), AuthError> {
     }
 }
 
+/// Require at least the `author` role — rejects `viewer`.
+///
+/// Use this for actions that create content (post creation, media upload)
+/// where any non-viewer should be allowed.
+pub fn require_content_creator(user: &AuthUser) -> Result<(), AuthError> {
+    match user.role.as_str() {
+        "admin" | "moderator" | "editor" | "author" => Ok(()),
+        _ => Err(AuthError::InsufficientRole(
+            "requires author role or above",
+        )),
+    }
+}
+
 pub fn require_owner_or_editor(
     user: &AuthUser,
     author_id: Option<i64>,

@@ -17,7 +17,7 @@ use sakka_media as media;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
-use super::{require_admin, require_owner_or_editor, ApiError};
+use super::{require_admin, require_content_creator, require_owner_or_editor, ApiError};
 
 /// `GET /api/media/backends` — list available named media backends.
 ///
@@ -186,6 +186,7 @@ pub async fn upload(
     Extension(auth_user): Extension<AuthUser>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
+    require_content_creator(&auth_user)?;
     let mut uploaded = Vec::new();
     let mut space_prefix: Option<String> = None;
     let mut backend_name: Option<String> = None;

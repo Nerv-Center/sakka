@@ -27,7 +27,9 @@ pub struct TrashedPost {
 /// List all trashed posts by walking .trash/ directory.
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<TrashedPost>>, ApiError> {
+    require_editor_or_admin(&auth_user)?;
     let trash_dir = state.project_dir.join(".trash");
     let mut entries = Vec::new();
 

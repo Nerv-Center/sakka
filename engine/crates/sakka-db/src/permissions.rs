@@ -88,6 +88,7 @@ pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
 /// Pure authorization helper — no DB call, safe to use in sync middleware.
 ///
 /// Rules:
+/// - `viewer` → never allowed (read-only role, cannot write anywhere)
 /// - `admin` → always allowed (ignores space_permissions entirely)
 /// - Non-admin with no permission rows → open access (allowed everywhere)
 /// - Non-admin with permission rows → must appear in the list for this space
@@ -96,6 +97,9 @@ pub fn can_write_to_space(
     user_permissions: &[SpacePermission],
     space_slug:       &str,
 ) -> bool {
+    if global_role == "viewer" {
+        return false;
+    }
     if global_role == "admin" {
         return true;
     }
@@ -219,6 +223,30 @@ mod tests {
         let perms: Vec<SpacePermission> = vec![];
         assert!(can_write_to_space("editor", &perms, "any-space"));
         assert!(can_write_to_space("author", &perms, "any-space"));
+    }
+
+    // Regression: fix(engine) RBAC — viewer must never have write access
+    #[test]
+    fn regression_viewer_must_not_write_to_spaces() {
+        let perms: Vec<SpacePermission> = vec![];
+        assert!(
+            !can_write_to_space("viewer", &perms, "any-space"),
+            "viewer must not have write access even with no permission rows"
+        );
+    }
+
+    // Regression: viewer with explicit space permissions still denied
+    #[test]
+    fn regression_viewer_denied_even_with_space_entry() {
+        let perms = vec![SpacePermission {
+            user_id: 1,
+            space_slug: "tech".into(),
+            role: "viewer".into(),
+        }];
+        assert!(
+            !can_write_to_space("viewer", &perms, "tech"),
+            "viewer must not have write access even with a space permission row"
+        );
     }
 
     #[test]

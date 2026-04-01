@@ -10,7 +10,7 @@ use crate::api::auth::{self, AuthUser};
 use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
 use crate::serve::AppState;
 
-use super::{require_owner_or_editor, require_space_write, validate_slug, ApiError};
+use super::{require_content_creator, require_owner_or_editor, require_space_write, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct PostInfo {
@@ -353,6 +353,7 @@ pub async fn create(
     Path((space, category)): Path<(String, String)>,
     Json(payload): Json<CreatePost>,
 ) -> Result<Json<PostInfo>, ApiError> {
+    require_content_creator(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&category)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
