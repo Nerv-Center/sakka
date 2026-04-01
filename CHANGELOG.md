@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.82.0 - 2026-04-01
+#### Features
+- (**web**) add vue-i18n foundation and extract admin nav strings - (bc8cd83) - 0xdev
+
+- - -
+
+## engine-0.78.3 - 2026-04-01
+#### Bug Fixes
+- (**ci**) filter tag pipelines to global version tags only - (c43bf3f) - 0xdev
+
+- - -
+
+## 0.95.0 - 2026-04-01
+### Package updates
+- engine bumped to engine-0.78.3
+- web bumped to web-0.82.0
+### Global changes
+#### Bug Fixes
+- (**ci**) filter tag pipelines to global version tags only - (c43bf3f) - 0xdev
+#### Documentation
+- add CI status badge to README - (34842f6) - 0xdev
+
+- - -
+
 ## web-0.81.0 - 2026-03-31
 #### Features
 - (**web**) rename Home to Portal in admin UI - (50c0325) - 0xdev
