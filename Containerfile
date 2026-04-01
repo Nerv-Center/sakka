@@ -70,10 +70,11 @@ RUN microdnf install -y \
 # Optional: media conversion tools (avifenc for AVIF, ffmpeg for video thumbnails)
 RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
         microdnf install -y epel-release && \
-        /usr/bin/crb enable && \
-        /usr/bin/crb enable && \
+        microdnf install -y dnf && \
+        dnf config-manager --set-enabled crb && \
         microdnf install -y libjxl-utils ffmpeg-free && \
-        microdnf clean all; \
+        microdnf clean all && \
+        rpm -e --nodeps dnf 2>/dev/null || true; \
     fi
 
 COPY --from=backend /app/target/release/sakka /usr/local/bin/sakka
