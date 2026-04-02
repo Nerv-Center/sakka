@@ -18,7 +18,7 @@
 use std::path::Path;
 
 use landlock::{
-    ABI, AccessFs, AccessNet, NetPort, RestrictionStatus, RulesetStatus,
+    ABI, Access, AccessFs, AccessNet, NetPort, RestrictionStatus, RulesetStatus,
     Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError,
     path_beneath_rules,
 };
