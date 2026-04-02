@@ -18,9 +18,10 @@ steps:
     when:
       - event: [push, tag]
     commands:
-      - cargo install cargo-deny cargo-audit --locked
+      - cargo install cargo-deny cargo-audit cargo-vet --locked
       - cargo deny check
       - cargo audit
+      - cargo vet --locked
 
   test-engine:
     image: rust:1.94
@@ -83,6 +84,8 @@ steps:
     environment:
       MINISIGN_KEY:
         from_secret: minisign_key
+      MINISIGN_PASSWORD:
+        from_secret: minisign_password
     commands:
       - apk add --no-cache minisign
       - echo "$MINISIGN_KEY" > /tmp/minisign.key
