@@ -1114,6 +1114,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             tracing::info!("Watching for changes...");
         }
 
+        // Apply Landlock sandbox — restrict filesystem and network access
+        // to only what the server needs. Gracefully degrades on older kernels.
+        #[cfg(target_os = "linux")]
+        if let Err(e) = crate::sandbox::apply(&project_dir, port) {
+            tracing::warn!("Landlock sandbox setup failed: {e} — continuing without sandbox");
+        }
+
         let listener = tokio::net::TcpListener::bind(&addr).await?;
         axum::serve(
             listener,

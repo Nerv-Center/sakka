@@ -70,6 +70,9 @@ zip                = { version = "2", default-features = false, features = ["def
 rquickjs           = { version = "0.11", features = ["parallel", "loader", "allocator"], optional = true }
 fs2                = "0.4"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock           = { version = "0.4", optional = true }
+
 [dev-dependencies]
 tempfile = "3"
 proptest  = "1"
@@ -99,6 +102,7 @@ serve = [
     "dep:qrcode",
     "dep:zip",
     "dep:rquickjs",
+    "dep:landlock",
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]

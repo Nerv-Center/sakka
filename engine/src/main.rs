@@ -6,6 +6,8 @@ mod builder;
 
 #[cfg(feature = "serve")]
 mod api;
+#[cfg(all(feature = "serve", target_os = "linux"))]
+mod sandbox;
 #[cfg(feature = "serve")]
 mod serve;
 #[cfg(feature = "serve")]
