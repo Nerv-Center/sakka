@@ -2,6 +2,21 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.80.0 - 2026-04-02
+#### Features
+- add Landlock runtime sandbox for filesystem and network isolation - (1c76405) - 0xdev
+
+- - -
+
+## 0.97.0 - 2026-04-02
+### Package updates
+- engine bumped to engine-0.80.0
+### Global changes
+#### Features
+- (**ci**) add cargo-vet supply chain verification, fix minisign signing - (d8219c2) - 0xdev
+
+- - -
+
 ## engine-0.79.2 - 2026-04-01
 #### Bug Fixes
 - check session cookies in try_extract_auth for private posts - (47c36bc) - 0xdev
