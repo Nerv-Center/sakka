@@ -6,6 +6,8 @@ import { colorToHex } from '@/utils/css-vars'
 import { useColorPicker } from '@/composables/useColorPicker'
 import { PATTERN_CSS, PRESETS, ICON_OPTIONS, LANGUAGES, resolveTranslations } from './spoiler'
 import type { PresetKey } from './spoiler'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const props = defineProps<{
   config: Record<string, string>
@@ -20,7 +22,6 @@ const emit = defineEmits<{
 const activePreset = computed(() => (props.config.reveal_preset ?? 'spoiler') as PresetKey)
 const activeIcon = computed(() => props.config.reveal_icon ?? '⚠️')
 const showI18n = ref(false)
-const previewLang = ref('en')
 
 const translations = computed(() => resolveTranslations(props.config))
 
@@ -49,11 +50,6 @@ function updateTranslation(lang: string, text: string) {
     emit('update', 'reveal_preset', 'custom')
   }
 }
-
-const previewText = computed(() => {
-  const t = translations.value
-  return t[previewLang.value] || t.en || Object.values(t)[0] || '…'
-})
 
 // --- Censored blur toggle ---
 const censorBlurBeforeDisable = ref('1.5')
@@ -109,19 +105,15 @@ function clearPatternImage() {
 <template>
   <!-- Blur mode -->
   <template v-if="activeGroup === 'blur'">
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Blur amount</label>
-      <input
-        type="range"
-        min="1" max="30"
-        :value="config.blur_amount ?? '10'"
-        class="flex-1 accent-indigo-500"
-        @input="emit('update', 'blur_amount', ($event.target as HTMLInputElement).value)"
-      />
-      <span class="text-xs text-gray-500 w-10 text-right tabular-nums">
-        {{ config.blur_amount ?? '10' }}px
-      </span>
-    </div>
+    <RangeSlider
+      :model-value="+(config.blur_amount ?? '10')"
+      :min="1" :max="30"
+      label="Blur amount"
+      unit="px"
+      :default-value="10"
+      compact
+      @update:model-value="emit('update', 'blur_amount', String($event))"
+    />
   </template>
 
   <!-- Box mode -->
@@ -146,9 +138,9 @@ function clearPatternImage() {
     </div>
 
     <!-- Pattern selector -->
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Pattern</label>
-      <div class="flex gap-1.5 items-center">
+    <div class="py-2 border-b border-gray-100 last:border-0">
+      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Pattern</label>
+      <div class="flex flex-wrap gap-1.5 items-center">
         <button
           v-for="pat in ['none', 'stripes', 'crosshatch', 'dots']"
           :key="pat"
@@ -224,26 +216,6 @@ function clearPatternImage() {
       </div>
     </div>
 
-    <!-- Live preview -->
-    <div class="py-2 border-b border-gray-100">
-      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Preview</label>
-      <div class="flex items-center gap-2 mb-1.5">
-        <select
-          :value="previewLang"
-          class="text-xs px-1.5 py-0.5 rounded border border-gray-300 bg-white outline-none"
-          @change="previewLang = ($event.target as HTMLSelectElement).value"
-        >
-          <option v-for="lang in LANGUAGES" :key="lang.code" :value="lang.code">
-            {{ lang.code }} — {{ lang.label }}
-          </option>
-        </select>
-      </div>
-      <div class="bg-gray-900 text-white rounded-lg px-4 py-2.5 text-sm flex items-center gap-2 select-none">
-        <span class="text-base">{{ activeIcon }}</span>
-        <span>{{ previewText }}</span>
-      </div>
-    </div>
-
     <!-- i18n translations (collapsible) -->
     <div class="py-2">
       <button
@@ -271,41 +243,32 @@ function clearPatternImage() {
 
   <!-- Mosaic mode -->
   <template v-if="activeGroup === 'mosaic'">
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Block size</label>
-      <input
-        type="range"
-        min="4" max="40" step="2"
-        :value="config.mosaic_block_size ?? '10'"
-        class="flex-1 accent-indigo-500"
-        @input="emit('update', 'mosaic_block_size', ($event.target as HTMLInputElement).value)"
+    <RangeSlider
+      :model-value="+(config.mosaic_block_size ?? '10')"
+      :min="4" :max="40" :step="2"
+      label="Block size"
+      unit="px"
+      :default-value="10"
+      compact
+      @update:model-value="emit('update', 'mosaic_block_size', String($event))"
+    />
+    <div class="flex items-center gap-3 py-2">
+      <span class="text-xs font-semibold text-gray-700 uppercase tracking-wide">Censored blur</span>
+      <ToggleSwitch
+        :model-value="censorBlurEnabled"
+        @update:model-value="toggleCensorBlur($event)"
       />
-      <span class="text-xs text-gray-500 w-10 text-right tabular-nums">
-        {{ config.mosaic_block_size ?? '10' }}px
-      </span>
     </div>
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Censored blur</label>
-      <input
-        type="checkbox"
-        class="shrink-0 cursor-pointer"
-        :checked="censorBlurEnabled"
-        @change="toggleCensorBlur(($event.target as HTMLInputElement).checked)"
-      />
-      <template v-if="censorBlurEnabled">
-        <input
-          type="range"
-          min="0.5" max="8" step="0.5"
-          :value="config.censor_blur ?? '1.5'"
-          class="flex-1 accent-indigo-500"
-          @input="emit('update', 'censor_blur', ($event.target as HTMLInputElement).value)"
-        />
-        <span class="text-xs text-gray-500 w-10 text-right tabular-nums">
-          {{ config.censor_blur ?? '1.5' }}px
-        </span>
-      </template>
-      <span v-else class="text-xs text-gray-400">disabled</span>
-    </div>
+    <RangeSlider
+      v-if="censorBlurEnabled"
+      :model-value="+(config.censor_blur ?? '1.5')"
+      :min="0.5" :max="8" :step="0.5"
+      label="Blur strength"
+      unit="px"
+      :default-value="1.5"
+      compact
+      @update:model-value="emit('update', 'censor_blur', String($event))"
+    />
   </template>
 
   <!-- Color picker popover -->

@@ -354,13 +354,17 @@ window.addEventListener('message', function(e) {
     if (!e.data) return;
 
     // Filter visible sections by spoiler mode when the editor tab changes.
+    // Label tab ('text') shows all sections since the label appears on every button.
     if (e.data.type === 'highlight') {
         var mode = e.data.mode;
+        var showAll = mode === 'text';
         document.querySelectorAll('.preview-section').forEach(function(el) {
-            el.style.display = el.dataset.mode === mode ? '' : 'none';
+            el.style.display = (showAll || el.dataset.mode === mode) ? '' : 'none';
         });
-        var first = document.querySelector('[data-mode="' + mode + '"]');
-        if (first) first.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!showAll) {
+            var first = document.querySelector('[data-mode="' + mode + '"]');
+            if (first) first.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
         return;
     }
 

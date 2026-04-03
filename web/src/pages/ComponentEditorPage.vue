@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { getComponentConfig, updateComponentConfig } from '@/api/client'
+import { useRoute } from 'vue-router'
+import { getComponentConfig, updateComponentConfig, listThemes, getSettings } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
+import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { EDITORS } from '@/components/component-editors'
 
 const route = useRoute()
-const router = useRouter()
 const componentName = route.params.name as string
 const editor = EDITORS[componentName]
 
@@ -18,6 +18,10 @@ const config = ref<Record<string, string>>({})
 const originalConfig = ref<Record<string, string>>({})
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
+
+// Theme scoping
+const themes = ref<string[]>([])
+const selectedTheme = ref('')
 
 const activeGroup = ref(editor?.groups[0]?.key ?? '')
 const isDirty = computed(() =>
@@ -29,11 +33,26 @@ const componentLabel = computed(() =>
 )
 
 // --- Load ---
-const { loading } = usePageLoad(async () => {
-  const data = await getComponentConfig(componentName)
+async function loadConfig() {
+  const theme = selectedTheme.value || undefined
+  const data = await getComponentConfig(componentName, theme)
   config.value = { ...data }
   originalConfig.value = { ...data }
+}
+
+const { loading } = usePageLoad(async () => {
+  const [themeList, settings] = await Promise.all([listThemes(), getSettings()])
+  themes.value = themeList.map((t) => t.slug)
+  selectedTheme.value = settings.config.default_theme ?? 'default'
+  await loadConfig()
 }, loadError)
+
+// Reload config when theme changes
+watch(selectedTheme, async (newTheme, oldTheme) => {
+  if (!oldTheme || newTheme === oldTheme) return
+  await loadConfig()
+  editor?.syncPreview(config.value, postToPreview, injectVar)
+})
 
 // --- Preview bridge ---
 function postToPreview(msg: object) {
@@ -65,7 +84,8 @@ function resetAll() {
 
 function save() {
   doSave(async () => {
-    await updateComponentConfig(componentName, config.value)
+    const theme = selectedTheme.value || undefined
+    await updateComponentConfig(componentName, config.value, theme)
     originalConfig.value = { ...config.value }
   })
 }
@@ -133,14 +153,18 @@ function onCustomVideo(e: Event) {
       @refresh-preview="refreshPreview"
     >
       <template #toolbar-start>
-        <button
-          class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
-          @click="router.push('/components')"
-        >
-          <div class="i-carbon-arrow-left text-base"></div>
-          Components
-        </button>
-        <span class="text-sm font-semibold text-gray-900">{{ componentLabel }}</span>
+        <EditorToolbarNav back-label="Components" back-to="/components" :title="componentLabel">
+          <span v-if="themes.length > 1" class="ml-1 flex items-center gap-1.5 text-xs text-gray-500">
+            <div class="w-px h-4 bg-gray-200 mx-0.5"></div>
+            <span>Theme:</span>
+            <select
+              v-model="selectedTheme"
+              class="border border-gray-200 rounded px-2 py-1 bg-white text-gray-700 cursor-pointer text-xs"
+            >
+              <option v-for="t in themes" :key="t" :value="t">{{ t }}</option>
+            </select>
+          </span>
+        </EditorToolbarNav>
       </template>
 
       <template #preview>

@@ -433,7 +433,7 @@ main {
     flex-direction: column;
     padding: 1.25rem;
     background: var(--card-bg);
-    border: var(--card-border, 1px solid var(--border));
+    border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
     color: var(--fg);
@@ -872,7 +872,7 @@ pre:hover .code-copy { opacity: 100%; }
 }
 .post-card {
     background: var(--card-bg);
-    border: var(--card-border, 1px solid var(--border));
+    border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
     overflow: hidden;
