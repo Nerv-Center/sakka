@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { getThemeFile, updateThemeFile, triggerBuild } from '@/api/client'
@@ -19,10 +19,11 @@ import BodyPanel from '@/components/theme/BodyPanel.vue'
 import DecorationPanel from '@/components/theme/DecorationPanel.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
+import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 
 const route = useRoute()
-const router = useRouter()
+
 const themeSlug = route.params.slug as string
 
 // --- Read-only mode for the built-in default theme ---
@@ -179,21 +180,15 @@ function resetAll() {
       @refresh-preview="refreshPreview"
     >
       <template #toolbar-start>
-        <!-- Navigation -->
-        <button
-          class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
-          @click="router.push('/themes')"
+        <EditorToolbarNav
+          back-label="Themes"
+          back-to="/themes"
+          :title="themeSlug"
+          :badge="isReadOnly ? 'Built-in' : undefined"
+          :badge-icon="isReadOnly ? 'i-carbon-locked' : undefined"
         >
-          <div class="i-carbon-arrow-left text-base"></div>
-          Themes
-        </button>
-        <span class="text-sm font-semibold text-gray-900">{{ themeSlug }}</span>
-        <span v-if="isReadOnly" class="text-xs text-gray-400 flex items-center gap-1">
-          <div class="i-carbon-locked text-sm"></div>
-          Built-in
-        </span>
-
-        <div class="w-px h-5 bg-gray-200 mx-1.5"></div>
+          <div class="w-px h-5 bg-gray-200 mx-1.5"></div>
+        </EditorToolbarNav>
 
         <!-- Light / Dark -->
         <div class="flex items-center rounded-md ring-1 ring-gray-200 overflow-hidden">

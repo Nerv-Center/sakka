@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { getLayout, updateLayout, triggerBuild } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -8,8 +8,6 @@ import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 import CssUnitInput from '@/components/ui/CssUnitInput.vue'
-
-const router = useRouter()
 
 const groups: UiEditorGroup[] = [
   { key: 'layout', label: 'Layout', icon: 'i-carbon-fit-to-width' },
@@ -163,14 +161,7 @@ function setHighlight(setting: string | null) {
       @refresh-preview="fixtureRef?.renderPreview()"
     >
       <template #toolbar-start>
-        <button
-          class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
-          @click="router.push('/themes')"
-        >
-          <div class="i-carbon-arrow-left text-base"></div>
-          Appearance
-        </button>
-        <span class="text-sm font-semibold text-gray-900">Layout</span>
+        <EditorToolbarNav back-label="Appearance" back-to="/themes" title="Layout" />
       </template>
 
       <template #preview>
