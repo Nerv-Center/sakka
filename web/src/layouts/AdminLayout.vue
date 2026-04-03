@@ -38,6 +38,36 @@ function handleGlobalKey(e: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', handleGlobalKey))
 onUnmounted(() => document.removeEventListener('keydown', handleGlobalKey))
 
+// ── Theme workspace detection ────────────────────────────────────────────────
+// When the route matches /themes/:slug/*, show workspace sub-pages in sidebar
+const activeThemeSlug = computed(() => {
+  const m = route.path.match(/^\/themes\/([^/]+)\/(style|components|portal)/)
+  return m ? m[1] : null
+})
+
+const appearanceItems = computed(() => {
+  const slug = activeThemeSlug.value
+  if (slug) {
+    // Inside theme workspace — show back link + sub-pages + global items
+    return [
+      { to: '/themes',                    label: t('nav.themes'), icon: 'i-carbon-arrow-left' },
+      { to: `/themes/${slug}/style`,      label: 'Style',      icon: 'i-carbon-paint-brush', indent: true },
+      { to: `/themes/${slug}/components`, label: 'Components',  icon: 'i-carbon-settings-adjust', indent: true },
+      { to: `/themes/${slug}/portal`,     label: 'Portal',      icon: 'i-carbon-home', indent: true },
+      { to: '/layout',                    label: t('nav.layout'),   icon: 'i-carbon-grid' },
+      { to: '/snippets',                  label: t('nav.snippets'), icon: 'i-carbon-terminal' },
+      { to: '/contacts',                  label: t('nav.contacts'), icon: 'i-carbon-email' },
+    ]
+  }
+  // Not in workspace — show flat list
+  return [
+    { to: '/themes',   label: t('nav.themes'),   icon: 'i-carbon-paint-brush' },
+    { to: '/layout',   label: t('nav.layout'),   icon: 'i-carbon-grid' },
+    { to: '/snippets', label: t('nav.snippets'), icon: 'i-carbon-terminal' },
+    { to: '/contacts', label: t('nav.contacts'), icon: 'i-carbon-email' },
+  ]
+})
+
 const navSections = computed(() => [
   { items: [
     { to: '/dashboard', label: t('nav.dashboard'), icon: 'i-carbon-dashboard' },
@@ -49,14 +79,7 @@ const navSections = computed(() => [
     { to: '/spaces',  label: t('nav.spaces'),  icon: 'i-carbon-categories' },
     { to: '/trash',   label: t('nav.trash'),   icon: 'i-carbon-trash-can' },
   ]},
-  { label: t('nav.appearance'), items: [
-    { to: '/home-sections', label: t('nav.portal'),     icon: 'i-carbon-home' },
-    { to: '/themes',        label: t('nav.themes'),     icon: 'i-carbon-paint-brush' },
-    { to: '/layout',        label: t('nav.layout'),     icon: 'i-carbon-grid' },
-    { to: '/components',    label: t('nav.components'), icon: 'i-carbon-settings-adjust' },
-    { to: '/snippets',      label: t('nav.snippets'),   icon: 'i-carbon-terminal' },
-    { to: '/contacts',      label: t('nav.contacts'),   icon: 'i-carbon-email' },
-  ]},
+  { label: t('nav.appearance'), items: appearanceItems.value },
   { label: t('nav.configure'), items: [
     { to: '/settings',       label: t('nav.settings'),       icon: 'i-carbon-settings' },
     { to: '/users',          label: t('nav.users'),           icon: 'i-carbon-user-multiple' },
@@ -129,15 +152,24 @@ function isSectionOpen(section: typeof navSections[number]): boolean {
             ></div>
           </button>
           <template v-if="isSectionOpen(section)">
+            <!-- Theme name indicator (when inside workspace) -->
+            <div
+              v-if="section.label === t('nav.appearance') && activeThemeSlug"
+              class="flex items-center gap-2 px-2.5 py-1.5 ml-5 text-sm text-indigo-300 font-semibold"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+              {{ activeThemeSlug }}
+            </div>
             <RouterLink
               v-for="item in section.items"
               :key="item.to"
               :to="item.to"
-              class="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm no-underline transition-colors"
+              class="flex items-center gap-2.5 py-2 rounded-md text-sm no-underline transition-colors"
               :class="[
                 isActive(item.to)
                   ? 'bg-indigo-500/15 text-white'
-                  : 'text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300'
+                  : 'text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300',
+                (item as any).indent ? 'pl-5 pr-2.5' : 'px-2.5',
               ]"
             >
               <div :class="item.icon" class="text-lg op-70"></div>

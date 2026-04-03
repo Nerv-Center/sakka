@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { listComponents } from '@/api/client'
 import type { ComponentInfo } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 
+const route = useRoute()
 const router = useRouter()
+const themeSlug = computed(() => route.params.slug as string | undefined)
 const search = ref('')
 const components = ref<ComponentInfo[]>([])
 
@@ -53,7 +55,7 @@ const filtered = computed(() => {
             v-for="c in filtered"
             :key="c.name"
             class="bg-white border border-gray-200 rounded-xl p-5 flex flex-col gap-3 hover:border-indigo-300 hover:shadow-sm transition-all cursor-pointer"
-            @click="router.push(`/components/${c.name}`)"
+            @click="router.push(themeSlug ? `/themes/${themeSlug}/components/${c.name}` : `/components/${c.name}`)"
           >
             <div class="flex items-center gap-3">
               <div class="w-10 h-10 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0">

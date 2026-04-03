@@ -74,30 +74,53 @@ const router = createRouter({
       name: 'themes',
       component: () => import('../pages/ThemesPage.vue'),
     },
+    // Theme workspace routes
+    {
+      path: '/themes/:slug/style',
+      name: 'theme-style',
+      component: () => import('../pages/ThemeEditorPage.vue'),
+    },
+    {
+      path: '/themes/:slug/components',
+      name: 'theme-components',
+      component: () => import('../pages/ComponentsPage.vue'),
+    },
+    {
+      path: '/themes/:slug/components/:name',
+      name: 'theme-component-editor',
+      component: () => import('../pages/ComponentEditorPage.vue'),
+    },
+    {
+      path: '/themes/:slug/portal',
+      name: 'theme-portal',
+      component: () => import('../pages/HomeSectionsPage.vue'),
+    },
+    // Redirect old /themes/:slug to /themes/:slug/style
     {
       path: '/themes/:slug',
       name: 'theme-editor',
-      component: () => import('../pages/ThemeEditorPage.vue'),
+      redirect: to => `/themes/${to.params.slug}/style`,
     },
     {
       path: '/layout',
       name: 'layout',
       component: () => import('../pages/LayoutPage.vue'),
     },
+    // Redirects from old standalone routes to active theme workspace
     {
       path: '/home-sections',
       name: 'home-sections',
-      component: () => import('../pages/HomeSectionsPage.vue'),
+      redirect: () => '/themes',
     },
     {
       path: '/components',
       name: 'components',
-      component: () => import('../pages/ComponentsPage.vue'),
+      redirect: () => '/themes',
     },
     {
       path: '/components/:name',
       name: 'component-editor',
-      component: () => import('../pages/ComponentEditorPage.vue'),
+      redirect: () => '/themes',
     },
     {
       path: '/snippets',
