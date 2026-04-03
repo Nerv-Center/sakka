@@ -1621,10 +1621,17 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
         _         => "1px solid color-mix(in srgb, var(--border) 50%, transparent)", // hairline (default)
     };
 
-    // Layout vars
+    // Layout vars — site-wide
     let max_width = s::layout_max_width(pool).await;
     let sticky_nav = s::layout_sticky_nav(pool).await;
     let grid_min_width = s::layout_grid_min_width(pool).await;
+
+    // Layout vars — posts
+    let post_width = s::layout_post_width(pool).await;
+    let toc_mode = s::layout_toc(pool).await;
+    let show_tags = s::layout_show_tags(pool).await;
+    let show_date = s::layout_show_date(pool).await;
+    let show_author = s::layout_show_author(pool).await;
 
     let mut css = format!(
         "\n/* component + layout vars — auto-generated, do not edit manually */\n\
@@ -1646,6 +1653,7 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
          \t--card-border: {card_border};\n\
          \t--max-width: {max_width}rem;\n\
          \t--grid-min-width: {grid_min_width}rem;\n\
+         \t--post-width: {post_width}rem;\n\
          }}\n"
     );
     if cr_arrows == "false" {
@@ -1659,6 +1667,20 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
     }
     if cm_labels == "false" {
         css.push_str(".compare-label { display: none !important; }\n");
+    }
+    // Posts layout overrides
+    css.push_str(&format!(".post-body {{ max-width: var(--post-width, {post_width}rem); }}\n"));
+    if toc_mode == "none" {
+        css.push_str(".toc-float { display: none !important; }\n");
+    }
+    if !show_tags {
+        css.push_str(".post-header .tags { display: none !important; }\n");
+    }
+    if !show_date {
+        css.push_str(".post-header .post-meta time { display: none !important; }\n");
+    }
+    if !show_author {
+        css.push_str(".post-header .post-author { display: none !important; }\n");
     }
 
     use tokio::io::AsyncWriteExt;

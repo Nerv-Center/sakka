@@ -10,9 +10,16 @@ use super::{require_admin, ApiError};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LayoutConfig {
+    // Site-wide
     pub max_width: i64,
     pub sticky_nav: bool,
     pub grid_min_width: i64,
+    // Posts
+    pub post_width: i64,
+    pub toc: String,
+    pub show_tags: bool,
+    pub show_date: bool,
+    pub show_author: bool,
 }
 
 /// `GET /api/layout` — read current layout settings.
@@ -24,6 +31,11 @@ pub async fn get_layout(
         max_width: s::layout_max_width(&state.pool).await,
         sticky_nav: s::layout_sticky_nav(&state.pool).await,
         grid_min_width: s::layout_grid_min_width(&state.pool).await,
+        post_width: s::layout_post_width(&state.pool).await,
+        toc: s::layout_toc(&state.pool).await,
+        show_tags: s::layout_show_tags(&state.pool).await,
+        show_date: s::layout_show_date(&state.pool).await,
+        show_author: s::layout_show_author(&state.pool).await,
     }))
 }
 
@@ -45,11 +57,26 @@ pub async fn update_layout(
             "grid_min_width must be between 10 and 28",
         ));
     }
+    if !(20..=80).contains(&body.post_width) {
+        return Err(ApiError::bad_request(
+            "post_width must be between 20 and 80",
+        ));
+    }
+    if !["floating", "none"].contains(&body.toc.as_str()) {
+        return Err(ApiError::bad_request(
+            "toc must be 'floating' or 'none'",
+        ));
+    }
 
     use sakka_db::settings as s;
     s::set(&state.pool, s::LAYOUT_MAX_WIDTH, &body.max_width.to_string()).await?;
     s::set(&state.pool, s::LAYOUT_STICKY_NAV, if body.sticky_nav { "true" } else { "false" }).await?;
     s::set(&state.pool, s::LAYOUT_GRID_MIN_WIDTH, &body.grid_min_width.to_string()).await?;
+    s::set(&state.pool, s::LAYOUT_POST_WIDTH, &body.post_width.to_string()).await?;
+    s::set(&state.pool, s::LAYOUT_TOC, &body.toc).await?;
+    s::set(&state.pool, s::LAYOUT_SHOW_TAGS, if body.show_tags { "true" } else { "false" }).await?;
+    s::set(&state.pool, s::LAYOUT_SHOW_DATE, if body.show_date { "true" } else { "false" }).await?;
+    s::set(&state.pool, s::LAYOUT_SHOW_AUTHOR, if body.show_author { "true" } else { "false" }).await?;
 
     Ok(Json(body))
 }
@@ -116,6 +143,15 @@ mod tests {
         AuthUser { id, username: "admin".into(), role: "admin".into() }
     }
 
+    /// Default posts fields for tests that only care about site-wide settings.
+    fn with_post_defaults(max_width: i64, sticky_nav: bool, grid_min_width: i64) -> LayoutConfig {
+        LayoutConfig {
+            max_width, sticky_nav, grid_min_width,
+            post_width: 42, toc: "floating".into(),
+            show_tags: true, show_date: true, show_author: true,
+        }
+    }
+
     #[tokio::test]
     async fn get_layout_returns_defaults() {
         let tmp = TempDir::new().unwrap();
@@ -137,7 +173,7 @@ mod tests {
             sakka_db::users::Role::Admin,
         ).await.unwrap();
 
-        let body = LayoutConfig { max_width: 72, sticky_nav: true, grid_min_width: 20 };
+        let body = with_post_defaults(72, true, 20);
         let Json(result) = update_layout(
             State(state.clone()), Extension(admin_user(user_id)), Json(body),
         ).await.expect("update layout");
@@ -163,7 +199,7 @@ mod tests {
             sakka_db::users::Role::Admin,
         ).await.unwrap();
 
-        let body = LayoutConfig { max_width: 20, sticky_nav: false, grid_min_width: 16 };
+        let body = with_post_defaults(20, false, 16);
         let err = update_layout(
             State(state), Extension(admin_user(user_id)), Json(body),
         ).await.unwrap_err();
@@ -180,7 +216,7 @@ mod tests {
             sakka_db::users::Role::Admin,
         ).await.unwrap();
 
-        let body = LayoutConfig { max_width: 200, sticky_nav: false, grid_min_width: 16 };
+        let body = with_post_defaults(200, false, 16);
         let err = update_layout(
             State(state), Extension(admin_user(user_id)), Json(body),
         ).await.unwrap_err();
@@ -197,7 +233,7 @@ mod tests {
             sakka_db::users::Role::Admin,
         ).await.unwrap();
 
-        let body = LayoutConfig { max_width: 48, sticky_nav: false, grid_min_width: 5 };
+        let body = with_post_defaults(48, false, 5);
         let err = update_layout(
             State(state), Extension(admin_user(user_id)), Json(body),
         ).await.unwrap_err();

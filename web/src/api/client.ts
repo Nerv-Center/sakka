@@ -927,11 +927,22 @@ export function updateComponentConfig(
 
 // --- Layout ---
 
-export function getLayout(): Promise<{ max_width: number; sticky_nav: boolean; grid_min_width: number }> {
+export interface LayoutConfig {
+  max_width: number
+  sticky_nav: boolean
+  grid_min_width: number
+  post_width: number
+  toc: string
+  show_tags: boolean
+  show_date: boolean
+  show_author: boolean
+}
+
+export function getLayout(): Promise<LayoutConfig> {
   return request('/layout')
 }
 
-export function updateLayout(data: { max_width: number; sticky_nav: boolean; grid_min_width: number }): Promise<{ max_width: number; sticky_nav: boolean; grid_min_width: number }> {
+export function updateLayout(data: LayoutConfig): Promise<LayoutConfig> {
   return request('/layout', {
     method: 'PUT',
     body: JSON.stringify(data),

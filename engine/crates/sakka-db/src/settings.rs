@@ -45,10 +45,17 @@ pub const CD_SHAPE:     &str = "component.cards.shape";
 pub const CD_DEPTH:     &str = "component.cards.depth";
 pub const CD_BORDERS:   &str = "component.cards.borders";
 
-// Layout config keys
+// Layout config keys — site-wide
 pub const LAYOUT_MAX_WIDTH:       &str = "layout.max_width";
 pub const LAYOUT_STICKY_NAV:      &str = "layout.sticky_nav";
 pub const LAYOUT_GRID_MIN_WIDTH:  &str = "layout.grid_min_width";
+
+// Layout config keys — posts
+pub const LAYOUT_POST_WIDTH:      &str = "layout.post_width";
+pub const LAYOUT_TOC:             &str = "layout.toc";
+pub const LAYOUT_SHOW_TAGS:       &str = "layout.show_tags";
+pub const LAYOUT_SHOW_DATE:       &str = "layout.show_date";
+pub const LAYOUT_SHOW_AUTHOR:     &str = "layout.show_author";
 
 // Home page + footer
 pub const HOME_SECTIONS:    &str = "home.sections";
@@ -289,6 +296,52 @@ pub async fn layout_grid_min_width(pool: &Pool) -> i64 {
         .flatten()
         .and_then(|v| v.parse().ok())
         .unwrap_or(16)
+}
+
+/// Post reading width in rem. Defaults to 42 (narrower than site max_width).
+pub async fn layout_post_width(pool: &Pool) -> i64 {
+    get(pool, LAYOUT_POST_WIDTH)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(42)
+}
+
+/// TOC display mode: "floating" (default), "none".
+pub async fn layout_toc(pool: &Pool) -> String {
+    get(pool, LAYOUT_TOC)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "floating".to_string())
+}
+
+pub async fn layout_show_tags(pool: &Pool) -> bool {
+    get(pool, LAYOUT_SHOW_TAGS)
+        .await
+        .ok()
+        .flatten()
+        .map(|v| v.trim() != "false")
+        .unwrap_or(true)
+}
+
+pub async fn layout_show_date(pool: &Pool) -> bool {
+    get(pool, LAYOUT_SHOW_DATE)
+        .await
+        .ok()
+        .flatten()
+        .map(|v| v.trim() != "false")
+        .unwrap_or(true)
+}
+
+pub async fn layout_show_author(pool: &Pool) -> bool {
+    get(pool, LAYOUT_SHOW_AUTHOR)
+        .await
+        .ok()
+        .flatten()
+        .map(|v| v.trim() != "false")
+        .unwrap_or(true)
 }
 
 pub async fn home_sections(pool: &Pool) -> String {

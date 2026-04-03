@@ -2,32 +2,50 @@
 import { ref, computed, watch } from 'vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { getLayout, updateLayout, triggerBuild } from '@/api/client'
+import type { LayoutConfig } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 import CssUnitInput from '@/components/ui/CssUnitInput.vue'
+import RangeSlider from '@/components/ui/RangeSlider.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const groups: UiEditorGroup[] = [
-  { key: 'layout', label: 'Layout', icon: 'i-carbon-fit-to-width' },
+  { key: 'site', label: 'Site-wide', icon: 'i-carbon-fit-to-width' },
+  { key: 'posts', label: 'Posts', icon: 'i-carbon-document' },
 ]
-const activeGroup = ref('layout')
+const activeGroup = ref('site')
 
 const building = ref(false)
+
+// Site-wide
 const maxWidth = ref(48)
 const stickyNav = ref(false)
 const gridMinWidth = ref(16)
-const originalMaxWidth = ref(48)
-const originalStickyNav = ref(false)
-const originalGridMinWidth = ref(16)
+// Posts
+const postWidth = ref(42)
+const toc = ref('floating')
+const showTags = ref(true)
+const showDate = ref(true)
+const showAuthor = ref(true)
+
+// Originals for dirty tracking
+const original = ref<LayoutConfig | null>(null)
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
-const isDirty = computed(() =>
-  maxWidth.value !== originalMaxWidth.value
-  || stickyNav.value !== originalStickyNav.value
-  || gridMinWidth.value !== originalGridMinWidth.value
-)
+const isDirty = computed(() => {
+  if (!original.value) return false
+  return maxWidth.value !== original.value.max_width
+    || stickyNav.value !== original.value.sticky_nav
+    || gridMinWidth.value !== original.value.grid_min_width
+    || postWidth.value !== original.value.post_width
+    || toc.value !== original.value.toc
+    || showTags.value !== original.value.show_tags
+    || showDate.value !== original.value.show_date
+    || showAuthor.value !== original.value.show_author
+})
 
 const loadError = ref('')
 const { loading } = usePageLoad(async () => {
@@ -35,9 +53,12 @@ const { loading } = usePageLoad(async () => {
   maxWidth.value = data.max_width
   stickyNav.value = data.sticky_nav
   gridMinWidth.value = data.grid_min_width
-  originalMaxWidth.value = data.max_width
-  originalStickyNav.value = data.sticky_nav
-  originalGridMinWidth.value = data.grid_min_width
+  postWidth.value = data.post_width
+  toc.value = data.toc
+  showTags.value = data.show_tags
+  showDate.value = data.show_date
+  showAuthor.value = data.show_author
+  original.value = { ...data }
 }, loadError)
 
 const fixtureRef = ref<InstanceType<typeof FixturePreview> | null>(null)
@@ -48,6 +69,7 @@ function syncLayoutPreview() {
     if (!doc) return
     doc.documentElement.style.setProperty('--max-width', `${maxWidth.value}rem`)
     doc.documentElement.style.setProperty('--grid-min-width', `${gridMinWidth.value}rem`)
+    doc.documentElement.style.setProperty('--post-width', `${postWidth.value}rem`)
     // Sticky nav
     let style = doc.getElementById('sakka-sticky-nav')
     if (stickyNav.value) {
@@ -63,27 +85,35 @@ function syncLayoutPreview() {
   } catch { /* iframe not ready */ }
 }
 
-watch([maxWidth, stickyNav, gridMinWidth], () => syncLayoutPreview())
+watch([maxWidth, stickyNav, gridMinWidth, postWidth, toc, showTags, showDate, showAuthor], () => syncLayoutPreview())
 
 function resetAll() {
-  maxWidth.value = originalMaxWidth.value
-  stickyNav.value = originalStickyNav.value
-  gridMinWidth.value = originalGridMinWidth.value
+  if (!original.value) return
+  maxWidth.value = original.value.max_width
+  stickyNav.value = original.value.sticky_nav
+  gridMinWidth.value = original.value.grid_min_width
+  postWidth.value = original.value.post_width
+  toc.value = original.value.toc
+  showTags.value = original.value.show_tags
+  showDate.value = original.value.show_date
+  showAuthor.value = original.value.show_author
 }
-
 
 function save() {
   doSave(async () => {
     building.value = true
     try {
-      await updateLayout({
+      const data = await updateLayout({
         max_width: maxWidth.value,
         sticky_nav: stickyNav.value,
         grid_min_width: gridMinWidth.value,
+        post_width: postWidth.value,
+        toc: toc.value,
+        show_tags: showTags.value,
+        show_date: showDate.value,
+        show_author: showAuthor.value,
       })
-      originalMaxWidth.value = maxWidth.value
-      originalStickyNav.value = stickyNav.value
-      originalGridMinWidth.value = gridMinWidth.value
+      original.value = { ...data }
       await triggerBuild()
       fixtureRef.value?.renderPreview()
     } finally {
@@ -92,22 +122,22 @@ function save() {
   })
 }
 
-// --- Preview highlight: show which elements a setting affects ---
+// --- Preview highlight ---
 const HIGHLIGHT_SELECTORS: Record<string, string> = {
   'max-width': '.site-nav, main, footer',
   'sticky-nav': '.site-nav',
   'grid-min-width': '.space-grid',
+  'post-width': '.post-body',
+  'toc': '.toc-float',
 }
 
 function setHighlight(setting: string | null) {
   try {
     const doc = fixtureRef.value?.previewRef?.contentDocument
     if (!doc) return
-
     doc.querySelectorAll('[data-sakka-hl]').forEach(el => {
       el.removeAttribute('data-sakka-hl')
     })
-
     let style = doc.getElementById('sakka-hl-style')
     if (!style) {
       style = doc.createElement('style')
@@ -115,7 +145,6 @@ function setHighlight(setting: string | null) {
       style.textContent = '[data-sakka-hl] { outline: 2px dashed rgba(99, 102, 241, 0.5) !important; outline-offset: -2px !important; }'
       doc.head.appendChild(style)
     }
-
     if (setting && HIGHLIGHT_SELECTORS[setting]) {
       doc.querySelectorAll(HIGHLIGHT_SELECTORS[setting]).forEach(el => {
         el.setAttribute('data-sakka-hl', '')
@@ -169,27 +198,48 @@ function setHighlight(setting: string | null) {
       </template>
 
       <template #config>
-        <div class="layout-config">
+        <!-- Site-wide tab -->
+        <div v-if="activeGroup === 'site'" class="layout-config">
           <div class="config-field" @mouseenter="setHighlight('sticky-nav')" @mouseleave="setHighlight(null)">
-            <div class="config-label-row">
-              <label class="config-label">Sticky Navigation</label>
-              <button
-                v-if="stickyNav !== originalStickyNav"
-                class="config-reset"
-                title="Reset to saved value"
-                @click="stickyNav = originalStickyNav"
-              >
-                <div class="i-carbon-undo text-xs"></div>
-              </button>
+            <div class="toggle-field">
+              <ToggleSwitch v-model="stickyNav" />
+              <span class="toggle-label">Sticky Navigation</span>
             </div>
-            <label class="toggle-row">
-              <input
-                type="checkbox"
-                v-model="stickyNav"
-                class="toggle-input"
-              />
-              <span class="toggle-label">{{ stickyNav ? 'On' : 'Off' }}</span>
-            </label>
+          </div>
+        </div>
+
+        <!-- Posts tab -->
+        <div v-if="activeGroup === 'posts'" class="layout-config">
+          <div class="config-field" @mouseenter="setHighlight('post-width')" @mouseleave="setHighlight(null)">
+            <RangeSlider
+              v-model="postWidth"
+              :min="20" :max="80"
+              label="Reading Width"
+              unit="rem"
+              :default-value="42"
+            />
+          </div>
+          <div class="config-field" @mouseenter="setHighlight('toc')" @mouseleave="setHighlight(null)">
+            <label class="field-label">Table of Contents</label>
+            <select v-model="toc" class="field-select">
+              <option value="floating">Floating sidebar</option>
+              <option value="none">Hidden</option>
+            </select>
+          </div>
+          <div class="config-field">
+            <label class="field-label">Post metadata</label>
+            <div class="toggle-field">
+              <ToggleSwitch v-model="showTags" />
+              <span class="toggle-label">Show tags</span>
+            </div>
+            <div class="toggle-field">
+              <ToggleSwitch v-model="showDate" />
+              <span class="toggle-label">Show date</span>
+            </div>
+            <div class="toggle-field">
+              <ToggleSwitch v-model="showAuthor" />
+              <span class="toggle-label">Show author</span>
+            </div>
           </div>
         </div>
       </template>
@@ -230,51 +280,37 @@ function setHighlight(setting: string | null) {
 .config-field {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
 
-.config-label-row {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.config-label {
-  font-size: 0.75rem;
+.field-label {
+  font-size: 0.65rem;
   font-weight: 600;
-  color: var(--c-fg, #1a1a1a);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  color: #374151;
 }
 
-.config-reset {
-  color: #d1d5db;
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0.1rem;
-  border-radius: 3px;
-  display: flex;
-  align-items: center;
+.field-select {
+  font-size: 0.8rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  outline: none;
 }
-.config-reset:hover { color: #6366f1; }
+.field-select:focus { border-color: #a5b4fc; }
 
-.toggle-row {
+.toggle-field {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  cursor: pointer;
-}
-
-.toggle-input {
-  accent-color: var(--c-accent, #6366f1);
-  width: 1rem;
-  height: 1rem;
 }
 
 .toggle-label {
-  font-size: 0.875rem;
-  color: var(--c-fg, #1a1a1a);
+  font-size: 0.8rem;
+  color: #374151;
 }
 
 /* ── Bottom panel controls ── */
