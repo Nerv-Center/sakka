@@ -5,6 +5,7 @@ import type { SpaceInfo, PostEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import { toErrorMessage } from '@/utils/error'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 
@@ -112,8 +113,7 @@ function typeLabel(name: string) {
 }
 
 function fieldsFor(type: string) {
-  const typeFields = sectionTypes.value.find(t => t.name === type)?.fields || []
-  return [...typeFields, ...layoutFields.value]
+  return sectionTypes.value.find(t => t.name === type)?.fields || []
 }
 
 function addSection(type: string) {
@@ -471,10 +471,10 @@ function renderText(sec: Section): string {
               </div>
             </div>
             <div class="branding-field">
-              <label class="toggle-row">
-                <input type="checkbox" v-model="showTitle">
+              <div class="toggle-row">
+                <ToggleSwitch v-model="showTitle" />
                 <span>Show site title text</span>
-              </label>
+              </div>
             </div>
           </div>
 
@@ -540,8 +540,9 @@ function renderText(sec: Section): string {
               </div>
             </div>
 
-            <!-- Section-specific fields -->
+            <!-- Section-specific fields (Content) -->
             <div v-if="fieldsFor(sec.type as string).length > 0" class="section-fields">
+              <div class="field-group-label">Content</div>
               <div
                 v-for="field in fieldsFor(sec.type as string)"
                 :key="field.name"
@@ -563,14 +564,13 @@ function renderText(sec: Section): string {
                   />
                 </template>
                 <template v-else-if="field.field_type === 'boolean'">
-                  <label class="section-checkbox">
-                    <input
-                      type="checkbox"
-                      :checked="!!sec[field.name]"
-                      @change="updateField(i, field.name, ($event.target as HTMLInputElement).checked)"
-                    >
+                  <div class="section-toggle">
+                    <ToggleSwitch
+                      :model-value="!!sec[field.name]"
+                      @update:model-value="updateField(i, field.name, $event)"
+                    />
                     <span>{{ field.label }}</span>
-                  </label>
+                  </div>
                 </template>
                 <template v-else-if="field.field_type === 'slugs'">
                   <textarea
@@ -580,7 +580,45 @@ function renderText(sec: Section): string {
                     placeholder="space/category/post (one per line)"
                   ></textarea>
                 </template>
+                <template v-else-if="field.field_type === 'image'">
+                  <input
+                    type="text"
+                    :value="(sec[field.name] as string) || ''"
+                    @input="updateField(i, field.name, ($event.target as HTMLInputElement).value)"
+                    placeholder="filename.jpg (from media library)"
+                  />
+                </template>
                 <template v-else>
+                  <input
+                    type="text"
+                    :value="(sec[field.name] as string) || ''"
+                    @input="updateField(i, field.name, ($event.target as HTMLInputElement).value)"
+                  />
+                </template>
+              </div>
+            </div>
+
+            <!-- Layout fields (Appearance) — bg_color hidden, will move to Style -->
+            <div v-if="layoutFields.length > 0" class="section-fields">
+              <div class="field-group-label">Layout</div>
+              <div
+                v-for="field in layoutFields"
+                :key="field.name"
+                class="section-field"
+                v-show="field.name !== 'sticky_height' || !!sections[i]['sticky']"
+              >
+                <template v-if="field.name === 'bg_color'"><!-- hidden: moving to Style editor --></template>
+                <template v-else-if="field.field_type === 'boolean'">
+                  <div class="section-toggle">
+                    <ToggleSwitch
+                      :model-value="!!sec[field.name]"
+                      @update:model-value="updateField(i, field.name, $event)"
+                    />
+                    <span>{{ field.label }}</span>
+                  </div>
+                </template>
+                <template v-else>
+                  <label>{{ field.label }}</label>
                   <input
                     type="text"
                     :value="(sec[field.name] as string) || ''"
@@ -971,13 +1009,9 @@ function renderText(sec: Section): string {
 .toggle-row {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
   font-size: 0.75rem;
   color: #374151;
-  cursor: pointer;
-}
-.toggle-row input[type="checkbox"] {
-  accent-color: #6366f1;
 }
 
 /* ── Footer editor ────────────────────────────────────────────── */
@@ -1124,18 +1158,23 @@ function renderText(sec: Section): string {
 .section-field textarea:focus {
   border-color: #6366f1;
 }
-.section-field input[type="checkbox"] {
-  width: auto;
-}
-.section-checkbox {
+.section-toggle {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
   font-size: 0.7rem;
   color: #374151;
-  cursor: pointer;
 }
-.section-checkbox input { accent-color: #6366f1; }
+.field-group-label {
+  font-size: 0.6rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #9ca3af;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid #f3f4f6;
+  margin-bottom: 0.25rem;
+}
 
 /* ── Add section ───────────────────────────────────────────────── */
 .add-section {
