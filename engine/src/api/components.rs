@@ -7,10 +7,33 @@ use axum::{Extension, Json};
 use serde::Serialize;
 use std::collections::HashMap;
 
+use serde::Deserialize;
+
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use super::{require_admin, ApiError};
 use serde_json;
+
+#[derive(Deserialize)]
+pub struct ThemeQuery {
+    /// Theme slug to scope component config. Defaults to the active theme.
+    pub theme: Option<String>,
+}
+
+/// Resolve the theme slug: explicit param > active theme > "default".
+async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {
+    if let Some(t) = query_theme {
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    sakka_db::settings::get(pool, sakka_db::settings::SITE_DEFAULT_THEME)
+        .await
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "default".to_string())
+}
 
 /// Escape HTML special characters in user-supplied text before
 /// interpolation into fixture HTML.
@@ -228,26 +251,31 @@ pub async fn list_components() -> Json<Vec<ComponentInfo>> {
     }).collect())
 }
 
-/// `GET /api/components/:name/config` — read config for a component.
+/// `GET /api/components/:name/config?theme=<slug>` — read config for a component.
+///
+/// Returns all keys with their current values. Keys without a theme-specific
+/// override return the code-defined default.
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
 ) -> Result<Json<HashMap<String, String>>, ApiError> {
     let Some(def) = find_component(&name) else {
         return Err(ApiError::not_found(format!("unknown component: {name}")));
     };
 
+    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
     let mut out = HashMap::new();
     for kd in def.keys {
         let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::settings::get(&state.pool, &db_key).await?
+        let val = sakka_db::component_configs::get(&state.pool, &theme, &db_key).await?
             .unwrap_or_else(|| kd.default.to_string());
         out.insert(kd.key.to_string(), val);
     }
     Ok(Json(out))
 }
 
-/// `PUT /api/components/:name/config` — validate and write config to DB.
+/// `PUT /api/components/:name/config?theme=<slug>` — validate and write config.
 ///
 /// All keys and values are validated against the registry before any write
 /// is performed — the operation is all-or-nothing.
@@ -255,6 +283,7 @@ pub async fn update_config(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<HashMap<String, String>>,
 ) -> Result<Json<HashMap<String, String>>, ApiError> {
     require_admin(&user)?;
@@ -275,16 +304,17 @@ pub async fn update_config(
         }
     }
 
+    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
     for (key, val) in &body {
         let db_key = format!("{}{}", def.db_prefix, key);
-        sakka_db::settings::set(&state.pool, &db_key, val).await?;
+        sakka_db::component_configs::set(&state.pool, &theme, &db_key, val).await?;
     }
 
     // Re-read and return current state.
     let mut out = HashMap::new();
     for kd in def.keys {
         let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::settings::get(&state.pool, &db_key).await?
+        let val = sakka_db::component_configs::get(&state.pool, &theme, &db_key).await?
             .unwrap_or_else(|| kd.default.to_string());
         out.insert(kd.key.to_string(), val);
     }
@@ -369,16 +399,27 @@ pub(crate) fn pattern_to_css(pattern: &str, image: &str) -> String {
     }
 }
 
-async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
-    let def = find_component("spoiler").expect("spoiler is always in COMPONENTS");
-
-    let mut cfg: HashMap<&str, String> = HashMap::new();
+/// Load all config values for a component, using theme-scoped overrides
+/// with code defaults as fallback.
+async fn load_component_config<'a>(
+    pool: &sakka_db::Pool,
+    theme: &str,
+    def: &'a ComponentDef,
+) -> Result<HashMap<&'a str, String>, ApiError> {
+    let mut cfg = HashMap::new();
     for kd in def.keys {
         let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::settings::get(&state.pool, &db_key).await?
+        let val = sakka_db::component_configs::get(pool, theme, &db_key).await?
             .unwrap_or_else(|| kd.default.to_string());
         cfg.insert(kd.key, val);
     }
+    Ok(cfg)
+}
+
+async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
+    let def = find_component("spoiler").expect("spoiler is always in COMPONENTS");
+    let theme = resolve_theme(&state.pool, None).await;
+    let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     // HexColor / Integer / Float values are validated on write, so direct
     // interpolation into CSS/SVG attributes is safe.  Text values are
@@ -563,7 +604,7 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
   </div>
 </div>
 
-<script src="/static/components.js?v=4" defer></script>
+<script src="/static/components.js?v=5" defer></script>
 </body>
 </html>"#);
 
@@ -577,14 +618,8 @@ async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
 
 async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
     let def = find_component("carousel").expect("carousel is always in COMPONENTS");
-
-    let mut cfg: HashMap<&str, String> = HashMap::new();
-    for kd in def.keys {
-        let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::settings::get(&state.pool, &db_key).await?
-            .unwrap_or_else(|| kd.default.to_string());
-        cfg.insert(kd.key, val);
-    }
+    let theme = resolve_theme(&state.pool, None).await;
+    let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let speed      = cfg.get("transition_speed").map(|s| s.as_str()).unwrap_or("300");
     let arrows     = cfg.get("show_arrows").map(|s| s.as_str()).unwrap_or("true");
@@ -666,14 +701,8 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
 
 async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
     let def = find_component("compare").expect("compare is always in COMPONENTS");
-
-    let mut cfg: HashMap<&str, String> = HashMap::new();
-    for kd in def.keys {
-        let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::settings::get(&state.pool, &db_key).await?
-            .unwrap_or_else(|| kd.default.to_string());
-        cfg.insert(kd.key, val);
-    }
+    let theme = resolve_theme(&state.pool, None).await;
+    let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let color  = cfg.get("handle_color").map(|s| s.as_str()).unwrap_or("#ffffff");
     let width  = cfg.get("handle_width").map(|s| s.as_str()).unwrap_or("3");
@@ -750,14 +779,8 @@ async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
 
 async fn figure_fixture(state: &AppState) -> Result<Response, ApiError> {
     let def = find_component("figure").expect("figure is always in COMPONENTS");
-
-    let mut cfg: HashMap<&str, String> = HashMap::new();
-    for kd in def.keys {
-        let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::settings::get(&state.pool, &db_key).await?
-            .unwrap_or_else(|| kd.default.to_string());
-        cfg.insert(kd.key, val);
-    }
+    let theme = resolve_theme(&state.pool, None).await;
+    let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let style        = cfg.get("style").map(|s| s.as_str()).unwrap_or("none");
     let caption_align = cfg.get("caption_align").map(|s| s.as_str()).unwrap_or("center");
@@ -831,14 +854,8 @@ async fn figure_fixture(state: &AppState) -> Result<Response, ApiError> {
 
 async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
     let def = find_component("cards").expect("cards is always in COMPONENTS");
-
-    let mut cfg: HashMap<&str, String> = HashMap::new();
-    for kd in def.keys {
-        let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::settings::get(&state.pool, &db_key).await?
-            .unwrap_or_else(|| kd.default.to_string());
-        cfg.insert(kd.key, val);
-    }
+    let theme = resolve_theme(&state.pool, None).await;
+    let cfg = load_component_config(&state.pool, &theme, def).await?;
 
     let shape   = cfg.get("shape").map(|s| s.as_str()).unwrap_or("soft");
     let depth   = cfg.get("depth").map(|s| s.as_str()).unwrap_or("subtle");
@@ -1174,12 +1191,16 @@ mod tests {
         crate::api::auth::AuthUser { id, username: "admin".into(), role: "admin".into() }
     }
 
+    fn no_theme() -> axum::extract::Query<ThemeQuery> {
+        axum::extract::Query(ThemeQuery { theme: None })
+    }
+
     #[tokio::test]
     async fn get_config_returns_defaults_for_compare() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let Json(config) = get_config(State(state), Path("compare".into()))
+        let Json(config) = get_config(State(state), Path("compare".into()), no_theme())
             .await
             .expect("get compare config");
 
@@ -1193,7 +1214,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let Json(config) = get_config(State(state), Path("spoiler".into()))
+        let Json(config) = get_config(State(state), Path("spoiler".into()), no_theme())
             .await
             .expect("get spoiler config");
 
@@ -1208,7 +1229,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let err = get_config(State(state), Path("nonexistent".into()))
+        let err = get_config(State(state), Path("nonexistent".into()), no_theme())
             .await
             .unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
@@ -1231,13 +1252,14 @@ mod tests {
             State(state.clone()),
             Extension(admin_user(user_id)),
             Path("compare".into()),
+            no_theme(),
             Json(body),
         ).await.expect("update compare config");
 
         assert_eq!(result.get("handle_width").unwrap(), "5");
 
         // Re-read to confirm persistence
-        let Json(config) = get_config(State(state), Path("compare".into()))
+        let Json(config) = get_config(State(state), Path("compare".into()), no_theme())
             .await
             .expect("re-read compare config");
         assert_eq!(config.get("handle_width").unwrap(), "5");
@@ -1258,7 +1280,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("compare".into()), Json(body),
+            Path("compare".into()), no_theme(), Json(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1278,7 +1300,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("compare".into()), Json(body),
+            Path("compare".into()), no_theme(), Json(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1298,7 +1320,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("compare".into()), Json(body),
+            Path("compare".into()), no_theme(), Json(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1322,6 +1344,7 @@ mod tests {
             State(state.clone()),
             Extension(admin_user(user_id)),
             Path("spoiler".into()),
+            no_theme(),
             Json(body),
         ).await.expect("update spoiler config");
 
@@ -1329,7 +1352,7 @@ mod tests {
         assert_eq!(result.get("reveal_translations").unwrap(), translations);
 
         // Re-read
-        let Json(config) = get_config(State(state), Path("spoiler".into()))
+        let Json(config) = get_config(State(state), Path("spoiler".into()), no_theme())
             .await
             .expect("re-read spoiler config");
         assert_eq!(config.get("reveal_preset").unwrap(), "custom");
@@ -1351,7 +1374,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("spoiler".into()), Json(body),
+            Path("spoiler".into()), no_theme(), Json(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1364,8 +1387,9 @@ mod tests {
 
         // Store a malicious reveal_label directly in the DB
         // (bypassing validation — simulates a compromised admin)
-        sakka_db::settings::set(
+        sakka_db::component_configs::set(
             &state.pool,
+            "default",
             "component.spoiler.reveal_label",
             r#"<img src=x onerror=alert(1)>"#,
         ).await.unwrap();
@@ -1401,7 +1425,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("spoiler".into()), Json(body),
+            Path("spoiler".into()), no_theme(), Json(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }

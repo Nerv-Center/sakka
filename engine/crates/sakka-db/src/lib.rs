@@ -11,6 +11,7 @@ pub use dialect::q;
 pub mod api_tokens;
 pub mod audit;
 pub mod categories;
+pub mod component_configs;
 pub mod firewall;
 pub mod honeypot;
 pub mod invitations;

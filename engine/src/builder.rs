@@ -1189,7 +1189,10 @@ pub async fn build_async(
 ) -> Result<()> {
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    let spoiler_labels_json = build_spoiler_labels_json(&pool).await;
+    let active_theme = sakka_db::settings::get(&pool, sakka_db::settings::SITE_DEFAULT_THEME).await?
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "default".to_string());
+    let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await;
     let home_sections = sakka_db::settings::home_sections(&pool).await;
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::crawler_policy(&pool).await;
@@ -1544,22 +1547,19 @@ async fn inject_deco_layers(output_dir: &Path, pool: &sakka_db::Pool) -> Result<
 ///
 /// Priority: custom translations (reveal_translations) > single reveal_label
 /// wrapped in {"en": label} > default translations.
-async fn build_spoiler_labels_json(pool: &sakka_db::Pool) -> String {
-    use sakka_db::settings as s;
+async fn build_spoiler_labels_json(pool: &sakka_db::Pool, theme: &str) -> String {
+    use sakka_db::component_configs as cc;
 
-    // First check for full translations JSON
-    if let Ok(Some(json)) = s::get(pool, s::SP_REVEAL_TRANSLATIONS).await
+    if let Ok(Some(json)) = cc::get(pool, theme, "component.spoiler.reveal_translations").await
         && !json.is_empty() && json != "{}" {
             return json;
         }
 
-    // Fall back to single reveal_label wrapped as {"en": label}
-    if let Ok(Some(label)) = s::get(pool, s::SP_REVEAL_LABEL).await
+    if let Ok(Some(label)) = cc::get(pool, theme, "component.spoiler.reveal_label").await
         && !label.is_empty() {
             return serde_json::json!({"en": label}).to_string();
         }
 
-    // Default translations
     default_spoiler_labels_json()
 }
 
@@ -1573,42 +1573,37 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
     use sakka_db::settings as s;
     use crate::api::components::pattern_to_css;
 
-    let blur    = s::get(pool, s::SP_BLUR_AMOUNT).await?
-        .unwrap_or_else(|| "10".to_string());
-    let bg      = s::get(pool, s::SP_PLACEHOLDER_BG).await?
-        .unwrap_or_else(|| "#111111".to_string());
-    let fg      = s::get(pool, s::SP_PLACEHOLDER_FG).await?
-        .unwrap_or_else(|| "#ffffff".to_string());
-    let pattern = s::get(pool, s::SP_PLACEHOLDER_PATTERN).await?
-        .unwrap_or_else(|| "none".to_string());
-    let image   = s::get(pool, s::SP_PLACEHOLDER_IMAGE).await?
-        .unwrap_or_default();
+    // Resolve active theme and load all component overrides in one query
+    let theme = s::get(pool, s::SITE_DEFAULT_THEME).await?
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "default".to_string());
+    let overrides = sakka_db::component_configs::get_all(pool, &theme).await?;
+
+    // Helper: get override or code default
+    let v = |key: &str, default: &str| -> String {
+        overrides.get(key).cloned().unwrap_or_else(|| default.to_string())
+    };
+
+    let blur    = v("component.spoiler.blur_amount", "10");
+    let bg      = v("component.spoiler.placeholder_bg", "#111111");
+    let fg      = v("component.spoiler.placeholder_fg", "#ffffff");
+    let pattern = v("component.spoiler.placeholder_pattern", "none");
+    let image   = v("component.spoiler.placeholder_image", "");
     let placeholder_image = pattern_to_css(&pattern, &image);
 
-    // Carousel vars
-    let cr_speed  = s::get(pool, s::CR_TRANSITION_SPEED).await?
-        .unwrap_or_else(|| "300".to_string());
-    let cr_height = s::get(pool, s::CR_MAX_HEIGHT).await?
-        .unwrap_or_else(|| "500".to_string());
-    let cr_fit    = s::get(pool, s::CR_OBJECT_FIT).await?
-        .unwrap_or_else(|| "contain".to_string());
-    let cr_arrows = s::get(pool, s::CR_SHOW_ARROWS).await?
-        .unwrap_or_else(|| "true".to_string());
-    let cr_dots   = s::get(pool, s::CR_SHOW_DOTS).await?
-        .unwrap_or_else(|| "true".to_string());
+    let cr_speed  = v("component.carousel.transition_speed", "300");
+    let cr_height = v("component.carousel.max_height", "500");
+    let cr_fit    = v("component.carousel.object_fit", "contain");
+    let cr_arrows = v("component.carousel.show_arrows", "true");
+    let cr_dots   = v("component.carousel.show_dots", "true");
 
-    // Compare vars
-    let cm_color  = s::get(pool, s::CM_HANDLE_COLOR).await?
-        .unwrap_or_else(|| "#ffffff".to_string());
-    let cm_width  = s::get(pool, s::CM_HANDLE_WIDTH).await?
-        .unwrap_or_else(|| "3".to_string());
-    let cm_labels = s::get(pool, s::CM_SHOW_LABELS).await?
-        .unwrap_or_else(|| "true".to_string());
+    let cm_color  = v("component.compare.handle_color", "#ffffff");
+    let cm_width  = v("component.compare.handle_width", "3");
+    let cm_labels = v("component.compare.show_labels", "true");
 
-    // Cards vars — curated presets mapped to CSS tokens
-    let cd_shape   = s::get(pool, s::CD_SHAPE).await?.unwrap_or_else(|| "soft".into());
-    let cd_depth   = s::get(pool, s::CD_DEPTH).await?.unwrap_or_else(|| "subtle".into());
-    let cd_borders = s::get(pool, s::CD_BORDERS).await?.unwrap_or_else(|| "hairline".into());
+    let cd_shape   = v("component.cards.shape", "soft");
+    let cd_depth   = v("component.cards.depth", "subtle");
+    let cd_borders = v("component.cards.borders", "hairline");
 
     let (card_radius, card_radius_sm, card_radius_lg) = match cd_shape.as_str() {
         "sharp"   => ("0", "0", "0"),

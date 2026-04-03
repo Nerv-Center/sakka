@@ -908,15 +908,18 @@ export function listComponents(): Promise<ComponentInfo[]> {
   return request('/components')
 }
 
-export function getComponentConfig(name: string): Promise<Record<string, string>> {
-  return request(`/components/${e(name)}/config`)
+export function getComponentConfig(name: string, theme?: string): Promise<Record<string, string>> {
+  const q = theme ? `?theme=${e(theme)}` : ''
+  return request(`/components/${e(name)}/config${q}`)
 }
 
 export function updateComponentConfig(
   name: string,
   data: Record<string, string>,
+  theme?: string,
 ): Promise<Record<string, string>> {
-  return request(`/components/${e(name)}/config`, {
+  const q = theme ? `?theme=${e(theme)}` : ''
+  return request(`/components/${e(name)}/config${q}`, {
     method: 'PUT',
     body: JSON.stringify(data),
   })
