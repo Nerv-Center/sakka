@@ -68,8 +68,10 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
         },
         SectionTypeDef {
             name: "spaces",
-            label: "Spaces Grid",
-            fields: vec![],
+            label: "Spaces",
+            fields: vec![
+                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")) },
+            ],
         },
         SectionTypeDef {
             name: "text",
