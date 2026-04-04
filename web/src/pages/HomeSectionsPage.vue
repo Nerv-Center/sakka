@@ -32,8 +32,8 @@ function removeNavLink(i: number) {
 function moveNavLink(i: number, dir: -1 | 1) {
   const j = i + dir
   if (j < 0 || j >= navLinks.value.length) return
-  const tmp = navLinks.value[i]
-  navLinks.value[i] = navLinks.value[j]
+  const tmp = navLinks.value[i]!
+  navLinks.value[i] = navLinks.value[j]!
   navLinks.value[j] = tmp
 }
 const validNavLinks = computed(() =>
@@ -135,13 +135,13 @@ function removeSection(index: number) {
 function moveUp(index: number) {
   if (index <= 0) return
   const arr = sections.value
-  ;[arr[index - 1], arr[index]] = [arr[index], arr[index - 1]]
+  ;[arr[index - 1], arr[index]] = [arr[index]!, arr[index - 1]!]
 }
 
 function moveDown(index: number) {
   if (index >= sections.value.length - 1) return
   const arr = sections.value
-  ;[arr[index], arr[index + 1]] = [arr[index + 1], arr[index]]
+  ;[arr[index], arr[index + 1]] = [arr[index + 1]!, arr[index]!]
 }
 
 function updateField(index: number, field: string, value: unknown) {
@@ -173,6 +173,15 @@ watch([logoUrl, logoPosition, logoSize, showTitle], () => renderClientPreview())
 function renderClientPreview() {
   if (!previewRef.value) return
   const html = buildPreviewPage()
+  try {
+    const doc = previewRef.value.contentDocument
+    if (doc) {
+      doc.open()
+      doc.write(html)
+      doc.close()
+      return
+    }
+  } catch { /* cross-origin — fall through to blob */ }
   const blob = new Blob([html], { type: 'text/html' })
   previewRef.value.src = URL.createObjectURL(blob)
 }
@@ -303,75 +312,115 @@ function renderHero(sec: Section): string {
 </section>`
 }
 
+// ── Layout-aware collection renderers ──────────────────────────────
+function postCard(p: PostEntry): string {
+  return `<a href="#" class="post-card">
+    ${p.cover ? `<img class="post-card-cover" src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
+    <div class="post-card-body">
+        <h3>${esc(p.title)}</h3>
+        ${p.summary ? '<p>' + esc(p.summary) + '</p>' : ''}
+        <div class="post-card-meta"><time>${esc(p.date)}</time></div>
+    </div></a>`
+}
+
+function renderPostsLayout(posts: PostEntry[], layout: string): string {
+  if (posts.length === 0) return '<p style="color:#888;padding:1rem 0;">No posts yet.</p>'
+  const first = posts[0]!
+  switch (layout) {
+    case 'list':
+      return `<div class="post-list">${posts.map(p => `
+        <a href="#" class="post-list-item">
+            <span class="post-list-date">${esc(p.date)}</span>
+            <div class="post-list-content"><h3>${esc(p.title)}</h3>
+                ${p.summary ? '<p>' + esc(p.summary) + '</p>' : ''}</div>
+            ${p.tags?.length ? '<span class="post-list-badge">' + esc(p.tags[0]) + '</span>' : ''}
+        </a>`).join('\n')}</div>`
+    case 'masonry':
+      return `<div class="masonry">${posts.map(p => p.cover
+        ? `<a href="#" class="masonry-card">
+            <img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">
+            <div class="masonry-overlay"><h3>${esc(p.title)}</h3></div>
+        </a>`
+        : `<a href="#" class="masonry-card" style="background:var(--accent);display:flex;align-items:center;justify-content:center;padding:1.5rem;min-height:8rem;">
+            <h3 style="color:#fff;margin:0;text-align:center;font-size:1rem;">${esc(p.title)}</h3>
+        </a>`).join('\n')}</div>`
+    case 'magazine': {
+      const sidebar = posts.slice(1, 4)
+      const rest = posts.slice(4)
+      return `<div class="mag-hero">${postCard(first)}
+        ${sidebar.length ? `<div class="mag-sidebar-stack">${sidebar.map(p => `<a href="#" class="mag-sidebar-card">
+            ${p.cover ? `<img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
+            <div class="post-card-body"><h3>${esc(p.title)}</h3></div></a>`).join('\n')}</div>` : ''}
+      </div>${rest.length ? `<div class="post-cards">${rest.map(postCard).join('\n')}</div>` : ''}`
+    }
+    case 'broadsheet': {
+      const side = posts.slice(1, 5)
+      const more = posts.slice(5)
+      return `<div class="broadsheet-lead">
+        <a href="#" class="broadsheet-lead-article">
+            ${first.cover ? `<img src="${BACKEND}/media/${esc(first.cover)}" alt="" loading="lazy">` : ''}
+            <h2>${esc(first.title)}</h2>
+            ${first.summary ? '<p>' + esc(first.summary) + '</p>' : ''}</a>
+        ${side.length ? `<div><p class="broadsheet-section-label">Latest</p>
+            <ul class="broadsheet-sidebar-list">${side.map(p => `<li><a href="#"><h4>${esc(p.title)}</h4>
+                <span class="bs-meta">${esc(p.date)}</span></a></li>`).join('\n')}</ul></div>` : ''}
+      </div>${more.length ? `<p class="broadsheet-section-label">More Stories</p>
+        <div class="broadsheet-columns">${more.map(p => `<a href="#" class="broadsheet-col-article">
+            ${p.cover ? `<img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
+            <h4>${esc(p.title)}</h4></a>`).join('\n')}</div>` : ''}`
+    }
+    default:
+      return `<div class="post-cards">${posts.map(postCard).join('\n')}</div>`
+  }
+}
+
 function renderRecentPosts(sec: Section): string {
   const count = Number(sec.count) || 6
+  const layout = (sec.layout as string) || 'cards'
   const spaceFilter = sec.space as string | undefined
   let posts = postsData.value
   if (spaceFilter) posts = posts.filter(p => p.space === spaceFilter)
   posts = posts.slice(0, count)
-
-  if (posts.length === 0) return '<section class="home-recent-posts"><h2>Recent Posts</h2><p style="color:#888;padding:1rem 0;">No posts yet.</p></section>'
-
-  const cards = posts.map(p => `
-        <article class="post-card">
-            ${p.cover ? `<div class="post-card-cover"><img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy"></div>` : ''}
-            <div class="post-card-body">
-                <h3><a href="#">${esc(p.title)}</a></h3>
-                <div class="post-card-meta">
-                    <time>${esc(p.date)}</time>
-                    <span class="post-card-space">${esc(p.space)}</span>
-                </div>
-                ${p.summary ? '<p>' + esc(p.summary) + '</p>' : ''}
-            </div>
-        </article>`).join('\n')
-
   return `<section class="home-recent-posts">
     <h2>Recent Posts</h2>
-    <div class="post-cards">${cards}
-    </div>
+    ${renderPostsLayout(posts, layout)}
 </section>`
 }
 
 function renderFeaturedPosts(sec: Section): string {
+  const layout = (sec.layout as string) || 'cards'
   const slugs = Array.isArray(sec.slugs) ? sec.slugs as string[] : []
-  const posts = slugs.map(slug => postsData.value.find(p => `${p.space}/${p.category}/${p.slug}` === slug)).filter(Boolean)
-
-  if (posts.length === 0) return '<section class="home-featured-posts"><p style="color:#888;padding:1rem 0;">No featured posts selected.</p></section>'
-
-  const cards = posts.map(p => `
-        <article class="post-card">
-            ${p!.cover ? `<div class="post-card-cover"><img src="${BACKEND}/media/${esc(p!.cover)}" alt="" loading="lazy"></div>` : ''}
-            <div class="post-card-body">
-                <h3><a href="#">${esc(p!.title)}</a></h3>
-                <div class="post-card-meta">
-                    <time>${esc(p!.date)}</time>
-                    <span class="post-card-space">${esc(p!.space)}</span>
-                </div>
-            </div>
-        </article>`).join('\n')
-
+  const posts = slugs.map(slug => postsData.value.find(p => `${p.space}/${p.category}/${p.slug}` === slug)).filter(Boolean) as PostEntry[]
   return `<section class="home-featured-posts">
     ${sec.title ? '<h2>' + esc(sec.title) + '</h2>' : ''}
-    <div class="post-cards">${cards}
-    </div>
+    ${renderPostsLayout(posts, layout)}
 </section>`
 }
 
 function renderSpaces(sec: Section): string {
-  if (spacesData.value.length === 0) return '<section class="home-spaces"><p style="color:#888;padding:1rem 0;">No spaces yet.</p></section>'
+  const count = Number(sec.count) || 6
+  const spaces = spacesData.value.slice(0, count)
+  if (spaces.length === 0) return '<section class="home-spaces"><p style="color:#888;padding:1rem 0;">No spaces yet.</p></section>'
+  const layout = (sec.layout as string) || 'cards'
 
-  const cards = spacesData.value.map(s => `
-        <a href="#" class="space-card" data-type="${esc(s.space_type)}">
-            <div class="space-card-header"><h2>${esc(s.name)}</h2></div>
-            ${s.description ? '<p class="space-card-desc">' + esc(s.description) + '</p>' : ''}
-            <div class="space-card-footer">
-                <span class="space-card-type">${esc(s.space_type)}</span>
-            </div>
-        </a>`).join('\n')
+  // Map spaces to post-like objects for layout reuse
+  const asPosts = spaces.map(s => ({
+    title: s.name,
+    summary: s.description || null,
+    date: '',
+    slug: s.slug,
+    space: s.slug,
+    category: '',
+    tags: [s.space_type],
+    draft: false,
+    publish_at: null,
+    visibility: 'public',
+    sticky: false,
+    cover: s.cover || null,
+  })) as PostEntry[]
 
   return `<section class="home-spaces">
-    <div class="space-grid">${cards}
-    </div>
+    ${renderPostsLayout(asPosts, layout)}
 </section>`
 }
 
@@ -712,7 +761,7 @@ function renderText(sec: Section): string {
       <iframe
         ref="previewRef"
         class="preview-iframe"
-        sandbox="allow-same-origin"
+        sandbox="allow-same-origin allow-scripts"
       ></iframe>
     </div>
   </div>
@@ -1024,7 +1073,6 @@ function renderText(sec: Section): string {
 }
 
 /* ── Footer editor ────────────────────────────────────────────── */
-.footer-editor { }
 .footer-label {
   display: block;
   font-size: 0.62rem;
