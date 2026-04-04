@@ -2,6 +2,44 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.81.0 - 2026-04-04
+#### Features
+- add layout preset picker to Spaces section type - (e9f036b) - 0xdev
+- modular PresetPicker component with blog layout presets - (dc62801) - 0xdev
+- add Posts scope to Layout page with reading width, TOC, metadata toggles - (75a7628) - 0xdev
+- theme-scoped component configs with per-theme DB storage - (07fe515) - 0xdev
+#### Bug Fixes
+- portal preview sandbox, flash, and layout-aware rendering - (66d5152) - 0xdev
+- spoiler editor UI polish and theme selector - (67a3c8a) - 0xdev
+- import landlock::Access trait for from_all/from_read methods - (aa1a614) - 0xdev
+
+- - -
+
+## web-0.84.0 - 2026-04-04
+#### Features
+- modular PresetPicker component with blog layout presets - (dc62801) - 0xdev
+- add Posts scope to Layout page with reading width, TOC, metadata toggles - (75a7628) - 0xdev
+- theme workspace navigation with dynamic sidebar - (b5e2b2f) - 0xdev
+- theme-scoped component configs with per-theme DB storage - (07fe515) - 0xdev
+#### Bug Fixes
+- portal preview sandbox, flash, and layout-aware rendering - (66d5152) - 0xdev
+- portal section editor UI standardization - (8496475) - 0xdev
+- spoiler editor UI polish and theme selector - (67a3c8a) - 0xdev
+#### Refactoring
+- extract EditorToolbarNav component from editor pages - (6a6bb22) - 0xdev
+
+- - -
+
+## 0.98.0 - 2026-04-04
+### Package updates
+- web bumped to web-0.84.0
+- engine bumped to engine-0.81.0
+### Global changes
+#### Miscellaneous Chores
+- update cargo-vet imports lock - (0501f69) - 0xdev
+
+- - -
+
 ## engine-0.80.0 - 2026-04-02
 #### Features
 - add Landlock runtime sandbox for filesystem and network isolation - (1c76405) - 0xdev
