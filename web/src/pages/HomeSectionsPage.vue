@@ -6,6 +6,8 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import { toErrorMessage } from '@/utils/error'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import PresetPicker from '@/components/ui/PresetPicker.vue'
+import { blogLayoutPresets } from '@/components/ui/wireframes'
 
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 
@@ -586,6 +588,13 @@ function renderText(sec: Section): string {
                     :value="(sec[field.name] as string) || ''"
                     @input="updateField(i, field.name, ($event.target as HTMLInputElement).value)"
                     placeholder="filename.jpg (from media library)"
+                  />
+                </template>
+                <template v-else-if="field.field_type === 'preset'">
+                  <PresetPicker
+                    :model-value="(sec[field.name] as string) || 'cards'"
+                    :presets="blogLayoutPresets"
+                    @update:model-value="updateField(i, field.name, $event)"
                   />
                 </template>
                 <template v-else>

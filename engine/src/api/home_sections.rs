@@ -52,6 +52,7 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
             name: "recent_posts",
             label: "Recent Posts",
             fields: vec![
+                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")) },
                 FieldDef { name: "count", label: "Number of posts", field_type: "number", default: Some(serde_json::json!(6)) },
                 FieldDef { name: "space", label: "Filter by space (slug)", field_type: "text", default: None },
             ],
@@ -60,6 +61,7 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
             name: "featured_posts",
             label: "Featured Posts",
             fields: vec![
+                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")) },
                 FieldDef { name: "title", label: "Section title", field_type: "text", default: None },
                 FieldDef { name: "slugs", label: "Post slugs (space/category/post)", field_type: "slugs", default: Some(serde_json::json!([])) },
             ],
