@@ -93,7 +93,7 @@ pub enum NewKind {
         /// Theme name
         name: String,
         /// Base theme to copy from
-        #[arg(long, default_value = "default")]
+        #[arg(long, default_value = "vanilla-base")]
         from: String,
     },
 }

@@ -855,7 +855,7 @@ fn generate_og_images(
     let config = graph.config();
 
     // Extract theme colors from the active theme's style.css
-    let theme_name = config.default_theme.as_deref().unwrap_or("default");
+    let theme_name = config.default_theme.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
     let style_path = themes_dir.join(theme_name).join("static").join("style.css");
     let style_css = std::fs::read_to_string(&style_path).unwrap_or_default();
     let colors = og::extract_theme_colors(&style_css);
@@ -1189,11 +1189,21 @@ pub async fn build_async(
 ) -> Result<()> {
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    let active_theme = sakka_db::settings::get(&pool, sakka_db::settings::SITE_DEFAULT_THEME).await?
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "default".to_string());
+    let active_theme = sakka_db::theme_assignments::get_default(&pool)
+        .await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
     let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await;
-    let home_sections = sakka_db::settings::home_sections(&pool).await;
+    let home_sections = {
+        let homepage_theme = sakka_db::theme_assignments::resolve(&pool, "homepage")
+            .await
+            .unwrap_or_else(|_| active_theme.clone());
+        sakka_db::theme_configs::get(&pool, &homepage_theme, "portal", "sections")
+            .await
+            .ok()
+            .flatten()
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
+    };
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::crawler_policy(&pool).await;
     let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
@@ -1208,14 +1218,19 @@ pub async fn build_async(
     } else {
         None
     };
-    // Custom nav links — read from DB, passed via overrides
+    // Custom nav links — read from portal config for the homepage theme
     {
-        use sakka_db::settings as s;
-        if let Ok(Some(json)) = s::get(&pool, s::NAV_LINKS).await
-            && !json.is_empty() && json != "[]"
-                && let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
+        let homepage_theme = sakka_db::theme_assignments::resolve(&pool, "homepage")
+            .await
+            .unwrap_or_else(|_| active_theme.clone());
+        if let Ok(Some(val)) = sakka_db::theme_configs::get(&pool, &homepage_theme, "portal", "nav_links").await {
+            let json = val.to_string();
+            if !json.is_empty() && json != "[]" {
+                if let Ok(links) = serde_json::from_value::<Vec<sakka_content::config::NavLink>>(val) {
                     overrides.nav_links = Some(links);
                 }
+            }
+        }
     }
 
     // Contacts page data
@@ -1548,14 +1563,18 @@ async fn inject_deco_layers(output_dir: &Path, pool: &sakka_db::Pool) -> Result<
 /// Priority: custom translations (reveal_translations) > single reveal_label
 /// wrapped in {"en": label} > default translations.
 async fn build_spoiler_labels_json(pool: &sakka_db::Pool, theme: &str) -> String {
-    use sakka_db::component_configs as cc;
+    let spoiler = sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
 
-    if let Ok(Some(json)) = cc::get(pool, theme, "component.spoiler.reveal_translations").await
+    if let Some(json) = spoiler.get("reveal_translations").and_then(|v| v.as_str())
         && !json.is_empty() && json != "{}" {
-            return json;
+            return json.to_string();
         }
 
-    if let Ok(Some(label)) = cc::get(pool, theme, "component.spoiler.reveal_label").await
+    if let Some(label) = spoiler.get("reveal_label").and_then(|v| v.as_str())
         && !label.is_empty() {
             return serde_json::json!({"en": label}).to_string();
         }
@@ -1573,37 +1592,47 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
     use sakka_db::settings as s;
     use crate::api::components::pattern_to_css;
 
-    // Resolve active theme and load all component overrides in one query
-    let theme = s::get(pool, s::SITE_DEFAULT_THEME).await?
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "default".to_string());
-    let overrides = sakka_db::component_configs::get_all(pool, &theme).await?;
+    // Resolve active theme and load component configs per component
+    let theme = sakka_db::theme_assignments::get_default(pool).await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
 
-    // Helper: get override or code default
-    let v = |key: &str, default: &str| -> String {
-        overrides.get(key).cloned().unwrap_or_else(|| default.to_string())
+    let spoiler_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "spoiler")
+        .await?.unwrap_or_default();
+    let carousel_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "carousel")
+        .await?.unwrap_or_default();
+    let compare_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "compare")
+        .await?.unwrap_or_default();
+    let cards_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "cards")
+        .await?.unwrap_or_default();
+
+    // Helper: extract string field from JSON blob or use code default
+    let v = |cfg: &serde_json::Value, key: &str, default: &str| -> String {
+        cfg.get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or(default)
+            .to_string()
     };
 
-    let blur    = v("component.spoiler.blur_amount", "10");
-    let bg      = v("component.spoiler.placeholder_bg", "#111111");
-    let fg      = v("component.spoiler.placeholder_fg", "#ffffff");
-    let pattern = v("component.spoiler.placeholder_pattern", "none");
-    let image   = v("component.spoiler.placeholder_image", "");
+    let blur    = v(&spoiler_cfg, "blur_amount", "10");
+    let bg      = v(&spoiler_cfg, "placeholder_bg", "#111111");
+    let fg      = v(&spoiler_cfg, "placeholder_fg", "#ffffff");
+    let pattern = v(&spoiler_cfg, "placeholder_pattern", "none");
+    let image   = v(&spoiler_cfg, "placeholder_image", "");
     let placeholder_image = pattern_to_css(&pattern, &image);
 
-    let cr_speed  = v("component.carousel.transition_speed", "300");
-    let cr_height = v("component.carousel.max_height", "500");
-    let cr_fit    = v("component.carousel.object_fit", "contain");
-    let cr_arrows = v("component.carousel.show_arrows", "true");
-    let cr_dots   = v("component.carousel.show_dots", "true");
+    let cr_speed  = v(&carousel_cfg, "transition_speed", "300");
+    let cr_height = v(&carousel_cfg, "max_height", "500");
+    let cr_fit    = v(&carousel_cfg, "object_fit", "contain");
+    let cr_arrows = v(&carousel_cfg, "show_arrows", "true");
+    let cr_dots   = v(&carousel_cfg, "show_dots", "true");
 
-    let cm_color  = v("component.compare.handle_color", "#ffffff");
-    let cm_width  = v("component.compare.handle_width", "3");
-    let cm_labels = v("component.compare.show_labels", "true");
+    let cm_color  = v(&compare_cfg, "handle_color", "#ffffff");
+    let cm_width  = v(&compare_cfg, "handle_width", "3");
+    let cm_labels = v(&compare_cfg, "show_labels", "true");
 
-    let cd_shape   = v("component.cards.shape", "soft");
-    let cd_depth   = v("component.cards.depth", "subtle");
-    let cd_borders = v("component.cards.borders", "hairline");
+    let cd_shape   = v(&cards_cfg, "shape", "soft");
+    let cd_depth   = v(&cards_cfg, "depth", "subtle");
+    let cd_borders = v(&cards_cfg, "borders", "hairline");
 
     let (card_radius, card_radius_sm, card_radius_lg) = match cd_shape.as_str() {
         "sharp"   => ("0", "0", "0"),
