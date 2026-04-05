@@ -50,7 +50,7 @@ const spaceBackendName = ref('')
 const availableBackends = ref<string[]>([])
 const showCoverPicker = ref(false)
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceTheme.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
+  spaceName.value, spaceDescription.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
   spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value,
 ])
 
@@ -174,7 +174,7 @@ const { loading } = usePageLoad(async () => {
   spaceDescription.value = spaceData.description ?? ''
   // Load theme assignment for this space
   const assigns = await getThemeAssignments()
-  const spaceAssign = assigns.find(([s]: [string, string]) => s === `space.${spaceSlug}`)
+  const spaceAssign = assigns.find(([s]: [string, string]) => s === `space.${slug}`)
   spaceTheme.value = spaceAssign ? spaceAssign[1] : ''
   spaceType.value = spaceData.space_type ?? 'blog'
   spaceLayout.value = spaceData.layout ?? ''
