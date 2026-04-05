@@ -25,6 +25,15 @@ const BORDERS = [
   { value: 'hairline', label: 'Hairline', desc: 'Very subtle border — just enough to define edges' },
   { value: 'visible', label: 'Visible', desc: 'Clear border — strong card definition' },
 ]
+
+const IMAGE_STYLES = [
+  { value: 'dominant', label: 'Dominant', desc: 'Large image top, text below — classic blog card' },
+  { value: 'glass', label: 'Glass', desc: 'Image fills card, frosted text overlay' },
+  { value: 'banner', label: 'Banner', desc: 'Compact image strip with gradient fade' },
+  { value: 'tint', label: 'Tint', desc: 'Full image with accent-colored overlay' },
+  { value: 'cutout', label: 'Cutout', desc: 'Circular crop beside text' },
+  { value: 'none', label: 'None', desc: 'Text-only — image hidden even if set' },
+]
 </script>
 
 <template>
@@ -77,6 +86,25 @@ const BORDERS = [
       >
         <span class="text-xs font-medium">{{ b.label }}</span>
         <span class="text-[10px] opacity-70">{{ b.desc }}</span>
+      </button>
+    </div>
+  </template>
+
+  <template v-if="activeGroup === 'image'">
+    <label class="text-xs font-medium text-gray-600 block mb-2">Image Style</label>
+    <p class="text-[10px] text-gray-400 mb-3">Default cover image treatment for cards across the site. Spaces can override per-space.</p>
+    <div class="flex flex-col gap-1.5">
+      <button
+        v-for="s in IMAGE_STYLES"
+        :key="s.value"
+        class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
+        :class="(config.image_style ?? 'dominant') === s.value
+          ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+        @click="emit('update', 'image_style', s.value)"
+      >
+        <span class="text-xs font-medium">{{ s.label }}</span>
+        <span class="text-[10px] opacity-70">{{ s.desc }}</span>
       </button>
     </div>
   </template>

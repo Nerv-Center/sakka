@@ -179,7 +179,7 @@ const { loading } = usePageLoad(async () => {
   spaceType.value = spaceData.space_type ?? 'blog'
   spaceLayout.value = spaceData.layout ?? ''
   spaceCover.value = spaceData.cover ?? ''
-  spaceCoverDisplay.value = spaceData.cover_display ?? 'dominant'
+  spaceCoverDisplay.value = spaceData.cover_display ?? ''
   spaceVisibility.value = spaceData.visibility ?? 'public'
   spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
   spaceDefaultLicense.value = spaceData.default_license ?? ''
@@ -506,9 +506,13 @@ async function handleDeleteCategory(
                 v-model="spaceCoverDisplay"
                 class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
               >
+                <option value="">Theme default</option>
                 <option value="dominant">Dominant — large image, text below</option>
                 <option value="glass">Glass — frosted overlay on image</option>
                 <option value="banner">Banner — compact image band</option>
+                <option value="tint">Tint — accent color overlay</option>
+                <option value="cutout">Cutout — circular crop</option>
+                <option value="none">None — text only</option>
               </select>
             </div>
             <div class="flex items-center gap-2 pt-1">

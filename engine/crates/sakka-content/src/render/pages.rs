@@ -664,7 +664,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             space_type: "blog".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
         })
         .collect();
 
@@ -695,7 +695,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             space_type: "wiki".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
         })
         .collect();
 
@@ -726,7 +726,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             space_type: "notes".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
         })
         .collect();
 
@@ -815,7 +815,7 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 space_type: data.config.space_type.clone(),
                 latest_post: latest_post_preview(graph, *sub_id),
                 cover: data.config.cover.clone().unwrap_or_default(),
-                cover_display: resolve_cover_display(data.config.cover_display.as_deref()).to_string(),
+                cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             }
         })
         .collect()
@@ -1067,7 +1067,7 @@ fn render_blog_space_index(
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
         },
     );
     ctx.insert(
@@ -1152,7 +1152,7 @@ fn render_wiki_index(
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
         },
     );
     ctx.insert("pages", &pages);
@@ -1253,7 +1253,7 @@ fn render_notes_index(
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref()).to_string(),
+            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
         },
     );
 

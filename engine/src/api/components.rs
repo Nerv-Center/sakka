@@ -208,9 +208,10 @@ static COMPONENTS: &[ComponentDef] = &[
         icon:        "i-carbon-tile",
         description: "Shape, depth, and border treatment for post cards, space cards, and other card-style elements.",
         keys: &[
-            KeyDef { key: "shape",   kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft"    },
-            KeyDef { key: "depth",   kind: ValueKind::Enum { variants: &["flat", "subtle", "elevated"] }, default: "subtle" },
-            KeyDef { key: "borders", kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
+            KeyDef { key: "shape",       kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft"     },
+            KeyDef { key: "depth",        kind: ValueKind::Enum { variants: &["flat", "subtle", "elevated"] }, default: "subtle"  },
+            KeyDef { key: "borders",      kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
+            KeyDef { key: "image_style",  kind: ValueKind::Enum { variants: &["none", "glass", "dominant", "banner", "tint", "cutout"] }, default: "dominant" },
         ],
     },
 ];
