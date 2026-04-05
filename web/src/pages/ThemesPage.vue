@@ -60,6 +60,14 @@ function themeUsage(slug: string) {
   return { inUse: chips.length > 0, isDefault, isHomepage, usedBy }
 }
 
+function currentThemeFor(scope: string): string {
+  const match = assignments.value.find(([s]) => s === scope)
+  if (match) return match[1]
+  // Falls back to default
+  const def = assignments.value.find(([s]) => s === 'default')
+  return def ? def[1] : 'vanilla-base'
+}
+
 async function makeDefault(slug: string) {
   error.value = ''
   try {
@@ -324,35 +332,53 @@ function isDarkTheme(slug: string): boolean {
   <BaseModal
     v-if="assigningTheme"
     :title="`Assign: ${assigningTheme}`"
-    :width="360"
+    :width="440"
     @close="assigningTheme = null"
   >
-    <div class="px-5 py-4 space-y-2">
-      <label
-        class="flex items-center gap-2 py-1.5 px-2 rounded cursor-pointer hover:bg-gray-50"
+    <div class="px-5 py-4">
+      <p class="text-xs text-gray-400 mb-3">Check scopes to use this theme. Unchecked scopes inherit the default theme.</p>
+
+      <!-- Homepage row -->
+      <div
+        class="assign-row"
+        :class="assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme) ? 'assign-row-active' : ''"
         @click="toggleAssignment('homepage', assigningTheme!, assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme))"
       >
         <input
           type="checkbox"
           :checked="assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme)"
-          class="pointer-events-none"
+          class="pointer-events-none accent-indigo-500"
         >
-        <span class="text-sm">Homepage</span>
-      </label>
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium">Homepage</div>
+        </div>
+        <span class="assign-current">{{ currentThemeFor('homepage') }}</span>
+      </div>
+
+      <!-- Separator -->
+      <div class="text-[10px] text-gray-400 uppercase tracking-wider mt-3 mb-1.5 px-1">Spaces</div>
+
+      <!-- Space rows -->
       <template v-for="sp in spaces" :key="sp.slug">
-        <label
-          class="flex items-center gap-2 py-1.5 px-2 rounded cursor-pointer hover:bg-gray-50"
+        <div
+          class="assign-row"
+          :class="assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme) ? 'assign-row-active' : ''"
           @click="toggleAssignment(`space.${sp.slug}`, assigningTheme!, assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme))"
         >
           <input
             type="checkbox"
             :checked="assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme)"
-            class="pointer-events-none"
+            class="pointer-events-none accent-indigo-500"
           >
-          <span class="text-sm">{{ sp.name || sp.slug }}</span>
-        </label>
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-medium">{{ sp.name || sp.slug }}</div>
+            <div class="text-[10px] text-gray-400">{{ sp.space_type || 'blog' }}</div>
+          </div>
+          <span class="assign-current">{{ currentThemeFor(`space.${sp.slug}`) }}</span>
+        </div>
       </template>
-      <p v-if="spaces.length === 0" class="text-xs text-gray-400 py-2">No spaces yet.</p>
+
+      <p v-if="spaces.length === 0" class="text-xs text-gray-400 py-3 text-center">No spaces yet.</p>
     </div>
     <template #footer>
       <button class="btn-secondary" @click="assigningTheme = null">Done</button>
@@ -501,4 +527,27 @@ function isDarkTheme(slug: string): boolean {
 }
 .action-btn:hover { background: #f3f4f6; color: #374151; }
 .action-danger:hover { background: #fef2f2; color: #dc2626; }
+
+/* ── Assign modal rows ──────────────────────────────────────── */
+.assign-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: all 0.15s;
+  border: 1px solid transparent;
+}
+.assign-row:hover { background: #f9fafb; }
+.assign-row-active {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+}
+.assign-current {
+  font-size: 0.625rem;
+  color: #9ca3af;
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
 </style>
