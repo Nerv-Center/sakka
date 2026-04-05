@@ -1,5 +1,5 @@
 import { ref, computed, watch, type Ref } from 'vue'
-import { getSettings, updateSettings } from '@/api/client'
+import { getThemeConfig, setThemeConfig } from '@/api/client'
 import type { BgEffect } from '@/components/theme/BackgroundPanel.vue'
 import type { DecorationLayer } from '@/types/decoration'
 import { VAR_GROUPS } from '@/utils/css-vars'
@@ -32,6 +32,7 @@ const AUTH_SCOPES = new Set<PageScope>(['login', 'invitation'])
  */
 export function useThemePageScope(
   fixtureRef: Ref<{ activeTab: string } | null>,
+  themeSlug?: string,
 ) {
   const pageScope = ref<PageScope>('site')
 
@@ -144,57 +145,37 @@ export function useThemePageScope(
     if (scope && scope !== pageScope.value) pageScope.value = scope
   }
 
-  // --- Load from DB ---
+  // --- Load from DB (theme_configs scope=style) ---
   async function loadFromSettings() {
-    const settings = await getSettings()
-    const rawPages = settings.runtime_settings['site.page_bg_effects']
-    if (rawPages) {
-      const parsed = JSON.parse(rawPages)
+    const raw = await getThemeConfig('style', 'bg_effects', themeSlug) as Record<string, unknown> | null
+    if (raw && typeof raw === 'object') {
       for (const key of ['site', 'homepage', 'posts', 'login', 'invitation'] as PageScope[]) {
-        if (parsed[key]) pageBgEffects.value[key] = { ...DEFAULT_BG_EFFECT, ...parsed[key] }
+        if (raw[key]) pageBgEffects.value[key] = { ...DEFAULT_BG_EFFECT, ...(raw[key] as Record<string, unknown>) }
       }
-    } else {
-      // Legacy: migrate single homepage_bg_effect
-      const rawLegacy = settings.runtime_settings['site.homepage_bg_effect']
-      if (rawLegacy) {
-        const parsed = JSON.parse(rawLegacy)
-        pageBgEffects.value.homepage = { ...DEFAULT_BG_EFFECT, ...parsed }
+      if (raw._cardStyle && typeof raw._cardStyle === 'string') {
+        cardStyle.value = raw._cardStyle
+        cardStyleOriginal.value = raw._cardStyle
       }
     }
     pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
 
-    // Load card style
-    if (rawPages) {
-      const parsed = JSON.parse(rawPages)
-      if (parsed._cardStyle) {
-        cardStyle.value = parsed._cardStyle
-        cardStyleOriginal.value = parsed._cardStyle
-      }
-    }
-
     // Load decoration layers
-    const rawDeco = settings.runtime_settings['site.decoration_layers']
-    if (rawDeco) {
-      try {
-        decoLayers.value = JSON.parse(rawDeco)
-      } catch { /* ignore malformed */ }
+    const rawDeco = await getThemeConfig('style', 'decoration_layers', themeSlug) as DecorationLayer[] | null
+    if (Array.isArray(rawDeco)) {
+      decoLayers.value = rawDeco
     }
     decoLayersOriginal.value = JSON.stringify(decoLayers.value)
   }
 
-  // --- Save to DB ---
+  // --- Save to DB (theme_configs scope=style) ---
   async function saveIfDirty() {
     if (isBgDirty.value) {
-      await updateSettings({
-        page_bg_effects: JSON.stringify({ ...pageBgEffects.value, _cardStyle: cardStyle.value }),
-      })
+      await setThemeConfig('style', 'bg_effects', { ...pageBgEffects.value, _cardStyle: cardStyle.value }, themeSlug)
       pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
       cardStyleOriginal.value = cardStyle.value
     }
     if (isDecoDirty.value) {
-      await updateSettings({
-        decoration_layers: JSON.stringify(decoLayers.value),
-      })
+      await setThemeConfig('style', 'decoration_layers', decoLayers.value, themeSlug)
       decoLayersOriginal.value = JSON.stringify(decoLayers.value)
     }
   }

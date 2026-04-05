@@ -1015,6 +1015,21 @@ export function deleteThemeAssignment(scope: string): Promise<{ ok: boolean }> {
   return request(`/theme-assignments/${e(scope)}`, { method: 'DELETE' })
 }
 
+// ── Theme configs (generic scope/key) ─────────────────────────────────
+
+export function getThemeConfig(scope: string, key: string, theme?: string): Promise<unknown> {
+  const q = theme ? `?theme=${e(theme)}` : ''
+  return request(`/theme-configs/${e(scope)}/${e(key)}${q}`)
+}
+
+export function setThemeConfig(scope: string, key: string, data: unknown, theme?: string): Promise<{ ok: boolean }> {
+  const q = theme ? `?theme=${e(theme)}` : ''
+  return request(`/theme-configs/${e(scope)}/${e(key)}${q}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
 // ── User preferences ───────────────────────────────────────────────────
 
 export function getUserPreferences(): Promise<{ preferences: Record<string, string> }> {

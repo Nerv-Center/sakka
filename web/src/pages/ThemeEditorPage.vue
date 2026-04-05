@@ -53,7 +53,7 @@ const tv = useThemeVars(isReadOnly, editMode, previewRef)
 const fonts = useThemeFonts(themeSlug, tv.currentFontVar, tv.updateCssVar)
 
 // --- Page scope (per-page bg effects, card style, decoration layers) ---
-const ps = useThemePageScope(fixtureRef)
+const ps = useThemePageScope(fixtureRef, themeSlug)
 
 // --- Color picker positioning ---
 function openPickerAt(name: string, event: MouseEvent) {

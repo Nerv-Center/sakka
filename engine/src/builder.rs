@@ -1444,16 +1444,13 @@ fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
 ///   `.page-home` → homepage scope, `.page-post` → posts scope,
 ///   fallback → site scope.
 async fn inject_bg_effect(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    use sakka_db::settings as s;
-
-    // Try new per-page format first, fall back to legacy single effect
-    let effects: serde_json::Value = if let Some(raw) = s::get(pool, s::PAGE_BG_EFFECTS).await? {
-        serde_json::from_str(&raw).unwrap_or_default()
-    } else if let Some(raw) = s::get(pool, s::HOMEPAGE_BG_EFFECT).await? {
-        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-        serde_json::json!({ "homepage": parsed })
-    } else {
-        return Ok(());
+    // Read bg effects from theme_configs (scope=style, key=bg_effects)
+    let theme = sakka_db::theme_assignments::get_default(pool)
+        .await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
+    let effects: serde_json::Value = match sakka_db::theme_configs::get(pool, &theme, "style", "bg_effects").await? {
+        Some(v) => v,
+        None => return Ok(()),
     };
 
     // Build combined config: scope → {effect, target, ...}
@@ -1523,15 +1520,18 @@ async fn inject_script_into_all_html(dir: &Path, script_tag: &str) -> Result<()>
 /// Read decoration layer configs from DB and inject into all HTML pages
 /// so decorations.js can create the DOM elements at runtime.
 async fn inject_deco_layers(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    use sakka_db::settings as s;
-
-    let raw = match s::get(pool, s::DECORATION_LAYERS).await? {
-        Some(r) if r != "[]" && !r.is_empty() => r,
-        _ => return Ok(()),
+    let theme = sakka_db::theme_assignments::get_default(pool)
+        .await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
+    let layers = sakka_db::theme_configs::get(pool, &theme, "style", "decoration_layers").await?;
+    let raw = match layers {
+        Some(v) => {
+            let s = v.to_string();
+            if s == "[]" || s.is_empty() { return Ok(()); }
+            s
+        }
+        None => return Ok(()),
     };
-
-    // Validate JSON
-    let _: serde_json::Value = serde_json::from_str(&raw)?;
 
     // Write to external JS file (avoids CSP inline-script violations)
     let static_dir = output_dir.join("static");
