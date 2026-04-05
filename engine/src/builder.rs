@@ -1633,6 +1633,7 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
     let cd_shape   = v(&cards_cfg, "shape", "soft");
     let cd_depth   = v(&cards_cfg, "depth", "subtle");
     let cd_borders = v(&cards_cfg, "borders", "hairline");
+    let cd_image   = v(&cards_cfg, "image_style", "dominant");
 
     let (card_radius, card_radius_sm, card_radius_lg) = match cd_shape.as_str() {
         "sharp"   => ("0", "0", "0"),
@@ -1680,6 +1681,7 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
          \t--shadow: {card_shadow};\n\
          \t--shadow-lg: {card_shadow_lg};\n\
          \t--card-border: {card_border};\n\
+         \t--card-image-style: {cd_image};\n\
          \t--max-width: {max_width}rem;\n\
          \t--grid-min-width: {grid_min_width}rem;\n\
          \t--post-width: {post_width}rem;\n\

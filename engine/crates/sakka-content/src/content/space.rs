@@ -58,15 +58,22 @@ impl SpaceConfig {
     }
 }
 
-pub const COVER_DISPLAY_MODES: &[&str] = &["banner", "dominant", "glass"];
+pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "dominant", "glass", "tint"];
 
-pub fn resolve_cover_display(mode: Option<&str>) -> &'static str {
-    match mode {
-        Some(m) if COVER_DISPLAY_MODES.contains(&m) => {
-            COVER_DISPLAY_MODES.iter().find(|&&v| v == m).unwrap()
+pub fn resolve_cover_display(mode: Option<&str>, theme_default: Option<&str>) -> &'static str {
+    // Space override takes priority
+    if let Some(m) = mode {
+        if COVER_DISPLAY_MODES.contains(&m) {
+            return COVER_DISPLAY_MODES.iter().find(|&&v| v == m).unwrap();
         }
-        _ => "dominant",
     }
+    // Theme default
+    if let Some(d) = theme_default {
+        if COVER_DISPLAY_MODES.contains(&d) {
+            return COVER_DISPLAY_MODES.iter().find(|&&v| v == d).unwrap();
+        }
+    }
+    "dominant"
 }
 
 fn default_space_type() -> String {

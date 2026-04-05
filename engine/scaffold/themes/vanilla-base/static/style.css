@@ -2451,85 +2451,101 @@ table.sortable th:hover { background: var(--border); }
 }
 .dir-card[data-type="wiki"] { border-top-color: var(--color-type-wiki); }
 .dir-card[data-type="notes"] { border-top-color: var(--color-type-notes); }
-/* Cover mode: banner */
-.dir-card--has-cover { padding-top: 0; border-top: none; overflow: hidden; }
-.dir-card-banner {
-    position: relative;
-    height: 8rem;
-    background-image: var(--cover);
-    background-size: cover;
-    background-position: center;
-}
-.dir-card-banner::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to top, rgb(0 0 0 / 65%) 0%, rgb(0 0 0 / 10%) 100%);
-}
-.dir-card-banner-content {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 0.75rem 1rem;
-    z-index: 1;
-}
-.dir-card-banner-content h2 {
-    color: #fff;
-    font-size: 1.1rem;
-    font-weight: 700;
-    text-shadow: 0 1px 3px rgb(0 0 0 / 40%);
-}
-.dir-card--has-cover .dir-card-desc,
-.dir-card--has-cover .dir-card-footer { padding-left: 1rem; padding-right: 1rem; }
-.dir-card--has-cover .dir-card-footer { padding-bottom: 1rem; }
+/* ── Card image presets ─────────────────────────────────── */
+.dir-card--has-image { padding: 0; border-top: none; overflow: hidden; }
+.dir-card--has-image .dir-card-content { padding: 0.75rem 1rem 1rem; }
+.dir-card--has-image .dir-card-content h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.2rem; }
 
-/* Cover mode: dominant */
-.dir-card--dominant { padding: 0; border-top: none; overflow: hidden; }
-.dir-card-image {
+/* Dominant: large image top, text below */
+.dir-card--has-image[data-image-style="dominant"] .dir-card-image-area {
     position: relative;
     height: 10rem;
-    background-image: var(--cover);
-    background-size: cover;
-    background-position: center;
+    background: var(--cover) center / cover no-repeat;
 }
-.dir-card-image::after {
+.dir-card--has-image[data-image-style="dominant"] .dir-card-image-area::after {
     content: '';
     position: absolute;
     bottom: 0; left: 0; right: 0;
     height: 3rem;
     background: linear-gradient(to bottom, transparent, var(--card-bg, #fff));
 }
-.dir-card-body {
-    padding: 0.5rem 1rem 1rem;
-}
-.dir-card-body h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.2rem; }
-.dir-card-body .dir-card-desc { margin-bottom: 0.4rem; }
 
-/* Cover mode: glass */
-.dir-card--glass {
-    padding: 0;
-    border-top: none;
-    overflow: hidden;
-    background-image: var(--cover);
-    background-size: cover;
-    background-position: center;
+/* Glass: image fills card, frosted text overlay */
+.dir-card--has-image[data-image-style="glass"] {
+    background: var(--cover) center / cover no-repeat;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
     min-height: 14rem;
 }
-.dir-card-glass {
+.dir-card--has-image[data-image-style="glass"] .dir-card-image-area { display: none; }
+.dir-card--has-image[data-image-style="glass"] .dir-card-content {
     background: rgb(0 0 0 / 55%);
     backdrop-filter: blur(4px);
-    padding: 0.75rem 1rem;
+    -webkit-backdrop-filter: blur(4px);
     border-top: 1px solid rgb(255 255 255 / 10%);
-    color: #fff;
 }
-.dir-card-glass h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.2rem; color: #fff; }
-.dir-card-glass .dir-card-desc { margin-bottom: 0.4rem; color: rgb(255 255 255 / 80%); }
-.dir-card-glass .dir-card-footer { color: rgb(255 255 255 / 60%); }
-.dir-card-glass .dir-badge { background: rgb(255 255 255 / 15%); color: rgb(255 255 255 / 70%); }
+.dir-card--has-image[data-image-style="glass"] .dir-card-content h2,
+.dir-card--has-image[data-image-style="glass"] .dir-card-desc { color: #fff; }
+.dir-card--has-image[data-image-style="glass"] .dir-card-footer { color: rgb(255 255 255 / 60%); }
+.dir-card--has-image[data-image-style="glass"] .dir-badge { background: rgb(255 255 255 / 15%); color: rgb(255 255 255 / 70%); }
+
+/* Banner: compact image strip with gradient */
+.dir-card--has-image[data-image-style="banner"] .dir-card-image-area {
+    position: relative;
+    height: 8rem;
+    background: var(--cover) center / cover no-repeat;
+}
+.dir-card--has-image[data-image-style="banner"] .dir-card-image-area::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgb(0 0 0 / 65%) 0%, rgb(0 0 0 / 10%) 100%);
+}
+
+/* Tint: full image with accent-colored overlay */
+.dir-card--has-image[data-image-style="tint"] {
+    background: var(--cover) center / cover no-repeat;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 14rem;
+}
+.dir-card--has-image[data-image-style="tint"]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    opacity: 0.6;
+    mix-blend-mode: multiply;
+}
+.dir-card--has-image[data-image-style="tint"] .dir-card-image-area { display: none; }
+.dir-card--has-image[data-image-style="tint"] .dir-card-content {
+    position: relative;
+    z-index: 1;
+}
+.dir-card--has-image[data-image-style="tint"] .dir-card-content h2,
+.dir-card--has-image[data-image-style="tint"] .dir-card-desc { color: #fff; }
+.dir-card--has-image[data-image-style="tint"] .dir-card-footer { color: rgb(255 255 255 / 70%); }
+.dir-card--has-image[data-image-style="tint"] .dir-badge { background: rgb(255 255 255 / 15%); color: rgb(255 255 255 / 80%); }
+
+/* Cutout: circular clip beside text */
+.dir-card--has-image[data-image-style="cutout"] {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    padding: 1.25rem;
+    border-top: 3px solid var(--accent);
+}
+.dir-card--has-image[data-image-style="cutout"] .dir-card-image-area {
+    width: 5rem;
+    height: 5rem;
+    flex-shrink: 0;
+    background: var(--cover) center / cover no-repeat;
+    clip-path: circle(50%);
+}
+.dir-card--has-image[data-image-style="cutout"] .dir-card-content { padding: 0; }
 
 .dir-card:hover {
     border-color: var(--accent);

@@ -3,6 +3,7 @@ import type { PostFn, InjectVarFn } from './types'
 
 export const groups: UiEditorGroup[] = [
   { key: 'style', label: 'Style', icon: 'i-carbon-tile' },
+  { key: 'image', label: 'Image', icon: 'i-carbon-image' },
 ]
 
 const SHAPE_MAP: Record<string, [string, string, string]> = {

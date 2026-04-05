@@ -25,38 +25,10 @@
 
     <div class="dir-grid">
         {% for space in spaces %}
-        {% if space.cover and space.cover_display == "glass" %}
-        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--glass" data-type="wiki" style="--cover: url('/media/{{ space.cover }}')">
-            <div class="dir-card-glass">
-                <h2>{{ space.name }}</h2>
-                {% if space.description %}
-                <p class="dir-card-desc">{{ space.description }}</p>
-                {% endif %}
-                <div class="dir-card-footer">
-                    <span class="dir-card-count">{{ space.post_count }} pages</span>
-                    <span class="dir-badge dir-badge-local">local</span>
-                </div>
-            </div>
-        </a>
-        {% elif space.cover and space.cover_display == "banner" %}
-        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-cover" data-type="wiki">
-            <div class="dir-card-banner" style="--cover: url('/media/{{ space.cover }}')">
-                <div class="dir-card-banner-content">
-                    <h2>{{ space.name }}</h2>
-                </div>
-            </div>
-            {% if space.description %}
-            <p class="dir-card-desc">{{ space.description }}</p>
-            {% endif %}
-            <div class="dir-card-footer">
-                <span class="dir-card-count">{{ space.post_count }} pages</span>
-                <span class="dir-badge dir-badge-local">local</span>
-            </div>
-        </a>
-        {% elif space.cover %}
-        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--dominant" data-type="wiki">
-            <div class="dir-card-image" style="--cover: url('/media/{{ space.cover }}')"></div>
-            <div class="dir-card-body">
+        {% if space.cover and space.cover_display != "none" %}
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-image" data-image-style="{{ space.cover_display }}" data-type="wiki" style="--cover: url('/media/{{ space.cover }}')">
+            <div class="dir-card-image-area"></div>
+            <div class="dir-card-content">
                 <h2>{{ space.name }}</h2>
                 {% if space.description %}
                 <p class="dir-card-desc">{{ space.description }}</p>
