@@ -10,7 +10,7 @@ import { EDITORS } from '@/components/component-editors'
 
 const route = useRoute()
 const componentName = route.params.name as string
-const themeSlug = computed(() => (route.params.slug as string) || 'default')
+const themeSlug = computed(() => (route.params.slug as string) || 'vanilla-base')
 const editor = EDITORS[componentName]
 
 // --- State ---

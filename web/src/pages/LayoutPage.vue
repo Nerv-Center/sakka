@@ -194,7 +194,7 @@ function setHighlight(setting: string | null) {
       </template>
 
       <template #preview>
-        <FixturePreview ref="fixtureRef" theme="default" class="flex-1" @loaded="syncLayoutPreview" />
+        <FixturePreview ref="fixtureRef" theme="vanilla-base" class="flex-1" @loaded="syncLayoutPreview" />
       </template>
 
       <template #config>

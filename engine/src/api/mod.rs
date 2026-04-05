@@ -45,6 +45,8 @@ pub mod trash;
 pub mod preview_handler;
 pub mod firewall_handler;
 pub mod post_access_handler;
+pub mod theme_assignments_handler;
+pub mod theme_configs_handler;
 
 type ApiState = Arc<AppState>;
 
@@ -451,6 +453,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/components/{name}/fixture", get(components::fixture))
         .route("/layout", get(layout::get_layout))
         .route("/home-sections", get(home_sections::get_home_sections))
+        .route("/portal/config", get(home_sections::get_portal_config))
+        .route("/theme-assignments", get(theme_assignments_handler::list_assignments))
+        .route("/theme-configs/{scope}/{key}", get(theme_configs_handler::get_config))
 
         .route("/packages", get(packages::search_packages))
         // LSP WebSocket proxy — inline auth via ?token= query param because
@@ -528,6 +533,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/layout", axum::routing::put(layout::update_layout))
         .route("/home-sections", axum::routing::put(home_sections::update_home_sections))
         .route("/home-sections/preview", post(home_sections::preview_home))
+        .route("/portal/config", axum::routing::put(home_sections::update_portal_config))
+        .route("/theme-assignments", axum::routing::put(theme_assignments_handler::set_assignment))
+        .route("/theme-assignments/{scope}", axum::routing::delete(theme_assignments_handler::delete_assignment))
+        .route("/theme-configs/{scope}/{key}", axum::routing::put(theme_configs_handler::set_config))
         .route("/user/preferences", get(preferences_handler::get_preferences).put(preferences_handler::update_preferences))
         .route("/admin/settings/export",        get(settings::export_settings))
         .route("/admin/settings/import",        post(settings::import_settings))

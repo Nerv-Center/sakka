@@ -295,8 +295,8 @@ pub async fn upload_font(
     require_admin(&auth_user)?;
     validate_slug(&name)?;
 
-    if name == "default" {
-        return Err(ApiError::forbidden("The default theme is read-only"));
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
     }
 
     let theme_dir = state.project_dir.join("themes").join(&name);
@@ -383,8 +383,8 @@ pub async fn delete_font(
     require_admin(&auth_user)?;
     validate_slug(&name)?;
 
-    if name == "default" {
-        return Err(ApiError::forbidden("The default theme is read-only"));
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
     }
 
     if filename.contains('/') || filename.contains('\\') || filename.contains("..") || filename.contains('\0') {

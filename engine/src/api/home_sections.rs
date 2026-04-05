@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use super::{require_admin, ApiError};
+use super::components::ThemeQuery;
 
 /// Available section types and their field schemas.
 #[derive(Serialize)]
@@ -95,14 +96,28 @@ pub struct HomeSectionsResponse {
     layout_fields: Vec<FieldDef>,
 }
 
-/// `GET /api/home-sections` — read current home sections + available types.
+async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {
+    if let Some(t) = query_theme {
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    sakka_db::theme_assignments::get_default(pool)
+        .await
+        .unwrap_or_else(|_| "vanilla-base".to_string())
+}
+
+/// `GET /api/home-sections?theme=<slug>` — read current home sections + available types.
 pub async fn get_home_sections(
     State(state): State<Arc<AppState>>,
+    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
 ) -> Result<Json<HomeSectionsResponse>, ApiError> {
-    use sakka_db::settings as s;
-    let raw = s::home_sections(&state.pool).await;
-    let sections: Vec<serde_json::Value> = serde_json::from_str(&raw)
-        .unwrap_or_else(|_| vec![serde_json::json!({"type": "spaces"})]);
+    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+
+    let sections = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "sections")
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_else(|| vec![serde_json::json!({"type": "spaces"})]);
 
     Ok(Json(HomeSectionsResponse {
         sections,
@@ -116,10 +131,11 @@ pub struct UpdateSections {
     sections: Vec<serde_json::Value>,
 }
 
-/// `PUT /api/home-sections` — validate and save home sections, trigger rebuild.
+/// `PUT /api/home-sections?theme=<slug>` — validate and save home sections, trigger rebuild.
 pub async fn update_home_sections(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&user)?;
@@ -141,23 +157,22 @@ pub async fn update_home_sections(
         }
     }
 
-    let json = serde_json::to_string(&body.sections)
+    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+    let sections_value = serde_json::to_value(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
 
-    use sakka_db::settings as s;
-    s::set(&state.pool, s::HOME_SECTIONS, &json).await?;
+    sakka_db::theme_configs::set(&state.pool, &theme, "portal", "sections", &sections_value).await?;
 
     state.build_queue.build_background();
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
-/// `POST /api/home-sections/preview` — render homepage from sections JSON,
-/// write to a temp file in the output directory so the iframe can load it
-/// as a normal static page with all asset paths resolving correctly.
+/// `POST /api/home-sections/preview?theme=<slug>` — render homepage from sections JSON.
 pub async fn preview_home(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
+    axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&user)?;
@@ -192,6 +207,107 @@ pub async fn preview_home(
     .await
     .map_err(|e| ApiError::internal(format!("Preview task failed: {}", e)))?
     .map_err(|e| ApiError::internal(format!("Preview render failed: {}", e)))?;
+
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+// ── Portal config API ──────────────────────────────────────────────────────
+
+/// Full portal config for a theme (sections + header + nav + footer).
+#[derive(Serialize)]
+pub struct PortalConfig {
+    pub sections: Vec<serde_json::Value>,
+    pub nav_links: serde_json::Value,
+    pub header: serde_json::Value,
+    pub footer: serde_json::Value,
+}
+
+/// `GET /api/portal/config?theme=<slug>` — read full portal config for a theme.
+pub async fn get_portal_config(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
+) -> Result<Json<PortalConfig>, ApiError> {
+    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+
+    let sections = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "sections")
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_else(|| vec![serde_json::json!({"type": "spaces"})]);
+
+    let nav_links = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "nav_links")
+        .await?
+        .unwrap_or_else(|| serde_json::json!([]));
+
+    let header = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "header")
+        .await?
+        .unwrap_or_else(|| serde_json::json!({
+            "logo_url": "",
+            "logo_position": "left",
+            "logo_size": "medium",
+            "show_title": "true"
+        }));
+
+    let footer = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "footer")
+        .await?
+        .unwrap_or_else(|| serde_json::json!({"text": ""}));
+
+    Ok(Json(PortalConfig { sections, nav_links, header, footer }))
+}
+
+/// Partial update for portal config — only set provided keys.
+#[derive(Deserialize)]
+pub struct UpdatePortalConfig {
+    pub sections: Option<Vec<serde_json::Value>>,
+    pub nav_links: Option<serde_json::Value>,
+    pub header: Option<serde_json::Value>,
+    pub footer: Option<serde_json::Value>,
+}
+
+/// `PUT /api/portal/config?theme=<slug>` — update portal config for a theme.
+pub async fn update_portal_config(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
+    Json(body): Json<UpdatePortalConfig>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&user)?;
+
+    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+
+    if let Some(sections) = body.sections {
+        // Validate sections
+        if sections.len() > 20 {
+            return Err(ApiError::bad_request("Maximum 20 sections allowed"));
+        }
+        for (i, sec) in sections.iter().enumerate() {
+            let sec_type = sec.get("type")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| ApiError::bad_request(
+                    format!("Section {} is missing 'type' field", i)
+                ))?;
+            if !VALID_TYPES.contains(&sec_type) {
+                return Err(ApiError::bad_request(
+                    format!("Unknown section type '{}' at index {}", sec_type, i)
+                ));
+            }
+        }
+        let val = serde_json::to_value(&sections)?;
+        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "sections", &val).await?;
+    }
+
+    if let Some(nav) = body.nav_links {
+        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "nav_links", &nav).await?;
+    }
+
+    if let Some(header) = body.header {
+        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "header", &header).await?;
+    }
+
+    if let Some(footer) = body.footer {
+        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "footer", &footer).await?;
+    }
+
+    state.build_queue.build_background();
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }

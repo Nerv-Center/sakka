@@ -22,7 +22,7 @@ const router = useRouter()
 const spaces = ref<SpaceInfo[]>([])
 const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
 const themes = ref<string[]>([])
-const defaultTheme = ref('default')
+const defaultTheme = ref('vanilla-base')
 
 const showNewSpace = ref(false)
 const newSpaceName = ref('')
@@ -34,7 +34,7 @@ const error = ref('')
 const { loading } = usePageLoad(async () => {
   const [settings, sbs] = await Promise.all([getSettings(), listSpaces()])
   themes.value = settings.themes
-  defaultTheme.value = settings.config.default_theme ?? 'default'
+  defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   spaces.value = sbs
 
   const catResults = await Promise.all(

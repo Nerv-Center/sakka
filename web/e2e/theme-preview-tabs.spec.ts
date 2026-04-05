@@ -15,7 +15,7 @@ async function selectScope(page: Page, label: string) {
 // These tests verify the dynamic tab filtering behavior.
 test.describe('Theme Editor - Preview tabs filter by page scope', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/_kanri/themes/default')
+    await page.goto('/_kanri/themes/vanilla-base')
     // Wait for editor to load
     await expect(page.locator('.activity-bar')).toBeVisible()
   })

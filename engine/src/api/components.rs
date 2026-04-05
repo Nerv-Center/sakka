@@ -20,19 +20,16 @@ pub struct ThemeQuery {
     pub theme: Option<String>,
 }
 
-/// Resolve the theme slug: explicit param > active theme > "default".
+/// Resolve the theme slug: explicit param > default assignment > built-in.
 async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {
     if let Some(t) = query_theme {
         if !t.is_empty() {
             return t.to_string();
         }
     }
-    sakka_db::settings::get(pool, sakka_db::settings::SITE_DEFAULT_THEME)
+    sakka_db::theme_assignments::get_default(pool)
         .await
-        .ok()
-        .flatten()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "default".to_string())
+        .unwrap_or_else(|_| sakka_db::theme_assignments::BUILTIN_THEME.to_string())
 }
 
 /// Escape HTML special characters in user-supplied text before
@@ -146,8 +143,6 @@ struct ComponentDef {
     label:       &'static str,
     icon:        &'static str,
     description: &'static str,
-    /// Prefix for all DB keys belonging to this component.
-    db_prefix:   &'static str,
     keys:        &'static [KeyDef],
 }
 
@@ -159,7 +154,6 @@ static COMPONENTS: &[ComponentDef] = &[
         label:       "Spoiler",
         icon:        "i-carbon-view-off",
         description: "Hides content behind a blur or black-box overlay until the reader reveals it.",
-        db_prefix:   "component.spoiler.",
         keys: &[
             KeyDef { key: "blur_amount",          kind: ValueKind::Integer { min: 1,  max: 30 }, default: "10"      },
             KeyDef { key: "mosaic_block_size",    kind: ValueKind::Integer { min: 4,  max: 40 }, default: "10"      },
@@ -179,7 +173,6 @@ static COMPONENTS: &[ComponentDef] = &[
         label:       "Carousel",
         icon:        "i-carbon-carousel-horizontal",
         description: "Swipeable image carousel with navigation arrows, dots, and optional autoplay.",
-        db_prefix:   "component.carousel.",
         keys: &[
             KeyDef { key: "transition_speed", kind: ValueKind::Integer { min: 100, max: 1000 }, default: "300"   },
             KeyDef { key: "show_arrows",      kind: ValueKind::Enum { variants: &["true", "false"] }, default: "true" },
@@ -193,7 +186,6 @@ static COMPONENTS: &[ComponentDef] = &[
         label:       "Compare",
         icon:        "i-carbon-compare",
         description: "Before/after image comparison slider with a draggable handle.",
-        db_prefix:   "component.compare.",
         keys: &[
             KeyDef { key: "handle_color", kind: ValueKind::HexColor,                                   default: "#ffffff" },
             KeyDef { key: "handle_width", kind: ValueKind::Integer { min: 1, max: 6 },                 default: "3"       },
@@ -205,7 +197,6 @@ static COMPONENTS: &[ComponentDef] = &[
         label:       "Figure",
         icon:        "i-sakka-figure",
         description: "Visual frame treatment for images with captions.",
-        db_prefix:   "component.figure.",
         keys: &[
             KeyDef { key: "style",        kind: ValueKind::Enum { variants: &["none", "shadow", "polaroid", "editorial", "vintage"] }, default: "none" },
             KeyDef { key: "caption_align", kind: ValueKind::Enum { variants: &["center", "left", "right"] }, default: "center" },
@@ -216,7 +207,6 @@ static COMPONENTS: &[ComponentDef] = &[
         label:       "Cards",
         icon:        "i-carbon-tile",
         description: "Shape, depth, and border treatment for post cards, space cards, and other card-style elements.",
-        db_prefix:   "component.cards.",
         keys: &[
             KeyDef { key: "shape",   kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft"    },
             KeyDef { key: "depth",   kind: ValueKind::Enum { variants: &["flat", "subtle", "elevated"] }, default: "subtle" },
@@ -265,11 +255,16 @@ pub async fn get_config(
     };
 
     let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+    let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
+        .await?
+        .unwrap_or_default();
+
     let mut out = HashMap::new();
     for kd in def.keys {
-        let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::component_configs::get(&state.pool, &theme, &db_key).await?
-            .unwrap_or_else(|| kd.default.to_string());
+        let val = overrides.get(kd.key)
+            .and_then(|v| v.as_str())
+            .unwrap_or(kd.default)
+            .to_string();
         out.insert(kd.key.to_string(), val);
     }
     Ok(Json(out))
@@ -305,17 +300,33 @@ pub async fn update_config(
     }
 
     let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
-    for (key, val) in &body {
-        let db_key = format!("{}{}", def.db_prefix, key);
-        sakka_db::component_configs::set(&state.pool, &theme, &db_key, val).await?;
+
+    // Build a JSON object with all provided values.
+    let mut config_obj = serde_json::Map::new();
+    // Start from existing overrides so we don't lose unmodified fields.
+    if let Some(existing) = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name).await? {
+        if let serde_json::Value::Object(map) = existing {
+            config_obj = map;
+        }
     }
+    for (key, val) in &body {
+        config_obj.insert(key.clone(), serde_json::Value::String(val.clone()));
+    }
+    sakka_db::theme_configs::set(
+        &state.pool, &theme, "component", &name,
+        &serde_json::Value::Object(config_obj),
+    ).await?;
 
     // Re-read and return current state.
+    let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
+        .await?
+        .unwrap_or_default();
     let mut out = HashMap::new();
     for kd in def.keys {
-        let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::component_configs::get(&state.pool, &theme, &db_key).await?
-            .unwrap_or_else(|| kd.default.to_string());
+        let val = overrides.get(kd.key)
+            .and_then(|v| v.as_str())
+            .unwrap_or(kd.default)
+            .to_string();
         out.insert(kd.key.to_string(), val);
     }
     Ok(Json(out))
@@ -406,11 +417,16 @@ async fn load_component_config<'a>(
     theme: &str,
     def: &'a ComponentDef,
 ) -> Result<HashMap<&'a str, String>, ApiError> {
+    let overrides = sakka_db::theme_configs::get(pool, theme, "component", def.name)
+        .await?
+        .unwrap_or_default();
+
     let mut cfg = HashMap::new();
     for kd in def.keys {
-        let db_key = format!("{}{}", def.db_prefix, kd.key);
-        let val = sakka_db::component_configs::get(pool, theme, &db_key).await?
-            .unwrap_or_else(|| kd.default.to_string());
+        let val = overrides.get(kd.key)
+            .and_then(|v| v.as_str())
+            .unwrap_or(kd.default)
+            .to_string();
         cfg.insert(kd.key, val);
     }
     Ok(cfg)
@@ -1387,11 +1403,13 @@ mod tests {
 
         // Store a malicious reveal_label directly in the DB
         // (bypassing validation — simulates a compromised admin)
-        sakka_db::component_configs::set(
+        // Store a JSON blob with a malicious reveal_label
+        sakka_db::theme_configs::set(
             &state.pool,
-            "default",
-            "component.spoiler.reveal_label",
-            r#"<img src=x onerror=alert(1)>"#,
+            "vanilla-base",
+            "component",
+            "spoiler",
+            &serde_json::json!({"reveal_label": r#"<img src=x onerror=alert(1)>"#}),
         ).await.unwrap();
 
         let resp = spoiler_fixture(&state).await.unwrap();

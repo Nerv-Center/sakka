@@ -510,8 +510,8 @@ pub async fn invite_theme(
 
 /// Resolve the background effect for a given page scope, falling back to site-wide.
 async fn page_bg_effect(pool: &sakka_db::Pool, scope: &str) -> Option<serde_json::Value> {
-    let raw = sakka_db::settings::get(pool, sakka_db::settings::PAGE_BG_EFFECTS).await.ok()??;
-    let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let theme = sakka_db::theme_assignments::get_default(pool).await.ok()?;
+    let parsed = sakka_db::theme_configs::get(pool, &theme, "style", "bg_effects").await.ok()??;
 
     // Try the specific page scope first
     if let Some(page) = parsed.get(scope) {

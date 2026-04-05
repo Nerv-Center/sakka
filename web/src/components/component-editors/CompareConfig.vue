@@ -14,15 +14,11 @@ const emit = defineEmits<{
   <template v-if="activeGroup === 'style'">
     <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
       <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Handle color</label>
-      <input
-        type="color"
-        :value="config.handle_color ?? '#ffffff'"
-        class="w-8 h-8 border border-gray-200 rounded cursor-pointer"
-        @input="emit('update', 'handle_color', ($event.target as HTMLInputElement).value)"
-      />
-      <span class="text-xs text-gray-500 font-mono">
-        {{ config.handle_color ?? '#ffffff' }}
-      </span>
+      <div
+        class="w-6 h-6 rounded border border-gray-300 shrink-0"
+        :style="{ background: config.handle_color ?? '#ffffff' }"
+      ></div>
+      <span class="text-[10px] text-gray-400">Edit in Style &rsaquo; Colors</span>
     </div>
     <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
       <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Handle width</label>

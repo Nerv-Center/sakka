@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { getHomeSections, updateHomeSections, previewHomeSections, listSpaces, listAllPosts, getSettings, updateSettings, triggerBuild } from '@/api/client'
+import { useRoute } from 'vue-router'
+import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
@@ -8,6 +9,9 @@ import { toErrorMessage } from '@/utils/error'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import PresetPicker from '@/components/ui/PresetPicker.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
+
+const route = useRoute()
+const themeSlug = computed(() => route.params.slug as string)
 
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 
@@ -81,32 +85,30 @@ const isDirty = computed(() => JSON.stringify(sections.value) !== original.value
 const originalToggles = { header: true, footer: true }
 
 const { loading } = usePageLoad(async () => {
-  const [data, spaces, posts, settings] = await Promise.all([
-    getHomeSections(),
+  const theme = themeSlug.value
+  const [data, portal, spaces, posts] = await Promise.all([
+    getHomeSections(theme),
+    getPortalConfig(theme),
     listSpaces(),
     listAllPosts(),
-    getSettings(),
   ])
   sections.value = data.sections
   sectionTypes.value = data.types
   layoutFields.value = data.layout_fields || []
   original.value = JSON.stringify(data.sections)
   spacesData.value = spaces
-  postsData.value = posts.sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-  // Nav links
-  try {
-    const parsed = JSON.parse(settings.runtime_settings['site.nav_links'] || '[]')
-    navLinks.value = parsed.length ? parsed : []
-  } catch { navLinks.value = [] }
+  postsData.value = posts.sort((a: PostEntry, b: PostEntry) => (b.date || '').localeCompare(a.date || ''))
+  // Nav links from portal config
+  navLinks.value = portal.nav_links?.length ? portal.nav_links.map(l => ({ label: l.label, url: l.url, icon: l.icon ?? '' })) : []
   originalNavLinks.value = JSON.stringify(validNavLinks.value)
   // Footer text
-  footerText.value = settings.runtime_settings['site.footer_text'] || ''
+  footerText.value = portal.footer?.text || ''
   originalFooterText.value = footerText.value
   // Logo / branding
-  logoUrl.value = settings.runtime_settings['header.logo_url'] || ''
-  logoPosition.value = settings.runtime_settings['header.logo_position'] || 'left'
-  logoSize.value = settings.runtime_settings['header.logo_size'] || 'medium'
-  showTitle.value = settings.runtime_settings['header.show_title'] !== 'false'
+  logoUrl.value = portal.header?.logo_url || ''
+  logoPosition.value = portal.header?.logo_position || 'left'
+  logoSize.value = portal.header?.logo_size || 'medium'
+  showTitle.value = portal.header?.show_title !== 'false'
   originalBranding.value = brandingSnapshot()
 }, error)
 
@@ -189,7 +191,7 @@ function renderClientPreview() {
 async function renderServerPreview() {
   previewLoading.value = true
   try {
-    await previewHomeSections(sections.value)
+    await previewHomeSections(sections.value, themeSlug.value)
     const url = (import.meta.env.DEV ? '/_preview/' : '/') + '_home-preview.html?_t=' + Date.now()
     if (previewRef.value) previewRef.value.src = url
   } catch (e) {
@@ -201,17 +203,19 @@ async function renderServerPreview() {
 
 function save() {
   doSave(async () => {
-    await updateHomeSections(sections.value)
-    original.value = JSON.stringify(sections.value)
-    // Save nav links + footer text + branding
-    await updateSettings({
-      nav_links: JSON.stringify(validNavLinks.value),
-      footer_text: footerText.value,
-      logo_url: logoUrl.value,
-      logo_position: logoPosition.value,
-      logo_size: logoSize.value,
-      show_title: showTitle.value,
+    const theme = themeSlug.value
+    await updatePortalConfig(theme, {
+      sections: sections.value,
+      nav_links: validNavLinks.value.map(l => ({ label: l.label, url: l.url, icon: l.icon || undefined })),
+      header: {
+        logo_url: logoUrl.value,
+        logo_position: logoPosition.value,
+        logo_size: logoSize.value,
+        show_title: showTitle.value ? 'true' : 'false',
+      },
+      footer: { text: footerText.value },
     })
+    original.value = JSON.stringify(sections.value)
     originalNavLinks.value = JSON.stringify(validNavLinks.value)
     originalFooterText.value = footerText.value
     originalBranding.value = brandingSnapshot()
@@ -275,8 +279,8 @@ function buildPreviewPage(): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Homepage Preview</title>
-    <link rel="preload" href="${BACKEND}/static/themes/default/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
+    <link rel="preload" href="${BACKEND}/static/themes/${themeSlug.value}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="${BACKEND}/static/themes/${themeSlug.value}/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
 </head>
 <body>
@@ -285,7 +289,7 @@ ${headerHtml}
 ${sectionsHtml}
     </div></div></main>
 ${footerHtml}
-    <script src="${BACKEND}/static/themes/default/theme.js" defer></` + `script>
+    <script src="${BACKEND}/static/themes/${themeSlug.value}/theme.js" defer></` + `script>
 </body>
 </html>`
 }

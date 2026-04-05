@@ -58,10 +58,10 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 /// This ensures new partials, bug fixes, and template updates are applied.
 pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
     let default_theme_scaffold = SCAFFOLD
-        .get_dir("themes/default")
-        .ok_or_else(|| anyhow!("Scaffold missing themes/default directory"))?;
+        .get_dir("themes/vanilla-base")
+        .ok_or_else(|| anyhow!("Scaffold missing themes/vanilla-base directory"))?;
 
-    let target = project_dir.join("themes").join("default");
+    let target = project_dir.join("themes").join("vanilla-base");
     std::fs::create_dir_all(&target)?;
     extract_dir_overwrite(default_theme_scaffold, &target)?;
     Ok(())
@@ -220,7 +220,7 @@ fn new_theme(project_dir: &Path, name: &str, from: &str) -> Result<()> {
     copy_dir_recursive(&source, &target)?;
 
     println!("Created theme: themes/{}/", slug);
-    if from != "default" {
+    if from != "vanilla-base" {
         println!("  (based on '{}')", from);
     }
     Ok(())

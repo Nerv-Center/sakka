@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import {
-  getSettings, listThemes, listSpaces,
+  listThemes, listSpaces,
   createTheme, deleteTheme,
+  getThemeAssignments, setThemeAssignment, deleteThemeAssignment,
 } from '@/api/client'
 import type { ThemeInfo, SpaceInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -14,8 +15,7 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
 const themeList = ref<ThemeInfo[]>([])
-const defaultTheme = ref('')
-const homepageTheme = ref('')
+const assignments = ref<[string, string][]>([])
 const spaces = ref<SpaceInfo[]>([])
 
 const showNewTheme = ref(false)
@@ -24,25 +24,72 @@ const newThemeFrom = ref('')
 const creatingTheme = ref(false)
 const deletingTheme = ref('')
 const search = ref('')
+const assigningTheme = ref<string | null>(null)
 
 const error = ref('')
 
 const { loading } = usePageLoad(async () => {
-  const [settings, thms, sbs] = await Promise.all([
-    getSettings(), listThemes(), listSpaces(),
+  const [thms, assigns, sbs] = await Promise.all([
+    listThemes(), getThemeAssignments(), listSpaces(),
   ])
-  defaultTheme.value = settings.config.default_theme ?? ''
-  homepageTheme.value = settings.runtime_settings['site.homepage_theme'] ?? ''
   themeList.value = thms
+  assignments.value = assigns
   spaces.value = sbs
 }, error)
 
+async function reloadAssignments() {
+  assignments.value = await getThemeAssignments()
+}
+
+function themeChips(slug: string): string[] {
+  const chips: string[] = []
+  for (const [scope, theme] of assignments.value) {
+    if (theme !== slug) continue
+    if (scope === 'default') chips.push('Default')
+    else if (scope === 'homepage') chips.push('Homepage')
+    else if (scope.startsWith('space.')) chips.push(scope.slice(6))
+  }
+  return chips
+}
+
 function themeUsage(slug: string) {
-  const siteTheme = defaultTheme.value || 'default'
-  const isSiteDefault = siteTheme === slug
-  const isHomepage = homepageTheme.value === slug
-  const usedBy = spaces.value.filter(s => s.theme === slug).map(s => s.name || s.slug)
-  return { inUse: isSiteDefault || isHomepage || usedBy.length > 0, isSiteDefault, isHomepage, usedBy }
+  const chips = themeChips(slug)
+  const isDefault = chips.includes('Default')
+  const isHomepage = chips.includes('Homepage')
+  const usedBy = chips.filter(c => c !== 'Default' && c !== 'Homepage')
+  return { inUse: chips.length > 0, isDefault, isHomepage, usedBy }
+}
+
+function currentThemeFor(scope: string): string {
+  const match = assignments.value.find(([s]) => s === scope)
+  if (match) return match[1]
+  // Falls back to default
+  const def = assignments.value.find(([s]) => s === 'default')
+  return def ? def[1] : 'vanilla-base'
+}
+
+async function makeDefault(slug: string) {
+  error.value = ''
+  try {
+    await setThemeAssignment('default', slug)
+    await reloadAssignments()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to set default theme')
+  }
+}
+
+async function toggleAssignment(scope: string, slug: string, assigned: boolean) {
+  error.value = ''
+  try {
+    if (assigned) {
+      await deleteThemeAssignment(scope)
+    } else {
+      await setThemeAssignment(scope, slug)
+    }
+    await reloadAssignments()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to update assignment')
+  }
 }
 
 const filteredThemes = computed(() => {
@@ -103,8 +150,8 @@ async function handleDuplicateTheme(slug: string) {
 }
 
 const themeFromOptions = computed(() => [
-  { name: 'default', slug: '' },
-  ...themeList.value.filter(t => t.slug !== 'default').map(t => ({ name: t.slug, slug: t.slug })),
+  { name: 'vanilla-base', slug: '' },
+  ...themeList.value.filter(t => t.slug !== 'vanilla-base').map(t => ({ name: t.slug, slug: t.slug })),
 ])
 
 function isDarkTheme(slug: string): boolean {
@@ -151,7 +198,7 @@ function isDarkTheme(slug: string): boolean {
         >
           <div
             class="theme-card"
-            :class="themeUsage(t.slug).isSiteDefault ? 'theme-card-default' : ''"
+            :class="themeUsage(t.slug).isDefault ? 'theme-card-default' : ''"
           >
             <!-- Preview thumbnail -->
             <div class="theme-preview" :class="isDarkTheme(t.slug) ? 'theme-preview-dark' : 'theme-preview-light'">
@@ -173,10 +220,8 @@ function isDarkTheme(slug: string): boolean {
 
               <!-- Badges -->
               <div class="theme-badges">
-                <span v-if="t.slug === 'default'" class="theme-badge badge-builtin">Built-in</span>
-                <span v-if="themeUsage(t.slug).isSiteDefault" class="theme-badge badge-default">Site Default</span>
-                <span v-if="themeUsage(t.slug).isHomepage" class="theme-badge badge-homepage">Homepage</span>
-                <span v-if="!themeUsage(t.slug).isSiteDefault && !themeUsage(t.slug).isHomepage && themeUsage(t.slug).usedBy.length > 0" class="theme-badge badge-inuse">In Use</span>
+                <span v-if="t.slug === 'vanilla-base'" class="theme-badge badge-builtin">Built-in</span>
+                <span v-for="chip in themeChips(t.slug)" :key="chip" class="theme-badge" :class="chip === 'Default' ? 'badge-default' : chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
               </div>
             </div>
 
@@ -199,6 +244,21 @@ function isDarkTheme(slug: string): boolean {
               </span>
               <div class="theme-actions" @click.prevent.stop>
                 <button
+                  v-if="!themeUsage(t.slug).isDefault"
+                  class="action-btn"
+                  title="Make Default"
+                  @click="makeDefault(t.slug)"
+                >
+                  <div class="i-carbon-star text-xs"></div>
+                </button>
+                <button
+                  class="action-btn"
+                  title="Assign to scopes"
+                  @click="assigningTheme = t.slug"
+                >
+                  <div class="i-carbon-tag text-xs"></div>
+                </button>
+                <button
                   class="action-btn"
                   title="Duplicate"
                   @click="handleDuplicateTheme(t.slug)"
@@ -206,7 +266,7 @@ function isDarkTheme(slug: string): boolean {
                   <div class="i-carbon-copy text-xs"></div>
                 </button>
                 <button
-                  v-if="t.slug !== 'default' && !themeUsage(t.slug).inUse"
+                  v-if="t.slug !== 'vanilla-base' && !themeUsage(t.slug).inUse"
                   class="action-btn action-danger"
                   :title="deletingTheme === t.slug ? 'Deleting...' : 'Delete'"
                   :disabled="deletingTheme === t.slug"
@@ -252,7 +312,7 @@ function isDarkTheme(slug: string): boolean {
         </div>
         <div class="create-field" style="width:140px;">
           <label>Based on</label>
-          <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="default" />
+          <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="vanilla-base" />
         </div>
       </div>
     </div>
@@ -265,6 +325,63 @@ function isDarkTheme(slug: string): boolean {
       >
         {{ creatingTheme ? 'Creating...' : 'Create' }}
       </button>
+    </template>
+  </BaseModal>
+
+  <!-- Assign theme modal -->
+  <BaseModal
+    v-if="assigningTheme"
+    :title="`Assign: ${assigningTheme}`"
+    :width="440"
+    @close="assigningTheme = null"
+  >
+    <div class="px-5 py-4">
+      <p class="text-xs text-gray-400 mb-3">Check scopes to use this theme. Unchecked scopes inherit the default theme.</p>
+
+      <!-- Homepage row -->
+      <div
+        class="assign-row"
+        :class="assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme) ? 'assign-row-active' : ''"
+        @click="toggleAssignment('homepage', assigningTheme!, assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme))"
+      >
+        <input
+          type="checkbox"
+          :checked="assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme)"
+          class="pointer-events-none accent-indigo-500"
+        >
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium">Homepage</div>
+        </div>
+        <span class="assign-current">{{ currentThemeFor('homepage') }}</span>
+      </div>
+
+      <!-- Separator -->
+      <div class="text-[10px] text-gray-400 uppercase tracking-wider mt-3 mb-1.5 px-1">Spaces</div>
+
+      <!-- Space rows -->
+      <template v-for="sp in spaces" :key="sp.slug">
+        <div
+          class="assign-row"
+          :class="assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme) ? 'assign-row-active' : ''"
+          @click="toggleAssignment(`space.${sp.slug}`, assigningTheme!, assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme))"
+        >
+          <input
+            type="checkbox"
+            :checked="assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme)"
+            class="pointer-events-none accent-indigo-500"
+          >
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-medium">{{ sp.name || sp.slug }}</div>
+            <div class="text-[10px] text-gray-400">{{ sp.space_type || 'blog' }}</div>
+          </div>
+          <span class="assign-current">{{ currentThemeFor(`space.${sp.slug}`) }}</span>
+        </div>
+      </template>
+
+      <p v-if="spaces.length === 0" class="text-xs text-gray-400 py-3 text-center">No spaces yet.</p>
+    </div>
+    <template #footer>
+      <button class="btn-secondary" @click="assigningTheme = null">Done</button>
     </template>
   </BaseModal>
 </template>
@@ -410,4 +527,27 @@ function isDarkTheme(slug: string): boolean {
 }
 .action-btn:hover { background: #f3f4f6; color: #374151; }
 .action-danger:hover { background: #fef2f2; color: #dc2626; }
+
+/* ── Assign modal rows ──────────────────────────────────────── */
+.assign-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: all 0.15s;
+  border: 1px solid transparent;
+}
+.assign-row:hover { background: #f9fafb; }
+.assign-row-active {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+}
+.assign-current {
+  font-size: 0.625rem;
+  color: #9ca3af;
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
 </style>

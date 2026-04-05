@@ -1061,7 +1061,7 @@ mod tests {
         let g = build_test_graph();
         let themes = g.unique_themes();
         assert_eq!(themes.len(), 1);
-        assert!(themes.contains(&"default"));
+        assert!(themes.contains(&"vanilla-base"));
     }
 
     #[test]

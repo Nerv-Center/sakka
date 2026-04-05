@@ -77,7 +77,7 @@ pub async fn create(
         )));
     }
 
-    let base = payload.from.as_deref().unwrap_or("default");
+    let base = payload.from.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
     validate_slug(base)?;
     let source = themes_dir.join(base);
     if !source.exists() {
@@ -113,8 +113,8 @@ pub async fn delete(
     require_admin(&auth_user)?;
     validate_slug(&name)?;
 
-    if name == "default" {
-        return Err(ApiError::forbidden("Cannot delete the default theme"));
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("Cannot delete the built-in theme"));
     }
 
     let themes_dir = state.project_dir.join("themes");
@@ -129,7 +129,7 @@ pub async fn delete(
 
     // Guard: cannot delete a theme that's in use
     let config = SiteConfig::load(&state.project_dir)?;
-    let site_theme = config.default_theme.as_deref().unwrap_or("default");
+    let site_theme = config.default_theme.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
     if site_theme == name {
         return Err(ApiError::conflict(
             "Cannot delete the active site theme",
@@ -215,8 +215,8 @@ pub async fn update_file(
     require_admin(&auth_user)?;
     validate_slug(&name)?;
 
-    if name == "default" {
-        return Err(ApiError::forbidden("The default theme is read-only"));
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
     }
 
     let resolved = resolve_theme_file(&state.project_dir, &name, &file_path)?;
