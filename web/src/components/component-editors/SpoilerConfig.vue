@@ -119,22 +119,18 @@ function clearPatternImage() {
   <!-- Box mode -->
   <template v-if="activeGroup === 'box'">
     <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Overlay background</label>
-      <button
-        class="w-6 h-6 rounded border border-gray-300 shrink-0 cursor-pointer"
+      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Overlay colors</label>
+      <div
+        class="w-6 h-6 rounded border border-gray-300 shrink-0"
         :style="{ background: config.placeholder_bg ?? '#111111' }"
-        @click="openColorPickerAt('placeholder_bg', $event)"
-      ></button>
-      <span class="text-xs text-gray-500 font-mono">{{ config.placeholder_bg ?? '#111111' }}</span>
-    </div>
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Overlay text color</label>
-      <button
-        class="w-6 h-6 rounded border border-gray-300 shrink-0 cursor-pointer"
+        title="Background"
+      ></div>
+      <div
+        class="w-6 h-6 rounded border border-gray-300 shrink-0"
         :style="{ background: config.placeholder_fg ?? '#ffffff' }"
-        @click="openColorPickerAt('placeholder_fg', $event)"
-      ></button>
-      <span class="text-xs text-gray-500 font-mono">{{ config.placeholder_fg ?? '#ffffff' }}</span>
+        title="Foreground"
+      ></div>
+      <span class="text-[10px] text-gray-400">Edit in Style &rsaquo; Colors</span>
     </div>
 
     <!-- Pattern selector -->

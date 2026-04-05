@@ -3,7 +3,10 @@ import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
-import { getThemeFile, updateThemeFile, triggerBuild } from '@/api/client'
+import { getThemeFile, updateThemeFile, triggerBuild, getComponentConfig, updateComponentConfig } from '@/api/client'
+import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
+import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
+import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
 import { colorToHex } from '@/utils/css-vars'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -84,6 +87,74 @@ const activeGroupVars = computed(() =>
   tv.activeGroupVars(activeGroup.value, editorRef.value?.filterText ?? ''),
 )
 
+// --- Color drill-down state ---
+const colorDrillGroup = ref<string | null>(null)
+
+/** Known component color fields — matches the Rust KeyDef registry. */
+const COMPONENT_COLOR_FIELDS: Record<string, { label: string; fields: { key: string; label: string }[] }> = {
+  spoiler: { label: 'Spoiler', fields: [
+    { key: 'placeholder_bg', label: 'Placeholder BG' },
+    { key: 'placeholder_fg', label: 'Placeholder FG' },
+  ]},
+  compare: { label: 'Compare', fields: [
+    { key: 'handle_color', label: 'Handle' },
+  ]},
+}
+
+const componentColors = ref<Record<string, Record<string, string>>>({})
+
+async function loadComponentColors() {
+  for (const [name] of Object.entries(COMPONENT_COLOR_FIELDS)) {
+    try {
+      componentColors.value[name] = await getComponentConfig(name, themeSlug)
+    } catch { /* ignore — no overrides */ }
+  }
+}
+
+const colorGroups = computed<ColorGroup[]>(() => {
+  const groups: ColorGroup[] = []
+
+  // Site colors — from CSS variables
+  const siteColors = activeGroupVars.value
+    .filter(v => v.kind === 'color')
+    .map(v => ({ name: v.name, label: v.label || v.name, value: v.value }))
+  if (siteColors.length) {
+    groups.push({ name: 'site', label: 'Site', colors: siteColors })
+  }
+
+  // Component colors
+  for (const [compName, def] of Object.entries(COMPONENT_COLOR_FIELDS)) {
+    const cfg = componentColors.value[compName]
+    if (!cfg) continue
+    const colors = def.fields.map(f => ({
+      name: `${compName}.${f.key}`,
+      label: f.label,
+      value: cfg[f.key] ?? '',
+    })).filter(c => c.value)
+    if (colors.length) {
+      groups.push({ name: `component.${compName}`, label: def.label, colors })
+    }
+  }
+
+  return groups
+})
+
+async function handleColorScopeChange(name: string, value: string) {
+  // Site CSS variable
+  if (!name.includes('.')) {
+    tv.updateCssVar(name, value)
+    return
+  }
+  // Component color
+  const [compName, field] = name.split('.')
+  if (compName && field) {
+    const current = { ...componentColors.value[compName] }
+    current[field] = value
+    await updateComponentConfig(compName, current, themeSlug)
+    componentColors.value[compName] = current
+  }
+}
+
 // --- Computed ---
 const isDirty = computed(() => tv.isFileDirty.value || ps.isBgDirty.value || ps.isDecoDirty.value)
 
@@ -94,6 +165,7 @@ const { loading } = usePageLoad(async () => {
   tv.initSeedFromAccent()
 
   await fonts.loadFonts()
+  await loadComponentColors()
   fonts.ensureFontsLoaded()
 
   try {
@@ -360,41 +432,69 @@ function resetAll() {
           @update:bg-effect="ps.bgEffect.value = $event"
         />
 
-        <!-- Seed section (Colors group only) -->
-        <template v-if="activeGroup === 'colors' && !isReadOnly">
-          <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Seed</h3>
-          <p class="text-[10px] text-gray-400 mb-2">Pick a base color to auto-generate a matching palette.</p>
-          <div class="flex items-center gap-2 mb-3">
-            <button
-              class="w-7 h-7 rounded-md border border-gray-300 cursor-pointer shrink-0 p-0"
-              :style="{ background: tv.seedColor.value }"
-              @click="tv.showSeedPicker.value = !tv.showSeedPicker.value"
-            ></button>
-            <input
-              type="text"
-              v-model="tv.seedColor.value"
-              class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
-            >
-            <button
-              class="px-2 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
-              @click="tv.applySeed"
-            >
-              Generate
-            </button>
-          </div>
-          <div v-if="tv.showSeedPicker.value" class="mb-3">
-            <ChromePicker
-              :model-value="tv.seedColor.value"
-              @update:model-value="(c: any) => tv.seedColor.value = colorToHex(typeof c === 'string' ? c : c.hex)"
-            />
-          </div>
-        </template>
+        <!-- Color scoping drill-down (Colors group only) -->
+        <template v-if="activeGroup === 'colors'">
+          <!-- Overview: cards with palette strips -->
+          <template v-if="!colorDrillGroup">
+            <!-- Seed section -->
+            <template v-if="!isReadOnly">
+              <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Seed</h3>
+              <p class="text-[10px] text-gray-400 mb-2">Pick a base color to auto-generate a matching palette.</p>
+              <div class="flex items-center gap-2 mb-3">
+                <button
+                  class="w-7 h-7 rounded-md border border-gray-300 cursor-pointer shrink-0 p-0"
+                  :style="{ background: tv.seedColor.value }"
+                  @click="tv.showSeedPicker.value = !tv.showSeedPicker.value"
+                ></button>
+                <input
+                  type="text"
+                  v-model="tv.seedColor.value"
+                  class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
+                >
+                <button
+                  class="px-2 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
+                  @click="tv.applySeed"
+                >
+                  Generate
+                </button>
+              </div>
+              <div v-if="tv.showSeedPicker.value" class="mb-3">
+                <ChromePicker
+                  :model-value="tv.seedColor.value"
+                  @update:model-value="(c: any) => tv.seedColor.value = colorToHex(typeof c === 'string' ? c : c.hex)"
+                />
+              </div>
+            </template>
 
-        <!-- Manual colors section header -->
-        <h3
-          v-if="activeGroup === 'colors'"
-          class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2"
-        >Manual</h3>
+            <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Colors</h3>
+            <ColorScopeOverview
+              :groups="colorGroups"
+              @select="colorDrillGroup = $event"
+            />
+          </template>
+
+          <!-- Detail: single group with full-width color pickers -->
+          <template v-else>
+            <ColorScopeDetail
+              v-if="colorDrillGroup === 'site'"
+              group-label="Site"
+              :colors="colorGroups.find(g => g.name === 'site')?.colors ?? []"
+              :read-only="isReadOnly"
+              @back="colorDrillGroup = null"
+              @change="tv.updateCssVar"
+              @open-picker="openPickerAt"
+            />
+            <ColorScopeDetail
+              v-else
+              :group-label="colorGroups.find(g => g.name === colorDrillGroup)?.label ?? ''"
+              :colors="colorGroups.find(g => g.name === colorDrillGroup)?.colors ?? []"
+              :read-only="isReadOnly"
+              @back="colorDrillGroup = null"
+              @change="handleColorScopeChange"
+              @open-picker="openPickerAt"
+            />
+          </template>
+        </template>
 
         <!-- Decoration panel (layer-based, replaces VarFieldList for decoration group) -->
         <DecorationPanel
@@ -405,7 +505,7 @@ function resetAll() {
         />
 
         <!-- Variable fields (groups with custom UI are excluded) -->
-        <div v-if="activeGroupVars.length > 0 && !['background', 'body', 'decoration'].includes(activeGroup)">
+        <div v-if="activeGroupVars.length > 0 && !['colors', 'background', 'body', 'decoration'].includes(activeGroup)">
           <VarFieldList
             :vars="activeGroupVars"
             :read-only="isReadOnly"
@@ -416,7 +516,7 @@ function resetAll() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="!['background', 'body', 'decoration'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
+        <div v-else-if="!['colors', 'background', 'body', 'decoration'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
           No {{ editMode }} mode overrides for this group.
         </div>
       </template>
