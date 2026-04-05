@@ -3,19 +3,20 @@ import { test, expect } from '@playwright/test'
 const PICKER = '[data-color-picker]'
 
 test.describe('Theme Editor - Default (read-only)', () => {
-  test('default theme color swatch does not open picker', async ({ page }) => {
-    await page.goto('/_kanri/themes/default')
+  test('default theme shows color scope overview cards', async ({ page }) => {
+    await page.goto('/_kanri/themes/vanilla-base')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    // Colors group is active by default — swatches are inside the panel
-    const swatch = page.locator('button[data-swatch="accent"]')
-    await expect(swatch).toBeVisible({ timeout: 10_000 })
-    await swatch.click()
+    // Colors group is active by default — shows drill-down overview
+    const siteCard = page.locator('.color-scope-card', { hasText: 'Site' })
+    await expect(siteCard).toBeVisible({ timeout: 10_000 })
+    // Read-only theme: clicking into detail should not show picker
+    await siteCard.click()
     await expect(page.locator(PICKER)).not.toBeVisible()
   })
 
   test('clicking group tab switches controls', async ({ page }) => {
-    await page.goto('/_kanri/themes/default')
+    await page.goto('/_kanri/themes/vanilla-base')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Switch to Type group
@@ -34,7 +35,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('Decoration group shows layer panel with empty state', async ({ page }) => {
-    await page.goto('/_kanri/themes/default')
+    await page.goto('/_kanri/themes/vanilla-base')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
@@ -44,7 +45,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('back button returns to themes list', async ({ page }) => {
-    await page.goto('/_kanri/themes/default')
+    await page.goto('/_kanri/themes/vanilla-base')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Themes' }).click()
@@ -52,7 +53,7 @@ test.describe('Theme Editor - Default (read-only)', () => {
   })
 
   test('preview iframe loads a page', async ({ page }) => {
-    await page.goto('/_kanri/themes/default')
+    await page.goto('/_kanri/themes/vanilla-base')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Double-buffered iframes: one visible, one hidden
@@ -71,7 +72,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
   test.beforeAll(async ({ request }) => {
     await request.post(`http://localhost:${port}/api/themes`, {
-      data: { name: THEME_NAME, from: 'default' },
+      data: { name: THEME_NAME, from: 'vanilla-base' },
     })
   })
 
@@ -79,13 +80,21 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await request.delete(`http://localhost:${port}/api/themes/${THEME_NAME}`)
   })
 
-  test('color swatch opens picker on click', async ({ page }) => {
+  test('color drill-down opens detail and picker on click', async ({ page }) => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    // Colors group is active by default; accent is in the Colors group
-    const swatch = page.locator('button[data-swatch="accent"]')
-    await expect(swatch).toBeVisible({ timeout: 10_000 })
+    // Colors group is active by default — shows drill-down overview
+    const siteCard = page.locator('.color-scope-card', { hasText: 'Site' })
+    await expect(siteCard).toBeVisible({ timeout: 10_000 })
+
+    // Click into the Site detail view
+    await siteCard.click()
+    // Back link should appear
+    await expect(page.getByText('Colors', { exact: false }).locator('visible=true').first()).toBeVisible()
+    // Color swatches in detail — click one to open picker
+    const swatch = page.locator('.rounded-md.border.cursor-pointer').first()
+    await expect(swatch).toBeVisible()
     await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
   })
@@ -94,8 +103,13 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await page.goto(`/_kanri/themes/${THEME_NAME}`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const swatch = page.locator('button[data-swatch="accent"]')
-    await expect(swatch).toBeVisible({ timeout: 10_000 })
+    // Navigate into Site color detail
+    const siteCard = page.locator('.color-scope-card', { hasText: 'Site' })
+    await expect(siteCard).toBeVisible({ timeout: 10_000 })
+    await siteCard.click()
+
+    const swatch = page.locator('.rounded-md.border.cursor-pointer').first()
+    await expect(swatch).toBeVisible()
     await swatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
 
@@ -398,7 +412,7 @@ test.describe('Theme CRUD', () => {
   test('delete a theme via UI', async ({ page, request }) => {
     // Ensure theme exists (request fixture carries auth from storageState)
     await request.post(`http://localhost:${port}/api/themes`, {
-      data: { name: THEME, from: 'default' },
+      data: { name: THEME, from: 'vanilla-base' },
     })
 
     await page.goto('/_kanri/themes')
