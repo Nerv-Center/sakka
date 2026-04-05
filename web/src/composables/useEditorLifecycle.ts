@@ -108,7 +108,7 @@ export function useEditorLifecycle(opts: UseEditorLifecycleOptions) {
       ready = true
 
       // Load theme CSS for preview (non-blocking)
-      const themeName = settings?.config.default_theme ?? 'default'
+      const themeName = settings?.config.default_theme ?? 'vanilla-base'
       getThemeFile(themeName, 'static/style.css')
         .then(f => { opts.previewThemeCss.value = f.content })
         .catch(() => {})

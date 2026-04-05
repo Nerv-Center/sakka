@@ -41,7 +41,7 @@ const props = withDefaults(defineProps<{
   /** Background image properties for live preview */
   bgImage?: BgImageProps | null
 }>(), {
-  theme: 'default',
+  theme: 'vanilla-base',
   customCss: '',
   bgEffect: null,
   cardStyle: 'glass-default',

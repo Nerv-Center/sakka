@@ -957,22 +957,62 @@ export interface HomeSectionsResponse {
   layout_fields: FieldDef[]
 }
 
-export function getHomeSections(): Promise<HomeSectionsResponse> {
-  return request('/home-sections')
+export function getHomeSections(theme?: string): Promise<HomeSectionsResponse> {
+  const q = theme ? `?theme=${e(theme)}` : ''
+  return request(`/home-sections${q}`)
 }
 
-export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
-  return request('/home-sections', {
+export function updateHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<{ ok: boolean }> {
+  const q = theme ? `?theme=${e(theme)}` : ''
+  return request(`/home-sections${q}`, {
     method: 'PUT',
     body: JSON.stringify({ sections }),
   })
 }
 
-export function previewHomeSections(sections: Record<string, unknown>[]): Promise<void> {
-  return request('/home-sections/preview', {
+export function previewHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<void> {
+  const q = theme ? `?theme=${e(theme)}` : ''
+  return request(`/home-sections/preview${q}`, {
     method: 'POST',
     body: JSON.stringify({ sections }),
   })
+}
+
+// ── Portal config ─────────────────────────────────────────────────────
+
+export interface PortalConfig {
+  sections: Record<string, unknown>[]
+  nav_links: { label: string; url: string; icon?: string }[]
+  header: { logo_url: string; logo_position: string; logo_size: string; show_title: string }
+  footer: { text: string }
+}
+
+export function getPortalConfig(theme: string): Promise<PortalConfig> {
+  return request(`/portal/config?theme=${e(theme)}`)
+}
+
+export function updatePortalConfig(theme: string, data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
+  return request(`/portal/config?theme=${e(theme)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+// ── Theme assignments ─────────────────────────────────────────────────
+
+export function getThemeAssignments(): Promise<[string, string][]> {
+  return request('/theme-assignments')
+}
+
+export function setThemeAssignment(scope: string, themeslug: string): Promise<{ ok: boolean }> {
+  return request('/theme-assignments', {
+    method: 'PUT',
+    body: JSON.stringify({ scope, theme_slug: themeslug }),
+  })
+}
+
+export function deleteThemeAssignment(scope: string): Promise<{ ok: boolean }> {
+  return request(`/theme-assignments/${e(scope)}`, { method: 'DELETE' })
 }
 
 // ── User preferences ───────────────────────────────────────────────────

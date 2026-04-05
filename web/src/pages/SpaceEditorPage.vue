@@ -8,7 +8,7 @@ import {
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
   listSpacePermissions, setSpacePermission, deleteSpacePermission,
-  listUsers,
+  listUsers, getThemeAssignments,
 } from '@/api/client'
 import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry } from '@/api/types'
 import { colorToHex } from '@/utils/css-vars'
@@ -33,7 +33,7 @@ const slug = route.params.slug as string
 
 const space = ref<SpaceInfo | null>(null)
 const themes = ref<string[]>([])
-const defaultTheme = ref('default')
+const defaultTheme = ref('vanilla-base')
 const { saving, saveStatus, error, save } = useSaveState()
 
 const spaceName = ref('')
@@ -172,7 +172,10 @@ const { loading } = usePageLoad(async () => {
   space.value = spaceData
   spaceName.value = spaceData.name
   spaceDescription.value = spaceData.description ?? ''
-  spaceTheme.value = spaceData.theme ?? ''
+  // Load theme assignment for this space
+  const assigns = await getThemeAssignments()
+  const spaceAssign = assigns.find(([s]: [string, string]) => s === `space.${spaceSlug}`)
+  spaceTheme.value = spaceAssign ? spaceAssign[1] : ''
   spaceType.value = spaceData.space_type ?? 'blog'
   spaceLayout.value = spaceData.layout ?? ''
   spaceCover.value = spaceData.cover ?? ''
@@ -183,7 +186,7 @@ const { loading } = usePageLoad(async () => {
   spaceBackendName.value = spaceData.backend_name ?? ''
   availableBackends.value = backends
   themes.value = settings.themes
-  defaultTheme.value = settings.config.default_theme ?? 'default'
+  defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   categories.value = cats
   allSpaces.value = spaces
   takeSnapshot()
@@ -215,7 +218,7 @@ function saveSpace() {
     space.value = await updateSpace(slug, {
       name: spaceName.value,
       description: spaceDescription.value || undefined,
-      theme: spaceTheme.value || undefined,
+      // theme assignment managed on Themes page
       space_type: spaceType.value,
       layout: spaceLayout.value || undefined,
       cover: spaceCover.value || undefined,
@@ -460,7 +463,11 @@ async function handleDeleteCategory(
           <div class="space-y-3">
             <div>
               <label class="text-xs text-gray-500 block mb-1">Theme</label>
-              <SearchSelect v-model="spaceTheme" :options="themeOptions" placeholder="Select theme..." :clearable="false" pinned="" />
+              <div class="flex items-center gap-2">
+                <span class="text-sm">{{ spaceTheme || defaultTheme }}</span>
+                <router-link :to="themeEditorUrl" class="text-xs text-indigo-500 hover:text-indigo-700">Edit</router-link>
+                <router-link to="/themes" class="text-xs text-gray-400 hover:text-gray-600">Assign</router-link>
+              </div>
             </div>
             <div v-if="spaceType === 'blog'">
               <label class="text-xs text-gray-500 block mb-1">Layout</label>

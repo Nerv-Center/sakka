@@ -27,7 +27,7 @@ const route = useRoute()
 const themeSlug = route.params.slug as string
 
 // --- Read-only mode for the built-in default theme ---
-const isReadOnly = computed(() => themeSlug === 'default')
+const isReadOnly = computed(() => themeSlug === 'vanilla-base')
 
 // --- Shared state ---
 const building = ref(false)

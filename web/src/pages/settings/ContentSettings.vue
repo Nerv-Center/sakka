@@ -50,7 +50,7 @@ const { loading } = usePageLoad(loadSettings, error)
 const themeOptions = computed(() => [
   { name: 'Default', slug: '' },
   ...themes.value
-    .filter(t => t.toLowerCase() !== 'default')
+    .filter(t => t.toLowerCase() !== 'vanilla-base')
     .map(t => ({ name: t, slug: t })),
 ])
 
