@@ -279,8 +279,8 @@ function buildPreviewPage(): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Homepage Preview</title>
-    <link rel="preload" href="${BACKEND}/static/themes/default/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="${BACKEND}/static/themes/default/style.css">
+    <link rel="preload" href="${BACKEND}/static/themes/${themeSlug.value}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="${BACKEND}/static/themes/${themeSlug.value}/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
 </head>
 <body>
@@ -289,7 +289,7 @@ ${headerHtml}
 ${sectionsHtml}
     </div></div></main>
 ${footerHtml}
-    <script src="${BACKEND}/static/themes/default/theme.js" defer></` + `script>
+    <script src="${BACKEND}/static/themes/${themeSlug.value}/theme.js" defer></` + `script>
 </body>
 </html>`
 }

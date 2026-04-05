@@ -239,7 +239,7 @@ function buildPage(tab: string): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Theme Preview</title>
-    <link rel="stylesheet" href="/static/themes/default/style.css">
+    <link rel="stylesheet" href="/static/themes/${props.theme}/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
     <style>
@@ -298,7 +298,7 @@ ${content}
         <p class="footer-title">Sample Site</p>
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </div></footer>
-    <script src="/static/themes/default/theme.js" defer></` + `script>
+    <script src="/static/themes/${props.theme}/theme.js" defer></` + `script>
 ${buildBgEffectScripts()}
 </body>
 </html>`
@@ -334,7 +334,7 @@ function syncVisibilityCSS() {
 
 function buildCardScript(): string {
   if (!AUTH_TABS.has(activeTab.value)) return ''
-  return `<script src="/static/themes/default/sakka-cards.min.js"></` + `script>
+  return `<script src="/static/themes/${props.theme}/sakka-cards.min.js"></` + `script>
 <script>
 (function() {
   var card = document.querySelector('.auth-card');
@@ -349,7 +349,7 @@ function buildBgEffectScripts(): string {
   const cfg = props.bgEffect
   if (!cfg || cfg.effect === 'none') return ''
   const target = cfg.target || 'body'
-  return `<script src="/static/themes/default/sakka-effects.min.js"></` + `script>
+  return `<script src="/static/themes/${props.theme}/sakka-effects.min.js"></` + `script>
 <script>
 (function() {
   var started = false;
