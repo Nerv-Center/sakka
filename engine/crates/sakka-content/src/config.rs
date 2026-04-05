@@ -608,7 +608,10 @@ impl SiteConfig {
     }
 
     pub fn theme(&self) -> &str {
-        self.default_theme.as_deref().unwrap_or("vanilla-base")
+        match self.default_theme.as_deref() {
+            Some("default") | None | Some("") => "vanilla-base",
+            Some(t) => t,
+        }
     }
 
     /// Theme for the homepage. Falls back to default_theme → "vanilla-base".

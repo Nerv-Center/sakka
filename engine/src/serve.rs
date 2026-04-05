@@ -328,10 +328,24 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         db::posts::sync_from_dir(&pool, &content_dir).await?;
 
-        // Restore the default theme from the embedded scaffold on every startup.
-        // The default theme is immutable — always matches the binary version.
+        // Migrate themes/default/ → themes/vanilla-base/ if the old name exists.
+        // The DB migration renames the slug but can't touch the filesystem.
+        {
+            let old_dir = project_dir.join("themes").join("default");
+            let new_dir = project_dir.join("themes").join("vanilla-base");
+            if old_dir.exists() && !new_dir.exists() {
+                if let Err(e) = std::fs::rename(&old_dir, &new_dir) {
+                    tracing::warn!("Failed to rename themes/default → vanilla-base: {}", e);
+                } else {
+                    tracing::info!("Renamed themes/default → themes/vanilla-base");
+                }
+            }
+        }
+
+        // Restore the built-in theme from the embedded scaffold on every startup.
+        // The built-in theme is immutable — always matches the binary version.
         if let Err(e) = crate::commands::restore_default_theme(&project_dir) {
-            tracing::warn!("Failed to restore default theme (non-fatal): {}", e);
+            tracing::warn!("Failed to restore built-in theme (non-fatal): {}", e);
         }
 
         // Write sakka.typ stub so tinymist can resolve `#import "sakka.typ"`.
