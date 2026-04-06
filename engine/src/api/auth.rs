@@ -414,7 +414,7 @@ pub async fn register(
     };
 
     // --- Create user ---
-    let password_for_hash = body.password.clone();
+    let password_for_hash = zeroize::Zeroizing::new(body.password.clone());
     let password_hash = tokio::task::spawn_blocking(move || {
         hash_password(&password_for_hash)
     })
