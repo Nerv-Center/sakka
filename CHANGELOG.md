@@ -2,6 +2,56 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.86.0 - 2026-04-06
+#### Features
+- (**web**) add remix editor page and space editor remix dropdown - (ff05037) - 0xdev
+- (**web**) add remix API client functions and types - (c172951) - 0xdev
+- unified theme resolution + shape and button presets - (efdccf6) - 0xdev
+- image remixes system with focal point - (09d04d7) - 0xdev
+#### Bug Fixes
+- update stale 'default' theme references to 'vanilla-base' - (8892773) - 0xdev
+#### Tests
+- (**engine**) add regression tests for code review fixes - (f324d6f) - 0xdev
+- (**web**) add theme resolution and component E2E tests - (d28129f) - 0xdev
+- (**web**) add remix E2E tests - (7129441) - 0xdev
+
+- - -
+
+## engine-0.83.0 - 2026-04-06
+#### Features
+- (**engine**) add global shape and button component presets - (d90fef1) - 0xdev
+- (**engine**) migrate space themes to theme_assignments - (ebf8c71) - 0xdev
+- (**engine**) add --cover-focal CSS variable to all card presets - (0006e23) - 0xdev
+- (**engine**) resolve remix focal point in build pipeline - (e8ff56e) - 0xdev
+- (**engine**) add remix API handler with CRUD and usage tracking - (87feb48) - 0xdev
+- (**engine**) add media_remixes table and cover_remix_id on spaces - (47c5ffe) - 0xdev
+- unified theme resolution + shape and button presets - (efdccf6) - 0xdev
+- image remixes system with focal point - (09d04d7) - 0xdev
+#### Bug Fixes
+- (**engine**) security + performance fixes from pages/remixes review - (1652382) - 0xdev
+- (**engine**) address code review findings - (26d25ab) - 0xdev
+#### Tests
+- (**engine**) add regression tests for code review fixes - (f324d6f) - 0xdev
+- (**engine**) add shape and button component registry tests - (25c1606) - 0xdev
+- (**engine**) add 9 remix API integration tests - (768e822) - 0xdev
+#### Refactoring
+- (**engine**) per-theme CSS var injection in append_component_vars - (46f35e6) - 0xdev
+- (**engine**) resolve space themes from theme_assignments - (f604fe9) - 0xdev
+
+- - -
+
+## 0.100.0 - 2026-04-06
+### Package updates
+- engine bumped to engine-0.83.0
+- web bumped to web-0.86.0
+### Global changes
+#### Bug Fixes
+- update stale 'default' theme references to 'vanilla-base' - (8892773) - 0xdev
+- ignore sub-directory Cargo.lock files - (858f491) - 0xdev
+- track Cargo.lock and sync workspace version to 0.82.0 - (2dfd82c) - 0xdev
+
+- - -
+
 ## web-0.85.0 - 2026-04-06
 #### Features
 - (**engine**) add contacts-to-pages migration - (4f1918c) - 0xdev
