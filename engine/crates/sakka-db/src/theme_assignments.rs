@@ -85,6 +85,35 @@ pub async fn get_all(pool: &Pool) -> Result<Vec<(String, String)>> {
     Ok(rows)
 }
 
+/// Migrate space-level theme assignments from the `spaces.theme` column
+/// to `theme_assignments` (scope = "space.{slug}"). After migration, the
+/// space's `theme` column is set to NULL.
+///
+/// Idempotent: skips spaces that already have an assignment or have no theme.
+pub async fn migrate_space_themes(pool: &Pool) -> Result<bool> {
+    let spaces = crate::spaces::list(pool).await?;
+    let mut migrated = 0u32;
+    for sr in &spaces {
+        let theme = match sr.theme.as_deref() {
+            Some(t) if !t.is_empty() => t,
+            _ => continue,
+        };
+        let scope = format!("space.{}", sr.slug);
+        // Skip if already assigned.
+        if get(pool, &scope).await?.is_some() {
+            continue;
+        }
+        set(pool, &scope, theme).await?;
+        // Null out the space's theme column.
+        sqlx::query(&q("UPDATE spaces SET theme = NULL WHERE slug = $1"))
+            .bind(&sr.slug)
+            .execute(pool)
+            .await?;
+        migrated += 1;
+    }
+    Ok(migrated > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,5 +228,67 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         set(&pool, "default", "custom").await.unwrap();
         assert_eq!(get_default(&pool).await.unwrap(), "custom");
+    }
+
+    #[tokio::test]
+    async fn migrate_space_themes_moves_to_assignments() {
+        let pool = init_in_memory().await.unwrap();
+        // Create a space with a theme set.
+        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None,
+            theme: Some("dark".into()), space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_display: None, cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None,
+        }).await.unwrap();
+
+        let migrated = migrate_space_themes(&pool).await.unwrap();
+        assert!(migrated);
+
+        // Assignment should exist.
+        assert_eq!(resolve(&pool, "space.blog").await.unwrap(), "dark");
+        // Space theme column should be null.
+        let space = crate::spaces::get(&pool, "blog").await.unwrap().unwrap();
+        assert!(space.theme.is_none());
+    }
+
+    #[tokio::test]
+    async fn migrate_space_themes_idempotent() {
+        let pool = init_in_memory().await.unwrap();
+        // Space with no theme — nothing to migrate.
+        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
+            slug: "plain".into(), name: "Plain".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_display: None, cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None,
+        }).await.unwrap();
+
+        let migrated = migrate_space_themes(&pool).await.unwrap();
+        assert!(!migrated);
+    }
+
+    #[tokio::test]
+    async fn migrate_space_themes_skips_existing_assignment() {
+        let pool = init_in_memory().await.unwrap();
+        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
+            slug: "photos".into(), name: "Photos".into(), description: None,
+            theme: Some("dark".into()), space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_display: None, cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None,
+        }).await.unwrap();
+
+        // Pre-set a different assignment.
+        set(&pool, "space.photos", "light").await.unwrap();
+
+        let migrated = migrate_space_themes(&pool).await.unwrap();
+        assert!(!migrated);
+
+        // Should keep the existing assignment, not overwrite.
+        assert_eq!(resolve(&pool, "space.photos").await.unwrap(), "light");
     }
 }

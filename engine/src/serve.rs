@@ -322,6 +322,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             Err(e) => tracing::warn!("Contacts migration failed (non-fatal): {e}"),
         }
 
+        // Migrate space themes from spaces.theme column to theme_assignments (idempotent).
+        match db::theme_assignments::migrate_space_themes(&pool).await {
+            Ok(true) => tracing::info!("Migrated space themes to theme_assignments"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("Space theme migration failed (non-fatal): {e}"),
+        }
+
         let content_dir = project_dir.join("content");
 
         // Ingest space/category TOML config into DB on first boot (idempotent).
