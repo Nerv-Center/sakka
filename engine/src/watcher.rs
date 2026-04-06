@@ -137,7 +137,15 @@ pub fn watch_and_rebuild(
                 }
                 PreloadedConfig { spaces, categories }
             };
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, &[], canary.as_deref(), false, Some(&preloaded)) {
+            // Load standalone pages from DB for watcher rebuilds.
+            let standalone_pages: Vec<builder::PageData> = {
+                let rows = handle.block_on(db::pages::list_full(&pool)).unwrap_or_default();
+                rows.into_iter().map(|r| builder::PageData {
+                    slug: r.slug, title: r.title, mode: r.mode,
+                    body: r.body, layout: r.layout, in_nav: r.in_nav,
+                }).collect()
+            };
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), false, Some(&preloaded)) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");

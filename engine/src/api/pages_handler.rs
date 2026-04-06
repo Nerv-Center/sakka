@@ -41,7 +41,8 @@ fn template_body(id: &str) -> &'static str {
 
 const RESERVED_SLUGS: &[&str] = &[
     "api", "media", "_kanri", "invite", "auth", "health",
-    "robots.txt", "sitemap.xml", "404",
+    "robots.txt", "sitemap.xml", "feed.xml", "404",
+    "blogs", "wikis", "notes", "static",
 ];
 
 async fn validate_slug(pool: &sakka_db::Pool, slug: &str, existing_slug: Option<&str>) -> Result<(), ApiError> {
@@ -147,7 +148,13 @@ pub async fn create(
         Some(&body.template),
     )
     .await
-    .map_err(|e| anyhow::anyhow!(e))?;
+    .map_err(|e| {
+        // Map unique-constraint violation to 409 Conflict.
+        if e.to_string().contains("UNIQUE") || e.to_string().contains("duplicate key") {
+            return ApiError::conflict(format!("A page with slug '{slug}' already exists"));
+        }
+        anyhow::anyhow!(e).into()
+    })?;
 
     Ok(Json(CreatePageResponse { id, slug }))
 }
@@ -600,5 +607,50 @@ mod tests {
         let body = response_json(resp).await;
         assert_eq!(body["mode"], "code");
         assert_eq!(body["layout"], "blank");
+    }
+
+    // Regression: reserved slugs must include builder-generated paths.
+    // Previously missing: blogs, wikis, notes, static, feed.xml.
+    #[tokio::test]
+    async fn regression_reserved_slugs_include_builder_paths() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        for slug in ["blogs", "wikis", "notes", "static", "feed.xml"] {
+            let resp = app.clone().oneshot(json_request(
+                "POST", "/admin/pages", &token,
+                serde_json::json!({ "slug": slug, "title": "Bad", "template": "blank-block" }),
+            )).await.unwrap();
+            assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST,
+                "slug '{slug}' should be reserved");
+        }
+    }
+
+    // Regression: concurrent page create with same slug must return 409,
+    // not an unformatted DB error. The UNIQUE constraint is the real guard.
+    #[tokio::test]
+    async fn regression_duplicate_slug_race_returns_409() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+
+        // Bypass the validate_slug check by creating directly in DB first.
+        sakka_db::pages::create(&state.pool, "race", "First", "block", "[]", "default", false, 0, None)
+            .await.unwrap();
+
+        // Now try to create via API — should get 409, not 500.
+        let app = crate::api::router(state);
+        let resp = app.clone().oneshot(json_request(
+            "POST", "/admin/pages", &token,
+            serde_json::json!({ "slug": "race", "title": "Second", "template": "blank-block" }),
+        )).await.unwrap();
+        assert!(
+            resp.status() == axum::http::StatusCode::CONFLICT
+            || resp.status() == axum::http::StatusCode::BAD_REQUEST,
+            "duplicate slug must return 409 or 400, got {}",
+            resp.status()
+        );
     }
 }

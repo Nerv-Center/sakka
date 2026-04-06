@@ -1921,6 +1921,83 @@ mod tests {
         }
     }
 
+    // ── Block renderer security regression tests ─────────────────────
+
+    // Regression: escape_attr must escape quotes to prevent attribute breakout.
+    // Previously used ammonia::clean which does NOT escape attribute contexts.
+    #[test]
+    fn regression_escape_attr_prevents_attribute_injection() {
+        let malicious = r#"" onclick="alert(1)"#;
+        let escaped = escape_attr(malicious);
+        assert!(!escaped.contains('"'), "double quotes must be escaped");
+        assert!(escaped.contains("&quot;"));
+    }
+
+    #[test]
+    fn regression_escape_attr_handles_all_special_chars() {
+        assert_eq!(escape_attr("<script>"), "&lt;script&gt;");
+        assert_eq!(escape_attr("a&b"), "a&amp;b");
+        assert_eq!(escape_attr("it's"), "it&#x27;s");
+        assert_eq!(escape_attr("normal text"), "normal text");
+    }
+
+    // Regression: width in image block must reject CSS injection.
+    // Previously passed through ammonia which doesn't sanitize CSS values.
+    #[test]
+    fn regression_sanitize_css_dimension_rejects_injection() {
+        // Valid values pass through
+        assert_eq!(sanitize_css_dimension("100px"), "100px");
+        assert_eq!(sanitize_css_dimension("50%"), "50%");
+        assert_eq!(sanitize_css_dimension("auto"), "auto");
+        assert_eq!(sanitize_css_dimension("10.5rem"), "10.5rem");
+
+        // Injection attempts are rejected (returns empty)
+        assert_eq!(sanitize_css_dimension(r#"100px" onload="alert(1)"#), "");
+        assert_eq!(sanitize_css_dimension("100px; background: red"), "");
+        assert_eq!(sanitize_css_dimension("expression(alert(1))"), "");
+    }
+
+    // Regression: render_block_image uses escape_attr for src/alt, not ammonia.
+    // The attack: a " in the value breaks out of the attribute, allowing
+    // injection of new attributes like onload=. After escaping, " becomes
+    // &quot; which the browser treats as literal text inside the attribute.
+    #[test]
+    fn regression_image_block_escapes_attributes() {
+        let block = serde_json::json!({
+            "type": "image",
+            "src": "photo\"onload=alert(1).jpg",
+            "alt": "desc\"onclick=alert(2)",
+            "caption": "",
+        });
+        let mut html = String::new();
+        render_block_image(&mut html, &block);
+        // The raw " must be escaped to &quot; so the attribute doesn't break out
+        assert!(html.contains("&quot;"), "quotes must be entity-escaped");
+        // The attribute value must be fully enclosed in quotes — no unquoted onload
+        // after the src attribute. Count quote pairs to verify structure.
+        assert!(html.contains(r#"src="/media/photo&quot;onload=alert(1).jpg""#),
+            "src must contain escaped quote, not a real attribute break");
+        assert!(html.contains(r#"alt="desc&quot;onclick=alert(2)""#),
+            "alt must contain escaped quote");
+    }
+
+    // Regression: render_block_links uses escape_attr for href, not ammonia.
+    #[test]
+    fn regression_links_block_escapes_href() {
+        let block = serde_json::json!({
+            "type": "links",
+            "items": [{ "label": "Click", "url": "https://evil.com\" onclick=\"alert(1)", "icon": "" }]
+        });
+        let mut html = String::new();
+        render_block_links(&mut html, &block);
+        // The " in the URL must be escaped so the href attribute doesn't break.
+        // The escaped href value should be fully contained within quotes.
+        assert!(html.contains("&quot;"), "quotes must be entity-escaped in href");
+        assert!(html.contains(
+            r#"href="https://evil.com&quot; onclick=&quot;alert(1)"#
+        ), "href must contain escaped quotes, not break into a real onclick attribute");
+    }
+
     mod proptests {
         use super::*;
         use proptest::prelude::*;
@@ -2018,6 +2095,36 @@ pub struct PageNavEntry {
     pub path: String,
 }
 
+/// Escape a string for use inside an HTML attribute value.
+///
+/// Unlike `ammonia::clean` (which sanitizes HTML body content), this
+/// escapes the 5 characters that can break out of a quoted attribute:
+/// `"`, `'`, `&`, `<`, `>`.
+fn escape_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '"'  => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            '&'  => out.push_str("&amp;"),
+            '<'  => out.push_str("&lt;"),
+            '>'  => out.push_str("&gt;"),
+            _    => out.push(c),
+        }
+    }
+    out
+}
+
+/// Validate and sanitize a CSS dimension value (e.g. "100px", "50%", "auto").
+/// Returns the value if valid, or an empty string if it contains suspicious chars.
+fn sanitize_css_dimension(s: &str) -> &str {
+    if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '%' || c == '-') {
+        s
+    } else {
+        ""
+    }
+}
+
 /// Render block-mode page body from JSON blocks to HTML.
 pub fn render_blocks(blocks_json: &str) -> String {
     let blocks: Vec<serde_json::Value> = serde_json::from_str(blocks_json)
@@ -2062,14 +2169,15 @@ fn render_block_image(out: &mut String, block: &serde_json::Value) {
 
     out.push_str("<figure class=\"page-block page-block--image\">");
     out.push_str("<img src=\"/media/");
-    out.push_str(&ammonia::clean(src));
+    out.push_str(&escape_attr(src));
     out.push_str("\" alt=\"");
-    out.push_str(&ammonia::clean(alt));
+    out.push_str(&escape_attr(alt));
     out.push('"');
     if let Some(width) = block["width"].as_str() {
-        if !width.is_empty() {
+        let safe_width = sanitize_css_dimension(width);
+        if !safe_width.is_empty() {
             out.push_str(" style=\"max-width:");
-            out.push_str(&ammonia::clean(width));
+            out.push_str(safe_width);
             out.push('"');
         }
     }
@@ -2096,16 +2204,16 @@ fn render_block_links(out: &mut String, block: &serde_json::Value) {
         let icon = item["icon"].as_str().unwrap_or("");
 
         out.push_str("<a href=\"");
-        out.push_str(&ammonia::clean(url));
+        out.push_str(&escape_attr(url));
         out.push_str("\" class=\"contacts-link\" target=\"_blank\" rel=\"noopener noreferrer\">");
         if !icon.is_empty() {
             if icon.starts_with("/media/") || icon.starts_with("http") {
                 out.push_str("<img class=\"contacts-icon\" src=\"");
-                out.push_str(&ammonia::clean(icon));
+                out.push_str(&escape_attr(icon));
                 out.push_str("\" alt=\"\" loading=\"lazy\">");
             } else {
                 out.push_str("<span class=\"contact-icon contact-icon--");
-                out.push_str(&ammonia::clean(icon));
+                out.push_str(&escape_attr(icon));
                 out.push_str("\"></span>");
             }
         } else {
