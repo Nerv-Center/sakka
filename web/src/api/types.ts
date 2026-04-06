@@ -11,6 +11,7 @@ export interface SpaceInfo {
   layout: string | null
   cover: string | null
   cover_display: string | null
+  cover_remix_id: number | null
   visibility: string
   default_visibility: string | null
   default_license: string | null
@@ -36,6 +37,7 @@ export interface UpdateSpace {
   layout?: string
   cover?: string
   cover_display?: string
+  cover_remix_id?: number
   visibility?: string
   default_visibility?: string
   default_license?: string
@@ -792,4 +794,30 @@ export interface UpdatePageRequest {
   layout: 'default' | 'blank'
   in_nav: boolean
   nav_order: number
+}
+
+// --- Image Remixes ---
+
+export interface Remix {
+  id: number
+  filename: string
+  label: string
+  transforms: string
+  created_at: number
+  updated_at: number
+}
+
+export interface CreateRemixRequest {
+  filename: string
+  label: string
+  transforms: Record<string, unknown>
+}
+
+export interface UpdateRemixRequest {
+  label: string
+  transforms: Record<string, unknown>
+}
+
+export interface RemixUsage {
+  spaces: string[]
 }
