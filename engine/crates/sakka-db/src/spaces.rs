@@ -11,6 +11,7 @@ pub struct SpaceRow {
     pub sections_json: Option<String>,
     pub cover: Option<String>,
     pub cover_display: Option<String>,
+    pub cover_remix_id: Option<i64>,
     pub visibility: String,
     pub default_visibility: Option<String>,
     pub default_license: Option<String>,
@@ -23,8 +24,8 @@ pub struct SpaceRow {
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
-                cover, cover_display, visibility, default_visibility, default_license,
-                sort_order, backend_name
+                cover, cover_display, cover_remix_id, visibility, default_visibility,
+                default_license, sort_order, backend_name
          FROM spaces ORDER BY sort_order, name"),
     )
     .fetch_all(pool)
@@ -34,8 +35,8 @@ pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
 pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
-                cover, cover_display, visibility, default_visibility, default_license,
-                sort_order, backend_name
+                cover, cover_display, cover_remix_id, visibility, default_visibility,
+                default_license, sort_order, backend_name
          FROM spaces WHERE slug = $1"),
     )
     .bind(slug)
@@ -46,9 +47,9 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
 pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
-            sections_json, cover, cover_display, visibility, default_visibility,
-            default_license, sort_order, backend_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)"),
+            sections_json, cover, cover_display, cover_remix_id, visibility,
+            default_visibility, default_license, sort_order, backend_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)"),
     )
     .bind(&row.slug)
     .bind(&row.name)
@@ -59,6 +60,7 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.sections_json)
     .bind(&row.cover)
     .bind(&row.cover_display)
+    .bind(row.cover_remix_id)
     .bind(&row.visibility)
     .bind(&row.default_visibility)
     .bind(&row.default_license)
@@ -73,9 +75,9 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     sqlx::query(
         &q("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
             layout = $5, sections_json = $6, cover = $7, cover_display = $8,
-            visibility = $9, default_visibility = $10, default_license = $11,
-            sort_order = $12, backend_name = $13
-         WHERE slug = $14"),
+            cover_remix_id = $9, visibility = $10, default_visibility = $11,
+            default_license = $12, sort_order = $13, backend_name = $14
+         WHERE slug = $15"),
     )
     .bind(&row.name)
     .bind(&row.description)
@@ -85,6 +87,7 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.sections_json)
     .bind(&row.cover)
     .bind(&row.cover_display)
+    .bind(row.cover_remix_id)
     .bind(&row.visibility)
     .bind(&row.default_visibility)
     .bind(&row.default_license)
@@ -206,6 +209,7 @@ pub async fn ingest_from_filesystem(
             sections_json,
             cover,
             cover_display,
+            cover_remix_id: None,
             visibility,
             default_visibility,
             default_license,
@@ -290,6 +294,7 @@ mod tests {
             sections_json: None,
             cover: None,
             cover_display: Some("dominant".into()),
+            cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -539,6 +544,7 @@ mod tests {
             sections_json: None,
             cover: None,
             cover_display: None,
+            cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
