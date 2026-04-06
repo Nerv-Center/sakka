@@ -60,15 +60,12 @@ pub struct SiteConfig {
     /// Show license badge/icon in the license footer (DB-only). Defaults to true.
     #[serde(default = "default_true", skip_serializing)]
     pub show_license_badge: bool,
-    /// Contacts page URL path (DB-only). Empty if not configured or not shown in nav.
-    #[serde(default, skip_serializing)]
-    pub contacts_path: String,
-    /// Contacts page nav label (DB-only).
-    #[serde(default, skip_serializing)]
-    pub contacts_label: String,
     /// Custom navigation links (DB-only, JSON deserialized).
     #[serde(default, skip_serializing)]
     pub nav_links: Vec<NavLink>,
+    /// Standalone pages shown in navigation (DB-only, populated by builder).
+    #[serde(default, skip_serializing)]
+    pub nav_pages: Vec<NavLink>,
     /// Logo image URL, relative to /media/ (DB-only).
     #[serde(default, skip_serializing)]
     pub logo_url: String,
@@ -841,9 +838,8 @@ backend = "local"
             admin_bar_style: None,
             show_license_footer: true,
             show_license_badge: true,
-            contacts_path: String::new(),
-            contacts_label: String::new(),
             nav_links: vec![],
+            nav_pages: vec![],
             logo_url: String::new(),
             logo_position: String::new(),
             logo_size: String::new(),

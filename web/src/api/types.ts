@@ -223,11 +223,6 @@ export interface UpdateSettings {
   show_license_badge?: boolean
   nav_links?: string
   footer_text?: string
-  contacts_links?: string
-  contacts_path?: string
-  contacts_title?: string
-  contacts_bio?: string
-  contacts_in_nav?: boolean
   logo_url?: string
   logo_position?: string
   logo_size?: string
@@ -756,4 +751,45 @@ export interface AuditEntry {
   detail: string | null
   ip_addr: string | null
   created_at: number
+}
+
+// --- Standalone Pages ---
+
+export interface PageSummary {
+  id: number
+  slug: string
+  title: string
+  mode: 'block' | 'code'
+  layout: 'default' | 'blank'
+  in_nav: boolean
+  nav_order: number
+  template: string | null
+  created_at: number
+  updated_at: number
+}
+
+export interface PageFull extends PageSummary {
+  body: string
+}
+
+export interface PageTemplate {
+  id: string
+  name: string
+  mode: string
+  layout: string
+}
+
+export interface CreatePageRequest {
+  slug: string
+  title: string
+  template: string
+}
+
+export interface UpdatePageRequest {
+  title: string
+  mode: 'block' | 'code'
+  body: unknown
+  layout: 'default' | 'blank'
+  in_nav: boolean
+  nav_order: number
 }

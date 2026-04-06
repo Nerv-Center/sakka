@@ -18,12 +18,13 @@ use sakka_content::render::pages;
 use sakka_content::render::sitemap;
 use sakka_content::render::templates::TemplateEngine;
 
-/// Contacts page data passed from the async build layer.
-pub struct ContactsPageData {
-    pub path: String,
+/// Standalone page data passed from the async build layer.
+pub struct PageData {
+    pub slug: String,
     pub title: String,
-    pub bio: String,
-    pub links_json: String,
+    pub mode: String,
+    pub body: String,
+    pub layout: String,
     pub in_nav: bool,
 }
 
@@ -34,19 +35,23 @@ pub fn build(
     overrides: &sakka_db::settings::SiteOverrides,
     spoiler_labels_json: &str,
     home_sections: &str,
-    contacts: Option<&ContactsPageData>,
+    standalone_pages: &[PageData],
     canary_secret: Option<&str>,
     minify: bool,
     preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
-    // Set contacts page nav info on config so templates can render a nav link
-    if let Some(cp) = contacts
-        && cp.in_nav {
-            config.contacts_path = format!("/{}", cp.path.trim_matches('/'));
-            config.contacts_label = cp.title.clone();
+    // Set standalone pages nav entries on config
+    for p in standalone_pages {
+        if p.in_nav {
+            config.nav_pages.push(sakka_content::config::NavLink {
+                label: p.title.clone(),
+                url: p.slug.clone(),
+                icon: String::new(),
+            });
         }
+    }
     // Custom nav links are set on config by build_async before calling build()
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
@@ -218,18 +223,21 @@ pub fn build(
     let not_found_html = pages::render_404(&templates, &graph)?;
     std::fs::write(output_dir.join("404.html"), bar(&not_found_html, None, None, "/404"))?;
 
-    // Contacts page (linktree-style)
-    if let Some(cp) = contacts {
-        let links: Vec<pages::ContactLink> = serde_json::from_str(&cp.links_json)
-            .unwrap_or_default();
-        if !links.is_empty()
-            && let Ok(html) = pages::render_contacts(&templates, &graph, &cp.title, &cp.bio, &links) {
-                let path = cp.path.trim_matches('/');
-                let dir = output_dir.join(path);
-                std::fs::create_dir_all(&dir)?;
-                let page_path = format!("/{}", path);
-                std::fs::write(dir.join("index.html"), bar(&html, None, None, &page_path))?;
-            }
+    // Standalone pages
+    for p in standalone_pages {
+        let slug = p.slug.trim_matches('/');
+        if p.layout == "blank" && p.mode == "code" {
+            // Code mode + blank layout: write raw HTML directly.
+            let dir = output_dir.join(slug);
+            std::fs::create_dir_all(&dir)?;
+            let page_path = format!("/{slug}");
+            std::fs::write(dir.join("index.html"), bar(&p.body, None, None, &page_path))?;
+        } else if let Ok(html) = pages::render_page(&templates, &graph, &p.title, &p.mode, &p.body) {
+            let dir = output_dir.join(slug);
+            std::fs::create_dir_all(&dir)?;
+            let page_path = format!("/{slug}");
+            std::fs::write(dir.join("index.html"), bar(&html, None, None, &page_path))?;
+        }
     }
 
     // Directory pages (only rendered when spaces of that type exist)
@@ -1233,24 +1241,19 @@ pub async fn build_async(
         }
     }
 
-    // Contacts page data
-    let contacts_data = {
-        use sakka_db::settings as s;
-        let links = s::get(&pool, s::CONTACTS_LINKS).await.ok().flatten();
-        let path = s::get(&pool, s::CONTACTS_PATH).await.ok().flatten();
-        match links {
-            Some(links_json) if !links_json.is_empty() && links_json != "[]" => {
-                Some(ContactsPageData {
-                    path: path.unwrap_or_else(|| "contact".into()),
-                    title: s::get(&pool, s::CONTACTS_TITLE).await.ok().flatten().unwrap_or_else(|| "Contact".into()),
-                    bio: s::get(&pool, s::CONTACTS_BIO).await.ok().flatten().unwrap_or_default(),
-                    links_json,
-                    in_nav: s::get(&pool, s::CONTACTS_IN_NAV).await.ok().flatten().map(|v| v == "true").unwrap_or(false),
-                })
-            }
-            _ => None,
-        }
+    // Standalone pages
+    let standalone_pages: Vec<PageData> = {
+        let rows = sakka_db::pages::list_full(&pool).await.unwrap_or_default();
+        rows.into_iter().map(|r| PageData {
+            slug: r.slug,
+            title: r.title,
+            mode: r.mode,
+            body: r.body,
+            layout: r.layout,
+            in_nav: r.in_nav,
+        }).collect()
     };
+
     // Pre-load space/category metadata from DB for the content graph
     let preloaded = {
         use sakka_content::content::graph::PreloadedConfig;
@@ -1301,7 +1304,7 @@ pub async fn build_async(
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
-            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify, Some(&preloaded));
+            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded));
             let _ = tx.send(result);
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
@@ -1853,9 +1856,8 @@ mod tests {
             admin_bar_style: None,
             show_license_footer: true,
             show_license_badge: true,
-            contacts_path: String::new(),
-            contacts_label: String::new(),
             nav_links: vec![],
+            nav_pages: vec![],
             logo_url: String::new(),
             logo_position: String::new(),
             logo_size: String::new(),

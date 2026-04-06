@@ -32,6 +32,7 @@ pub mod git_handler;
 pub mod layout;
 pub mod lib_handler;
 pub mod lsp;
+pub mod pages_handler;
 pub mod media;
 pub mod media_config;
 pub mod packages;
@@ -567,6 +568,12 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/firewall/move-to-allow",  post(firewall_handler::move_to_allow))
         .route("/admin/crawlers/robots-preview", get(crawlers_handler::robots_preview))
         .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
+        .route("/admin/pages",                  get(pages_handler::list).post(pages_handler::create))
+        .route("/admin/pages/templates",        get(pages_handler::list_templates))
+        .route("/admin/pages/{slug}",
+            get(pages_handler::get_one)
+            .put(pages_handler::update)
+            .delete(pages_handler::delete))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
         .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))

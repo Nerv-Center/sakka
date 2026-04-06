@@ -56,7 +56,7 @@ const appearanceItems = computed(() => {
       { to: `/themes/${slug}/portal`,     label: 'Portal',      icon: 'i-carbon-home', indent: true },
       { to: '/layout',                    label: t('nav.layout'),   icon: 'i-carbon-grid' },
       { to: '/snippets',                  label: t('nav.snippets'), icon: 'i-carbon-terminal' },
-      { to: '/contacts',                  label: t('nav.contacts'), icon: 'i-carbon-email' },
+      { to: '/pages',                      label: 'Pages',           icon: 'i-carbon-document-blank' },
     ]
   }
   // Not in workspace — show flat list
@@ -64,7 +64,7 @@ const appearanceItems = computed(() => {
     { to: '/themes',   label: t('nav.themes'),   icon: 'i-carbon-paint-brush' },
     { to: '/layout',   label: t('nav.layout'),   icon: 'i-carbon-grid' },
     { to: '/snippets', label: t('nav.snippets'), icon: 'i-carbon-terminal' },
-    { to: '/contacts', label: t('nav.contacts'), icon: 'i-carbon-email' },
+    { to: '/pages',    label: 'Pages',            icon: 'i-carbon-document-blank' },
   ]
 })
 

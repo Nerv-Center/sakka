@@ -73,12 +73,6 @@ pub struct UpdateSettings {
     pub nav_links: Option<String>,
     // Footer text (stored in DB)
     pub footer_text: Option<String>,
-    // Contacts page (linktree-style, stored in DB)
-    pub contacts_links: Option<String>,
-    pub contacts_path: Option<String>,
-    pub contacts_title: Option<String>,
-    pub contacts_bio: Option<String>,
-    pub contacts_in_nav: Option<bool>,
     // Header branding (stored in DB)
     pub logo_url: Option<String>,
     pub logo_position: Option<String>,
@@ -257,29 +251,6 @@ pub async fn update_settings(
     if let Some(ref text) = payload.footer_text {
         s::set(&state.pool, s::SITE_FOOTER_TEXT, text).await?;
     }
-    // --- Contacts page ---
-    if let Some(ref links_json) = payload.contacts_links {
-        // Validate JSON array structure
-        let _: Vec<serde_json::Value> = serde_json::from_str(links_json)
-            .map_err(|e| ApiError::bad_request(format!("invalid contacts links JSON: {e}")))?;
-        s::set(&state.pool, s::CONTACTS_LINKS, links_json).await?;
-    }
-    if let Some(ref path) = payload.contacts_path {
-        let clean = path.trim_matches('/');
-        if !clean.is_empty() && clean.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            s::set(&state.pool, s::CONTACTS_PATH, clean).await?;
-        }
-    }
-    if let Some(ref title) = payload.contacts_title {
-        s::set(&state.pool, s::CONTACTS_TITLE, title).await?;
-    }
-    if let Some(ref bio) = payload.contacts_bio {
-        s::set(&state.pool, s::CONTACTS_BIO, bio).await?;
-    }
-    if let Some(v) = payload.contacts_in_nav {
-        s::set(&state.pool, s::CONTACTS_IN_NAV, if v { "true" } else { "false" }).await?;
-    }
-
     // --- Header branding ---
     if let Some(ref url) = payload.logo_url {
         s::set(&state.pool, s::HEADER_LOGO_URL, url).await?;

@@ -30,7 +30,7 @@ fn main() -> Result<()> {
             &sakka_db::settings::SiteOverrides::default(),
             &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
             r#"[{"type":"spaces"}]"#,
-            None, // No contacts page in CLI build (no DB access)
+            &[],  // No standalone pages in CLI build (no DB access)
             None, // No canary in CLI build (no DB access)
             true, // minify
             None, // No preloaded DB data in CLI build (reads TOML)

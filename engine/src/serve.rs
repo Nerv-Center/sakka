@@ -315,6 +315,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             tracing::warn!("Failed to seed site settings into DB (non-fatal): {}", e);
         }
 
+        // Migrate contacts page from settings keys to pages table (idempotent).
+        match db::pages::migrate_contacts_to_pages(&pool).await {
+            Ok(true) => tracing::info!("Migrated contacts page to standalone pages system"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("Contacts migration failed (non-fatal): {e}"),
+        }
+
         let content_dir = project_dir.join("content");
 
         // Ingest space/category TOML config into DB on first boot (idempotent).
