@@ -757,3 +757,44 @@ export interface AuditEntry {
   ip_addr: string | null
   created_at: number
 }
+
+// --- Standalone Pages ---
+
+export interface PageSummary {
+  id: number
+  slug: string
+  title: string
+  mode: 'block' | 'code'
+  layout: 'default' | 'blank'
+  in_nav: boolean
+  nav_order: number
+  template: string | null
+  created_at: number
+  updated_at: number
+}
+
+export interface PageFull extends PageSummary {
+  body: string
+}
+
+export interface PageTemplate {
+  id: string
+  name: string
+  mode: string
+  layout: string
+}
+
+export interface CreatePageRequest {
+  slug: string
+  title: string
+  template: string
+}
+
+export interface UpdatePageRequest {
+  title: string
+  mode: 'block' | 'code'
+  body: unknown
+  layout: 'default' | 'blank'
+  in_nav: boolean
+  nav_order: number
+}

@@ -30,6 +30,11 @@ import type {
   UserEntry,
   PermissionEntry,
   AuditEntry,
+  PageSummary,
+  PageFull,
+  PageTemplate,
+  CreatePageRequest,
+  UpdatePageRequest,
 } from './types'
 import { removeToken } from '@/utils/auth'
 
@@ -1041,4 +1046,38 @@ export function updateUserPreferences(preferences: Record<string, string>): Prom
     method: 'PUT',
     body: JSON.stringify({ preferences }),
   })
+}
+
+// ── Standalone Pages ──────────────────────────────────────────────────
+
+export function listPages(): Promise<PageSummary[]> {
+  return request('/admin/pages')
+}
+
+export function getPage(slug: string): Promise<PageFull> {
+  return request(`/admin/pages/${e(slug)}`)
+}
+
+export function createPage(data: CreatePageRequest): Promise<{ id: number; slug: string }> {
+  return request('/admin/pages', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updatePage(slug: string, data: UpdatePageRequest): Promise<PageFull> {
+  return request(`/admin/pages/${e(slug)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deletePage(slug: string): Promise<{ deleted: string }> {
+  return request(`/admin/pages/${e(slug)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function listPageTemplates(): Promise<PageTemplate[]> {
+  return request('/admin/pages/templates')
 }
