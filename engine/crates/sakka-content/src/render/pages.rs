@@ -56,6 +56,7 @@ struct SpaceView {
     latest_post: Option<PostPreview>,
     cover: String,
     cover_display: String,
+    cover_focal: String,
 }
 
 #[derive(Serialize)]
@@ -662,6 +663,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
+            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -693,6 +695,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
+            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -724,6 +727,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
+            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -813,6 +817,7 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 latest_post: latest_post_preview(graph, *sub_id),
                 cover: data.config.cover.clone().unwrap_or_default(),
                 cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
+                cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             }
         })
         .collect()
@@ -1065,6 +1070,7 @@ fn render_blog_space_index(
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
+            cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
         },
     );
     ctx.insert(
@@ -1150,6 +1156,7 @@ fn render_wiki_index(
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
+            cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
         },
     );
     ctx.insert("pages", &pages);
@@ -1251,6 +1258,7 @@ fn render_notes_index(
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
+            cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
         },
     );
 

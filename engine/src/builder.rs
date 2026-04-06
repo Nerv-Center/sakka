@@ -1267,6 +1267,17 @@ pub async fn build_async(
         for sr in &space_rows {
             let sections = sr.sections_json.as_deref()
                 .and_then(|json| serde_json::from_str(json).ok());
+            // Resolve cover focal point from linked remix.
+            let cover_focal = if let Some(rid) = sr.cover_remix_id {
+                sakka_db::media_remixes::get(&pool, rid).await.ok().flatten()
+                    .and_then(|r| {
+                        let t: serde_json::Value = serde_json::from_str(&r.transforms).ok()?;
+                        t.get("focal")?.as_str().map(|s| s.to_string())
+                    })
+            } else {
+                None
+            };
+
             spaces.insert(sr.slug.clone(), SpaceConfig {
                 name: sr.name.clone(),
                 description: sr.description.clone(),
@@ -1276,6 +1287,7 @@ pub async fn build_async(
                 sections,
                 cover: sr.cover.clone(),
                 cover_display: sr.cover_display.clone(),
+                cover_focal,
                 visibility: sr.visibility.clone(),
                 default_visibility: sr.default_visibility.clone(),
                 default_license: sr.default_license.clone(),

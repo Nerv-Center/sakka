@@ -22,6 +22,10 @@ pub struct SpaceConfig {
     /// Defaults to "dominant".
     #[serde(default)]
     pub cover_display: Option<String>,
+    /// Cover image focal point from a linked remix (e.g. "30% 20%").
+    /// Set by the builder from the remix's transforms. Not stored in TOML.
+    #[serde(default, skip_serializing)]
+    pub cover_focal: Option<String>,
     /// Space visibility: "public" (default), "unlisted", "private".
     #[serde(default = "default_visibility")]
     pub visibility: String,
