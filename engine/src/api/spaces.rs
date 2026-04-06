@@ -24,6 +24,7 @@ pub struct SpaceInfo {
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,
+    cover_remix_id: Option<i64>,
     visibility: String,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -46,6 +47,7 @@ fn space_info_from_row(row: SpaceRow) -> SpaceInfo {
         sections,
         cover: row.cover,
         cover_display: row.cover_display,
+        cover_remix_id: row.cover_remix_id,
         visibility: row.visibility,
         default_visibility: row.default_visibility,
         default_license: row.default_license,
@@ -84,6 +86,7 @@ pub struct CreateSpace {
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,
+    cover_remix_id: Option<i64>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -123,6 +126,7 @@ pub async fn create(
         sections_json,
         cover: payload.cover,
         cover_display: payload.cover_display,
+        cover_remix_id: payload.cover_remix_id,
         visibility: payload.visibility.unwrap_or_else(|| "public".into()),
         default_visibility: payload.default_visibility,
         default_license: payload.default_license,
@@ -171,6 +175,7 @@ pub struct UpdateSpace {
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,
+    cover_remix_id: Option<i64>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -215,6 +220,10 @@ pub async fn update(
     }
     if let Some(cd) = payload.cover_display {
         row.cover_display = if cd.is_empty() { None } else { Some(cd) };
+    }
+    // cover_remix_id: 0 or absent = clear, positive = set
+    if let Some(rid) = payload.cover_remix_id {
+        row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
     }
     if let Some(vis) = payload.visibility
         && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str()) {

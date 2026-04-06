@@ -33,6 +33,7 @@ pub mod layout;
 pub mod lib_handler;
 pub mod lsp;
 pub mod pages_handler;
+pub mod remix_handler;
 pub mod media;
 pub mod media_config;
 pub mod packages;
@@ -557,6 +558,13 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/media/migrate",            post(media::migrate))
         .route("/admin/media/download-zip",      post(media::download_zip))
         .route("/admin/media/usage/{*filename}", get(media::usage))
+        .route("/admin/remixes",              post(remix_handler::create))
+        .route("/admin/remixes/by-file/{*filename}", get(remix_handler::list_for_file))
+        .route("/admin/remixes/{id}",
+            get(remix_handler::get_one)
+            .put(remix_handler::update)
+            .delete(remix_handler::delete))
+        .route("/admin/remixes/{id}/usage",   get(remix_handler::usage))
         .route("/admin/honeypot",             get(honeypot_handler::list))
         .route("/admin/honeypot/{ip}",        axum::routing::delete(honeypot_handler::unblock))
         .route("/admin/firewall",             get(firewall_handler::get_status))
