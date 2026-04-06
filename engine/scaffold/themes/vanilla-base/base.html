@@ -63,9 +63,6 @@
         {% elif nav_notes | length > 1 %}
             <li><a href="{{ site.base_url }}/notes/">Notes</a></li>
         {% endif %}
-        {% if site.contacts_path %}
-            <li><a href="{{ site.base_url }}{{ site.contacts_path }}/">{{ site.contacts_label }}</a></li>
-        {% endif %}
         {% for page in site.nav_pages %}
             <li><a href="{{ site.base_url }}/{{ page.url }}/">{{ page.label }}</a></li>
         {% endfor %}

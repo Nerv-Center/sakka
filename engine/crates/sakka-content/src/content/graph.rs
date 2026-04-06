@@ -745,8 +745,6 @@ mod tests {
             admin_bar_style: None,
             show_license_footer: true,
             show_license_badge: true,
-            contacts_path: String::new(),
-            contacts_label: String::new(),
             nav_links: vec![],
             nav_pages: vec![],
             logo_url: String::new(),
