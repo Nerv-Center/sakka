@@ -206,12 +206,30 @@ static COMPONENTS: &[ComponentDef] = &[
         name:        "cards",
         label:       "Cards",
         icon:        "i-carbon-tile",
-        description: "Shape, depth, and border treatment for post cards, space cards, and other card-style elements.",
+        description: "Depth, border, and image treatment for post cards, space cards, and other card-style elements. Shape comes from the global Shape preset.",
         keys: &[
-            KeyDef { key: "shape",       kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft"     },
             KeyDef { key: "depth",        kind: ValueKind::Enum { variants: &["flat", "subtle", "elevated"] }, default: "subtle"  },
             KeyDef { key: "borders",      kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
             KeyDef { key: "image_style",  kind: ValueKind::Enum { variants: &["none", "glass", "dominant", "banner", "tint", "cutout"] }, default: "dominant" },
+        ],
+    },
+    ComponentDef {
+        name:        "shape",
+        label:       "Shape",
+        icon:        "i-carbon-shape-join",
+        description: "Global border radius preset. Applies to cards, buttons, inputs, tags, and other UI elements.",
+        keys: &[
+            KeyDef { key: "preset", kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft" },
+        ],
+    },
+    ComponentDef {
+        name:        "buttons",
+        label:       "Buttons",
+        icon:        "i-carbon-touch-1",
+        description: "Depth and border treatment for buttons. Shape comes from the global Shape preset.",
+        keys: &[
+            KeyDef { key: "depth",   kind: ValueKind::Enum { variants: &["flat", "subtle", "raised"] }, default: "subtle" },
+            KeyDef { key: "borders", kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
         ],
     },
 ];
@@ -1447,5 +1465,54 @@ mod tests {
             Path("spoiler".into()), no_theme(), Json(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    // ── Shape + Button component registry tests ──────────────────────
+
+    #[test]
+    fn test_registry_contains_shape() {
+        let def = find_component("shape").unwrap();
+        let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+        assert_eq!(keys, vec!["preset"]);
+    }
+
+    #[test]
+    fn test_shape_preset_validates() {
+        let def = find_component("shape").unwrap();
+        let preset = def.keys.iter().find(|k| k.key == "preset").unwrap();
+        assert!(preset.kind.validate("sharp"));
+        assert!(preset.kind.validate("soft"));
+        assert!(preset.kind.validate("rounded"));
+        assert!(!preset.kind.validate("pill"));
+        assert!(!preset.kind.validate(""));
+    }
+
+    #[test]
+    fn test_registry_contains_buttons() {
+        let def = find_component("buttons").unwrap();
+        let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+        assert!(keys.contains(&"depth"));
+        assert!(keys.contains(&"borders"));
+        assert_eq!(keys.len(), 2);
+    }
+
+    #[test]
+    fn test_buttons_depth_validates() {
+        let def = find_component("buttons").unwrap();
+        let depth = def.keys.iter().find(|k| k.key == "depth").unwrap();
+        assert!(depth.kind.validate("flat"));
+        assert!(depth.kind.validate("subtle"));
+        assert!(depth.kind.validate("raised"));
+        assert!(!depth.kind.validate("elevated")); // cards uses elevated, buttons uses raised
+    }
+
+    #[test]
+    fn test_cards_no_longer_has_shape() {
+        let def = find_component("cards").unwrap();
+        let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+        assert!(!keys.contains(&"shape"), "cards.shape should be removed — use global shape component");
+        assert!(keys.contains(&"depth"));
+        assert!(keys.contains(&"borders"));
+        assert!(keys.contains(&"image_style"));
     }
 }

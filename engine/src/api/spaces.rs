@@ -31,7 +31,7 @@ pub struct SpaceInfo {
     backend_name: Option<String>,
 }
 
-fn space_info_from_row(row: SpaceRow) -> SpaceInfo {
+fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
     let sections: Option<Vec<Section>> = row
         .sections_json
         .as_deref()
@@ -41,7 +41,7 @@ fn space_info_from_row(row: SpaceRow) -> SpaceInfo {
         slug: row.slug,
         name: row.name,
         description: row.description,
-        theme: row.theme,
+        theme,
         space_type: row.space_type,
         layout: row.layout,
         sections,
@@ -55,11 +55,26 @@ fn space_info_from_row(row: SpaceRow) -> SpaceInfo {
     }
 }
 
+async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String> {
+    sakka_db::theme_assignments::get(pool, &format!("space.{slug}"))
+        .await.ok().flatten()
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<SpaceInfo>>, ApiError> {
     let rows = sakka_db::spaces::list(&state.pool).await?;
-    let spaces = rows.into_iter().map(space_info_from_row).collect();
+    // Batch-load all theme assignments in one query to avoid N+1.
+    let all_assignments = sakka_db::theme_assignments::get_all(&state.pool).await
+        .unwrap_or_default();
+    let theme_map: std::collections::HashMap<String, String> = all_assignments.into_iter()
+        .filter(|(scope, _)| scope.starts_with("space."))
+        .map(|(scope, theme)| (scope[6..].to_string(), theme))
+        .collect();
+    let spaces = rows.into_iter().map(|row| {
+        let theme = theme_map.get(&row.slug).cloned();
+        space_info_from_row(row, theme)
+    }).collect();
     Ok(Json(spaces))
 }
 
@@ -73,7 +88,8 @@ pub async fn get_one(
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
 
-    Ok(Json(space_info_from_row(row)))
+    let theme = resolve_space_theme(&state.pool, &row.slug).await;
+    Ok(Json(space_info_from_row(row, theme)))
 }
 
 #[derive(Deserialize)]
@@ -116,11 +132,18 @@ pub async fn create(
         if !cover.is_empty() { validate_media_filename(cover)?; }
     }
 
+    // Write theme to theme_assignments (single source of truth), not the row.
+    if let Some(ref theme) = payload.theme {
+        if !theme.is_empty() {
+            sakka_db::theme_assignments::set(&state.pool, &format!("space.{slug}"), theme).await?;
+        }
+    }
+
     let row = SpaceRow {
         slug: slug.clone(),
         name: payload.name,
         description: payload.description,
-        theme: payload.theme,
+        theme: None, // theme lives in theme_assignments, not the row
         space_type: payload.space_type.unwrap_or_else(|| "blog".into()),
         layout: payload.layout,
         sections_json,
@@ -162,7 +185,8 @@ pub async fn create(
         ).await;
     });
 
-    Ok(Json(space_info_from_row(row)))
+    let theme = resolve_space_theme(&state.pool, &row.slug).await;
+    Ok(Json(space_info_from_row(row, theme)))
 }
 
 #[derive(Deserialize)]
@@ -201,7 +225,12 @@ pub async fn update(
         row.description = if desc.is_empty() { None } else { Some(desc) };
     }
     if let Some(theme) = payload.theme {
-        row.theme = if theme.is_empty() { None } else { Some(theme) };
+        let scope = format!("space.{}", space);
+        if theme.is_empty() {
+            sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
+        } else {
+            sakka_db::theme_assignments::set(&state.pool, &scope, &theme).await?;
+        }
     }
     if let Some(space_type) = payload.space_type { row.space_type = space_type; }
     if let Some(layout) = payload.layout {
@@ -253,5 +282,6 @@ pub async fn update(
         ).await;
     });
 
-    Ok(Json(space_info_from_row(row)))
+    let theme = resolve_space_theme(&state.pool, &row.slug).await;
+    Ok(Json(space_info_from_row(row, theme)))
 }

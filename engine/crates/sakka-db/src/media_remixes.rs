@@ -163,4 +163,32 @@ mod tests {
         let slugs = spaces_using_remix(&pool, id).await.unwrap();
         assert!(slugs.is_empty());
     }
+
+    // Regression: remix focal point must be resolvable from cover_remix_id.
+    // The watcher previously hardcoded cover_focal: None, losing focal points
+    // during file-watch rebuilds. This test verifies the resolution logic
+    // that both builder and watcher should use.
+    #[tokio::test]
+    async fn regression_focal_point_resolvable_from_remix() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let id = create(&pool, "cover.jpg", "face", r#"{"focal":"30% 20%"}"#).await.unwrap();
+
+        // Simulate the resolution logic used by builder/watcher.
+        let remix = get(&pool, id).await.unwrap().unwrap();
+        let transforms: serde_json::Value = serde_json::from_str(&remix.transforms).unwrap();
+        let focal = transforms.get("focal").and_then(|v| v.as_str());
+        assert_eq!(focal, Some("30% 20%"));
+    }
+
+    // Regression: missing remix (deleted) must not panic — returns None.
+    #[tokio::test]
+    async fn regression_deleted_remix_returns_none() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let id = create(&pool, "cover.jpg", "temp", r#"{"focal":"50% 50%"}"#).await.unwrap();
+        delete(&pool, id).await.unwrap();
+
+        // Builder/watcher should handle this gracefully.
+        let result = get(&pool, id).await.unwrap();
+        assert!(result.is_none());
+    }
 }
