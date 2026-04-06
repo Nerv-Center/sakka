@@ -143,6 +143,11 @@ const router = createRouter({
       component: () => import('../pages/MediaPage.vue'),
     },
     {
+      path: '/media/remix/:filename(.*)',
+      name: 'remix-editor',
+      component: () => import('../pages/RemixEditorPage.vue'),
+    },
+    {
       path: '/trash',
       name: 'trash',
       component: () => import('../pages/TrashPage.vue'),

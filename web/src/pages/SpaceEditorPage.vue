@@ -8,7 +8,7 @@ import {
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
   listSpacePermissions, setSpacePermission, deleteSpacePermission,
-  listUsers, getThemeAssignments,
+  listUsers, getThemeAssignments, listRemixesForFile,
 } from '@/api/client'
 import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry } from '@/api/types'
 import { colorToHex } from '@/utils/css-vars'
@@ -43,6 +43,8 @@ const spaceType = ref('blog')
 const spaceLayout = ref('')
 const spaceCover = ref('')
 const spaceCoverDisplay = ref('dominant')
+const spaceCoverRemixId = ref<number | null>(null)
+const coverRemixes = ref<{ id: number; label: string }[]>([])
 const spaceVisibility = ref('public')
 const spaceDefaultVisibility = ref('')
 const spaceDefaultLicense = ref('')
@@ -50,7 +52,7 @@ const spaceBackendName = ref('')
 const availableBackends = ref<string[]>([])
 const showCoverPicker = ref(false)
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value,
+  spaceName.value, spaceDescription.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value, spaceCoverRemixId.value,
   spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value,
 ])
 
@@ -180,6 +182,14 @@ const { loading } = usePageLoad(async () => {
   spaceLayout.value = spaceData.layout ?? ''
   spaceCover.value = spaceData.cover ?? ''
   spaceCoverDisplay.value = spaceData.cover_display ?? ''
+  spaceCoverRemixId.value = spaceData.cover_remix_id ?? null
+  // Load remixes for the cover image
+  if (spaceCover.value) {
+    try {
+      const r = await listRemixesForFile(spaceCover.value)
+      coverRemixes.value = r.map(rx => ({ id: rx.id, label: rx.label || 'Untitled' }))
+    } catch { coverRemixes.value = [] }
+  }
   spaceVisibility.value = spaceData.visibility ?? 'public'
   spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
   spaceDefaultLicense.value = spaceData.default_license ?? ''
@@ -223,6 +233,7 @@ function saveSpace() {
       layout: spaceLayout.value || undefined,
       cover: spaceCover.value || undefined,
       cover_display: spaceCover.value ? spaceCoverDisplay.value : undefined,
+      cover_remix_id: spaceCoverRemixId.value ?? 0,
       visibility: spaceVisibility.value,
       default_visibility: spaceDefaultVisibility.value || undefined,
       default_license: spaceDefaultLicense.value || undefined,
@@ -514,6 +525,29 @@ async function handleDeleteCategory(
                 <option value="cutout">Cutout — circular crop</option>
                 <option value="none">None — text only</option>
               </select>
+            </div>
+            <div v-if="spaceCover">
+              <label class="text-xs text-gray-500 block mb-1">Focal Point Remix</label>
+              <div class="flex items-center gap-2">
+                <select
+                  v-model.number="spaceCoverRemixId"
+                  class="flex-1 text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+                >
+                  <option :value="null">None (center)</option>
+                  <option v-for="r in coverRemixes" :key="r.id" :value="r.id">{{ r.label }}</option>
+                </select>
+                <router-link
+                  :to="`/media/remix/${encodeURIComponent(spaceCover)}`"
+                  class="text-xs text-indigo-500 hover:text-indigo-700 whitespace-nowrap"
+                >Edit</router-link>
+              </div>
+              <p v-if="coverRemixes.length === 0" class="text-xs text-gray-400 mt-1">
+                No remixes yet —
+                <router-link
+                  :to="`/media/remix/${encodeURIComponent(spaceCover)}`"
+                  class="text-indigo-500 hover:text-indigo-700"
+                >create one</router-link>
+              </p>
             </div>
             <div class="flex items-center gap-2 pt-1">
               <button
