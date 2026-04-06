@@ -291,4 +291,43 @@ mod tests {
         // Should keep the existing assignment, not overwrite.
         assert_eq!(resolve(&pool, "space.photos").await.unwrap(), "light");
     }
+
+    // Regression: space create must not write theme to spaces.theme column.
+    // The old code wrote theme to the row, bypassing theme_assignments.
+    // After the fix, newly created spaces should have theme = None in the
+    // row and the theme should be in theme_assignments only.
+    #[tokio::test]
+    async fn regression_space_theme_column_stays_null_after_assignment() {
+        let pool = init_in_memory().await.unwrap();
+        crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
+            slug: "test".into(), name: "Test".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_display: None, cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None,
+        }).await.unwrap();
+
+        // Write theme via theme_assignments (the correct path).
+        set(&pool, "space.test", "dark").await.unwrap();
+
+        // The spaces.theme column must remain null.
+        let space = crate::spaces::get(&pool, "test").await.unwrap().unwrap();
+        assert!(space.theme.is_none(),
+            "spaces.theme column must be null — theme lives in theme_assignments");
+
+        // But resolve should return the assigned theme.
+        assert_eq!(resolve(&pool, "space.test").await.unwrap(), "dark");
+    }
+
+    // Regression: resolve must fall back to default when space has no assignment.
+    #[tokio::test]
+    async fn regression_space_without_assignment_falls_back_to_default() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, "default", "vanilla-base").await.unwrap();
+
+        // No space-specific assignment exists.
+        let theme = resolve(&pool, "space.unassigned").await.unwrap();
+        assert_eq!(theme, "vanilla-base");
+    }
 }

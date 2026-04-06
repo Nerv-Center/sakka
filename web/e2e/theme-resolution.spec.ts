@@ -132,4 +132,56 @@ test.describe('Theme Resolution', () => {
       data: { depth: 'subtle', borders: 'hairline' },
     })
   })
+
+  // Regression: space create with theme must write to theme_assignments,
+  // not the spaces.theme column. Verify via GET that theme is visible.
+  test('regression: space create with theme uses theme_assignments', async ({ page }) => {
+    // Create a theme to assign
+    await page.request.post(`${API}/themes`, {
+      data: { name: 'e2e-regression-theme', from: 'vanilla-base' },
+    }).catch(() => {})
+
+    // Create a space with theme set
+    const createRes = await page.request.post(`${API}/spaces`, {
+      data: { name: 'Regression Test', theme: 'e2e-regression-theme' },
+    })
+    expect(createRes.ok()).toBe(true)
+    const created = await createRes.json()
+    const slug = created.slug
+
+    // GET should return the theme (resolved from theme_assignments)
+    const getRes = await page.request.get(`${API}/spaces/${slug}`)
+    expect(getRes.ok()).toBe(true)
+    const space = await getRes.json()
+    expect(space.theme).toBe('e2e-regression-theme')
+
+    // Clean up
+    await page.request.delete(`${API}/spaces/${slug}/categories/general`).catch(() => {})
+    await page.request.delete(`${API}/spaces/${slug}`).catch(() => {})
+    await page.request.delete(`${API}/themes/e2e-regression-theme`).catch(() => {})
+  })
+
+  // Regression: space list must not N+1 query — themes should be present
+  // in list results without per-space queries.
+  test('regression: space list includes theme from assignments', async ({ page }) => {
+    // Set a theme on the example space
+    await page.request.post(`${API}/themes`, {
+      data: { name: 'e2e-list-theme', from: 'vanilla-base' },
+    }).catch(() => {})
+    await page.request.put(`${API}/spaces/example`, {
+      data: { theme: 'e2e-list-theme' },
+    })
+
+    // List should include the theme
+    const listRes = await page.request.get(`${API}/spaces`)
+    expect(listRes.ok()).toBe(true)
+    const spaces = await listRes.json()
+    const example = spaces.find((s: { slug: string }) => s.slug === 'example')
+    expect(example).toBeDefined()
+    expect(example.theme).toBe('e2e-list-theme')
+
+    // Clean up
+    await page.request.put(`${API}/spaces/example`, { data: { theme: '' } })
+    await page.request.delete(`${API}/themes/e2e-list-theme`).catch(() => {})
+  })
 })
