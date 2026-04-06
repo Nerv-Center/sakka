@@ -144,7 +144,7 @@ pub fn watch_and_rebuild(
                 }
                 PreloadedConfig { spaces, categories }
             };
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), false, Some(&preloaded)) {
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), &[], canary.as_deref(), false, Some(&preloaded)) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");

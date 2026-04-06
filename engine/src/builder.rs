@@ -27,6 +27,16 @@ pub struct ContactsPageData {
     pub in_nav: bool,
 }
 
+/// Standalone page data passed from the async build layer.
+pub struct PageData {
+    pub slug: String,
+    pub title: String,
+    pub mode: String,
+    pub body: String,
+    pub layout: String,
+    pub in_nav: bool,
+}
+
 pub fn build(
     project_dir: &Path,
     output_dir: &Path,
@@ -35,6 +45,7 @@ pub fn build(
     spoiler_labels_json: &str,
     home_sections: &str,
     contacts: Option<&ContactsPageData>,
+    standalone_pages: &[PageData],
     canary_secret: Option<&str>,
     minify: bool,
     preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
@@ -47,6 +58,16 @@ pub fn build(
             config.contacts_path = format!("/{}", cp.path.trim_matches('/'));
             config.contacts_label = cp.title.clone();
         }
+    // Set standalone pages nav entries on config
+    for p in standalone_pages {
+        if p.in_nav {
+            config.nav_pages.push(sakka_content::config::NavLink {
+                label: p.title.clone(),
+                url: p.slug.clone(),
+                icon: String::new(),
+            });
+        }
+    }
     // Custom nav links are set on config by build_async before calling build()
     let content_dir = project_dir.join("content");
     let themes_dir = project_dir.join("themes");
@@ -230,6 +251,23 @@ pub fn build(
                 let page_path = format!("/{}", path);
                 std::fs::write(dir.join("index.html"), bar(&html, None, None, &page_path))?;
             }
+    }
+
+    // Standalone pages
+    for p in standalone_pages {
+        let slug = p.slug.trim_matches('/');
+        if p.layout == "blank" && p.mode == "code" {
+            // Code mode + blank layout: write raw HTML directly.
+            let dir = output_dir.join(slug);
+            std::fs::create_dir_all(&dir)?;
+            let page_path = format!("/{slug}");
+            std::fs::write(dir.join("index.html"), bar(&p.body, None, None, &page_path))?;
+        } else if let Ok(html) = pages::render_page(&templates, &graph, &p.title, &p.mode, &p.body) {
+            let dir = output_dir.join(slug);
+            std::fs::create_dir_all(&dir)?;
+            let page_path = format!("/{slug}");
+            std::fs::write(dir.join("index.html"), bar(&html, None, None, &page_path))?;
+        }
     }
 
     // Directory pages (only rendered when spaces of that type exist)
@@ -1233,6 +1271,19 @@ pub async fn build_async(
         }
     }
 
+    // Standalone pages
+    let standalone_pages: Vec<PageData> = {
+        let rows = sakka_db::pages::list_full(&pool).await.unwrap_or_default();
+        rows.into_iter().map(|r| PageData {
+            slug: r.slug,
+            title: r.title,
+            mode: r.mode,
+            body: r.body,
+            layout: r.layout,
+            in_nav: r.in_nav,
+        }).collect()
+    };
+
     // Contacts page data
     let contacts_data = {
         use sakka_db::settings as s;
@@ -1301,7 +1352,7 @@ pub async fn build_async(
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
-            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), canary.as_deref(), minify, Some(&preloaded));
+            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, contacts_data.as_ref(), &standalone_pages, canary.as_deref(), minify, Some(&preloaded));
             let _ = tx.send(result);
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
@@ -1856,6 +1907,7 @@ mod tests {
             contacts_path: String::new(),
             contacts_label: String::new(),
             nav_links: vec![],
+            nav_pages: vec![],
             logo_url: String::new(),
             logo_position: String::new(),
             logo_size: String::new(),
