@@ -424,4 +424,181 @@ mod tests {
         assert_eq!(arr.len(), 3);
         assert!(arr.iter().any(|t| t["id"] == "contacts"));
     }
+
+    #[tokio::test]
+    async fn create_rejects_unknown_template() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        let resp = app.clone().oneshot(json_request(
+            "POST", "/admin/pages", &token,
+            serde_json::json!({ "slug": "test", "title": "Test", "template": "nonexistent" }),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_rejects_invalid_mode() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        // Create a page first
+        app.clone().oneshot(json_request(
+            "POST", "/admin/pages", &token,
+            serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
+        )).await.unwrap();
+
+        let resp = app.clone().oneshot(json_request(
+            "PUT", "/admin/pages/test", &token,
+            serde_json::json!({
+                "title": "Test", "mode": "invalid", "body": [],
+                "layout": "default", "in_nav": false, "nav_order": 0,
+            }),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_rejects_invalid_layout() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        app.clone().oneshot(json_request(
+            "POST", "/admin/pages", &token,
+            serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
+        )).await.unwrap();
+
+        let resp = app.clone().oneshot(json_request(
+            "PUT", "/admin/pages/test", &token,
+            serde_json::json!({
+                "title": "Test", "mode": "block", "body": [],
+                "layout": "fullscreen", "in_nav": false, "nav_order": 0,
+            }),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_rejects_string_body_in_block_mode() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        app.clone().oneshot(json_request(
+            "POST", "/admin/pages", &token,
+            serde_json::json!({ "slug": "test", "title": "Test", "template": "blank-block" }),
+        )).await.unwrap();
+
+        let resp = app.clone().oneshot(json_request(
+            "PUT", "/admin/pages/test", &token,
+            serde_json::json!({
+                "title": "Test", "mode": "block", "body": "not an array",
+                "layout": "default", "in_nav": false, "nav_order": 0,
+            }),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn update_nonexistent_returns_404() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        let resp = app.clone().oneshot(json_request(
+            "PUT", "/admin/pages/ghost", &token,
+            serde_json::json!({
+                "title": "Ghost", "mode": "block", "body": [],
+                "layout": "default", "in_nav": false, "nav_order": 0,
+            }),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn delete_nonexistent_returns_404() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        let resp = app.clone().oneshot(json_request(
+            "DELETE", "/admin/pages/ghost", &token,
+            serde_json::json!({}),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn get_nonexistent_returns_404() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        let resp = app.clone().oneshot(get_request("/admin/pages/ghost", &token)).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn contacts_template_creates_page_with_blocks() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        let resp = app.clone().oneshot(json_request(
+            "POST", "/admin/pages", &token,
+            serde_json::json!({ "slug": "contact", "title": "Contact", "template": "contacts" }),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+
+        // Verify the page has block content from the contacts template
+        let resp = app.clone().oneshot(get_request("/admin/pages/contact", &token)).await.unwrap();
+        let body = response_json(resp).await;
+        assert_eq!(body["mode"], "block");
+        assert_eq!(body["template"], "contacts");
+        // Body should contain text and links blocks
+        let blocks: Vec<serde_json::Value> = serde_json::from_str(body["body"].as_str().unwrap()).unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["type"], "text");
+        assert_eq!(blocks[1]["type"], "links");
+    }
+
+    #[tokio::test]
+    async fn code_mode_accepts_string_body() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let token = admin_session(&state.pool).await;
+        let app = crate::api::router(state);
+
+        app.clone().oneshot(json_request(
+            "POST", "/admin/pages", &token,
+            serde_json::json!({ "slug": "custom", "title": "Custom", "template": "blank-code" }),
+        )).await.unwrap();
+
+        let resp = app.clone().oneshot(json_request(
+            "PUT", "/admin/pages/custom", &token,
+            serde_json::json!({
+                "title": "Custom App",
+                "mode": "code",
+                "body": "<!DOCTYPE html><html><body>Hello</body></html>",
+                "layout": "blank",
+                "in_nav": false,
+                "nav_order": 0,
+            }),
+        )).await.unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+        let body = response_json(resp).await;
+        assert_eq!(body["mode"], "code");
+        assert_eq!(body["layout"], "blank");
+    }
 }
