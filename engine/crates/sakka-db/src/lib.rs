@@ -20,6 +20,7 @@ pub mod mac;
 pub mod media;
 pub mod notify;
 pub mod oidc;
+pub mod pages;
 pub mod passkeys;
 pub mod permissions;
 pub mod post_access;
