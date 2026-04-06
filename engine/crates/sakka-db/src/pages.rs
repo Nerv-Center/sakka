@@ -129,6 +129,65 @@ pub async fn delete(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
     Ok(result.rows_affected() > 0)
 }
 
+/// Migrate contacts page data from settings keys to a pages row.
+///
+/// Idempotent: skips if no contacts links exist in settings, or if a
+/// page with slug matching the contacts path already exists.
+/// After successful migration, deletes the old contacts settings keys.
+pub async fn migrate_contacts_to_pages(pool: &Pool) -> anyhow::Result<bool> {
+    use super::settings;
+
+    // Read existing contacts data from settings.
+    let links_json = match settings::get(pool, settings::CONTACTS_LINKS).await? {
+        Some(v) if !v.is_empty() && v != "[]" => v,
+        _ => return Ok(false), // nothing to migrate
+    };
+    let path = settings::get(pool, settings::CONTACTS_PATH).await?
+        .unwrap_or_else(|| "contact".into());
+    let slug = path.trim_matches('/');
+    if slug.is_empty() {
+        return Ok(false);
+    }
+
+    // Skip if a page with this slug already exists.
+    if get_by_slug(pool, slug).await?.is_some() {
+        return Ok(false);
+    }
+
+    let title = settings::get(pool, settings::CONTACTS_TITLE).await?
+        .unwrap_or_else(|| "Contact".into());
+    let bio = settings::get(pool, settings::CONTACTS_BIO).await?
+        .unwrap_or_default();
+    let in_nav = settings::get(pool, settings::CONTACTS_IN_NAV).await?
+        .map(|v| v == "true")
+        .unwrap_or(false);
+
+    // Build block body: text block (bio) + links block.
+    let body = if bio.is_empty() {
+        format!(r#"[{{"type":"links","items":{links_json}}}]"#)
+    } else {
+        let bio_escaped = serde_json::to_string(&bio).unwrap_or_else(|_| "\"\"".into());
+        format!(
+            r#"[{{"type":"text","heading":"","body":{bio_escaped}}},{{"type":"links","items":{links_json}}}]"#,
+        )
+    };
+
+    create(pool, slug, &title, "block", &body, "default", in_nav, 0, Some("contacts")).await?;
+
+    // Delete old settings keys.
+    for key in [
+        settings::CONTACTS_LINKS,
+        settings::CONTACTS_PATH,
+        settings::CONTACTS_TITLE,
+        settings::CONTACTS_BIO,
+        settings::CONTACTS_IN_NAV,
+    ] {
+        settings::delete(pool, key).await?;
+    }
+
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +273,57 @@ mod tests {
         assert_eq!(pages[0].slug, "faq");
         assert_eq!(pages[1].slug, "about");
         assert_eq!(pages[2].slug, "pricing");
+    }
+
+    #[tokio::test]
+    async fn migrate_contacts_creates_page() {
+        let pool = crate::init_in_memory().await.unwrap();
+        use crate::settings;
+        settings::set(&pool, settings::CONTACTS_LINKS, r#"[{"label":"GitHub","url":"https://github.com","icon":"github"}]"#).await.unwrap();
+        settings::set(&pool, settings::CONTACTS_PATH, "contact").await.unwrap();
+        settings::set(&pool, settings::CONTACTS_TITLE, "Contact Me").await.unwrap();
+        settings::set(&pool, settings::CONTACTS_BIO, "Hello there").await.unwrap();
+        settings::set(&pool, settings::CONTACTS_IN_NAV, "true").await.unwrap();
+
+        let migrated = migrate_contacts_to_pages(&pool).await.unwrap();
+        assert!(migrated);
+
+        let page = get_by_slug(&pool, "contact").await.unwrap().unwrap();
+        assert_eq!(page.title, "Contact Me");
+        assert_eq!(page.mode, "block");
+        assert!(page.in_nav);
+        assert_eq!(page.template.as_deref(), Some("contacts"));
+        assert!(page.body.contains("GitHub"));
+        assert!(page.body.contains("Hello there"));
+
+        // Settings should be deleted.
+        assert!(settings::get(&pool, settings::CONTACTS_LINKS).await.unwrap().is_none());
+        assert!(settings::get(&pool, settings::CONTACTS_PATH).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn migrate_contacts_idempotent() {
+        let pool = crate::init_in_memory().await.unwrap();
+        // No contacts data — should return false.
+        let migrated = migrate_contacts_to_pages(&pool).await.unwrap();
+        assert!(!migrated);
+    }
+
+    #[tokio::test]
+    async fn migrate_contacts_skips_if_page_exists() {
+        let pool = crate::init_in_memory().await.unwrap();
+        use crate::settings;
+        settings::set(&pool, settings::CONTACTS_LINKS, r#"[{"label":"X","url":"https://x.com"}]"#).await.unwrap();
+        settings::set(&pool, settings::CONTACTS_PATH, "contact").await.unwrap();
+
+        // Pre-create the page.
+        create(&pool, "contact", "My Contact", "block", "[]", "default", false, 0, None).await.unwrap();
+
+        let migrated = migrate_contacts_to_pages(&pool).await.unwrap();
+        assert!(!migrated);
+
+        // Original page should be unchanged.
+        let page = get_by_slug(&pool, "contact").await.unwrap().unwrap();
+        assert_eq!(page.title, "My Contact");
     }
 }

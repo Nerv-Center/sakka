@@ -218,6 +218,14 @@ pub async fn set(pool: &Pool, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+pub async fn delete(pool: &Pool, key: &str) -> Result<()> {
+    sqlx::query(&q("DELETE FROM settings WHERE key = $1"))
+        .bind(key)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Upsert multiple settings in a single transaction.
 pub async fn set_batch(pool: &Pool, entries: &[(&str, &str)]) -> Result<usize> {
     let now = chrono::Utc::now().timestamp();
