@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.86.1 - 2026-04-06
+#### Bug Fixes
+- (**web**) update dependencies to fix vite high-severity CVEs - (9be5bca) - 0xdev
+
+- - -
+
+## 0.100.1 - 1970-01-01
+### Package updates
+- web bumped to web-0.86.1
+### Global changes
+
+- - -
+
 ## web-0.86.0 - 2026-04-06
 #### Features
 - (**web**) add remix editor page and space editor remix dropdown - (ff05037) - 0xdev
