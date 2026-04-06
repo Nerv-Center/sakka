@@ -133,6 +133,16 @@ const router = createRouter({
       component: () => import('../pages/ContactsPage.vue'),
     },
     {
+      path: '/pages',
+      name: 'pages',
+      component: () => import('../pages/PagesPage.vue'),
+    },
+    {
+      path: '/pages/:slug',
+      name: 'page-editor',
+      component: () => import('../pages/PageEditorPage.vue'),
+    },
+    {
       path: '/media',
       name: 'media',
       component: () => import('../pages/MediaPage.vue'),

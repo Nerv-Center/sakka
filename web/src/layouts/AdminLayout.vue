@@ -57,6 +57,7 @@ const appearanceItems = computed(() => {
       { to: '/layout',                    label: t('nav.layout'),   icon: 'i-carbon-grid' },
       { to: '/snippets',                  label: t('nav.snippets'), icon: 'i-carbon-terminal' },
       { to: '/contacts',                  label: t('nav.contacts'), icon: 'i-carbon-email' },
+      { to: '/pages',                      label: 'Pages',           icon: 'i-carbon-document-blank' },
     ]
   }
   // Not in workspace — show flat list
@@ -65,6 +66,7 @@ const appearanceItems = computed(() => {
     { to: '/layout',   label: t('nav.layout'),   icon: 'i-carbon-grid' },
     { to: '/snippets', label: t('nav.snippets'), icon: 'i-carbon-terminal' },
     { to: '/contacts', label: t('nav.contacts'), icon: 'i-carbon-email' },
+    { to: '/pages',    label: 'Pages',            icon: 'i-carbon-document-blank' },
   ]
 })
 
