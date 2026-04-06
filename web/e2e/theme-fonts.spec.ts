@@ -6,7 +6,7 @@ const THEME_NAME = 'e2e-font-test'
 test.describe('Theme Fonts - Custom theme', () => {
   test.beforeAll(async ({ request }) => {
     await request.post(`${API}/themes`, {
-      data: { name: THEME_NAME, from: 'default' },
+      data: { name: THEME_NAME, from: 'vanilla-base' },
     })
   })
 

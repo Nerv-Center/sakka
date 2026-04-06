@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-THEME_DIR: Path = Path("engine/scaffold/themes/default")
+THEME_DIR: Path = Path("engine/scaffold/themes/vanilla-base")
 CSS_FILES: list[Path] = [
     THEME_DIR / "static" / "style.css",
     THEME_DIR / "static" / "page-controls.css",

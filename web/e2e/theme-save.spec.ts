@@ -7,7 +7,7 @@ const API = `http://localhost:${PORT}/api`
 test.describe('Theme Editor - Save Persistence', () => {
   test.beforeAll(async ({ request }) => {
     await request.post(`${API}/themes`, {
-      data: { name: THEME, from: 'default' },
+      data: { name: THEME, from: 'vanilla-base' },
     })
   })
 
