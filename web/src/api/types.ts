@@ -223,11 +223,6 @@ export interface UpdateSettings {
   show_license_badge?: boolean
   nav_links?: string
   footer_text?: string
-  contacts_links?: string
-  contacts_path?: string
-  contacts_title?: string
-  contacts_bio?: string
-  contacts_in_nav?: boolean
   logo_url?: string
   logo_position?: string
   logo_size?: string
