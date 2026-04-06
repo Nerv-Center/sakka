@@ -206,12 +206,30 @@ static COMPONENTS: &[ComponentDef] = &[
         name:        "cards",
         label:       "Cards",
         icon:        "i-carbon-tile",
-        description: "Shape, depth, and border treatment for post cards, space cards, and other card-style elements.",
+        description: "Depth, border, and image treatment for post cards, space cards, and other card-style elements. Shape comes from the global Shape preset.",
         keys: &[
-            KeyDef { key: "shape",       kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft"     },
             KeyDef { key: "depth",        kind: ValueKind::Enum { variants: &["flat", "subtle", "elevated"] }, default: "subtle"  },
             KeyDef { key: "borders",      kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
             KeyDef { key: "image_style",  kind: ValueKind::Enum { variants: &["none", "glass", "dominant", "banner", "tint", "cutout"] }, default: "dominant" },
+        ],
+    },
+    ComponentDef {
+        name:        "shape",
+        label:       "Shape",
+        icon:        "i-carbon-shape-join",
+        description: "Global border radius preset. Applies to cards, buttons, inputs, tags, and other UI elements.",
+        keys: &[
+            KeyDef { key: "preset", kind: ValueKind::Enum { variants: &["sharp", "soft", "rounded"] }, default: "soft" },
+        ],
+    },
+    ComponentDef {
+        name:        "buttons",
+        label:       "Buttons",
+        icon:        "i-carbon-touch-1",
+        description: "Depth and border treatment for buttons. Shape comes from the global Shape preset.",
+        keys: &[
+            KeyDef { key: "depth",   kind: ValueKind::Enum { variants: &["flat", "subtle", "raised"] }, default: "subtle" },
+            KeyDef { key: "borders", kind: ValueKind::Enum { variants: &["none", "hairline", "visible"] }, default: "hairline" },
         ],
     },
 ];
