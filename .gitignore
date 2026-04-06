@@ -8,7 +8,9 @@ minisign.key
 # Rust
 /target
 **/target
-
+# Root Cargo.lock is tracked (force-added) for reproducible CI builds.
+# Ignore lock files in sub-directories (engine/, engine/fuzz/).
+**/Cargo.lock
 
 # Build output
 /public
