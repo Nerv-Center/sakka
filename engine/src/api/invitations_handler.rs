@@ -353,12 +353,15 @@ pub struct PublicInvitationResponse {
 ///
 /// Returns all available invitation landing page themes with i18n metadata.
 /// This is the single source of truth for theme IDs and display names.
-pub async fn list_themes() -> Json<Vec<ThemeResponse>> {
-    Json(THEMES.iter().map(|t| ThemeResponse {
+pub async fn list_themes(
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<Vec<ThemeResponse>>, ApiError> {
+    require_admin(&auth_user)?;
+    Ok(Json(THEMES.iter().map(|t| ThemeResponse {
         id: t.id.to_string(),
         name: t.name.to_string(),
         i18n: t.i18n.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
-    }).collect())
+    }).collect()))
 }
 
 #[derive(Serialize)]
