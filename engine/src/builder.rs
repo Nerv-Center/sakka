@@ -1278,10 +1278,14 @@ pub async fn build_async(
                 None
             };
 
+            // Resolve theme from theme_assignments (single source of truth).
+            let space_theme = sakka_db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
+                .await.ok();
+
             spaces.insert(sr.slug.clone(), SpaceConfig {
                 name: sr.name.clone(),
                 description: sr.description.clone(),
-                theme: sr.theme.clone(),
+                theme: space_theme,
                 space_type: sr.space_type.clone(),
                 layout: sr.layout.clone(),
                 sections,

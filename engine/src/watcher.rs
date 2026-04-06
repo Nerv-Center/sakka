@@ -108,9 +108,12 @@ pub fn watch_and_rebuild(
                 for sr in &space_rows {
                     let sections = sr.sections_json.as_deref()
                         .and_then(|json| serde_json::from_str(json).ok());
+                    let space_theme = handle.block_on(
+                        db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
+                    ).ok();
                     spaces.insert(sr.slug.clone(), SpaceConfig {
                         name: sr.name.clone(), description: sr.description.clone(),
-                        theme: sr.theme.clone(), space_type: sr.space_type.clone(),
+                        theme: space_theme, space_type: sr.space_type.clone(),
                         layout: sr.layout.clone(), sections, cover: sr.cover.clone(),
                         cover_display: sr.cover_display.clone(), cover_focal: None,
                         visibility: sr.visibility.clone(),
