@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.100.2 - 2026-04-06
+### Packages
+- web locked to web-0.86.1
+- engine locked to engine-0.83.0
+### Global changes
+#### Bug Fixes
+- rotate minisign signing key - (2e71920) - 0xdev
+
+- - -
+
 
 ## web-0.86.1 - 2026-04-06
 #### Bug Fixes
