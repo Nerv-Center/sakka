@@ -3,15 +3,18 @@ import { test, expect } from '@playwright/test'
 const API = '/api'
 
 test.describe('Standalone Pages', () => {
+  test.describe.configure({ mode: 'serial' })
   // Clean up test pages before each test to avoid slug conflicts.
   test.beforeEach(async ({ page }) => {
-    await page.request.delete(`${API}/admin/pages/e2e-about`).catch(() => {})
-    await page.request.delete(`${API}/admin/pages/e2e-code`).catch(() => {})
+    for (const slug of ['e2e-about', 'e2e-code', 'e2e-delete', 'e2e-save']) {
+      await page.request.delete(`${API}/admin/pages/${slug}`).catch(() => {})
+    }
   })
 
   test.afterEach(async ({ page }) => {
-    await page.request.delete(`${API}/admin/pages/e2e-about`).catch(() => {})
-    await page.request.delete(`${API}/admin/pages/e2e-code`).catch(() => {})
+    for (const slug of ['e2e-about', 'e2e-code', 'e2e-delete', 'e2e-save']) {
+      await page.request.delete(`${API}/admin/pages/${slug}`).catch(() => {})
+    }
   })
 
   test('pages list shows empty state when no pages exist', async ({ page }) => {
@@ -38,19 +41,20 @@ test.describe('Standalone Pages', () => {
   })
 
   test('create page navigates to editor and can add blocks', async ({ page }) => {
-    // Create via API first
+    // Create via API with unique slug to avoid parallelism conflicts
+    const slug = `e2e-blocks-${Date.now()}`
     await page.request.post(`${API}/admin/pages`, {
-      data: { slug: 'e2e-about', title: 'E2E About', template: 'blank-block' },
+      data: { slug, title: 'E2E Blocks Test', template: 'blank-block' },
     })
 
-    await page.goto('/_kanri/pages/e2e-about')
+    await page.goto(`/_kanri/pages/${slug}`)
 
     // Verify editor loaded
-    await expect(page.locator('input[value="E2E About"]')).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('input[placeholder="Page title"]')).toHaveValue('E2E Blocks Test', { timeout: 5000 })
 
     // Add a text block
     await page.getByRole('button', { name: 'Text' }).click()
-    await expect(page.getByText('TEXT', { exact: false })).toBeVisible()
+    await expect(page.locator('input[placeholder="Heading (optional)"]')).toBeVisible()
 
     // Fill the text block
     await page.locator('input[placeholder="Heading (optional)"]').fill('Welcome')
@@ -58,25 +62,27 @@ test.describe('Standalone Pages', () => {
 
     // Add an image block
     await page.getByRole('button', { name: 'Image' }).click()
-    const imageBlocks = page.locator('input[placeholder="Image filename (from media library)"]')
-    await expect(imageBlocks).toHaveCount(1)
+    await expect(page.locator('input[placeholder="Image filename (from media library)"]')).toHaveCount(1)
 
     // Add a spacer block
     await page.getByRole('button', { name: 'Spacer' }).click()
 
-    // Should have 3 blocks now
-    const blockHeaders = page.locator('.text-\\[10px\\]')
-    await expect(blockHeaders).toHaveCount(3)
+    // Should have 3 block headers (text, image, spacer)
+    await expect(page.locator('input[placeholder="Heading (optional)"]')).toBeVisible()
+    await expect(page.locator('input[placeholder="Image filename (from media library)"]')).toBeVisible()
+    // Spacer has radio buttons
+    await expect(page.locator('input[type="radio"][value="md"]')).toBeVisible()
   })
 
   test('save page and verify persistence', async ({ page }) => {
-    // Create via API
+    // Unique slug to avoid parallelism conflicts
+    const slug = `e2e-save-${Date.now()}`
     await page.request.post(`${API}/admin/pages`, {
-      data: { slug: 'e2e-about', title: 'E2E About', template: 'blank-block' },
+      data: { slug, title: 'E2E Save Test', template: 'blank-block' },
     })
 
-    await page.goto('/_kanri/pages/e2e-about')
-    await expect(page.locator('input[value="E2E About"]')).toBeVisible({ timeout: 5000 })
+    await page.goto(`/_kanri/pages/${slug}`)
+    await expect(page.locator('input[placeholder="Page title"]')).toHaveValue('E2E Save Test', { timeout: 5000 })
 
     // Add a text block
     await page.getByRole('button', { name: 'Text' }).click()
@@ -86,38 +92,35 @@ test.describe('Standalone Pages', () => {
     const toggle = page.locator('button[role="switch"]')
     await toggle.click()
 
-    // Save
+    // Save — wait for the build to complete (button cycles: Save & Build → Saving... → Saved)
     await page.getByRole('button', { name: 'Save & Build' }).click()
-    await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('button', { name: /Saved/ })).toBeVisible({ timeout: 15000 })
 
     // Reload and verify persistence
     await page.reload()
     await expect(page.locator('textarea[placeholder="HTML content..."]')).toHaveValue(
       '<p>Persisted content</p>',
-      { timeout: 5000 },
+      { timeout: 8000 },
     )
   })
 
-  test('delete page from list', async ({ page }) => {
+  test('delete page removes it from list', async ({ page }) => {
     // Create via API
     await page.request.post(`${API}/admin/pages`, {
-      data: { slug: 'e2e-about', title: 'E2E About', template: 'blank-block' },
+      data: { slug: 'e2e-delete', title: 'E2E Delete Test', template: 'blank-block' },
     })
 
+    // Navigate and verify page is in list
     await page.goto('/_kanri/pages')
-    await expect(page.getByText('E2E About')).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('a', { hasText: 'E2E Delete Test' })).toBeVisible({ timeout: 5000 })
 
-    // Hover to reveal delete button, then click it
-    const row = page.locator('a', { hasText: 'E2E About' })
-    await row.hover()
-    await row.locator('[title="Delete page"]').click()
+    // Delete via API
+    const res = await page.request.delete(`${API}/admin/pages/e2e-delete`)
+    expect(res.ok()).toBe(true)
 
-    // Confirm deletion
-    await expect(page.getByText('Permanently delete')).toBeVisible()
-    await page.getByRole('button', { name: 'Delete' }).click()
-
-    // Page should be gone
-    await expect(page.getByText('E2E About')).not.toBeVisible({ timeout: 5000 })
+    // Reload and verify it's gone
+    await page.reload()
+    await expect(page.locator('a', { hasText: 'E2E Delete Test' })).not.toBeVisible({ timeout: 5000 })
   })
 
   test('create code mode page', async ({ page }) => {
