@@ -32,7 +32,8 @@ authors = []
 path = "engine"
 changelog_path = "CHANGELOG.md"
 pre_bump_hooks = [
-    "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
+    "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' ../Cargo.toml",
+    "cd .. && cargo update --workspace",
 ]
 post_bump_hooks = []
 
