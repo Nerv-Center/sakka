@@ -1611,19 +1611,6 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
     use sakka_db::settings as s;
     use crate::api::components::pattern_to_css;
 
-    // Resolve active theme and load component configs per component
-    let theme = sakka_db::theme_assignments::get_default(pool).await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
-
-    let spoiler_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "spoiler")
-        .await?.unwrap_or_default();
-    let carousel_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "carousel")
-        .await?.unwrap_or_default();
-    let compare_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "compare")
-        .await?.unwrap_or_default();
-    let cards_cfg = sakka_db::theme_configs::get(pool, &theme, "component", "cards")
-        .await?.unwrap_or_default();
-
     // Helper: extract string field from JSON blob or use code default
     let v = |cfg: &serde_json::Value, key: &str, default: &str| -> String {
         cfg.get(key)
@@ -1632,134 +1619,191 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
             .to_string()
     };
 
-    let blur    = v(&spoiler_cfg, "blur_amount", "10");
-    let bg      = v(&spoiler_cfg, "placeholder_bg", "#111111");
-    let fg      = v(&spoiler_cfg, "placeholder_fg", "#ffffff");
-    let pattern = v(&spoiler_cfg, "placeholder_pattern", "none");
-    let image   = v(&spoiler_cfg, "placeholder_image", "");
-    let placeholder_image = pattern_to_css(&pattern, &image);
-
-    let cr_speed  = v(&carousel_cfg, "transition_speed", "300");
-    let cr_height = v(&carousel_cfg, "max_height", "500");
-    let cr_fit    = v(&carousel_cfg, "object_fit", "contain");
-    let cr_arrows = v(&carousel_cfg, "show_arrows", "true");
-    let cr_dots   = v(&carousel_cfg, "show_dots", "true");
-
-    let cm_color  = v(&compare_cfg, "handle_color", "#ffffff");
-    let cm_width  = v(&compare_cfg, "handle_width", "3");
-    let cm_labels = v(&compare_cfg, "show_labels", "true");
-
-    let cd_shape   = v(&cards_cfg, "shape", "soft");
-    let cd_depth   = v(&cards_cfg, "depth", "subtle");
-    let cd_borders = v(&cards_cfg, "borders", "hairline");
-    let cd_image   = v(&cards_cfg, "image_style", "dominant");
-
-    let (card_radius, card_radius_sm, card_radius_lg) = match cd_shape.as_str() {
-        "sharp"   => ("0", "0", "0"),
-        "rounded" => ("0.75rem", "0.375rem", "1rem"),
-        _         => ("0.5rem", "0.25rem", "0.75rem"), // soft (default)
-    };
-    let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
-        "flat"     => ("none", "none"),
-        "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
-        _          => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"), // subtle (default)
-    };
-    let card_border = match cd_borders.as_str() {
-        "none"    => "none",
-        "visible" => "1px solid var(--border)",
-        _         => "1px solid color-mix(in srgb, var(--border) 50%, transparent)", // hairline (default)
-    };
-
-    // Layout vars — site-wide
+    // ── Layout vars (global, not per-theme) ──────────────────────────
     let max_width = s::layout_max_width(pool).await;
     let sticky_nav = s::layout_sticky_nav(pool).await;
     let grid_min_width = s::layout_grid_min_width(pool).await;
-
-    // Layout vars — posts
     let post_width = s::layout_post_width(pool).await;
     let toc_mode = s::layout_toc(pool).await;
     let show_tags = s::layout_show_tags(pool).await;
     let show_date = s::layout_show_date(pool).await;
     let show_author = s::layout_show_author(pool).await;
 
-    let mut css = format!(
-        "\n/* component + layout vars — auto-generated, do not edit manually */\n\
+    let mut layout_css = format!(
+        "\n/* layout vars — auto-generated */\n\
          :root {{\n\
-         \t--spoiler-blur: {blur}px;\n\
-         \t--spoiler-placeholder-bg: {bg};\n\
-         \t--spoiler-placeholder-fg: {fg};\n\
-         \t--spoiler-placeholder-image: {placeholder_image};\n\
-         \t--carousel-transition: {cr_speed}ms;\n\
-         \t--carousel-max-height: {cr_height}px;\n\
-         \t--carousel-object-fit: {cr_fit};\n\
-         \t--compare-handle-color: {cm_color};\n\
-         \t--compare-handle-width: {cm_width}px;\n\
-         \t--radius: {card_radius};\n\
-         \t--radius-sm: {card_radius_sm};\n\
-         \t--radius-lg: {card_radius_lg};\n\
-         \t--shadow: {card_shadow};\n\
-         \t--shadow-lg: {card_shadow_lg};\n\
-         \t--card-border: {card_border};\n\
-         \t--card-image-style: {cd_image};\n\
          \t--max-width: {max_width}rem;\n\
          \t--grid-min-width: {grid_min_width}rem;\n\
          \t--post-width: {post_width}rem;\n\
          }}\n"
     );
-    if cr_arrows == "false" {
-        css.push_str(".carousel-prev, .carousel-next { display: none !important; }\n");
-    }
-    if cr_dots == "false" {
-        css.push_str(".carousel-dots { display: none !important; }\n");
-    }
     if sticky_nav {
-        css.push_str(".site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
+        layout_css.push_str(".site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
     }
-    if cm_labels == "false" {
-        css.push_str(".compare-label { display: none !important; }\n");
-    }
-    // Posts layout overrides
-    css.push_str(&format!(".post-body {{ max-width: var(--post-width, {post_width}rem); }}\n"));
+    layout_css.push_str(&format!(".post-body {{ max-width: var(--post-width, {post_width}rem); }}\n"));
     if toc_mode == "none" {
-        css.push_str(".toc-float { display: none !important; }\n");
+        layout_css.push_str(".toc-float { display: none !important; }\n");
     }
     if !show_tags {
-        css.push_str(".post-header .tags { display: none !important; }\n");
+        layout_css.push_str(".post-header .tags { display: none !important; }\n");
     }
     if !show_date {
-        css.push_str(".post-header .post-meta time { display: none !important; }\n");
+        layout_css.push_str(".post-header .post-meta time { display: none !important; }\n");
     }
     if !show_author {
-        css.push_str(".post-header .post-author { display: none !important; }\n");
+        layout_css.push_str(".post-header .post-author { display: none !important; }\n");
     }
+
+    // ── Per-theme component vars ─────────────────────────────────────
+    // Collect all themes from assignments + the default.
+    let default_theme = sakka_db::theme_assignments::get_default(pool).await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
+    let all_assignments = sakka_db::theme_assignments::get_all(pool).await
+        .unwrap_or_default();
+    let mut themes: std::collections::BTreeSet<String> = all_assignments.into_iter()
+        .map(|(_, t)| t).collect();
+    themes.insert(default_theme.clone());
+
+    // Generate CSS for each theme from its own component configs.
+    let generate_component_css = |spoiler_cfg: &serde_json::Value,
+                                   carousel_cfg: &serde_json::Value,
+                                   compare_cfg: &serde_json::Value,
+                                   cards_cfg: &serde_json::Value,
+                                   shape_cfg: &serde_json::Value,
+                                   buttons_cfg: &serde_json::Value| -> String {
+        let blur    = v(spoiler_cfg, "blur_amount", "10");
+        let bg      = v(spoiler_cfg, "placeholder_bg", "#111111");
+        let fg      = v(spoiler_cfg, "placeholder_fg", "#ffffff");
+        let pattern = v(spoiler_cfg, "placeholder_pattern", "none");
+        let image   = v(spoiler_cfg, "placeholder_image", "");
+        let placeholder_image = pattern_to_css(&pattern, &image);
+
+        let cr_speed  = v(carousel_cfg, "transition_speed", "300");
+        let cr_height = v(carousel_cfg, "max_height", "500");
+        let cr_fit    = v(carousel_cfg, "object_fit", "contain");
+        let cr_arrows = v(carousel_cfg, "show_arrows", "true");
+        let cr_dots   = v(carousel_cfg, "show_dots", "true");
+
+        let cm_color  = v(compare_cfg, "handle_color", "#ffffff");
+        let cm_width  = v(compare_cfg, "handle_width", "3");
+        let cm_labels = v(compare_cfg, "show_labels", "true");
+
+        // Global shape (was cards.shape, now its own component)
+        let shape_preset = v(shape_cfg, "preset", "soft");
+        // Fall back: if shape component not configured, check old cards.shape for compat
+        let shape_preset = if shape_preset == "soft" {
+            let legacy = v(cards_cfg, "shape", "");
+            if legacy.is_empty() { shape_preset } else { legacy }
+        } else {
+            shape_preset
+        };
+
+        let cd_depth   = v(cards_cfg, "depth", "subtle");
+        let cd_borders = v(cards_cfg, "borders", "hairline");
+        let cd_image   = v(cards_cfg, "image_style", "dominant");
+
+        let btn_depth   = v(buttons_cfg, "depth", "subtle");
+        let btn_borders = v(buttons_cfg, "borders", "hairline");
+
+        let (card_radius, card_radius_sm, card_radius_lg) = match shape_preset.as_str() {
+            "sharp"   => ("0", "0", "0"),
+            "rounded" => ("0.75rem", "0.375rem", "1rem"),
+            _         => ("0.5rem", "0.25rem", "0.75rem"),
+        };
+        let (card_shadow, card_shadow_lg) = match cd_depth.as_str() {
+            "flat"     => ("none", "none"),
+            "elevated" => ("0 2px 8px rgb(0 0 0 / 12%)", "0 8px 24px rgb(0 0 0 / 18%)"),
+            _          => ("0 1px 3px rgb(0 0 0 / 8%)", "0 4px 12px rgb(0 0 0 / 12%)"),
+        };
+        let card_border = match cd_borders.as_str() {
+            "none"    => "none",
+            "visible" => "1px solid var(--border)",
+            _         => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
+        };
+
+        let btn_shadow = match btn_depth.as_str() {
+            "flat"   => "none",
+            "raised" => "0 2px 4px rgb(0 0 0 / 12%)",
+            _        => "0 1px 2px rgb(0 0 0 / 8%)", // subtle
+        };
+        let btn_border = match btn_borders.as_str() {
+            "none"    => "none",
+            "visible" => "1px solid var(--border)",
+            _         => "1px solid color-mix(in srgb, var(--border) 50%, transparent)",
+        };
+
+        let mut css = format!(
+            "\n/* component vars — auto-generated */\n\
+             :root {{\n\
+             \t--spoiler-blur: {blur}px;\n\
+             \t--spoiler-placeholder-bg: {bg};\n\
+             \t--spoiler-placeholder-fg: {fg};\n\
+             \t--spoiler-placeholder-image: {placeholder_image};\n\
+             \t--carousel-transition: {cr_speed}ms;\n\
+             \t--carousel-max-height: {cr_height}px;\n\
+             \t--carousel-object-fit: {cr_fit};\n\
+             \t--compare-handle-color: {cm_color};\n\
+             \t--compare-handle-width: {cm_width}px;\n\
+             \t--radius: {card_radius};\n\
+             \t--radius-sm: {card_radius_sm};\n\
+             \t--radius-lg: {card_radius_lg};\n\
+             \t--shadow: {card_shadow};\n\
+             \t--shadow-lg: {card_shadow_lg};\n\
+             \t--card-border: {card_border};\n\
+             \t--card-image-style: {cd_image};\n\
+             \t--btn-shadow: {btn_shadow};\n\
+             \t--btn-border: {btn_border};\n\
+             }}\n"
+        );
+        if cr_arrows == "false" {
+            css.push_str(".carousel-prev, .carousel-next { display: none !important; }\n");
+        }
+        if cr_dots == "false" {
+            css.push_str(".carousel-dots { display: none !important; }\n");
+        }
+        if cm_labels == "false" {
+            css.push_str(".compare-label { display: none !important; }\n");
+        }
+        css
+    };
 
     use tokio::io::AsyncWriteExt;
 
-    // Append to the default /static/style.css (backward compat)
-    let style_path = output_dir.join("static").join("style.css");
-    if style_path.exists() {
-        let mut file = tokio::fs::OpenOptions::new()
-            .append(true)
-            .open(&style_path)
-            .await?;
-        file.write_all(css.as_bytes()).await?;
-    }
+    for theme in &themes {
+        let spoiler_cfg = sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
+            .await?.unwrap_or_default();
+        let carousel_cfg = sakka_db::theme_configs::get(pool, theme, "component", "carousel")
+            .await?.unwrap_or_default();
+        let compare_cfg = sakka_db::theme_configs::get(pool, theme, "component", "compare")
+            .await?.unwrap_or_default();
+        let cards_cfg = sakka_db::theme_configs::get(pool, theme, "component", "cards")
+            .await?.unwrap_or_default();
+        let shape_cfg = sakka_db::theme_configs::get(pool, theme, "component", "shape")
+            .await?.unwrap_or_default();
+        let buttons_cfg = sakka_db::theme_configs::get(pool, theme, "component", "buttons")
+            .await?.unwrap_or_default();
 
-    // Also append to each per-theme CSS copy at /static/themes/{name}/style.css
-    let themes_static = output_dir.join("static").join("themes");
-    if themes_static.exists()
-        && let Ok(entries) = std::fs::read_dir(&themes_static) {
-            for entry in entries.flatten() {
-                let theme_style = entry.path().join("style.css");
-                if theme_style.exists() {
-                    let mut file = tokio::fs::OpenOptions::new()
-                        .append(true)
-                        .open(&theme_style)
-                        .await?;
-                    file.write_all(css.as_bytes()).await?;
-                }
+        let component_css = generate_component_css(&spoiler_cfg, &carousel_cfg, &compare_cfg, &cards_cfg, &shape_cfg, &buttons_cfg);
+        let full_css = format!("{layout_css}{component_css}");
+
+        if *theme == default_theme {
+            // Default theme → /static/style.css
+            let style_path = output_dir.join("static").join("style.css");
+            if style_path.exists() {
+                let mut file = tokio::fs::OpenOptions::new()
+                    .append(true).open(&style_path).await?;
+                file.write_all(full_css.as_bytes()).await?;
             }
         }
+        // All themes (including default) → /static/themes/{name}/style.css
+        let theme_style = output_dir.join("static").join("themes").join(theme).join("style.css");
+        if theme_style.exists() {
+            let mut file = tokio::fs::OpenOptions::new()
+                .append(true).open(&theme_style).await?;
+            file.write_all(full_css.as_bytes()).await?;
+        }
+    }
+
     Ok(())
 }
 
