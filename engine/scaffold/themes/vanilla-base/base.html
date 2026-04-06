@@ -66,6 +66,9 @@
         {% if site.contacts_path %}
             <li><a href="{{ site.base_url }}{{ site.contacts_path }}/">{{ site.contacts_label }}</a></li>
         {% endif %}
+        {% for page in site.nav_pages %}
+            <li><a href="{{ site.base_url }}/{{ page.url }}/">{{ page.label }}</a></li>
+        {% endfor %}
         {% for link in site.nav_links %}
             <li><a href="{{ link.url }}">{% if link.icon %}{{ link.icon }} {% endif %}{{ link.label }}</a></li>
         {% endfor %}
