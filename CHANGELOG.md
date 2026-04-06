@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.100.3 - 2026-04-06
+### Packages
+- engine locked to engine-0.83.0
+- web locked to web-0.86.1
+### Global changes
+#### Bug Fixes
+- add base_url and target to Woodpecker release plugin for Codeberg - (b67d4c8) - 0xdev
+
+- - -
+
 ## 0.100.2 - 2026-04-06
 ### Packages
 - web locked to web-0.86.1
