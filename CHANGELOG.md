@@ -2,6 +2,77 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-0.85.0 - 2026-04-06
+#### Features
+- (**engine**) add contacts-to-pages migration - (4f1918c) - 0xdev
+- (**web**) wire pages routes and sidebar navigation - (e009950) - 0xdev
+- (**web**) add pages list and editor admin pages - (9228ad2) - 0xdev
+- (**web**) add pages API client functions and types - (e68bf16) - 0xdev
+- (**web**) color scoping drill-down in Style editor - (dcc3ba0) - 0xdev
+- (**web**) theme assignments UI, portal theme-scoping, vanilla-base rename - (d0e7f04) - 0xdev
+- standalone pages system - (1d3c884) - 0xdev
+- card image style presets - (50c08dc) - 0xdev
+- add 6 card image style presets with theme-level default - (8ada05a) - 0xdev
+- portal theme-scoping, unified theme_configs, and style color scoping - (e47a9d1) - 0xdev
+- move bg effects and decoration layers to per-theme storage - (f008993) - 0xdev
+#### Bug Fixes
+- (**web**) stabilize pages E2E tests for parallel execution - (d7b8cbc) - 0xdev
+- spaceSlug reference error and dirty tracking in space editor - (6af8b6e) - 0xdev
+- use dynamic theme slug in preview static paths - (7250531) - 0xdev
+#### Tests
+- (**engine**) add 9 more pages API integration tests - (b707565) - 0xdev
+- (**web**) add pages E2E tests, remove contacts.spec.ts - (b1bd594) - 0xdev
+- update E2E tests for vanilla-base rename and color drill-down - (3b5951b) - 0xdev
+#### Refactoring
+- (**web**) remove contacts page, route, and sidebar entry - (5585cb5) - 0xdev
+- (**web**) improve theme assignment modal UX - (974760d) - 0xdev
+#### Miscellaneous Chores
+- (**web**) update package-lock.json - (5e41abe) - 0xdev
+
+- - -
+
+## engine-0.82.0 - 2026-04-06
+#### Features
+- (**db**) replace theme_component_configs with theme_configs + theme_assignments - (9d27a02) - 0xdev
+- (**engine**) add contacts-to-pages migration - (4f1918c) - 0xdev
+- (**engine**) integrate standalone pages into build pipeline - (8cfb950) - 0xdev
+- (**engine**) add page.html template and nav_pages support in base.html - (0a10228) - 0xdev
+- (**engine**) add block renderers and render_page for standalone pages - (35e53a6) - 0xdev
+- (**engine**) add pages API handler with CRUD endpoints - (7cbf852) - 0xdev
+- (**engine**) add pages table and DB module - (158df11) - 0xdev
+- standalone pages system - (1d3c884) - 0xdev
+- card image style presets - (50c08dc) - 0xdev
+- add 6 card image style presets with theme-level default - (8ada05a) - 0xdev
+- portal theme-scoping, unified theme_configs, and style color scoping - (e47a9d1) - 0xdev
+- move bg effects and decoration layers to per-theme storage - (f008993) - 0xdev
+- theme-scoped portal API, assignments API, and vanilla-base rename - (cd55fbc) - 0xdev
+#### Bug Fixes
+- (**engine**) add require_admin to invitation-themes endpoint - (03c16cb) - 0xdev
+- (**engine**) wrap registration password in Zeroizing for memory safety - (2a20e9d) - 0xdev
+- remove inline onload handler from contact-icons CSS link - (6fceb82) - 0xdev
+- migrate themes/default/ directory and config on startup - (def997e) - 0xdev
+#### Tests
+- (**engine**) add 9 more pages API integration tests - (b707565) - 0xdev
+- (**engine**) add page routes to auth enforcement manifest - (348e086) - 0xdev
+- (**engine**) add route auth enforcement tests - (4c8a9e8) - 0xdev
+#### Refactoring
+- (**engine**) remove contacts-specific code from builder and config - (8e2288e) - 0xdev
+
+- - -
+
+## 0.99.0 - 2026-04-06
+### Package updates
+- engine bumped to engine-0.82.0
+- web bumped to web-0.85.0
+### Global changes
+#### Features
+- portal theme-scoping, unified theme_configs, and style color scoping - (e47a9d1) - 0xdev
+- theme-scoped portal API, assignments API, and vanilla-base rename - (cd55fbc) - 0xdev
+#### Bug Fixes
+- pin Cargo.lock in CI with --locked to prevent dep drift - (f4bafe1) - 0xdev
+
+- - -
+
 ## engine-0.81.0 - 2026-04-04
 #### Features
 - add layout preset picker to Spaces section type - (e9f036b) - 0xdev
