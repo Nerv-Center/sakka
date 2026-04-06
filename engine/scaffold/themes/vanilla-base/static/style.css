@@ -1623,7 +1623,7 @@ table.sortable th:hover { background: var(--border); }
     position: relative;
     background-image: var(--cover);
     background-size: cover;
-    background-position: center;
+    background-position: var(--cover-focal, center);
     border-radius: var(--radius);
     padding: 2.5rem 2rem;
     overflow: hidden;
@@ -2460,7 +2460,7 @@ table.sortable th:hover { background: var(--border); }
 .dir-card--has-image[data-image-style="dominant"] .dir-card-image-area {
     position: relative;
     height: 10rem;
-    background: var(--cover) center / cover no-repeat;
+    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
 }
 .dir-card--has-image[data-image-style="dominant"] .dir-card-image-area::after {
     content: '';
@@ -2472,7 +2472,7 @@ table.sortable th:hover { background: var(--border); }
 
 /* Glass: image fills card, frosted text overlay */
 .dir-card--has-image[data-image-style="glass"] {
-    background: var(--cover) center / cover no-repeat;
+    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -2494,7 +2494,7 @@ table.sortable th:hover { background: var(--border); }
 .dir-card--has-image[data-image-style="banner"] .dir-card-image-area {
     position: relative;
     height: 8rem;
-    background: var(--cover) center / cover no-repeat;
+    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
 }
 .dir-card--has-image[data-image-style="banner"] .dir-card-image-area::after {
     content: '';
@@ -2505,7 +2505,7 @@ table.sortable th:hover { background: var(--border); }
 
 /* Tint: full image with accent-colored overlay */
 .dir-card--has-image[data-image-style="tint"] {
-    background: var(--cover) center / cover no-repeat;
+    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -2542,7 +2542,7 @@ table.sortable th:hover { background: var(--border); }
     width: 5rem;
     height: 5rem;
     flex-shrink: 0;
-    background: var(--cover) center / cover no-repeat;
+    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
     clip-path: circle(50%);
 }
 .dir-card--has-image[data-image-style="cutout"] .dir-card-content { padding: 0; }

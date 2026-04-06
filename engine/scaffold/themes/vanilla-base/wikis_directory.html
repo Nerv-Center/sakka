@@ -26,7 +26,7 @@
     <div class="dir-grid">
         {% for space in spaces %}
         {% if space.cover and space.cover_display != "none" %}
-        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-image" data-image-style="{{ space.cover_display }}" data-type="wiki" style="--cover: url('/media/{{ space.cover }}')">
+        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-image" data-image-style="{{ space.cover_display }}" data-type="wiki" style="--cover: url('/media/{{ space.cover }}'){% if space.cover_focal %}; --cover-focal: {{ space.cover_focal }}{% endif %}">
             <div class="dir-card-image-area"></div>
             <div class="dir-card-content">
                 <h2>{{ space.name }}</h2>

@@ -247,6 +247,14 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,    path: "/admin/pages/{slug}",       auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/admin/pages/{slug}",       auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/admin/pages/{slug}",       auth: Admin },
+
+    // ── Admin: remixes ───────────────────────────────────────────────
+    RoutePolicy { method: Method::POST,   path: "/admin/remixes",                   auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/remixes/by-file/{*filename}", auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/remixes/{id}",              auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/admin/remixes/{id}",              auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/remixes/{id}",              auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/remixes/{id}/usage",        auth: Admin },
 ];
 
 // ── Helpers ──────────────────────────────────────────────────────────

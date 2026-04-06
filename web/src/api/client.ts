@@ -35,6 +35,10 @@ import type {
   PageTemplate,
   CreatePageRequest,
   UpdatePageRequest,
+  Remix,
+  CreateRemixRequest,
+  UpdateRemixRequest,
+  RemixUsage,
 } from './types'
 import { removeToken } from '@/utils/auth'
 
@@ -1080,4 +1084,38 @@ export function deletePage(slug: string): Promise<{ deleted: string }> {
 
 export function listPageTemplates(): Promise<PageTemplate[]> {
   return request('/admin/pages/templates')
+}
+
+// ── Image Remixes ─────────────────────────────────────────────────────
+
+export function listRemixesForFile(filename: string): Promise<Remix[]> {
+  return request(`/admin/remixes/by-file/${e(filename)}`)
+}
+
+export function getRemix(id: number): Promise<Remix> {
+  return request(`/admin/remixes/${id}`)
+}
+
+export function createRemix(data: CreateRemixRequest): Promise<Remix> {
+  return request('/admin/remixes', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateRemix(id: number, data: UpdateRemixRequest): Promise<Remix> {
+  return request(`/admin/remixes/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteRemix(id: number): Promise<{ deleted: number }> {
+  return request(`/admin/remixes/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+export function getRemixUsage(id: number): Promise<RemixUsage> {
+  return request(`/admin/remixes/${id}/usage`)
 }
