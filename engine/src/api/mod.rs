@@ -1500,3 +1500,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod auth_enforcement;

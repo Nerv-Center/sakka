@@ -1,0 +1,631 @@
+//! Route authorization enforcement tests.
+//!
+//! These tests verify that:
+//! 1. Protected routes reject unauthenticated requests (401)
+//! 2. Admin routes reject non-admin users (403)
+//! 3. Every registered route has a policy entry (coverage)
+//!
+//! **If you add a new route to the router, add a corresponding entry to
+//! ROUTE_POLICIES.** The `all_routes_covered` test will fail otherwise.
+
+use super::*;
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use sakka_media as media;
+use sakka_security::rate_limit::RateLimiter;
+use std::collections::BTreeSet;
+use std::time::Duration;
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+// ── Policy types ─────────────────────────────────────────────────────
+
+/// Minimum auth level required for a route.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum AuthLevel {
+    /// No authentication required (on the public sub-router).
+    Public,
+    /// Any authenticated user (on the protected sub-router).
+    Auth,
+    /// Requires `require_admin()` check in handler body.
+    Admin,
+}
+
+struct RoutePolicy {
+    method: Method,
+    path: &'static str,
+    auth: AuthLevel,
+}
+
+// ── Route policy manifest ────────────────────────────────────────────
+//
+// Every API route MUST have an entry here. Adding a .route() call to
+// the router without a matching policy entry will fail the
+// `all_routes_covered` test.
+
+use AuthLevel::{Admin, Auth, Public};
+
+const ROUTE_POLICIES: &[RoutePolicy] = &[
+    // ── Public: auth flows (rate-limited) ────────────────────────────
+    RoutePolicy { method: Method::POST, path: "/auth/login",                         auth: Public },
+    RoutePolicy { method: Method::POST, path: "/auth/register",                      auth: Public },
+    RoutePolicy { method: Method::POST, path: "/auth/totp/verify",                   auth: Public },
+    RoutePolicy { method: Method::POST, path: "/auth/passkey/authenticate/start",    auth: Public },
+    RoutePolicy { method: Method::POST, path: "/auth/passkey/authenticate/finish",   auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/auth/oidc/start/{name}",             auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/auth/oidc/callback",                 auth: Public },
+    RoutePolicy { method: Method::POST, path: "/auth/oidc/exchange",                 auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/auth/oidc/providers",                auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/auth/bootstrap",                     auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/auth/login-theme",                   auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/auth/invite-theme",                  auth: Public },
+
+    // ── Public: read-only content ────────────────────────────────────
+    RoutePolicy { method: Method::GET,  path: "/health",                             auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/invite/{token}",                     auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/preview/html/{token}",               auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/posts",                              auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/spaces",                             auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}",                     auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/categories",          auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts",    auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}", auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/media",                              auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/media/backends",                     auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/tags",                               auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/settings",                           auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes",                             auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/files",                auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/files/{*path}",        auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/fonts",                auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/lib",                                auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/lib/{name}",                         auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/bundles",                            auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/snippets",                           auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/components",                         auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/components/{name}/config",           auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/components/{name}/fixture",          auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/layout",                             auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/home-sections",                      auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/portal/config",                      auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/theme-assignments",                  auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/theme-configs/{scope}/{key}",        auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/packages",                           auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/lsp",                                auth: Public },
+
+    // ── Protected: content management ────────────────────────────────
+    RoutePolicy { method: Method::POST,   path: "/spaces",                                       auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}",                               auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/categories",                    auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/categories/{slug}",             auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/categories/{slug}",             auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts",              auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/media",                                        auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: Auth },
+
+    // ── Protected: settings & themes ─────────────────────────────────
+    RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/themes/{name}/fonts",              auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/themes/{name}/fonts/{filename}",   auth: Auth },
+
+    // ── Protected: trash ─────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/trash",                            auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/trash/{space}/{category}/{slug}",  auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/trash/{space}/{category}/{slug}",  auth: Auth },
+
+    // ── Protected: git ───────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,  path: "/git/status",                                        auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: Auth },
+    RoutePolicy { method: Method::POST, path: "/git/restore",                                       auth: Auth },
+    RoutePolicy { method: Method::POST, path: "/git/sync",                                          auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/git/config",                                        auth: Auth },
+    RoutePolicy { method: Method::PUT,  path: "/git/config",                                        auth: Auth },
+
+    // ── Protected: build & preview ───────────────────────────────────
+    RoutePolicy { method: Method::POST, path: "/build",                              auth: Auth },
+    RoutePolicy { method: Method::POST, path: "/preview",                            auth: Auth },
+
+    // ── Protected: library, bundles, components, layout, portal ──────
+    RoutePolicy { method: Method::PUT,    path: "/lib/{name}",                       auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/lib/{name}",                       auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/bundles/{slug}/freeze",            auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/media/config",                     auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/media/config",                     auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/media/config",                     auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/components/{name}/config",         auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/layout",                           auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/home-sections",                    auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/home-sections/preview",            auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/portal/config",                    auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/theme-assignments",                auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/theme-assignments/{scope}",        auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/theme-configs/{scope}/{key}",      auth: Auth },
+
+    // ── Protected: user preferences & session ────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/user/preferences",                 auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/user/preferences",                 auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/auth/logout",                      auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/auth/me",                          auth: Auth },
+
+    // ── Protected: passkey management ────────────────────────────────
+    RoutePolicy { method: Method::POST,   path: "/auth/passkey/register/start",      auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/auth/passkey/register/finish",     auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/auth/passkeys",                    auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/auth/passkeys/{id}",               auth: Auth },
+
+    // ── Protected: API tokens ────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/auth/tokens",                      auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/auth/tokens",                      auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/auth/tokens/{id}",                 auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/auth/lsp-ticket",                  auth: Auth },
+
+    // ── Protected: preview & TOTP ────────────────────────────────────
+    RoutePolicy { method: Method::POST,   path: "/preview/html",                     auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/auth/totp/status",                 auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/auth/totp/setup/start",            auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/auth/totp/setup/confirm",          auth: Auth },
+    RoutePolicy { method: Method::DELETE, path: "/auth/totp",                        auth: Auth },
+
+    // ── Admin: settings export/import ────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/settings/export",            auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/settings/import",            auth: Admin },
+
+    // ── Admin: audit log ─────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/audit",                      auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/audit/user/{id}",            auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/audit/resource",             auth: Admin },
+
+    // ── Admin: invitations ───────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/invitations",                auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/invitations",                auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/invitations/expired",        auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/invitations/update",         auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/invitations/{token_hash}",   auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/invitation-themes",          auth: Admin },
+
+    // ── Admin: stats ─────────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/stats",                      auth: Admin },
+
+    // ── Admin: media management ──────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/media",                      auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/media/bulk-delete",          auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/media/bulk-move",            auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/media/move",                 auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/media/migrate",              auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/media/download-zip",         auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/media/usage/{*filename}",    auth: Admin },
+
+    // ── Admin: honeypot ──────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/honeypot",                   auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/honeypot/{ip}",              auth: Admin },
+
+    // ── Admin: firewall ──────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/firewall",                   auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/firewall/allowlist",         auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/firewall/allowlist",         auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/firewall/allowlist/{ip}",    auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/firewall/blocklist",         auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/firewall/blocklist",         auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/firewall/blocklist/{ip}",    auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/firewall/log",               auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/firewall/move-to-allow",     auth: Admin },
+
+    // ── Admin: crawlers ──────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/crawlers/robots-preview",    auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/crawlers/canary/verify",     auth: Admin },
+
+    // ── Admin: user management ───────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/users",                      auth: Admin },
+    RoutePolicy { method: Method::PATCH,  path: "/admin/users/{id}/role",            auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/users/{id}/permissions",     auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/users/{id}",                 auth: Admin },
+
+    // ── Admin: space permissions ─────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Admin },
+
+    // ── Admin: post access control ───────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/posts/{space}/{category}/{slug}/access",             auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/posts/{space}/{category}/{slug}/access",             auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/posts/{space}/{category}/{slug}/access/{user_id}",   auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/posts/{space}/{category}/{slug}/share",              auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/posts/{space}/{category}/{slug}/share/revoke",       auth: Admin },
+];
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+/// Build an AppState with auth enforcement enabled (NOT dev mode).
+///
+/// Sets `api_token_hash` to a real hash so the auth middleware enforces
+/// authentication instead of injecting the `__dev__` fallback admin.
+async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+    let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+    let media_backends = media::create_backends(
+        &sakka_content::config::MediaConfig::default(),
+        tmp,
+    )
+    .unwrap();
+    let token_hash =
+        auth::hash_password("enforcement-test-global-token").expect("hash");
+    Arc::new(AppState {
+        project_dir:          tmp.to_path_buf(),
+        output_dir:           tmp.join("public"),
+        api_token_hash:       Some(token_hash),
+        share_secret:         "test-share-secret".into(),
+        is_https:             false,
+        media_backends,
+        default_backend:      "local".to_string(),
+        rate_limiter:         RateLimiter::new(500, Duration::from_secs(60)),
+        auth_rate_limiter:    RateLimiter::new(500, Duration::from_secs(60)),
+        write_rate_limiter:   RateLimiter::new(500, Duration::from_secs(60)),
+        login_backoff:        Arc::new(
+            sakka_security::login_backoff::LoginBackoff::new(
+                Duration::from_secs(60),
+                Duration::from_secs(1800),
+                500,
+            ),
+        ),
+        package_cache:        Arc::new(crate::api::packages::PackageCache::new()),
+        session_cache:        Arc::new(crate::serve::SessionCache::new()),
+        pool:                 pool.clone(),
+        lsp_semaphore:        Arc::new(tokio::sync::Semaphore::new(5)),
+        conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+        lsp_tickets:          Arc::new(tokio::sync::Mutex::new(
+            std::collections::HashMap::new(),
+        )),
+        webauthn: {
+            let origin = url::Url::parse("http://localhost:8080").unwrap();
+            Arc::new(
+                webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                    .unwrap()
+                    .rp_name("Sakka Test")
+                    .build()
+                    .unwrap(),
+            )
+        },
+        webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+        webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+        oidc_providers:       Vec::new(),
+        oidc_states:          Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+        oidc_exchange_codes:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+        mfa_pending:          Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+        totp_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+        preview_store:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+        ip_reputation:        None,
+        firewall_pool:        sakka_db::firewall::init_in_memory().await.unwrap(),
+        crawler_cache:        Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+            flags: sakka_security::crawlers::CrawlerFlags::from_policy(
+                sakka_security::crawlers::CrawlerPolicy::Standard,
+            ),
+            honeypot_ips: Default::default(),
+        })),
+        firewall_cache:       Arc::new(tokio::sync::RwLock::new(
+            sakka_db::firewall::FirewallSnapshot::empty(),
+        )),
+        commit_queue: sakka_git::CommitQueue::spawn(
+            tmp.to_path_buf(),
+            Duration::from_millis(10),
+        ),
+        build_queue: crate::builder::BuildQueue::new(
+            tmp.to_path_buf(),
+            tmp.join("public"),
+            pool.clone(),
+        ),
+    })
+}
+
+/// Create a user with the given role and return a raw session token.
+async fn create_user_session(
+    pool: &sakka_db::Pool,
+    username: &str,
+    role: sakka_db::users::Role,
+) -> String {
+    let hash = auth::hash_password("test-password-12345").expect("hash");
+    let id = sakka_db::users::create(pool, username, &hash, role)
+        .await
+        .expect("create user");
+    let token = sakka_auth::generate_token();
+    sakka_db::sessions::create(pool, &token, id, 604800)
+        .await
+        .expect("create session");
+    token
+}
+
+/// Convert an Axum route pattern to a concrete URI for testing.
+///
+/// Handlers check auth BEFORE processing path params, so the actual
+/// values don't matter — we just need syntactically valid URIs.
+fn test_uri(pattern: &str) -> String {
+    pattern
+        .replace("{space}", "s")
+        .replace("{category}", "c")
+        .replace("{slug}", "p")
+        .replace("{name}", "n")
+        .replace("{id}", "1")
+        .replace("{token}", "tok")
+        .replace("{token_hash}", "h")
+        .replace("{ip}", "1.2.3.4")
+        .replace("{filename}", "f.jpg")
+        .replace("{commit_id}", "abc")
+        .replace("{user_id}", "1")
+        .replace("{scope}", "default")
+        .replace("{key}", "k")
+        .replace("{*path}", "a/b.txt")
+        .replace("{*filename}", "f.jpg")
+}
+
+/// Build an HTTP request, optionally with a session cookie.
+///
+/// POST/PUT/PATCH/DELETE requests include `Content-Type: application/json`
+/// with a `{}` body so Axum's `Json` extractor doesn't reject them with
+/// 415 before the handler (and its role check) can run.
+fn build_request(
+    method: &Method,
+    path: &str,
+    cookie: Option<&str>,
+) -> Request<Body> {
+    let uri = test_uri(path);
+    let mut builder = Request::builder().method(method.clone()).uri(&uri);
+    if let Some(token) = cookie {
+        builder = builder.header("cookie", format!("sakka_session={token}"));
+    }
+    let needs_body = method == Method::POST
+        || method == Method::PUT
+        || method == Method::PATCH
+        || method == Method::DELETE;
+    if needs_body {
+        builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap()
+    } else {
+        builder.body(Body::empty()).unwrap()
+    }
+}
+
+// ── Tests ────────────────────────────────────────────────────────────
+
+/// Every non-public route must return 401 when called without auth.
+///
+/// If this test fails, a route was placed on the public sub-router
+/// that should have been on the protected sub-router.
+#[tokio::test]
+async fn protected_routes_reject_unauthenticated() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let app = router(state);
+
+    let mut failures = Vec::new();
+
+    for p in ROUTE_POLICIES.iter().filter(|p| p.auth != AuthLevel::Public) {
+        let req = build_request(&p.method, p.path, None);
+        let resp = app.clone().oneshot(req).await.unwrap();
+
+        if resp.status() != StatusCode::UNAUTHORIZED {
+            failures.push(format!(
+                "{} {} -> {} (expected 401)",
+                p.method, p.path, resp.status()
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Routes accessible without authentication:\n  {}",
+        failures.join("\n  ")
+    );
+}
+
+/// Admin routes must not return a success response when called by a viewer.
+///
+/// We check for non-2xx rather than exact 403 because some handlers
+/// have Axum extractors (Json, Query) that reject malformed requests
+/// with 400/415/422 before the handler body (and its `require_admin()`)
+/// runs. Any non-success response means the viewer was denied.
+///
+/// If this test fails (a 2xx response), the admin handler is missing
+/// its `require_admin(&auth_user)?;` call.
+#[tokio::test]
+async fn admin_routes_reject_viewer() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let token = create_user_session(
+        &state.pool,
+        "viewer1",
+        sakka_db::users::Role::Viewer,
+    )
+    .await;
+    let app = router(state);
+
+    let mut failures = Vec::new();
+
+    for p in ROUTE_POLICIES.iter().filter(|p| p.auth == AuthLevel::Admin) {
+        let req = build_request(&p.method, p.path, Some(&token));
+        let resp = app.clone().oneshot(req).await.unwrap();
+
+        if resp.status().is_success() {
+            failures.push(format!(
+                "{} {} -> {} (viewer must not get 2xx from admin route)",
+                p.method, p.path, resp.status()
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Admin routes returning success to viewer:\n  {}",
+        failures.join("\n  ")
+    );
+}
+
+/// Admin routes must also reject authors (not just viewers).
+#[tokio::test]
+async fn admin_routes_reject_author() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let token = create_user_session(
+        &state.pool,
+        "author1",
+        sakka_db::users::Role::Author,
+    )
+    .await;
+    let app = router(state);
+
+    let mut failures = Vec::new();
+
+    for p in ROUTE_POLICIES.iter().filter(|p| p.auth == AuthLevel::Admin) {
+        let req = build_request(&p.method, p.path, Some(&token));
+        let resp = app.clone().oneshot(req).await.unwrap();
+
+        if resp.status().is_success() {
+            failures.push(format!(
+                "{} {} -> {} (author must not get 2xx from admin route)",
+                p.method, p.path, resp.status()
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Admin routes returning success to author:\n  {}",
+        failures.join("\n  ")
+    );
+}
+
+/// Admin routes must succeed (not 401/403) when called by an admin.
+///
+/// Non-auth errors (400, 404, 500) are fine — they mean auth passed
+/// and the handler ran but the request was otherwise invalid (expected
+/// in tests with placeholder paths and empty bodies).
+#[tokio::test]
+async fn admin_routes_accept_admin() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let token = create_user_session(
+        &state.pool,
+        "admin1",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let app = router(state);
+
+    let mut failures = Vec::new();
+
+    for p in ROUTE_POLICIES.iter().filter(|p| p.auth == AuthLevel::Admin) {
+        let req = build_request(&p.method, p.path, Some(&token));
+        let resp = app.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            failures.push(format!(
+                "{} {} -> {} (should not be 401/403 for admin)",
+                p.method, p.path, status
+            ));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Admin routes rejecting admin user:\n  {}",
+        failures.join("\n  ")
+    );
+}
+
+// ── Route coverage ───────────────────────────────────────────────────
+
+/// Extract all route path strings from the router function source.
+///
+/// Handles both single-line and multi-line `.route()` calls:
+///   .route("/health", get(handler))           // single-line
+///   .route(                                    // multi-line
+///       "/spaces/{space}/categories",
+///       get(handler),
+///   )
+fn extract_route_paths(source: &str) -> BTreeSet<String> {
+    // Scope to the router function only — stop before test code.
+    let fn_start = source
+        .find("pub fn router(")
+        .expect("pub fn router must exist in mod.rs");
+    let rest = &source[fn_start..];
+    // The router function ends before the next top-level item.
+    let fn_end = rest
+        .find("\n#[")               // #[derive], #[cfg(test)], etc.
+        .or_else(|| rest.find("\npub struct "))
+        .unwrap_or(rest.len());
+    let fn_source = &rest[..fn_end];
+
+    let mut paths = BTreeSet::new();
+    let mut search_from = 0;
+    while let Some(pos) = fn_source[search_from..].find(".route(") {
+        let after_route = search_from + pos + 7; // skip .route(
+        // Find the first quoted string after .route(.
+        if let Some(q1) = fn_source[after_route..].find('"') {
+            let path_start = after_route + q1 + 1;
+            if let Some(q2) = fn_source[path_start..].find('"') {
+                let path = &fn_source[path_start..path_start + q2];
+                if path.starts_with('/') {
+                    paths.insert(path.to_string());
+                }
+            }
+        }
+        search_from = after_route;
+    }
+    paths
+}
+
+/// Every `.route("...", ...)` path in the router must have a matching
+/// entry in ROUTE_POLICIES.
+///
+/// If this test fails, you added a new route to `fn router()` in
+/// `engine/src/api/mod.rs` without adding it to ROUTE_POLICIES.
+/// Add the missing entry with the appropriate AuthLevel.
+#[test]
+fn all_routes_covered() {
+    let source = include_str!("mod.rs");
+    let registered = extract_route_paths(source);
+
+    let policy_paths: BTreeSet<String> =
+        ROUTE_POLICIES.iter().map(|p| p.path.to_string()).collect();
+
+    let missing: Vec<&String> = registered
+        .difference(&policy_paths)
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "Routes registered in router() but missing from ROUTE_POLICIES:\n  {}\n\n\
+         Add an entry for each missing route with the appropriate AuthLevel.",
+        missing.iter().map(|p| format!("\"{}\"", p)).collect::<Vec<_>>().join("\n  ")
+    );
+}
+
+/// No phantom entries in ROUTE_POLICIES that don't match a real route.
+///
+/// Catches stale policy entries after route removal or path changes.
+#[test]
+fn no_phantom_policies() {
+    let source = include_str!("mod.rs");
+    let registered = extract_route_paths(source);
+
+    let phantoms: Vec<&str> = ROUTE_POLICIES
+        .iter()
+        .map(|p| p.path)
+        .filter(|path| !registered.contains(*path))
+        .collect();
+
+    assert!(
+        phantoms.is_empty(),
+        "ROUTE_POLICIES entries with no matching route in router():\n  {}\n\n\
+         Remove stale entries or fix the path to match the current router.",
+        phantoms.iter().map(|p| format!("\"{}\"", p)).collect::<Vec<_>>().join("\n  ")
+    );
+}
