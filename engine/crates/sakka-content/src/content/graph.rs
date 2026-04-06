@@ -773,6 +773,7 @@ mod tests {
                 sections: None,
                 cover: None,
                 cover_display: None,
+                cover_focal: None,
                 visibility: "public".to_string(),
                 default_visibility: None,
                 default_license: None,

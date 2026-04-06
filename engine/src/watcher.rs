@@ -111,11 +111,18 @@ pub fn watch_and_rebuild(
                     let space_theme = handle.block_on(
                         db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
                     ).ok();
+                    let cover_focal = sr.cover_remix_id.and_then(|rid| {
+                        handle.block_on(db::media_remixes::get(&pool, rid)).ok().flatten()
+                            .and_then(|r| {
+                                let t: serde_json::Value = serde_json::from_str(&r.transforms).ok()?;
+                                t.get("focal")?.as_str().map(|s| s.to_string())
+                            })
+                    });
                     spaces.insert(sr.slug.clone(), SpaceConfig {
                         name: sr.name.clone(), description: sr.description.clone(),
                         theme: space_theme, space_type: sr.space_type.clone(),
                         layout: sr.layout.clone(), sections, cover: sr.cover.clone(),
-                        cover_display: sr.cover_display.clone(), cover_focal: None,
+                        cover_display: sr.cover_display.clone(), cover_focal,
                         visibility: sr.visibility.clone(),
                         default_visibility: sr.default_visibility.clone(),
                         default_license: sr.default_license.clone(),
