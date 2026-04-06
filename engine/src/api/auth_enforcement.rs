@@ -239,6 +239,14 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::DELETE, path: "/admin/posts/{space}/{category}/{slug}/access/{user_id}",   auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/posts/{space}/{category}/{slug}/share",              auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/posts/{space}/{category}/{slug}/share/revoke",       auth: Admin },
+
+    // ── Admin: pages ─────────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/pages",              auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/pages",              auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/pages/templates",    auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/pages/{slug}",       auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/admin/pages/{slug}",       auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/pages/{slug}",       auth: Admin },
 ];
 
 // ── Helpers ──────────────────────────────────────────────────────────
