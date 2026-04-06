@@ -30,6 +30,8 @@ struct SiteView {
     contacts_label: String,
     /// Custom navigation links (rendered in site header alongside auto-generated space links).
     nav_links: Vec<NavLink>,
+    /// Standalone pages shown in navigation.
+    nav_pages: Vec<NavLink>,
     /// Logo image URL (relative to /media/). Empty = no logo.
     logo_url: String,
     /// Logo position: "left" or "right" (relative to title).
@@ -278,6 +280,7 @@ impl SiteView {
             contacts_path: config.contacts_path.clone(),
             contacts_label: config.contacts_label.clone(),
             nav_links: config.nav_links.clone(),
+            nav_pages: config.nav_pages.clone(),
             logo_url: config.logo_url.clone(),
             logo_position: config.logo_position.clone(),
             logo_size: config.logo_size.clone(),
@@ -2029,4 +2032,164 @@ pub fn render_contacts(
     ctx.insert("links", links);
 
     engine.render(theme, "contacts.html", &ctx)
+}
+
+// ── Standalone pages ─────────────────────────────────────────────────
+
+/// A navigation entry for a standalone page shown in the site nav.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct PageNavEntry {
+    pub label: String,
+    pub path: String,
+}
+
+/// Render block-mode page body from JSON blocks to HTML.
+pub fn render_blocks(blocks_json: &str) -> String {
+    let blocks: Vec<serde_json::Value> = serde_json::from_str(blocks_json)
+        .unwrap_or_default();
+
+    let mut html = String::new();
+    for block in &blocks {
+        let block_type = block["type"].as_str().unwrap_or("");
+        match block_type {
+            "text"   => render_block_text(&mut html, block),
+            "image"  => render_block_image(&mut html, block),
+            "links"  => render_block_links(&mut html, block),
+            "spacer" => render_block_spacer(&mut html, block),
+            "embed"  => render_block_embed(&mut html, block),
+            _ => {} // skip unknown block types
+        }
+    }
+    html
+}
+
+fn render_block_text(out: &mut String, block: &serde_json::Value) {
+    out.push_str("<section class=\"page-block page-block--text\">");
+    if let Some(heading) = block["heading"].as_str() {
+        if !heading.is_empty() {
+            out.push_str("<h2>");
+            out.push_str(&ammonia::clean(heading));
+            out.push_str("</h2>");
+        }
+    }
+    if let Some(body) = block["body"].as_str() {
+        // Sanitize HTML body (same as post content).
+        out.push_str(&ammonia::clean(body));
+    }
+    out.push_str("</section>");
+}
+
+fn render_block_image(out: &mut String, block: &serde_json::Value) {
+    let src = block["src"].as_str().unwrap_or("");
+    if src.is_empty() { return; }
+    let alt = block["alt"].as_str().unwrap_or("");
+    let caption = block["caption"].as_str().unwrap_or("");
+
+    out.push_str("<figure class=\"page-block page-block--image\">");
+    out.push_str("<img src=\"/media/");
+    out.push_str(&ammonia::clean(src));
+    out.push_str("\" alt=\"");
+    out.push_str(&ammonia::clean(alt));
+    out.push('"');
+    if let Some(width) = block["width"].as_str() {
+        if !width.is_empty() {
+            out.push_str(" style=\"max-width:");
+            out.push_str(&ammonia::clean(width));
+            out.push('"');
+        }
+    }
+    out.push_str(" loading=\"lazy\">");
+    if !caption.is_empty() {
+        out.push_str("<figcaption>");
+        out.push_str(&ammonia::clean(caption));
+        out.push_str("</figcaption>");
+    }
+    out.push_str("</figure>");
+}
+
+fn render_block_links(out: &mut String, block: &serde_json::Value) {
+    let items = match block["items"].as_array() {
+        Some(arr) => arr,
+        None => return,
+    };
+    if items.is_empty() { return; }
+
+    out.push_str("<div class=\"page-block page-block--links contacts-links\">");
+    for item in items {
+        let label = item["label"].as_str().unwrap_or("");
+        let url = item["url"].as_str().unwrap_or("#");
+        let icon = item["icon"].as_str().unwrap_or("");
+
+        out.push_str("<a href=\"");
+        out.push_str(&ammonia::clean(url));
+        out.push_str("\" class=\"contacts-link\" target=\"_blank\" rel=\"noopener noreferrer\">");
+        if !icon.is_empty() {
+            if icon.starts_with("/media/") || icon.starts_with("http") {
+                out.push_str("<img class=\"contacts-icon\" src=\"");
+                out.push_str(&ammonia::clean(icon));
+                out.push_str("\" alt=\"\" loading=\"lazy\">");
+            } else {
+                out.push_str("<span class=\"contact-icon contact-icon--");
+                out.push_str(&ammonia::clean(icon));
+                out.push_str("\"></span>");
+            }
+        } else {
+            out.push_str("<span class=\"contact-icon contact-icon--link\"></span>");
+        }
+        out.push_str("<span class=\"contacts-label\">");
+        out.push_str(&ammonia::clean(label));
+        out.push_str("</span>");
+        out.push_str("</a>");
+    }
+    out.push_str("</div>");
+}
+
+fn render_block_spacer(out: &mut String, block: &serde_json::Value) {
+    let size = block["size"].as_str().unwrap_or("md");
+    let class = match size {
+        "sm" => "page-spacer--sm",
+        "lg" => "page-spacer--lg",
+        _    => "page-spacer--md",
+    };
+    out.push_str("<div class=\"page-block ");
+    out.push_str(class);
+    out.push_str("\"></div>");
+}
+
+fn render_block_embed(out: &mut String, block: &serde_json::Value) {
+    if let Some(html) = block["html"].as_str() {
+        if !html.is_empty() {
+            // Embed HTML is trusted (admin-only authoring).
+            out.push_str("<div class=\"page-block page-block--embed\">");
+            out.push_str(html);
+            out.push_str("</div>");
+        }
+    }
+}
+
+/// Render a standalone page through the theme's page.html template.
+///
+/// For block mode, converts JSON blocks to HTML first.
+/// For code mode with default layout, wraps raw HTML in the template.
+pub fn render_page(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    title: &str,
+    mode: &str,
+    body: &str,
+) -> Result<String> {
+    let theme = graph.config().theme();
+    let mut ctx = Context::new();
+    insert_site(&mut ctx, graph, theme);
+    insert_nav(&mut ctx, graph);
+    ctx.insert("page_title", title);
+
+    let content = if mode == "block" {
+        render_blocks(body)
+    } else {
+        body.to_string()
+    };
+    ctx.insert("content", &content);
+
+    engine.render(theme, "page.html", &ctx)
 }

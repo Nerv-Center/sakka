@@ -748,6 +748,7 @@ mod tests {
             contacts_path: String::new(),
             contacts_label: String::new(),
             nav_links: vec![],
+            nav_pages: vec![],
             logo_url: String::new(),
             logo_position: String::new(),
             logo_size: String::new(),

@@ -69,6 +69,9 @@ pub struct SiteConfig {
     /// Custom navigation links (DB-only, JSON deserialized).
     #[serde(default, skip_serializing)]
     pub nav_links: Vec<NavLink>,
+    /// Standalone pages shown in navigation (DB-only, populated by builder).
+    #[serde(default, skip_serializing)]
+    pub nav_pages: Vec<NavLink>,
     /// Logo image URL, relative to /media/ (DB-only).
     #[serde(default, skip_serializing)]
     pub logo_url: String,
@@ -844,6 +847,7 @@ backend = "local"
             contacts_path: String::new(),
             contacts_label: String::new(),
             nav_links: vec![],
+            nav_pages: vec![],
             logo_url: String::new(),
             logo_position: String::new(),
             logo_size: String::new(),
