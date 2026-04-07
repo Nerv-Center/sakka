@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-0.84.0 - 2026-04-07
+#### Features
+- (**db**) add git_remotes table and spaces.git_remote column - (e2a1030) - 0xdev
+- (**git**) per-codename repos with commit, squash, mirror, and push - (590c058) - 0xdev
+- per-space git with codename repos - (2024ede) - 0xdev
+- wire per-space git through API handlers and admin UI - (9d9a98d) - 0xdev
+
+- - -
+
+## web-0.87.0 - 2026-04-07
+#### Features
+- per-space git with codename repos - (2024ede) - 0xdev
+- wire per-space git through API handlers and admin UI - (9d9a98d) - 0xdev
+
+- - -
+
+## 0.101.0 - 1970-01-01
+### Package updates
+- web bumped to web-0.87.0
+- engine bumped to engine-0.84.0
+### Global changes
+
+- - -
+
 ## 0.100.3 - 2026-04-06
 ### Packages
 - engine locked to engine-0.83.0
