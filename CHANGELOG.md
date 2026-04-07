@@ -28,7 +28,7 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
-## 0.101.0 - 1970-01-01
+## 0.101.0 - 2026-04-07
 ### Package updates
 - web bumped to web-0.87.0
 - engine bumped to engine-0.84.0
@@ -259,7 +259,7 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
-## 0.96.2 - 1970-01-01
+## 0.96.2 - 2026-04-02
 ### Package updates
 - engine bumped to engine-0.79.2
 ### Global changes
@@ -348,7 +348,7 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
-## 0.93.1 - 1970-01-01
+## 0.93.1 - 2026-04-01
 ### Package updates
 - web bumped to web-0.80.1
 ### Global changes
@@ -412,7 +412,7 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
-## 0.92.0 - 1970-01-01
+## 0.92.0 - 2026-03-31
 ### Package updates
 - engine bumped to engine-0.78.0
 - web bumped to web-0.79.0
