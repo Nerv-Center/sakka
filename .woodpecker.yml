@@ -110,7 +110,7 @@ steps:
       base_url: https://codeberg.org
       api_key:
         from_secret: codeberg_token
-      target: main
+      target: ${CI_COMMIT_SHA}
       files:
         - dist/sakka-linux-x86_64
         - dist/sakka-linux-x86_64.minisig
