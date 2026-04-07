@@ -16,6 +16,7 @@ export interface SpaceInfo {
   default_visibility: string | null
   default_license: string | null
   backend_name: string | null
+  git_remote: string | null
 }
 
 export interface CreateSpace {
@@ -42,6 +43,7 @@ export interface UpdateSpace {
   default_visibility?: string
   default_license?: string
   backend_name?: string
+  git_remote?: string
 }
 
 // --- Categories ---
@@ -457,6 +459,47 @@ export interface UpdateGitConfig {
   auth_method?: string
   username?: string
   token?: string
+}
+
+// --- Git Remotes (codenames) ---
+
+export interface GitRemoteInfo {
+  codename: string
+  remote_url: string
+  auth_method: string
+  username: string
+  has_token: boolean
+  assigned_spaces: number
+  created_at: number
+  updated_at: number
+}
+
+export interface GitRemoteStatus {
+  codename: string
+  initialized: boolean
+  has_remote: boolean
+  unpushed_count: number
+  total_versions: number
+}
+
+export interface CreateGitRemote {
+  codename: string
+  remote_url: string
+  auth_method?: string
+  username?: string
+  token?: string
+}
+
+export interface UpdateGitRemote {
+  remote_url?: string
+  auth_method?: string
+  username?: string
+  token?: string
+}
+
+export interface GitRemoteSyncResponse {
+  success: boolean
+  message: string
 }
 
 // --- Media Config ---

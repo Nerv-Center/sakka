@@ -29,6 +29,7 @@ pub struct SpaceInfo {
     default_visibility: Option<String>,
     default_license: Option<String>,
     backend_name: Option<String>,
+    git_remote: Option<String>,
 }
 
 fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
@@ -52,6 +53,7 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
         default_visibility: row.default_visibility,
         default_license: row.default_license,
         backend_name: row.backend_name,
+        git_remote: row.git_remote,
     }
 }
 
@@ -155,6 +157,7 @@ pub async fn create(
         default_license: payload.default_license,
         sort_order: 0,
         backend_name: None,
+        git_remote: None,
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 
@@ -204,6 +207,7 @@ pub struct UpdateSpace {
     default_visibility: Option<String>,
     default_license: Option<String>,
     backend_name: Option<String>,
+    git_remote: Option<String>,
 }
 
 pub async fn update(
@@ -266,6 +270,31 @@ pub async fn update(
     }
     if let Some(bn) = payload.backend_name {
         row.backend_name = if bn.is_empty() { None } else { Some(bn) };
+    }
+    if let Some(gr) = payload.git_remote {
+        let old_codename = row.git_remote.clone();
+        if gr.is_empty() {
+            row.git_remote = None;
+        } else {
+            if sakka_db::git_remotes::get(&state.pool, &gr).await?.is_none() {
+                return Err(ApiError::bad_request(format!(
+                    "Git remote '{}' does not exist", gr
+                )));
+            }
+            row.git_remote = Some(gr);
+        }
+        if row.git_remote != old_codename {
+            if let Some(ref codename) = row.git_remote {
+                let project_dir = state.project_dir.clone();
+                let cn = codename.clone();
+                let sp = space.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Err(e) = sakka_git::full_mirror_space(&project_dir, &cn, &sp) {
+                        eprintln!("Warning: initial mirror for space '{}' to '{}' failed: {}", sp, cn, e);
+                    }
+                }).await;
+            }
+        }
     }
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;

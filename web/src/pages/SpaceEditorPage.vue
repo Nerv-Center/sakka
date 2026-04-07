@@ -9,8 +9,9 @@ import {
   createCategory, updateCategory, deleteCategory,
   listSpacePermissions, setSpacePermission, deleteSpacePermission,
   listUsers, getThemeAssignments, listRemixesForFile,
+  listGitRemotes,
 } from '@/api/client'
-import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry } from '@/api/types'
+import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry, GitRemoteInfo } from '@/api/types'
 import { colorToHex } from '@/utils/css-vars'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -51,9 +52,11 @@ const spaceDefaultLicense = ref('')
 const spaceBackendName = ref('')
 const availableBackends = ref<string[]>([])
 const showCoverPicker = ref(false)
+const spaceGitRemote = ref('')
+const gitRemotes = ref<GitRemoteInfo[]>([])
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   spaceName.value, spaceDescription.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value, spaceCoverRemixId.value,
-  spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value,
+  spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value, spaceGitRemote.value,
 ])
 
 // Categories
@@ -163,13 +166,14 @@ const pickerCat = computed(() => {
 })
 
 const { loading } = usePageLoad(async () => {
-  const [spaceData, settings, cats, spaces, , backends] = await Promise.all([
+  const [spaceData, settings, cats, spaces, , backends, remotes] = await Promise.all([
     getSpace(slug),
     getSettings(),
     listCategories(slug),
     listSpaces(),
     loadPermissions(),
     listMediaBackends(),
+    listGitRemotes(),
   ])
   space.value = spaceData
   spaceName.value = spaceData.name
@@ -194,7 +198,9 @@ const { loading } = usePageLoad(async () => {
   spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
   spaceDefaultLicense.value = spaceData.default_license ?? ''
   spaceBackendName.value = spaceData.backend_name ?? ''
+  spaceGitRemote.value = spaceData.git_remote ?? ''
   availableBackends.value = backends
+  gitRemotes.value = remotes
   themes.value = settings.themes
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   categories.value = cats
@@ -238,6 +244,7 @@ function saveSpace() {
       default_visibility: spaceDefaultVisibility.value || undefined,
       default_license: spaceDefaultLicense.value || undefined,
       backend_name: spaceBackendName.value || undefined,
+      git_remote: spaceGitRemote.value || undefined,
     })
     takeSnapshot()
   })
@@ -465,6 +472,22 @@ async function handleDeleteCategory(
             <SearchSelect v-model="spaceBackendName" :options="backendOptions" placeholder="Site default" :clearable="false" pinned="" />
             <p class="text-xs text-gray-400 mt-1">
               Media URLs in this space use the selected backend's public URL. Requires a site rebuild to take effect.
+            </p>
+          </div>
+        </SectionCard>
+
+        <SectionCard v-if="gitRemotes.length">
+          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Git Remote</h3>
+          <div>
+            <label class="text-xs text-gray-500 block mb-1">Push content to</label>
+            <select v-model="spaceGitRemote" class="input-base">
+              <option value="">None (local only)</option>
+              <option v-for="r in gitRemotes" :key="r.codename" :value="r.codename">
+                {{ r.codename }}
+              </option>
+            </select>
+            <p class="text-xs text-gray-400 mt-1">
+              Assign this space to a named remote. Content changes are tracked in its repo.
             </p>
           </div>
         </SectionCard>

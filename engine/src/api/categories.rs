@@ -136,7 +136,7 @@ pub async fn create(
     let cat_dir = state.project_dir.join("content").join(&space).join(&slug);
     std::fs::create_dir_all(&cat_dir)?;
 
-    state.commit_queue.commit(format!("Create category {}/{}", space, slug)).await;
+    super::commit_for_space(&state, &space, vec![], format!("Create category {}/{}", space, slug)).await;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -219,7 +219,7 @@ pub async fn update(
     row.slug = final_slug.clone();
     sakka_db::categories::update(&state.pool, &space, &final_slug, &row).await?;
 
-    state.commit_queue.commit(if final_slug != slug {
+    super::commit_for_space(&state, &space, vec![], if final_slug != slug {
             format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug)
         } else {
             format!("Update category {}/{}", space, slug)
@@ -385,7 +385,7 @@ pub async fn delete(
         std::fs::remove_dir_all(&cat_dir)?;
     }
 
-    state.commit_queue.commit(format!("Delete category {}/{} ({} to target, {} to general)", space, slug, moved_to_target, moved_to_general),
+    super::commit_for_space(&state, &space, vec![], format!("Delete category {}/{} ({} to target, {} to general)", space, slug, moved_to_target, moved_to_general),
     ).await;
 
     state.build_queue.build_background();
@@ -588,6 +588,7 @@ mod tests {
             default_license: None,
             sort_order: 0,
             backend_name: None,
+            git_remote: None,
         }).await.unwrap();
 
         sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
@@ -701,6 +702,7 @@ mod tests {
             default_license: None,
             sort_order: 0,
             backend_name: None,
+            git_remote: None,
         }).await.unwrap();
 
         // Create content dir so the handler can create the category dir
