@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 0.101.1 - 2026-04-07
+### Packages
+- engine locked to engine-0.84.0
+- web locked to web-0.87.0
+### Global changes
+#### Bug Fixes
+- (**ci**) use commit SHA for release target instead of branch name - (104af29) - 0xdev
+
+- - -
+
 ## engine-0.84.0 - 2026-04-07
 #### Features
 - (**db**) add git_remotes table and spaces.git_remote column - (e2a1030) - 0xdev
