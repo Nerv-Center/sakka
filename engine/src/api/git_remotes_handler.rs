@@ -1,0 +1,326 @@
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::Extension;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+
+use crate::api::auth::AuthUser;
+use crate::serve::AppState;
+use sakka_git::AuthMethod;
+
+use super::{require_admin, ApiError};
+
+// --- Types ---
+
+#[derive(Serialize)]
+pub struct GitRemoteInfo {
+    pub codename: String,
+    pub remote_url: String,
+    pub auth_method: String,
+    pub username: String,
+    pub has_token: bool,
+    pub assigned_spaces: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize)]
+pub struct GitRemoteStatus {
+    pub codename: String,
+    pub initialized: bool,
+    pub has_remote: bool,
+    pub unpushed_count: u32,
+    pub total_versions: u32,
+}
+
+#[derive(Deserialize)]
+pub struct CreateGitRemote {
+    pub codename: String,
+    pub remote_url: String,
+    pub auth_method: Option<String>,
+    pub username: Option<String>,
+    pub token: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateGitRemote {
+    pub remote_url: Option<String>,
+    pub auth_method: Option<String>,
+    pub username: Option<String>,
+    pub token: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct SyncResponse {
+    pub success: bool,
+    pub message: String,
+}
+
+// --- Validation ---
+
+fn validate_codename(name: &str) -> Result<(), ApiError> {
+    if name.is_empty() || name.len() > 64 {
+        return Err(ApiError::bad_request("Codename must be 1-64 characters"));
+    }
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(ApiError::bad_request(
+            "Codename must contain only alphanumeric characters, hyphens, and underscores",
+        ));
+    }
+    if name.starts_with('.') {
+        return Err(ApiError::bad_request("Codename must not start with a dot"));
+    }
+    Ok(())
+}
+
+// --- Handlers ---
+
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<Vec<GitRemoteInfo>>, ApiError> {
+    require_admin(&auth_user)?;
+    let rows = sakka_db::git_remotes::list_with_counts(&state.pool).await?;
+
+    let result = rows.into_iter().map(|(row, count)| GitRemoteInfo {
+        codename: row.codename,
+        remote_url: row.remote_url,
+        auth_method: row.auth_method,
+        username: row.username,
+        has_token: !row.token.is_empty(),
+        assigned_spaces: count,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }).collect();
+
+    Ok(Json(result))
+}
+
+pub async fn create(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(payload): Json<CreateGitRemote>,
+) -> Result<Json<GitRemoteInfo>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_codename(&payload.codename)?;
+    super::git_handler::validate_remote_url(&payload.remote_url)?;
+
+    if sakka_db::git_remotes::get(&state.pool, &payload.codename).await?.is_some() {
+        return Err(ApiError::conflict(format!(
+            "Codename '{}' already exists", payload.codename
+        )));
+    }
+
+    let now = chrono::Utc::now().timestamp();
+    let row = sakka_db::git_remotes::GitRemoteRow {
+        codename: payload.codename.clone(),
+        remote_url: payload.remote_url,
+        auth_method: payload.auth_method.unwrap_or_else(|| "none".into()),
+        username: payload.username.unwrap_or_default(),
+        token: payload.token.unwrap_or_default(),
+        created_at: now,
+        updated_at: now,
+    };
+    sakka_db::git_remotes::insert(&state.pool, &row).await?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let cn = row.codename.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), "git_remote.create",
+            Some("git_remote"), Some(&cn), None, None,
+        ).await;
+    });
+
+    Ok(Json(GitRemoteInfo {
+        codename: row.codename,
+        remote_url: row.remote_url,
+        auth_method: row.auth_method,
+        username: row.username,
+        has_token: !row.token.is_empty(),
+        assigned_spaces: 0,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }))
+}
+
+pub async fn update(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(codename): Path<String>,
+    Json(payload): Json<UpdateGitRemote>,
+) -> Result<Json<GitRemoteInfo>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let mut row = sakka_db::git_remotes::get(&state.pool, &codename)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("Codename '{}' not found", codename)))?;
+
+    if let Some(url) = payload.remote_url {
+        super::git_handler::validate_remote_url(&url)?;
+        row.remote_url = url;
+    }
+    if let Some(method) = payload.auth_method {
+        row.auth_method = if method.is_empty() { "none".into() } else { method };
+    }
+    if let Some(username) = payload.username {
+        row.username = username;
+    }
+    if let Some(token) = payload.token {
+        row.token = token;
+    }
+    row.updated_at = chrono::Utc::now().timestamp();
+
+    sakka_db::git_remotes::update(&state.pool, &codename, &row).await?;
+
+    let count = sakka_db::git_remotes::assigned_space_count(&state.pool, &codename).await?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let cn = codename.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), "git_remote.update",
+            Some("git_remote"), Some(&cn), None, None,
+        ).await;
+    });
+
+    Ok(Json(GitRemoteInfo {
+        codename: row.codename,
+        remote_url: row.remote_url,
+        auth_method: row.auth_method,
+        username: row.username,
+        has_token: !row.token.is_empty(),
+        assigned_spaces: count,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }))
+}
+
+pub async fn delete(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(codename): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+
+    if sakka_db::git_remotes::get(&state.pool, &codename).await?.is_none() {
+        return Err(ApiError::not_found(format!("Codename '{}' not found", codename)));
+    }
+
+    let cleared = sakka_db::git_remotes::unassign_spaces(&state.pool, &codename).await?;
+    sakka_db::git_remotes::delete(&state.pool, &codename).await?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let cn = codename.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), "git_remote.delete",
+            Some("git_remote"), Some(&cn), None, None,
+        ).await;
+    });
+
+    Ok(Json(serde_json::json!({
+        "deleted": codename,
+        "spaces_unassigned": cleared,
+    })))
+}
+
+pub async fn sync(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(codename): Path<String>,
+) -> Result<Json<SyncResponse>, ApiError> {
+    require_admin(&auth_user)?;
+
+    let row = sakka_db::git_remotes::get(&state.pool, &codename)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("Codename '{}' not found", codename)))?;
+
+    let auth = match row.auth_method.as_str() {
+        "token" => AuthMethod::Token {
+            username: row.username,
+            token: row.token,
+        },
+        _ => AuthMethod::None,
+    };
+
+    let dir = state.project_dir.clone();
+    let cn = codename.clone();
+    let url = row.remote_url.clone();
+    tokio::task::spawn_blocking(move || {
+        sakka_git::push_codename(&dir, &cn, &url, &auth)
+    }).await.map_err(|e| ApiError::bad_request(format!("Push task failed: {}", e)))?
+      .map_err(|e| ApiError::bad_request(format!("Push failed: {}", e)))?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let cn = codename.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), "git_remote.sync",
+            Some("git_remote"), Some(&cn), None, None,
+        ).await;
+    });
+
+    Ok(Json(SyncResponse {
+        success: true,
+        message: format!("Synced '{}' to remote", codename),
+    }))
+}
+
+pub async fn status(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<Vec<GitRemoteStatus>>, ApiError> {
+    require_admin(&auth_user)?;
+    let rows = sakka_db::git_remotes::list(&state.pool).await?;
+    let codenames: Vec<String> = rows.iter().map(|r| r.codename.clone()).collect();
+
+    let dir = state.project_dir.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        codenames.iter().map(|cn| {
+            let s = sakka_git::codename_repo_status(&dir, cn)
+                .unwrap_or(sakka_git::RepoStatus {
+                    initialized: false,
+                    has_remote: false,
+                    remote_url: None,
+                    unpushed_count: 0,
+                    total_versions: 0,
+                });
+            GitRemoteStatus {
+                codename: cn.clone(),
+                initialized: s.initialized,
+                has_remote: s.has_remote,
+                unpushed_count: s.unpushed_count,
+                total_versions: s.total_versions,
+            }
+        }).collect::<Vec<_>>()
+    }).await.map_err(|e| ApiError::bad_request(format!("Status check failed: {}", e)))?;
+
+    Ok(Json(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_codenames() {
+        assert!(validate_codename("public").is_ok());
+        assert!(validate_codename("my-private").is_ok());
+        assert!(validate_codename("repo_123").is_ok());
+    }
+
+    #[test]
+    fn invalid_codenames() {
+        assert!(validate_codename("").is_err());
+        assert!(validate_codename(".hidden").is_err());
+        assert!(validate_codename("has space").is_err());
+        assert!(validate_codename("has/slash").is_err());
+        assert!(validate_codename(&"a".repeat(65)).is_err());
+    }
+}

@@ -113,11 +113,21 @@ pub async fn get_history(
     validate_slug(&category)?;
     validate_slug(&slug)?;
 
-    let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
     let limit = query.limit.unwrap_or(50);
 
-    let entries = git::file_history(&state.project_dir, &rel_path, limit)
-        .unwrap_or_default();
+    let codename = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .and_then(|s| s.git_remote);
+
+    let entries = if let Some(ref cn) = codename {
+        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
+        git::codename_file_history(&state.project_dir, cn, &repo_rel, limit)
+            .unwrap_or_default()
+    } else {
+        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        git::file_history(&state.project_dir, &rel_path, limit)
+            .unwrap_or_default()
+    };
 
     Ok(Json(entries))
 }
@@ -131,17 +141,29 @@ pub async fn get_version(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+    let codename = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .and_then(|s| s.git_remote);
 
-    let raw = git::file_at_version(&state.project_dir, &commit_id, &rel_path)?
-        .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
+    let (raw, entries) = if let Some(ref cn) = codename {
+        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
+        let r = git::codename_file_at_version(&state.project_dir, cn, &commit_id, &repo_rel)?
+            .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
+        let e = git::codename_file_history(&state.project_dir, cn, &repo_rel, 100)
+            .unwrap_or_default();
+        (r, e)
+    } else {
+        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        let r = git::file_at_version(&state.project_dir, &commit_id, &rel_path)?
+            .ok_or_else(|| ApiError::not_found("File not found at this version"))?;
+        let e = git::file_history(&state.project_dir, &rel_path, 100)
+            .unwrap_or_default();
+        (r, e)
+    };
 
     let (fm, body) = parse_frontmatter(&raw)
         .map_err(|e| ApiError::bad_request(format!("Failed to parse version: {}", e)))?;
 
-    // Find the timestamp from the commit
-    let entries = git::file_history(&state.project_dir, &rel_path, 100)
-        .unwrap_or_default();
     let timestamp = entries
         .iter()
         .find(|e| e.full_id == commit_id || e.id == commit_id)
@@ -165,8 +187,17 @@ pub async fn get_diff(
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
 
-    let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
-    let lines = git::file_diff(&state.project_dir, &commit_id, &rel_path)?;
+    let codename = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .and_then(|s| s.git_remote);
+
+    let lines = if let Some(ref cn) = codename {
+        let repo_rel = format!("{}/{}/{}.typ", space, category, slug);
+        git::codename_file_diff(&state.project_dir, cn, &commit_id, &repo_rel)?
+    } else {
+        let rel_path = format!("content/{}/{}/{}.typ", space, category, slug);
+        git::file_diff(&state.project_dir, &commit_id, &rel_path)?
+    };
 
     Ok(Json(lines))
 }
@@ -187,7 +218,15 @@ pub async fn restore(
         payload.space, payload.category, payload.slug
     );
 
-    git::restore_file(&state.project_dir, &payload.version_id, &rel_path)?;
+    let codename = sakka_db::spaces::get(&state.pool, &payload.space)
+        .await?
+        .and_then(|s| s.git_remote);
+
+    if let Some(ref cn) = codename {
+        git::codename_restore_file(&state.project_dir, cn, &payload.version_id, &rel_path)?;
+    } else {
+        git::restore_file(&state.project_dir, &payload.version_id, &rel_path)?;
+    }
 
     // Sync restored file into the DB index so metadata (title, tags, etc.)
     // reflects the restored version immediately — not only after server restart.
@@ -207,9 +246,9 @@ pub async fn restore(
             }
         }
 
-    // Commit the restore
+    // Commit the restore to the correct repo
     let msg = format!("Restore {} to earlier version", payload.slug);
-    state.commit_queue.commit(msg).await;
+    super::commit_for_space(&state, &payload.space, vec![rel_path], msg).await;
 
     state.build_queue.build_background();
 
@@ -360,7 +399,7 @@ fn validate_commit_id(id: &str) -> Result<(), ApiError> {
 
 /// Validate a git remote URL. Accepts https://, http://, ssh://, and git@host:path
 /// SCP-style URLs. Rejects embedded credentials in HTTPS URLs.
-fn validate_remote_url(url: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_remote_url(url: &str) -> Result<(), ApiError> {
     let trimmed = url.trim();
 
     // SCP-style: git@host:org/repo.git

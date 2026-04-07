@@ -9,6 +9,7 @@ import type {
   PreviewRequest, PreviewResult,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
+  GitRemoteInfo, GitRemoteStatus, CreateGitRemote, UpdateGitRemote, GitRemoteSyncResponse,
   MediaConfigResponse, UpsertBackendConfig, DeleteBackendRequest,
   LibModule, LibModuleContent,
   BundleInfo,
@@ -652,6 +653,42 @@ export function restoreVersion(data: {
 
 export function syncToRemote(): Promise<{ success: boolean; message: string }> {
   return request('/git/sync', { method: 'POST' })
+}
+
+// --- Git Remotes (codenames) ---
+
+export function listGitRemotes(): Promise<GitRemoteInfo[]> {
+  return request('/admin/git-remotes')
+}
+
+export function createGitRemote(data: CreateGitRemote): Promise<GitRemoteInfo> {
+  return request('/admin/git-remotes', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateGitRemote(codename: string, data: UpdateGitRemote): Promise<GitRemoteInfo> {
+  return request(`/admin/git-remotes/${e(codename)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteGitRemote(codename: string): Promise<{ deleted: string; spaces_unassigned: number }> {
+  return request(`/admin/git-remotes/${e(codename)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function syncGitRemote(codename: string): Promise<GitRemoteSyncResponse> {
+  return request(`/admin/git-remotes/${e(codename)}/sync`, {
+    method: 'POST',
+  })
+}
+
+export function getGitRemoteStatuses(): Promise<GitRemoteStatus[]> {
+  return request('/admin/git-remotes/status')
 }
 
 // --- Library ---

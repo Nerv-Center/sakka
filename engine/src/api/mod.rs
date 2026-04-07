@@ -61,6 +61,26 @@ type ApiState = Arc<AppState>;
 #[derive(Clone)]
 pub struct ClientIp(pub Option<String>);
 
+/// Resolve a space's codename and commit content to the correct repo.
+/// For spaces with a codename: commits to .repos/{codename}/.
+/// For local-only spaces (no codename): no git operation.
+pub(crate) async fn commit_for_space(
+    state: &AppState,
+    space_slug: &str,
+    changed_files: Vec<String>,
+    message: String,
+) {
+    let codename = sakka_db::spaces::get(&state.pool, space_slug)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|s| s.git_remote);
+
+    if let Some(cn) = codename {
+        state.commit_queue.commit_to_codename(cn, changed_files, message).await;
+    }
+}
+
 async fn rate_limit_middleware(
     State(state): State<ApiState>,
     mut req: Request<axum::body::Body>,

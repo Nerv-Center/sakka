@@ -19,13 +19,15 @@ pub struct SpaceRow {
     /// Named media backend for this space (e.g. "bunny", "wasabi").
     /// NULL means use the site default backend.
     pub backend_name: Option<String>,
+    /// Codename from git_remotes table. NULL = local-only (no git push).
+    pub git_remote: Option<String>,
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, cover_remix_id, visibility, default_visibility,
-                default_license, sort_order, backend_name
+                default_license, sort_order, backend_name, git_remote
          FROM spaces ORDER BY sort_order, name"),
     )
     .fetch_all(pool)
@@ -36,7 +38,7 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, cover_remix_id, visibility, default_visibility,
-                default_license, sort_order, backend_name
+                default_license, sort_order, backend_name, git_remote
          FROM spaces WHERE slug = $1"),
     )
     .bind(slug)
@@ -48,8 +50,8 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_display, cover_remix_id, visibility,
-            default_visibility, default_license, sort_order, backend_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)"),
+            default_visibility, default_license, sort_order, backend_name, git_remote)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"),
     )
     .bind(&row.slug)
     .bind(&row.name)
@@ -66,6 +68,7 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.default_license)
     .bind(row.sort_order)
     .bind(&row.backend_name)
+    .bind(&row.git_remote)
     .execute(pool)
     .await?;
     Ok(())
@@ -76,8 +79,9 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
         &q("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
             layout = $5, sections_json = $6, cover = $7, cover_display = $8,
             cover_remix_id = $9, visibility = $10, default_visibility = $11,
-            default_license = $12, sort_order = $13, backend_name = $14
-         WHERE slug = $15"),
+            default_license = $12, sort_order = $13, backend_name = $14,
+            git_remote = $15
+         WHERE slug = $16"),
     )
     .bind(&row.name)
     .bind(&row.description)
@@ -93,6 +97,7 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.default_license)
     .bind(row.sort_order)
     .bind(&row.backend_name)
+    .bind(&row.git_remote)
     .bind(slug)
     .execute(pool)
     .await?;
@@ -215,6 +220,7 @@ pub async fn ingest_from_filesystem(
             default_license,
             sort_order: 0,
             backend_name,
+            git_remote: None,
         };
         insert(pool, &row).await?;
         spaces_added += 1;
@@ -300,6 +306,7 @@ mod tests {
             default_license: None,
             sort_order: 0,
             backend_name: None,
+            git_remote: None,
         }
     }
 
@@ -550,6 +557,7 @@ mod tests {
             default_license: None,
             sort_order: 0,
             backend_name: None,
+            git_remote: None,
         };
         insert(&pool, &space).await.unwrap();
         let fetched = get(&pool, "minimal").await.unwrap().unwrap();
@@ -558,5 +566,58 @@ mod tests {
         assert!(fetched.layout.is_none());
         assert!(fetched.sections_json.is_none());
         assert!(fetched.cover.is_none());
+        assert!(fetched.git_remote.is_none());
+    }
+
+    #[tokio::test]
+    async fn git_remote_round_trip() {
+        let pool = setup().await;
+        let mut space = test_space("blog", "Blog");
+        space.git_remote = Some("public".into());
+        insert(&pool, &space).await.unwrap();
+
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert_eq!(fetched.git_remote.as_deref(), Some("public"));
+    }
+
+    #[tokio::test]
+    async fn git_remote_null_by_default() {
+        let pool = setup().await;
+        insert(&pool, &test_space("blog", "Blog")).await.unwrap();
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert!(fetched.git_remote.is_none());
+    }
+
+    #[tokio::test]
+    async fn update_git_remote() {
+        let pool = setup().await;
+        let mut space = test_space("blog", "Blog");
+        insert(&pool, &space).await.unwrap();
+
+        space.git_remote = Some("public".into());
+        update(&pool, "blog", &space).await.unwrap();
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert_eq!(fetched.git_remote.as_deref(), Some("public"));
+
+        // Clear it
+        space.git_remote = None;
+        update(&pool, "blog", &space).await.unwrap();
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert!(fetched.git_remote.is_none());
+    }
+
+    /// The DB allows setting git_remote to a codename that doesn't exist
+    /// in the git_remotes table (no FK constraint — by design, since deleting
+    /// a codename just makes spaces fall back to local-only). Validation is
+    /// enforced at the API handler level instead.
+    #[tokio::test]
+    async fn db_allows_orphaned_git_remote_reference() {
+        let pool = setup().await;
+        let mut space = test_space("blog", "Blog");
+        space.git_remote = Some("ghost".into());
+        // DB accepts this — handler must validate
+        insert(&pool, &space).await.unwrap();
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert_eq!(fetched.git_remote.as_deref(), Some("ghost"));
     }
 }

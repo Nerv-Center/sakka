@@ -171,8 +171,8 @@ pub async fn restore(
         eprintln!("DB upsert after restore failed: {}", e);
     }
 
-    state.commit_queue.commit(format!("Restore {}/{}/{}", space, category, slug),
-    ).await;
+    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    super::commit_for_space(&state, &space, vec![rel], format!("Restore {}/{}/{}", space, category, slug)).await;
 
     state.build_queue.build_background();
 
@@ -217,8 +217,8 @@ pub async fn destroy(
     std::fs::remove_file(&trash_path)?;
     clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
-    state.commit_queue.commit(format!("Permanently delete {}/{}/{}", space, category, slug),
-    ).await;
+    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    super::commit_for_space(&state, &space, vec![rel], format!("Permanently delete {}/{}/{}", space, category, slug)).await;
 
     Ok(Json(serde_json::json!({ "deleted": slug })))
 }

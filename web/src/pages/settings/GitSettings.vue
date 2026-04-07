@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue'
-import { getGitStatus, getGitConfig, updateGitConfig, syncToRemote } from '@/api/client'
-import type { GitStatus, GitConfigResponse } from '@/api/types'
+import {
+  getGitStatus, getGitConfig, updateGitConfig, syncToRemote,
+  listGitRemotes, createGitRemote, updateGitRemote, deleteGitRemote,
+  syncGitRemote, getGitRemoteStatuses,
+} from '@/api/client'
+import type { GitStatus, GitConfigResponse, GitRemoteInfo, GitRemoteStatus } from '@/api/types'
 import { useSettingsSave } from '@/composables/useSettingsSave'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
@@ -27,10 +31,116 @@ const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
 ])
 const isDirty = computed(() => formDirty.value || token.value !== '')
 
+// --- Content Remotes (codenames) ---
+const remotes = ref<GitRemoteInfo[]>([])
+const remoteStatuses = ref<GitRemoteStatus[]>([])
+
+const showNewForm = ref(false)
+const newCodename = ref('')
+const newRemoteUrl = ref('')
+const newAuthMethod = ref('none')
+const newUsername = ref('')
+const newToken = ref('')
+const creating = ref(false)
+
+const editingCodename = ref<string | null>(null)
+const editUrl = ref('')
+const editAuthMethod = ref('none')
+const editUsername = ref('')
+const editToken = ref('')
+
+const syncingCodename = ref<string | null>(null)
+const remoteSyncMessage = ref('')
+
+function getRemoteStatus(codename: string): GitRemoteStatus | undefined {
+  return remoteStatuses.value.find(s => s.codename === codename)
+}
+
+async function handleCreateRemote() {
+  creating.value = true
+  try {
+    const remote = await createGitRemote({
+      codename: newCodename.value,
+      remote_url: newRemoteUrl.value,
+      auth_method: newAuthMethod.value === 'none' ? undefined : newAuthMethod.value,
+      username: newUsername.value || undefined,
+      token: newToken.value || undefined,
+    })
+    remotes.value.push(remote)
+    newCodename.value = ''
+    newRemoteUrl.value = ''
+    newAuthMethod.value = 'none'
+    newUsername.value = ''
+    newToken.value = ''
+    showNewForm.value = false
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to create remote')
+  } finally {
+    creating.value = false
+  }
+}
+
+function startEditRemote(remote: GitRemoteInfo) {
+  editingCodename.value = remote.codename
+  editUrl.value = remote.remote_url
+  editAuthMethod.value = remote.auth_method
+  editUsername.value = remote.username
+  editToken.value = ''
+}
+
+async function saveEditRemote() {
+  if (!editingCodename.value) return
+  try {
+    const updated = await updateGitRemote(editingCodename.value, {
+      remote_url: editUrl.value,
+      auth_method: editAuthMethod.value,
+      username: editUsername.value,
+      token: editToken.value || undefined,
+    })
+    const idx = remotes.value.findIndex(r => r.codename === editingCodename.value)
+    if (idx !== -1) remotes.value[idx] = updated
+    editingCodename.value = null
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to update remote')
+  }
+}
+
+async function handleDeleteRemote(codename: string, assignedSpaces: number) {
+  const msg = assignedSpaces > 0
+    ? `Delete "${codename}"? ${assignedSpaces} space(s) will become local-only.`
+    : `Delete "${codename}"?`
+  if (!confirm(msg)) return
+
+  try {
+    await deleteGitRemote(codename)
+    remotes.value = remotes.value.filter(r => r.codename !== codename)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to delete remote')
+  }
+}
+
+async function handleSyncRemote(codename: string) {
+  syncingCodename.value = codename
+  remoteSyncMessage.value = ''
+  try {
+    const result = await syncGitRemote(codename)
+    remoteSyncMessage.value = result.message
+    remoteStatuses.value = await getGitRemoteStatuses()
+  } catch (e: unknown) {
+    remoteSyncMessage.value = toErrorMessage(e, 'Sync failed')
+  } finally {
+    syncingCodename.value = null
+  }
+}
+
 async function loadConfig() {
-  const [s, c] = await Promise.all([getGitStatus(), getGitConfig()])
+  const [s, c, r, rs] = await Promise.all([
+    getGitStatus(), getGitConfig(), listGitRemotes(), getGitRemoteStatuses(),
+  ])
   status.value = s
   config.value = c
+  remotes.value = r
+  remoteStatuses.value = rs
   enabled.value = c.enabled
   remoteUrl.value = c.remote_url ?? ''
   authMethod.value = c.auth_method ?? 'none'
@@ -115,6 +225,96 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
             <span v-else>Not initialized</span>
           </div>
         </div>
+      </SectionCard>
+
+      <!-- Content Remotes -->
+      <SectionCard title="Content Remotes" description="Named git repos for pushing content. Assign spaces to remotes in the space editor.">
+        <div v-if="remotes.length" class="space-y-3">
+          <div v-for="remote in remotes" :key="remote.codename" class="border border-gray-200 rounded-lg p-4">
+            <template v-if="editingCodename === remote.codename">
+              <div class="space-y-3">
+                <div class="font-medium text-sm">{{ remote.codename }}</div>
+                <FormField label="Remote URL">
+                  <input v-model="editUrl" type="text" class="input-base font-mono">
+                </FormField>
+                <FormField label="Authentication">
+                  <SearchSelect v-model="editAuthMethod" :options="authOptions" />
+                </FormField>
+                <template v-if="editAuthMethod === 'token'">
+                  <FormField label="Username">
+                    <input v-model="editUsername" type="text" class="input-base">
+                  </FormField>
+                  <FormField label="Token" :hint="remote.has_token ? 'Leave blank to keep existing token' : undefined">
+                    <input v-model="editToken" type="password" class="input-base font-mono">
+                  </FormField>
+                </template>
+                <div class="flex gap-2">
+                  <button class="btn-primary btn-sm" @click="saveEditRemote">Save</button>
+                  <button class="btn-secondary btn-sm" @click="editingCodename = null">Cancel</button>
+                </div>
+              </div>
+            </template>
+            <template v-else>
+              <div class="flex items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="font-medium text-sm">{{ remote.codename }}</div>
+                  <div class="text-xs text-gray-500 font-mono truncate">{{ remote.remote_url }}</div>
+                  <div class="text-xs text-gray-400 mt-0.5">
+                    {{ remote.assigned_spaces }} space{{ remote.assigned_spaces === 1 ? '' : 's' }}
+                    <template v-if="getRemoteStatus(remote.codename)?.unpushed_count">
+                      &middot; {{ getRemoteStatus(remote.codename)!.unpushed_count }} unpushed
+                    </template>
+                  </div>
+                </div>
+                <div class="flex gap-1.5 shrink-0">
+                  <button
+                    class="btn-secondary btn-sm"
+                    :disabled="syncingCodename === remote.codename"
+                    @click="handleSyncRemote(remote.codename)"
+                  >
+                    {{ syncingCodename === remote.codename ? 'Syncing...' : 'Sync' }}
+                  </button>
+                  <button class="btn-secondary btn-sm" @click="startEditRemote(remote)">Edit</button>
+                  <button class="btn-danger btn-sm" @click="handleDeleteRemote(remote.codename, remote.assigned_spaces)">Delete</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="remoteSyncMessage" class="text-sm mt-2" :class="remoteSyncMessage.includes('failed') ? 'text-red-500' : 'text-emerald-600'">
+          {{ remoteSyncMessage }}
+        </div>
+
+        <div v-if="showNewForm" class="border border-gray-200 rounded-lg p-4 mt-3 space-y-3">
+          <FormField label="Codename" hint="Alphanumeric, hyphens, underscores">
+            <input v-model="newCodename" type="text" class="input-base" placeholder="public">
+          </FormField>
+          <FormField label="Remote URL">
+            <input v-model="newRemoteUrl" type="text" class="input-base font-mono" placeholder="https://codeberg.org/user/content.git">
+          </FormField>
+          <FormField label="Authentication">
+            <SearchSelect v-model="newAuthMethod" :options="authOptions" />
+          </FormField>
+          <template v-if="newAuthMethod === 'token'">
+            <FormField label="Username">
+              <input v-model="newUsername" type="text" class="input-base">
+            </FormField>
+            <FormField label="Token">
+              <input v-model="newToken" type="password" class="input-base font-mono">
+            </FormField>
+          </template>
+          <div class="flex gap-2">
+            <button class="btn-primary btn-sm" :disabled="creating || !newCodename || !newRemoteUrl" @click="handleCreateRemote">
+              {{ creating ? 'Creating...' : 'Create' }}
+            </button>
+            <button class="btn-secondary btn-sm" @click="showNewForm = false">Cancel</button>
+          </div>
+        </div>
+
+        <button v-if="!showNewForm" class="btn-secondary btn-sm mt-3" @click="showNewForm = true">
+          Add Remote
+        </button>
       </SectionCard>
 
       <!-- Remote Backup -->

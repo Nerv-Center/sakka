@@ -451,7 +451,8 @@ pub async fn create(
         Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
     ).await;
 
-    state.commit_queue.commit(format!("Create {}/{}/{}", space, category, slug)).await;
+    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    super::commit_for_space(&state, &space, vec![rel], format!("Create {}/{}/{}", space, category, slug)).await;
 
     // Rebuild so the post is immediately live (serialized via BuildQueue)
     state.build_queue.build_background();
@@ -654,17 +655,19 @@ pub async fn update(
         }
     };
 
-    if is_publishing {
+    {
         let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
-        let msg = append_note(format!("Publish {}", new_slug));
-        state.commit_queue.squash(rel_path, msg).await;
-    } else {
-        let subject = if changes.is_empty() {
-            format!("Touch {}", new_slug)
+        let msg = if is_publishing {
+            append_note(format!("Publish {}", new_slug))
         } else {
-            format!("Update {}: {}", new_slug, changes.join(", "))
+            let subject = if changes.is_empty() {
+                format!("Touch {}", new_slug)
+            } else {
+                format!("Update {}: {}", new_slug, changes.join(", "))
+            };
+            append_note(subject)
         };
-        state.commit_queue.commit(append_note(subject)).await;
+        super::commit_for_space(&state, &space, vec![rel_path], msg).await;
     }
 
     state.build_queue.build_background();
@@ -747,10 +750,12 @@ pub async fn move_post(
         eprintln!("DB upsert after move failed: {}", e);
     }
 
-    state.commit_queue.commit(format!(
-        "Move {}/{}/{} to {}/{}/{}",
-        space, category, slug, payload.target_space, payload.target_category, slug
-    )).await;
+    // Commit removal from source space and addition to target space
+    let old_rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    let new_rel = format!("content/{}/{}/{}.typ", payload.target_space, payload.target_category, slug);
+    let msg = format!("Move {}/{}/{} to {}/{}/{}", space, category, slug, payload.target_space, payload.target_category, slug);
+    super::commit_for_space(&state, &space, vec![old_rel], msg.clone()).await;
+    super::commit_for_space(&state, &payload.target_space, vec![new_rel], msg).await;
 
     state.build_queue.build_background();
 
@@ -814,7 +819,8 @@ pub async fn delete(
         Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
     ).await;
 
-    state.commit_queue.commit(format!("Trash {}/{}/{}", space, category, slug)).await;
+    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    super::commit_for_space(&state, &space, vec![rel], format!("Trash {}/{}/{}", space, category, slug)).await;
 
     state.build_queue.build_background();
 

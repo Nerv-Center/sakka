@@ -13,6 +13,7 @@ pub mod audit;
 pub mod categories;
 pub mod theme_assignments;
 pub mod theme_configs;
+pub mod git_remotes;
 pub mod firewall;
 pub mod honeypot;
 pub mod invitations;

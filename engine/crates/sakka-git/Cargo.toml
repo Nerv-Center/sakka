@@ -18,8 +18,8 @@ git2   = { version = "0.20", default-features = false, features = ["vendored-lib
 chrono = "0.4"
 anyhow = "1"
 serde  = { version = "1", features = ["derive"] }
-tokio  = { version = "1", features = ["rt"] }
+tokio  = { version = "1", features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
-tokio    = { version = "1", features = ["rt", "macros"] }
+tokio    = { version = "1", features = ["rt", "macros", "sync", "time"] }
 tempfile = "3"
