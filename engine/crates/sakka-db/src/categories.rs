@@ -167,6 +167,7 @@ mod tests {
                 default_license: None,
                 sort_order: 0,
                 backend_name: None,
+                git_remote: None,
             },
         )
         .await
@@ -233,6 +234,7 @@ mod tests {
                 default_license: None,
                 sort_order: 0,
                 backend_name: None,
+                git_remote: None,
             },
         )
         .await
@@ -322,6 +324,7 @@ mod tests {
                 default_license: None,
                 sort_order: 0,
                 backend_name: None,
+                git_remote: None,
             },
         )
         .await
