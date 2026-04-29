@@ -1,0 +1,15 @@
+# Example inventory. Copy to hosts.yml (gitignored) and edit per deployment.
+#
+# The "single host with fleet" pattern: each host runs its own sakka instance
+# via podman + systemd Quadlet, fronted by Caddy with auto-ACME. The inventory
+# can list one or many hosts; site.yml applies the same role bundle to each.
+
+all:
+  hosts:
+    sakka.example.com:
+      ansible_host: 203.0.113.10        # server's public IPv4
+      ansible_user: root                 # initial bootstrap; harden via common role later
+      sakka_hostname: sakka.example.com  # used by Caddy for ACME + sakka.toml base_url
+      sakka_acme_email: ops@example.com  # ACME contact for cert renewal notices
+      sakka_image_tag: 1.0.0-rc.1        # codeberg.org/0xdev/sakka:<tag>
+      # sakka_instance: default          # override to run multiple instances on one host

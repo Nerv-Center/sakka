@@ -1,0 +1,5 @@
+---
+# Caddy TLS edge. Filled in during Tier D.
+- name: Tier D placeholder
+  ansible.builtin.debug:
+    msg: "caddy role: scaffolded; tier D (install, Caddyfile, auto-ACME) lands next"

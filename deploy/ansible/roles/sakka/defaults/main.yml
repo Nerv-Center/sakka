@@ -1,0 +1,8 @@
+---
+# Where the unit-file Quadlet drops on the host.
+sakka_quadlet_dir: /etc/containers/systemd
+
+# Inputs to sakka.toml.j2 (filled in by Tier C).
+# The api_token_hash is generated on first apply and persisted; subsequent
+# applies leave it alone unless `sakka_regenerate_api_token: true` is set.
+sakka_regenerate_api_token: false

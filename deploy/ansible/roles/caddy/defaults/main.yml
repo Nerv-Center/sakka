@@ -1,0 +1,3 @@
+---
+caddy_config_dir: /etc/caddy
+caddy_caddyfile: "{{ caddy_config_dir }}/Caddyfile"

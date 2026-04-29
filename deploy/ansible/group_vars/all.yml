@@ -1,0 +1,23 @@
+---
+# Defaults for every host. Override per-host in inventory or per-group in
+# group_vars/<group>.yml. Required (no default) variables are marked with
+# `required: true` in the role's defaults/main.yml — Ansible will fail
+# loudly with a Jinja undefined error if the operator forgets one.
+
+# Per-instance state directory on the host. Bind-mounted to /site inside
+# the sakka container (the engine's project_dir).
+sakka_instance: default
+sakka_state_dir: "/var/lib/sakka/{{ sakka_instance }}"
+
+# Container image — pulled from the codeberg registry that the woodpecker
+# `publish-image` step pushes to. Pin via inventory's sakka_image_tag.
+sakka_image_repo: codeberg.org/0xdev/sakka
+
+# HTTP port sakka binds to inside the container. Caddy reverse-proxies to
+# 127.0.0.1:<this> on the host.
+sakka_internal_port: 4444
+
+# Caddy listens on 80 (ACME challenge + redirect) and 443 (TLS). Override
+# only for unusual setups.
+caddy_http_port: 80
+caddy_https_port: 443

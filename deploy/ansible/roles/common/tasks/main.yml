@@ -1,0 +1,5 @@
+---
+# Common host setup. Filled in during Tier B.
+- name: Tier B placeholder
+  ansible.builtin.debug:
+    msg: "common role: scaffolded; tier B (firewalld, selinux, time) lands next"

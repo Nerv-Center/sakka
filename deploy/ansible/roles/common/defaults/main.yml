@@ -1,0 +1,8 @@
+---
+# Ports opened on the public-facing firewalld zone.
+common_open_tcp_ports:
+  - 22    # SSH
+  - "{{ caddy_http_port }}"
+  - "{{ caddy_https_port }}"
+
+common_timezone: UTC

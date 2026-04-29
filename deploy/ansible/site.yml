@@ -1,0 +1,17 @@
+---
+# Top-level playbook. Applies the full role bundle to every host in the
+# inventory.
+#
+#   ansible-playbook -i inventory/hosts.yml site.yml
+#
+# Roles are ordered: common (firewall + base) -> sakka (the app) -> caddy
+# (TLS edge). The order matters — caddy reverse-proxies to sakka on the
+# host loopback, so sakka must be up first.
+
+- name: Deploy sakka stack
+  hosts: all
+  become: true
+  roles:
+    - role: common
+    - role: sakka
+    - role: caddy

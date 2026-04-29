@@ -1,0 +1,5 @@
+---
+# sakka deployment. Filled in during Tier C.
+- name: Tier C placeholder
+  ansible.builtin.debug:
+    msg: "sakka role: scaffolded; tier C (podman, sakka.toml, Quadlet, ignite-key) lands next"
