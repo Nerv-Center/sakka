@@ -2,6 +2,18 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-1.0.0-rc.1 - 2026-04-29
+#### Bug Fixes
+- (**engine**) hide /git/status remote_url from non-admins - (73d5188) - 0xdev
+- (**engine**) close 401-vs-404 router-partition oracle - (0ecde1d) - 0xdev
+- (**engine**) hide auth-policy keys from public /api/settings - (e50afa8) - 0xdev
+- (**engine**) bail on non-empty-but-invalid base_url for WebAuthn - (b0d1f8f) - 0xdev
+- (**engine**) role-gate lsp_ticket and preview to editor-or-admin - (c3a44e4) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) fix html_sanitize fuzz assertion and add LSan suppressions - (c305c5b) - 0xdev
+
+- - -
+
 ## engine-1.0.0-rc.0 - 2026-04-29
 #### Bug Fixes
 - (**engine**) role-gate lsp_ticket and preview to editor-or-admin - (c3a44e4) - 0xdev
