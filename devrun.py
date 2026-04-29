@@ -13,6 +13,10 @@ Usage:
     python devrun.py --clean       # remove stale build artifacts (public/, dist/, cargo cache)
     python devrun.py --clean --static  # clean then build fresh
     python devrun.py --port 8080   # specify backend port (default 4444)
+    python devrun.py --podman build         # build sakka:dev image from Containerfile
+    python devrun.py --podman               # run `sakka serve` in the image (cwd as /site)
+    python devrun.py --podman token generate  # one-shot: forward any sakka subcommand
+    SAKKA_IMAGE=codeberg.org/0xdev/sakka:1.0.0-rc.1 python devrun.py --podman   # use a published tag
 """
 from __future__ import annotations
 
@@ -37,6 +41,10 @@ WEB_DIR: str = os.path.join(ROOT_DIR, "web")
 # To update: download the new installer, run it, then update this constant.
 # Verify at: https://github.com/Myriad-Dreamin/tinymist/releases
 TINYMIST_VERSION: str = "0.14.10"
+
+# Default tag for the locally-built dev image. Override per-invocation
+# with `SAKKA_IMAGE=...` to test against a published tag instead.
+PODMAN_IMAGE_TAG: str = os.environ.get("SAKKA_IMAGE", "sakka:dev")
 
 
 # ── Process management ──────────────────────────────────────────────────
@@ -293,6 +301,63 @@ def start_server(binary: str, port: str) -> tuple[subprocess.Popen[bytes], str]:
     return proc, log_path
 
 
+def podman_build() -> None:
+    """Build the local dev image from the repo's Containerfile.
+
+    Tags as `sakka:dev` (override via SAKKA_IMAGE). Same multi-stage
+    Containerfile that produces the production image — verifies that
+    end-to-end at dev time.
+    """
+    print(f"Building podman image {PODMAN_IMAGE_TAG} from {ROOT_DIR}/Containerfile...")
+    try:
+        result: subprocess.CompletedProcess[bytes] = subprocess.run(
+            ["podman", "build", "-t", PODMAN_IMAGE_TAG, ROOT_DIR],
+        )
+    except FileNotFoundError:
+        print("ERROR: `podman` not found on PATH. Install it and retry.")
+        sys.exit(127)
+    if result.returncode != 0:
+        print(f"ERROR: podman build exited with {result.returncode}")
+        sys.exit(result.returncode)
+    print(f"\nDone. Run with: python devrun.py --podman serve")
+
+
+def podman_run(sakka_args: list[str], port: str, project_dir: str) -> None:
+    """Run sakka inside the podman image and forward `sakka_args`.
+
+    Bind-mounts `project_dir` (default cwd) as /site, exposes `port`
+    on host loopback, allocates a per-container user namespace so the
+    in-container `sakka` user maps to a non-root host UID. `:Z`
+    relabels for SELinux on the host. `:U` chowns the bind mount to
+    match the user-namespace-mapped UID.
+
+    Foreground / interactive — Ctrl-C teardown via podman --rm. No
+    background detach (use the existing `python devrun.py` for the
+    HMR dev workflow; podman mode is for testing the production
+    image as-built).
+    """
+    cmd: list[str] = [
+        "podman", "run", "--rm", "-it",
+        "--name", "sakka-dev",
+        "--volume", f"{project_dir}:/site:Z,U",
+        "--userns", "auto",
+        "--publish", f"127.0.0.1:{port}:4444",
+        PODMAN_IMAGE_TAG,
+        *sakka_args,
+    ]
+    print(f"$ {' '.join(cmd)}\n")
+    try:
+        subprocess.run(cmd, check=False)
+    except KeyboardInterrupt:
+        # podman --rm handles cleanup on signal
+        print()
+    except FileNotFoundError:
+        print("ERROR: `podman` not found on PATH.")
+        print("Install it via your distro's package manager (e.g. `dnf install podman` "
+              "on RHEL-family hosts) and retry.")
+        sys.exit(127)
+
+
 def start_vite() -> subprocess.Popen[bytes]:
     """Start Vite dev server in the same terminal."""
     vite_bin: str = os.path.join(WEB_DIR, "node_modules", ".bin", "vite")
@@ -326,8 +391,25 @@ def main() -> None:
                         help="Run tests (default: all). engine = Rust, web = Vue/Vitest")
     parser.add_argument("--port", type=str, default=None,
                         help=f"Backend port (default: {_port})")
+    parser.add_argument("--podman", nargs="*", default=None,
+                        metavar="ARG",
+                        help="Run sakka in the podman image. With no arg, defaults "
+                             "to `serve`. The keyword `build` rebuilds the image "
+                             "from Containerfile and exits. Anything else forwards "
+                             "verbatim — e.g. `--podman token generate`, "
+                             "`--podman new mysite`.")
 
     args: argparse.Namespace = parser.parse_args()
+
+    # --podman [build | <sakka subcommand and args>]
+    if args.podman is not None:
+        if args.podman == ["build"]:
+            podman_build()
+            return
+        sakka_args: list[str] = args.podman or ["serve", "--bind", "0.0.0.0"]
+        port: str = args.port or _port
+        podman_run(sakka_args, port, os.getcwd())
+        return
 
     # --test [all|engine|web]
     if args.test is not None:
