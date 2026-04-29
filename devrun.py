@@ -210,10 +210,10 @@ def ensure_tinymist() -> None:
 
 
 def build_frontend() -> None:
-    """Build CMS frontend (npm run build). Exits on failure."""
+    """Build CMS frontend (pnpm run build). Exits on failure."""
     print("Building CMS frontend...")
-    npm: str = "npm.cmd" if sys.platform == "win32" else "npm"
-    result: subprocess.CompletedProcess[bytes] = subprocess.run([npm, "run", "build"], cwd=WEB_DIR)
+    pnpm: str = "pnpm.cmd" if sys.platform == "win32" else "pnpm"
+    result: subprocess.CompletedProcess[bytes] = subprocess.run([pnpm, "run", "build"], cwd=WEB_DIR)
     if result.returncode != 0:
         print("CMS build failed!")
         sys.exit(1)
@@ -250,8 +250,8 @@ def run_tests(scope: str) -> None:
             print("Rust tests passed.")
 
     if scope in ("all", "web"):
-        print("Running frontend tests (npm test)...")
-        result = subprocess.run(["npm", "test"], cwd=WEB_DIR, shell=True)
+        print("Running frontend tests (pnpm test)...")
+        result = subprocess.run(["pnpm", "test"], cwd=WEB_DIR, shell=True)
         if result.returncode != 0:
             failed.append("web")
         else:
