@@ -642,6 +642,16 @@ pub fn router(state: ApiState) -> Router {
 
     public
         .merge(protected)
+        // Unknown paths and wrong-method requests both return the same 401 as
+        // missing-token requests on protected routes. Without this, an attacker
+        // can probe `/api/admin/foo` (returns 401 from the auth middleware on
+        // a real-but-unauthorized protected path) vs `/api/totally-fake`
+        // (returns 404 from axum's default fallback) to map the public/protected
+        // partition without ever authenticating. Same response everywhere closes
+        // the oracle; resource-not-found 404s from inside handlers are
+        // unaffected (those still return 404).
+        .fallback(|| async { unauthorized_response() })
+        .method_not_allowed_fallback(|| async { unauthorized_response() })
         // 2 MB default body limit (media upload overrides to 55 MB above)
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         // Rate limit per IP (configured in serve.rs)
