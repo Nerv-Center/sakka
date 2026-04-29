@@ -1,0 +1,20 @@
+# Managed by Ansible (deploy/ansible/roles/sakka/templates/sakka.toml.j2).
+# Operator edits via the admin UI or by re-running ansible with overridden
+# vars — manual edits to this file get reverted on the next role run.
+#
+# Secrets (api_token_hash, OIDC client_secret, S3 keys, etc.) live in a
+# sibling .secrets.toml that sakka manages itself; this file never holds
+# anything sensitive.
+
+title = "{{ sakka_site_title | default(sakka_hostname) }}"
+base_url = "https://{{ sakka_hostname }}"
+description = "{{ sakka_site_description | default('A blog powered by Sakka') }}"
+{% if sakka_posts_per_page is defined %}
+posts_per_page = {{ sakka_posts_per_page }}
+{% endif %}
+
+[editor]
+tinymist_lsp = true
+
+[git]
+enabled = false

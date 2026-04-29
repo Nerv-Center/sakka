@@ -1,0 +1,41 @@
+## Managed by Ansible. Quadlet generates a systemd unit at
+## sakka-{{ sakka_instance }}.service from this file on `systemctl
+## daemon-reload`. See systemd.unit(5) and podman-systemd.unit(5).
+
+[Unit]
+Description=Sakka CMS ({{ sakka_instance }})
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image={{ sakka_image_repo }}:{{ sakka_image_tag }}
+ContainerName=sakka-{{ sakka_instance }}
+
+# Bind to host loopback only — Caddy reverse-proxies from :443. Direct
+# inbound on the listener port would bypass TLS termination.
+PublishPort=127.0.0.1:{{ sakka_host_port }}:{{ sakka_internal_port }}
+
+# State volume. :Z relabels for SELinux (host enforces). :U chowns to
+# match the user-namespace-mapped UID podman picks for the container's
+# `sakka` user — avoids needing to know the in-container UID upfront.
+Volume={{ sakka_state_dir }}/site:/site:Z,U
+
+# UserNS=auto allocates a private user namespace per container. The
+# in-container `sakka` user maps to a high UID range on the host, so an
+# escape from the container can't trivially read host files owned by
+# real users.
+UserNS=auto
+
+# Drop everything we don't need; sakka does its own work as a network
+# server, not as a syscall-heavy tool. Landlock is applied inside the
+# binary too (engine/src/sandbox.rs) — defense in depth.
+NoNewPrivileges=true
+ReadOnly=false
+SecurityLabelDisable=false
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target

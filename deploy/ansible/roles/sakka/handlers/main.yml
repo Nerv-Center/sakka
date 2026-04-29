@@ -1,0 +1,11 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+  listen: sakka systemd reload
+
+- name: Restart sakka
+  ansible.builtin.systemd:
+    name: "sakka-{{ sakka_instance }}.service"
+    state: restarted
+  listen: sakka restart

@@ -1,5 +1,106 @@
 ---
-# sakka deployment. Filled in during Tier C.
-- name: Tier C placeholder
+# Sakka container deployment via podman + systemd Quadlet.
+# Idempotent; safe to re-run. The api_token (the "ignite key" that flips
+# the engine from dev-mode-bypass to real auth) is generated once on the
+# first apply and persisted on disk; subsequent applies leave it alone
+# unless `sakka_regenerate_api_token: true`.
+
+- name: Install podman
+  ansible.builtin.dnf:
+    name: podman
+    state: present
+
+- name: Ensure state directory tree exists
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ sakka_state_dir }}"
+    - "{{ sakka_state_dir }}/site"
+
+- name: Render sakka.toml
+  ansible.builtin.template:
+    src: sakka.toml.j2
+    dest: "{{ sakka_state_dir }}/site/sakka.toml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: sakka restart
+
+- name: Pull container image
+  containers.podman.podman_image:
+    name: "{{ sakka_image_repo }}:{{ sakka_image_tag }}"
+    state: present
+  notify: sakka restart
+
+- name: Probe for existing api_token_hash
+  ansible.builtin.stat:
+    path: "{{ sakka_state_dir }}/site/.secrets.toml"
+  register: sakka_secrets_stat
+
+- name: Decide whether to generate a fresh api_token
+  ansible.builtin.set_fact:
+    sakka_should_generate_token: >-
+      {{
+        sakka_regenerate_api_token
+        or (not sakka_secrets_stat.stat.exists)
+      }}
+
+# Run `sakka token generate` inside a one-shot container. The binary
+# loads sakka.toml, generates a 48-char alphanumeric token, hashes it
+# with argon2id, writes the hash to .secrets.toml in the bind-mounted
+# /site, and prints the raw token to stdout.
+- name: Generate api_token (one-shot in container)
+  when: sakka_should_generate_token
+  ansible.builtin.command:
+    cmd: >-
+      podman run --rm
+      --volume {{ sakka_state_dir }}/site:/site:Z,U
+      --userns auto
+      --entrypoint sakka
+      {{ sakka_image_repo }}:{{ sakka_image_tag }}
+      token generate
+  register: sakka_token_generate
+  changed_when: true
+
+- name: Surface the raw api_token to the operator (visible exactly once)
+  when: sakka_should_generate_token
   ansible.builtin.debug:
-    msg: "sakka role: scaffolded; tier C (podman, sakka.toml, Quadlet, ignite-key) lands next"
+    msg: |-
+      ───────────────────────────────────────────────────────────────────
+      Sakka api_token for {{ inventory_hostname }} ({{ sakka_instance }}):
+
+      {{ (sakka_token_generate.stdout_lines | select('match', '^  [A-Za-z0-9]{48}$') | first | trim) }}
+
+      Save this NOW — sakka stored only the argon2id hash; the raw value
+      cannot be recovered. Use it as the bearer token on `Authorization:
+      Bearer <token>` for CLI/script access. Browser sessions use
+      separate cookie auth — this is the master key for automation.
+      ───────────────────────────────────────────────────────────────────
+
+- name: Render sakka.container Quadlet
+  ansible.builtin.template:
+    src: sakka.container.j2
+    dest: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - sakka systemd reload
+    - sakka restart
+
+# Quadlet generates the .service unit on daemon-reload. Force the
+# reload now so the next task can `start` the freshly-generated unit
+# without waiting for the handler to fire at end-of-play.
+- name: Force systemd to materialise Quadlet-generated units
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Ensure sakka service is started and enabled
+  ansible.builtin.systemd:
+    name: "sakka-{{ sakka_instance }}.service"
+    state: started
+    enabled: true

@@ -2,7 +2,19 @@
 # Where the unit-file Quadlet drops on the host.
 sakka_quadlet_dir: /etc/containers/systemd
 
-# Inputs to sakka.toml.j2 (filled in by Tier C).
-# The api_token_hash is generated on first apply and persisted; subsequent
-# applies leave it alone unless `sakka_regenerate_api_token: true` is set.
+# Host-side port the container's listener publishes to (loopback only).
+# Caddy reverse-proxies from 443 to this. If you run multiple instances
+# on one host, override per-instance to avoid port conflicts.
+sakka_host_port: "{{ sakka_internal_port }}"
+
+# By default a fresh deploy generates a new api_token (the "ignite key")
+# and emits the raw value to ansible's stdout exactly once. Subsequent
+# applies leave the existing hash alone — flip this to true to force
+# rotation (the next apply emits a new raw token; the old one stops
+# working immediately).
 sakka_regenerate_api_token: false
+
+# Optional sakka.toml overrides — defaults match the scaffold.
+# sakka_site_title: ""
+# sakka_site_description: ""
+# sakka_posts_per_page: 10
