@@ -37,8 +37,13 @@ pub struct PreviewRequest {
 
 pub async fn preview(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    // `compile_typst` is sandboxed today, but the 30s CPU budget is a DoS
+    // surface for any authed user — `/auth/*` rate limits don't reach here.
+    // Gate consistently with `trigger_build` above.
+    require_editor_or_admin(&auth_user)?;
     let lib_sources = load_lib_files(&state.project_dir);
     let spoiler_labels_json = {
         use sakka_db::settings as s;

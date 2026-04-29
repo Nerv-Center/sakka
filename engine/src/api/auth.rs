@@ -537,9 +537,13 @@ async fn page_bg_effect(pool: &sakka_db::Pool, scope: &str) -> Option<serde_json
 /// ticket on first use, so even if the URL is logged it cannot be replayed.
 pub async fn lsp_ticket(
     State(state): State<Arc<AppState>>,
-    // Presence of AuthUser proves the caller has a valid session.
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<impl IntoResponse, ApiError> {
+    // The LSP runs `tinymist` with `current_dir = project_dir`, so any caller
+    // who redeems the ticket gets read access to `sakka.toml`, `.git/`, and
+    // every author's content via `textDocument/didOpen`. Restrict ticket
+    // issuance to roles that already have project-wide write authority.
+    super::require_editor_or_admin(&auth_user)?;
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let expiry = std::time::Instant::now() + std::time::Duration::from_secs(60);
