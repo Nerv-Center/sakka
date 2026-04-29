@@ -82,6 +82,7 @@ pub struct HistoryQuery {
 
 pub async fn get_status(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<GitStatusResponse>, ApiError> {
     let config = SiteConfig::load(&state.project_dir).ok();
     let enabled = config.as_ref().is_some_and(|c| c.git.enabled);
@@ -94,11 +95,20 @@ pub async fn get_status(
         total_versions: 0,
     });
 
+    // Authors and editors get the boolean flags they may legitimately need
+    // (build queue surface, version count for the SPA), but not the URL —
+    // that belongs to the same admin-only namespace as `/git/config`.
+    let remote_url = if auth_user.role == "admin" {
+        status.remote_url
+    } else {
+        None
+    };
+
     Ok(Json(GitStatusResponse {
         enabled,
         initialized: status.initialized,
         remote_configured: status.has_remote,
-        remote_url: status.remote_url,
+        remote_url,
         unpushed_count: status.unpushed_count,
         total_versions: status.total_versions,
     }))
