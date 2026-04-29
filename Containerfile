@@ -60,13 +60,17 @@ RUN touch engine/src/main.rs && \
     cargo build --release --features s3,analytics,monitor
 
 # ── Stage 3: runtime (AlmaLinux — RHEL-compatible, small, security-patched) ─
-FROM docker.io/library/almalinux:9-minimal AS runtime
+# AlmaLinux 10-minimal ships glibc 2.39+; the binary built on rust:1.94-bookworm
+# requires glibc >= 2.35, so AlmaLinux 9-minimal (glibc 2.34) crashes at startup
+# with `GLIBC_2.35 not found`. shadow-utils provides useradd, which the 10-minimal
+# image — unlike the 9-minimal one — no longer ships by default.
+FROM docker.io/library/almalinux:10-minimal AS runtime
 
 ARG MEDIA_TOOLS=false
 
 # Core runtime deps
 RUN microdnf install -y \
-    openssl-libs ca-certificates libgcc \
+    openssl-libs ca-certificates libgcc shadow-utils \
     # Fonts for Typst rendering (PDF, SVG, images)
     fontconfig dejavu-sans-fonts liberation-fonts && \
     microdnf clean all
