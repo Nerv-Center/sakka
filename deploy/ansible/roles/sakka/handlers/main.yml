@@ -8,4 +8,5 @@
   ansible.builtin.systemd:
     name: "sakka-{{ sakka_instance }}.service"
     state: restarted
+  when: not sakka_skip_runtime | default(false)
   listen: sakka restart

@@ -1,0 +1,25 @@
+---
+- name: Converge — apply the full sakka deployment stack
+  hosts: all
+  # No `become:` — molecule's podman connection lands as root inside the
+  # almalinux:10-init container, and the image doesn't ship sudo.
+  # Production site.yml still uses become: true; this is molecule-only.
+  vars_files:
+    # Pull in project group_vars (caddy_http_port, sakka_image_repo, etc.) —
+    # molecule doesn't auto-discover these outside the scenario dir.
+    - ../../group_vars/all.yml
+  vars:
+    # Required vars that the inventory normally supplies. The values
+    # below are inert placeholders — they're enough for templates to
+    # render but never used at runtime because of skip_runtime below.
+    sakka_hostname: sakka.test.local
+    sakka_acme_email: ops@test.local
+    sakka_image_tag: dev
+    # Skip image pull, token generation, and service start. We're testing
+    # what the role *configures*, not whether a real container starts.
+    sakka_skip_runtime: true
+
+  roles:
+    - role: common
+    - role: sakka
+    - role: caddy

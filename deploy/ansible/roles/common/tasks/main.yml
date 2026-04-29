@@ -20,6 +20,9 @@
   ansible.posix.selinux:
     policy: targeted
     state: enforcing
+  # Skipped in molecule: the test container shares the host kernel's
+  # SELinux state and ships no /etc/selinux/config of its own.
+  when: not sakka_skip_runtime | default(false)
 
 - name: Open inbound TCP ports on the public zone
   ansible.posix.firewalld:
@@ -39,3 +42,6 @@
     name: chronyd
     state: started
     enabled: true
+  # Skipped in molecule: chronyd needs CAP_SYS_TIME / adjtime, which the
+  # rootless test container can't grant.
+  when: not sakka_skip_runtime | default(false)

@@ -34,6 +34,7 @@
   containers.podman.podman_image:
     name: "{{ sakka_image_repo }}:{{ sakka_image_tag }}"
     state: present
+  when: not sakka_skip_runtime | default(false)
   notify: sakka restart
 
 - name: Probe for existing api_token_hash
@@ -45,8 +46,8 @@
   ansible.builtin.set_fact:
     sakka_should_generate_token: >-
       {{
-        sakka_regenerate_api_token
-        or (not sakka_secrets_stat.stat.exists)
+        (sakka_regenerate_api_token or (not sakka_secrets_stat.stat.exists))
+        and (not sakka_skip_runtime | default(false))
       }}
 
 # Run `sakka token generate` inside a one-shot container. The binary
@@ -104,3 +105,4 @@
     name: "sakka-{{ sakka_instance }}.service"
     state: started
     enabled: true
+  when: not sakka_skip_runtime | default(false)

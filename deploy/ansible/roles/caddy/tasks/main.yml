@@ -2,15 +2,15 @@
 # Caddy as the TLS edge — auto-ACME against `sakka_hostname`,
 # reverse-proxies to the sakka container on host loopback.
 
-- name: Add Caddy stable RPM repository
-  ansible.builtin.yum_repository:
-    name: caddy
-    description: Caddy stable RPMs (Cloudsmith, vendor-managed)
-    baseurl: "https://dl.cloudsmith.io/public/caddy/stable/rpm/el/$releasever/$basearch/"
-    gpgcheck: true
-    gpgkey: https://dl.cloudsmith.io/public/caddy/stable/gpg.key
-    enabled: true
+- name: Install dnf copr plugin
+  ansible.builtin.dnf:
+    name: dnf-plugins-core
     state: present
+
+- name: Enable Caddy team's COPR repo (vendor-recommended for RHEL family)
+  ansible.builtin.command:
+    cmd: dnf -y copr enable @caddy/caddy
+    creates: "/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:group_caddy:caddy.repo"
 
 - name: Install caddy
   ansible.builtin.dnf:
@@ -32,3 +32,4 @@
     name: caddy
     state: started
     enabled: true
+  when: not sakka_skip_runtime | default(false)

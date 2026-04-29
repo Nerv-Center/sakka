@@ -1,0 +1,42 @@
+---
+- name: Verify — files rendered, packages installed, units valid
+  hosts: all
+  # See note in converge.yml — molecule's podman connection is already root.
+  vars:
+    sakka_hostname: sakka.test.local
+    sakka_instance: default
+    sakka_state_dir: "/var/lib/sakka/{{ sakka_instance }}"
+    sakka_quadlet_dir: /etc/containers/systemd
+
+  tasks:
+    - name: Required packages are installed
+      ansible.builtin.package_facts: {}
+
+    - name: Assert podman + caddy + firewalld present
+      ansible.builtin.assert:
+        that:
+          - "'podman' in ansible_facts.packages"
+          - "'caddy' in ansible_facts.packages"
+          - "'firewalld' in ansible_facts.packages"
+        fail_msg: "expected packages missing: {{ ansible_facts.packages.keys() | list }}"
+
+    - name: sakka.toml rendered with the expected hostname
+      ansible.builtin.command:
+        cmd: "grep -F 'base_url = \"https://{{ sakka_hostname }}\"' {{ sakka_state_dir }}/site/sakka.toml"
+      changed_when: false
+
+    - name: Quadlet unit file exists
+      ansible.builtin.stat:
+        path: "{{ sakka_quadlet_dir }}/sakka-{{ sakka_instance }}.container"
+      register: quadlet_stat
+
+    - name: Quadlet has expected mode
+      ansible.builtin.assert:
+        that:
+          - quadlet_stat.stat.exists
+          - quadlet_stat.stat.mode == "0644"
+
+    - name: Caddyfile validates against caddy itself
+      ansible.builtin.command:
+        cmd: caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+      changed_when: false

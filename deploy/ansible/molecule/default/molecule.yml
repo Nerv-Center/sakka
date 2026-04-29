@@ -1,0 +1,45 @@
+---
+# Default molecule scenario — converges site.yml against an
+# AlmaLinux 10 systemd container, then runs verify.yml.
+#
+# Run from repo root or from deploy/ansible/:
+#   flatpak-spawn --host bash -lc \
+#     'cd /var/home/flynn/Marisa/projects/codeberg/sakka/deploy/ansible && \
+#      molecule test -s default'
+#
+# `sakka_skip_runtime: true` is set in converge.yml so we test what the
+# role *renders and configures* — packages installed, files in place,
+# unit files present — without trying to pull the sakka image, run a
+# privileged podman-in-podman, or hit Let's Encrypt for a real cert.
+# The runtime-side smoke test belongs against a real host.
+
+driver:
+  name: podman
+
+platforms:
+  - name: sakka-test
+    image: quay.io/almalinuxorg/10-init:latest
+    pre_build_image: true
+    privileged: true
+    systemd: true
+    command: /usr/sbin/init
+    capabilities:
+      - SYS_ADMIN
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+
+provisioner:
+  name: ansible
+  env:
+    # MOLECULE_PROJECT_DIRECTORY = deploy/ansible/ (the dir containing molecule/).
+    # Without this the test fails with "the role 'common' was not found"
+    # because ansible's default search includes only the scenario dir.
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/roles
+  config_options:
+    defaults:
+      stdout_callback: ansible.builtin.default
+      result_format: yaml
+      callbacks_enabled: ansible.posix.profile_tasks
+
+verifier:
+  name: ansible
