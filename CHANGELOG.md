@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-1.0.0-rc.0 - 2026-04-29
+#### Bug Fixes
+- (**engine**) role-gate lsp_ticket and preview to editor-or-admin - (c3a44e4) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) fix html_sanitize fuzz assertion and add LSan suppressions - (c305c5b) - 0xdev
+
+- - -
+
 ## 0.101.1 - 2026-04-07
 ### Packages
 - engine locked to engine-0.84.0
