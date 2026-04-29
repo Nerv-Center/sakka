@@ -2,7 +2,7 @@
 # If either fails, cog aborts — no broken version tags.
 pre_bump_hooks = [
     "cargo test --workspace --no-run",
-    "cd web && npm run build",
+    "cd web && pnpm run build",
 ]
 
 [changelog]
@@ -41,6 +41,6 @@ post_bump_hooks = []
 path = "web"
 changelog_path = "CHANGELOG.md"
 pre_bump_hooks = [
-    """npm version "{{version}}" --no-git-tag-version""",
+    """pnpm version "{{version}}" --no-git-tag-version""",
 ]
 post_bump_hooks = []

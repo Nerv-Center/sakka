@@ -21,10 +21,14 @@ COPY effects/ effects/
 COPY cards/ cards/
 
 WORKDIR /app/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
+# Use pnpm via corepack — the version is pinned in package.json's
+# `packageManager` field so installs stay deterministic across the dev
+# host, this image, and CI.
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY web/ ./
-RUN npm run build
+RUN pnpm run build
 
 # ── Stage 2: backend ─────────────────────────────────────────────────────────
 FROM docker.io/library/rust:1.94-bookworm AS backend

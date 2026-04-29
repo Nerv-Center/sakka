@@ -36,10 +36,11 @@ steps:
     when:
       - event: [push, tag]
     commands:
+      - corepack enable
       - cd web
-      - npm ci
-      - npm audit --audit-level=moderate
-      - npm test
+      - pnpm install --frozen-lockfile
+      - pnpm audit --audit-level moderate
+      - pnpm test
 
   build-x86_64:
     image: rust:1.94
