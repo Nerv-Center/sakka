@@ -1,0 +1,9 @@
+---
+# Install with: ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: ansible.posix         # selinux, firewalld
+    version: ">=2.0.0"
+  - name: community.general     # timezone (other RHEL-flavour helpers)
+    version: ">=11.0.0"
+  - name: containers.podman     # podman_image, containers_login (Tier C)
+    version: ">=1.18.0"

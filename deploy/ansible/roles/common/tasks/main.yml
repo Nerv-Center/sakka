@@ -1,5 +1,41 @@
 ---
-# Common host setup. Filled in during Tier B.
-- name: Tier B placeholder
-  ansible.builtin.debug:
-    msg: "common role: scaffolded; tier B (firewalld, selinux, time) lands next"
+# Common host setup applied before any service-specific role.
+# Idempotent: re-running this role on a configured host is a no-op.
+
+- name: Install base packages (firewalld, SELinux helpers, chrony)
+  ansible.builtin.dnf:
+    name:
+      - firewalld
+      - policycoreutils-python-utils  # provides semanage for the selinux module
+      - chrony
+    state: present
+
+- name: Ensure firewalld is running and enabled
+  ansible.builtin.systemd:
+    name: firewalld
+    state: started
+    enabled: true
+
+- name: Ensure SELinux is enforcing
+  ansible.posix.selinux:
+    policy: targeted
+    state: enforcing
+
+- name: Open inbound TCP ports on the public zone
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    zone: public
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ common_open_tcp_ports }}"
+
+- name: Set system timezone
+  community.general.timezone:
+    name: "{{ common_timezone }}"
+
+- name: Ensure chronyd is running and enabled
+  ansible.builtin.systemd:
+    name: chronyd
+    state: started
+    enabled: true

@@ -65,3 +65,6 @@ engine/sakka.typ
 mockups/
 SECURITY_ARCHITECTURE.md
 web/public/preview-testbed.html
+
+# ansible: real inventory (hosts.yml) is per-deployment; example only is tracked
+deploy/ansible/inventory/hosts.yml
