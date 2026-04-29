@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use axum::extract::Request;
 use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::Next;
@@ -396,8 +396,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         // Build the WebAuthn instance. RP ID and origin are derived from
         // `base_url` in sakka.toml — no extra config field required.
-        // Falls back to localhost when base_url is empty or lacks a hostname
-        // (typical for development / CI environments).
+        //
+        // base_url unset → fall back to localhost (development / CI).
+        // base_url set but unusable (IP literal, unparseable, no host) → bail.
+        // The W3C WebAuthn spec requires the RP ID to be an effective domain,
+        // which excludes IP literals; silently falling back to "localhost"
+        // would brick passkey enrolment for every non-loopback caller without
+        // any startup signal to the operator.
         let webauthn = Arc::new({
             let maybe = url::Url::parse(&config.base_url).ok().and_then(|u| {
                 let host = u.host_str()?.to_string();
@@ -409,11 +414,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             });
             match maybe {
                 Some(wa) => wa,
-                None => {
-                    tracing::warn!(
-                        "base_url '{}' is not a valid URL with a hostname; \
-                         passkey registration will use localhost as RP (development mode)",
-                        config.base_url
+                None if config.base_url.is_empty() => {
+                    tracing::info!(
+                        "base_url is unset; passkey registration will use localhost \
+                         as RP (development mode). Set base_url to a hostname for \
+                         production deployments."
                     );
                     let origin = url::Url::parse(&format!("http://localhost:{port}")).unwrap();
                     let loopback = url::Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
@@ -425,6 +430,17 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         .rp_name(&config.title)
                         .build()
                         .unwrap()
+                }
+                None => {
+                    bail!(
+                        "base_url '{}' is not usable for WebAuthn. The RP ID must be \
+                         a hostname per the W3C spec (IP literals like 192.168.x.y are \
+                         rejected). Set base_url to a hostname — e.g. \
+                         http://sakka.lan:4444 with `192.168.x.y sakka.lan` in /etc/hosts \
+                         on each LAN client, or https://sakka.example.com behind a \
+                         reverse proxy — and restart.",
+                        config.base_url
+                    );
                 }
             }
         });
