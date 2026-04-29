@@ -22,10 +22,22 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
     "crawler.canary_secret",
 ];
 
-/// Strip secret keys from the runtime settings map.
+/// Operational keys that are admin-only — registration policy, default
+/// role assignment, and invite TTL. Returning them anonymously fingerprints
+/// the deployment's auth posture (e.g. `"registration_open": "false"` saves
+/// an attacker the wasted attempt). The SPA does not read these from the
+/// public `/api/settings` endpoint; admin UI uses the admin-side write path.
+const PRIVATE_RUNTIME_KEYS: &[&str] = &[
+    "registration_open",
+    "default_role",
+    "invite_ttl_hours",
+];
+
+/// Strip secret and admin-only operational keys from the runtime settings map.
 fn filter_secret_keys(mut map: HashMap<String, String>) -> HashMap<String, String> {
     map.retain(|key, _| {
         !SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
+            && !PRIVATE_RUNTIME_KEYS.iter().any(|k| key == *k)
     });
     map
 }
