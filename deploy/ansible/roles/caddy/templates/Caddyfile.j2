@@ -1,0 +1,25 @@
+## Managed by Ansible (deploy/ansible/roles/caddy/templates/Caddyfile.j2).
+## Re-run ansible to change; manual edits get reverted.
+
+{
+	# ACME contact email — Let's Encrypt notices come here on
+	# pending expiry / failed renewal.
+	email {{ sakka_acme_email }}
+}
+
+{{ sakka_hostname }} {
+	# Compression — zstd preferred, gzip fallback for older clients.
+	encode zstd gzip
+
+	# Cheap obscurity wins — strip the default `Server: Caddy`
+	# header. Doesn't stop a determined attacker but raises the cost
+	# of mass-scan fingerprinting.
+	header -Server
+
+	# HSTS once TLS is bedded in — 1y, includeSubDomains, preload-eligible.
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	# Reverse-proxy to the sakka container, which is bound to host
+	# loopback so it's not directly reachable from the network.
+	reverse_proxy 127.0.0.1:{{ sakka_host_port }}
+}

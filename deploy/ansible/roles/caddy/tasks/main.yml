@@ -1,5 +1,34 @@
 ---
-# Caddy TLS edge. Filled in during Tier D.
-- name: Tier D placeholder
-  ansible.builtin.debug:
-    msg: "caddy role: scaffolded; tier D (install, Caddyfile, auto-ACME) lands next"
+# Caddy as the TLS edge — auto-ACME against `sakka_hostname`,
+# reverse-proxies to the sakka container on host loopback.
+
+- name: Add Caddy stable RPM repository
+  ansible.builtin.yum_repository:
+    name: caddy
+    description: Caddy stable RPMs (Cloudsmith, vendor-managed)
+    baseurl: "https://dl.cloudsmith.io/public/caddy/stable/rpm/el/$releasever/$basearch/"
+    gpgcheck: true
+    gpgkey: https://dl.cloudsmith.io/public/caddy/stable/gpg.key
+    enabled: true
+    state: present
+
+- name: Install caddy
+  ansible.builtin.dnf:
+    name: caddy
+    state: present
+
+- name: Render Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ caddy_caddyfile }}"
+    owner: root
+    group: caddy
+    mode: "0640"
+    validate: "/usr/bin/caddy validate --adapter caddyfile --config %s"
+  notify: caddy reload
+
+- name: Ensure caddy is started and enabled
+  ansible.builtin.systemd:
+    name: caddy
+    state: started
+    enabled: true
