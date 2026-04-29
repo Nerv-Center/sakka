@@ -1,0 +1,17 @@
+# LeakSanitizer suppressions for sakka fuzz targets.
+#
+# Typst's lazy-initialised function registries (`typst_html::typed::FUNCS`,
+# `typst_library::LibraryBuilder::build`, `typst_html::module`) are
+# program-lifetime statics. LSan flags them because the program exits
+# without explicitly freeing them; that's a stdlib-style design choice,
+# not a memory bug. Without these suppressions, every `typst_compile`
+# fuzz iteration aborts on the first allocation and the harness never
+# explores input space.
+#
+# Use:
+#   LSAN_OPTIONS=suppressions=engine/fuzz/lsan.supp \
+#     cargo +nightly fuzz run typst_compile
+
+leak:typst_html::typed::FUNCS
+leak:typst_library::LibraryBuilder::build
+leak:typst_html::module
