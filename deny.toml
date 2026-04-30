@@ -15,6 +15,11 @@ ignore = [
     { id = "RUSTSEC-2025-0141", reason = "bincode via syntect (Typst dep), no action possible" },
     { id = "RUSTSEC-2024-0436", reason = "paste via hayagriva (Typst dep), no action possible" },
     { id = "RUSTSEC-2024-0320", reason = "yaml-rust via syntect (Typst dep), no action possible" },
+    # rand 0.9.2 unsoundness with custom logger via rand::rng() — sakka uses
+    # tracing, not log::set_logger, so the trigger codepath isn't reachable.
+    # Pulled in transitively via proptest (dev), tungstenite (axum), webauthn-rs.
+    # Per pentest/05-deep-dive/01-cargo-audit-findings.md W1.
+    { id = "RUSTSEC-2026-0097", reason = "rand unsoundness via log::set_logger; sakka uses tracing, codepath unreachable" },
 ]
 
 # License checks
