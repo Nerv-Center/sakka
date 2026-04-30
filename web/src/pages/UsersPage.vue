@@ -8,9 +8,10 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DataTable from '@/components/ui/DataTable.vue'
-import FilterBar from '@/components/ui/FilterBar.vue'
+import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { listUsers, updateUserRole, deleteUser } from '@/api/client'
 import type { UserEntry } from '@/api/types'
@@ -54,17 +55,30 @@ function onCustomRangeChange() {
   if (dateFilter.applyCustomRange()) dateSelectRef.value?.close()
 }
 
-const filteredUsers = computed(() =>
-  users.value.filter(u => {
-    if (filterRole.value && u.role !== filterRole.value) return false
-    if (filterOrigin.value) {
-      if (filterOrigin.value === 'local') {
-        if (u.providers.length > 0) return false
-      } else if (!u.providers.includes(filterOrigin.value)) return false
-    }
-    if (!dateFilter.matches(new Date(u.created_at * 1000).toISOString())) return false
-    return true
-  })
+const { filtered: filteredUsers, activeCount: activeFilterCount } = useTableFilters(
+  users,
+  [
+    {
+      key: 'role',
+      value: filterRole,
+      predicate: (u, v) => !v || u.role === v,
+    },
+    {
+      key: 'origin',
+      value: filterOrigin,
+      predicate: (u, v) => {
+        if (!v) return true
+        if (v === 'local') return u.providers.length === 0
+        return u.providers.includes(v)
+      },
+    },
+    {
+      key: 'date',
+      value: dateFilter.preset,
+      predicate: u => dateFilter.matches(new Date(u.created_at * 1000).toISOString()),
+      isActive: () => dateFilter.active.value,
+    },
+  ],
 )
 
 const columns: ColumnDef[] = [
@@ -134,38 +148,6 @@ function formatDate(ts: number): string {
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
-      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search users..." class="mb-4">
-        <template #filters>
-          <OptionSelect v-model="filterRole" :options="roleOptions" placeholder="Role" icon="i-carbon-user-role" />
-          <OptionSelect v-model="filterOrigin" :options="originOptions" placeholder="Origin" icon="i-carbon-connect" />
-          <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Joined" icon="i-carbon-calendar">
-            <template #footer>
-              <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
-              <div class="flex items-center gap-1.5" @mousedown.stop>
-                <input
-                  v-model="dateFilter.customFrom.value"
-                  type="date"
-                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
-                  @change="onCustomRangeChange"
-                >
-                <span class="text-gray-400 text-[10px]">–</span>
-                <input
-                  v-model="dateFilter.customTo.value"
-                  type="date"
-                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
-                  @change="onCustomRangeChange"
-                >
-              </div>
-            </template>
-          </OptionSelect>
-        </template>
-        <template #actions>
-          <router-link :to="{ name: 'invitations' }" class="btn-primary text-xs">
-            <i class="i-carbon-send-alt mr-1" />Invite User
-          </router-link>
-        </template>
-      </FilterBar>
-
       <DataTable
         :rows="table.rows.value"
         :columns="table.visibleColumns.value"
@@ -179,6 +161,44 @@ function formatDate(ts: number): string {
         @next-page="table.nextPage"
         @prev-page="table.prevPage"
       >
+        <template #toolbar>
+          <DataTableToolbar
+            v-model:search="table.search.value"
+            :active-filter-count="activeFilterCount"
+            expanded-placeholder="Search users..."
+          >
+            <template #filters>
+              <OptionSelect v-model="filterRole" :options="roleOptions" placeholder="Role" icon="i-carbon-user-role" />
+              <OptionSelect v-model="filterOrigin" :options="originOptions" placeholder="Origin" icon="i-carbon-connect" />
+              <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Joined" icon="i-carbon-calendar">
+                <template #footer>
+                  <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+                  <div class="flex items-center gap-1.5" @mousedown.stop>
+                    <input
+                      v-model="dateFilter.customFrom.value"
+                      type="date"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      @change="onCustomRangeChange"
+                    >
+                    <span class="text-gray-400 text-[10px]">–</span>
+                    <input
+                      v-model="dateFilter.customTo.value"
+                      type="date"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      @change="onCustomRangeChange"
+                    >
+                  </div>
+                </template>
+              </OptionSelect>
+            </template>
+            <template #actions>
+              <router-link :to="{ name: 'invitations' }" class="btn-primary text-xs">
+                <i class="i-carbon-send-alt mr-1" />Invite User
+              </router-link>
+            </template>
+          </DataTableToolbar>
+        </template>
+
         <template #row="{ row }">
           <td class="px-4 py-2.5">
             <div class="font-medium text-gray-800">{{ row.username }}</div>
