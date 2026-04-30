@@ -72,3 +72,6 @@ deploy/ansible/inventory/hosts.yml
 # Python bytecode (pycache from py_compile / imports)
 __pycache__/
 *.pyc
+
+# pnpm store fallback when home store isn't accessible
+.pnpm-store/
