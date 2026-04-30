@@ -94,10 +94,13 @@ steps:
       - cd dist
       - sha256sum sakka-linux-x86_64 sakka-linux-aarch64 sbom.cdx.json > checksums-sha256.txt
       - cat checksums-sha256.txt
-      - minisign -Sm sakka-linux-x86_64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/x86_64"
-      - minisign -Sm sakka-linux-aarch64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/aarch64"
-      - minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
-      - minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
+      # minisign 0.12 reads the password from /dev/tty; CI has no TTY, and
+      # there's no --password flag or env-var consumption. Pipe the password
+      # via stdin — minisign falls through to stdin when /dev/tty is absent.
+      - echo "$MINISIGN_PASSWORD" | minisign -Sm sakka-linux-x86_64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/x86_64"
+      - echo "$MINISIGN_PASSWORD" | minisign -Sm sakka-linux-aarch64 -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} linux/aarch64"
+      - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
+      - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
     depends_on: [build-x86_64, build-aarch64]
 
