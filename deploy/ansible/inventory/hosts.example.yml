@@ -11,5 +11,5 @@ all:
       ansible_user: root                 # initial bootstrap; harden via common role later
       sakka_hostname: sakka.example.com  # used by Caddy for ACME + sakka.toml base_url
       sakka_acme_email: ops@example.com  # ACME contact for cert renewal notices
-      sakka_image_tag: 1.0.0-rc.1        # codeberg.org/0xdev/sakka:<tag>
+      sakka_image_tag: 1.0.0-rc.3        # codeberg.org/0xdev/sakka:<tag>
       # sakka_instance: default          # override to run multiple instances on one host
