@@ -6,9 +6,10 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
 import DataTable from '@/components/ui/DataTable.vue'
-import FilterBar from '@/components/ui/FilterBar.vue'
+import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { listAudit } from '@/api/client'
 import type { AuditEntry } from '@/api/types'
@@ -41,12 +42,21 @@ function onCustomRangeChange() {
   if (dateFilter.applyCustomRange()) dateSelectRef.value?.close()
 }
 
-const filteredEntries = computed(() =>
-  entries.value.filter(e => {
-    if (filterCategory.value && !e.action.startsWith(filterCategory.value + '.')) return false
-    if (!dateFilter.matches(new Date(e.created_at * 1000).toISOString())) return false
-    return true
-  })
+const { filtered: filteredEntries, activeCount: activeFilterCount } = useTableFilters(
+  entries,
+  [
+    {
+      key: 'category',
+      value: filterCategory,
+      predicate: (e, v) => !v || e.action.startsWith(v + '.'),
+    },
+    {
+      key: 'date',
+      value: dateFilter.preset,
+      predicate: e => dateFilter.matches(new Date(e.created_at * 1000).toISOString()),
+      isActive: () => dateFilter.active.value,
+    },
+  ],
 )
 
 // ── DataTable ──────────────────────────────────────────────────────────────
@@ -90,32 +100,6 @@ function actionVariant(action: string): string {
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
-      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search events..." class="mb-4">
-        <template #filters>
-          <OptionSelect v-model="filterCategory" :options="categoryOptions" placeholder="All actions" icon="i-carbon-activity" />
-          <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
-            <template #footer>
-              <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
-              <div class="flex items-center gap-1.5" @mousedown.stop>
-                <input
-                  v-model="dateFilter.customFrom.value"
-                  type="date"
-                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
-                  @change="onCustomRangeChange"
-                >
-                <span class="text-gray-400 text-[10px]">–</span>
-                <input
-                  v-model="dateFilter.customTo.value"
-                  type="date"
-                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
-                  @change="onCustomRangeChange"
-                >
-              </div>
-            </template>
-          </OptionSelect>
-        </template>
-      </FilterBar>
-
       <DataTable
         :rows="table.rows.value"
         :columns="table.visibleColumns.value"
@@ -129,6 +113,38 @@ function actionVariant(action: string): string {
         @next-page="table.nextPage"
         @prev-page="table.prevPage"
       >
+        <template #toolbar>
+          <DataTableToolbar
+            v-model:search="table.search.value"
+            :active-filter-count="activeFilterCount"
+            expanded-placeholder="Search events..."
+          >
+            <template #filters>
+              <OptionSelect v-model="filterCategory" :options="categoryOptions" placeholder="All actions" icon="i-carbon-activity" />
+              <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
+                <template #footer>
+                  <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+                  <div class="flex items-center gap-1.5" @mousedown.stop>
+                    <input
+                      v-model="dateFilter.customFrom.value"
+                      type="date"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      @change="onCustomRangeChange"
+                    >
+                    <span class="text-gray-400 text-[10px]">–</span>
+                    <input
+                      v-model="dateFilter.customTo.value"
+                      type="date"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      @change="onCustomRangeChange"
+                    >
+                  </div>
+                </template>
+              </OptionSelect>
+            </template>
+          </DataTableToolbar>
+        </template>
+
         <template #row="{ row }">
           <td class="px-4 py-2.5">
             <Badge :variant="actionVariant(row.action)" size="xs">{{ row.action }}</Badge>
