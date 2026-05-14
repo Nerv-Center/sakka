@@ -44,9 +44,14 @@ function isRowSelected(row: T): boolean {
 
 <template>
   <div class="table-card">
-    <!-- Header slot -->
+    <!-- Header slot (legacy) -->
     <div v-if="$slots.header" class="px-4 py-2.5 border-b border-gray-100">
       <slot name="header" />
+    </div>
+
+    <!-- Toolbar slot (hosts DataTableToolbar) -->
+    <div v-if="$slots.toolbar" class="px-4 py-3 border-b border-gray-100">
+      <slot name="toolbar" />
     </div>
 
     <!-- ══ Desktop: table ══ -->

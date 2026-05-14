@@ -7,12 +7,12 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import BulkActionBar from '@/components/ui/BulkActionBar.vue'
 import DataTable from '@/components/ui/DataTable.vue'
-import FilterBar from '@/components/ui/FilterBar.vue'
+import DataTableToolbar from '@/components/ui/DataTableToolbar.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
+import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
 import { useLocationFilter } from '@/composables/useLocationFilter'
 import { useLocale } from '@/composables/useLocale'
@@ -44,8 +44,27 @@ function onCustomRangeChange() {
   if (dateFilter.applyCustomRange()) ageSelectRef.value?.close()
 }
 
-const filteredItems = computed(() =>
-  items.value.filter(p => loc.matches(p) && dateFilter.matches(p.deleted_at))
+const { filtered: filteredItems, activeCount: activeFilterCount } = useTableFilters(
+  items,
+  [
+    {
+      key: 'space',
+      value: loc.space,
+      predicate: (p, v) => !v || p.space === v,
+    },
+    {
+      key: 'categories',
+      value: loc.categories,
+      predicate: (p, v: string[]) => v.length === 0 || v.includes(p.category),
+      isActive: () => loc.categories.value.length > 0,
+    },
+    {
+      key: 'date',
+      value: dateFilter.preset,
+      predicate: p => dateFilter.matches(p.deleted_at),
+      isActive: () => dateFilter.active.value,
+    },
+  ],
 )
 
 function itemKey(p: TrashedPost) {
@@ -139,56 +158,10 @@ async function executeDestroy() {
   <div class="flex-1 overflow-y-auto p-8">
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
 
-    <!-- Bulk action bar -->
-    <BulkActionBar v-if="table.someSelected.value" :count="table.selected.value.size" @clear="table.clear">
-      <button
-        class="px-2.5 py-1 text-xs rounded-md bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer transition-colors border-none flex items-center gap-1"
-        :disabled="restoring"
-        @click="restoreSelected"
-      >
-        <div class="i-carbon-undo text-xs"></div>
-        Restore
-      </button>
-      <button
-        class="px-2.5 py-1 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 cursor-pointer transition-colors border-none flex items-center gap-1"
-        @click="askDestroySelected"
-      >
-        <div class="i-carbon-trash-can text-xs"></div>
-        Delete permanently
-      </button>
-    </BulkActionBar>
-
     <!-- Loading -->
     <LoadingPlaceholder v-if="loading" text="Loading trash..." />
 
     <template v-else>
-      <FilterBar v-model:search="table.search.value" size="md" expanded-placeholder="Search trash..." class="mb-4">
-        <template #filters>
-          <SearchSelect v-model="loc.space.value" :options="loc.spaceOptions.value" placeholder="Space" icon="i-carbon-folder" />
-          <SearchSelect v-model="loc.categories.value" :options="loc.categoryOptions.value" placeholder="Category" :disabled="!loc.space.value" multiple multi-display="dropdown" icon="i-carbon-category" />
-          <OptionSelect ref="ageSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
-            <template #footer>
-              <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
-              <div class="flex items-center gap-1.5" @mousedown.stop>
-                <input
-                  v-model="dateFilter.customFrom.value"
-                  type="date"
-                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
-                  @change="onCustomRangeChange"
-                >
-                <span class="text-gray-400 text-[10px]">–</span>
-                <input
-                  v-model="dateFilter.customTo.value"
-                  type="date"
-                  class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
-                  @change="onCustomRangeChange"
-                >
-              </div>
-            </template>
-          </OptionSelect>
-        </template>
-      </FilterBar>
-
       <DataTable
         selectable
         :rows="table.rows.value"
@@ -208,6 +181,58 @@ async function executeDestroy() {
         @select="table.toggle"
         @select-all="table.toggleAll"
       >
+        <template #toolbar>
+          <DataTableToolbar
+            v-model:search="table.search.value"
+            :active-filter-count="activeFilterCount"
+            :selected-count="table.selected.value.size"
+            expanded-placeholder="Search trash..."
+            @clear-selection="table.clear"
+          >
+            <template #filters>
+              <SearchSelect v-model="loc.space.value" :options="loc.spaceOptions.value" placeholder="Space" icon="i-carbon-folder" />
+              <SearchSelect v-model="loc.categories.value" :options="loc.categoryOptions.value" placeholder="Category" :disabled="!loc.space.value" multiple multi-display="dropdown" icon="i-carbon-category" />
+              <OptionSelect ref="ageSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
+                <template #footer>
+                  <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+                  <div class="flex items-center gap-1.5" @mousedown.stop>
+                    <input
+                      v-model="dateFilter.customFrom.value"
+                      type="date"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      @change="onCustomRangeChange"
+                    >
+                    <span class="text-gray-400 text-[10px]">–</span>
+                    <input
+                      v-model="dateFilter.customTo.value"
+                      type="date"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      @change="onCustomRangeChange"
+                    >
+                  </div>
+                </template>
+              </OptionSelect>
+            </template>
+            <template #bulkActions>
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer transition-colors border-none flex items-center gap-1"
+                :disabled="restoring"
+                @click="restoreSelected"
+              >
+                <div class="i-carbon-undo text-xs"></div>
+                Restore
+              </button>
+              <button
+                class="px-2.5 py-1 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 cursor-pointer transition-colors border-none flex items-center gap-1"
+                @click="askDestroySelected"
+              >
+                <div class="i-carbon-trash-can text-xs"></div>
+                Delete permanently
+              </button>
+            </template>
+          </DataTableToolbar>
+        </template>
+
         <template #row="{ row }">
           <td class="px-4 py-2.5">
             <span class="font-medium text-gray-900">{{ row.title }}</span>
