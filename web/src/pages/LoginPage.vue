@@ -20,7 +20,7 @@ import { createEffect, type EffectInstance, type EffectName } from 'sakka-effect
 
 const router = useRouter()
 const route  = useRoute()
-const { loadUser } = useAuth()
+const { user, loadUser } = useAuth()
 
 const username = ref('')
 const password = ref('')
@@ -107,7 +107,10 @@ async function onPasskeyLogin() {
     const credential = await startAuthentication({ optionsJSON: (options as any).publicKey })
     await finishPasskeyAuthentication(state_id, credential)
     await loadUser()
-    await router.push('/')
+    const dest = user.value?.default_bundle
+      ? `/${user.value.default_bundle}/${user.value.default_bundle === 'editor' ? 'posts' : 'dashboard'}`
+      : '/'
+    await router.push(dest)
   } catch (e: unknown) {
     // WebAuthn cancellation is not an error worth reporting.
     const msg = toErrorMessage(e, 'Passkey authentication failed')
@@ -130,7 +133,10 @@ async function onPasswordLogin() {
       return
     }
     await loadUser()
-    await router.push('/')
+    const dest = user.value?.default_bundle
+      ? `/${user.value.default_bundle}/${user.value.default_bundle === 'editor' ? 'posts' : 'dashboard'}`
+      : '/'
+    await router.push(dest)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Login failed')
   } finally {
@@ -144,7 +150,10 @@ async function onTotpVerify() {
   try {
     await verifyTotp(mfaToken.value, totpCode.value.trim())
     await loadUser()
-    await router.push('/')
+    const dest = user.value?.default_bundle
+      ? `/${user.value.default_bundle}/${user.value.default_bundle === 'editor' ? 'posts' : 'dashboard'}`
+      : '/'
+    await router.push(dest)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Authentication failed')
   } finally {
