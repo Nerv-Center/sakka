@@ -619,6 +619,8 @@ export interface UserInfo {
   username: string
   role: string
   display_name: string | null
+  /** Persona bundle the user lands in after login. Null when no admin access. */
+  default_bundle: string | null
 }
 
 export interface AuthResponse {
