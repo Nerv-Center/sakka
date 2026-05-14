@@ -75,3 +75,4 @@ __pycache__/
 
 # pnpm store fallback when home store isn't accessible
 .pnpm-store/
+.superpowers/
