@@ -1,221 +1,213 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { settingsSections } from '@/pages/settings/sections'
 import { useAuth } from '@/composables/useAuth'
+import { atoms } from '@/atoms'
+import { bundles, bundleLandingPath } from '@/bundles'
+import { buildBundleRoutes } from './build-bundle-routes'
+
+const ROLE_HIERARCHY: Record<string, number> = {
+  viewer: 0,
+  author: 1,
+  editor: 2,
+  moderator: 3,
+  admin: 4,
+}
+
+function hasRole(userRole: string | undefined, required: string): boolean {
+  const userRank = ROLE_HIERARCHY[userRole ?? ''] ?? -1
+  const requiredRank = ROLE_HIERARCHY[required] ?? 99
+  return userRank >= requiredRank
+}
+
+// Public routes — accessible without auth
+const publicRoutes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('../pages/LoginPage.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/register',
+    name: 'register',
+    component: () => import('../pages/RegisterPage.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/invite/:token',
+    name: 'invite',
+    component: () => import('../pages/InviteLandingPage.vue'),
+    meta: { public: true },
+  },
+]
+
+// Bundle-agnostic authenticated routes — accessible from any bundle
+const generalRoutes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    redirect: '/admin/dashboard',
+  },
+  {
+    path: '/profile',
+    name: 'profile',
+    component: () => import('../pages/ProfilePage.vue'),
+  },
+  {
+    path: '/setup-mfa',
+    name: 'setup-mfa',
+    component: () => import('../pages/MfaSetupPage.vue'),
+  },
+  // Post-writing surface (renamed from /editor to avoid colliding with editor bundle).
+  // Takes over the full viewport — no bundle sidebar, the editor is its own room.
+  {
+    path: '/write/:space?/:category?/:slug?',
+    name: 'write',
+    component: () => import('../pages/EditorPage.vue'),
+    meta: { bareLayout: true },
+  },
+]
+
+// Sub-routes specific to a single atom (settings sub-pages, content editors, etc.)
+const atomSubRoutes: RouteRecordRaw[] = [
+  // Admin spaces editor
+  {
+    path: '/admin/spaces/:slug',
+    name: 'space-editor',
+    component: () => import('../pages/SpaceEditorPage.vue'),
+  },
+  // Admin library editor
+  {
+    path: '/admin/library/:name',
+    name: 'library-editor',
+    component: () => import('../pages/LibraryEditorPage.vue'),
+  },
+  // Admin theme workspace
+  {
+    path: '/admin/themes/:slug/style',
+    name: 'theme-style',
+    component: () => import('../pages/ThemeEditorPage.vue'),
+  },
+  {
+    path: '/admin/themes/:slug/components',
+    name: 'theme-components',
+    component: () => import('../pages/ComponentsPage.vue'),
+  },
+  {
+    path: '/admin/themes/:slug/components/:name',
+    name: 'theme-component-editor',
+    component: () => import('../pages/ComponentEditorPage.vue'),
+  },
+  {
+    path: '/admin/themes/:slug/portal',
+    name: 'theme-portal',
+    component: () => import('../pages/HomeSectionsPage.vue'),
+  },
+  {
+    path: '/admin/themes/:slug',
+    redirect: to => `/admin/themes/${to.params.slug}/style`,
+  },
+  // Admin pages editor
+  {
+    path: '/admin/pages/:slug',
+    name: 'page-editor',
+    component: () => import('../pages/PageEditorPage.vue'),
+  },
+  // Admin media remix editor
+  {
+    path: '/admin/media/remix/:filename(.*)',
+    name: 'remix-editor',
+    component: () => import('../pages/RemixEditorPage.vue'),
+  },
+  // Admin settings with sub-tabs
+  {
+    path: '/admin/settings',
+    component: () => import('../pages/SettingsPage.vue'),
+    redirect: '/admin/settings/general',
+    children: [
+      ...settingsSections.map(s => ({
+        path: s.id,
+        name: `settings-${s.id}`,
+        component: s.component,
+      })),
+      { path: 'site', redirect: '/admin/settings/general' },
+      { path: 'preferences', redirect: '/admin/settings/general' },
+      { path: 'editor', redirect: '/admin/settings/content' },
+      { path: 'invitations', redirect: '/admin/invitations' },
+      { path: 'crawlers', redirect: '/admin/bot-protection' },
+    ],
+  },
+]
+
+// Legacy redirects — preserve old bookmarks under /<atom> by 301-ing them
+// to /admin/<atom>. Old /editor/<space>/<category>/<slug> -> /write/...
+// (the new /editor/ namespace belongs to the Editor bundle).
+const legacyRedirects: RouteRecordRaw[] = [
+  // Old post-editor paths: 3-segment, 2-segment.
+  // Declared most-specific first so vue-router picks the right one.
+  {
+    path: '/editor/:space([^/]+)/:category([^/]+)/:slug([^/]+)',
+    redirect: to => ({
+      path: `/write/${to.params.space}/${to.params.category}/${to.params.slug}`,
+    }),
+  },
+  {
+    path: '/editor/:space([^/]+)/:category([^/]+)',
+    redirect: to => ({
+      path: `/write/${to.params.space}/${to.params.category}`,
+    }),
+  },
+  // Single-segment legacy paths -> /admin/...
+  { path: '/dashboard', redirect: '/admin/dashboard' },
+  { path: '/posts', redirect: '/admin/posts' },
+  { path: '/content', redirect: '/admin/posts' },
+  { path: '/media', redirect: '/admin/media' },
+  { path: '/library', redirect: '/admin/library' },
+  { path: '/spaces', redirect: '/admin/spaces' },
+  { path: '/trash', redirect: '/admin/trash' },
+  { path: '/themes', redirect: '/admin/themes' },
+  { path: '/layout', redirect: '/admin/layout' },
+  { path: '/snippets', redirect: '/admin/snippets' },
+  { path: '/pages', redirect: '/admin/pages' },
+  { path: '/settings', redirect: '/admin/settings' },
+  { path: '/users', redirect: '/admin/users' },
+  { path: '/invitations', redirect: '/admin/invitations' },
+  { path: '/bot-protection', redirect: '/admin/bot-protection' },
+  { path: '/firewall', redirect: '/admin/firewall' },
+  { path: '/audit', redirect: '/admin/audit' },
+  // Legacy redirects from /home-sections, /components, etc. -> /admin/themes
+  { path: '/home-sections', redirect: '/admin/themes' },
+  { path: '/components', redirect: '/admin/themes' },
+]
 
 const router = createRouter({
   history: createWebHistory('/_kanri/'),
   routes: [
-    // Public — no auth required
-    {
-      path: '/login',
-      name: 'login',
-      component: () => import('../pages/LoginPage.vue'),
-      meta: { public: true },
-    },
-    {
-      path: '/register',
-      name: 'register',
-      component: () => import('../pages/RegisterPage.vue'),
-      meta: { public: true },
-    },
-    {
-      path: '/invite/:token',
-      name: 'invite',
-      component: () => import('../pages/InviteLandingPage.vue'),
-      meta: { public: true },
-    },
-
-    // Authenticated routes
-    {
-      path: '/',
-      redirect: '/dashboard',
-    },
-    {
-      path: '/dashboard',
-      name: 'dashboard',
-      component: () => import('../pages/DashboardPage.vue'),
-    },
-    {
-      path: '/posts',
-      name: 'posts',
-      component: () => import('../pages/ContentPage.vue'),
-    },
-    {
-      path: '/content',
-      redirect: '/posts',
-    },
-    {
-      path: '/editor/:space?/:category?/:slug?',
-      name: 'editor',
-      component: () => import('../pages/EditorPage.vue'),
-    },
-    {
-      path: '/spaces',
-      name: 'spaces',
-      component: () => import('../pages/SpacesPage.vue'),
-    },
-    {
-      path: '/spaces/:slug',
-      name: 'space-editor',
-      component: () => import('../pages/SpaceEditorPage.vue'),
-    },
-    {
-      path: '/library',
-      name: 'library',
-      component: () => import('../pages/LibraryPage.vue'),
-    },
-    {
-      path: '/library/:name',
-      name: 'library-editor',
-      component: () => import('../pages/LibraryEditorPage.vue'),
-    },
-    {
-      path: '/themes',
-      name: 'themes',
-      component: () => import('../pages/ThemesPage.vue'),
-    },
-    // Theme workspace routes
-    {
-      path: '/themes/:slug/style',
-      name: 'theme-style',
-      component: () => import('../pages/ThemeEditorPage.vue'),
-    },
-    {
-      path: '/themes/:slug/components',
-      name: 'theme-components',
-      component: () => import('../pages/ComponentsPage.vue'),
-    },
-    {
-      path: '/themes/:slug/components/:name',
-      name: 'theme-component-editor',
-      component: () => import('../pages/ComponentEditorPage.vue'),
-    },
-    {
-      path: '/themes/:slug/portal',
-      name: 'theme-portal',
-      component: () => import('../pages/HomeSectionsPage.vue'),
-    },
-    // Redirect old /themes/:slug to /themes/:slug/style
-    {
-      path: '/themes/:slug',
-      name: 'theme-editor',
-      redirect: to => `/themes/${to.params.slug}/style`,
-    },
-    {
-      path: '/layout',
-      name: 'layout',
-      component: () => import('../pages/LayoutPage.vue'),
-    },
-    // Redirects from old standalone routes to active theme workspace
-    {
-      path: '/home-sections',
-      name: 'home-sections',
-      redirect: () => '/themes',
-    },
-    {
-      path: '/components',
-      name: 'components',
-      redirect: () => '/themes',
-    },
-    {
-      path: '/components/:name',
-      name: 'component-editor',
-      redirect: () => '/themes',
-    },
-    {
-      path: '/snippets',
-      name: 'snippets',
-      component: () => import('../pages/SnippetsPage.vue'),
-    },
-    {
-      path: '/pages',
-      name: 'pages',
-      component: () => import('../pages/PagesPage.vue'),
-    },
-    {
-      path: '/pages/:slug',
-      name: 'page-editor',
-      component: () => import('../pages/PageEditorPage.vue'),
-    },
-    {
-      path: '/media',
-      name: 'media',
-      component: () => import('../pages/MediaPage.vue'),
-    },
-    {
-      path: '/media/remix/:filename(.*)',
-      name: 'remix-editor',
-      component: () => import('../pages/RemixEditorPage.vue'),
-    },
-    {
-      path: '/trash',
-      name: 'trash',
-      component: () => import('../pages/TrashPage.vue'),
-    },
-    {
-      path: '/settings',
-      component: () => import('../pages/SettingsPage.vue'),
-      redirect: '/settings/general',
-      children: [
-        ...settingsSections.map(s => ({
-          path: s.id,
-          name: `settings-${s.id}`,
-          component: s.component,
-        })),
-        // Legacy redirects for old tab URLs
-        { path: 'site', redirect: '/settings/general' },
-        { path: 'preferences', redirect: '/settings/general' },
-        { path: 'editor', redirect: '/settings/content' },
-        { path: 'invitations', redirect: '/invitations' },
-        { path: 'crawlers', redirect: '/bot-protection' },
-      ],
-    },
-    {
-      path: '/invitations',
-      name: 'invitations',
-      component: () => import('../pages/InvitationsPage.vue'),
-    },
-    {
-      path: '/bot-protection',
-      name: 'bot-protection',
-      component: () => import('../pages/BotProtectionPage.vue'),
-    },
-    {
-      path: '/firewall',
-      name: 'firewall',
-      component: () => import('../pages/FirewallPage.vue'),
-    },
-    {
-      path: '/users',
-      name: 'users',
-      component: () => import('../pages/UsersPage.vue'),
-    },
-    {
-      path: '/audit',
-      name: 'audit',
-      component: () => import('../pages/AuditPage.vue'),
-    },
-    {
-      path: '/profile',
-      name: 'profile',
-      component: () => import('../pages/ProfilePage.vue'),
-    },
-    {
-      path: '/setup-mfa',
-      name: 'setup-mfa',
-      component: () => import('../pages/MfaSetupPage.vue'),
-    },
+    ...publicRoutes,
+    ...generalRoutes,
+    ...atomSubRoutes,
+    ...buildBundleRoutes(atoms, bundles),
+    ...legacyRedirects,
   ],
 })
 
-// Global navigation guard — redirect unauthenticated visitors to /login.
-// useAuth() is a module-level singleton (not provide/inject), so it works
-// outside component setup context.
+// Global navigation guard:
+// - public routes pass through
+// - unauthenticated -> /login
+// - authenticated user without required role -> redirect to their default bundle
 router.beforeEach(async (to) => {
-  if (to.meta.public) return // allow public routes through
+  if (to.meta.public) return
+
   const { user, ensureLoaded } = useAuth()
   await ensureLoaded()
   if (!user.value) return '/login'
+
+  const requiredRole = to.meta.requiredRole as string | undefined
+  if (requiredRole && !hasRole(user.value.role, requiredRole)) {
+    const fallback = user.value.default_bundle
+      ? bundleLandingPath(user.value.default_bundle)
+      : '/login'
+    return fallback
+  }
 })
 
 export { router }

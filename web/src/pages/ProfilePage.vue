@@ -10,12 +10,15 @@ import {
   startTotpSetup,
   confirmTotpSetup,
   deleteTotp,
+  getUserPreferences,
+  updateUserPreferences,
 } from '@/api/client'
 import { startRegistration } from '@simplewebauthn/browser'
 import { extractPublicKey } from '@/utils/webauthn'
 import { useAuth } from '@/composables/useAuth'
 import type { PasskeyInfo } from '@/api/types'
 import ItemRow from '@/components/ui/ItemRow.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const { user } = useAuth()
 
@@ -34,6 +37,34 @@ const totpSecret    = ref('')
 const totpUri       = ref('')
 const totpCode      = ref('')
 const totpSetupStep = ref<'idle' | 'confirm'>('idle')
+
+// --- Preferences state ---
+const fabVisible    = ref(true)
+const prefsLoading  = ref(false)
+const prefsError    = ref('')
+
+async function loadPrefs() {
+  prefsLoading.value = true
+  try {
+    const { preferences } = await getUserPreferences()
+    fabVisible.value = preferences['editor_fab_visible'] !== 'false'
+  } catch (e: unknown) {
+    prefsError.value = toErrorMessage(e, 'Failed to load preferences')
+  } finally {
+    prefsLoading.value = false
+  }
+}
+
+async function setFabVisible(v: boolean) {
+  fabVisible.value = v
+  prefsError.value = ''
+  try {
+    await updateUserPreferences({ editor_fab_visible: v ? 'true' : 'false' })
+  } catch (e: unknown) {
+    prefsError.value = toErrorMessage(e, 'Failed to save preference')
+    fabVisible.value = !v
+  }
+}
 
 async function fetchPasskeys() {
   try {
@@ -55,6 +86,7 @@ async function fetchTotpStatus() {
 onMounted(() => {
   fetchPasskeys()
   fetchTotpStatus()
+  loadPrefs()
 })
 
 async function onStartTotpSetup() {
@@ -339,6 +371,31 @@ async function onDelete(id: number) {
           </button>
         </div>
       </template>
+    </section>
+
+    <!-- Preferences -->
+    <section class="bg-white rounded-xl border border-gray-200 p-5 mt-6">
+      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">Preferences</h2>
+
+      <div
+        v-if="prefsError"
+        class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
+      >
+        {{ prefsError }}
+      </div>
+
+      <div class="flex items-center justify-between py-2">
+        <div class="pr-4">
+          <div class="text-sm text-gray-800">Show "New post" button on site</div>
+          <p class="text-xs text-gray-500 mt-0.5">
+            A floating button on every public page for quick post creation.
+          </p>
+        </div>
+        <ToggleSwitch
+          :model-value="fabVisible"
+          @update:model-value="setFabVisible"
+        />
+      </div>
     </section>
   </div>
 </template>

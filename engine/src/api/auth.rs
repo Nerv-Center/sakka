@@ -458,10 +458,11 @@ pub async fn register(
         Json(AuthResponse {
             token,
             user: UserInfo {
-                id:           user_id,
-                username:     username.to_string(),
-                role,
-                display_name: None,
+                id:             user_id,
+                username:       username.to_string(),
+                role:           role.clone(),
+                display_name:   None,
+                default_bundle: sakka_auth::default_bundle_for_role(&role),
             },
         }),
     ).into_response())
@@ -579,10 +580,11 @@ pub async fn me(
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "session user not found".to_string()))?;
 
     Ok(Json(UserInfo {
-        id:           user.id,
-        username:     user.username,
-        role:         user.role,
-        display_name: user.display_name,
+        id:             user.id,
+        username:       user.username,
+        role:           user.role.clone(),
+        display_name:   user.display_name,
+        default_bundle: sakka_auth::default_bundle_for_role(&user.role),
     }))
 }
 
