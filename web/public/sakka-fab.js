@@ -2,7 +2,9 @@
 //
 // Public-site Floating Action Button for logged-in users.
 //
-// Injects a small "+ New post" FAB that links to /_kanri/write/new.
+// Injects a small "+ New post" FAB that links to /_kanri/editor/posts
+// (which has the prominent "Write a new post" button that opens the
+// space/category picker modal).
 // Visible only when:
 //   - GET /api/auth/me confirms author+ role
 //   - The user's `editor_fab_visible` preference is not "false"
@@ -44,7 +46,7 @@
 
   function injectFab() {
     const link = document.createElement('a')
-    link.href = '/_kanri/write/new'
+    link.href = '/_kanri/editor/posts'
     link.title = 'Write a new post'
     link.setAttribute('aria-label', 'Write a new post')
     link.style.cssText = [
