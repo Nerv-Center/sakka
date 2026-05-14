@@ -57,11 +57,13 @@ const generalRoutes: RouteRecordRaw[] = [
     name: 'setup-mfa',
     component: () => import('../pages/MfaSetupPage.vue'),
   },
-  // Post-writing surface (renamed from /editor to avoid colliding with editor bundle)
+  // Post-writing surface (renamed from /editor to avoid colliding with editor bundle).
+  // Takes over the full viewport — no bundle sidebar, the editor is its own room.
   {
     path: '/write/:space?/:category?/:slug?',
     name: 'write',
     component: () => import('../pages/EditorPage.vue'),
+    meta: { bareLayout: true },
   },
 ]
 

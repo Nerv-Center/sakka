@@ -76,6 +76,20 @@ function getBlockDef(key: string) {
 const route = useRoute()
 const router = useRouter()
 
+// --- Back navigation ---
+// Returns to the user's bundle landing instead of a hardcoded /posts —
+// editors land back in editor bundle, admins in admin bundle.
+import { useAuth as _useAuthForBack } from '@/composables/useAuth'
+import { bundleLandingPath as _bundleLandingPath } from '@/bundles'
+const _auth = _useAuthForBack()
+const backTarget = computed(() => {
+  const b = _auth.user.value?.default_bundle
+  return b ? _bundleLandingPath(b) : '/admin/posts'
+})
+function goBack() {
+  router.push(backTarget.value)
+}
+
 // --- Route params ---
 const paramSpace = route.params.space as string | undefined
 const paramCategory = route.params.category as string | undefined
@@ -587,6 +601,8 @@ async function loadHistory() {
 </script>
 
 <template>
+  <!-- Full-viewport wrapper — EditorPage owns its own chrome (no bundle sidebar) -->
+  <div class="h-screen flex flex-col overflow-hidden bg-[#fbfaf6]">
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
@@ -611,8 +627,8 @@ async function loadHistory() {
       :show-metadata="showMetadata"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
-      @go-back="router.push('/posts')"
-      @navigate="q => router.push({ path: '/posts', query: q })"
+      @go-back="goBack"
+      @navigate="q => router.push({ path: backTarget, query: q })"
       @toggle-preview="showPreview = !showPreview"
       @toggle-sidebar="showSidebar = !showSidebar"
       @toggle-metadata="toggleMetadata"
@@ -967,6 +983,7 @@ async function loadHistory() {
 
     <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
+  </div>
   </div>
 </template>
 
