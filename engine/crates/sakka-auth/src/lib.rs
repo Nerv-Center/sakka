@@ -37,6 +37,57 @@ pub struct UserInfo {
     pub username:     String,
     pub role:         String,
     pub display_name: Option<String>,
+    /// Persona-bundle the user lands in after login.
+    /// `None` when the user has no admin access (viewer role).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_bundle: Option<String>,
+}
+
+/// Map a user role to their default persona bundle.
+///
+/// Returns `None` for roles with no admin access.
+/// Moderator currently maps to "admin" — the dedicated Mod bundle ships in V2.
+pub fn default_bundle_for_role(role: &str) -> Option<String> {
+    match role {
+        "admin" | "moderator" => Some("admin".to_string()),
+        "editor" | "author" => Some("editor".to_string()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod default_bundle_tests {
+    use super::default_bundle_for_role;
+
+    #[test]
+    fn admin_role_maps_to_admin_bundle() {
+        assert_eq!(default_bundle_for_role("admin"), Some("admin".into()));
+    }
+
+    #[test]
+    fn moderator_maps_to_admin_until_mod_bundle_ships() {
+        assert_eq!(default_bundle_for_role("moderator"), Some("admin".into()));
+    }
+
+    #[test]
+    fn editor_maps_to_editor_bundle() {
+        assert_eq!(default_bundle_for_role("editor"), Some("editor".into()));
+    }
+
+    #[test]
+    fn author_maps_to_editor_bundle() {
+        assert_eq!(default_bundle_for_role("author"), Some("editor".into()));
+    }
+
+    #[test]
+    fn viewer_has_no_bundle() {
+        assert_eq!(default_bundle_for_role("viewer"), None);
+    }
+
+    #[test]
+    fn unknown_role_has_no_bundle() {
+        assert_eq!(default_bundle_for_role("alien"), None);
+    }
 }
 
 /// 7-day session lifetime.

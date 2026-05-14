@@ -55,10 +55,11 @@ pub fn build_auth_response(token: String, user: &sakka_db::users::UserRow) -> Au
     AuthResponse {
         token,
         user: UserInfo {
-            id:           user.id,
-            username:     user.username.clone(),
-            role:         user.role.clone(),
-            display_name: user.display_name.clone(),
+            id:             user.id,
+            username:       user.username.clone(),
+            role:           user.role.clone(),
+            display_name:   user.display_name.clone(),
+            default_bundle: default_bundle_for_role(&user.role),
         },
     }
 }
