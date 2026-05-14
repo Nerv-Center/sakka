@@ -135,7 +135,7 @@ const isFloating = computed(() => props.forceFloating || mode.value === 'floatin
   <div
     v-if="!isFloating"
     class="w-76 bg-white flex flex-col overflow-hidden shrink-0"
-    :class="side === 'left' ? 'order-first border-r border-gray-200' : 'order-last border-l border-gray-200'"
+    :class="side === 'left' ? 'order-first border-r-2 border-[#e5dfce]' : 'order-last border-l-2 border-[#e5dfce]'"
   >
     <!-- Tab strip -->
     <div class="flex border-b border-gray-200 bg-gray-50/80 shrink-0">
