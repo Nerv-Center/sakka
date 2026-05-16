@@ -7,9 +7,6 @@ import {
 } from '@/api/client'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
-import BaseModal from '@/components/ui/BaseModal.vue'
-import MediaBrowser from '@/components/editor/MediaBrowser.vue'
-import InsertToolbar from '@/components/editor/InsertToolbar.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
@@ -228,54 +225,8 @@ watch(editorView, (v) => { es.editorView.value = v })
 // --- Media ---
 const {
   showMediaPicker, allMedia, mediaLoading,
-  handleMediaSelect, handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
+  handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
 } = useEditorMedia({ editorView })
-
-// Media picker mode: 'single' for normal insert, 'carousel' or 'compare' for multi-select
-const mediaPickerMode = ref<'single' | 'carousel' | 'compare'>('single')
-
-function openMediaPicker(mode: 'single' | 'carousel' | 'compare' = 'single') {
-  mediaPickerMode.value = mode
-  showMediaPicker.value = true
-  // Load media if not already loaded
-  loadMediaPanel()
-}
-
-function handleMultiMediaSelect(urls: string[], options?: { fit?: string }) {
-  showMediaPicker.value = false
-  const view = editorView.value
-  if (!view || urls.length < 2) return
-
-  const filenames = urls.map(u => {
-    if (u.startsWith('/media/')) return u.slice(7)
-    if (u.startsWith('media/')) return u.slice(6)
-    return u
-  })
-
-  let snippet: string
-  if (mediaPickerMode.value === 'carousel') {
-    const slides = filenames.map(f => `  media("${f}"),`).join('\n')
-    const fitParam = options?.fit && options.fit !== 'cover' ? `  fit: "${options.fit}",\n` : ''
-    snippet = `#carousel(\n${fitParam}${slides}\n)\n`
-  } else {
-    snippet = `#compare("${filenames[0]}", "${filenames[1]}")\n`
-  }
-
-  // Ensure imports
-  ensureSakkaImport(view, mediaPickerMode.value === 'carousel' ? 'carousel' : 'compare')
-  if (mediaPickerMode.value === 'carousel') ensureSakkaImport(view, 'media')
-
-  // Insert before the current line (carousel/compare goes above the cursor position)
-  const cursor = view.state.selection.main.head
-  const line = view.state.doc.lineAt(cursor)
-  const insertAt = line.from
-
-  view.dispatch({
-    changes: { from: insertAt, insert: snippet + '\n' },
-    selection: { anchor: insertAt + snippet.length },
-  })
-  view.focus()
-}
 
 const {
   draggingFile,
@@ -906,8 +857,6 @@ async function loadHistory() {
       </template>
     </div>
 
-    <!-- TODO(Phase 5): remove InsertToolbar entirely; superseded by TypstToolbar in EditorTab -->
-    <InsertToolbar v-if="false" :editor-view="editorView" @open-media-picker="openMediaPicker($event || 'single')" @import-file="handleImportFile" />
 
     <!-- Focus mode tab bar -->
     <div v-if="focusMode" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">
@@ -1100,30 +1049,6 @@ async function loadHistory() {
 
     <!-- Status bar -->
     <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
-
-    <!-- Media picker modal -->
-    <BaseModal
-      v-if="showMediaPicker"
-      :title="mediaPickerMode === 'carousel' ? 'Select Carousel Images' : mediaPickerMode === 'compare' ? 'Select Before & After' : 'Select Image'"
-      width="640px"
-      max-height="80vh"
-      @close="showMediaPicker = false"
-    >
-      <MediaBrowser
-        :media-items="allMedia"
-        :loading="mediaLoading"
-        :body="body"
-        :space="selectedSpace"
-        :multi-select="mediaPickerMode !== 'single'"
-        :min-select="mediaPickerMode === 'compare' ? 2 : 2"
-        :snippet-type="mediaPickerMode !== 'single' ? mediaPickerMode : undefined"
-        class="h-full"
-        @select="handleMediaSelect"
-        @multi-select="handleMultiMediaSelect"
-        @find="handleMediaFind"
-        @media-changed="handleMediaChanged"
-      />
-    </BaseModal>
 
     <!-- Settings dialogs (from ··· menu) -->
     <EditorDialog v-if="openDialog === 'publish'" title="Publish Settings" @close="openDialog = null">
