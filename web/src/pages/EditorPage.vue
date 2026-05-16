@@ -11,7 +11,6 @@ import BaseModal from '@/components/ui/BaseModal.vue'
 import MediaBrowser from '@/components/editor/MediaBrowser.vue'
 import InsertToolbar from '@/components/editor/InsertToolbar.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
-import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
@@ -124,7 +123,6 @@ if (isNew.value) body.value = defaultBody
 const loading = ref(!isNew.value)
 const error = ref('')
 const showPreview = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW) === '1')
-const showSidebar = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_SIDEBAR) === '1')
 const showMetadata = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_METADATA) !== '0') // visible by default
 const previewLayout = ref<'split' | 'tab'>(
   (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
@@ -177,12 +175,6 @@ const {
 
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
-
-// Diff mode is now hosted by VersionsTab. Clicking a history entry in the
-// legacy EditorSidebar redirects to the Versions tab (Phase 5 removes the sidebar).
-function enterDiffModeFromSidebar(_entry: VersionEntry) {
-  setTab('versions')
-}
 
 const draftAutosave = useDraftAutosave({
   title, body, tags, summary, draft, slug,
@@ -633,16 +625,9 @@ function syncSettings() {
   previewLayout.value = (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
   splitLocked.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT_LOCKED) === '1'
   splitRatio.value = parseFloat(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT) ?? '50')
-  sidebarModeRef.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
   wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
   fontSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10)
 }
-
-// Sidebar mode
-const sidebarModeRef = ref<'inline' | 'floating'>(
-  (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
-)
-const sidebarIsFloating = computed(() => !!focusMode.value || sidebarModeRef.value === 'floating')
 
 
 const splitZoneRef = ref<HTMLElement | null>(null)
@@ -654,9 +639,10 @@ function toggleLayoutMode() {
 }
 
 // --- Keyboard shortcuts ---
+// REMOVE showSidebar stub in 5.5 once keybindings interface drops showSidebar
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
-  showPreview, showSidebar, activePanel, layoutEditMode, showMediaPicker, focusMode,
+  showPreview, showSidebar: ref(false), activePanel, layoutEditMode, showMediaPicker, focusMode,
   saveDraft, updatePublished, toggleLayoutMode,
 })
 
@@ -753,10 +739,6 @@ watch(showPreview, (on) => {
     focusMode.value = null
     previewTabActive.value = 'editor' // reset tab so it opens on editor next time
   }
-})
-
-watch(showSidebar, (on) => {
-  localStorage.setItem(STORAGE_KEYS.EDITOR_SIDEBAR, on ? '1' : '0')
 })
 
 function toggleMetadata() {
@@ -1114,48 +1096,7 @@ async function loadHistory() {
         @jump-to-line="handleJumpToLine"
       />
 
-      <!-- Inline sidebar -->
-      <EditorSidebar
-        v-if="showSidebar && !sidebarIsFloating"
-        :body="body"
-        :is-editing="isEditing"
-        :media-items="allMedia"
-        :media-loading="mediaLoading"
-        :history-entries="historyEntries"
-        :history-loading="historyLoading"
-        :active-version-id="null"
-        :diff-loading="false"
-        @media-insert="handleMediaInsert"
-        @media-find="handleMediaFind"
-        @media-changed="handleMediaChanged"
-        @enter-diff="enterDiffModeFromSidebar"
-        @load-history="loadHistory"
-        @load-media="loadMediaPanel"
-        @close="showSidebar = false"
-      />
-
     </div>
-
-    <!-- Floating sidebar (teleports to body) -->
-    <EditorSidebar
-      v-if="showSidebar && sidebarIsFloating"
-      :body="body"
-      :is-editing="isEditing"
-      :force-floating="true"
-      :media-items="allMedia"
-      :media-loading="mediaLoading"
-      :history-entries="historyEntries"
-      :history-loading="historyLoading"
-      :active-version-id="null"
-      :diff-loading="false"
-      @media-insert="handleMediaInsert"
-      @media-find="handleMediaFind"
-      @media-changed="handleMediaChanged"
-      @enter-diff="enterDiffModeFromSidebar"
-      @load-history="loadHistory"
-      @load-media="loadMediaPanel"
-      @close="showSidebar = false"
-    />
 
     <!-- Status bar -->
     <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
