@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
 import { useEditorTabs, type EditorTab } from './useEditorTabs'
 
@@ -7,7 +7,7 @@ function mockRoute(tab?: string) {
 }
 
 function mockRouter() {
-  return { push: vi.fn(), replace: vi.fn() }
+  return { replace: vi.fn() }
 }
 
 describe('useEditorTabs', () => {
@@ -38,5 +38,23 @@ describe('useEditorTabs', () => {
     const { setTab } = useEditorTabs(mockRoute('settings'), router)
     setTab('editor')
     expect(router.replace).toHaveBeenCalledWith({ query: {} })
+  })
+
+  it('rejects array values from multi-param URLs (?tab=a&tab=b)', () => {
+    const route = ref({ query: { tab: ['settings', 'editor'] } } as any)
+    const { activeTab } = useEditorTabs(route, mockRouter())
+    expect(activeTab.value).toBe('editor')
+  })
+
+  it('reactively updates when route query changes', async () => {
+    const route = ref({ query: {} as Record<string, any> } as any)
+    const { activeTab } = useEditorTabs(route, mockRouter())
+    expect(activeTab.value).toBe('editor')
+
+    route.value = { query: { tab: 'attachments' } }
+    expect(activeTab.value).toBe('attachments')
+
+    route.value = { query: { tab: 'invalid' } }
+    expect(activeTab.value).toBe('editor')
   })
 })

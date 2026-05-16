@@ -6,6 +6,7 @@ export type EditorTab = 'editor' | 'attachments' | 'versions' | 'settings'
 const VALID_TABS: readonly EditorTab[] = ['editor', 'attachments', 'versions', 'settings']
 
 function isValidTab(value: unknown): value is EditorTab {
+  // Cast to readonly string[] for .includes() since TypeScript doesn't widen readonly EditorTab[] to readonly string[]
   return typeof value === 'string' && (VALID_TABS as readonly string[]).includes(value)
 }
 
