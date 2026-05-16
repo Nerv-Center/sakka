@@ -1,0 +1,62 @@
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '../../i18n/locales/en.json'
+import ManuscriptHead from './ManuscriptHead.vue'
+
+// Create a test instance of i18n
+const i18n = createI18n({
+  legacy: false,
+  locale: 'en',
+  fallbackLocale: 'en',
+  messages: { en },
+})
+
+// Shared helper for all describe blocks
+function makeProps(overrides: Record<string, any> = {}) {
+  return {
+    postId: 12,
+    space: 'drafts',
+    category: 'essays',
+    slug: 'borrow-checking-music',
+    title: 'The Quiet Music of Borrow-Checking',
+    summary: 'A short essay',
+    tags: ['rust', 'craft'],
+    publishedAt: '2026-05-15',
+    wordCount: 1247,
+    status: 'draft' as const,
+    ...overrides,
+  }
+}
+
+describe('ManuscriptHead — shell', () => {
+  it('renders #N kicker with breadcrumb', () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    expect(w.find('[data-testid="head-kicker"]').text()).toContain('#12')
+    expect(w.find('[data-testid="head-kicker"]').text().toLowerCase()).toContain('drafts')
+    expect(w.find('[data-testid="head-kicker"]').text().toLowerCase()).toContain('essays')
+  })
+
+  it('omits #N when postId is null (new post)', () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ postId: null }), global: { plugins: [i18n] } })
+    expect(w.find('[data-testid="head-kicker"]').text()).not.toContain('#')
+  })
+
+  it('renders title', () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    expect(w.find('[data-testid="head-title"]').text()).toContain('The Quiet Music')
+  })
+
+  it('renders dek (summary)', () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    expect(w.find('[data-testid="head-dek"]').text()).toContain('A short essay')
+  })
+
+  it('renders dateline with status', () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    const dateline = w.find('[data-testid="head-dateline"]').text()
+    expect(dateline.toUpperCase()).toContain('DRAFT')
+    expect(dateline).toContain('1,247')
+    expect(dateline.toLowerCase()).toContain('borrow-checking-music')
+  })
+})

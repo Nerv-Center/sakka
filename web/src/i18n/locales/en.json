@@ -72,6 +72,16 @@
       "save": "Save",
       "saveDraft": "Save draft",
       "saving": "Saving…"
+    },
+    "head": {
+      "untitled": "Untitled",
+      "addSummary": "Add a summary…",
+      "words": "WORDS",
+      "status": {
+        "draft": "Draft",
+        "scheduled": "Scheduled",
+        "published": "Published"
+      }
     }
   }
 }
