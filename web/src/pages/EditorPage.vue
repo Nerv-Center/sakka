@@ -9,7 +9,6 @@ import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import MediaBrowser from '@/components/editor/MediaBrowser.vue'
-import EditorToolbar from '@/components/editor/EditorToolbar.vue'
 import InsertToolbar from '@/components/editor/InsertToolbar.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import EditorSidebar from '@/components/editor/EditorSidebar.vue'
@@ -133,9 +132,6 @@ const previewLayout = ref<'split' | 'tab'>(
 const previewTabActive = ref<'editor' | 'preview'>('editor')
 // Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
 const activePanel = ref<string | null>(null)
-
-// --- Toolbar ref (for floating sidebar CSS var) ---
-const toolbarRef = ref<HTMLElement | null>(null)
 
 // --- Theme CSS for preview ---
 const previewThemeCss = ref('')
@@ -693,12 +689,6 @@ onMounted(async () => {
     loading.value = false
     await nextTick()
 
-    // Set CSS var for floating sidebar top offset (below the toolbar)
-    if (toolbarRef.value) {
-      const bottom = toolbarRef.value.getBoundingClientRect().bottom
-      document.documentElement.style.setProperty('--editor-toolbar-bottom', `${bottom}px`)
-    }
-
     await initCM({
       enabled: settings?.config.editor?.tinymist_lsp ?? false,
       projectRootUri: settings?.project_root_uri ?? '',
@@ -741,7 +731,6 @@ watch(selectedSpace, async (sb) => {
 })
 
 onBeforeUnmount(() => {
-  document.documentElement.style.removeProperty('--editor-toolbar-bottom')
   layoutEditMode.value = false
   destroyCM()
   es.editorView.value = null
@@ -832,36 +821,6 @@ async function loadHistory() {
 
   <!-- Editor -->
   <div v-else class="flex-1 flex flex-col overflow-hidden relative">
-    <!-- Toolbar -->
-    <div ref="toolbarRef">
-    <EditorToolbar
-      :saving="saving"
-      :can-save="canSave"
-      :is-dirty="isDirty"
-      :is-editing="isEditing"
-      :show-preview="showPreview"
-      :show-sidebar="showSidebar"
-      :show-metadata="showMetadata"
-      :post-status="postStatus"
-      :has-scheduled-date="hasScheduledDate"
-      @go-back="goBack"
-      @navigate="q => router.push({ path: backTarget, query: q })"
-      @toggle-preview="showPreview = !showPreview"
-      @toggle-sidebar="showSidebar = !showSidebar"
-      @toggle-metadata="toggleMetadata"
-      @toggle-layout="toggleLayoutMode"
-      @open-publish-settings="openDialog = 'publish'"
-      @open-license="openDialog = 'license'"
-      @open-cover="openDialog = 'cover'"
-      @open-editor-settings="openDialog = 'editor-settings'"
-      @delete="handleDelete"
-      @save-draft="saveDraft"
-      @publish="publish"
-      @schedule="schedule"
-      @update="updatePublished"
-    />
-    </div>
-
     <!-- Manuscript head (Phase 3 scaffolding) -->
     <ManuscriptHead
       :post-id="postId"
