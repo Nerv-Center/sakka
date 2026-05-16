@@ -43,7 +43,9 @@ import LeftAppRail from '@/components/editor/LeftAppRail.vue'
 import TopBar from '@/components/editor/TopBar.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
+import EditorTab from '@/components/editor/EditorTab.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
+import { TYPST_INSERTIONS } from '@/editor/typstInsertions'
 
 const { formatRelative } = useLocale()
 
@@ -98,6 +100,7 @@ function goBack() {
 
 // --- Phase 3 scaffolding state ---
 const { activeTab, setTab } = useEditorTabs(route as any, router)
+const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
 const showRightRail = ref(false)
 const avatarMenuOpen = ref(false)
 
@@ -210,6 +213,29 @@ const { editorRef, editorView, cursorPos, wordWrap, fontSize, init: initCM, rese
       else updatePublished()
     }
     return true
+  },
+  onSelectionChange(hasSelection, from, _to) {
+    if (hasSelection) {
+      const view = editorView.value
+      if (!view) return
+      const coords = view.coordsAtPos(from)
+      if (!coords) return
+      editorTabRef.value?.showSelectionBar(coords.top, coords.left)
+    } else {
+      editorTabRef.value?.hideSelectionBar()
+    }
+  },
+  onTextChange(_cursorPos, lineTextUpToCursor) {
+    if (/^\/\w*$/.test(lineTextUpToCursor)) {
+      const view = editorView.value
+      if (!view) return
+      const coords = view.coordsAtPos(_cursorPos)
+      if (!coords) return
+      const query = lineTextUpToCursor.slice(1) // strip the leading '/'
+      editorTabRef.value?.showSlash(coords.bottom + 4, coords.left, query)
+    } else {
+      editorTabRef.value?.hideSlash()
+    }
   },
 })
 
@@ -431,6 +457,83 @@ function handleImportFile(content: string) {
       changes: { from: 0, to: view.state.doc.length, insert: content },
     })
   }
+}
+
+// --- TypstToolbar + SelectionFormatBar + SlashCommandPopover handlers ---
+
+/** Maps insertion IDs to their sakka.typ import symbol. */
+const SAKKA_IMPORT_MAP: Record<string, string> = {
+  media: 'media',
+  youtube: 'youtube',
+  accordion: 'accordion',
+  callout: 'callout',
+  carousel: 'carousel',
+  compare: 'compare',
+  sorttable: 'sort-table',
+}
+
+/**
+ * Insert a snippet by id, honouring wrapper/prefix/snippet styles.
+ * Also strips a leading /word slash-command prefix if the cursor is
+ * immediately after one (safe to call from both toolbar clicks and
+ * slash command picks).
+ */
+function handleInsertSnippet(id: string) {
+  const view = editorView.value
+  if (!view) return
+  const item = TYPST_INSERTIONS.find(x => x.id === id)
+  if (!item) return
+
+  // Remove slash-command prefix if present at cursor
+  const cursorHead = view.state.selection.main.head
+  const cursorLine = view.state.doc.lineAt(cursorHead)
+  const lineUpToCursor = view.state.sliceDoc(cursorLine.from, cursorHead)
+  const slashMatch = lineUpToCursor.match(/\/\w*$/)
+  if (slashMatch && slashMatch.index !== undefined) {
+    const slashStart = cursorLine.from + slashMatch.index
+    view.dispatch({ changes: { from: slashStart, to: cursorHead, insert: '' } })
+    editorTabRef.value?.hideSlash()
+  }
+
+  // Re-read selection after possible slash deletion
+  const sel = view.state.selection.main
+  const selectionText = view.state.sliceDoc(sel.from, sel.to)
+  let snippet: string
+  let insertFrom = sel.from
+  let insertTo = sel.to
+  let cursorAfter: number | undefined
+
+  if (item.wrapper) {
+    snippet = `${item.wrapper}${selectionText}${item.wrapper}`
+    cursorAfter = sel.from + item.wrapper.length + selectionText.length
+  } else if (item.prefix) {
+    const line = view.state.doc.lineAt(sel.from)
+    insertFrom = line.from
+    insertTo = line.from
+    snippet = item.prefix
+    cursorAfter = line.from + item.prefix.length
+  } else if (item.snippet) {
+    const placeholderIdx = item.snippet.indexOf('$0')
+    snippet = item.snippet.replace('$0', '')
+    cursorAfter = placeholderIdx >= 0 ? sel.from + placeholderIdx : sel.from + snippet.length
+    insertTo = sel.from
+  } else {
+    return
+  }
+
+  // Auto-import sakka.typ symbols where needed
+  if (SAKKA_IMPORT_MAP[id]) ensureSakkaImport(view, SAKKA_IMPORT_MAP[id])
+
+  view.dispatch({
+    changes: { from: insertFrom, to: insertTo, insert: snippet },
+    selection: cursorAfter != null ? { anchor: cursorAfter } : undefined,
+  })
+  view.focus()
+}
+
+/** Selection format bar uses the same wrap/snippet machinery. */
+function handleSelectionFormat(id: string) {
+  handleInsertSnippet(id)
 }
 
 // --- Phase 3: derived state for new scaffolding components ---
@@ -766,6 +869,19 @@ async function loadHistory() {
     <!-- Editor tab content -->
     <template v-if="activeTab === 'editor'">
 
+    <!-- EditorTab: TypstToolbar + floating SelectionFormatBar + SlashCommandPopover -->
+    <!-- Slots intentionally empty — existing editor body follows below (Phase 3 companion pattern) -->
+    <EditorTab
+      ref="editorTabRef"
+      :show-preview="showPreview"
+      :focused="!!focusMode"
+      @insert-snippet="handleInsertSnippet"
+      @selection-format="handleSelectionFormat"
+    >
+      <template #editor-pane><!-- existing editor pane is rendered below --></template>
+      <template #preview-pane><!-- existing preview pane is rendered below --></template>
+    </EditorTab>
+
     <!-- Error -->
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ error }}
@@ -820,8 +936,8 @@ async function loadHistory() {
       </template>
     </div>
 
-    <!-- Insert toolbar (hidden in focus mode) -->
-    <InsertToolbar v-if="!focusMode" :editor-view="editorView" @open-media-picker="openMediaPicker($event || 'single')" @import-file="handleImportFile" />
+    <!-- TODO(Phase 5): remove InsertToolbar entirely; superseded by TypstToolbar in EditorTab -->
+    <InsertToolbar v-if="false" :editor-view="editorView" @open-media-picker="openMediaPicker($event || 'single')" @import-file="handleImportFile" />
 
     <!-- Focus mode tab bar -->
     <div v-if="focusMode" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">

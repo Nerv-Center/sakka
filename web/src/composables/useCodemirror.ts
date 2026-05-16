@@ -22,6 +22,11 @@ interface UseCodemirrorOptions {
   onDocChanged: () => void
   /** Mod-S keymap handler */
   onSave: () => boolean
+  /** Called when selection changes. hasSelection is true when from !== to. */
+  onSelectionChange?: (hasSelection: boolean, from: number, to: number) => void
+  /** Called when selection or doc changes. lineTextUpToCursor is the text on
+   *  the current line from line-start to the cursor (i.e. the prefix). */
+  onTextChange?: (cursorPos: number, lineTextUpToCursor: string) => void
 }
 
 interface LspConfig {
@@ -128,6 +133,15 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
               line: line.number,
               col: sel.head - line.from + 1,
               selected: Math.abs(sel.to - sel.from),
+            }
+
+            // Optional callbacks for external UI (selection bar, slash command)
+            if (update.selectionSet && opts.onSelectionChange) {
+              opts.onSelectionChange(sel.from !== sel.to, sel.from, sel.to)
+            }
+            if (opts.onTextChange) {
+              const lineTextUpToCursor = update.state.sliceDoc(line.from, sel.head)
+              opts.onTextChange(sel.head, lineTextUpToCursor)
             }
           }
         }),
