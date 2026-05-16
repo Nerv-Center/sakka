@@ -133,6 +133,10 @@
         "confirmYes": "Yes, delete"
       }
     },
+    "versionsTab": {
+      "emptyNew": "No versions yet — save some changes to start tracking.",
+      "emptySelect": "Select a version on the left to see the diff."
+    },
     "head": {
       "untitled": "Untitled",
       "addSummary": "Add a summary…",

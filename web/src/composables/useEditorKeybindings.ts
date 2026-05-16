@@ -1,4 +1,4 @@
-import { onMounted, onBeforeUnmount, type Ref, type ComputedRef } from 'vue'
+import { onMounted, onBeforeUnmount, ref, type Ref, type ComputedRef } from 'vue'
 
 interface UseEditorKeybindingsOptions {
   isEditing: ComputedRef<boolean>
@@ -9,15 +9,18 @@ interface UseEditorKeybindingsOptions {
   activePanel: Ref<string | null>
   layoutEditMode: Ref<boolean>
   showMediaPicker: Ref<boolean>
-  diffMode: Ref<boolean>
+  diffMode?: Ref<boolean>
   focusMode: Ref<null | 'editor' | 'preview'>
   saveDraft: () => void
   updatePublished: () => void
   toggleLayoutMode: () => void
-  exitDiffMode: () => void
+  exitDiffMode?: () => void
 }
 
 export function useEditorKeybindings(opts: UseEditorKeybindingsOptions) {
+  const _diffMode = opts.diffMode ?? ref(false)
+  const _exitDiffMode = opts.exitDiffMode ?? (() => {})
+
   function handleKeydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey
 
@@ -61,7 +64,7 @@ export function useEditorKeybindings(opts: UseEditorKeybindingsOptions) {
       }
       if (opts.focusMode.value) { opts.focusMode.value = null; return }
       if (opts.showMediaPicker.value) { opts.showMediaPicker.value = false; return }
-      if (opts.diffMode.value) { opts.exitDiffMode(); return }
+      if (_diffMode.value) { _exitDiffMode(); return }
       if (opts.showPreview.value) { opts.showPreview.value = false; return }
       if (opts.showSidebar.value) { opts.showSidebar.value = false; return }
     }

@@ -11,7 +11,6 @@ import BaseModal from '@/components/ui/BaseModal.vue'
 import MediaBrowser from '@/components/editor/MediaBrowser.vue'
 import EditorToolbar from '@/components/editor/EditorToolbar.vue'
 import InsertToolbar from '@/components/editor/InsertToolbar.vue'
-import DiffBanner from '@/components/editor/DiffBanner.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
 import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
@@ -25,7 +24,6 @@ import { useEditorLayout } from '@/composables/useEditorLayout'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useEditorPreview } from '@/composables/useEditorPreview'
 import { useDraftAutosave } from '@/composables/useDraftAutosave'
-import { useDiffMode } from '@/composables/useDiffMode'
 import { useMediaDragDrop } from '@/composables/useMediaDragDrop'
 import { useCodemirror } from '@/composables/useCodemirror'
 import { useEditorSave } from '@/composables/useEditorSave'
@@ -46,6 +44,7 @@ import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
+import VersionsTab from '@/components/editor/VersionsTab.vue'
 import SettingsTab from '@/components/editor/SettingsTab.vue'
 import { TYPST_INSERTIONS } from '@/editor/typstInsertions'
 
@@ -182,18 +181,11 @@ const {
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
 
-const {
-  diffMode, diffVersionId, diffVersionLabel, diffLoading,
-  restoringVersion, diffOldLeft, mergeRef,
-  diffCanGoNewer, diffCanGoOlder,
-  enterDiffMode, exitDiffMode, toggleDiffSide, navigateDiffVersion, handleRestore,
-  destroyMergeView,
-} = useDiffMode({
-  body, slug, selectedSpace, selectedCategory, error, title,
-  editorView: es.editorView,
-  historyEntries,
-  formatTimestamp: formatRelative,
-})
+// Diff mode is now hosted by VersionsTab. Clicking a history entry in the
+// legacy EditorSidebar redirects to the Versions tab (Phase 5 removes the sidebar).
+function enterDiffModeFromSidebar(_entry: VersionEntry) {
+  setTab('versions')
+}
 
 const draftAutosave = useDraftAutosave({
   title, body, tags, summary, draft, slug,
@@ -318,7 +310,7 @@ const {
     setServerHash: draftAutosave.setServerHash,
     clearDraft: draftAutosave.clearDraft,
   },
-  reloadHistory() { if (showSidebar.value) loadHistory() },
+  reloadHistory() { loadHistory() },
 })
 
 // --- Image editor ---
@@ -574,9 +566,10 @@ function handleSlugRename(newSlug: string) {
   else updatePublished()
 }
 
-// Load media when switching to Attachments tab for the first time
+// Load media/history when switching tabs
 watch(activeTab, (tab) => {
   if (tab === 'attachments') loadMediaPanel()
+  if (tab === 'versions') loadHistory()
 })
 
 function handleDuplicate() {
@@ -607,7 +600,7 @@ function exitFocus() {
 // Preview visibility: accounts for split, tab, and focus modes
 const previewVisible = computed(() => {
   if (focusMode.value === 'preview') return true
-  if (!showPreview.value || diffMode.value) return false
+  if (!showPreview.value) return false
   if (previewLayout.value === 'tab') return previewTabActive.value === 'preview'
   return true // split mode
 })
@@ -644,8 +637,8 @@ function toggleLayoutMode() {
 // --- Keyboard shortcuts ---
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
-  showPreview, showSidebar, activePanel, layoutEditMode, showMediaPicker, diffMode, focusMode,
-  saveDraft, updatePublished, toggleLayoutMode, exitDiffMode,
+  showPreview, showSidebar, activePanel, layoutEditMode, showMediaPicker, focusMode,
+  saveDraft, updatePublished, toggleLayoutMode,
 })
 
 // --- Load ---
@@ -729,7 +722,6 @@ onBeforeUnmount(() => {
   layoutEditMode.value = false
   destroyCM()
   es.editorView.value = null
-  destroyMergeView()
   cleanupPreview()
   draftAutosave.cleanup()
   resetState()
@@ -1017,8 +1009,7 @@ async function loadHistory() {
             focusMode === 'preview' ? 'hidden' : '',
             showPreview && previewLayout === 'tab' && !focusMode && previewTabActive !== 'editor' ? 'hidden' : '',
           ]"
-          :style="showPreview && previewLayout === 'split' && !focusMode && !diffMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
-          v-show="!diffMode || focusMode === 'editor'"
+          :style="showPreview && previewLayout === 'split' && !focusMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
           @dragenter="onEditorDragEnter"
           @dragleave="onEditorDragLeave"
           @dragover="onEditorDragOver"
@@ -1037,7 +1028,7 @@ async function loadHistory() {
 
         <!-- Drag handle (only in normal split mode) -->
         <div
-          v-if="showPreview && previewLayout === 'split' && !diffMode && !focusMode"
+          v-if="showPreview && previewLayout === 'split' && !focusMode"
           class="w-1.5 shrink-0 relative group flex items-center justify-center"
           :class="splitLocked
             ? 'cursor-default bg-gray-100'
@@ -1057,22 +1048,6 @@ async function loadHistory() {
             <div class="i-carbon-draggable text-[10px]"></div>
           </div>
         </div>
-
-        <!-- Diff view -->
-        <DiffBanner
-          v-if="diffMode && !focusMode"
-          :version-label="diffVersionLabel"
-          :can-go-newer="diffCanGoNewer"
-          :can-go-older="diffCanGoOlder"
-          :restoring="restoringVersion"
-          :swapped="!diffOldLeft"
-          @navigate="navigateDiffVersion"
-          @restore="handleRestore"
-          @swap="toggleDiffSide"
-          @close="exitDiffMode"
-        >
-          <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
-        </DiffBanner>
 
         <!-- Preview pane (split, tab, or focus:preview) -->
         <div
@@ -1158,12 +1133,12 @@ async function loadHistory() {
         :media-loading="mediaLoading"
         :history-entries="historyEntries"
         :history-loading="historyLoading"
-        :active-version-id="diffVersionId"
-        :diff-loading="diffLoading"
+        :active-version-id="null"
+        :diff-loading="false"
         @media-insert="handleMediaInsert"
         @media-find="handleMediaFind"
         @media-changed="handleMediaChanged"
-        @enter-diff="enterDiffMode"
+        @enter-diff="enterDiffModeFromSidebar"
         @load-history="loadHistory"
         @load-media="loadMediaPanel"
         @close="showSidebar = false"
@@ -1181,12 +1156,12 @@ async function loadHistory() {
       :media-loading="mediaLoading"
       :history-entries="historyEntries"
       :history-loading="historyLoading"
-      :active-version-id="diffVersionId"
-      :diff-loading="diffLoading"
+      :active-version-id="null"
+      :diff-loading="false"
       @media-insert="handleMediaInsert"
       @media-find="handleMediaFind"
       @media-changed="handleMediaChanged"
-      @enter-diff="enterDiffMode"
+      @enter-diff="enterDiffModeFromSidebar"
       @load-history="loadHistory"
       @load-media="loadMediaPanel"
       @close="showSidebar = false"
@@ -1245,9 +1220,13 @@ async function loadHistory() {
       @find-in-post="handleMediaFind"
       @media-changed="handleMediaChanged"
     />
-    <div v-else-if="activeTab === 'versions'" class="flex-1 flex items-center justify-center text-gray-400 text-sm">
-      Versions tab — coming in next phase
-    </div>
+    <VersionsTab
+      v-else-if="activeTab === 'versions'"
+      :entries="historyEntries"
+      :loading="historyLoading"
+      :editor-view="editorView"
+      :error="error"
+    />
     <SettingsTab
       v-else-if="activeTab === 'settings'"
       @publish="publish"
