@@ -96,3 +96,28 @@ describe('ManuscriptHead — title editing', () => {
     expect(w.emitted('update:title')?.[0]).toEqual(['Blurred Title'])
   })
 })
+
+describe('ManuscriptHead — dek editing', () => {
+  it('click on dek becomes editable input', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ summary: 'X' }), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-dek"]').trigger('click')
+    expect(w.find('[data-testid="head-dek-input"]').exists()).toBe(true)
+  })
+
+  it('Enter commits new dek', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ summary: 'X' }), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-dek"]').trigger('click')
+    const input = w.find('[data-testid="head-dek-input"]')
+    await input.setValue('New summary')
+    await input.trigger('keydown.enter')
+    expect(w.emitted('update:summary')?.[0]).toEqual(['New summary'])
+  })
+
+  it('Escape reverts dek', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ summary: 'X' }), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-dek"]').trigger('click')
+    await w.find('[data-testid="head-dek-input"]').setValue('Discarded')
+    await w.find('[data-testid="head-dek-input"]').trigger('keydown.escape')
+    expect(w.emitted('update:summary')).toBeUndefined()
+  })
+})

@@ -71,6 +71,30 @@ function cancelTitle() {
   editingTitle.value = false
   titleDraft.value = props.title
 }
+
+// ── Dek (summary) editing ─────────────────────────────────────────────────────
+const editingDek = ref(false)
+const dekDraft = ref('')
+const dekInputEl = ref<HTMLInputElement | null>(null)
+
+async function startDekEdit() {
+  dekDraft.value = props.summary
+  editingDek.value = true
+  await nextTick()
+  dekInputEl.value?.focus()
+  dekInputEl.value?.select()
+}
+
+function commitDek() {
+  if (!editingDek.value) return
+  if (dekDraft.value !== props.summary) emit('update:summary', dekDraft.value)
+  editingDek.value = false
+}
+
+function cancelDek() {
+  editingDek.value = false
+  dekDraft.value = props.summary
+}
 </script>
 
 <template>
@@ -99,9 +123,28 @@ function cancelTitle() {
       @keydown.space.prevent="startTitleEdit"
     >{{ title || t('editor.head.untitled') }}</h1>
 
-    <p data-testid="head-dek" class="dek" :class="{ placeholder: !summary }">
-      {{ summary || t('editor.head.addSummary') }}
-    </p>
+    <!-- Dek (summary): read or edit -->
+    <template v-if="editingDek">
+      <input
+        ref="dekInputEl"
+        data-testid="head-dek-input"
+        v-model="dekDraft"
+        class="dek dek-input"
+        @keydown.enter="commitDek"
+        @keydown.escape="cancelDek"
+        @blur="commitDek"
+      />
+    </template>
+    <p
+      v-else
+      data-testid="head-dek"
+      class="dek"
+      :class="{ placeholder: !summary }"
+      tabindex="0"
+      @click="startDekEdit"
+      @keydown.enter="startDekEdit"
+      @keydown.space.prevent="startDekEdit"
+    >{{ summary || t('editor.head.addSummary') }}</p>
 
     <div data-testid="head-dateline" class="dateline">
       <span v-if="formattedDate">{{ formattedDate }}</span>
@@ -161,6 +204,15 @@ function cancelTitle() {
   max-width: 60ch;
 }
 .dek.placeholder { color: #a8a496; }
+.dek-input {
+  background: transparent;
+  border: none;
+  outline: 2px solid #1e3d6f;
+  outline-offset: 2px;
+  border-radius: 2px;
+  width: 100%;
+  display: block;
+}
 .dateline {
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
