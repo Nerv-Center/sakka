@@ -154,6 +154,10 @@
         "duplicate": "Duplicate",
         "delete": "Delete…"
       }
+    },
+    "outlinePanel": {
+      "title": "Outline",
+      "empty": "Add a heading (= for H1) to see the outline."
     }
   }
 }

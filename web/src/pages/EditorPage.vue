@@ -42,6 +42,7 @@ import TopBar from '@/components/editor/TopBar.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
+import OutlinePanel from '@/components/editor/OutlinePanel.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
@@ -536,6 +537,28 @@ const saveStateForRail = computed<'saved' | 'dirty' | 'error'>(() => {
   if (isDirty.value) return 'dirty'
   return 'saved'
 })
+
+// Cursor line number (1-based) for outline panel
+const cursorLine = computed(() => {
+  const view = editorView.value
+  if (!view) return 1
+  try {
+    return view.state.doc.lineAt(cursorPos.value).number
+  } catch {
+    return 1
+  }
+})
+
+function handleJumpToLine(line: number) {
+  const view = editorView.value
+  if (!view) return
+  const targetLine = view.state.doc.line(line)
+  view.dispatch({
+    selection: { anchor: targetLine.from },
+    scrollIntoView: true,
+  })
+  view.focus()
+}
 
 const formattedLastSaved = computed(() => {
   if (!lastSavedAt.value) return ''
@@ -1123,6 +1146,14 @@ async function loadHistory() {
           />
         </div>
       </div>
+
+      <!-- Right outline panel (Phase 3) -->
+      <OutlinePanel
+        v-if="showRightRail && !focusMode"
+        :body="body"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
+      />
 
       <!-- Inline sidebar -->
       <EditorSidebar
