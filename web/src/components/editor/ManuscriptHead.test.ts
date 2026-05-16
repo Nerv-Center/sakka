@@ -165,3 +165,26 @@ describe('ManuscriptHead — chips', () => {
     expect(w.find('[data-testid="head-chip-input"]').exists()).toBe(false)
   })
 })
+
+describe('ManuscriptHead — ⋯ menu', () => {
+  it('clicking ⋯ opens menu', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-menu-trigger"]').trigger('click')
+    expect(w.find('[data-testid="head-menu-duplicate"]').exists()).toBe(true)
+    expect(w.find('[data-testid="head-menu-delete"]').exists()).toBe(true)
+  })
+
+  it('Duplicate emits duplicate event', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-menu-trigger"]').trigger('click')
+    await w.find('[data-testid="head-menu-duplicate"]').trigger('click')
+    expect(w.emitted('duplicate')).toHaveLength(1)
+  })
+
+  it('Delete emits delete event', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-menu-trigger"]').trigger('click')
+    await w.find('[data-testid="head-menu-delete"]').trigger('click')
+    expect(w.emitted('delete')).toHaveLength(1)
+  })
+})

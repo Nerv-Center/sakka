@@ -84,7 +84,12 @@
       },
       "addTag": "Add tag",
       "removeTag": "Remove tag {tag}",
-      "tagPlaceholder": "+ tag"
+      "tagPlaceholder": "+ tag",
+      "moreActions": "More actions",
+      "menu": {
+        "duplicate": "Duplicate",
+        "delete": "Delete…"
+      }
     }
   }
 }

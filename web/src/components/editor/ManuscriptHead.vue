@@ -122,6 +122,19 @@ function cancelTag() {
   addingTag.value = false
   chipDraft.value = ''
 }
+
+// ── ⋯ menu ────────────────────────────────────────────────────────────────────
+const menuOpen = ref(false)
+
+function handleDuplicate() {
+  emit('duplicate')
+  menuOpen.value = false
+}
+
+function handleDelete() {
+  emit('delete')
+  menuOpen.value = false
+}
 </script>
 
 <template>
@@ -217,6 +230,19 @@ function cancelTag() {
         :aria-label="t('editor.head.addTag')"
         @click="startAddTag"
       >+</button>
+    </div>
+    <!-- ⋯ menu trigger -->
+    <button
+      data-testid="head-menu-trigger"
+      class="head-menu-trigger"
+      :aria-label="t('editor.head.moreActions')"
+      @click="menuOpen = !menuOpen"
+    >⋯</button>
+
+    <!-- ⋯ menu dropdown -->
+    <div v-if="menuOpen" class="head-menu" @click.stop>
+      <button data-testid="head-menu-duplicate" @click="handleDuplicate">{{ t('editor.head.menu.duplicate') }}</button>
+      <button data-testid="head-menu-delete" class="danger" @click="handleDelete">{{ t('editor.head.menu.delete') }}</button>
     </div>
   </section>
 </template>
@@ -329,4 +355,42 @@ function cancelTag() {
   outline: none;
   width: 90px;
 }
+.head-menu-trigger {
+  position: absolute;
+  bottom: 14px;
+  right: 16px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #8a8675;
+  font-size: 16px;
+  padding: 0 6px;
+}
+.head-menu-trigger:hover { color: #1e3d6f; }
+.head-menu {
+  position: absolute;
+  bottom: 38px;
+  right: 16px;
+  background: white;
+  border: 1px solid #e5dfce;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  padding: 4px 0;
+  z-index: 10;
+  min-width: 140px;
+}
+.head-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: #2a2620;
+  cursor: pointer;
+  font-family: ui-sans-serif;
+}
+.head-menu button:hover { background: #f5f3ec; }
+.head-menu .danger { color: #a04848; border-top: 1px solid #ece8db; }
 </style>
