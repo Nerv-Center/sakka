@@ -109,8 +109,6 @@ const previewLayout = ref<'split' | 'tab'>(
   (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
 )
 const previewTabActive = ref<'editor' | 'preview'>('editor')
-// Legacy compat: activePanel still passed to keybindings — will be removed in 5.5
-const activePanel = ref<string | null>(null)
 
 // --- Theme CSS for preview ---
 const previewThemeCss = ref('')
@@ -208,7 +206,7 @@ watch(editorView, (v) => { es.editorView.value = v })
 
 // --- Media ---
 const {
-  showMediaPicker, allMedia, mediaLoading,
+  allMedia, mediaLoading,
   handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
 } = useEditorMedia({ editorView })
 
@@ -569,11 +567,10 @@ const splitZoneRef = ref<HTMLElement | null>(null)
 const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
 
 // --- Keyboard shortcuts ---
-// REMOVE showSidebar/layoutEditMode/showMediaPicker stubs in 5.5 once keybindings interface is trimmed
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
-  showPreview, showSidebar: ref(false), activePanel, layoutEditMode: ref(false), showMediaPicker, focusMode,
-  saveDraft, updatePublished, toggleLayoutMode: () => {},
+  showPreview, focusMode,
+  saveDraft, updatePublished,
 })
 
 // --- Load ---
