@@ -80,7 +80,6 @@ function goBack() {
   router.push(backTarget.value)
 }
 
-// --- Phase 3 scaffolding state ---
 const { activeTab, setTab } = useEditorTabs(route as any, router)
 const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
 const showRightRail = ref(false)
@@ -128,12 +127,6 @@ const imageEditorIsDocked = computed(() =>
   !focusMode.value && previewLayout.value === 'split'
 )
 
-function cyclePreviewMode() {
-  const modes: PreviewMode[] = ['browse', 'pan', 'block']
-  const idx = modes.indexOf(previewMode.value)
-  previewMode.value = modes[(idx + 1) % modes.length]
-}
-
 function setPreviewMode(m: PreviewMode) {
   if (previewMode.value === m) previewMode.value = 'browse'
   else previewMode.value = m
@@ -143,7 +136,6 @@ function setPreviewMode(m: PreviewMode) {
 const {
   previewHtml, previewBlocks, previewStatus,
   schedulePreview, compilePreview,
-  clearCache: clearPreviewCache,
   clearAllCaches: clearAllPreviewCaches,
   loadPersistentCache: loadPreviewCache,
   cleanup: cleanupPreview,
@@ -452,7 +444,7 @@ function handleSelectionFormat(id: string) {
   handleInsertSnippet(id)
 }
 
-// --- Phase 3: derived state for new scaffolding components ---
+// --- Derived state ---
 const saveStateForRail = computed<'saved' | 'dirty' | 'error'>(() => {
   if (error.value) return 'error'
   if (isDirty.value) return 'dirty'
@@ -517,7 +509,7 @@ watch(activeTab, (tab) => {
 })
 
 function handleDuplicate() {
-  // Stub for Phase 3 — full implementation lands when Settings tab arrives
+  // TODO: implement post duplication
   console.warn('Duplicate not yet implemented')
 }
 
@@ -684,7 +676,7 @@ async function loadHistory() {
   <!-- Full-viewport wrapper — EditorPage owns its own chrome (no bundle sidebar) -->
   <div class="h-screen flex overflow-hidden bg-[#fbfaf6]">
 
-    <!-- Left app rail (Phase 3 scaffolding) -->
+    <!-- Left app rail -->
     <LeftAppRail
       :save-state="saveStateForRail"
       :show-preview="showPreview"
@@ -703,7 +695,7 @@ async function loadHistory() {
     <!-- Main column: everything that was previously root content -->
     <div class="flex-1 flex flex-col overflow-hidden">
 
-    <!-- Top bar (Phase 3 scaffolding) -->
+    <!-- Top bar -->
     <TopBar
       :space="selectedSpace"
       :category="selectedCategory"
@@ -724,7 +716,7 @@ async function loadHistory() {
 
   <!-- Editor -->
   <div v-else class="flex-1 flex flex-col overflow-hidden relative">
-    <!-- Manuscript head (Phase 3 scaffolding) -->
+    <!-- Manuscript head -->
     <ManuscriptHead
       :post-id="postId"
       :space="selectedSpace"
@@ -743,7 +735,7 @@ async function loadHistory() {
       @delete="confirmDelete"
     />
 
-    <!-- Tab strip (Phase 3 scaffolding) -->
+    <!-- Tab strip -->
     <EditorTabStrip
       :active-tab="activeTab"
       :attachments-count="attachmentsCount"
@@ -761,7 +753,6 @@ async function loadHistory() {
     <template v-if="activeTab === 'editor'">
 
     <!-- EditorTab: TypstToolbar + floating SelectionFormatBar + SlashCommandPopover -->
-    <!-- Slots intentionally empty — existing editor body follows below (Phase 3 companion pattern) -->
     <EditorTab
       ref="editorTabRef"
       :show-preview="showPreview"
@@ -769,8 +760,8 @@ async function loadHistory() {
       @insert-snippet="handleInsertSnippet"
       @selection-format="handleSelectionFormat"
     >
-      <template #editor-pane><!-- existing editor pane is rendered below --></template>
-      <template #preview-pane><!-- existing preview pane is rendered below --></template>
+      <template #editor-pane></template>
+      <template #preview-pane></template>
     </EditorTab>
 
     <!-- Error -->
@@ -982,7 +973,7 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Right outline panel (Phase 3) -->
+      <!-- Right outline panel -->
       <OutlinePanel
         v-if="showRightRail && !focusMode"
         :body="body"
