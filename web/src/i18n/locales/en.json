@@ -42,5 +42,21 @@
     "refresh": "Refresh",
     "enabled": "Enabled",
     "disabled": "Disabled"
+  },
+  "editor": {
+    "rail": {
+      "back": "Back",
+      "saveDot": {
+        "saved": "Saved",
+        "dirty": "Unsaved changes — click to save now",
+        "error": "Save failed — click to retry"
+      },
+      "preview": "Toggle preview",
+      "outline": "Toggle outline",
+      "focus": "Focus mode",
+      "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
+      "prefs": "Editor preferences",
+      "account": "Account"
+    }
   }
 }
