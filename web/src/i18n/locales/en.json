@@ -81,7 +81,10 @@
         "draft": "Draft",
         "scheduled": "Scheduled",
         "published": "Published"
-      }
+      },
+      "addTag": "Add tag",
+      "removeTag": "Remove tag {tag}",
+      "tagPlaceholder": "+ tag"
     }
   }
 }

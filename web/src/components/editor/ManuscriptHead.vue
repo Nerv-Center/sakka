@@ -95,6 +95,33 @@ function cancelDek() {
   editingDek.value = false
   dekDraft.value = props.summary
 }
+
+// ── Tag chip editor ───────────────────────────────────────────────────────────
+const addingTag = ref(false)
+const chipDraft = ref('')
+const chipInputEl = ref<HTMLInputElement | null>(null)
+
+async function startAddTag() {
+  chipDraft.value = ''
+  addingTag.value = true
+  await nextTick()
+  chipInputEl.value?.focus()
+}
+
+function commitTag() {
+  const tag = chipDraft.value.trim().toLowerCase()
+  if (!tag || props.tags.includes(tag)) {
+    addingTag.value = false
+    return
+  }
+  emit('update:tags', [...props.tags, tag])
+  addingTag.value = false
+}
+
+function cancelTag() {
+  addingTag.value = false
+  chipDraft.value = ''
+}
 </script>
 
 <template>
@@ -157,7 +184,39 @@ function cancelDek() {
     </div>
 
     <div class="chips" data-testid="head-chips">
-      <span v-for="tag in tags" :key="tag" class="chip">{{ tag }}</span>
+      <span
+        v-for="tag in tags"
+        :key="tag"
+        :data-testid="`head-chip-${tag}`"
+        class="chip"
+      >
+        {{ tag }}
+        <button
+          :data-testid="`head-chip-remove-${tag}`"
+          class="chip-remove"
+          :aria-label="t('editor.head.removeTag', { tag })"
+          @click="emit('update:tags', tags.filter(x => x !== tag))"
+        >×</button>
+      </span>
+      <template v-if="addingTag">
+        <input
+          ref="chipInputEl"
+          data-testid="head-chip-input"
+          v-model="chipDraft"
+          class="chip-input"
+          :placeholder="t('editor.head.tagPlaceholder')"
+          @keydown.enter="commitTag"
+          @keydown.escape="cancelTag"
+          @blur="cancelTag"
+        />
+      </template>
+      <button
+        v-else
+        data-testid="head-chip-add"
+        class="chip chip-add"
+        :aria-label="t('editor.head.addTag')"
+        @click="startAddTag"
+      >+</button>
     </div>
   </section>
 </template>
@@ -242,5 +301,32 @@ function cancelDek() {
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 11px;
   color: #1e3d6f;
+}
+.chip-remove {
+  background: transparent;
+  border: none;
+  margin-left: 4px;
+  cursor: pointer;
+  color: #8a8675;
+  font-size: 12px;
+  padding: 0;
+}
+.chip-remove:hover { color: #a04848; }
+.chip-add {
+  background: transparent;
+  color: #8a8675;
+  cursor: pointer;
+  border: 1px dashed #d4c890;
+}
+.chip-input {
+  background: white;
+  border: 1px solid #d4c890;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-family: ui-sans-serif;
+  font-size: 11px;
+  color: #1e3d6f;
+  outline: none;
+  width: 90px;
 }
 </style>

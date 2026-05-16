@@ -121,3 +121,47 @@ describe('ManuscriptHead — dek editing', () => {
     expect(w.emitted('update:summary')).toBeUndefined()
   })
 })
+
+describe('ManuscriptHead — chips', () => {
+  it('renders each tag as a chip', () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ tags: ['rust', 'craft'] }), global: { plugins: [i18n] } })
+    const chips = w.findAll('[data-testid^="head-chip-"]').filter(el => {
+      const t = el.attributes('data-testid') || ''
+      return t === 'head-chip-rust' || t === 'head-chip-craft'
+    })
+    expect(chips).toHaveLength(2)
+    expect(chips[0].text()).toContain('rust')
+    expect(chips[1].text()).toContain('craft')
+  })
+
+  it('clicking × on a chip emits update:tags without that tag', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ tags: ['rust', 'craft'] }), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-chip-remove-rust"]').trigger('click')
+    expect(w.emitted('update:tags')?.[0]).toEqual([['craft']])
+  })
+
+  it('clicking + chip exposes input', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ tags: [] }), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-chip-add"]').trigger('click')
+    expect(w.find('[data-testid="head-chip-input"]').exists()).toBe(true)
+  })
+
+  it('typing new tag and pressing Enter emits update:tags with the new tag appended', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ tags: ['rust'] }), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-chip-add"]').trigger('click')
+    const input = w.find('[data-testid="head-chip-input"]')
+    await input.setValue('async')
+    await input.trigger('keydown.enter')
+    expect(w.emitted('update:tags')?.[0]).toEqual([['rust', 'async']])
+  })
+
+  it('Escape dismisses input without emitting', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps({ tags: ['rust'] }), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-chip-add"]').trigger('click')
+    const input = w.find('[data-testid="head-chip-input"]')
+    await input.setValue('discarded')
+    await input.trigger('keydown.escape')
+    expect(w.emitted('update:tags')).toBeUndefined()
+    expect(w.find('[data-testid="head-chip-input"]').exists()).toBe(false)
+  })
+})
