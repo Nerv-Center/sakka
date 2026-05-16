@@ -3,6 +3,7 @@ import type { EditorView } from '@codemirror/view'
 import type { SpaceInfo, CategoryInfo, TagInfo, PostFull } from '@/api/types'
 
 // Module-level singleton state (same pattern as useLocale)
+const postId = ref<number | null>(null)
 const title = ref('')
 const summary = ref('')
 const tags = ref<string[]>([])
@@ -71,6 +72,7 @@ export function useEditorState() {
 
   /** Populate from an API-loaded post. */
   function loadPost(post: PostFull, routeSlug: string) {
+    postId.value = (post as PostFull & { id?: number }).id ?? null
     title.value = post.title
     date.value = post.date
     tags.value = [...post.tags]
@@ -88,6 +90,7 @@ export function useEditorState() {
 
   /** Clear all state. Call on unmount or before re-init. */
   function reset() {
+    postId.value = null
     title.value = ''
     summary.value = ''
     tags.value = []
@@ -114,6 +117,8 @@ export function useEditorState() {
   }
 
   return {
+    // Post identity (null for new posts or when API doesn't surface id)
+    postId,
     // Form state
     title, summary, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,

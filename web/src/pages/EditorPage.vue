@@ -39,12 +39,18 @@ import { ensureSakkaImport } from '@/editor/ensureImport'
 import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
 import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
 import PreviewPane from '@/components/editor/PreviewPane.vue'
+import LeftAppRail from '@/components/editor/LeftAppRail.vue'
+import TopBar from '@/components/editor/TopBar.vue'
+import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
+import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
+import { useEditorTabs } from '@/composables/useEditorTabs'
 
 const { formatRelative } = useLocale()
 
 // --- Editor state (shared with blocks) ---
 const es = useEditorState()
 const {
+  postId,
   title, summary, tags, selectedSpace, selectedCategory,
   customSlug, slugManuallyEdited, slugEditing, slug, date,
   draft, body, versionNote, publishAt, visibility, sticky, parent, license, cover,
@@ -89,6 +95,16 @@ const backTarget = computed(() => {
 function goBack() {
   router.push(backTarget.value)
 }
+
+// --- Phase 3 scaffolding state ---
+const { activeTab, setTab } = useEditorTabs(route as any, router)
+const showRightRail = ref(false)
+const avatarMenuOpen = ref(false)
+
+const userInitial = computed(() => {
+  const u = (_auth.user.value?.username ?? 'U') as string
+  return u[0]?.toUpperCase() ?? 'U'
+})
 
 // --- Route params ---
 const paramSpace = route.params.space as string | undefined
@@ -417,6 +433,46 @@ function handleImportFile(content: string) {
   }
 }
 
+// --- Phase 3: derived state for new scaffolding components ---
+const saveStateForRail = computed<'saved' | 'dirty' | 'error'>(() => {
+  if (error.value) return 'error'
+  if (isDirty.value) return 'dirty'
+  return 'saved'
+})
+
+const formattedLastSaved = computed(() => {
+  if (!lastSavedAt.value) return ''
+  return `saved ${formatRelative(new Date(lastSavedAt.value).toISOString())}`
+})
+
+const wordCount = computed(() =>
+  (body.value || '').trim().split(/\s+/).filter(Boolean).length
+)
+
+const attachmentsCount = computed(() => {
+  const refs = new Set<string>()
+  const re = /#media\("([^"]+)"\)/g
+  let m
+  while ((m = re.exec(body.value || '')) !== null) refs.add(m[1])
+  return refs.size
+})
+
+function forceSave() {
+  if (postStatus.value === 'draft') saveDraft()
+  else updatePublished()
+}
+
+function handleDuplicate() {
+  // Stub for Phase 3 — full implementation lands when Settings tab arrives
+  console.warn('Duplicate not yet implemented')
+}
+
+async function confirmDelete() {
+  if (window.confirm('Delete this post? It moves to trash.')) {
+    handleDelete()
+  }
+}
+
 // --- Dialogs (from ··· menu) ---
 const openDialog = ref<'publish' | 'license' | 'cover' | 'editor-settings' | null>(null)
 
@@ -602,7 +658,36 @@ async function loadHistory() {
 
 <template>
   <!-- Full-viewport wrapper — EditorPage owns its own chrome (no bundle sidebar) -->
-  <div class="h-screen flex flex-col overflow-hidden bg-[#fbfaf6]">
+  <div class="h-screen flex overflow-hidden bg-[#fbfaf6]">
+
+    <!-- Left app rail (Phase 3 scaffolding) -->
+    <LeftAppRail
+      :save-state="saveStateForRail"
+      :show-preview="showPreview"
+      :show-rail="showRightRail"
+      :focus-mode-available="activeTab === 'editor'"
+      :user-initial="userInitial"
+      @go-back="goBack"
+      @force-save="forceSave"
+      @toggle-preview="showPreview = !showPreview"
+      @toggle-rail="showRightRail = !showRightRail"
+      @enter-focus="enterFocus('editor')"
+      @open-prefs="openDialog = 'editor-settings'"
+      @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
+    />
+
+    <!-- Main column: everything that was previously root content -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+
+    <!-- Top bar (Phase 3 scaffolding) -->
+    <TopBar
+      :space="selectedSpace"
+      :category="selectedCategory"
+      :slug="slug"
+      :saved-at="formattedLastSaved"
+      @navigate="q => router.push({ path: backTarget, query: q })"
+    />
+
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
@@ -644,6 +729,42 @@ async function loadHistory() {
       @update="updatePublished"
     />
     </div>
+
+    <!-- Manuscript head (Phase 3 scaffolding) -->
+    <ManuscriptHead
+      :post-id="postId"
+      :space="selectedSpace"
+      :category="selectedCategory"
+      :slug="slug"
+      :title="title"
+      :summary="summary"
+      :tags="tags"
+      :published-at="publishAt || date"
+      :word-count="wordCount"
+      :status="postStatus"
+      @update:title="title = $event"
+      @update:summary="summary = $event"
+      @update:tags="tags = $event"
+      @duplicate="handleDuplicate"
+      @delete="confirmDelete"
+    />
+
+    <!-- Tab strip (Phase 3 scaffolding) -->
+    <EditorTabStrip
+      :active-tab="activeTab"
+      :attachments-count="attachmentsCount"
+      :versions-count="historyEntries.length"
+      :can-save="canSave"
+      :is-dirty="isDirty"
+      :saving="saving"
+      :post-status="postStatus"
+      @change-tab="setTab"
+      @save-draft="saveDraft"
+      @update="updatePublished"
+    />
+
+    <!-- Editor tab content -->
+    <template v-if="activeTab === 'editor'">
 
     <!-- Error -->
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
@@ -983,8 +1104,14 @@ async function loadHistory() {
 
     <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
-  </div>
-  </div>
+    </template><!-- end v-if="activeTab === 'editor'" -->
+    <div v-else class="flex-1 flex items-center justify-center text-gray-400 text-sm">
+      {{ activeTab }} tab — coming in next phase
+    </div>
+
+  </div><!-- end v-else editor outer -->
+    </div><!-- end main column -->
+  </div><!-- end root flex-row -->
 </template>
 
 <style>
