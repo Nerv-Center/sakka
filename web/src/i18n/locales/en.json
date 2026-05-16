@@ -99,6 +99,40 @@
     },
     "selectionBar": { "label": "Inline formatting" },
     "slashPopover": { "label": "Insert command" },
+    "attachmentsTab": {
+      "inserted": "Inserted media ({url})"
+    },
+    "settingsTab": {
+      "publishing": {
+        "label": "Publishing",
+        "publishNow": "Publish now",
+        "schedule": "Schedule"
+      },
+      "identity": {
+        "label": "Identity",
+        "slug": "Slug",
+        "rename": "rename",
+        "renameTitle": "Rename slug?",
+        "renameBody": "Changing the slug from \"{from}\" to \"{to}\" will change this post's URL. Existing links will break. Continue?",
+        "renameConfirm": "Yes, rename",
+        "location": "Space / Category",
+        "move": "move…",
+        "moveTitle": "Move post",
+        "movePlaceholder": "Move modal full implementation in follow-up task — pickers + confirm warning."
+      },
+      "presentation": {
+        "label": "Presentation"
+      },
+      "danger": {
+        "label": "Danger zone",
+        "deleteTitle": "Delete this post",
+        "deleteDesc": "Moves to trash. Recoverable for 30 days.",
+        "deleteBtn": "Delete…",
+        "confirmTitle": "Delete post?",
+        "confirmBody": "This post will be moved to trash. Recoverable for 30 days.",
+        "confirmYes": "Yes, delete"
+      }
+    },
     "head": {
       "untitled": "Untitled",
       "addSummary": "Add a summary…",

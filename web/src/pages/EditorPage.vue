@@ -45,6 +45,8 @@ import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
+import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
+import SettingsTab from '@/components/editor/SettingsTab.vue'
 import { TYPST_INSERTIONS } from '@/editor/typstInsertions'
 
 const { formatRelative } = useLocale()
@@ -564,6 +566,18 @@ function forceSave() {
   if (postStatus.value === 'draft') saveDraft()
   else updatePublished()
 }
+
+function handleSlugRename(newSlug: string) {
+  customSlug.value = newSlug
+  slugManuallyEdited.value = true
+  if (postStatus.value === 'draft') saveDraft()
+  else updatePublished()
+}
+
+// Load media when switching to Attachments tab for the first time
+watch(activeTab, (tab) => {
+  if (tab === 'attachments') loadMediaPanel()
+})
 
 function handleDuplicate() {
   // Stub for Phase 3 — full implementation lands when Settings tab arrives
@@ -1221,9 +1235,26 @@ async function loadHistory() {
     <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
     </template><!-- end v-if="activeTab === 'editor'" -->
-    <div v-else class="flex-1 flex items-center justify-center text-gray-400 text-sm">
-      {{ activeTab }} tab — coming in next phase
+    <AttachmentsTab
+      v-else-if="activeTab === 'attachments'"
+      :body="body"
+      :space="selectedSpace"
+      :media-items="allMedia"
+      :loading="mediaLoading"
+      @insert-at-cursor="handleMediaInsert"
+      @find-in-post="handleMediaFind"
+      @media-changed="handleMediaChanged"
+    />
+    <div v-else-if="activeTab === 'versions'" class="flex-1 flex items-center justify-center text-gray-400 text-sm">
+      Versions tab — coming in next phase
     </div>
+    <SettingsTab
+      v-else-if="activeTab === 'settings'"
+      @publish="publish"
+      @schedule="schedule"
+      @rename-slug="handleSlugRename"
+      @delete="handleDelete"
+    />
 
   </div><!-- end v-else editor outer -->
     </div><!-- end main column -->
