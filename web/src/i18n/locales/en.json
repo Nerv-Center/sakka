@@ -57,6 +57,10 @@
       "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
       "prefs": "Editor preferences",
       "account": "Account"
+    },
+    "topBar": {
+      "searchPlaceholder": "Search posts, media, settings…",
+      "searchComingSoon": "Workspace search coming soon"
     }
   }
 }
