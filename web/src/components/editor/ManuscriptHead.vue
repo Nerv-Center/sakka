@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
@@ -47,13 +47,57 @@ const statusColor = computed(() => ({
   scheduled: '#d4a64a',
   published: '#5b9d6e',
 }[props.status]))
+
+// ── Title editing ─────────────────────────────────────────────────────────────
+const editingTitle = ref(false)
+const titleDraft = ref('')
+const titleInputEl = ref<HTMLInputElement | null>(null)
+
+async function startTitleEdit() {
+  titleDraft.value = props.title
+  editingTitle.value = true
+  await nextTick()
+  titleInputEl.value?.focus()
+  titleInputEl.value?.select()
+}
+
+function commitTitle() {
+  if (!editingTitle.value) return
+  if (titleDraft.value !== props.title) emit('update:title', titleDraft.value)
+  editingTitle.value = false
+}
+
+function cancelTitle() {
+  editingTitle.value = false
+  titleDraft.value = props.title
+}
 </script>
 
 <template>
   <section class="head" role="banner" aria-label="Post header">
     <div data-testid="head-kicker" class="kicker">{{ kickerText }}</div>
 
-    <h1 data-testid="head-title" class="title">{{ title || t('editor.head.untitled') }}</h1>
+    <!-- Title: read or edit -->
+    <template v-if="editingTitle">
+      <input
+        ref="titleInputEl"
+        data-testid="head-title-input"
+        v-model="titleDraft"
+        class="title title-input"
+        @keydown.enter="commitTitle"
+        @keydown.escape="cancelTitle"
+        @blur="commitTitle"
+      />
+    </template>
+    <h1
+      v-else
+      data-testid="head-title"
+      class="title"
+      tabindex="0"
+      @click="startTitleEdit"
+      @keydown.enter="startTitleEdit"
+      @keydown.space.prevent="startTitleEdit"
+    >{{ title || t('editor.head.untitled') }}</h1>
 
     <p data-testid="head-dek" class="dek" :class="{ placeholder: !summary }">
       {{ summary || t('editor.head.addSummary') }}
@@ -98,6 +142,14 @@ const statusColor = computed(() => ({
   color: #0d2240;
   letter-spacing: -0.012em;
   margin: 0 0 8px;
+}
+.title-input {
+  background: transparent;
+  border: none;
+  outline: 2px solid #1e3d6f;
+  outline-offset: 2px;
+  border-radius: 2px;
+  width: 100%;
 }
 .dek {
   font-family: 'Source Serif 4', ui-serif, Georgia, serif;

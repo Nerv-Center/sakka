@@ -60,3 +60,39 @@ describe('ManuscriptHead — shell', () => {
     expect(dateline.toLowerCase()).toContain('borrow-checking-music')
   })
 })
+
+describe('ManuscriptHead — title editing', () => {
+  it('click on title becomes editable input', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-title"]').trigger('click')
+    expect(w.find('[data-testid="head-title-input"]').exists()).toBe(true)
+  })
+
+  it('Enter commits the new title', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-title"]').trigger('click')
+    const input = w.find('[data-testid="head-title-input"]')
+    await input.setValue('New Title')
+    await input.trigger('keydown.enter')
+    expect(w.emitted('update:title')?.[0]).toEqual(['New Title'])
+  })
+
+  it('Escape reverts without emitting', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-title"]').trigger('click')
+    const input = w.find('[data-testid="head-title-input"]')
+    await input.setValue('Discarded')
+    await input.trigger('keydown.escape')
+    expect(w.emitted('update:title')).toBeUndefined()
+    expect(w.find('[data-testid="head-title-input"]').exists()).toBe(false)
+  })
+
+  it('blur commits the new title', async () => {
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    await w.find('[data-testid="head-title"]').trigger('click')
+    const input = w.find('[data-testid="head-title-input"]')
+    await input.setValue('Blurred Title')
+    await input.trigger('blur')
+    expect(w.emitted('update:title')?.[0]).toEqual(['Blurred Title'])
+  })
+})
