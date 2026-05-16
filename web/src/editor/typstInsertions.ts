@@ -32,7 +32,7 @@ export const TYPST_INSERTIONS: Insertion[] = [
   { id: 'h2',    label: 'h2',       icon: 'i-carbon-heading',        group: 'structure', atLineStart: true, prefix: '== ' },
   { id: 'h3',    label: 'h3',       icon: 'i-carbon-heading',        group: 'structure', atLineStart: true, prefix: '=== ' },
   { id: 'ul',    label: 'list',     icon: 'i-carbon-list',           group: 'structure', atLineStart: true, prefix: '- ' },
-  { id: 'ol',    label: 'numbered', icon: 'i-carbon-list-numbered',  group: 'structure', atLineStart: true, prefix: '+ ' },
+  { id: 'ol',    label: 'numberedList', icon: 'i-carbon-list-numbered',  group: 'structure', atLineStart: true, prefix: '+ ' },
   { id: 'quote', label: 'quote',    icon: 'i-carbon-quotes',         group: 'structure', snippet: '#quote[$0]' },
   { id: 'hr',    label: 'hr',       icon: 'i-carbon-subtract',       group: 'structure', atLineStart: true, snippet: '#line(length: 100%)\n' },
 
