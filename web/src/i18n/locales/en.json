@@ -61,6 +61,17 @@
     "topBar": {
       "searchPlaceholder": "Search posts, media, settings…",
       "searchComingSoon": "Workspace search coming soon"
+    },
+    "tabStrip": {
+      "tabs": {
+        "editor": "Editor",
+        "attachments": "Attachments",
+        "versions": "Versions",
+        "settings": "Settings"
+      },
+      "save": "Save",
+      "saveDraft": "Save draft",
+      "saving": "Saving…"
     }
   }
 }
