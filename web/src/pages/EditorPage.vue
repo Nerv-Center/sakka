@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, type Component } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getPost, listSpaces, listCategories, listTags,
@@ -15,7 +15,6 @@ import CoverBlock from '@/components/editor/CoverBlock.vue'
 import EditorSettingsDialog from '@/components/editor/EditorSettingsDialog.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
-import { useEditorLayout } from '@/composables/useEditorLayout'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useEditorPreview } from '@/composables/useEditorPreview'
 import { useDraftAutosave } from '@/composables/useDraftAutosave'
@@ -26,7 +25,6 @@ import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
-import { EDITOR_BLOCKS } from '@/editor/blocks'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import { ensureSakkaImport } from '@/editor/ensureImport'
 import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
@@ -64,19 +62,6 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   sticky.value, parent.value, customSlug.value, license.value, cover.value,
   selectedSpace.value, selectedCategory.value,
 ])
-
-// --- Block layout ---
-const {
-  headerBlocks, panelBlocks, layoutEditMode,
-  handleHeaderDragStart, handleHeaderDragOver, handleHeaderDrop, handleHeaderDragEnd,
-} = useEditorLayout()
-
-function getBlockComponent(key: string): Component | undefined {
-  return EDITOR_BLOCKS.find(b => b.key === key)?.component
-}
-function getBlockDef(key: string) {
-  return EDITOR_BLOCKS.find(b => b.key === key)
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -120,12 +105,11 @@ if (isNew.value) body.value = defaultBody
 const loading = ref(!isNew.value)
 const error = ref('')
 const showPreview = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW) === '1')
-const showMetadata = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_METADATA) !== '0') // visible by default
 const previewLayout = ref<'split' | 'tab'>(
   (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
 )
 const previewTabActive = ref<'editor' | 'preview'>('editor')
-// Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
+// Legacy compat: activePanel still passed to keybindings — will be removed in 5.5
 const activePanel = ref<string | null>(null)
 
 // --- Theme CSS for preview ---
@@ -584,17 +568,12 @@ function syncSettings() {
 const splitZoneRef = ref<HTMLElement | null>(null)
 const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
 
-// --- Panel / UI ---
-function toggleLayoutMode() {
-  layoutEditMode.value = !layoutEditMode.value
-}
-
 // --- Keyboard shortcuts ---
-// REMOVE showSidebar stub in 5.5 once keybindings interface drops showSidebar
+// REMOVE showSidebar/layoutEditMode/showMediaPicker stubs in 5.5 once keybindings interface is trimmed
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
-  showPreview, showSidebar: ref(false), activePanel, layoutEditMode, showMediaPicker, focusMode,
-  saveDraft, updatePublished, toggleLayoutMode,
+  showPreview, showSidebar: ref(false), activePanel, layoutEditMode: ref(false), showMediaPicker, focusMode,
+  saveDraft, updatePublished, toggleLayoutMode: () => {},
 })
 
 // --- Load ---
@@ -668,7 +647,6 @@ watch(selectedSpace, async (sb) => {
 })
 
 onBeforeUnmount(() => {
-  layoutEditMode.value = false
   destroyCM()
   es.editorView.value = null
   cleanupPreview()
@@ -691,11 +669,6 @@ watch(showPreview, (on) => {
     previewTabActive.value = 'editor' // reset tab so it opens on editor next time
   }
 })
-
-function toggleMetadata() {
-  showMetadata.value = !showMetadata.value
-  localStorage.setItem(STORAGE_KEYS.EDITOR_METADATA, showMetadata.value ? '1' : '0')
-}
 
 async function loadHistory() {
   if (!selectedSpace.value || !selectedCategory.value || !slug.value) return
@@ -831,31 +804,6 @@ async function loadHistory() {
       </button>
     </div>
 
-    <!-- Header-zone blocks (hidden in focus mode or when metadata collapsed) -->
-    <div v-if="!focusMode && showMetadata" class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
-      <template v-for="(bp, index) in headerBlocks" :key="bp.key">
-        <!-- Hide LocationBlock for existing posts (slug editing is in the toolbar address bar) -->
-        <div
-          v-if="!(bp.key === 'location' && isEditing)"
-          class="flex items-start gap-2"
-          :draggable="layoutEditMode"
-          @dragstart="layoutEditMode && handleHeaderDragStart(bp.key, $event)"
-          @dragover="layoutEditMode && handleHeaderDragOver(index, $event)"
-          @drop="layoutEditMode && handleHeaderDrop(index)"
-          @dragend="handleHeaderDragEnd"
-        >
-          <div
-            v-if="layoutEditMode"
-            class="mt-1.5 cursor-grab text-gray-300 hover:text-gray-500 shrink-0"
-          >
-            <div class="i-carbon-draggable text-sm"></div>
-          </div>
-          <div class="flex-1 min-w-0">
-            <component :is="getBlockComponent(bp.key)" zone="header" />
-          </div>
-        </div>
-      </template>
-    </div>
 
 
     <!-- Focus mode tab bar -->
