@@ -165,6 +165,22 @@
     "outlinePanel": {
       "title": "Outline",
       "empty": "Add a heading (= for H1) to see the outline."
+    },
+    "publishModal": {
+      "titlePublish": "Publish post?",
+      "titleSchedule": "Schedule post?",
+      "titleField": "Title",
+      "url": "URL",
+      "visibility": "Visibility",
+      "visibilityPublic": "Public",
+      "visibilityUnlisted": "Unlisted (no feed, direct URL only)",
+      "license": "License",
+      "licenseDefault": "Site default",
+      "cover": "Cover",
+      "coverNone": "(none — social previews use default)",
+      "scheduleAt": "Schedule",
+      "notePublish": "This post will become visible to readers immediately.",
+      "noteSchedule": "This post will be published automatically at {at}."
     }
   }
 }

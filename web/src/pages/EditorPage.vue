@@ -40,6 +40,7 @@ import { useEditorTabs } from '@/composables/useEditorTabs'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
 import SettingsTab from '@/components/editor/SettingsTab.vue'
+import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
 import { TYPST_INSERTIONS } from '@/editor/typstInsertions'
 
 const { formatRelative } = useLocale()
@@ -527,6 +528,20 @@ async function confirmDelete() {
 // --- Dialogs (from ··· menu) ---
 const openDialog = ref<'publish' | 'license' | 'cover' | 'editor-settings' | null>(null)
 
+// Publish/Schedule confirmation modal — gate the deliberate action behind a
+// "review what you're committing to" step. Cancel/Escape dismisses without
+// affecting state; confirm calls the real publish() / schedule().
+const publishConfirmMode = ref<null | 'publish' | 'schedule'>(null)
+function requestPublish() { publishConfirmMode.value = 'publish' }
+function requestSchedule() { publishConfirmMode.value = 'schedule' }
+function confirmPublish() {
+  const mode = publishConfirmMode.value
+  publishConfirmMode.value = null
+  if (mode === 'publish') publish()
+  else if (mode === 'schedule') schedule()
+}
+function cancelPublish() { publishConfirmMode.value = null }
+
 // --- Focus mode (full-pane editor or preview with tab switching) ---
 type FocusMode = null | 'editor' | 'preview'
 const focusMode = ref<FocusMode>(null)
@@ -754,8 +769,8 @@ async function loadHistory() {
       @change-tab="setTab"
       @save-draft="saveDraft"
       @update="updatePublished"
-      @publish="publish"
-      @schedule="schedule"
+      @publish="requestPublish"
+      @schedule="requestSchedule"
     />
 
     <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
@@ -1044,6 +1059,22 @@ async function loadHistory() {
       v-if="activeTab === 'settings'"
       @rename-slug="handleSlugRename"
       @delete="handleDelete"
+    />
+
+    <!-- Publish/Schedule confirmation modal — available from any tab -->
+    <PublishConfirmModal
+      v-if="publishConfirmMode"
+      :mode="publishConfirmMode"
+      :title="title"
+      :space="selectedSpace"
+      :category="selectedCategory"
+      :slug="slug"
+      :visibility="visibility"
+      :license="license"
+      :cover="cover"
+      :publish-at="publishAt"
+      @confirm="confirmPublish"
+      @cancel="cancelPublish"
     />
 
   </div><!-- end v-else editor outer -->
