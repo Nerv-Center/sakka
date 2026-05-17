@@ -35,8 +35,8 @@ const { t } = useI18n()
 <style scoped>
 .sel-bar {
   position: fixed;
-  background: #0d2240;
-  color: white;
+  background: var(--admin-fg);
+  color: var(--admin-bg);
   border-radius: 6px;
   padding: 3px 5px;
   display: flex;
@@ -48,7 +48,7 @@ const { t } = useI18n()
 .sel-bar button {
   background: transparent;
   border: none;
-  color: white;
+  color: var(--admin-bg);
   width: 26px;
   height: 26px;
   display: inline-flex;

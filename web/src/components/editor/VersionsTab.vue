@@ -96,7 +96,7 @@ const {
 .left-pane {
   width: 280px;
   flex-shrink: 0;
-  border-right: 1px solid #e9e5da;
+  border-right: 1px solid var(--admin-border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -120,7 +120,7 @@ const {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #8a8675;
+  color: var(--admin-muted);
   font-size: 13px;
   padding: 32px;
   text-align: center;

@@ -61,8 +61,8 @@ function handleKey(e: KeyboardEvent) {
 <style scoped>
 .slash-popover {
   position: fixed;
-  background: white;
-  border: 1px solid #e5dfce;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
   padding: 4px 0;
@@ -79,9 +79,9 @@ function handleKey(e: KeyboardEvent) {
   padding: 7px 12px;
   font-size: 12px;
   font-family: ui-sans-serif;
-  color: #2a2620;
+  color: var(--admin-fg);
   cursor: pointer;
 }
-.slash-item.active { background: #1e3d6f; color: white; }
-.slash-item.active span { color: white; }
+.slash-item.active { background: var(--admin-accent); color: var(--admin-accent-fg); }
+.slash-item.active span { color: var(--admin-accent-fg); }
 </style>

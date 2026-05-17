@@ -56,8 +56,8 @@ onBeforeUnmount(() => { if (toastTimer) clearTimeout(toastTimer) })
   bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
-  background: #0d2240;
-  color: white;
+  background: var(--admin-fg);
+  color: var(--admin-bg);
   padding: 8px 16px;
   border-radius: 6px;
   font-size: 12px;
