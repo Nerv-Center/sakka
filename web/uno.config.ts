@@ -79,6 +79,16 @@ export default defineConfig({
     'i-simple-icons-patreon', 'i-simple-icons-kofi', 'i-simple-icons-buymeacoffee',
     'i-simple-icons-steam', 'i-simple-icons-itchdotio',
     'i-simple-icons-keybase', 'i-simple-icons-gnuprivacyguard',
+    // Admin theme utilities (some are used via dynamic :class bindings)
+    'bg-admin-bg',
+    'bg-admin-surface',
+    'bg-admin-accent',
+    'bg-admin-accent-soft',
+    'text-admin-fg',
+    'text-admin-muted',
+    'text-admin-accent',
+    'text-admin-accent-fg',
+    'border-admin-border',
   ],
   presets: [
     presetWind(),
@@ -267,5 +277,28 @@ export default defineConfig({
     'tab-btn-lg': 'px-4 py-2.5 text-sm',
     'select-trigger': 'appearance-none rounded-md border-none ring-1 ring-gray-300 bg-white cursor-pointer flex items-center hover:ring-indigo-300 hover:bg-indigo-50/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
     'select-trigger-active': 'ring-indigo-300! bg-indigo-50!',
+  },
+  theme: {
+    colors: {
+      admin: {
+        bg: 'var(--admin-bg)',
+        surface: 'var(--admin-surface)',
+        rail: {
+          bg: 'var(--admin-rail-bg)',
+          fg: 'var(--admin-rail-fg)',
+        },
+        fg: 'var(--admin-fg)',
+        muted: 'var(--admin-muted)',
+        border: 'var(--admin-border)',
+        accent: {
+          DEFAULT: 'var(--admin-accent)',
+          soft: 'var(--admin-accent-soft)',
+          fg: 'var(--admin-accent-fg)',
+        },
+        danger: 'var(--admin-danger)',
+        warning: 'var(--admin-warning)',
+        success: 'var(--admin-success)',
+      },
+    },
   },
 })
