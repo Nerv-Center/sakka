@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
+import { reconstructCoverUrl, coverBasename } from '@/editor/coverUrl'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 
 defineProps<{ zone: 'header' | 'panel' }>()
@@ -8,20 +9,8 @@ defineProps<{ zone: 'header' | 'panel' }>()
 const { cover } = useEditorState()
 const showPicker = ref(false)
 
-// Stored cover may be a full URL/path (e.g. "/media/example/photo.jpg") for
-// new posts, or just a basename ("photo.jpg") from posts saved before this
-// fix. Treat anything starting with "/" or "http" as already-a-URL; otherwise
-// assume it's a basename at the media root.
-const coverUrl = computed(() => {
-  if (!cover.value) return null
-  return /^(https?:|\/)/.test(cover.value) ? cover.value : `/media/${cover.value}`
-})
-
-const coverFilename = computed(() => {
-  if (!cover.value) return ''
-  const parts = cover.value.split('/')
-  return parts[parts.length - 1]
-})
+const coverUrl = computed(() => reconstructCoverUrl(cover.value))
+const coverFilename = computed(() => coverBasename(cover.value))
 
 function handleSelect(url: string) {
   // Store the full URL so reconstruction works for space-scoped media.
