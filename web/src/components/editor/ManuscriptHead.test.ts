@@ -30,16 +30,15 @@ function makeProps(overrides: Record<string, any> = {}) {
 }
 
 describe('ManuscriptHead — shell', () => {
-  it('renders #N kicker with breadcrumb', () => {
+  it('renders #N kicker when postId is set', () => {
+    // Breadcrumb (space/category) moved to TopBar; kicker carries only the post's #N identifier.
     const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
-    expect(w.find('[data-testid="head-kicker"]').text()).toContain('#12')
-    expect(w.find('[data-testid="head-kicker"]').text().toLowerCase()).toContain('drafts')
-    expect(w.find('[data-testid="head-kicker"]').text().toLowerCase()).toContain('essays')
+    expect(w.find('[data-testid="head-kicker"]').text()).toBe('#12')
   })
 
-  it('omits #N when postId is null (new post)', () => {
+  it('omits kicker entirely when postId is null (new post)', () => {
     const w = mount(ManuscriptHead, { props: makeProps({ postId: null }), global: { plugins: [i18n] } })
-    expect(w.find('[data-testid="head-kicker"]').text()).not.toContain('#')
+    expect(w.find('[data-testid="head-kicker"]').exists()).toBe(false)
   })
 
   it('renders title', () => {

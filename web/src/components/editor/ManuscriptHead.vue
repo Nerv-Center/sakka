@@ -25,12 +25,9 @@ const emit = defineEmits<{
 
 const { t, d, n } = useI18n()
 
-const kickerText = computed(() => {
-  const idPart = props.postId != null ? `#${props.postId} · ` : ''
-  const space = props.space?.toUpperCase() ?? ''
-  const cat = props.category?.toUpperCase() ?? ''
-  return `${idPart}${[space, cat].filter(Boolean).join(' / ')}`
-})
+// Kicker shows the post's #N identifier when available. The space/category
+// breadcrumb that used to live here moved to the TopBar (single source of truth).
+const kickerText = computed(() => (props.postId != null ? `#${props.postId}` : ''))
 
 const formattedDate = computed(() => {
   if (!props.publishedAt) return ''
@@ -139,7 +136,7 @@ function handleDelete() {
 
 <template>
   <section class="head" role="banner" aria-label="Post header">
-    <div data-testid="head-kicker" class="kicker">{{ kickerText }}</div>
+    <div v-if="kickerText" data-testid="head-kicker" class="kicker">{{ kickerText }}</div>
 
     <!-- Title: read or edit -->
     <template v-if="editingTitle">
