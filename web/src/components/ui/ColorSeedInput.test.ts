@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
@@ -6,20 +6,23 @@ import ColorSeedInput from './ColorSeedInput.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 
-// Stub vue-color's ChromePicker to keep tests deterministic.
-// The stub renders a placeholder and exposes a way to trigger the
-// update emission, which is the only behavior we care about at the
-// ColorSeedInput contract level.
+// Stub vue-color's ChromePicker so tests don't depend on its internals.
 const ChromePickerStub = {
   props: ['modelValue'],
   emits: ['update:modelValue'],
   template: `<div class="cm-stub" data-testid="chrome-picker" @click="$emit('update:modelValue', { hex: '#00ff00' })"></div>`,
 }
 
+afterEach(() => {
+  // Teleport renders into body; clean any leftover popovers between tests.
+  document.body.querySelectorAll('[data-color-picker]').forEach((el) => el.remove())
+})
+
 describe('ColorSeedInput', () => {
   function makeWrapper(overrides = {}) {
     return mount(ColorSeedInput, {
       props: { modelValue: '#1e3d6f', ...overrides },
+      attachTo: document.body,
       global: {
         plugins: [i18n],
         stubs: { ChromePicker: ChromePickerStub },
@@ -36,7 +39,6 @@ describe('ColorSeedInput', () => {
   it('swatch background reflects the modelValue', () => {
     const w = makeWrapper({ modelValue: '#a04848' })
     const swatch = w.find('button.swatch').element as HTMLButtonElement
-    // jsdom normalizes the inline style color; check the raw style attr
     expect(swatch.getAttribute('style')).toContain('#a04848')
   })
 
@@ -45,27 +47,29 @@ describe('ColorSeedInput', () => {
     expect((w.find('input[type="text"]').element as HTMLInputElement).value).toBe('#a04848')
   })
 
-  it('clicking the swatch opens the picker popover', async () => {
+  it('clicking the swatch teleports the picker popover into the body', async () => {
     const w = makeWrapper()
-    expect(w.find('[data-color-picker]').exists()).toBe(false)
+    expect(document.body.querySelector('[data-color-picker]')).toBeNull()
     await w.find('button.swatch').trigger('click')
-    expect(w.find('[data-color-picker]').exists()).toBe(true)
-    expect(w.find('[data-testid="chrome-picker"]').exists()).toBe(true)
+    const popover = document.body.querySelector('[data-color-picker]')
+    expect(popover).not.toBeNull()
+    expect(popover!.querySelector('[data-testid="chrome-picker"]')).not.toBeNull()
   })
 
-  it('clicking again closes the popover', async () => {
+  it('clicking the swatch again closes the popover', async () => {
     const w = makeWrapper()
     await w.find('button.swatch').trigger('click')
-    expect(w.find('[data-color-picker]').exists()).toBe(true)
+    expect(document.body.querySelector('[data-color-picker]')).not.toBeNull()
     await w.find('button.swatch').trigger('click')
-    expect(w.find('[data-color-picker]').exists()).toBe(false)
+    expect(document.body.querySelector('[data-color-picker]')).toBeNull()
   })
 
   it('emits update:modelValue when the picker changes', async () => {
     const w = makeWrapper()
     await w.find('button.swatch').trigger('click')
-    // The stub emits { hex: '#00ff00' } on click
-    await w.find('[data-testid="chrome-picker"]').trigger('click')
+    const cm = document.body.querySelector('[data-testid="chrome-picker"]') as HTMLElement
+    cm.click()
+    await w.vm.$nextTick()
     expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['#00ff00'])
   })
 

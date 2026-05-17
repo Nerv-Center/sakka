@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { ref, watch, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
@@ -16,14 +16,49 @@ watch(() => props.modelValue, (v) => { textValue.value = v })
 
 const open = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
+const swatchRef = ref<HTMLButtonElement | null>(null)
+const popoverRef = ref<HTMLElement | null>(null)
 
-function togglePicker() {
+const popoverStyle = ref<Record<string, string>>({})
+
+function computePopoverPosition() {
+  const swatch = swatchRef.value
+  if (!swatch) return
+  const rect = swatch.getBoundingClientRect()
+  // ChromePicker default is ~225px wide; assume ~280px tall to be safe.
+  const PICKER_W = 240
+  const PICKER_H = 300
+  const gap = 6
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+
+  // Default: below the swatch, left-aligned with it.
+  let top = rect.bottom + gap
+  let left = rect.left
+
+  // Flip above if not enough room below.
+  if (top + PICKER_H > vh - 8 && rect.top - gap - PICKER_H > 8) {
+    top = rect.top - gap - PICKER_H
+  }
+  // Nudge left so it stays in the viewport.
+  if (left + PICKER_W > vw - 8) left = Math.max(8, vw - PICKER_W - 8)
+  if (left < 8) left = 8
+
+  popoverStyle.value = {
+    top: `${top}px`,
+    left: `${left}px`,
+  }
+}
+
+async function togglePicker() {
   open.value = !open.value
+  if (open.value) {
+    await nextTick()
+    computePopoverPosition()
+  }
 }
 
 function handlePickerChange(c: string | { hex?: string; hex8?: string }) {
-  // vue-color v3 emits a string when given a string, or an object {hex, hex8}
-  // when its internal state changes. Normalize to a 6-digit lowercase hex.
   const raw = typeof c === 'string' ? c : (c.hex8?.slice(0, 7) ?? c.hex ?? '')
   if (!raw) return
   const hex = colorToHex(raw).toLowerCase()
@@ -45,41 +80,48 @@ function handleTextEnter() {
   handleTextBlur()
 }
 
-// Click-outside to close
 function onDocMouseDown(e: MouseEvent) {
   if (!open.value) return
-  if (rootRef.value && rootRef.value.contains(e.target as Node)) return
+  const target = e.target as Node
+  if (rootRef.value?.contains(target)) return
+  if (popoverRef.value?.contains(target)) return
   open.value = false
 }
 
+function onWinChange() {
+  if (open.value) computePopoverPosition()
+}
+
 watch(open, (v) => {
-  if (v) document.addEventListener('mousedown', onDocMouseDown)
-  else document.removeEventListener('mousedown', onDocMouseDown)
+  if (v) {
+    document.addEventListener('mousedown', onDocMouseDown)
+    window.addEventListener('resize', onWinChange)
+    window.addEventListener('scroll', onWinChange, true)
+  } else {
+    document.removeEventListener('mousedown', onDocMouseDown)
+    window.removeEventListener('resize', onWinChange)
+    window.removeEventListener('scroll', onWinChange, true)
+  }
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocMouseDown)
+  window.removeEventListener('resize', onWinChange)
+  window.removeEventListener('scroll', onWinChange, true)
 })
 </script>
 
 <template>
   <div ref="rootRef" class="color-seed-input">
-    <div class="swatch-wrap">
-      <button
-        type="button"
-        class="swatch"
-        :style="{ backgroundColor: modelValue }"
-        :aria-label="t('admin.theme.seedSwatchLabel')"
-        :aria-expanded="open"
-        @click="togglePicker"
-      ></button>
-      <div v-if="open" class="picker-popover" data-color-picker>
-        <ChromePicker
-          :model-value="modelValue"
-          @update:model-value="handlePickerChange"
-        />
-      </div>
-    </div>
+    <button
+      ref="swatchRef"
+      type="button"
+      class="swatch"
+      :style="{ backgroundColor: modelValue }"
+      :aria-label="t('admin.theme.seedSwatchLabel')"
+      :aria-expanded="open"
+      @click="togglePicker"
+    ></button>
     <input
       type="text"
       v-model="textValue"
@@ -91,12 +133,25 @@ onBeforeUnmount(() => {
       @blur="handleTextBlur"
       @keydown.enter="handleTextEnter"
     />
+    <Teleport to="body">
+      <div
+        v-if="open"
+        ref="popoverRef"
+        class="picker-popover"
+        data-color-picker
+        :style="popoverStyle"
+      >
+        <ChromePicker
+          :model-value="modelValue"
+          @update:model-value="handlePickerChange"
+        />
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
 .color-seed-input { display: inline-flex; gap: 8px; align-items: center; position: relative; }
-.swatch-wrap { position: relative; }
 .swatch {
   width: 36px; height: 36px;
   padding: 0;
@@ -108,21 +163,6 @@ onBeforeUnmount(() => {
 }
 .swatch:hover { border-color: var(--admin-accent); }
 .swatch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--admin-accent-soft), 0 0 0 3px var(--admin-accent); }
-.picker-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 50;
-  border-radius: 8px;
-  overflow: hidden;
-  /* Elevation: hairline ring + diffuse drop shadow keep the popover
-     visually distinct from the modal beneath in both light and dark
-     modes, where surface and modal share the same token. */
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 16px 48px -8px rgba(0, 0, 0, 0.4),
-    0 4px 16px -4px rgba(0, 0, 0, 0.2);
-}
 .hex-input {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 12px;
@@ -136,4 +176,18 @@ onBeforeUnmount(() => {
   color: var(--admin-fg);
 }
 .hex-input:focus { border-color: var(--admin-accent); }
+</style>
+
+<style>
+/* Teleported to body — must NOT be scoped. */
+.picker-popover {
+  position: fixed;
+  z-index: 1000;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 16px 48px -8px rgba(0, 0, 0, 0.4),
+    0 4px 16px -4px rgba(0, 0, 0, 0.2);
+}
 </style>
