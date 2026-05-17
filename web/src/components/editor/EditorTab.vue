@@ -87,6 +87,9 @@ defineExpose({
 </template>
 
 <style scoped>
-.editor-tab { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-.editor-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+/* EditorTab is a companion above the actual editor body (sibling, not wrapper).
+   It must size to its content (TypstToolbar height + empty slot divs).
+   Floating bars use position:fixed and don't impact layout. */
+.editor-tab { display: flex; flex-direction: column; flex-shrink: 0; overflow: visible; }
+.editor-body { display: flex; }
 </style>
