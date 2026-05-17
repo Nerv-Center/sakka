@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import { resolveLicense } from '@/editor/resolveLicense'
+import { useEditorState } from '@/composables/useEditorState'
 
 const props = defineProps<{
   mode: 'publish' | 'schedule'
@@ -14,6 +16,13 @@ const props = defineProps<{
   cover: string | null
   publishAt: string | null
 }>()
+
+const { allSpaces, siteConfig } = useEditorState()
+
+const resolved = computed(() => {
+  const space = allSpaces.value.find(s => s.slug === props.space)
+  return resolveLicense(props.license, space, siteConfig.value)
+})
 
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const { t, d } = useI18n()
@@ -66,8 +75,9 @@ const confirmLabel = computed(() =>
         </div>
         <div class="row">
           <span class="row-label">{{ t('editor.publishModal.license') }}</span>
-          <span v-if="license" class="row-value">{{ license }}</span>
-          <span v-else class="row-value row-value-muted">{{ t('editor.publishModal.licenseDefault') }}</span>
+          <span class="row-value">
+            {{ resolved.name }}<span v-if="resolved.fromDefault" class="row-value-default-suffix"> ({{ t('editor.publishModal.licenseDefault') }})</span>
+          </span>
         </div>
       </div>
 
@@ -112,7 +122,7 @@ const confirmLabel = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 4px 0 20px;
+  padding: 18px 22px 20px;
 }
 .row { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .row-pair {
@@ -135,6 +145,7 @@ const confirmLabel = computed(() =>
 }
 .row-value-strong { font-weight: 500; }
 .row-value-muted { color: #8a8675; font-style: italic; }
+.row-value-default-suffix { color: #8a8675; font-style: italic; font-size: 12px; margin-left: 4px; }
 .row-value-url {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 12.5px;
@@ -153,7 +164,7 @@ const confirmLabel = computed(() =>
   font-size: 13px;
   color: #4d4a3c;
   border-top: 1px solid #ece8db;
-  padding-top: 16px;
+  padding: 16px 22px 6px;
   margin: 0;
 }
 .note-icon {

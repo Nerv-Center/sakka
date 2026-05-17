@@ -612,6 +612,9 @@ onMounted(async () => {
     error.value = toErrorMessage(e, 'Failed to load')
   } finally {
     const settings = await settingsPromise
+    // Surface site config to the editor state so license resolution can walk
+    // the post -> space -> site chain (used by PublishConfirmModal + LicenseBlock).
+    es.siteConfig.value = settings?.config ?? null
     loading.value = false
     await nextTick()
 
