@@ -99,8 +99,12 @@
       "sortTable": "Insert sort table",
       "more": "More inserts"
     },
-    "selectionBar": { "label": "Inline formatting" },
-    "slashPopover": { "label": "Insert command" },
+    "selectionBar": {
+      "label": "Inline formatting"
+    },
+    "slashPopover": {
+      "label": "Insert command"
+    },
     "attachmentsTab": {
       "inserted": "Inserted media ({url})"
     },
@@ -133,7 +137,8 @@
         "confirmTitle": "Delete post?",
         "confirmBody": "This post will be moved to trash. Recoverable for 30 days.",
         "confirmYes": "Yes, delete"
-      }
+      },
+      "navLabel": "Settings sections"
     },
     "versionsTab": {
       "emptyNew": "No versions yet — save some changes to start tracking.",

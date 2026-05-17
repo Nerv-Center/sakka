@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import PublishingBlock from './PublishingBlock.vue'
-import LicenseBlock from './LicenseBlock.vue'
-import CoverBlock from './CoverBlock.vue'
+import { useRoute, useRouter } from 'vue-router'
+import SettingsPublishingSection from './SettingsPublishingSection.vue'
+import SettingsPresentationSection from './SettingsPresentationSection.vue'
 import PostIdentitySection from './PostIdentitySection.vue'
 import PostDangerSection from './PostDangerSection.vue'
 
@@ -15,48 +16,110 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+type SettingsSection = 'publishing' | 'identity' | 'presentation' | 'danger'
+const VALID_SECTIONS: readonly SettingsSection[] = ['publishing', 'identity', 'presentation', 'danger']
+
+function isValidSection(v: unknown): v is SettingsSection {
+  return typeof v === 'string' && (VALID_SECTIONS as readonly string[]).includes(v)
+}
+
+const activeSection = computed<SettingsSection>(() => {
+  const raw = route.query.section
+  return isValidSection(raw) ? raw : 'publishing'
+})
+
+function setSection(s: SettingsSection) {
+  // Drop the section param when it's the default to keep the URL clean
+  const query = { ...route.query, section: s === 'publishing' ? undefined : s }
+  router.replace({ query })
+}
+
+const navItems: { key: SettingsSection; label: string; danger?: boolean }[] = [
+  { key: 'publishing', label: 'editor.settingsTab.publishing.label' },
+  { key: 'identity', label: 'editor.settingsTab.identity.label' },
+  { key: 'presentation', label: 'editor.settingsTab.presentation.label' },
+  { key: 'danger', label: 'editor.settingsTab.danger.label', danger: true },
+]
 </script>
 
 <template>
   <div class="settings-tab">
-    <section class="group">
-      <h3 class="group-label">{{ t('editor.settingsTab.publishing.label') }}</h3>
-      <PublishingBlock zone="panel" />
-    </section>
+    <nav class="settings-nav" :aria-label="t('editor.settingsTab.navLabel')">
+      <template v-for="(item, idx) in navItems" :key="item.key">
+        <div v-if="item.danger && idx > 0" class="nav-divider"></div>
+        <button
+          :data-testid="`settings-nav-${item.key}`"
+          class="nav-item"
+          :class="{ active: activeSection === item.key, danger: item.danger }"
+          :aria-current="activeSection === item.key ? 'page' : undefined"
+          @click="setSection(item.key)"
+        >{{ t(item.label) }}</button>
+      </template>
+    </nav>
 
-    <PostIdentitySection
-      @rename-slug="emit('rename-slug', $event)"
-      @move-post="emit('move-post', $event)"
-    />
-
-    <section class="group">
-      <h3 class="group-label">{{ t('editor.settingsTab.presentation.label') }}</h3>
-      <LicenseBlock zone="panel" />
-      <CoverBlock zone="panel" />
-    </section>
-
-    <PostDangerSection @delete="emit('delete')" />
+    <div class="settings-content">
+      <SettingsPublishingSection v-if="activeSection === 'publishing'" />
+      <PostIdentitySection
+        v-else-if="activeSection === 'identity'"
+        @rename-slug="emit('rename-slug', $event)"
+        @move-post="emit('move-post', $event)"
+      />
+      <SettingsPresentationSection v-else-if="activeSection === 'presentation'" />
+      <PostDangerSection v-else-if="activeSection === 'danger'" @delete="emit('delete')" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .settings-tab {
   flex: 1;
+  display: flex;
+  overflow: hidden;
+  background: #fbfaf6;
+}
+.settings-nav {
+  width: 200px;
+  flex-shrink: 0;
+  border-right: 1px solid #ece8db;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0;
+  gap: 1px;
+}
+.nav-item {
+  background: transparent;
+  border: none;
+  border-left: 2px solid transparent;
+  text-align: left;
+  padding: 8px 18px;
+  cursor: pointer;
+  color: #5b6b7a;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+}
+.nav-item:hover { background: #f5f3ec; color: #1e3d6f; }
+.nav-item.active {
+  background: #f5f3ec;
+  color: #1e3d6f;
+  border-left-color: #1e3d6f;
+  font-weight: 600;
+}
+.nav-item.danger { color: #a04848; }
+.nav-item.danger:hover { background: #fef2f2; color: #842c2c; }
+.nav-item.danger.active { background: #fef2f2; border-left-color: #a04848; color: #842c2c; }
+.nav-divider {
+  height: 1px;
+  background: #ece8db;
+  margin: 8px 18px;
+}
+.settings-content {
+  flex: 1;
   overflow-y: auto;
-  padding: 24px 48px;
-  max-width: 760px;
-  margin: 0 auto;
-  width: 100%;
+  padding: 28px 36px;
+  max-width: 720px;
 }
-.group { padding: 14px 0; border-top: 1px solid #ece8db; }
-.group:first-child { border-top: none; }
-.group-label {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: #5b6d8c;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  margin: 0 0 10px;
-}
-.actions { display: flex; gap: 10px; margin-top: 12px; }
 </style>
