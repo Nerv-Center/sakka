@@ -47,7 +47,7 @@ function doDelete() {
 }
 .warning-icon {
   font-size: 22px;
-  color: #a04848;
+  color: var(--admin-danger);
   flex-shrink: 0;
   margin-top: 1px;
 }
@@ -55,9 +55,9 @@ function doDelete() {
 .warning-body strong { display: block; color: #2a1a1a; margin-bottom: 3px; font-size: 14px; }
 .warning-body p { margin: 0; font-size: 12px; color: #7a5454; }
 .btn-danger {
-  background: white;
-  color: #a04848;
-  border: 1px solid #a04848;
+  background: var(--admin-surface);
+  color: var(--admin-danger);
+  border: 1px solid var(--admin-danger);
   padding: 7px 16px;
   border-radius: 3px;
   font-size: 12px;
@@ -66,5 +66,5 @@ function doDelete() {
   font-family: ui-sans-serif, system-ui, sans-serif;
   transition: background-color 0.12s, color 0.12s;
 }
-.btn-danger:hover { background: #a04848; color: white; }
+.btn-danger:hover { background: var(--admin-danger); color: var(--admin-surface); }
 </style>

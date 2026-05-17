@@ -162,24 +162,24 @@ const confirmLabel = computed(() =>
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #5b6d8c;
+  color: var(--admin-muted);
 }
 .row-value {
   font-size: 14px;
-  color: #1a1813;
+  color: var(--admin-fg);
   line-height: 1.4;
   word-break: break-word;
 }
 .row-value-strong { font-weight: 500; }
-.row-value-muted { color: #8a8675; font-style: italic; }
-.row-value-default-suffix { color: #8a8675; font-style: italic; font-size: 12px; margin-left: 4px; }
+.row-value-muted { color: var(--admin-muted); font-style: italic; }
+.row-value-default-suffix { color: var(--admin-muted); font-style: italic; font-size: 12px; margin-left: 4px; }
 .row-value-url {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 12.5px;
-  background: #f5f3ec;
+  background: var(--admin-accent-soft);
   padding: 7px 11px;
   border-radius: 4px;
-  color: #1e3d6f;
+  color: var(--admin-accent);
   align-self: flex-start;
   max-width: 100%;
   overflow-x: auto;
@@ -188,7 +188,7 @@ const confirmLabel = computed(() =>
   margin: 0 22px;
   padding: 12px 14px;
   background: #fdf6e9;
-  border: 1px solid #ecdcb5;
+  border: 1px solid var(--admin-warning);
   border-radius: 5px;
 }
 .warnings-heading {
@@ -218,7 +218,7 @@ const confirmLabel = computed(() =>
   align-items: flex-start;
   font-size: 13px;
   color: #4d4a3c;
-  border-top: 1px solid #ece8db;
+  border-top: 1px solid var(--admin-border);
   padding: 16px 22px 6px;
   margin: 14px 0 0;
 }
