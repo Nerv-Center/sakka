@@ -750,9 +750,12 @@ async function loadHistory() {
       :is-dirty="isDirty"
       :saving="saving"
       :post-status="postStatus"
+      :has-scheduled-date="hasScheduledDate"
       @change-tab="setTab"
       @save-draft="saveDraft"
       @update="updatePublished"
+      @publish="publish"
+      @schedule="schedule"
     />
 
     <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
@@ -1039,8 +1042,6 @@ async function loadHistory() {
     />
     <SettingsTab
       v-if="activeTab === 'settings'"
-      @publish="publish"
-      @schedule="schedule"
       @rename-slug="handleSlugRename"
       @delete="handleDelete"
     />

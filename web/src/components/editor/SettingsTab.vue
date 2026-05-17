@@ -6,9 +6,9 @@ import CoverBlock from './CoverBlock.vue'
 import PostIdentitySection from './PostIdentitySection.vue'
 import PostDangerSection from './PostDangerSection.vue'
 
+// Publish/Schedule buttons live in the tab strip — Settings holds only the
+// parameters those actions consume (visibility, schedule date, sticky, etc.).
 const emit = defineEmits<{
-  publish: []
-  schedule: []
   'rename-slug': [v: string]
   'move-post': [opts: { space: string; category: string }]
   delete: []
@@ -22,10 +22,6 @@ const { t } = useI18n()
     <section class="group">
       <h3 class="group-label">{{ t('editor.settingsTab.publishing.label') }}</h3>
       <PublishingBlock zone="panel" />
-      <div class="actions">
-        <button class="btn-primary" @click="emit('publish')">{{ t('editor.settingsTab.publishing.publishNow') }}</button>
-        <button class="btn-secondary" @click="emit('schedule')">{{ t('editor.settingsTab.publishing.schedule') }}</button>
-      </div>
     </section>
 
     <PostIdentitySection

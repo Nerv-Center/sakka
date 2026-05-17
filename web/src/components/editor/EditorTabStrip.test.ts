@@ -23,6 +23,7 @@ describe('EditorTabStrip', () => {
         isDirty: false,
         saving: false,
         postStatus: 'draft',
+        hasScheduledDate: false,
         ...overrides,
       },
       global: {
@@ -76,5 +77,40 @@ describe('EditorTabStrip', () => {
     const w = makeWrapper({ postStatus: 'published', isDirty: true })
     await w.find('[data-testid="tab-save-btn"]').trigger('click')
     expect(w.emitted('update')).toHaveLength(1)
+  })
+
+  it('shows Publish button only when post is a draft', () => {
+    const draft = makeWrapper({ postStatus: 'draft' })
+    expect(draft.find('[data-testid="tab-publish-btn"]').exists()).toBe(true)
+
+    const published = makeWrapper({ postStatus: 'published' })
+    expect(published.find('[data-testid="tab-publish-btn"]').exists()).toBe(false)
+
+    const scheduled = makeWrapper({ postStatus: 'scheduled' })
+    expect(scheduled.find('[data-testid="tab-publish-btn"]').exists()).toBe(false)
+  })
+
+  it('Publish button label is "Publish now" when no schedule date set', () => {
+    const w = makeWrapper({ postStatus: 'draft', hasScheduledDate: false })
+    expect(w.find('[data-testid="tab-publish-btn"]').text()).toMatch(/publish.*now/i)
+  })
+
+  it('Publish button label flips to "Schedule" when a schedule date is set', () => {
+    const w = makeWrapper({ postStatus: 'draft', hasScheduledDate: true })
+    expect(w.find('[data-testid="tab-publish-btn"]').text()).toMatch(/^schedule$/i)
+  })
+
+  it('Publish button emits publish when no schedule date set', async () => {
+    const w = makeWrapper({ postStatus: 'draft', hasScheduledDate: false })
+    await w.find('[data-testid="tab-publish-btn"]').trigger('click')
+    expect(w.emitted('publish')).toHaveLength(1)
+    expect(w.emitted('schedule')).toBeUndefined()
+  })
+
+  it('Publish button emits schedule when a schedule date is set', async () => {
+    const w = makeWrapper({ postStatus: 'draft', hasScheduledDate: true })
+    await w.find('[data-testid="tab-publish-btn"]').trigger('click')
+    expect(w.emitted('schedule')).toHaveLength(1)
+    expect(w.emitted('publish')).toBeUndefined()
   })
 })

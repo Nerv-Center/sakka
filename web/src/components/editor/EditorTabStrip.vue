@@ -11,12 +11,15 @@ const props = defineProps<{
   isDirty: boolean
   saving: boolean
   postStatus: 'draft' | 'scheduled' | 'published'
+  hasScheduledDate: boolean
 }>()
 
 const emit = defineEmits<{
   'change-tab': [tab: EditorTab]
   'save-draft': []
   'update': []
+  'publish': []
+  'schedule': []
 }>()
 
 const { t } = useI18n()
@@ -34,10 +37,23 @@ const saveDisabled = computed(() => {
   return false
 })
 
+// Secondary action button: visible on drafts only. Label flips to "Schedule"
+// when a publish date has been set; otherwise "Publish now".
+const showPublishBtn = computed(() => props.postStatus === 'draft')
+const publishLabel = computed(() =>
+  props.hasScheduledDate ? t('editor.tabStrip.schedule') : t('editor.tabStrip.publishNow'),
+)
+
 function handleSave() {
   if (saveDisabled.value) return
   if (props.postStatus === 'draft') emit('save-draft')
   else emit('update')
+}
+
+function handlePublish() {
+  if (!props.canSave) return
+  if (props.hasScheduledDate) emit('schedule')
+  else emit('publish')
 }
 </script>
 
@@ -64,11 +80,21 @@ function handleSave() {
     <button
       data-testid="tab-save-btn"
       class="save-btn"
+      :class="{ 'save-btn-secondary': showPublishBtn }"
       :disabled="saveDisabled"
       @click="handleSave"
     >
       <span v-if="saving" class="i-carbon-renew animate-spin"></span>
       {{ saveLabel }}
+    </button>
+    <button
+      v-if="showPublishBtn"
+      data-testid="tab-publish-btn"
+      class="save-btn publish-btn"
+      :disabled="!canSave"
+      @click="handlePublish"
+    >
+      {{ publishLabel }}
     </button>
   </div>
 </template>
@@ -133,4 +159,14 @@ function handleSave() {
   gap: 6px;
 }
 .save-btn:disabled { background: #c0bba8; cursor: not-allowed; }
+/* When a Publish button is present, the Save button becomes the secondary
+   action — white with an outline so Publish reads as the primary action. */
+.save-btn-secondary {
+  background: white;
+  color: #1e3d6f;
+  border: 1px solid #d4dbe8;
+  padding: 4px 12px;
+}
+.save-btn-secondary:disabled { background: #f5f3ec; color: #c0bba8; border-color: #e5dfce; }
+.publish-btn { margin-left: 8px; }
 </style>

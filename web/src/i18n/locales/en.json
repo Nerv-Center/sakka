@@ -71,7 +71,9 @@
       },
       "save": "Save",
       "saveDraft": "Save draft",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "publishNow": "Publish now",
+      "schedule": "Schedule"
     },
     "toolbar": {
       "bold": "Bold",
