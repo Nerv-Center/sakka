@@ -1,0 +1,188 @@
+// web/src/utils/admin-palette.ts
+import { generatePalette } from './seed-palette'
+import {
+  type AdminPalette,
+  RAIL_BG_DARK,
+  RAIL_FG_LIGHT,
+  STATUS_DANGER,
+  STATUS_WARNING,
+  STATUS_SUCCESS,
+} from './admin-tokens'
+
+export interface AdminPalettePair {
+  light: AdminPalette
+  dark: AdminPalette
+}
+
+const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
+
+/**
+ * Generate a full light + dark admin palette from a single seed hex.
+ *
+ * Wraps the existing generic generatePalette() and maps its output keys
+ * to admin-prefixed names. Status colors and rail tokens are constants
+ * that don't shift with the seed.
+ *
+ * Throws on invalid hex input.
+ */
+export function generateAdminPalette(seedHex: string): AdminPalettePair {
+  if (!HEX_RE.test(seedHex)) {
+    throw new Error(`Invalid hex color: ${seedHex}`)
+  }
+
+  // Normalize the seed to lowercase 6-digit hex so callers get a
+  // canonical, round-trippable value back from admin-accent.
+  const normalizedSeed = normalizeSeed(seedHex)
+  const generic = generatePalette(normalizedSeed)
+  return {
+    light: mapToAdminTokens(generic.light, 'light', normalizedSeed),
+    dark: mapToAdminTokens(generic.dark, 'dark', normalizedSeed),
+  }
+}
+
+/**
+ * Expand 3-digit shorthand (#rgb → #rrggbb) and lowercase.
+ * The HEX_RE guard above ensures the input is already valid.
+ */
+function normalizeSeed(hex: string): string {
+  let h = hex.slice(1)
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]
+  return '#' + h.toLowerCase()
+}
+
+function mapToAdminTokens(
+  generic: Record<string, string>,
+  mode: 'light' | 'dark',
+  seedHex: string,
+): AdminPalette {
+  // The generic seed-palette produces: bg, fg, accent, muted, border,
+  // card-bg, code-bg, code-border. It does NOT produce surface,
+  // accent-soft, or accent-fg — we derive those here.
+  //
+  // For admin-accent in light mode we use the raw seed directly instead
+  // of the clamped value from generatePalette(), which forces L into
+  // [35, 55]. This preserves the "accent matches seed" contract while
+  // still using the brightened variant in dark mode for legibility.
+  const accent = mode === 'light' ? seedHex : generic.accent
+
+  // accent-soft: a very light tint of the accent for use as a hover or
+  // selection background. In light mode we lighten significantly; in dark
+  // mode we use the card-bg as a close approximation.
+  const accentSoft =
+    mode === 'light'
+      ? adjustLightness(accent, 92)
+      : (generic['card-bg'] ?? generic.bg)
+
+  // accent-fg: pick the foreground color (black or white) with better
+  // contrast against the accent swatch.
+  const accentFg = contrastingFg(accent)
+
+  // surface: one step above bg — in light mode the card-bg serves well;
+  // in dark mode we use card-bg (slightly lighter than bg).
+  const surface = generic['card-bg'] ?? generic.bg
+
+  // muted: the generic muted is derived at L=40 in light and L=53 in dark,
+  // which should comfortably clear AA-large (3:1) against bg in both modes.
+  // Use it directly; the fallback to fg is a last-resort only.
+  const muted = generic.muted ?? generic.fg
+
+  return {
+    'admin-bg':          generic.bg,
+    'admin-surface':     surface,
+    'admin-rail-bg':     RAIL_BG_DARK,
+    'admin-rail-fg':     RAIL_FG_LIGHT,
+    'admin-fg':          generic.fg,
+    'admin-muted':       muted,
+    'admin-border':      generic.border ?? muted,
+    'admin-accent':      accent,
+    'admin-accent-soft': accentSoft,
+    'admin-accent-fg':   accentFg,
+    'admin-danger':      STATUS_DANGER,
+    'admin-warning':     STATUS_WARNING,
+    'admin-success':     STATUS_SUCCESS,
+  }
+}
+
+/**
+ * Return black or white — whichever has more contrast against bgHex.
+ * Used to auto-derive legible text color on the accent swatch.
+ */
+function contrastingFg(bgHex: string): string {
+  return contrastRatio('#ffffff', bgHex) >= contrastRatio('#000000', bgHex)
+    ? '#ffffff'
+    : '#000000'
+}
+
+/**
+ * Adjust only the HSL lightness of a hex color, clamping to [0, 100].
+ * Hue and saturation are preserved.
+ */
+function adjustLightness(hex: string, targetL: number): string {
+  hex = hex.replace('#', '')
+  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
+  const n = parseInt(hex, 16)
+  const r = (n >> 16) & 255
+  const g = (n >> 8) & 255
+  const b = n & 255
+
+  // rgb -> hsl
+  const rn = r / 255, gn = g / 255, bn = b / 255
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn)
+  const l = (max + min) / 2
+  let h = 0, s = 0
+  if (max !== min) {
+    const d = max - min
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6
+    else if (max === gn) h = ((bn - rn) / d + 2) / 6
+    else h = ((rn - gn) / d + 4) / 6
+  }
+
+  // hsl -> rgb with new lightness
+  const nl = Math.min(Math.max(targetL / 100, 0), 1)
+  if (s === 0) {
+    const v = Math.round(nl * 255)
+    return '#' + [v, v, v].map(x => x.toString(16).padStart(2, '0')).join('')
+  }
+  const hue2rgb = (p: number, q: number, t: number) => {
+    if (t < 0) t += 1
+    if (t > 1) t -= 1
+    if (t < 1 / 6) return p + (q - p) * 6 * t
+    if (t < 1 / 2) return q
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6
+    return p
+  }
+  const q2 = nl < 0.5 ? nl * (1 + s) : nl + s - nl * s
+  const p2 = 2 * nl - q2
+  const out = [
+    Math.round(hue2rgb(p2, q2, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p2, q2, h) * 255),
+    Math.round(hue2rgb(p2, q2, h - 1 / 3) * 255),
+  ]
+  return '#' + out.map(x => Math.min(255, Math.max(0, x)).toString(16).padStart(2, '0')).join('')
+}
+
+// --- WCAG contrast math ---
+
+function hexToRgb(hex: string): [number, number, number] {
+  hex = hex.replace('#', '')
+  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
+  const n = parseInt(hex, 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map(v => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** WCAG 2.1 contrast ratio (1 to 21). Order-independent. */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a)
+  const lb = relativeLuminance(b)
+  const [light, dark] = la > lb ? [la, lb] : [lb, la]
+  return (light + 0.05) / (dark + 0.05)
+}
