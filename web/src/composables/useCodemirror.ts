@@ -15,6 +15,35 @@ import { startHoverTabs } from '@/editor/hoverTabs'
 import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToolbar'
 import { listLibModules } from '@/api/client'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { useAdminTheme } from './useAdminTheme'
+
+// Minimal inline light theme derived from admin CSS tokens.
+// Keeps the editor visually consistent with the admin palette in light mode.
+function buildLightTheme() {
+  return EditorView.theme({
+    '&': {
+      backgroundColor: 'var(--admin-surface)',
+      color: 'var(--admin-fg)',
+    },
+    '.cm-content': {
+      caretColor: 'var(--admin-accent)',
+    },
+    '.cm-cursor, .cm-dropCursor': {
+      borderLeftColor: 'var(--admin-accent)',
+    },
+    '.cm-gutters': {
+      backgroundColor: 'var(--admin-bg)',
+      color: 'var(--admin-muted)',
+      borderRight: '1px solid var(--admin-border)',
+    },
+    '.cm-activeLineGutter': {
+      backgroundColor: 'var(--admin-accent-soft)',
+    },
+    '.cm-selectionBackground, ::selection': {
+      backgroundColor: 'var(--admin-accent-soft)',
+    },
+  }, { dark: false })
+}
 
 interface UseCodemirrorOptions {
   body: Ref<string>
@@ -54,6 +83,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const fontSize = ref(parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10))
   const wrapCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
+  const themeCompartment = new Compartment()
+  const { resolvedMode } = useAdminTheme()
 
   let stopHoverTabsFn: (() => void) | null = null
 
@@ -120,7 +151,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         closeBrackets(),
         keymap.of(closeBracketsKeymap),
         ...lspExt,
-        oneDark,
+        themeCompartment.of(resolvedMode.value === 'dark' ? oneDark : buildLightTheme()),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             opts.body.value = update.state.doc.toString()
@@ -227,6 +258,12 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   }
 
   // Reconfigure compartments when settings change
+  watch(resolvedMode, (m) => {
+    editorView.value?.dispatch({
+      effects: themeCompartment.reconfigure(m === 'dark' ? oneDark : buildLightTheme()),
+    })
+  })
+
   watch(wordWrap, (wrap) => {
     editorView.value?.dispatch({
       effects: wrapCompartment.reconfigure(wrap ? EditorView.lineWrapping : []),
