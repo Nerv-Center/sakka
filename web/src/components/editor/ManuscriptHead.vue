@@ -311,13 +311,11 @@ function handleDelete() {
 .dateline .sep { color: #d4c890; }
 .dateline .status { font-weight: 600; }
 .chips {
-  position: absolute;
-  right: 32px;
-  top: 30px;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 5px;
-  align-items: flex-end;
+  margin-top: 10px;
+  align-items: center;
 }
 .chip {
   background: white;
