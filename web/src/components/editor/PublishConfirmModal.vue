@@ -48,35 +48,49 @@ const confirmLabel = computed(() =>
 
 <template>
   <BaseModal :title="modalTitle" @close="emit('cancel')">
-    <dl class="meta">
-      <dt>{{ t('editor.publishModal.titleField') }}</dt>
-      <dd>{{ title || t('editor.head.untitled') }}</dd>
+    <div class="review">
+      <div class="row">
+        <span class="row-label">{{ t('editor.publishModal.titleField') }}</span>
+        <span class="row-value row-value-strong">{{ title || t('editor.head.untitled') }}</span>
+      </div>
 
-      <dt>{{ t('editor.publishModal.url') }}</dt>
-      <dd><code class="url">{{ fullUrl }}</code></dd>
+      <div class="row">
+        <span class="row-label">{{ t('editor.publishModal.url') }}</span>
+        <code class="row-value row-value-url">{{ fullUrl }}</code>
+      </div>
 
-      <dt>{{ t('editor.publishModal.visibility') }}</dt>
-      <dd>{{ visibilityLabel }}</dd>
+      <div class="row-pair">
+        <div class="row">
+          <span class="row-label">{{ t('editor.publishModal.visibility') }}</span>
+          <span class="row-value">{{ visibilityLabel }}</span>
+        </div>
+        <div class="row">
+          <span class="row-label">{{ t('editor.publishModal.license') }}</span>
+          <span v-if="license" class="row-value">{{ license }}</span>
+          <span v-else class="row-value row-value-muted">{{ t('editor.publishModal.licenseDefault') }}</span>
+        </div>
+      </div>
 
-      <dt>{{ t('editor.publishModal.license') }}</dt>
-      <dd v-if="license">{{ license }}</dd>
-      <dd v-else class="muted">{{ t('editor.publishModal.licenseDefault') }}</dd>
+      <div class="row">
+        <span class="row-label">{{ t('editor.publishModal.cover') }}</span>
+        <span v-if="cover" class="row-value">{{ cover }}</span>
+        <span v-else class="row-value row-value-muted">{{ t('editor.publishModal.coverNone') }}</span>
+      </div>
 
-      <dt>{{ t('editor.publishModal.cover') }}</dt>
-      <dd v-if="cover">{{ cover }}</dd>
-      <dd v-else class="muted">{{ t('editor.publishModal.coverNone') }}</dd>
+      <div v-if="mode === 'schedule'" class="row">
+        <span class="row-label">{{ t('editor.publishModal.scheduleAt') }}</span>
+        <span class="row-value row-value-strong">{{ formattedSchedule }}</span>
+      </div>
+    </div>
 
-      <template v-if="mode === 'schedule'">
-        <dt>{{ t('editor.publishModal.scheduleAt') }}</dt>
-        <dd>{{ formattedSchedule }}</dd>
-      </template>
-    </dl>
-
-    <p class="note">
-      {{ mode === 'schedule'
-        ? t('editor.publishModal.noteSchedule', { at: formattedSchedule })
-        : t('editor.publishModal.notePublish') }}
-    </p>
+    <div class="note">
+      <span class="note-icon i-carbon-information"></span>
+      <span class="note-text">
+        {{ mode === 'schedule'
+          ? t('editor.publishModal.noteSchedule', { at: formattedSchedule })
+          : t('editor.publishModal.notePublish') }}
+      </span>
+    </div>
 
     <template #footer>
       <button
@@ -94,41 +108,59 @@ const confirmLabel = computed(() =>
 </template>
 
 <style scoped>
-.meta {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
-  margin: 0 0 14px;
-  font-size: 13px;
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 0 20px;
 }
-.meta dt {
+.row { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.row-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 24px;
+}
+.row-label {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 10px;
-  color: #5b6d8c;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  padding-top: 1px;
+  color: #5b6d8c;
 }
-.meta dd {
-  margin: 0;
+.row-value {
+  font-size: 14px;
   color: #1a1813;
+  line-height: 1.4;
+  word-break: break-word;
 }
-.meta dd.muted { color: #8a8675; font-style: italic; }
-.meta dd .url,
-.meta dd > code.url {
+.row-value-strong { font-weight: 500; }
+.row-value-muted { color: #8a8675; font-style: italic; }
+.row-value-url {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12px;
+  font-size: 12.5px;
   background: #f5f3ec;
-  padding: 1px 6px;
-  border-radius: 3px;
+  padding: 7px 11px;
+  border-radius: 4px;
   color: #1e3d6f;
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
 }
 .note {
-  font-size: 12px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
   color: #4d4a3c;
-  font-style: italic;
   border-top: 1px solid #ece8db;
-  padding-top: 12px;
+  padding-top: 16px;
   margin: 0;
 }
+.note-icon {
+  font-size: 16px;
+  color: #d4a64a;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.note-text { line-height: 1.5; }
 </style>
