@@ -45,6 +45,22 @@ function buildLightTheme() {
   }, { dark: false })
 }
 
+function buildAccentOverlay() {
+  const accent = getComputedStyle(document.documentElement)
+    .getPropertyValue('--admin-accent').trim() || '#1e3d6f'
+  return EditorView.theme({
+    '.cm-selectionBackground, ::selection': {
+      backgroundColor: `${accent}33`,
+    },
+    '.cm-cursor, .cm-dropCursor': {
+      borderLeftColor: accent,
+    },
+    '.cm-activeLine': {
+      backgroundColor: `${accent}0f`,
+    },
+  })
+}
+
 interface UseCodemirrorOptions {
   body: Ref<string>
   /** Called when doc changes */
@@ -84,7 +100,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const wrapCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
   const themeCompartment = new Compartment()
-  const { resolvedMode } = useAdminTheme()
+  const accentCompartment = new Compartment()
+  const { resolvedMode, seed } = useAdminTheme()
 
   let stopHoverTabsFn: (() => void) | null = null
 
@@ -152,6 +169,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         keymap.of(closeBracketsKeymap),
         ...lspExt,
         themeCompartment.of(resolvedMode.value === 'dark' ? oneDark : buildLightTheme()),
+        accentCompartment.of(buildAccentOverlay()),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             opts.body.value = update.state.doc.toString()
@@ -261,6 +279,12 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   watch(resolvedMode, (m) => {
     editorView.value?.dispatch({
       effects: themeCompartment.reconfigure(m === 'dark' ? oneDark : buildLightTheme()),
+    })
+  })
+
+  watch(seed, () => {
+    editorView.value?.dispatch({
+      effects: accentCompartment.reconfigure(buildAccentOverlay()),
     })
   })
 
