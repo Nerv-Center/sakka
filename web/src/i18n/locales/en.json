@@ -189,5 +189,11 @@
         "lowWordCount": "Word count is below {n} — is this really ready to publish?"
       }
     }
+  },
+  "admin": {
+    "theme": {
+      "seedSwatchLabel": "Seed color swatch",
+      "seedHexLabel": "Seed color hex value"
+    }
   }
 }
