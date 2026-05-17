@@ -51,9 +51,9 @@ const { t } = useI18n()
         data-testid="left-rail-save-dot-indicator"
         class="dot"
         :class="{
-          'bg-emerald-500': saveState === 'saved',
-          'bg-amber-400': saveState === 'dirty',
-          'bg-red-500': saveState === 'error',
+          'bg-admin-success': saveState === 'saved',
+          'bg-admin-warning': saveState === 'dirty',
+          'bg-admin-danger': saveState === 'error',
         }"
       ></span>
     </button>
@@ -118,7 +118,7 @@ const { t } = useI18n()
 <style scoped>
 .left-rail {
   width: 52px;
-  background: #0d2240;
+  background: var(--admin-rail-bg);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -128,7 +128,7 @@ const { t } = useI18n()
 }
 .logo {
   width: 32px; height: 32px;
-  background: #1e3d6f; color: white;
+  background: var(--admin-accent); color: white;
   font-family: 'Source Serif 4', serif;
   font-size: 16px; font-weight: 700;
   border-radius: 4px;
@@ -140,7 +140,7 @@ const { t } = useI18n()
   display: flex; align-items: center; justify-content: center;
   border: 1px solid transparent;
   background: transparent;
-  color: #6b80a5;
+  color: var(--admin-rail-fg);
   border-radius: 4px;
   cursor: pointer;
   transition: background-color 0.12s, color 0.12s;
