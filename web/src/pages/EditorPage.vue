@@ -749,8 +749,10 @@ async function loadHistory() {
       @update="updatePublished"
     />
 
-    <!-- Editor tab content -->
-    <template v-if="activeTab === 'editor'">
+    <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
+         across tab switches; otherwise the EditorView loses its parent node and
+         the editor area renders empty when you come back. -->
+    <div v-show="activeTab === 'editor'" class="flex-1 flex flex-col overflow-hidden min-h-0">
 
     <!-- EditorTab: TypstToolbar + floating SelectionFormatBar + SlashCommandPopover -->
     <EditorTab
@@ -1001,9 +1003,9 @@ async function loadHistory() {
 
     <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
-    </template><!-- end v-if="activeTab === 'editor'" -->
+    </div><!-- end v-show editor tab content -->
     <AttachmentsTab
-      v-else-if="activeTab === 'attachments'"
+      v-if="activeTab === 'attachments'"
       :body="body"
       :space="selectedSpace"
       :media-items="allMedia"
@@ -1013,14 +1015,14 @@ async function loadHistory() {
       @media-changed="handleMediaChanged"
     />
     <VersionsTab
-      v-else-if="activeTab === 'versions'"
+      v-if="activeTab === 'versions'"
       :entries="historyEntries"
       :loading="historyLoading"
       :editor-view="editorView"
       :error="error"
     />
     <SettingsTab
-      v-else-if="activeTab === 'settings'"
+      v-if="activeTab === 'settings'"
       @publish="publish"
       @schedule="schedule"
       @rename-slug="handleSlugRename"
