@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
-import { licenseName } from '@/data/licenses'
+import { resolveLicense } from '@/editor/resolveLicense'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 
 defineProps<{ zone: 'header' | 'panel' }>()
 
-const { license } = useEditorState()
+const { license, selectedSpace, allSpaces, siteConfig } = useEditorState()
 
-const selectedLabel = computed(() => {
-  if (!license.value) return 'Site default'
-  return licenseName(license.value) ?? license.value
+const resolved = computed(() => {
+  const space = allSpaces.value.find(s => s.slug === selectedSpace.value)
+  return resolveLicense(license.value, space, siteConfig.value)
 })
 
 function handleUpdate(val: string) {
@@ -23,7 +23,9 @@ function handleUpdate(val: string) {
   <template v-if="zone === 'header'">
     <div class="flex items-center gap-2">
       <div class="i-carbon-license text-sm text-gray-400 shrink-0"></div>
-      <span class="text-xs text-gray-500">{{ selectedLabel }}</span>
+      <span class="text-xs text-gray-500">
+        {{ resolved.name }}<span v-if="resolved.fromDefault" class="italic text-gray-400"> (Site default)</span>
+      </span>
     </div>
   </template>
 
@@ -37,6 +39,9 @@ function handleUpdate(val: string) {
         placeholder="Site default"
         @update:model-value="handleUpdate"
       />
+      <p v-if="resolved.fromDefault" class="text-xs text-gray-400 mt-2">
+        Currently using <strong>{{ resolved.name }}</strong> (inherited from site default). Pick a license above to override for this post.
+      </p>
     </div>
   </template>
 </template>

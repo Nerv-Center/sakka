@@ -1,8 +1,9 @@
 import { ref, computed, shallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
-import type { SpaceInfo, CategoryInfo, TagInfo, PostFull } from '@/api/types'
+import type { SpaceInfo, CategoryInfo, TagInfo, PostFull, SiteConfig } from '@/api/types'
 
 // Module-level singleton state (same pattern as useLocale)
+const postId = ref<number | null>(null)
 const title = ref('')
 const summary = ref('')
 const tags = ref<string[]>([])
@@ -27,6 +28,7 @@ const cover = ref<string | null>(null)
 const allSpaces = ref<SpaceInfo[]>([])
 const categories = ref<CategoryInfo[]>([])
 const allTags = ref<TagInfo[]>([])
+const siteConfig = ref<SiteConfig | null>(null)
 
 // CodeMirror editor instance (set by EditorPage, read by blocks like LibraryBlock)
 const editorView = shallowRef<EditorView | null>(null)
@@ -71,6 +73,7 @@ export function useEditorState() {
 
   /** Populate from an API-loaded post. */
   function loadPost(post: PostFull, routeSlug: string) {
+    postId.value = (post as PostFull & { id?: number }).id ?? null
     title.value = post.title
     date.value = post.date
     tags.value = [...post.tags]
@@ -88,6 +91,7 @@ export function useEditorState() {
 
   /** Clear all state. Call on unmount or before re-init. */
   function reset() {
+    postId.value = null
     title.value = ''
     summary.value = ''
     tags.value = []
@@ -114,12 +118,14 @@ export function useEditorState() {
   }
 
   return {
+    // Post identity (null for new posts or when API doesn't surface id)
+    postId,
     // Form state
     title, summary, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
     draft, body, versionNote, publishAt, visibility, sticky, parent, license, cover,
     // Reference data
-    allSpaces, categories, allTags,
+    allSpaces, categories, allTags, siteConfig,
     // Editor instance (for blocks that need to manipulate the document)
     editorView,
     // Computed

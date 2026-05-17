@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, type Component } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getPost, listSpaces, listCategories, listTags,
@@ -7,13 +7,7 @@ import {
 } from '@/api/client'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
-import BaseModal from '@/components/ui/BaseModal.vue'
-import MediaBrowser from '@/components/editor/MediaBrowser.vue'
-import EditorToolbar from '@/components/editor/EditorToolbar.vue'
-import InsertToolbar from '@/components/editor/InsertToolbar.vue'
-import DiffBanner from '@/components/editor/DiffBanner.vue'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
-import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
@@ -21,11 +15,9 @@ import CoverBlock from '@/components/editor/CoverBlock.vue'
 import EditorSettingsDialog from '@/components/editor/EditorSettingsDialog.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useEditorState } from '@/composables/useEditorState'
-import { useEditorLayout } from '@/composables/useEditorLayout'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useEditorPreview } from '@/composables/useEditorPreview'
 import { useDraftAutosave } from '@/composables/useDraftAutosave'
-import { useDiffMode } from '@/composables/useDiffMode'
 import { useMediaDragDrop } from '@/composables/useMediaDragDrop'
 import { useCodemirror } from '@/composables/useCodemirror'
 import { useEditorSave } from '@/composables/useEditorSave'
@@ -33,18 +25,30 @@ import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
-import { EDITOR_BLOCKS } from '@/editor/blocks'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import { ensureSakkaImport } from '@/editor/ensureImport'
 import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
 import ImageEditPopover from '@/components/editor/ImageEditPopover.vue'
 import PreviewPane from '@/components/editor/PreviewPane.vue'
+import LeftAppRail from '@/components/editor/LeftAppRail.vue'
+import TopBar from '@/components/editor/TopBar.vue'
+import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
+import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
+import EditorTab from '@/components/editor/EditorTab.vue'
+import OutlinePanel from '@/components/editor/OutlinePanel.vue'
+import { useEditorTabs } from '@/composables/useEditorTabs'
+import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
+import VersionsTab from '@/components/editor/VersionsTab.vue'
+import SettingsTab from '@/components/editor/SettingsTab.vue'
+import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
+import { TYPST_INSERTIONS } from '@/editor/typstInsertions'
 
 const { formatRelative } = useLocale()
 
 // --- Editor state (shared with blocks) ---
 const es = useEditorState()
 const {
+  postId,
   title, summary, tags, selectedSpace, selectedCategory,
   customSlug, slugManuallyEdited, slugEditing, slug, date,
   draft, body, versionNote, publishAt, visibility, sticky, parent, license, cover,
@@ -59,19 +63,6 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   sticky.value, parent.value, customSlug.value, license.value, cover.value,
   selectedSpace.value, selectedCategory.value,
 ])
-
-// --- Block layout ---
-const {
-  headerBlocks, panelBlocks, layoutEditMode,
-  handleHeaderDragStart, handleHeaderDragOver, handleHeaderDrop, handleHeaderDragEnd,
-} = useEditorLayout()
-
-function getBlockComponent(key: string): Component | undefined {
-  return EDITOR_BLOCKS.find(b => b.key === key)?.component
-}
-function getBlockDef(key: string) {
-  return EDITOR_BLOCKS.find(b => b.key === key)
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -90,6 +81,21 @@ function goBack() {
   router.push(backTarget.value)
 }
 
+const { activeTab, setTab } = useEditorTabs(route as any, router)
+const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
+const showRightRail = ref(false)
+// Outline rail position (Left/Right) — settings dialog writes to STORAGE_KEYS.SIDEBAR_SIDE.
+// Key name preserved for prefs continuity with prior versions (was the old EditorSidebar setting).
+const outlineSide = ref<'left' | 'right'>(
+  (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
+)
+const avatarMenuOpen = ref(false)
+
+const userInitial = computed(() => {
+  const u = (_auth.user.value?.username ?? 'U') as string
+  return u[0]?.toUpperCase() ?? 'U'
+})
+
 // --- Route params ---
 const paramSpace = route.params.space as string | undefined
 const paramCategory = route.params.category as string | undefined
@@ -104,17 +110,10 @@ if (isNew.value) body.value = defaultBody
 const loading = ref(!isNew.value)
 const error = ref('')
 const showPreview = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW) === '1')
-const showSidebar = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_SIDEBAR) === '1')
-const showMetadata = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_METADATA) !== '0') // visible by default
 const previewLayout = ref<'split' | 'tab'>(
   (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
 )
 const previewTabActive = ref<'editor' | 'preview'>('editor')
-// Legacy compat: activePanel still used by keybindings/layout — will be removed in top bar refactor
-const activePanel = ref<string | null>(null)
-
-// --- Toolbar ref (for floating sidebar CSS var) ---
-const toolbarRef = ref<HTMLElement | null>(null)
 
 // --- Theme CSS for preview ---
 const previewThemeCss = ref('')
@@ -134,12 +133,6 @@ const imageEditorIsDocked = computed(() =>
   !focusMode.value && previewLayout.value === 'split'
 )
 
-function cyclePreviewMode() {
-  const modes: PreviewMode[] = ['browse', 'pan', 'block']
-  const idx = modes.indexOf(previewMode.value)
-  previewMode.value = modes[(idx + 1) % modes.length]
-}
-
 function setPreviewMode(m: PreviewMode) {
   if (previewMode.value === m) previewMode.value = 'browse'
   else previewMode.value = m
@@ -149,7 +142,6 @@ function setPreviewMode(m: PreviewMode) {
 const {
   previewHtml, previewBlocks, previewStatus,
   schedulePreview, compilePreview,
-  clearCache: clearPreviewCache,
   clearAllCaches: clearAllPreviewCaches,
   loadPersistentCache: loadPreviewCache,
   cleanup: cleanupPreview,
@@ -160,19 +152,6 @@ const {
 
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
-
-const {
-  diffMode, diffVersionId, diffVersionLabel, diffLoading,
-  restoringVersion, diffOldLeft, mergeRef,
-  diffCanGoNewer, diffCanGoOlder,
-  enterDiffMode, exitDiffMode, toggleDiffSide, navigateDiffVersion, handleRestore,
-  destroyMergeView,
-} = useDiffMode({
-  body, slug, selectedSpace, selectedCategory, error, title,
-  editorView: es.editorView,
-  historyEntries,
-  formatTimestamp: formatRelative,
-})
 
 const draftAutosave = useDraftAutosave({
   title, body, tags, summary, draft, slug,
@@ -195,6 +174,29 @@ const { editorRef, editorView, cursorPos, wordWrap, fontSize, init: initCM, rese
     }
     return true
   },
+  onSelectionChange(hasSelection, from, _to) {
+    if (hasSelection) {
+      const view = editorView.value
+      if (!view) return
+      const coords = view.coordsAtPos(from)
+      if (!coords) return
+      editorTabRef.value?.showSelectionBar(coords.top, coords.left)
+    } else {
+      editorTabRef.value?.hideSelectionBar()
+    }
+  },
+  onTextChange(_cursorPos, lineTextUpToCursor) {
+    if (/^\/\w*$/.test(lineTextUpToCursor)) {
+      const view = editorView.value
+      if (!view) return
+      const coords = view.coordsAtPos(_cursorPos)
+      if (!coords) return
+      const query = lineTextUpToCursor.slice(1) // strip the leading '/'
+      editorTabRef.value?.showSlash(coords.bottom + 4, coords.left, query)
+    } else {
+      editorTabRef.value?.hideSlash()
+    }
+  },
 })
 
 // Sync editorView into shared state
@@ -202,55 +204,9 @@ watch(editorView, (v) => { es.editorView.value = v })
 
 // --- Media ---
 const {
-  showMediaPicker, allMedia, mediaLoading,
-  handleMediaSelect, handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
+  allMedia, mediaLoading,
+  handleMediaInsert, handleMediaFind, handleMediaChanged, loadMediaPanel,
 } = useEditorMedia({ editorView })
-
-// Media picker mode: 'single' for normal insert, 'carousel' or 'compare' for multi-select
-const mediaPickerMode = ref<'single' | 'carousel' | 'compare'>('single')
-
-function openMediaPicker(mode: 'single' | 'carousel' | 'compare' = 'single') {
-  mediaPickerMode.value = mode
-  showMediaPicker.value = true
-  // Load media if not already loaded
-  loadMediaPanel()
-}
-
-function handleMultiMediaSelect(urls: string[], options?: { fit?: string }) {
-  showMediaPicker.value = false
-  const view = editorView.value
-  if (!view || urls.length < 2) return
-
-  const filenames = urls.map(u => {
-    if (u.startsWith('/media/')) return u.slice(7)
-    if (u.startsWith('media/')) return u.slice(6)
-    return u
-  })
-
-  let snippet: string
-  if (mediaPickerMode.value === 'carousel') {
-    const slides = filenames.map(f => `  media("${f}"),`).join('\n')
-    const fitParam = options?.fit && options.fit !== 'cover' ? `  fit: "${options.fit}",\n` : ''
-    snippet = `#carousel(\n${fitParam}${slides}\n)\n`
-  } else {
-    snippet = `#compare("${filenames[0]}", "${filenames[1]}")\n`
-  }
-
-  // Ensure imports
-  ensureSakkaImport(view, mediaPickerMode.value === 'carousel' ? 'carousel' : 'compare')
-  if (mediaPickerMode.value === 'carousel') ensureSakkaImport(view, 'media')
-
-  // Insert before the current line (carousel/compare goes above the cursor position)
-  const cursor = view.state.selection.main.head
-  const line = view.state.doc.lineAt(cursor)
-  const insertAt = line.from
-
-  view.dispatch({
-    changes: { from: insertAt, insert: snippet + '\n' },
-    selection: { anchor: insertAt + snippet.length },
-  })
-  view.focus()
-}
 
 const {
   draggingFile,
@@ -274,7 +230,7 @@ const {
     setServerHash: draftAutosave.setServerHash,
     clearDraft: draftAutosave.clearDraft,
   },
-  reloadHistory() { if (showSidebar.value) loadHistory() },
+  reloadHistory() { loadHistory() },
 })
 
 // --- Image editor ---
@@ -417,8 +373,174 @@ function handleImportFile(content: string) {
   }
 }
 
+// --- TypstToolbar + SelectionFormatBar + SlashCommandPopover handlers ---
+
+/** Maps insertion IDs to their sakka.typ import symbol. */
+const SAKKA_IMPORT_MAP: Record<string, string> = {
+  media: 'media',
+  youtube: 'youtube',
+  accordion: 'accordion',
+  callout: 'callout',
+  carousel: 'carousel',
+  compare: 'compare',
+  sorttable: 'sort-table',
+}
+
+/**
+ * Insert a snippet by id, honouring wrapper/prefix/snippet styles.
+ * Also strips a leading /word slash-command prefix if the cursor is
+ * immediately after one (safe to call from both toolbar clicks and
+ * slash command picks).
+ */
+function handleInsertSnippet(id: string) {
+  const view = editorView.value
+  if (!view) return
+  const item = TYPST_INSERTIONS.find(x => x.id === id)
+  if (!item) return
+
+  // Remove slash-command prefix if present at cursor
+  const cursorHead = view.state.selection.main.head
+  const cursorLine = view.state.doc.lineAt(cursorHead)
+  const lineUpToCursor = view.state.sliceDoc(cursorLine.from, cursorHead)
+  const slashMatch = lineUpToCursor.match(/\/\w*$/)
+  if (slashMatch && slashMatch.index !== undefined) {
+    const slashStart = cursorLine.from + slashMatch.index
+    view.dispatch({ changes: { from: slashStart, to: cursorHead, insert: '' } })
+    editorTabRef.value?.hideSlash()
+  }
+
+  // Re-read selection after possible slash deletion
+  const sel = view.state.selection.main
+  const selectionText = view.state.sliceDoc(sel.from, sel.to)
+  let snippet: string
+  let insertFrom = sel.from
+  let insertTo = sel.to
+  let cursorAfter: number | undefined
+
+  if (item.wrapper) {
+    snippet = `${item.wrapper}${selectionText}${item.wrapper}`
+    cursorAfter = sel.from + item.wrapper.length + selectionText.length
+  } else if (item.prefix) {
+    const line = view.state.doc.lineAt(sel.from)
+    insertFrom = line.from
+    insertTo = line.from
+    snippet = item.prefix
+    cursorAfter = line.from + item.prefix.length
+  } else if (item.snippet) {
+    const placeholderIdx = item.snippet.indexOf('$0')
+    snippet = item.snippet.replace('$0', '')
+    cursorAfter = placeholderIdx >= 0 ? sel.from + placeholderIdx : sel.from + snippet.length
+    insertTo = sel.from
+  } else {
+    return
+  }
+
+  // Auto-import sakka.typ symbols where needed
+  if (SAKKA_IMPORT_MAP[id]) ensureSakkaImport(view, SAKKA_IMPORT_MAP[id])
+
+  view.dispatch({
+    changes: { from: insertFrom, to: insertTo, insert: snippet },
+    selection: cursorAfter != null ? { anchor: cursorAfter } : undefined,
+  })
+  view.focus()
+}
+
+/** Selection format bar uses the same wrap/snippet machinery. */
+function handleSelectionFormat(id: string) {
+  handleInsertSnippet(id)
+}
+
+// --- Derived state ---
+const saveStateForRail = computed<'saved' | 'dirty' | 'error'>(() => {
+  if (error.value) return 'error'
+  if (isDirty.value) return 'dirty'
+  return 'saved'
+})
+
+// Cursor line number (1-based) for outline panel
+const cursorLine = computed(() => {
+  const view = editorView.value
+  if (!view) return 1
+  try {
+    return view.state.doc.lineAt(cursorPos.value).number
+  } catch {
+    return 1
+  }
+})
+
+function handleJumpToLine(line: number) {
+  const view = editorView.value
+  if (!view) return
+  const targetLine = view.state.doc.line(line)
+  view.dispatch({
+    selection: { anchor: targetLine.from },
+    scrollIntoView: true,
+  })
+  view.focus()
+}
+
+const formattedLastSaved = computed(() => {
+  if (!lastSavedAt.value) return ''
+  return `saved ${formatRelative(new Date(lastSavedAt.value).toISOString())}`
+})
+
+const wordCount = computed(() =>
+  (body.value || '').trim().split(/\s+/).filter(Boolean).length
+)
+
+const attachmentsCount = computed(() => {
+  const refs = new Set<string>()
+  const re = /#media\("([^"]+)"\)/g
+  let m
+  while ((m = re.exec(body.value || '')) !== null) refs.add(m[1])
+  return refs.size
+})
+
+function forceSave() {
+  if (postStatus.value === 'draft') saveDraft()
+  else updatePublished()
+}
+
+function handleSlugRename(newSlug: string) {
+  customSlug.value = newSlug
+  slugManuallyEdited.value = true
+  if (postStatus.value === 'draft') saveDraft()
+  else updatePublished()
+}
+
+// Load media/history when switching tabs
+watch(activeTab, (tab) => {
+  if (tab === 'attachments') loadMediaPanel()
+  if (tab === 'versions') loadHistory()
+})
+
+function handleDuplicate() {
+  // TODO: implement post duplication
+  console.warn('Duplicate not yet implemented')
+}
+
+async function confirmDelete() {
+  if (window.confirm('Delete this post? It moves to trash.')) {
+    handleDelete()
+  }
+}
+
 // --- Dialogs (from ··· menu) ---
 const openDialog = ref<'publish' | 'license' | 'cover' | 'editor-settings' | null>(null)
+
+// Publish/Schedule confirmation modal — gate the deliberate action behind a
+// "review what you're committing to" step. Cancel/Escape dismisses without
+// affecting state; confirm calls the real publish() / schedule().
+const publishConfirmMode = ref<null | 'publish' | 'schedule'>(null)
+function requestPublish() { publishConfirmMode.value = 'publish' }
+function requestSchedule() { publishConfirmMode.value = 'schedule' }
+function confirmPublish() {
+  const mode = publishConfirmMode.value
+  publishConfirmMode.value = null
+  if (mode === 'publish') publish()
+  else if (mode === 'schedule') schedule()
+}
+function cancelPublish() { publishConfirmMode.value = null }
 
 // --- Focus mode (full-pane editor or preview with tab switching) ---
 type FocusMode = null | 'editor' | 'preview'
@@ -434,7 +556,7 @@ function exitFocus() {
 // Preview visibility: accounts for split, tab, and focus modes
 const previewVisible = computed(() => {
   if (focusMode.value === 'preview') return true
-  if (!showPreview.value || diffMode.value) return false
+  if (!showPreview.value) return false
   if (previewLayout.value === 'tab') return previewTabActive.value === 'preview'
   return true // split mode
 })
@@ -448,31 +570,20 @@ function syncSettings() {
   previewLayout.value = (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
   splitLocked.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT_LOCKED) === '1'
   splitRatio.value = parseFloat(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT) ?? '50')
-  sidebarModeRef.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
   wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
   fontSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10)
+  outlineSide.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
 }
-
-// Sidebar mode
-const sidebarModeRef = ref<'inline' | 'floating'>(
-  (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
-)
-const sidebarIsFloating = computed(() => !!focusMode.value || sidebarModeRef.value === 'floating')
 
 
 const splitZoneRef = ref<HTMLElement | null>(null)
 const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
 
-// --- Panel / UI ---
-function toggleLayoutMode() {
-  layoutEditMode.value = !layoutEditMode.value
-}
-
 // --- Keyboard shortcuts ---
 useEditorKeybindings({
   isEditing, isDirty, postStatus,
-  showPreview, showSidebar, activePanel, layoutEditMode, showMediaPicker, diffMode, focusMode,
-  saveDraft, updatePublished, toggleLayoutMode, exitDiffMode,
+  showPreview, focusMode,
+  saveDraft, updatePublished,
 })
 
 // --- Load ---
@@ -501,14 +612,11 @@ onMounted(async () => {
     error.value = toErrorMessage(e, 'Failed to load')
   } finally {
     const settings = await settingsPromise
+    // Surface site config to the editor state so license resolution can walk
+    // the post -> space -> site chain (used by PublishConfirmModal + LicenseBlock).
+    es.siteConfig.value = settings?.config ?? null
     loading.value = false
     await nextTick()
-
-    // Set CSS var for floating sidebar top offset (below the toolbar)
-    if (toolbarRef.value) {
-      const bottom = toolbarRef.value.getBoundingClientRect().bottom
-      document.documentElement.style.setProperty('--editor-toolbar-bottom', `${bottom}px`)
-    }
 
     await initCM({
       enabled: settings?.config.editor?.tinymist_lsp ?? false,
@@ -552,11 +660,8 @@ watch(selectedSpace, async (sb) => {
 })
 
 onBeforeUnmount(() => {
-  document.documentElement.style.removeProperty('--editor-toolbar-bottom')
-  layoutEditMode.value = false
   destroyCM()
   es.editorView.value = null
-  destroyMergeView()
   cleanupPreview()
   draftAutosave.cleanup()
   resetState()
@@ -578,15 +683,6 @@ watch(showPreview, (on) => {
   }
 })
 
-watch(showSidebar, (on) => {
-  localStorage.setItem(STORAGE_KEYS.EDITOR_SIDEBAR, on ? '1' : '0')
-})
-
-function toggleMetadata() {
-  showMetadata.value = !showMetadata.value
-  localStorage.setItem(STORAGE_KEYS.EDITOR_METADATA, showMetadata.value ? '1' : '0')
-}
-
 async function loadHistory() {
   if (!selectedSpace.value || !selectedCategory.value || !slug.value) return
   historyLoading.value = true
@@ -602,7 +698,36 @@ async function loadHistory() {
 
 <template>
   <!-- Full-viewport wrapper — EditorPage owns its own chrome (no bundle sidebar) -->
-  <div class="h-screen flex flex-col overflow-hidden bg-[#fbfaf6]">
+  <div class="h-screen flex overflow-hidden bg-[#fbfaf6]">
+
+    <!-- Left app rail -->
+    <LeftAppRail
+      :save-state="saveStateForRail"
+      :show-preview="showPreview"
+      :show-rail="showRightRail"
+      :focus-mode-available="activeTab === 'editor'"
+      :user-initial="userInitial"
+      @go-back="goBack"
+      @force-save="forceSave"
+      @toggle-preview="showPreview = !showPreview"
+      @toggle-rail="showRightRail = !showRightRail"
+      @enter-focus="enterFocus('editor')"
+      @open-prefs="openDialog = 'editor-settings'"
+      @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
+    />
+
+    <!-- Main column: everything that was previously root content -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+
+    <!-- Top bar -->
+    <TopBar
+      :space="selectedSpace"
+      :category="selectedCategory"
+      :slug="slug"
+      :saved-at="formattedLastSaved"
+      @navigate="q => router.push({ path: backTarget, query: q })"
+    />
+
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
@@ -615,35 +740,58 @@ async function loadHistory() {
 
   <!-- Editor -->
   <div v-else class="flex-1 flex flex-col overflow-hidden relative">
-    <!-- Toolbar -->
-    <div ref="toolbarRef">
-    <EditorToolbar
-      :saving="saving"
+    <!-- Manuscript head -->
+    <ManuscriptHead
+      :post-id="postId"
+      :space="selectedSpace"
+      :category="selectedCategory"
+      :slug="slug"
+      :title="title"
+      :summary="summary"
+      :tags="tags"
+      :published-at="publishAt || date"
+      :word-count="wordCount"
+      :status="postStatus"
+      @update:title="title = $event"
+      @update:summary="summary = $event"
+      @update:tags="tags = $event"
+      @duplicate="handleDuplicate"
+      @delete="confirmDelete"
+    />
+
+    <!-- Tab strip -->
+    <EditorTabStrip
+      :active-tab="activeTab"
+      :attachments-count="attachmentsCount"
+      :versions-count="historyEntries.length"
       :can-save="canSave"
       :is-dirty="isDirty"
-      :is-editing="isEditing"
-      :show-preview="showPreview"
-      :show-sidebar="showSidebar"
-      :show-metadata="showMetadata"
+      :saving="saving"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
-      @go-back="goBack"
-      @navigate="q => router.push({ path: backTarget, query: q })"
-      @toggle-preview="showPreview = !showPreview"
-      @toggle-sidebar="showSidebar = !showSidebar"
-      @toggle-metadata="toggleMetadata"
-      @toggle-layout="toggleLayoutMode"
-      @open-publish-settings="openDialog = 'publish'"
-      @open-license="openDialog = 'license'"
-      @open-cover="openDialog = 'cover'"
-      @open-editor-settings="openDialog = 'editor-settings'"
-      @delete="handleDelete"
+      @change-tab="setTab"
       @save-draft="saveDraft"
-      @publish="publish"
-      @schedule="schedule"
       @update="updatePublished"
+      @publish="requestPublish"
+      @schedule="requestSchedule"
     />
-    </div>
+
+    <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
+         across tab switches; otherwise the EditorView loses its parent node and
+         the editor area renders empty when you come back. -->
+    <div v-show="activeTab === 'editor'" class="flex-1 flex flex-col overflow-hidden min-h-0">
+
+    <!-- EditorTab: TypstToolbar + floating SelectionFormatBar + SlashCommandPopover -->
+    <EditorTab
+      ref="editorTabRef"
+      :show-preview="showPreview"
+      :focused="!!focusMode"
+      @insert-snippet="handleInsertSnippet"
+      @selection-format="handleSelectionFormat"
+    >
+      <template #editor-pane></template>
+      <template #preview-pane></template>
+    </EditorTab>
 
     <!-- Error -->
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
@@ -673,34 +821,7 @@ async function loadHistory() {
       </button>
     </div>
 
-    <!-- Header-zone blocks (hidden in focus mode or when metadata collapsed) -->
-    <div v-if="!focusMode && showMetadata" class="px-6 py-4 bg-white border-b border-gray-200 shrink-0 space-y-3">
-      <template v-for="(bp, index) in headerBlocks" :key="bp.key">
-        <!-- Hide LocationBlock for existing posts (slug editing is in the toolbar address bar) -->
-        <div
-          v-if="!(bp.key === 'location' && isEditing)"
-          class="flex items-start gap-2"
-          :draggable="layoutEditMode"
-          @dragstart="layoutEditMode && handleHeaderDragStart(bp.key, $event)"
-          @dragover="layoutEditMode && handleHeaderDragOver(index, $event)"
-          @drop="layoutEditMode && handleHeaderDrop(index)"
-          @dragend="handleHeaderDragEnd"
-        >
-          <div
-            v-if="layoutEditMode"
-            class="mt-1.5 cursor-grab text-gray-300 hover:text-gray-500 shrink-0"
-          >
-            <div class="i-carbon-draggable text-sm"></div>
-          </div>
-          <div class="flex-1 min-w-0">
-            <component :is="getBlockComponent(bp.key)" zone="header" />
-          </div>
-        </div>
-      </template>
-    </div>
 
-    <!-- Insert toolbar (hidden in focus mode) -->
-    <InsertToolbar v-if="!focusMode" :editor-view="editorView" @open-media-picker="openMediaPicker($event || 'single')" @import-file="handleImportFile" />
 
     <!-- Focus mode tab bar -->
     <div v-if="focusMode" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">
@@ -757,6 +878,15 @@ async function loadHistory() {
 
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden relative">
+      <!-- Outline rail (left position) -->
+      <OutlinePanel
+        v-if="showRightRail && !focusMode && outlineSide === 'left'"
+        side="left"
+        :body="body"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
+      />
+
       <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
       <div ref="splitZoneRef" class="flex-1 flex overflow-hidden min-w-0">
         <!-- Editor pane -->
@@ -766,8 +896,7 @@ async function loadHistory() {
             focusMode === 'preview' ? 'hidden' : '',
             showPreview && previewLayout === 'tab' && !focusMode && previewTabActive !== 'editor' ? 'hidden' : '',
           ]"
-          :style="showPreview && previewLayout === 'split' && !focusMode && !diffMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
-          v-show="!diffMode || focusMode === 'editor'"
+          :style="showPreview && previewLayout === 'split' && !focusMode ? { flex: splitRatio + ' 1 0%', overflow: 'hidden' } : { flex: 1 }"
           @dragenter="onEditorDragEnter"
           @dragleave="onEditorDragLeave"
           @dragover="onEditorDragOver"
@@ -786,7 +915,7 @@ async function loadHistory() {
 
         <!-- Drag handle (only in normal split mode) -->
         <div
-          v-if="showPreview && previewLayout === 'split' && !diffMode && !focusMode"
+          v-if="showPreview && previewLayout === 'split' && !focusMode"
           class="w-1.5 shrink-0 relative group flex items-center justify-center"
           :class="splitLocked
             ? 'cursor-default bg-gray-100'
@@ -806,22 +935,6 @@ async function loadHistory() {
             <div class="i-carbon-draggable text-[10px]"></div>
           </div>
         </div>
-
-        <!-- Diff view -->
-        <DiffBanner
-          v-if="diffMode && !focusMode"
-          :version-label="diffVersionLabel"
-          :can-go-newer="diffCanGoNewer"
-          :can-go-older="diffCanGoOlder"
-          :restoring="restoringVersion"
-          :swapped="!diffOldLeft"
-          @navigate="navigateDiffVersion"
-          @restore="handleRestore"
-          @swap="toggleDiffSide"
-          @close="exitDiffMode"
-        >
-          <div ref="mergeRef" class="flex-1 overflow-hidden"></div>
-        </DiffBanner>
 
         <!-- Preview pane (split, tab, or focus:preview) -->
         <div
@@ -898,75 +1011,19 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Inline sidebar -->
-      <EditorSidebar
-        v-if="showSidebar && !sidebarIsFloating"
+      <!-- Outline rail (right position) -->
+      <OutlinePanel
+        v-if="showRightRail && !focusMode && outlineSide === 'right'"
+        side="right"
         :body="body"
-        :is-editing="isEditing"
-        :media-items="allMedia"
-        :media-loading="mediaLoading"
-        :history-entries="historyEntries"
-        :history-loading="historyLoading"
-        :active-version-id="diffVersionId"
-        :diff-loading="diffLoading"
-        @media-insert="handleMediaInsert"
-        @media-find="handleMediaFind"
-        @media-changed="handleMediaChanged"
-        @enter-diff="enterDiffMode"
-        @load-history="loadHistory"
-        @load-media="loadMediaPanel"
-        @close="showSidebar = false"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
       />
 
     </div>
 
-    <!-- Floating sidebar (teleports to body) -->
-    <EditorSidebar
-      v-if="showSidebar && sidebarIsFloating"
-      :body="body"
-      :is-editing="isEditing"
-      :force-floating="true"
-      :media-items="allMedia"
-      :media-loading="mediaLoading"
-      :history-entries="historyEntries"
-      :history-loading="historyLoading"
-      :active-version-id="diffVersionId"
-      :diff-loading="diffLoading"
-      @media-insert="handleMediaInsert"
-      @media-find="handleMediaFind"
-      @media-changed="handleMediaChanged"
-      @enter-diff="enterDiffMode"
-      @load-history="loadHistory"
-      @load-media="loadMediaPanel"
-      @close="showSidebar = false"
-    />
-
     <!-- Status bar -->
     <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
-
-    <!-- Media picker modal -->
-    <BaseModal
-      v-if="showMediaPicker"
-      :title="mediaPickerMode === 'carousel' ? 'Select Carousel Images' : mediaPickerMode === 'compare' ? 'Select Before & After' : 'Select Image'"
-      width="640px"
-      max-height="80vh"
-      @close="showMediaPicker = false"
-    >
-      <MediaBrowser
-        :media-items="allMedia"
-        :loading="mediaLoading"
-        :body="body"
-        :space="selectedSpace"
-        :multi-select="mediaPickerMode !== 'single'"
-        :min-select="mediaPickerMode === 'compare' ? 2 : 2"
-        :snippet-type="mediaPickerMode !== 'single' ? mediaPickerMode : undefined"
-        class="h-full"
-        @select="handleMediaSelect"
-        @multi-select="handleMultiMediaSelect"
-        @find="handleMediaFind"
-        @media-changed="handleMediaChanged"
-      />
-    </BaseModal>
 
     <!-- Settings dialogs (from ··· menu) -->
     <EditorDialog v-if="openDialog === 'publish'" title="Publish Settings" @close="openDialog = null">
@@ -983,8 +1040,52 @@ async function loadHistory() {
 
     <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
 
-  </div>
-  </div>
+    </div><!-- end v-show editor tab content -->
+    <AttachmentsTab
+      v-if="activeTab === 'attachments'"
+      :body="body"
+      :space="selectedSpace"
+      :media-items="allMedia"
+      :loading="mediaLoading"
+      @insert-at-cursor="handleMediaInsert"
+      @find-in-post="handleMediaFind"
+      @media-changed="handleMediaChanged"
+    />
+    <VersionsTab
+      v-if="activeTab === 'versions'"
+      :entries="historyEntries"
+      :loading="historyLoading"
+      :editor-view="editorView"
+      :error="error"
+    />
+    <SettingsTab
+      v-if="activeTab === 'settings'"
+      @rename-slug="handleSlugRename"
+      @delete="handleDelete"
+    />
+
+    <!-- Publish/Schedule confirmation modal — available from any tab -->
+    <PublishConfirmModal
+      v-if="publishConfirmMode"
+      :mode="publishConfirmMode"
+      :title="title"
+      :space="selectedSpace"
+      :category="selectedCategory"
+      :slug="slug"
+      :visibility="visibility"
+      :license="license"
+      :cover="cover"
+      :publish-at="publishAt"
+      :tags="tags"
+      :summary="summary"
+      :word-count="wordCount"
+      @confirm="confirmPublish"
+      @cancel="cancelPublish"
+    />
+
+  </div><!-- end v-else editor outer -->
+    </div><!-- end main column -->
+  </div><!-- end root flex-row -->
 </template>
 
 <style>

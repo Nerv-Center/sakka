@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import BaseModal from '@/components/ui/BaseModal.vue'
+
+const emit = defineEmits<{ delete: [] }>()
+const { t } = useI18n()
+const confirmOpen = ref(false)
+
+function doDelete() {
+  emit('delete')
+  confirmOpen.value = false
+}
+</script>
+
+<template>
+  <section class="danger-section">
+    <!-- Settings nav already labels this section; no internal header needed. -->
+    <div class="warning-card">
+      <div class="warning-icon i-carbon-warning-alt"></div>
+      <div class="warning-body">
+        <strong>{{ t('editor.settingsTab.danger.deleteTitle') }}</strong>
+        <p>{{ t('editor.settingsTab.danger.deleteDesc') }}</p>
+      </div>
+      <button class="btn-danger" @click="confirmOpen = true">{{ t('editor.settingsTab.danger.deleteBtn') }}</button>
+    </div>
+    <BaseModal v-if="confirmOpen" :title="t('editor.settingsTab.danger.confirmTitle')" @close="confirmOpen = false">
+      <p>{{ t('editor.settingsTab.danger.confirmBody') }}</p>
+      <template #footer>
+        <button class="btn-secondary" @click="confirmOpen = false">{{ t('common.cancel') }}</button>
+        <button class="btn-danger" @click="doDelete">{{ t('editor.settingsTab.danger.confirmYes') }}</button>
+      </template>
+    </BaseModal>
+  </section>
+</template>
+
+<style scoped>
+.danger-section { display: flex; flex-direction: column; }
+.warning-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  background: #fef6f6;
+  border: 1px solid #f3d4d4;
+  border-radius: 6px;
+}
+.warning-icon {
+  font-size: 22px;
+  color: #a04848;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.warning-body { flex: 1; font-size: 13px; color: #5b4040; line-height: 1.5; }
+.warning-body strong { display: block; color: #2a1a1a; margin-bottom: 3px; font-size: 14px; }
+.warning-body p { margin: 0; font-size: 12px; color: #7a5454; }
+.btn-danger {
+  background: white;
+  color: #a04848;
+  border: 1px solid #a04848;
+  padding: 7px 16px;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  transition: background-color 0.12s, color 0.12s;
+}
+.btn-danger:hover { background: #a04848; color: white; }
+</style>

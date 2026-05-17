@@ -1,0 +1,391 @@
+<script setup lang="ts">
+import { computed, ref, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const props = defineProps<{
+  postId: number | null
+  space: string
+  category: string
+  slug: string
+  title: string
+  summary: string
+  tags: string[]
+  publishedAt: string
+  wordCount: number
+  status: 'draft' | 'scheduled' | 'published'
+}>()
+
+const emit = defineEmits<{
+  'update:title': [v: string]
+  'update:summary': [v: string]
+  'update:tags': [v: string[]]
+  duplicate: []
+  delete: []
+}>()
+
+const { t, d, n } = useI18n()
+
+// Kicker shows the post's #N identifier when available. The space/category
+// breadcrumb that used to live here moved to the TopBar (single source of truth).
+const kickerText = computed(() => (props.postId != null ? `#${props.postId}` : ''))
+
+const formattedDate = computed(() => {
+  if (!props.publishedAt) return ''
+  try { return d(new Date(props.publishedAt), 'short').toUpperCase() } catch { return props.publishedAt }
+})
+
+const formattedWordCount = computed(() => {
+  try { return n(props.wordCount) } catch { return String(props.wordCount) }
+})
+
+const statusLabel = computed(() => t(`editor.head.status.${props.status}`).toUpperCase())
+const statusColor = computed(() => ({
+  draft: '#8a8675',
+  scheduled: '#d4a64a',
+  published: '#5b9d6e',
+}[props.status]))
+
+// ── Title editing ─────────────────────────────────────────────────────────────
+const editingTitle = ref(false)
+const titleDraft = ref('')
+const titleInputEl = ref<HTMLInputElement | null>(null)
+
+async function startTitleEdit() {
+  titleDraft.value = props.title
+  editingTitle.value = true
+  await nextTick()
+  titleInputEl.value?.focus()
+  titleInputEl.value?.select()
+}
+
+function commitTitle() {
+  if (!editingTitle.value) return
+  if (titleDraft.value !== props.title) emit('update:title', titleDraft.value)
+  editingTitle.value = false
+}
+
+function cancelTitle() {
+  editingTitle.value = false
+  titleDraft.value = props.title
+}
+
+// ── Dek (summary) editing ─────────────────────────────────────────────────────
+const editingDek = ref(false)
+const dekDraft = ref('')
+const dekInputEl = ref<HTMLInputElement | null>(null)
+
+async function startDekEdit() {
+  dekDraft.value = props.summary
+  editingDek.value = true
+  await nextTick()
+  dekInputEl.value?.focus()
+  dekInputEl.value?.select()
+}
+
+function commitDek() {
+  if (!editingDek.value) return
+  if (dekDraft.value !== props.summary) emit('update:summary', dekDraft.value)
+  editingDek.value = false
+}
+
+function cancelDek() {
+  editingDek.value = false
+  dekDraft.value = props.summary
+}
+
+// ── Tag chip editor ───────────────────────────────────────────────────────────
+const addingTag = ref(false)
+const chipDraft = ref('')
+const chipInputEl = ref<HTMLInputElement | null>(null)
+
+async function startAddTag() {
+  chipDraft.value = ''
+  addingTag.value = true
+  await nextTick()
+  chipInputEl.value?.focus()
+}
+
+function commitTag() {
+  const tag = chipDraft.value.trim().toLowerCase()
+  if (!tag || props.tags.includes(tag)) {
+    addingTag.value = false
+    return
+  }
+  emit('update:tags', [...props.tags, tag])
+  addingTag.value = false
+}
+
+function cancelTag() {
+  addingTag.value = false
+  chipDraft.value = ''
+}
+
+// ── ⋯ menu ────────────────────────────────────────────────────────────────────
+const menuOpen = ref(false)
+
+function handleDuplicate() {
+  emit('duplicate')
+  menuOpen.value = false
+}
+
+function handleDelete() {
+  emit('delete')
+  menuOpen.value = false
+}
+</script>
+
+<template>
+  <section class="head" role="banner" aria-label="Post header">
+    <div v-if="kickerText" data-testid="head-kicker" class="kicker">{{ kickerText }}</div>
+
+    <!-- Title: read or edit -->
+    <template v-if="editingTitle">
+      <input
+        ref="titleInputEl"
+        data-testid="head-title-input"
+        v-model="titleDraft"
+        class="title title-input"
+        @keydown.enter="commitTitle"
+        @keydown.escape="cancelTitle"
+        @blur="commitTitle"
+      />
+    </template>
+    <h1
+      v-else
+      data-testid="head-title"
+      class="title"
+      tabindex="0"
+      @click="startTitleEdit"
+      @keydown.enter="startTitleEdit"
+      @keydown.space.prevent="startTitleEdit"
+    >{{ title || t('editor.head.untitled') }}</h1>
+
+    <!-- Dek (summary): read or edit -->
+    <template v-if="editingDek">
+      <input
+        ref="dekInputEl"
+        data-testid="head-dek-input"
+        v-model="dekDraft"
+        class="dek dek-input"
+        @keydown.enter="commitDek"
+        @keydown.escape="cancelDek"
+        @blur="commitDek"
+      />
+    </template>
+    <p
+      v-else
+      data-testid="head-dek"
+      class="dek"
+      :class="{ placeholder: !summary }"
+      tabindex="0"
+      @click="startDekEdit"
+      @keydown.enter="startDekEdit"
+      @keydown.space.prevent="startDekEdit"
+    >{{ summary || t('editor.head.addSummary') }}</p>
+
+    <div data-testid="head-dateline" class="dateline">
+      <span v-if="formattedDate">{{ formattedDate }}</span>
+      <span v-if="formattedDate && slug" class="sep">·</span>
+      <span v-if="slug" class="slug">{{ slug }}</span>
+      <span class="sep">·</span>
+      <span>{{ formattedWordCount }} {{ t('editor.head.words') }}</span>
+      <span class="sep">·</span>
+      <span class="status" :style="{ color: statusColor }">{{ statusLabel }}</span>
+    </div>
+
+    <div class="chips" data-testid="head-chips">
+      <span
+        v-for="tag in tags"
+        :key="tag"
+        :data-testid="`head-chip-${tag}`"
+        class="chip"
+      >
+        {{ tag }}
+        <button
+          :data-testid="`head-chip-remove-${tag}`"
+          class="chip-remove"
+          :aria-label="t('editor.head.removeTag', { tag })"
+          @click="emit('update:tags', tags.filter(x => x !== tag))"
+        >×</button>
+      </span>
+      <template v-if="addingTag">
+        <input
+          ref="chipInputEl"
+          data-testid="head-chip-input"
+          v-model="chipDraft"
+          class="chip-input"
+          :placeholder="t('editor.head.tagPlaceholder')"
+          @keydown.enter="commitTag"
+          @keydown.escape="cancelTag"
+          @blur="cancelTag"
+        />
+      </template>
+      <button
+        v-else
+        data-testid="head-chip-add"
+        class="chip chip-add"
+        :aria-label="t('editor.head.addTag')"
+        @click="startAddTag"
+      >+</button>
+    </div>
+    <!-- ⋯ menu trigger -->
+    <button
+      data-testid="head-menu-trigger"
+      class="head-menu-trigger"
+      :aria-label="t('editor.head.moreActions')"
+      @click="menuOpen = !menuOpen"
+    >⋯</button>
+
+    <!-- ⋯ menu dropdown -->
+    <div v-if="menuOpen" class="head-menu" @click.stop>
+      <button data-testid="head-menu-duplicate" @click="handleDuplicate">{{ t('editor.head.menu.duplicate') }}</button>
+      <button data-testid="head-menu-delete" class="danger" @click="handleDelete">{{ t('editor.head.menu.delete') }}</button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.head {
+  background: #fbfaf6;
+  padding: 28px 56px 22px;
+  position: relative;
+  border-bottom: 1px solid #ece8db;
+}
+.kicker {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10px;
+  color: #5b6d8c;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.title {
+  font-family: 'Source Serif 4', ui-serif, Georgia, serif;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.12;
+  color: #0d2240;
+  letter-spacing: -0.012em;
+  margin: 0 0 8px;
+}
+.title-input {
+  background: transparent;
+  border: none;
+  outline: 2px solid #1e3d6f;
+  outline-offset: 2px;
+  border-radius: 2px;
+  width: 100%;
+}
+.dek {
+  font-family: 'Source Serif 4', ui-serif, Georgia, serif;
+  font-style: italic;
+  font-size: 15px;
+  color: #4d4a3c;
+  line-height: 1.5;
+  margin: 0 0 14px;
+  max-width: 60ch;
+}
+.dek.placeholder { color: #a8a496; }
+.dek-input {
+  background: transparent;
+  border: none;
+  outline: 2px solid #1e3d6f;
+  outline-offset: 2px;
+  border-radius: 2px;
+  width: 100%;
+  display: block;
+}
+.dateline {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #5b6d8c;
+  letter-spacing: 0.08em;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  text-transform: uppercase;
+}
+.dateline .sep { color: #d4c890; }
+.dateline .status { font-weight: 600; }
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+  align-items: center;
+}
+.chip {
+  background: white;
+  border: 1px solid #e5dfce;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 11px;
+  color: #1e3d6f;
+}
+.chip-remove {
+  background: transparent;
+  border: none;
+  margin-left: 4px;
+  cursor: pointer;
+  color: #8a8675;
+  font-size: 12px;
+  padding: 0;
+}
+.chip-remove:hover { color: #a04848; }
+.chip-add {
+  background: transparent;
+  color: #8a8675;
+  cursor: pointer;
+  border: 1px dashed #d4c890;
+}
+.chip-input {
+  background: white;
+  border: 1px solid #d4c890;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-family: ui-sans-serif;
+  font-size: 11px;
+  color: #1e3d6f;
+  outline: none;
+  width: 90px;
+}
+.head-menu-trigger {
+  position: absolute;
+  bottom: 14px;
+  right: 16px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #8a8675;
+  font-size: 16px;
+  padding: 0 6px;
+}
+.head-menu-trigger:hover { color: #1e3d6f; }
+.head-menu {
+  position: absolute;
+  bottom: 38px;
+  right: 16px;
+  background: white;
+  border: 1px solid #e5dfce;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  padding: 4px 0;
+  z-index: 10;
+  min-width: 140px;
+}
+.head-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: #2a2620;
+  cursor: pointer;
+  font-family: ui-sans-serif;
+}
+.head-menu button:hover { background: #f5f3ec; }
+.head-menu .danger { color: #a04848; border-top: 1px solid #ece8db; }
+</style>

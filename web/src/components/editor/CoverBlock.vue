@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
+import { reconstructCoverUrl, coverBasename } from '@/editor/coverUrl'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 
 defineProps<{ zone: 'header' | 'panel' }>()
@@ -8,15 +9,13 @@ defineProps<{ zone: 'header' | 'panel' }>()
 const { cover } = useEditorState()
 const showPicker = ref(false)
 
-const coverUrl = computed(() => {
-  if (!cover.value) return null
-  return `/media/${cover.value}`
-})
+const coverUrl = computed(() => reconstructCoverUrl(cover.value))
+const coverFilename = computed(() => coverBasename(cover.value))
 
 function handleSelect(url: string) {
-  // Extract filename from URL like "/media/photo.jpg" → "photo.jpg"
-  const parts = url.split('/')
-  cover.value = parts[parts.length - 1]
+  // Store the full URL so reconstruction works for space-scoped media.
+  // (Stripping to basename loses the "/example/" prefix and breaks rendering.)
+  cover.value = url
   showPicker.value = false
 }
 
@@ -30,7 +29,7 @@ function clear() {
   <template v-if="zone === 'header'">
     <div class="flex items-center gap-2">
       <div class="i-carbon-image text-sm text-gray-400 shrink-0"></div>
-      <span class="text-xs text-gray-500">{{ cover ? cover : 'No cover' }}</span>
+      <span class="text-xs text-gray-500">{{ cover ? coverFilename : 'No cover' }}</span>
     </div>
   </template>
 
@@ -44,14 +43,14 @@ function clear() {
         <div class="rounded-md overflow-hidden border border-gray-200 bg-gray-50">
           <img
             :src="coverUrl!"
-            :alt="cover"
+            :alt="coverFilename"
             class="w-full h-32 object-cover"
           />
         </div>
-        <div class="flex items-center justify-between">
-          <span class="text-xs text-gray-500 truncate">{{ cover }}</span>
+        <div class="flex items-center justify-between gap-3 min-w-0">
+          <span class="text-xs text-gray-500 truncate min-w-0" :title="cover">{{ coverFilename }}</span>
           <button
-            class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
+            class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0 shrink-0"
             @click="clear"
           >
             Remove

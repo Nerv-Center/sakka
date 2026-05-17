@@ -42,5 +42,152 @@
     "refresh": "Refresh",
     "enabled": "Enabled",
     "disabled": "Disabled"
+  },
+  "editor": {
+    "rail": {
+      "back": "Back",
+      "saveDot": {
+        "saved": "Saved",
+        "dirty": "Unsaved changes — click to save now",
+        "error": "Save failed — click to retry"
+      },
+      "preview": "Toggle preview",
+      "outline": "Toggle outline",
+      "focus": "Focus mode",
+      "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
+      "prefs": "Editor preferences",
+      "account": "Account"
+    },
+    "topBar": {
+      "searchPlaceholder": "Search posts, media, settings…",
+      "searchComingSoon": "Workspace search coming soon"
+    },
+    "tabStrip": {
+      "tabs": {
+        "editor": "Editor",
+        "attachments": "Attachments",
+        "versions": "Versions",
+        "settings": "Settings"
+      },
+      "save": "Save",
+      "saveDraft": "Save draft",
+      "saving": "Saving…",
+      "publishNow": "Publish now",
+      "schedule": "Schedule"
+    },
+    "toolbar": {
+      "bold": "Bold",
+      "italic": "Italic",
+      "strike": "Strikethrough",
+      "code": "Inline code",
+      "link": "Link",
+      "h1": "Heading 1",
+      "h2": "Heading 2",
+      "h3": "Heading 3",
+      "list": "Bullet list",
+      "numberedList": "Numbered list",
+      "quote": "Quote",
+      "hr": "Horizontal rule",
+      "media": "Insert media",
+      "youtube": "Insert YouTube",
+      "accordion": "Insert accordion",
+      "callout": "Insert callout",
+      "codeblock": "Code block",
+      "math": "Math block",
+      "carousel": "Insert carousel",
+      "compare": "Insert compare",
+      "sortTable": "Insert sort table",
+      "more": "More inserts"
+    },
+    "selectionBar": {
+      "label": "Inline formatting"
+    },
+    "slashPopover": {
+      "label": "Insert command"
+    },
+    "attachmentsTab": {
+      "inserted": "Inserted media ({url})"
+    },
+    "settingsTab": {
+      "publishing": {
+        "label": "Publishing",
+        "publishNow": "Publish now",
+        "schedule": "Schedule"
+      },
+      "identity": {
+        "label": "Identity",
+        "slug": "Slug",
+        "rename": "rename",
+        "renameTitle": "Rename slug?",
+        "renameBody": "Changing the slug from \"{from}\" to \"{to}\" will change this post's URL. Existing links will break. Continue?",
+        "renameConfirm": "Yes, rename",
+        "location": "Space / Category",
+        "move": "move…",
+        "moveTitle": "Move post",
+        "movePlaceholder": "Move modal full implementation in follow-up task — pickers + confirm warning."
+      },
+      "presentation": {
+        "label": "Presentation"
+      },
+      "danger": {
+        "label": "Danger zone",
+        "deleteTitle": "Delete this post",
+        "deleteDesc": "Moves to trash. Recoverable for 30 days.",
+        "deleteBtn": "Delete…",
+        "confirmTitle": "Delete post?",
+        "confirmBody": "This post will be moved to trash. Recoverable for 30 days.",
+        "confirmYes": "Yes, delete"
+      },
+      "navLabel": "Settings sections"
+    },
+    "versionsTab": {
+      "emptyNew": "No versions yet — save some changes to start tracking.",
+      "emptySelect": "Select a version on the left to see the diff."
+    },
+    "head": {
+      "untitled": "Untitled",
+      "addSummary": "Add a summary…",
+      "words": "WORDS",
+      "status": {
+        "draft": "Draft",
+        "scheduled": "Scheduled",
+        "published": "Published"
+      },
+      "addTag": "Add tag",
+      "removeTag": "Remove tag {tag}",
+      "tagPlaceholder": "+ tag",
+      "moreActions": "More actions",
+      "menu": {
+        "duplicate": "Duplicate",
+        "delete": "Delete…"
+      }
+    },
+    "outlinePanel": {
+      "title": "Outline",
+      "empty": "Add a heading (= for H1) to see the outline."
+    },
+    "publishModal": {
+      "titlePublish": "Publish post?",
+      "titleSchedule": "Schedule post?",
+      "titleField": "Title",
+      "url": "URL",
+      "visibility": "Visibility",
+      "visibilityPublic": "Public",
+      "visibilityUnlisted": "Unlisted (no feed, direct URL only)",
+      "license": "License",
+      "licenseDefault": "Site default",
+      "cover": "Cover",
+      "coverNone": "(none — social previews use default)",
+      "scheduleAt": "Schedule",
+      "notePublish": "This post will become visible to readers immediately.",
+      "noteSchedule": "This post will be published automatically at {at}.",
+      "warnings": {
+        "heading": "Heads up",
+        "noCover": "No cover image — social previews will show a default placeholder.",
+        "noTags": "No tags — post won't appear in topic indexes.",
+        "noSummary": "Summary is empty — feed and search renderers will use auto-generated text.",
+        "lowWordCount": "Word count is below {n} — is this really ready to publish?"
+      }
+    }
   }
 }
