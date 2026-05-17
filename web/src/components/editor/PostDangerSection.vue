@@ -15,9 +15,10 @@ function doDelete() {
 
 <template>
   <section class="danger-section">
-    <h3 class="group-label">{{ t('editor.settingsTab.danger.label') }}</h3>
-    <div class="row">
-      <div class="desc">
+    <!-- Settings nav already labels this section; no internal header needed. -->
+    <div class="warning-card">
+      <div class="warning-icon i-carbon-warning-alt"></div>
+      <div class="warning-body">
         <strong>{{ t('editor.settingsTab.danger.deleteTitle') }}</strong>
         <p>{{ t('editor.settingsTab.danger.deleteDesc') }}</p>
       </div>
@@ -34,12 +35,36 @@ function doDelete() {
 </template>
 
 <style scoped>
-.danger-section { padding: 14px 0; border-top: 1px solid #ece8db; }
-.group-label { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #a04848; text-transform: uppercase; letter-spacing: 0.14em; margin: 0 0 10px; }
-.row { display: flex; gap: 16px; align-items: center; }
-.desc { flex: 1; font-size: 12px; color: #5b6b7a; }
-.desc strong { display: block; color: #2a2620; margin-bottom: 2px; }
-.desc p { margin: 0; font-size: 11px; }
-.btn-danger { background: white; color: #a04848; border: 1px solid #a04848; padding: 6px 14px; border-radius: 3px; font-size: 11px; cursor: pointer; }
-.btn-danger:hover { background: #fef2f2; }
+.danger-section { display: flex; flex-direction: column; }
+.warning-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  background: #fef6f6;
+  border: 1px solid #f3d4d4;
+  border-radius: 6px;
+}
+.warning-icon {
+  font-size: 22px;
+  color: #a04848;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.warning-body { flex: 1; font-size: 13px; color: #5b4040; line-height: 1.5; }
+.warning-body strong { display: block; color: #2a1a1a; margin-bottom: 3px; font-size: 14px; }
+.warning-body p { margin: 0; font-size: 12px; color: #7a5454; }
+.btn-danger {
+  background: white;
+  color: #a04848;
+  border: 1px solid #a04848;
+  padding: 7px 16px;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  transition: background-color 0.12s, color 0.12s;
+}
+.btn-danger:hover { background: #a04848; color: white; }
 </style>

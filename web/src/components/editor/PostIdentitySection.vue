@@ -42,32 +42,34 @@ function cancelRename() {
 
 <template>
   <section class="identity-section">
-    <h3 class="group-label">{{ t('editor.settingsTab.identity.label') }}</h3>
-
     <div class="row">
-      <span class="key">{{ t('editor.settingsTab.identity.slug') }}</span>
-      <template v-if="slugEditing">
-        <input
-          ref="slugInputEl"
-          v-model="customSlug"
-          class="slug-input"
-          @input="customSlug = clientSlugify(customSlug)"
-          @keydown.enter="confirmRename"
-          @keydown.escape="cancelRename"
-        />
-        <button class="btn-link" @click="confirmRename">{{ t('common.confirm') }}</button>
-        <button class="btn-link" @click="cancelRename">{{ t('common.cancel') }}</button>
-      </template>
-      <template v-else>
-        <code class="val">{{ slug }}</code>
-        <button class="btn-link" @click="startRename">{{ t('editor.settingsTab.identity.rename') }}</button>
-      </template>
+      <span class="row-label">{{ t('editor.settingsTab.identity.slug') }}</span>
+      <div class="row-body">
+        <template v-if="slugEditing">
+          <input
+            ref="slugInputEl"
+            v-model="customSlug"
+            class="slug-input"
+            @input="customSlug = clientSlugify(customSlug)"
+            @keydown.enter="confirmRename"
+            @keydown.escape="cancelRename"
+          />
+          <button class="row-action row-action-primary" @click="confirmRename">{{ t('common.confirm') }}</button>
+          <button class="row-action" @click="cancelRename">{{ t('common.cancel') }}</button>
+        </template>
+        <template v-else>
+          <code class="row-value">{{ slug }}</code>
+          <button class="row-action" @click="startRename">{{ t('editor.settingsTab.identity.rename') }}</button>
+        </template>
+      </div>
     </div>
 
     <div class="row">
-      <span class="key">{{ t('editor.settingsTab.identity.location') }}</span>
-      <code class="val">{{ selectedSpace }} / {{ selectedCategory }}</code>
-      <button class="btn-link" @click="moveModalOpen = true">{{ t('editor.settingsTab.identity.move') }}</button>
+      <span class="row-label">{{ t('editor.settingsTab.identity.location') }}</span>
+      <div class="row-body">
+        <code class="row-value">{{ selectedSpace }} / {{ selectedCategory }}</code>
+        <button class="row-action" @click="moveModalOpen = true">{{ t('editor.settingsTab.identity.move') }}</button>
+      </div>
     </div>
 
     <BaseModal v-if="renameModalOpen" :title="t('editor.settingsTab.identity.renameTitle')" @close="renameModalOpen = false">
@@ -88,39 +90,77 @@ function cancelRename() {
 </template>
 
 <style scoped>
-.identity-section { padding: 14px 0; border-top: 1px solid #ece8db; }
-.group-label {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: #5b6d8c;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  margin: 0 0 10px;
+/* Settings nav already labels this section; no internal header needed. */
+.identity-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid #ece8db;
+}
+.row:last-of-type { border-bottom: none; }
+.row-label {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10px;
+  color: #5b6d8c;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.row-body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 0;
-  font-size: 12px;
+  min-width: 0;
 }
-.key { color: #5b6b7a; width: 130px; }
-.val { background: #f5f3ec; padding: 1px 6px; border-radius: 3px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #1a1813; }
-.btn-link {
-  background: transparent;
-  border: none;
+.row-value {
+  background: #f5f3ec;
+  border: 1px solid #ece8db;
+  padding: 3px 8px;
+  border-radius: 3px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px;
+  color: #1a1813;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-action {
+  background: white;
+  border: 1px solid #d4dbe8;
   color: #1e3d6f;
-  cursor: pointer;
-  text-decoration: underline;
+  padding: 4px 12px;
+  border-radius: 3px;
   font-size: 11px;
-  padding: 0;
+  cursor: pointer;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  flex-shrink: 0;
+  transition: background-color 0.12s, border-color 0.12s;
 }
+.row-action:hover { background: #f5f3ec; border-color: #1e3d6f; }
+.row-action-primary {
+  background: #1e3d6f;
+  color: white;
+  border-color: #1e3d6f;
+}
+.row-action-primary:hover { background: #0d2240; border-color: #0d2240; }
 .slug-input {
-  font-family: 'JetBrains Mono', monospace;
+  flex: 1;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 12px;
-  padding: 2px 6px;
+  padding: 4px 8px;
   border: 1px solid #fbbf24;
   background: #fffbeb;
   border-radius: 3px;
+  outline: none;
+  min-width: 0;
 }
+.slug-input:focus { border-color: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15); }
 </style>
