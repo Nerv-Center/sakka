@@ -15,8 +15,13 @@ const props = defineProps<{
   license: string | null
   cover: string | null
   publishAt: string | null
+  tags: string[]
+  summary: string
+  wordCount: number
 }>()
 
+const emit = defineEmits<{ confirm: []; cancel: [] }>()
+const { t, d } = useI18n()
 const { allSpaces, siteConfig } = useEditorState()
 
 const resolved = computed(() => {
@@ -24,8 +29,20 @@ const resolved = computed(() => {
   return resolveLicense(props.license, space, siteConfig.value)
 })
 
-const emit = defineEmits<{ confirm: []; cancel: [] }>()
-const { t, d } = useI18n()
+// Soft warnings — non-blocking. User can publish anyway; these surface
+// likely-unintentional gaps so they're not silently shipped.
+const LOW_WORD_COUNT_THRESHOLD = 50
+
+const warnings = computed<string[]>(() => {
+  const list: string[] = []
+  if (!props.cover) list.push(t('editor.publishModal.warnings.noCover'))
+  if (props.tags.length === 0) list.push(t('editor.publishModal.warnings.noTags'))
+  if (!props.summary.trim()) list.push(t('editor.publishModal.warnings.noSummary'))
+  if (props.wordCount > 0 && props.wordCount < LOW_WORD_COUNT_THRESHOLD) {
+    list.push(t('editor.publishModal.warnings.lowWordCount', { n: LOW_WORD_COUNT_THRESHOLD }))
+  }
+  return list
+})
 
 const fullUrl = computed(() =>
   `/${[props.space, props.category, props.slug].filter(Boolean).join('/')}`,
@@ -93,6 +110,16 @@ const confirmLabel = computed(() =>
       </div>
     </div>
 
+    <div v-if="warnings.length > 0" class="warnings" data-testid="publish-modal-warnings">
+      <div class="warnings-heading">
+        <span class="warnings-icon i-carbon-warning"></span>
+        {{ t('editor.publishModal.warnings.heading') }}
+      </div>
+      <ul class="warnings-list">
+        <li v-for="(w, idx) in warnings" :key="idx">{{ w }}</li>
+      </ul>
+    </div>
+
     <div class="note">
       <span class="note-icon i-carbon-information"></span>
       <span class="note-text">
@@ -157,6 +184,34 @@ const confirmLabel = computed(() =>
   max-width: 100%;
   overflow-x: auto;
 }
+.warnings {
+  margin: 0 22px;
+  padding: 12px 14px;
+  background: #fdf6e9;
+  border: 1px solid #ecdcb5;
+  border-radius: 5px;
+}
+.warnings-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a6020;
+  margin-bottom: 8px;
+}
+.warnings-icon { font-size: 14px; color: #d4a64a; }
+.warnings-list {
+  margin: 0;
+  padding: 0 0 0 18px;
+  font-size: 13px;
+  color: #5b4920;
+  line-height: 1.5;
+}
+.warnings-list li { margin-bottom: 4px; }
+.warnings-list li:last-child { margin-bottom: 0; }
 .note {
   display: flex;
   gap: 10px;
@@ -165,7 +220,7 @@ const confirmLabel = computed(() =>
   color: #4d4a3c;
   border-top: 1px solid #ece8db;
   padding: 16px 22px 6px;
-  margin: 0;
+  margin: 14px 0 0;
 }
 .note-icon {
   font-size: 16px;

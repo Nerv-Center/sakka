@@ -1076,6 +1076,9 @@ async function loadHistory() {
       :license="license"
       :cover="cover"
       :publish-at="publishAt"
+      :tags="tags"
+      :summary="summary"
+      :word-count="wordCount"
       @confirm="confirmPublish"
       @cancel="cancelPublish"
     />

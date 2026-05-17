@@ -180,7 +180,14 @@
       "coverNone": "(none — social previews use default)",
       "scheduleAt": "Schedule",
       "notePublish": "This post will become visible to readers immediately.",
-      "noteSchedule": "This post will be published automatically at {at}."
+      "noteSchedule": "This post will be published automatically at {at}.",
+      "warnings": {
+        "heading": "Heads up",
+        "noCover": "No cover image — social previews will show a default placeholder.",
+        "noTags": "No tags — post won't appear in topic indexes.",
+        "noSummary": "Summary is empty — feed and search renderers will use auto-generated text.",
+        "lowWordCount": "Word count is below {n} — is this really ready to publish?"
+      }
     }
   }
 }
