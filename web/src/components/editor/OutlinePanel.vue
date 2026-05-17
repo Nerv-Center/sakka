@@ -3,7 +3,7 @@ import { computed, watch, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { deriveOutline } from '@/editor/outlineDerivation'
 
-const props = defineProps<{ body: string; cursorLine: number }>()
+const props = defineProps<{ body: string; cursorLine: number; side?: 'left' | 'right' }>()
 const emit = defineEmits<{ 'jump-to-line': [line: number] }>()
 const { t } = useI18n()
 
@@ -36,7 +36,7 @@ watch(activeIdx, async () => {
 </script>
 
 <template>
-  <aside class="outline-panel">
+  <aside class="outline-panel" :class="`side-${side ?? 'right'}`">
     <header class="header">
       <span class="title">{{ t('editor.outlinePanel.title') }}</span>
       <span v-if="items.length > 0" class="count">({{ items.length }})</span>
@@ -59,11 +59,12 @@ watch(activeIdx, async () => {
 .outline-panel {
   width: 220px;
   background: white;
-  border-left: 1px solid #ece8db;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
 }
+.outline-panel.side-right { border-left: 1px solid #ece8db; }
+.outline-panel.side-left { border-right: 1px solid #ece8db; }
 
 .header {
   padding: 10px 12px;

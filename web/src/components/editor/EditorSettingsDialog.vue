@@ -8,8 +8,8 @@ import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
 
-const sidebarMode = ref<'inline' | 'floating'>('inline')
-const sidebarSide = ref<'left' | 'right'>('right')
+// Outline rail position (key kept as SIDEBAR_SIDE for prefs continuity with prior versions)
+const outlineSide = ref<'left' | 'right'>('right')
 const splitLocked = ref(false)
 const splitRatio = ref(50)
 const previewLayout = ref<'split' | 'tab'>('split')
@@ -18,7 +18,6 @@ const fontSize = ref(13)
 
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
-  [STORAGE_KEYS.SIDEBAR_MODE]: 'sidebar-mode',
   [STORAGE_KEYS.SIDEBAR_SIDE]: 'sidebar-side',
   [STORAGE_KEYS.EDITOR_SPLIT_LOCKED]: 'split-locked',
   [STORAGE_KEYS.EDITOR_SPLIT]: 'split-ratio',
@@ -28,8 +27,7 @@ const PREF_KEYS = {
 } as const
 
 function loadFromMap(prefs: Record<string, string>) {
-  sidebarMode.value = (prefs['sidebar-mode'] as any) || 'inline'
-  sidebarSide.value = (prefs['sidebar-side'] as any) || 'right'
+  outlineSide.value = (prefs['sidebar-side'] as any) || 'right'
   splitLocked.value = prefs['split-locked'] === '1'
   splitRatio.value = parseFloat(prefs['split-ratio'] ?? '50')
   previewLayout.value = (prefs['preview-layout'] as any) || 'split'
@@ -83,8 +81,7 @@ function saveToApi() {
   updateUserPreferences(prefs).catch((e) => { console.warn('Failed to save preferences:', e) })
 }
 
-function setSidebarMode(mode: 'inline' | 'floating') { sidebarMode.value = mode; set(STORAGE_KEYS.SIDEBAR_MODE, mode) }
-function setSidebarSide(side: 'left' | 'right') { sidebarSide.value = side; set(STORAGE_KEYS.SIDEBAR_SIDE, side) }
+function setOutlineSide(side: 'left' | 'right') { outlineSide.value = side; set(STORAGE_KEYS.SIDEBAR_SIDE, side) }
 function setSplitLocked(locked: boolean) { splitLocked.value = locked; set(STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked ? '1' : '0') }
 function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set(STORAGE_KEYS.EDITOR_SPLIT, String(splitRatio.value)) }
 function resetSplit() { setSplitRatio(50); setSplitLocked(false) }
@@ -129,10 +126,11 @@ const activeTab = ref<SettingsTab>('layout')
           </div>
           <!-- Body -->
           <div class="flex-1 flex overflow-hidden relative">
-            <!-- Sidebar left (inline) -->
-            <div v-if="sidebarMode === 'inline' && sidebarSide === 'left'" class="w-7 shrink-0 border-r border-gray-200 bg-amber-50 flex flex-col items-center pt-1 gap-1">
-              <div class="w-3 h-1 rounded bg-amber-200"></div>
-              <div class="w-3 h-1 rounded bg-amber-100"></div>
+            <!-- Outline rail on left -->
+            <div v-if="outlineSide === 'left'" class="w-7 shrink-0 border-r border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
+              <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
+              <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
+              <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
             </div>
             <!-- Editor pane -->
             <div
@@ -153,21 +151,12 @@ const activeTab = ref<SettingsTab>('layout')
                 <div class="w-6 h-3 rounded bg-gray-100"></div>
               </div>
             </template>
-            <!-- Sidebar right (inline) -->
-            <div v-if="sidebarMode === 'inline' && sidebarSide === 'right'" class="w-7 shrink-0 border-l border-gray-200 bg-amber-50 flex flex-col items-center pt-1 gap-1">
-              <div class="w-3 h-1 rounded bg-amber-200"></div>
-              <div class="w-3 h-1 rounded bg-amber-100"></div>
+            <!-- Outline rail on right -->
+            <div v-if="outlineSide === 'right'" class="w-7 shrink-0 border-l border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
+              <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
+              <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
+              <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
             </div>
-          </div>
-          <!-- Floating sidebar (full height) -->
-          <div
-            v-if="sidebarMode === 'floating'"
-            class="absolute top-0 bottom-0 bg-white border border-amber-300 shadow-md rounded flex flex-col items-center justify-center gap-1"
-            :class="sidebarSide === 'left' ? 'left-0' : 'right-0'"
-            style="width: 24px; z-index: 2"
-          >
-            <div class="w-3 h-1 rounded bg-amber-200"></div>
-            <div class="w-3 h-1 rounded bg-amber-100"></div>
           </div>
           <!-- Status bar -->
           <div class="h-2.5 bg-[#1e1e2e] border-t border-[#313244] flex items-center px-1.5 shrink-0">
@@ -200,25 +189,18 @@ const activeTab = ref<SettingsTab>('layout')
 
       <!-- Layout tab -->
       <div v-if="activeTab === 'layout'" class="space-y-6">
-        <!-- Sidebar -->
+        <!-- Outline rail -->
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Sidebar</h3>
+          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Outline rail</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between">
               <div>
-                <div class="text-sm text-gray-700">Mode</div>
-                <div class="text-xs text-gray-400 mt-0.5">Inline takes editor space. Floating overlays.</div>
+                <div class="text-sm text-gray-700">Position</div>
+                <div class="text-xs text-gray-400 mt-0.5">Which side of the editor body the Outline panel docks to.</div>
               </div>
               <div class="flex rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="sidebarMode === 'inline' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setSidebarMode('inline')">Inline</button>
-                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="sidebarMode === 'floating' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setSidebarMode('floating')">Floating</button>
-              </div>
-            </div>
-            <div class="flex items-center justify-between">
-              <div class="text-sm text-gray-700">Position</div>
-              <div class="flex rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="sidebarSide === 'left' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setSidebarSide('left')">Left</button>
-                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="sidebarSide === 'right' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setSidebarSide('right')">Right</button>
+                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('left')">Left</button>
+                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('right')">Right</button>
               </div>
             </div>
           </div>

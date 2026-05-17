@@ -83,6 +83,11 @@ function goBack() {
 const { activeTab, setTab } = useEditorTabs(route as any, router)
 const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
 const showRightRail = ref(false)
+// Outline rail position (Left/Right) — settings dialog writes to STORAGE_KEYS.SIDEBAR_SIDE.
+// Key name preserved for prefs continuity with prior versions (was the old EditorSidebar setting).
+const outlineSide = ref<'left' | 'right'>(
+  (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
+)
 const avatarMenuOpen = ref(false)
 
 const userInitial = computed(() => {
@@ -552,6 +557,7 @@ function syncSettings() {
   splitRatio.value = parseFloat(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT) ?? '50')
   wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
   fontSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10)
+  outlineSide.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
 }
 
 
@@ -851,6 +857,15 @@ async function loadHistory() {
 
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden relative">
+      <!-- Outline rail (left position) -->
+      <OutlinePanel
+        v-if="showRightRail && !focusMode && outlineSide === 'left'"
+        side="left"
+        :body="body"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
+      />
+
       <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
       <div ref="splitZoneRef" class="flex-1 flex overflow-hidden min-w-0">
         <!-- Editor pane -->
@@ -975,9 +990,10 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Right outline panel -->
+      <!-- Outline rail (right position) -->
       <OutlinePanel
-        v-if="showRightRail && !focusMode"
+        v-if="showRightRail && !focusMode && outlineSide === 'right'"
+        side="right"
         :body="body"
         :cursor-line="cursorLine"
         @jump-to-line="handleJumpToLine"
