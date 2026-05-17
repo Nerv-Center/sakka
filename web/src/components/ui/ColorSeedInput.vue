@@ -113,11 +113,15 @@ onBeforeUnmount(() => {
   top: calc(100% + 6px);
   left: 0;
   z-index: 50;
-  background: var(--admin-surface);
-  border: 1px solid var(--admin-border);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-  padding: 4px;
+  border-radius: 8px;
+  overflow: hidden;
+  /* Elevation: hairline ring + diffuse drop shadow keep the popover
+     visually distinct from the modal beneath in both light and dark
+     modes, where surface and modal share the same token. */
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 16px 48px -8px rgba(0, 0, 0, 0.4),
+    0 4px 16px -4px rgba(0, 0, 0, 0.2);
 }
 .hex-input {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
