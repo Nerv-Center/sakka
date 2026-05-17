@@ -40,9 +40,9 @@ const formattedWordCount = computed(() => {
 
 const statusLabel = computed(() => t(`editor.head.status.${props.status}`).toUpperCase())
 const statusColor = computed(() => ({
-  draft: '#8a8675',
-  scheduled: '#d4a64a',
-  published: '#5b9d6e',
+  draft: 'var(--admin-muted)',
+  scheduled: 'var(--admin-warning)',
+  published: 'var(--admin-success)',
 }[props.status]))
 
 // ── Title editing ─────────────────────────────────────────────────────────────
@@ -246,15 +246,15 @@ function handleDelete() {
 
 <style scoped>
 .head {
-  background: #fbfaf6;
+  background: var(--admin-bg);
   padding: 28px 56px 22px;
   position: relative;
-  border-bottom: 1px solid #ece8db;
+  border-bottom: 1px solid var(--admin-border);
 }
 .kicker {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 10px;
-  color: #5b6d8c;
+  color: var(--admin-muted);
   letter-spacing: 0.16em;
   text-transform: uppercase;
   margin-bottom: 6px;
@@ -264,14 +264,14 @@ function handleDelete() {
   font-size: 30px;
   font-weight: 600;
   line-height: 1.12;
-  color: #0d2240;
+  color: var(--admin-fg);
   letter-spacing: -0.012em;
   margin: 0 0 8px;
 }
 .title-input {
   background: transparent;
   border: none;
-  outline: 2px solid #1e3d6f;
+  outline: 2px solid var(--admin-accent);
   outline-offset: 2px;
   border-radius: 2px;
   width: 100%;
@@ -280,7 +280,7 @@ function handleDelete() {
   font-family: 'Source Serif 4', ui-serif, Georgia, serif;
   font-style: italic;
   font-size: 15px;
-  color: #4d4a3c;
+  color: var(--admin-muted);
   line-height: 1.5;
   margin: 0 0 14px;
   max-width: 60ch;
@@ -289,7 +289,7 @@ function handleDelete() {
 .dek-input {
   background: transparent;
   border: none;
-  outline: 2px solid #1e3d6f;
+  outline: 2px solid var(--admin-accent);
   outline-offset: 2px;
   border-radius: 2px;
   width: 100%;
@@ -298,7 +298,7 @@ function handleDelete() {
 .dateline {
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
-  color: #5b6d8c;
+  color: var(--admin-muted);
   letter-spacing: 0.08em;
   display: flex;
   gap: 10px;
@@ -315,38 +315,38 @@ function handleDelete() {
   align-items: center;
 }
 .chip {
-  background: white;
-  border: 1px solid #e5dfce;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   padding: 2px 10px;
   border-radius: 12px;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 11px;
-  color: #1e3d6f;
+  color: var(--admin-accent);
 }
 .chip-remove {
   background: transparent;
   border: none;
   margin-left: 4px;
   cursor: pointer;
-  color: #8a8675;
+  color: var(--admin-muted);
   font-size: 12px;
   padding: 0;
 }
-.chip-remove:hover { color: #a04848; }
+.chip-remove:hover { color: var(--admin-danger); }
 .chip-add {
   background: transparent;
-  color: #8a8675;
+  color: var(--admin-muted);
   cursor: pointer;
   border: 1px dashed #d4c890;
 }
 .chip-input {
-  background: white;
+  background: var(--admin-surface);
   border: 1px solid #d4c890;
   padding: 2px 10px;
   border-radius: 12px;
   font-family: ui-sans-serif;
   font-size: 11px;
-  color: #1e3d6f;
+  color: var(--admin-accent);
   outline: none;
   width: 90px;
 }
@@ -357,17 +357,17 @@ function handleDelete() {
   background: transparent;
   border: none;
   cursor: pointer;
-  color: #8a8675;
+  color: var(--admin-muted);
   font-size: 16px;
   padding: 0 6px;
 }
-.head-menu-trigger:hover { color: #1e3d6f; }
+.head-menu-trigger:hover { color: var(--admin-accent); }
 .head-menu {
   position: absolute;
   bottom: 38px;
   right: 16px;
-  background: white;
-  border: 1px solid #e5dfce;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
   padding: 4px 0;
@@ -382,10 +382,10 @@ function handleDelete() {
   border: none;
   padding: 6px 14px;
   font-size: 12px;
-  color: #2a2620;
+  color: var(--admin-fg);
   cursor: pointer;
   font-family: ui-sans-serif;
 }
-.head-menu button:hover { background: #f5f3ec; }
-.head-menu .danger { color: #a04848; border-top: 1px solid #ece8db; }
+.head-menu button:hover { background: var(--admin-accent-soft); }
+.head-menu .danger { color: var(--admin-danger); border-top: 1px solid var(--admin-border); }
 </style>

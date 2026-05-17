@@ -101,8 +101,8 @@ function handlePublish() {
 
 <style scoped>
 .tab-strip {
-  background: white;
-  border-bottom: 1px solid #ece8db;
+  background: var(--admin-surface);
+  border-bottom: 1px solid var(--admin-border);
   padding: 0 48px 0 24px;
   display: flex;
   align-items: center;
@@ -118,7 +118,7 @@ function handlePublish() {
   border: none;
   padding: 11px 0;
   margin-right: 26px;
-  color: #8a8675;
+  color: var(--admin-muted);
   border-bottom: 2px solid transparent;
   cursor: pointer;
   font-size: 11px;
@@ -129,13 +129,13 @@ function handlePublish() {
   gap: 6px;
 }
 .tab.active {
-  color: #1e3d6f;
-  border-bottom-color: #1e3d6f;
+  color: var(--admin-accent);
+  border-bottom-color: var(--admin-accent);
   font-weight: 600;
 }
 .tab .count {
-  background: #f5f3ec;
-  color: #5b6d8c;
+  background: var(--admin-accent-soft);
+  color: var(--admin-muted);
   border-radius: 8px;
   padding: 0 5px;
   font-size: 9px;
@@ -144,8 +144,8 @@ function handlePublish() {
 }
 .spacer { flex: 1; }
 .save-btn {
-  background: #1e3d6f;
-  color: white;
+  background: var(--admin-accent);
+  color: var(--admin-accent-fg);
   padding: 5px 14px;
   border: none;
   border-radius: 3px;
@@ -162,11 +162,11 @@ function handlePublish() {
 /* When a Publish button is present, the Save button becomes the secondary
    action — white with an outline so Publish reads as the primary action. */
 .save-btn-secondary {
-  background: white;
-  color: #1e3d6f;
-  border: 1px solid #d4dbe8;
+  background: var(--admin-surface);
+  color: var(--admin-accent);
+  border: 1px solid var(--admin-border);
   padding: 4px 12px;
 }
-.save-btn-secondary:disabled { background: #f5f3ec; color: #c0bba8; border-color: #e5dfce; }
+.save-btn-secondary:disabled { background: var(--admin-accent-soft); color: #c0bba8; border-color: var(--admin-border); }
 .publish-btn { margin-left: 8px; }
 </style>
