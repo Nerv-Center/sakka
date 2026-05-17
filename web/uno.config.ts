@@ -45,6 +45,7 @@ export default defineConfig({
     'i-carbon-subtract',
     'i-carbon-play',
     'i-carbon-chevron-down',
+    'i-carbon-chevron-right',
     'i-carbon-chat',
     'i-carbon-function',
     // Component editor group icons (applied via dynamic :class)

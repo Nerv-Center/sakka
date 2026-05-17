@@ -1,0 +1,169 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
+import { useAdminTheme } from '@/composables/useAdminTheme'
+import type { AdminThemeMode, AdminRailStyle } from '@/utils/admin-tokens'
+
+const { t } = useI18n()
+const { seed, mode, resolvedMode, railStyle, setSeed, setMode, setRailStyle, resetToDefaults } = useAdminTheme()
+
+const advancedOpen = ref(false)
+
+const modeOptions: { value: AdminThemeMode; label: string }[] = [
+  { value: 'auto', label: 'admin.theme.modeAuto' },
+  { value: 'light', label: 'admin.theme.modeLight' },
+  { value: 'dark', label: 'admin.theme.modeDark' },
+]
+
+const railOptions: { value: AdminRailStyle; label: string; desc: string }[] = [
+  { value: 'dark', label: 'admin.theme.railDark', desc: 'admin.theme.railDarkDesc' },
+  { value: 'follow', label: 'admin.theme.railFollow', desc: 'admin.theme.railFollowDesc' },
+]
+
+// Debounced seed apply for picker drag responsiveness
+let seedTimer: ReturnType<typeof setTimeout> | null = null
+function handleSeedChange(hex: string) {
+  if (seedTimer) clearTimeout(seedTimer)
+  seedTimer = setTimeout(() => setSeed(hex), 100)
+}
+</script>
+
+<template>
+  <div class="appearance-settings">
+    <!-- Mode -->
+    <section class="group">
+      <h3 class="group-label">{{ t('admin.theme.modeHeading') }}</h3>
+      <div class="mode-options" role="radiogroup" :aria-label="t('admin.theme.modeHeading')">
+        <label
+          v-for="opt in modeOptions"
+          :key="opt.value"
+          class="mode-option"
+          :class="{ active: mode === opt.value }"
+        >
+          <input
+            type="radio"
+            :checked="mode === opt.value"
+            :value="opt.value"
+            name="admin-theme-mode"
+            @change="setMode(opt.value)"
+          />
+          <span>{{ t(opt.label) }}</span>
+        </label>
+      </div>
+      <p class="hint">{{ t('admin.theme.modeCurrentlyResolved', { resolved: t(`admin.theme.mode${resolvedMode.charAt(0).toUpperCase() + resolvedMode.slice(1)}`) }) }}</p>
+    </section>
+
+    <!-- Seed -->
+    <section class="group">
+      <h3 class="group-label">{{ t('admin.theme.seedHeading') }}</h3>
+      <ColorSeedInput
+        :model-value="seed"
+        @update:model-value="handleSeedChange"
+      />
+      <p class="hint">{{ t('admin.theme.seedHint') }}</p>
+    </section>
+
+    <!-- Advanced (collapsible) -->
+    <section class="group">
+      <button class="advanced-toggle" @click="advancedOpen = !advancedOpen">
+        <span class="i-carbon-chevron-right" :class="{ rotated: advancedOpen }"></span>
+        {{ t('admin.theme.advanced') }}
+      </button>
+      <div v-if="advancedOpen" class="advanced-content">
+        <h4 class="sub-label">{{ t('admin.theme.railStyleHeading') }}</h4>
+        <div class="rail-options" role="radiogroup" :aria-label="t('admin.theme.railStyleHeading')">
+          <label
+            v-for="opt in railOptions"
+            :key="opt.value"
+            class="rail-option"
+            :class="{ active: railStyle === opt.value }"
+          >
+            <input
+              type="radio"
+              :checked="railStyle === opt.value"
+              :value="opt.value"
+              name="admin-rail-style"
+              @change="setRailStyle(opt.value)"
+            />
+            <div>
+              <div class="rail-option-label">{{ t(opt.label) }}</div>
+              <div class="rail-option-desc">{{ t(opt.desc) }}</div>
+            </div>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Reset -->
+    <button class="reset-btn" @click="resetToDefaults">
+      {{ t('admin.theme.reset') }}
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.appearance-settings { display: flex; flex-direction: column; gap: 22px; padding: 4px 0; }
+.group { display: flex; flex-direction: column; gap: 10px; }
+.group-label {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #5b6d8c;
+  margin: 0 0 4px;
+}
+.sub-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #2a2620;
+  margin: 0 0 6px;
+}
+.mode-options, .rail-options { display: flex; flex-direction: column; gap: 6px; }
+.mode-option, .rail-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  border: 1px solid #ece8db;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #1a1813;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.mode-option:hover, .rail-option:hover { border-color: #1e3d6f; background: #f5f3ec; }
+.mode-option.active, .rail-option.active { border-color: #1e3d6f; background: #f5f3ec; color: #1e3d6f; font-weight: 500; }
+.mode-option input, .rail-option input { margin-top: 1px; }
+.rail-option-label { font-size: 13px; }
+.rail-option-desc { font-size: 11px; color: #8a8675; margin-top: 2px; }
+.hint { font-size: 11px; color: #8a8675; margin: 4px 0 0; font-style: italic; }
+.advanced-toggle {
+  background: transparent;
+  border: none;
+  color: #5b6b7a;
+  cursor: pointer;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.advanced-toggle:hover { color: #1e3d6f; }
+.advanced-toggle .i-carbon-chevron-right { transition: transform 0.12s; font-size: 12px; }
+.advanced-toggle .i-carbon-chevron-right.rotated { transform: rotate(90deg); }
+.advanced-content { padding: 10px 0 0 18px; display: flex; flex-direction: column; gap: 10px; }
+.reset-btn {
+  align-self: flex-start;
+  background: white;
+  border: 1px solid #d4dbe8;
+  color: #5b6b7a;
+  padding: 6px 14px;
+  border-radius: 3px;
+  font-size: 11px;
+  cursor: pointer;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.reset-btn:hover { background: #f5f3ec; color: #1e3d6f; }
+</style>

@@ -193,7 +193,21 @@
   "admin": {
     "theme": {
       "seedSwatchLabel": "Seed color swatch",
-      "seedHexLabel": "Seed color hex value"
+      "seedHexLabel": "Seed color hex value",
+      "modeHeading": "Theme mode",
+      "modeAuto": "Auto (follows your OS preference)",
+      "modeLight": "Light",
+      "modeDark": "Dark",
+      "modeCurrentlyResolved": "Currently: {resolved}",
+      "seedHeading": "Seed color",
+      "seedHint": "All other admin colors are derived from this seed.",
+      "advanced": "Advanced",
+      "railStyleHeading": "Rail style",
+      "railDark": "Always dark",
+      "railDarkDesc": "Default — left rail stays dark in both modes (matches VS Code / Linear style).",
+      "railFollow": "Follow theme",
+      "railFollowDesc": "Rail flips light/dark with the resolved theme mode.",
+      "reset": "Reset to defaults (Hokusai blue, Auto)"
     }
   }
 }
