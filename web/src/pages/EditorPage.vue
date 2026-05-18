@@ -25,6 +25,7 @@ import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { countWords } from '@/utils/word-count'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import { ensureSakkaImport } from '@/editor/ensureImport'
 import ImageEditPanel from '@/components/editor/ImageEditPanel.vue'
@@ -484,9 +485,7 @@ const formattedLastSaved = computed(() => {
   return `saved ${formatRelative(new Date(lastSavedAt.value).toISOString())}`
 })
 
-const wordCount = computed(() =>
-  (body.value || '').trim().split(/\s+/).filter(Boolean).length
-)
+const wordCount = computed(() => countWords(body.value || ''))
 
 const attachmentsCount = computed(() => {
   const refs = new Set<string>()
