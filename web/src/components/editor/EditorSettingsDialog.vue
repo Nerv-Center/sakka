@@ -98,13 +98,41 @@ function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, 
 // Tab state
 type SettingsTab = 'layout' | 'editor' | 'appearance'
 const activeTab = ref<SettingsTab>('layout')
+
+const categories: { key: SettingsTab; label: string; icon: string }[] = [
+  { key: 'layout',     label: 'Layout',     icon: 'i-carbon-template' },
+  { key: 'editor',     label: 'Editor',     icon: 'i-carbon-text-font' },
+  { key: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette' },
+]
 </script>
 
 <template>
-  <EditorDialog title="Editor Settings" size="lg" @close="emit('close')">
-    <div class="space-y-5">
-      <!-- Live layout preview -->
-      <div class="rounded-lg border border-gray-200 bg-gray-50/50 p-3">
+  <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
+    <div class="flex h-full min-h-0">
+      <!-- Left nav: category list. Each category mounts its own settings
+           section in the right pane. Search-across-settings will live in
+           this nav as a follow-up. -->
+      <nav class="w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
+        <button
+          v-for="cat in categories"
+          :key="cat.key"
+          class="flex items-center gap-2 w-full text-left px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
+          :class="activeTab === cat.key
+            ? 'border-l-indigo-500 bg-indigo-50 text-indigo-700 font-medium'
+            : 'border-l-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700'"
+          @click="activeTab = cat.key"
+        >
+          <span :class="cat.icon" class="text-[13px] shrink-0"></span>
+          <span>{{ cat.label }}</span>
+        </button>
+      </nav>
+
+      <!-- Right content: scrollable. Each category's content lives inside
+           its own v-if block; the old live-layout preview is now scoped
+           to the Layout category instead of always being visible. -->
+      <div class="flex-1 min-w-0 overflow-y-auto px-5 py-4 space-y-5">
+      <!-- Live layout preview — only relevant for Layout settings -->
+      <div v-if="activeTab === 'layout'" class="rounded-lg border border-gray-200 bg-gray-50/50 p-3">
         <!-- Window chrome row: pinned rails sit outside the editor frame -->
         <div class="flex gap-1" style="height: 110px">
           <!-- Pinned outline (left, window chrome) -->
@@ -194,37 +222,6 @@ const activeTab = ref<SettingsTab>('layout')
             <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
           </div>
         </div>
-      </div>
-
-      <!-- Tab strip -->
-      <div class="flex border-b border-gray-200 -mx-4 px-4">
-        <button
-          class="px-4 py-2 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
-          :class="activeTab === 'layout'
-            ? 'border-b-indigo-500 text-indigo-600 font-medium'
-            : 'border-b-transparent text-gray-400 hover:text-gray-600'"
-          @click="activeTab = 'layout'"
-        >
-          Layout
-        </button>
-        <button
-          class="px-4 py-2 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
-          :class="activeTab === 'editor'
-            ? 'border-b-indigo-500 text-indigo-600 font-medium'
-            : 'border-b-transparent text-gray-400 hover:text-gray-600'"
-          @click="activeTab = 'editor'"
-        >
-          Editor
-        </button>
-        <button
-          class="px-4 py-2 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
-          :class="activeTab === 'appearance'
-            ? 'border-b-indigo-500 text-indigo-600 font-medium'
-            : 'border-b-transparent text-gray-400 hover:text-gray-600'"
-          @click="activeTab = 'appearance'"
-        >
-          Appearance
-        </button>
       </div>
 
       <!-- Layout tab -->
@@ -345,6 +342,7 @@ const activeTab = ref<SettingsTab>('layout')
           </div>
         </div>
       </div>
-    </div>
+      </div><!-- /right content -->
+    </div><!-- /flex split -->
   </EditorDialog>
 </template>
