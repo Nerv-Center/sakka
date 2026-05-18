@@ -169,7 +169,11 @@
     },
     "outlinePanel": {
       "title": "Outline",
-      "empty": "Add a heading (= for H1) to see the outline."
+      "empty": "Add a heading (= for H1) to see the outline.",
+      "emptyTitle": "No headings yet",
+      "emptyHintBefore": "Start a line with",
+      "emptyHintExample": "Your heading",
+      "emptyHintAfter": "to add one."
     },
     "publishModal": {
       "titlePublish": "Publish post?",

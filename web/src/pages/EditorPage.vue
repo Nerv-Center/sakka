@@ -90,6 +90,30 @@ const showRightRail = ref(false)
 const outlineSide = ref<'left' | 'right'>(
   (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
 )
+// Outline rail placement:
+//   - 'inline'   — docked in the editor's column flow (shares editor space)
+//   - 'floating' — overlay anchored to the editor body, dismissed by click/Escape
+//   - 'pinned'   — window-chrome column beside the LeftAppRail, always visible
+// Storage key preserved from the older EditorSidebar implementation so existing
+// user prefs carry over.
+const outlinePlacement = ref<'inline' | 'floating' | 'pinned'>(
+  (() => {
+    const raw = localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE)
+    return raw === 'floating' || raw === 'pinned' ? raw : 'inline'
+  })()
+)
+
+// Escape-to-close for the floating overlay. Only active while the overlay
+// is open; otherwise we'd swallow Escape from other components.
+function onFloatingOutlineEscape(e: KeyboardEvent) {
+  if (e.key === 'Escape') showRightRail.value = false
+}
+watch([showRightRail, outlinePlacement], ([show, placement]) => {
+  const shouldListen = show && placement === 'floating'
+  document.removeEventListener('keydown', onFloatingOutlineEscape)
+  if (shouldListen) document.addEventListener('keydown', onFloatingOutlineEscape)
+})
+onBeforeUnmount(() => document.removeEventListener('keydown', onFloatingOutlineEscape))
 const avatarMenuOpen = ref(false)
 
 const userInitial = computed(() => {
@@ -459,25 +483,32 @@ const saveStateForRail = computed<'saved' | 'dirty' | 'error'>(() => {
 })
 
 // Cursor line number (1-based) for outline panel
-const cursorLine = computed(() => {
-  const view = editorView.value
-  if (!view) return 1
-  try {
-    return view.state.doc.lineAt(cursorPos.value).number
-  } catch {
-    return 1
-  }
-})
+// cursorPos is a {line, col, selected} object from useCodemirror — the line
+// number is right there. The previous version passed the whole object into
+// doc.lineAt() (which expects a numeric position) so it always threw and the
+// fallback pinned cursorLine to 1, freezing the outline's active item on the
+// first heading.
+const cursorLine = computed(() => cursorPos.value?.line ?? 1)
 
 function handleJumpToLine(line: number) {
   const view = editorView.value
   if (!view) return
   const targetLine = view.state.doc.line(line)
-  view.dispatch({
-    selection: { anchor: targetLine.from },
-    scrollIntoView: true,
-  })
+  // Move the cursor without CM's instant scroll, then smooth-scroll the
+  // editor's scroll container to the target's vertical position. We do
+  // this manually instead of relying on a global `scroll-behavior: smooth`
+  // so autocomplete/search/etc. retain their instant-scroll feel.
+  view.dispatch({ selection: { anchor: targetLine.from } })
   view.focus()
+  const coords = view.coordsAtPos(targetLine.from)
+  if (coords) {
+    const scroller = view.scrollDOM
+    const scrollerRect = scroller.getBoundingClientRect()
+    // Place the target line ~60px below the scroller's top edge so it's
+    // visually settled rather than hugging the top.
+    const targetTop = scroller.scrollTop + (coords.top - scrollerRect.top) - 60
+    scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
+  }
 }
 
 const formattedLastSaved = computed(() => {
@@ -572,6 +603,8 @@ function syncSettings() {
   wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
   fontSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10)
   outlineSide.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
+  const placementRaw = localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE)
+  outlinePlacement.value = placementRaw === 'floating' || placementRaw === 'pinned' ? placementRaw : 'inline'
 }
 
 
@@ -713,6 +746,15 @@ async function loadHistory() {
       @enter-focus="enterFocus('editor')"
       @open-prefs="openDialog = 'editor-settings'"
       @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
+    />
+
+    <!-- Pinned outline (left side, window chrome) -->
+    <OutlinePanel
+      v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left'"
+      side="left"
+      :body="body"
+      :cursor-line="cursorLine"
+      @jump-to-line="handleJumpToLine"
     />
 
     <!-- Main column: everything that was previously root content -->
@@ -877,9 +919,9 @@ async function loadHistory() {
 
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden relative">
-      <!-- Outline rail (left position) -->
+      <!-- Outline rail (left position, inline mode) -->
       <OutlinePanel
-        v-if="showRightRail && !focusMode && outlineSide === 'left'"
+        v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'left'"
         side="left"
         :body="body"
         :cursor-line="cursorLine"
@@ -1010,16 +1052,46 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Outline rail (right position) -->
+      <!-- Outline rail (right position, inline mode) -->
       <OutlinePanel
-        v-if="showRightRail && !focusMode && outlineSide === 'right'"
+        v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'right'"
         side="right"
         :body="body"
         :cursor-line="cursorLine"
         @jump-to-line="handleJumpToLine"
       />
-
     </div>
+
+    <!-- Pinned outline (right side, window chrome) -->
+    <OutlinePanel
+      v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'"
+      side="right"
+      :body="body"
+      :cursor-line="cursorLine"
+      @jump-to-line="handleJumpToLine"
+    />
+
+    <!-- Floating outline (overlays content, VS Code-style) -->
+    <Teleport to="body">
+      <template v-if="showRightRail && !focusMode && outlinePlacement === 'floating'">
+        <div
+          class="floating-sidebar-backdrop"
+          @click="showRightRail = false"
+        ></div>
+        <aside
+          class="floating-sidebar"
+          :class="`side-${outlineSide}`"
+          role="complementary"
+        >
+          <OutlinePanel
+            :side="outlineSide"
+            :body="body"
+            :cursor-line="cursorLine"
+            @jump-to-line="handleJumpToLine"
+          />
+        </aside>
+      </template>
+    </Teleport>
 
     <!-- Status bar -->
     <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
@@ -1088,6 +1160,42 @@ async function loadHistory() {
 </template>
 
 <style>
+/* Floating outline (VS Code-style sidebar overlay).
+   Teleported to body so it escapes the editor's nested overflow:hidden
+   ancestors. Position offsets are relative to viewport — top below the
+   topbar (~48px), left after the rail (~52px) when docked-left.
+   Backdrop captures clicks outside the panel to close it. */
+.floating-sidebar-backdrop {
+  position: fixed;
+  top: 48px;
+  left: 52px;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+}
+.floating-sidebar {
+  position: fixed;
+  top: 48px;
+  bottom: 0;
+  width: 260px;
+  background: var(--admin-surface);
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 0 0 1px var(--admin-border),
+              0 16px 48px -8px rgba(0, 0, 0, 0.35);
+}
+.floating-sidebar.side-left { left: 52px; }
+.floating-sidebar.side-right { right: 0; }
+/* OutlinePanel ships with its own fixed width + side borders for the
+   inline (docked) mode. Inside the floating shell we want it to fill
+   the shell, and the shell's elevation already provides the boundary. */
+.floating-sidebar .outline-panel {
+  width: 100% !important;
+  border-left: none !important;
+  border-right: none !important;
+}
+
 .cm-mergeView {
   height: 100%;
 }

@@ -29,40 +29,41 @@ test.describe.serial('Floating sidebar', () => {
     await page.goto(`/_kanri/editor/example/general/${SLUG}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Set sidebar to floating mode via localStorage, then toggle it open
+    // Set sidebar to floating mode via localStorage, then toggle it open.
+    // Reload so the EditorPage picks up the new placement preference at mount.
     await page.evaluate(() => localStorage.setItem('sakka-sidebar-mode', 'floating'))
+    await page.reload()
+    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-    // Click the sidebar toggle button
-    const sidebarBtn = page.locator('button[title="Open sidebar"]').or(
-      page.locator('button[title="Close sidebar"]')
-    ).first()
-    await sidebarBtn.click()
+    // Click the outline rail toggle in the left rail (stable testid).
+    const railToggle = page.locator('[data-testid="left-rail-rail"]')
+    await railToggle.click()
 
-    // The floating sidebar should be visible (Teleported to body)
+    // The floating sidebar should be visible (Teleported to body).
     const sidebar = page.locator('.floating-sidebar')
     await expect(sidebar).toBeVisible({ timeout: 3_000 })
 
-    // The toolbar's "Back to posts" button should still be visible and clickable
-    // (not covered by the sidebar)
-    const backBtn = page.locator('button[title="Back to posts"]')
-    await expect(backBtn).toBeVisible()
+    // The top bar's search input is always rendered and lives in the top bar
+    // (which must stay above the floating overlay, not covered by it).
+    const topBarSearch = page.locator('[data-testid="top-bar-search"]')
+    await expect(topBarSearch).toBeVisible()
 
-    // Verify the sidebar uses position:fixed (not absolute inside the editor)
+    // Verify the sidebar uses position:fixed (not absolute inside the editor).
     const position = await sidebar.evaluate(el => getComputedStyle(el).position)
     expect(position).toBe('fixed')
 
-    // The sidebar's top should be > 0 (below the toolbar, not at viewport top)
+    // The sidebar's top should be > 0 (below the top bar, not at viewport top).
     const sidebarBox = await sidebar.boundingBox()
     expect(sidebarBox).not.toBeNull()
     expect(sidebarBox!.y).toBeGreaterThan(0)
 
-    // The toolbar should be above the sidebar
-    const toolbarBox = await backBtn.boundingBox()
-    expect(toolbarBox).not.toBeNull()
-    expect(toolbarBox!.y).toBeLessThan(sidebarBox!.y)
+    // The top bar should be above the sidebar.
+    const topBarBox = await topBarSearch.boundingBox()
+    expect(topBarBox).not.toBeNull()
+    expect(topBarBox!.y).toBeLessThan(sidebarBox!.y)
 
-    // Close sidebar
-    await page.locator('.floating-sidebar-backdrop').click()
+    // Click the backdrop to close.
+    await page.locator('.floating-sidebar-backdrop').click({ position: { x: 5, y: 5 } })
     await expect(sidebar).not.toBeVisible()
   })
 })

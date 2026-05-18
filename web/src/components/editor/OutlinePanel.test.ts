@@ -1,0 +1,79 @@
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '../../i18n/locales/en.json'
+import OutlinePanel from './OutlinePanel.vue'
+
+const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
+
+function makeWrapper(body: string, cursorLine = 1) {
+  return mount(OutlinePanel, {
+    props: { body, cursorLine },
+    global: { plugins: [i18n] },
+  })
+}
+
+describe('OutlinePanel — heading levels', () => {
+  it('renders items at levels 1 through 6 with matching CSS classes', () => {
+    // Pad with body content between headings so line numbers stay sane in fixtures.
+    const body = '= H1\n== H2\n=== H3\n==== H4\n===== H5\n====== H6'
+    const w = makeWrapper(body)
+    const items = w.findAll('.item')
+    expect(items).toHaveLength(6)
+    expect(items[0].classes()).toContain('level-1')
+    expect(items[1].classes()).toContain('level-2')
+    expect(items[2].classes()).toContain('level-3')
+    expect(items[3].classes()).toContain('level-4')
+    expect(items[4].classes()).toContain('level-5')
+    expect(items[5].classes()).toContain('level-6')
+  })
+})
+
+describe('OutlinePanel — active path emphasis', () => {
+  it('marks ancestors of the active item with in-path when cursor is in a deep heading', () => {
+    // H1 at line 1, H2 at line 2, H3 at line 3 — put the cursor right on H3.
+    const body = '= Top\n== Middle\n=== Leaf'
+    const w = makeWrapper(body, 3)
+    const items = w.findAll('.item')
+
+    // Leaf is active.
+    expect(items[2].classes()).toContain('active')
+    expect(items[2].classes()).not.toContain('in-path')
+    // Ancestors carry the in-path marker but NOT active.
+    expect(items[0].classes()).toContain('in-path')
+    expect(items[0].classes()).not.toContain('active')
+    expect(items[1].classes()).toContain('in-path')
+    expect(items[1].classes()).not.toContain('active')
+  })
+
+  it('only marks strictly-shallower ancestors, not sibling headings at the same level', () => {
+    // Two h2s at lines 2 and 3, cursor inside the second one. The first h2 is
+    // not an ancestor — it's a sibling — so it must NOT get the in-path mark.
+    const body = '= Top\n== First sibling\n== Second sibling'
+    const w = makeWrapper(body, 3)
+    const items = w.findAll('.item')
+    expect(items[2].classes()).toContain('active')
+    expect(items[0].classes()).toContain('in-path') // h1 ancestor
+    expect(items[1].classes()).not.toContain('in-path') // sibling, not ancestor
+  })
+
+  it('produces no in-path when nothing is active (cursor before first heading)', () => {
+    const body = 'plain text before any heading\n= H1\n== H2'
+    const w = makeWrapper(body, 1)
+    const items = w.findAll('.item')
+    expect(items.every(it => !it.classes().includes('in-path'))).toBe(true)
+    expect(items.every(it => !it.classes().includes('active'))).toBe(true)
+  })
+})
+
+describe('OutlinePanel — empty state', () => {
+  it('shows the syntax-hint nudge when there are no headings', () => {
+    const w = makeWrapper('just text\nno headings here')
+    expect(w.find('.empty').exists()).toBe(true)
+    expect(w.find('.empty-title').text()).toContain('No headings')
+    // The hint includes a code-styled example so users see the heading syntax.
+    const code = w.find('.empty-code')
+    expect(code.exists()).toBe(true)
+    expect(code.text()).toMatch(/^=\s/)
+  })
+})
