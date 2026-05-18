@@ -171,3 +171,75 @@ describe('OutlinePanel — collapse/expand', () => {
     expect(w.findAll('.item').map(i => i.text())).toEqual(['Sliced'])
   })
 })
+
+describe('OutlinePanel — keyboard navigation', () => {
+  const body = '= Apples\n== Sliced\n== Whole\n= Bananas\n== Yellow\n== Green'
+
+  it('renders the items list with role=tree and items with role=treeitem', () => {
+    const w = makeWrapper(body)
+    expect(w.find('[role="tree"]').exists()).toBe(true)
+    expect(w.findAll('[role="treeitem"]')).toHaveLength(6)
+  })
+
+  it('parent items expose aria-expanded; leaf items omit it', () => {
+    const w = makeWrapper(body)
+    const items = w.findAll('[role="treeitem"]')
+    // Apples is a parent — aria-expanded="true" by default.
+    expect(items[0].attributes('aria-expanded')).toBe('true')
+    // Sliced is a leaf — no aria-expanded.
+    expect(items[1].attributes('aria-expanded')).toBeUndefined()
+  })
+
+  it('ArrowDown advances focus through the visible items (first press moves to idx 0)', async () => {
+    const w = makeWrapper(body)
+    const tree = w.find('[role="tree"]')
+    await tree.trigger('keydown', { key: 'ArrowDown' })
+    expect((w.vm as any).focusedIdx).toBe(0)
+    await tree.trigger('keydown', { key: 'ArrowDown' })
+    expect((w.vm as any).focusedIdx).toBe(1)
+  })
+
+  it('ArrowUp moves focus back, ArrowUp on first item stays at first', async () => {
+    const w = makeWrapper(body)
+    const tree = w.find('[role="tree"]')
+    await tree.trigger('keydown', { key: 'ArrowDown' })  // -> 0
+    await tree.trigger('keydown', { key: 'ArrowDown' })  // -> 1
+    await tree.trigger('keydown', { key: 'ArrowDown' })  // -> 2
+    await tree.trigger('keydown', { key: 'ArrowUp' })    // -> 1
+    expect((w.vm as any).focusedIdx).toBe(1)
+    await tree.trigger('keydown', { key: 'ArrowUp' })    // -> 0
+    await tree.trigger('keydown', { key: 'ArrowUp' })    // already 0; stays
+    expect((w.vm as any).focusedIdx).toBe(0)
+  })
+
+  it('Home jumps to first, End jumps to last', async () => {
+    const w = makeWrapper(body)
+    const tree = w.find('[role="tree"]')
+    await tree.trigger('keydown', { key: 'End' })
+    expect((w.vm as any).focusedIdx).toBe(5)
+    await tree.trigger('keydown', { key: 'Home' })
+    expect((w.vm as any).focusedIdx).toBe(0)
+  })
+
+  it('Enter on a focused item emits jump-to-line for that line', async () => {
+    const w = makeWrapper(body)
+    const tree = w.find('[role="tree"]')
+    await tree.trigger('keydown', { key: 'ArrowDown' })  // -> Apples (line 1)
+    await tree.trigger('keydown', { key: 'ArrowDown' })  // -> Sliced (line 2)
+    await tree.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('jump-to-line')?.[0]).toEqual([2])
+  })
+
+  it('ArrowRight expands a collapsed parent; ArrowLeft collapses an expanded one', async () => {
+    const w = makeWrapper(body)
+    const tree = w.find('[role="tree"]')
+    // Bring focus onto Apples (idx 0) first.
+    await tree.trigger('keydown', { key: 'ArrowDown' })
+    // ArrowLeft collapses Apples (an expanded parent).
+    await tree.trigger('keydown', { key: 'ArrowLeft' })
+    expect(w.findAll('.item')).toHaveLength(4)
+    // ArrowRight expands again.
+    await tree.trigger('keydown', { key: 'ArrowRight' })
+    expect(w.findAll('.item')).toHaveLength(6)
+  })
+})

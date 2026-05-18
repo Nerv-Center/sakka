@@ -98,6 +98,78 @@ const visibleItems = computed(() => {
 
 const listEl = ref<HTMLElement | null>(null)
 
+// Roving-tabindex focus state for keyboard navigation. -1 means no
+// tree item currently holds focus (focus is on search, the editor,
+// or outside the panel entirely).
+const focusedIdx = ref(-1)
+const itemEls = ref<(HTMLElement | null)[]>([])
+
+function focusItem(idx: number) {
+  const visible = visibleItems.value
+  if (idx < 0 || idx >= visible.length) return
+  focusedIdx.value = idx
+  // Wait a tick so the [tabindex] attribute is up-to-date before focus().
+  nextTick(() => itemEls.value[idx]?.focus())
+}
+
+function onTreeKeydown(e: KeyboardEvent) {
+  const visible = visibleItems.value
+  if (visible.length === 0) return
+  const i = focusedIdx.value
+  const item = i >= 0 ? visible[i] : null
+
+  switch (e.key) {
+    case 'ArrowDown':
+      e.preventDefault()
+      focusItem(Math.min(i + 1, visible.length - 1))
+      break
+    case 'ArrowUp':
+      e.preventDefault()
+      focusItem(Math.max(i - 1, 0))
+      break
+    case 'Home':
+      e.preventDefault()
+      focusItem(0)
+      break
+    case 'End':
+      e.preventDefault()
+      focusItem(visible.length - 1)
+      break
+    case 'Enter':
+      // Browser default would already activate the button — but we
+      // intercept so behavior is identical whether the cursor moved via
+      // arrows (no click) or was clicked.
+      if (item) {
+        e.preventDefault()
+        emit('jump-to-line', item.line)
+      }
+      break
+    case 'Escape':
+      e.preventDefault()
+      ;(itemEls.value[i] ?? null)?.blur()
+      focusedIdx.value = -1
+      break
+    case 'ArrowLeft':
+      if (item && hasChildren.value.has(item.line) && !collapsedLines.value.has(item.line)) {
+        e.preventDefault()
+        toggleCollapse(item.line)
+      }
+      break
+    case 'ArrowRight':
+      if (item && hasChildren.value.has(item.line) && collapsedLines.value.has(item.line)) {
+        e.preventDefault()
+        toggleCollapse(item.line)
+      }
+      break
+  }
+}
+
+// When the visible list changes (filter or collapse), the focused index
+// may now point past the end or to a different item. Clamp it.
+watch(visibleItems, (next) => {
+  if (focusedIdx.value >= next.length) focusedIdx.value = next.length - 1
+})
+
 // Auto-scroll the active item into view when it changes
 watch(activeIdx, async () => {
   await nextTick()
@@ -141,7 +213,7 @@ watch(activeIdx, async () => {
         <span class="i-carbon-close" aria-hidden="true"></span>
       </button>
     </div>
-    <div ref="listEl" class="items">
+    <div ref="listEl" class="items" role="tree" :aria-label="t('editor.outlinePanel.title')" @keydown="onTreeKeydown">
       <div v-if="items.length === 0" class="empty">
         <p class="empty-title">{{ t('editor.outlinePanel.emptyTitle') }}</p>
         <p class="empty-hint">
@@ -158,6 +230,12 @@ watch(activeIdx, async () => {
         v-for="(item, idx) in visibleItems"
         :key="`${item.line}-${item.text}`"
         :data-testid="`outline-item-${idx}`"
+        :ref="(el) => itemEls[idx] = (el as HTMLElement | null)"
+        role="treeitem"
+        :aria-level="item.level"
+        :aria-selected="item === activeItem"
+        :aria-expanded="hasChildren.has(item.line) ? !collapsedLines.has(item.line) : undefined"
+        :tabindex="focusedIdx === idx || (focusedIdx === -1 && idx === 0) ? 0 : -1"
         class="item"
         :class="[
           `level-${item.level}`,
@@ -165,6 +243,7 @@ watch(activeIdx, async () => {
         ]"
         :title="item.text"
         @click="emit('jump-to-line', item.line)"
+        @focus="focusedIdx = idx"
       ><span
           v-if="hasChildren.has(item.line)"
           class="item-chevron"
