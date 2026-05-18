@@ -108,7 +108,7 @@ const categories: { key: SettingsTab; label: string; icon: string }[] = [
 
 <template>
   <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
-    <div class="flex h-full min-h-0">
+    <div class="flex-1 flex min-h-0">
       <!-- Left nav: category list. Each category mounts its own settings
            section in the right pane. Below the sm breakpoint the nav
            collapses to icon-only (label hidden, narrow column) so the

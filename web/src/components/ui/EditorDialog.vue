@@ -52,7 +52,7 @@ function onKeydown(e: KeyboardEvent) {
             <div class="i-carbon-close text-sm"></div>
           </button>
         </div>
-        <div :class="flushBody ? 'flex-1 min-h-0' : 'px-4 py-4 overflow-y-auto'">
+        <div :class="flushBody ? 'flex-1 min-h-0 flex flex-col' : 'px-4 py-4 overflow-y-auto'">
           <slot />
         </div>
       </div>
