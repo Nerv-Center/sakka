@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAdminTheme } from '@/composables/useAdminTheme'
+import type { AdminThemeMode } from '@/utils/admin-tokens'
 
 defineProps<{
   saveState: 'saved' | 'dirty' | 'error'
@@ -20,6 +23,27 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const { mode, resolvedMode, setMode } = useAdminTheme()
+
+// Auto → Light → Dark → Auto. Auto shows a contrast glyph; explicit
+// modes show their literal icon so users can tell at a glance.
+const THEME_CYCLE: AdminThemeMode[] = ['auto', 'light', 'dark']
+const themeIcon = computed(() => ({
+  auto:  'i-carbon-contrast',
+  light: 'i-carbon-sun',
+  dark:  'i-carbon-asleep',
+}[mode.value]))
+const themeTitle = computed(() => {
+  if (mode.value === 'auto') {
+    return t('editor.rail.theme.auto', { resolved: t(`editor.rail.theme.${resolvedMode.value}`) })
+  }
+  return t(`editor.rail.theme.${mode.value}`)
+})
+function cycleTheme() {
+  const i = THEME_CYCLE.indexOf(mode.value)
+  setMode(THEME_CYCLE[(i + 1) % THEME_CYCLE.length])
+}
 </script>
 
 <template>
@@ -92,6 +116,16 @@ const { t } = useI18n()
     </button>
 
     <div class="flex-1"></div>
+
+    <button
+      data-testid="left-rail-theme"
+      class="rail-btn"
+      :title="themeTitle"
+      :aria-label="themeTitle"
+      @click="cycleTheme"
+    >
+      <div :class="themeIcon" class="text-lg"></div>
+    </button>
 
     <button
       data-testid="left-rail-prefs"

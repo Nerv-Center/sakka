@@ -56,7 +56,12 @@
       "focus": "Focus mode",
       "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
       "prefs": "Editor preferences",
-      "account": "Account"
+      "account": "Account",
+      "theme": {
+        "auto": "Theme: Auto (currently {resolved}) — click for Light",
+        "light": "Theme: Light — click for Dark",
+        "dark": "Theme: Dark — click for Auto"
+      }
     },
     "topBar": {
       "searchPlaceholder": "Search posts, media, settings…",

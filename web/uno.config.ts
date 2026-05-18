@@ -63,6 +63,10 @@ export default defineConfig({
     'i-carbon-document-pdf',
     'i-carbon-zip',
     'i-carbon-document',
+    // Left-rail theme cycle icons (applied via computed :class)
+    'i-carbon-contrast',
+    'i-carbon-sun',
+    'i-carbon-asleep',
     // Settings tab icons (applied via dynamic :class from sections.ts)
     'i-carbon-settings',
     'i-carbon-settings-adjust',
