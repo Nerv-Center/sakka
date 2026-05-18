@@ -549,4 +549,44 @@ describe('useDraftAutosave', () => {
       expect(autosave.pendingDraft.value).toBeNull()
     })
   })
+
+  // ── intervalMs option (per-mode autosave cadence) ─────────────────
+
+  describe('intervalMs', () => {
+    it('uses the default 2000ms when no intervalMs ref is provided', () => {
+      const fields = makeFields()
+      const autosave = useDraftAutosave(fields)
+      fields.title.value = 'Hi'
+      autosave.scheduleAutosave()
+      vi.advanceTimersByTime(1999)
+      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      vi.advanceTimersByTime(1)
+      expect(localStorage.getItem('sakka:draft:new')).not.toBeNull()
+    })
+
+    it('fires at 500ms when intervalMs=500 (notes-mode cadence)', () => {
+      const fields = makeFields()
+      const intervalMs = ref(500)
+      const autosave = useDraftAutosave(fields, { intervalMs })
+      fields.title.value = 'Quick'
+      autosave.scheduleAutosave()
+      vi.advanceTimersByTime(499)
+      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      vi.advanceTimersByTime(1)
+      expect(localStorage.getItem('sakka:draft:new')).not.toBeNull()
+    })
+
+    it('respects a changed intervalMs on the next schedule call', () => {
+      const fields = makeFields()
+      const intervalMs = ref(2000)
+      const autosave = useDraftAutosave(fields, { intervalMs })
+      fields.title.value = 'First'
+      autosave.scheduleAutosave()
+      // Caller flips intervalMs (e.g., user navigated to a notes space)
+      intervalMs.value = 500
+      autosave.scheduleAutosave()  // re-schedule with new interval
+      vi.advanceTimersByTime(500)
+      expect(localStorage.getItem('sakka:draft:new')).not.toBeNull()
+    })
+  })
 })

@@ -194,7 +194,13 @@ const {
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
 
-const autosaveIntervalMs = ref(parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL) ?? '2000', 10))
+// Autosave cadence: user override (set via Settings) wins. Otherwise default
+// per kind — notes feel right at 500ms (live-feel), blog/wiki at 2000ms.
+const _autosaveUserOverride = localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL)
+const autosaveIntervalMs = computed(() => {
+  if (_autosaveUserOverride !== null) return parseInt(_autosaveUserOverride, 10)
+  return isNotesMode.value ? 500 : 2000
+})
 const draftAutosave = useDraftAutosave({
   title, body, tags, summary, draft, slug,
   selectedSpace, selectedCategory, isNew,
