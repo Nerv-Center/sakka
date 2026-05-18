@@ -107,6 +107,18 @@ describe('EditorTabStrip', () => {
     expect(w.emitted('schedule')).toBeUndefined()
   })
 
+  it('hides both Save and Publish buttons when showSaveActions=false (notes mode)', () => {
+    const w = makeWrapper({ showSaveActions: false })
+    expect(w.find('[data-testid="tab-save-btn"]').exists()).toBe(false)
+    expect(w.find('[data-testid="tab-publish-btn"]').exists()).toBe(false)
+  })
+
+  it('shows Save and Publish by default (blog mode)', () => {
+    const w = makeWrapper()
+    expect(w.find('[data-testid="tab-save-btn"]').exists()).toBe(true)
+    expect(w.find('[data-testid="tab-publish-btn"]').exists()).toBe(true)
+  })
+
   it('Publish button emits schedule when a schedule date is set', async () => {
     const w = makeWrapper({ postStatus: 'draft', hasScheduledDate: true })
     await w.find('[data-testid="tab-publish-btn"]').trigger('click')

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { EditorTab } from '@/composables/useEditorTabs'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   activeTab: EditorTab
   attachmentsCount: number
   versionsCount: number
@@ -12,7 +12,11 @@ const props = defineProps<{
   saving: boolean
   postStatus: 'draft' | 'scheduled' | 'published'
   hasScheduledDate: boolean
-}>()
+  /** When false (notes mode), hides the Save / Publish buttons since autosave handles persistence. */
+  showSaveActions?: boolean
+}>(), {
+  showSaveActions: true,
+})
 
 const emit = defineEmits<{
   'change-tab': [tab: EditorTab]
@@ -78,6 +82,7 @@ function handlePublish() {
     <div class="spacer"></div>
 
     <button
+      v-if="showSaveActions"
       data-testid="tab-save-btn"
       class="save-btn"
       :class="{ 'save-btn-secondary': showPublishBtn }"
@@ -88,7 +93,7 @@ function handlePublish() {
       {{ saveLabel }}
     </button>
     <button
-      v-if="showPublishBtn"
+      v-if="showSaveActions && showPublishBtn"
       data-testid="tab-publish-btn"
       class="save-btn publish-btn"
       :disabled="!canSave"
