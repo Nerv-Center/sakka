@@ -1,8 +1,25 @@
 <script setup lang="ts">
-defineProps<{
+import { computed } from 'vue'
+
+const props = defineProps<{
   title: string
-  size?: 'md' | 'lg'
+  size?: 'md' | 'lg' | 'xl'
+  /** Skip the default body padding + overflow:auto. Use when the
+   *  consumer needs to lay out a custom flex split (e.g. a left-nav
+   *  + content settings page) where each child manages its own scroll. */
+  flushBody?: boolean
 }>()
+
+const maxWidthClass = computed(() => {
+  switch (props.size) {
+    // xl is the settings-page surface: grow on bigger viewports so we
+    // don't sit in a sea of empty space on a 4K monitor, but cap
+    // somewhere reasonable so reading flow doesn't become wide-line ugly.
+    case 'xl': return 'max-w-3xl xl:max-w-4xl 2xl:max-w-5xl'
+    case 'lg': return 'max-w-lg'
+    default:   return 'max-w-md'
+  }
+})
 
 const emit = defineEmits<{
   close: []
@@ -24,7 +41,7 @@ function onKeydown(e: KeyboardEvent) {
       @click="onOverlayClick"
       @keydown="onKeydown"
     >
-      <div class="bg-white rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden" :class="size === 'lg' ? 'max-w-lg' : 'max-w-md'" @click.stop>
+      <div class="bg-white rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden" :class="maxWidthClass" @click.stop>
         <div class="flex items-center px-4 py-3 border-b border-gray-100 shrink-0">
           <span class="text-sm font-semibold text-gray-800">{{ title }}</span>
           <div class="flex-1"></div>
@@ -35,7 +52,7 @@ function onKeydown(e: KeyboardEvent) {
             <div class="i-carbon-close text-sm"></div>
           </button>
         </div>
-        <div class="px-4 py-4 overflow-y-auto">
+        <div :class="flushBody ? 'flex-1 min-h-0 flex flex-col' : 'px-4 py-4 overflow-y-auto'">
           <slot />
         </div>
       </div>

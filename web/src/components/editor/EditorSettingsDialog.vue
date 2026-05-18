@@ -6,6 +6,7 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import { getUserPreferences, updateUserPreferences } from '@/api/client'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { useAdminTheme } from '@/composables/useAdminTheme'
 
 const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
 
@@ -18,6 +19,10 @@ const splitRatio = ref(50)
 const previewLayout = ref<'split' | 'tab'>('split')
 const wordWrap = ref(false)
 const fontSize = ref(13)
+const lineNumbersOn = ref(true)
+const tabSize = ref(4)
+const showWhitespace = ref(false)
+const tabMovesFocus = ref(false)
 
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
@@ -28,6 +33,10 @@ const PREF_KEYS = {
   [STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT]: 'preview-layout',
   [STORAGE_KEYS.EDITOR_WORDWRAP]: 'word-wrap',
   [STORAGE_KEYS.EDITOR_FONTSIZE]: 'font-size',
+  [STORAGE_KEYS.EDITOR_LINE_NUMBERS]: 'line-numbers',
+  [STORAGE_KEYS.EDITOR_TAB_SIZE]: 'tab-size',
+  [STORAGE_KEYS.EDITOR_SHOW_WHITESPACE]: 'show-whitespace',
+  [STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS]: 'tab-moves-focus',
 } as const
 
 function loadFromMap(prefs: Record<string, string>) {
@@ -38,6 +47,10 @@ function loadFromMap(prefs: Record<string, string>) {
   previewLayout.value = (prefs['preview-layout'] as any) || 'split'
   wordWrap.value = prefs['word-wrap'] === '1'
   fontSize.value = parseInt(prefs['font-size'] ?? '13', 10)
+  lineNumbersOn.value = prefs['line-numbers'] !== '0' // default on
+  tabSize.value = parseInt(prefs['tab-size'] ?? '4', 10)
+  showWhitespace.value = prefs['show-whitespace'] === '1'
+  tabMovesFocus.value = prefs['tab-moves-focus'] === '1'
 }
 
 onMounted(async () => {
@@ -94,17 +107,63 @@ function resetSplit() { setSplitRatio(50); setSplitLocked(false) }
 function setPreviewLayout(layout: 'split' | 'tab') { previewLayout.value = layout; set(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, layout) }
 function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set(STORAGE_KEYS.EDITOR_WORDWRAP, wrap ? '1' : '0') }
 function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set(STORAGE_KEYS.EDITOR_FONTSIZE, String(fontSize.value)) }
+function setLineNumbersOn(on: boolean) { lineNumbersOn.value = on; set(STORAGE_KEYS.EDITOR_LINE_NUMBERS, on ? '1' : '0') }
+function setTabSize(n: number) { tabSize.value = n; set(STORAGE_KEYS.EDITOR_TAB_SIZE, String(n)) }
+function setShowWhitespace(on: boolean) { showWhitespace.value = on; set(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on ? '1' : '0') }
+function setTabMovesFocus(on: boolean) { tabMovesFocus.value = on; set(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0') }
 
 // Tab state
-type SettingsTab = 'layout' | 'editor' | 'appearance'
+type SettingsTab = 'layout' | 'editor' | 'appearance' | 'accessibility'
 const activeTab = ref<SettingsTab>('layout')
+
+const categories: { key: SettingsTab; label: string; icon: string }[] = [
+  { key: 'layout',        label: 'Layout',        icon: 'i-carbon-template' },
+  { key: 'editor',        label: 'Editor',        icon: 'i-carbon-text-font' },
+  { key: 'appearance',    label: 'Appearance',    icon: 'i-carbon-color-palette' },
+  { key: 'accessibility', label: 'Accessibility', icon: 'i-carbon-accessibility' },
+]
+
+// --- Accessibility: reduce motion comes from useAdminTheme so the
+// resolved attribute on <html> stays driven from one source of truth.
+const { reduceMotion, setReduceMotion } = useAdminTheme()
+const reduceMotionOptions = [
+  { value: 'auto' as const, label: 'Match OS',   desc: 'Follow the system "reduce motion" preference (recommended).' },
+  { value: 'on'   as const, label: 'Always on',  desc: 'Force-disable transitions and animations.' },
+  { value: 'off'  as const, label: 'Always off', desc: 'Keep full animations even if the OS asks to reduce them.' },
+]
 </script>
 
 <template>
-  <EditorDialog title="Editor Settings" size="lg" @close="emit('close')">
-    <div class="space-y-5">
-      <!-- Live layout preview -->
-      <div class="rounded-lg border border-gray-200 bg-gray-50/50 p-3">
+  <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
+    <div class="flex-1 flex min-h-0">
+      <!-- Left nav: category list. Each category mounts its own settings
+           section in the right pane. Below the sm breakpoint the nav
+           collapses to icon-only (label hidden, narrow column) so the
+           content pane keeps room to breathe on small viewports. Hover
+           title gives the label back when collapsed.
+           Search-across-settings will live in this nav as a follow-up. -->
+      <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
+        <button
+          v-for="cat in categories"
+          :key="cat.key"
+          class="flex items-center justify-center sm:justify-start gap-2 w-full text-left px-2 sm:px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
+          :class="activeTab === cat.key
+            ? 'border-l-indigo-500 bg-indigo-50 text-indigo-700 font-medium'
+            : 'border-l-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700'"
+          :title="cat.label"
+          @click="activeTab = cat.key"
+        >
+          <span :class="cat.icon" class="text-[15px] sm:text-[13px] shrink-0"></span>
+          <span class="hidden sm:inline">{{ cat.label }}</span>
+        </button>
+      </nav>
+
+      <!-- Right content: scrollable. Each category's content lives inside
+           its own v-if block; the old live-layout preview is now scoped
+           to the Layout category instead of always being visible. -->
+      <div class="flex-1 min-w-0 overflow-y-auto px-5 py-4 space-y-5">
+      <!-- Live layout preview — only relevant for Layout settings -->
+      <div v-if="activeTab === 'layout'" class="rounded-lg border border-gray-200 bg-gray-50/50 p-3">
         <!-- Window chrome row: pinned rails sit outside the editor frame -->
         <div class="flex gap-1" style="height: 110px">
           <!-- Pinned outline (left, window chrome) -->
@@ -196,37 +255,6 @@ const activeTab = ref<SettingsTab>('layout')
         </div>
       </div>
 
-      <!-- Tab strip -->
-      <div class="flex border-b border-gray-200 -mx-4 px-4">
-        <button
-          class="px-4 py-2 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
-          :class="activeTab === 'layout'
-            ? 'border-b-indigo-500 text-indigo-600 font-medium'
-            : 'border-b-transparent text-gray-400 hover:text-gray-600'"
-          @click="activeTab = 'layout'"
-        >
-          Layout
-        </button>
-        <button
-          class="px-4 py-2 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
-          :class="activeTab === 'editor'
-            ? 'border-b-indigo-500 text-indigo-600 font-medium'
-            : 'border-b-transparent text-gray-400 hover:text-gray-600'"
-          @click="activeTab = 'editor'"
-        >
-          Editor
-        </button>
-        <button
-          class="px-4 py-2 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
-          :class="activeTab === 'appearance'
-            ? 'border-b-indigo-500 text-indigo-600 font-medium'
-            : 'border-b-transparent text-gray-400 hover:text-gray-600'"
-          @click="activeTab = 'appearance'"
-        >
-          Appearance
-        </button>
-      </div>
-
       <!-- Layout tab -->
       <div v-if="activeTab === 'layout'" class="space-y-6">
         <!-- Outline rail -->
@@ -305,6 +333,52 @@ const activeTab = ref<SettingsTab>('layout')
         <AppearanceSettings />
       </div>
 
+      <!-- Accessibility tab -->
+      <div v-if="activeTab === 'accessibility'" class="space-y-6">
+        <div>
+          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Motion</h3>
+          <div class="space-y-3">
+            <div class="text-xs text-gray-500">
+              Disables transitions, animations, and smooth scrolling. Helps with motion sensitivity and on lower-end hardware.
+            </div>
+            <div class="space-y-2" role="radiogroup" aria-label="Reduce motion">
+              <label
+                v-for="opt in reduceMotionOptions"
+                :key="opt.value"
+                class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-gray-200 cursor-pointer transition-colors hover:border-indigo-200 hover:bg-indigo-50/40"
+                :class="{ 'border-indigo-300 bg-indigo-50/70': reduceMotion === opt.value }"
+              >
+                <input
+                  type="radio"
+                  class="mt-0.5"
+                  :checked="reduceMotion === opt.value"
+                  :value="opt.value"
+                  name="admin-reduce-motion"
+                  @change="setReduceMotion(opt.value)"
+                />
+                <div>
+                  <div class="text-sm text-gray-700" :class="{ 'text-indigo-700 font-medium': reduceMotion === opt.value }">{{ opt.label }}</div>
+                  <div class="text-xs text-gray-400 mt-0.5">{{ opt.desc }}</div>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Keyboard</h3>
+          <div class="space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm text-gray-700">Tab moves focus</div>
+                <div class="text-xs text-gray-400 mt-0.5">When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.</div>
+              </div>
+              <ToggleSwitch :model-value="tabMovesFocus" @update:model-value="setTabMovesFocus" />
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Editor tab -->
       <div v-if="activeTab === 'editor'" class="space-y-6">
         <div>
@@ -316,6 +390,36 @@ const activeTab = ref<SettingsTab>('layout')
                 <div class="text-xs text-gray-400 mt-0.5">Wrap long lines instead of horizontal scroll.</div>
               </div>
               <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Line numbers</div>
+                <div class="text-xs text-gray-400 mt-0.5">Show the line-number gutter on the left of the editor.</div>
+              </div>
+              <ToggleSwitch :model-value="lineNumbersOn" @update:model-value="setLineNumbersOn" />
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm text-gray-700">Tab size</div>
+                <div class="text-xs text-gray-400 mt-0.5">Number of spaces a tab character represents and inserts.</div>
+              </div>
+              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
+                <button v-for="n in [2, 4, 8]" :key="n"
+                  class="px-3.5 py-1.5 text-xs min-w-[3rem] text-center border-none cursor-pointer transition-colors"
+                  :class="[
+                    tabSize === n ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
+                    n !== 2 ? 'border-l border-gray-200' : '',
+                  ]"
+                  @click="setTabSize(n)"
+                >{{ n }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Show whitespace</div>
+                <div class="text-xs text-gray-400 mt-0.5">Render spaces and tabs as faint visible characters.</div>
+              </div>
+              <ToggleSwitch :model-value="showWhitespace" @update:model-value="setShowWhitespace" />
             </div>
             <div>
               <RangeSlider
@@ -329,6 +433,7 @@ const activeTab = ref<SettingsTab>('layout')
             </div>
           </div>
         </div>
+
 
         <!-- Cache -->
         <div>
@@ -345,6 +450,7 @@ const activeTab = ref<SettingsTab>('layout')
           </div>
         </div>
       </div>
-    </div>
+      </div><!-- /right content -->
+    </div><!-- /flex split -->
   </EditorDialog>
 </template>

@@ -186,7 +186,7 @@ const draftAutosave = useDraftAutosave({
 const { pendingDraft, scheduleAutosave } = draftAutosave
 
 // --- CodeMirror ---
-const { editorRef, editorView, cursorPos, wordWrap, fontSize, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
+const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
   body,
   onDocChanged() {
     scheduleAutosave()
@@ -602,6 +602,10 @@ function syncSettings() {
   splitRatio.value = parseFloat(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT) ?? '50')
   wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
   fontSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10)
+  lineNumbersOn.value = localStorage.getItem(STORAGE_KEYS.EDITOR_LINE_NUMBERS) !== '0'
+  tabSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_SIZE) ?? '4', 10)
+  showWhitespace.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE) === '1'
+  tabMovesFocus.value = localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS) === '1'
   outlineSide.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
   const placementRaw = localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE)
   outlinePlacement.value = placementRaw === 'floating' || placementRaw === 'pinned' ? placementRaw : 'inline'
