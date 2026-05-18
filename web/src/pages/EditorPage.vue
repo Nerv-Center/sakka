@@ -38,6 +38,7 @@ import NoteHead from '@/components/editor/NoteHead.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import OutlinePanel from '@/components/editor/OutlinePanel.vue'
+import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
 import { useEditorKind } from '@/composables/useEditorKind'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
@@ -96,6 +97,11 @@ const postModified = ref<number | null>(null)
 function onNavigateToTag(tag: string) {
   // Phase 1 stub. Phase 5 wires this to NavigatorPanel's tag filter.
   console.log('[notes] navigate-to-tag (stub):', tag)
+}
+
+function onMetaRailNavigate(slug: string, categorySlug?: string) {
+  // Phase 2 stub. Phase 4 wires this through router.push to switch the editor target.
+  console.log('[notes] meta-rail navigate (stub):', slug, categorySlug)
 }
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
@@ -779,14 +785,25 @@ async function loadHistory() {
       @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
     />
 
-    <!-- Pinned outline (left side, window chrome) -->
-    <OutlinePanel
-      v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left'"
-      side="left"
-      :body="body"
-      :cursor-line="cursorLine"
-      @jump-to-line="handleJumpToLine"
-    />
+    <!-- Pinned outline / meta rail (left side, window chrome).
+         Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections. -->
+    <template v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left'">
+      <EditorMetaRail
+        v-if="isNotesMode"
+        :body="body"
+        :space-slug="selectedSpace"
+        :post-slug="effectiveSlug"
+        :cursor-line="cursorLine"
+        @navigate="onMetaRailNavigate"
+      />
+      <OutlinePanel
+        v-else
+        side="left"
+        :body="body"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
+      />
+    </template>
 
     <!-- Main column: everything that was previously root content -->
     <div class="flex-1 flex flex-col overflow-hidden">
@@ -962,14 +979,24 @@ async function loadHistory() {
 
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden relative">
-      <!-- Outline rail (left position, inline mode) -->
-      <OutlinePanel
-        v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'left'"
-        side="left"
-        :body="body"
-        :cursor-line="cursorLine"
-        @jump-to-line="handleJumpToLine"
-      />
+      <!-- Outline rail / meta rail (left position, inline mode) -->
+      <template v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'left'">
+        <EditorMetaRail
+          v-if="isNotesMode"
+          :body="body"
+          :space-slug="selectedSpace"
+          :post-slug="effectiveSlug"
+          :cursor-line="cursorLine"
+          @navigate="onMetaRailNavigate"
+        />
+        <OutlinePanel
+          v-else
+          side="left"
+          :body="body"
+          :cursor-line="cursorLine"
+          @jump-to-line="handleJumpToLine"
+        />
+      </template>
 
       <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
       <div ref="splitZoneRef" class="flex-1 flex overflow-hidden min-w-0">
@@ -1095,24 +1122,45 @@ async function loadHistory() {
         </div>
       </div>
 
-      <!-- Outline rail (right position, inline mode) -->
+      <!-- Outline rail / meta rail (right position, inline mode) -->
+      <template v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'right'">
+        <EditorMetaRail
+          v-if="isNotesMode"
+          :body="body"
+          :space-slug="selectedSpace"
+          :post-slug="effectiveSlug"
+          :cursor-line="cursorLine"
+          @navigate="onMetaRailNavigate"
+        />
+        <OutlinePanel
+          v-else
+          side="right"
+          :body="body"
+          :cursor-line="cursorLine"
+          @jump-to-line="handleJumpToLine"
+        />
+      </template>
+    </div>
+
+    <!-- Pinned outline / meta rail (right side, window chrome).
+         Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections. -->
+    <template v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'">
+      <EditorMetaRail
+        v-if="isNotesMode"
+        :body="body"
+        :space-slug="selectedSpace"
+        :post-slug="effectiveSlug"
+        :cursor-line="cursorLine"
+        @navigate="onMetaRailNavigate"
+      />
       <OutlinePanel
-        v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'right'"
+        v-else
         side="right"
         :body="body"
         :cursor-line="cursorLine"
         @jump-to-line="handleJumpToLine"
       />
-    </div>
-
-    <!-- Pinned outline (right side, window chrome) -->
-    <OutlinePanel
-      v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'"
-      side="right"
-      :body="body"
-      :cursor-line="cursorLine"
-      @jump-to-line="handleJumpToLine"
-    />
+    </template>
 
     <!-- Floating outline (overlays content, VS Code-style) -->
     <Teleport to="body">
@@ -1126,7 +1174,16 @@ async function loadHistory() {
           :class="`side-${outlineSide}`"
           role="complementary"
         >
+          <EditorMetaRail
+            v-if="isNotesMode"
+            :body="body"
+            :space-slug="selectedSpace"
+            :post-slug="effectiveSlug"
+            :cursor-line="cursorLine"
+            @navigate="onMetaRailNavigate"
+          />
           <OutlinePanel
+            v-else
             :side="outlineSide"
             :body="body"
             :cursor-line="cursorLine"
