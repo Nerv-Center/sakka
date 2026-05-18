@@ -21,6 +21,7 @@ const fontSize = ref(13)
 const lineNumbersOn = ref(true)
 const tabSize = ref(4)
 const showWhitespace = ref(false)
+const tabMovesFocus = ref(false)
 
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
@@ -34,6 +35,7 @@ const PREF_KEYS = {
   [STORAGE_KEYS.EDITOR_LINE_NUMBERS]: 'line-numbers',
   [STORAGE_KEYS.EDITOR_TAB_SIZE]: 'tab-size',
   [STORAGE_KEYS.EDITOR_SHOW_WHITESPACE]: 'show-whitespace',
+  [STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS]: 'tab-moves-focus',
 } as const
 
 function loadFromMap(prefs: Record<string, string>) {
@@ -47,6 +49,7 @@ function loadFromMap(prefs: Record<string, string>) {
   lineNumbersOn.value = prefs['line-numbers'] !== '0' // default on
   tabSize.value = parseInt(prefs['tab-size'] ?? '4', 10)
   showWhitespace.value = prefs['show-whitespace'] === '1'
+  tabMovesFocus.value = prefs['tab-moves-focus'] === '1'
 }
 
 onMounted(async () => {
@@ -106,6 +109,7 @@ function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, 
 function setLineNumbersOn(on: boolean) { lineNumbersOn.value = on; set(STORAGE_KEYS.EDITOR_LINE_NUMBERS, on ? '1' : '0') }
 function setTabSize(n: number) { tabSize.value = n; set(STORAGE_KEYS.EDITOR_TAB_SIZE, String(n)) }
 function setShowWhitespace(on: boolean) { showWhitespace.value = on; set(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on ? '1' : '0') }
+function setTabMovesFocus(on: boolean) { tabMovesFocus.value = on; set(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0') }
 
 // Tab state
 type SettingsTab = 'layout' | 'editor' | 'appearance'
@@ -369,6 +373,20 @@ const categories: { key: SettingsTab; label: string; icon: string }[] = [
                 :snaps="[10, 13, 16, 20, 24]"
                 @update:model-value="setFontSize($event)"
               />
+            </div>
+          </div>
+        </div>
+
+        <!-- Accessibility (editor-side) -->
+        <div>
+          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Accessibility</h3>
+          <div class="space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm text-gray-700">Tab moves focus</div>
+                <div class="text-xs text-gray-400 mt-0.5">When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.</div>
+              </div>
+              <ToggleSwitch :model-value="tabMovesFocus" @update:model-value="setTabMovesFocus" />
             </div>
           </div>
         </div>

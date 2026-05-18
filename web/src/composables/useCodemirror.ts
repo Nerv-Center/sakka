@@ -101,6 +101,11 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const lineNumbersOn = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_LINE_NUMBERS) !== '0') // default on
   const tabSize = ref(parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_SIZE) ?? '4', 10))
   const showWhitespace = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE) === '1')
+  // Accessibility: when true, Tab key escapes the editor instead of
+  // inserting an indent — needed for keyboard-only users so they can
+  // navigate past the editor with Tab. Default off (editor is a
+  // writing surface; Tab indenting is the expected behavior).
+  const tabMovesFocus = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS) === '1')
   const wrapCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
   const themeCompartment = new Compartment()
@@ -108,6 +113,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const lineNumbersCompartment = new Compartment()
   const tabSizeCompartment = new Compartment()
   const whitespaceCompartment = new Compartment()
+  const tabKeymapCompartment = new Compartment()
   const { seed } = useAdminTheme()
   const { editorMode } = useEditorTheme()
 
@@ -172,15 +178,14 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         history(),
         keymap.of([
           { key: 'Mod-s', run: () => opts.onSave(), preventDefault: true },
-          // Tab indents / Shift-Tab dedents inside the editor. CM6 leaves
-          // Tab unbound by default for screen-reader navigation reasons,
-          // but for a writing surface users expect Tab to insert an
-          // indent. Place BEFORE defaultKeymap so it wins for plain Tab.
-          indentWithTab,
           ...defaultKeymap,
           ...historyKeymap,
           ...foldKeymap,
         ]),
+        // Tab keymap as its own compartment so the user's a11y preference
+        // (tab moves focus vs tab indents) can be toggled without
+        // reconstructing the view.
+        tabKeymapCompartment.of(tabMovesFocus.value ? [] : keymap.of([indentWithTab])),
         ...typstLanguage(),
         bracketMatching(),
         closeBrackets(),
@@ -347,6 +352,13 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     localStorage.setItem(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on ? '1' : '0')
   })
 
+  watch(tabMovesFocus, (on) => {
+    editorView.value?.dispatch({
+      effects: tabKeymapCompartment.reconfigure(on ? [] : keymap.of([indentWithTab])),
+    })
+    localStorage.setItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0')
+  })
+
   function resetBaseline() {
     if (!editorView.value) return
     editorView.value.dispatch({
@@ -364,7 +376,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
 
   return {
     editorRef, editorView, cursorPos,
-    wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace,
+    wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus,
     init, resetBaseline, destroy,
   }
 }

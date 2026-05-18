@@ -14,10 +14,17 @@ import {
 
 const { t } = useI18n()
 const {
-  seed, mode, resolvedMode, railStyle, fontDisplay, bgPreset,
-  setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset, resetToDefaults,
+  seed, mode, resolvedMode, railStyle, fontDisplay, bgPreset, reduceMotion,
+  setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset, setReduceMotion, resetToDefaults,
 } = useAdminTheme()
 const { override: editorThemeOverride, setOverride: setEditorThemeOverride } = useEditorTheme()
+
+type ReduceMotionOpt = 'auto' | 'on' | 'off'
+const reduceMotionOptions: { value: ReduceMotionOpt; label: string; desc: string }[] = [
+  { value: 'auto', label: 'Match OS',     desc: 'Follow the system "reduce motion" preference (recommended).' },
+  { value: 'on',   label: 'Always on',    desc: 'Force-disable transitions and animations.' },
+  { value: 'off',  label: 'Always off',   desc: 'Keep full animations even if the OS asks to reduce them.' },
+]
 
 const advancedOpen = ref(false)
 
@@ -158,6 +165,32 @@ function handleSeedChange(hex: string) {
         </label>
       </div>
       <p class="hint">{{ t('admin.theme.fontHint') }}</p>
+    </section>
+
+    <!-- Accessibility: reduce motion -->
+    <section class="group">
+      <h3 class="group-label">Reduce motion</h3>
+      <div class="rail-options" role="radiogroup" aria-label="Reduce motion">
+        <label
+          v-for="opt in reduceMotionOptions"
+          :key="opt.value"
+          class="rail-option"
+          :class="{ active: reduceMotion === opt.value }"
+        >
+          <input
+            type="radio"
+            :checked="reduceMotion === opt.value"
+            :value="opt.value"
+            name="admin-reduce-motion"
+            @change="setReduceMotion(opt.value)"
+          />
+          <div>
+            <div class="rail-option-label">{{ opt.label }}</div>
+            <div class="rail-option-desc">{{ opt.desc }}</div>
+          </div>
+        </label>
+      </div>
+      <p class="hint">Disables transitions, animations, and smooth scrolling. Helps with motion sensitivity and on lower-end hardware.</p>
     </section>
 
     <!-- Advanced (collapsible) -->

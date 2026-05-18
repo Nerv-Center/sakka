@@ -25,6 +25,7 @@ export const STORAGE_KEYS = {
   EDITOR_LINE_NUMBERS: 'sakka-editor-line-numbers',
   EDITOR_TAB_SIZE: 'sakka-editor-tab-size',
   EDITOR_SHOW_WHITESPACE: 'sakka-editor-show-whitespace',
+  EDITOR_TAB_MOVES_FOCUS: 'sakka-editor-tab-moves-focus',
   EDITOR_LAYOUT: 'sakka:editor-layout',
 
   // Sidebar
@@ -50,5 +51,6 @@ export const STORAGE_KEYS = {
   ADMIN_RAIL_STYLE: 'admin-rail-style',
   ADMIN_FONT_DISPLAY: 'admin-font-display',
   ADMIN_BG_PRESET: 'admin-bg-preset',
+  ADMIN_REDUCE_MOTION: 'admin-reduce-motion',
   EDITOR_THEME_OVERRIDE: 'editor-theme-override',
 } as const
