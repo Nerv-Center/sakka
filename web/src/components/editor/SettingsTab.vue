@@ -6,6 +6,9 @@ import SettingsPublishingSection from './SettingsPublishingSection.vue'
 import SettingsPresentationSection from './SettingsPresentationSection.vue'
 import PostIdentitySection from './PostIdentitySection.vue'
 import PostDangerSection from './PostDangerSection.vue'
+import { useEditorKind } from '@/composables/useEditorKind'
+
+const { isNotesMode } = useEditorKind()
 
 // Publish/Schedule buttons live in the tab strip — Settings holds only the
 // parameters those actions consume (visibility, schedule date, sticky, etc.).
@@ -28,7 +31,11 @@ function isValidSection(v: unknown): v is SettingsSection {
 
 const activeSection = computed<SettingsSection>(() => {
   const raw = route.query.section
-  return isValidSection(raw) ? raw : 'publishing'
+  const fallback: SettingsSection = isNotesMode.value ? 'identity' : 'publishing'
+  if (!isValidSection(raw)) return fallback
+  // Notes mode hides Publishing; redirect to fallback if the URL still points there.
+  if (raw === 'publishing' && isNotesMode.value) return fallback
+  return raw
 })
 
 function setSection(s: SettingsSection) {
@@ -37,12 +44,18 @@ function setSection(s: SettingsSection) {
   router.replace({ query })
 }
 
-const navItems: { key: SettingsSection; label: string; danger?: boolean }[] = [
-  { key: 'publishing', label: 'editor.settingsTab.publishing.label' },
-  { key: 'identity', label: 'editor.settingsTab.identity.label' },
-  { key: 'presentation', label: 'editor.settingsTab.presentation.label' },
-  { key: 'danger', label: 'editor.settingsTab.danger.label', danger: true },
-]
+const navItems = computed<{ key: SettingsSection; label: string; danger?: boolean }[]>(() => {
+  const items: { key: SettingsSection; label: string; danger?: boolean }[] = []
+  if (!isNotesMode.value) {
+    items.push({ key: 'publishing', label: 'editor.settingsTab.publishing.label' })
+  }
+  items.push(
+    { key: 'identity', label: 'editor.settingsTab.identity.label' },
+    { key: 'presentation', label: 'editor.settingsTab.presentation.label' },
+    { key: 'danger', label: 'editor.settingsTab.danger.label', danger: true },
+  )
+  return items
+})
 </script>
 
 <template>
