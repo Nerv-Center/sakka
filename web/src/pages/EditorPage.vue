@@ -483,15 +483,12 @@ const saveStateForRail = computed<'saved' | 'dirty' | 'error'>(() => {
 })
 
 // Cursor line number (1-based) for outline panel
-const cursorLine = computed(() => {
-  const view = editorView.value
-  if (!view) return 1
-  try {
-    return view.state.doc.lineAt(cursorPos.value).number
-  } catch {
-    return 1
-  }
-})
+// cursorPos is a {line, col, selected} object from useCodemirror — the line
+// number is right there. The previous version passed the whole object into
+// doc.lineAt() (which expects a numeric position) so it always threw and the
+// fallback pinned cursorLine to 1, freezing the outline's active item on the
+// first heading.
+const cursorLine = computed(() => cursorPos.value?.line ?? 1)
 
 function handleJumpToLine(line: number) {
   const view = editorView.value
