@@ -85,7 +85,7 @@ const { t } = useI18n()
 .crumb-seg:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .crumb-current { cursor: default; color: var(--admin-muted); }
 .crumb-current:hover { background: transparent; color: var(--admin-muted); }
-.crumb-sep { color: #d4c890; font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+.crumb-sep { color: var(--admin-border); font-family: 'JetBrains Mono', monospace; font-size: 10px; }
 .spacer { flex: 1; }
 .search-wrap {
   display: flex; align-items: center; gap: 6px;
@@ -109,7 +109,7 @@ const { t } = useI18n()
 }
 .search-kbd {
   background: var(--admin-surface);
-  border: 1px solid #d4c890;
+  border: 1px solid var(--admin-border);
   border-radius: 2px;
   padding: 0 4px;
   font-family: 'JetBrains Mono', monospace;

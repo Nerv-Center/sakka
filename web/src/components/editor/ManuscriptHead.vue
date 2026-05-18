@@ -305,7 +305,7 @@ function handleDelete() {
   flex-wrap: wrap;
   text-transform: uppercase;
 }
-.dateline .sep { color: #d4c890; }
+.dateline .sep { color: var(--admin-border); }
 .dateline .status { font-weight: 600; }
 .chips {
   display: flex;
@@ -337,11 +337,11 @@ function handleDelete() {
   background: transparent;
   color: var(--admin-muted);
   cursor: pointer;
-  border: 1px dashed #d4c890;
+  border: 1px dashed var(--admin-border);
 }
 .chip-input {
   background: var(--admin-surface);
-  border: 1px solid #d4c890;
+  border: 1px solid var(--admin-border);
   padding: 2px 10px;
   border-radius: 12px;
   font-family: ui-sans-serif;
