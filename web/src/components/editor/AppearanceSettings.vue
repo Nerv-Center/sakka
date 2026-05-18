@@ -4,12 +4,18 @@ import { useI18n } from 'vue-i18n'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useEditorTheme, type EditorThemeOverride } from '@/composables/useEditorTheme'
-import type { AdminThemeMode, AdminRailStyle, AdminFontDisplay } from '@/utils/admin-tokens'
+import {
+  BG_PRESETS,
+  type AdminThemeMode,
+  type AdminRailStyle,
+  type AdminFontDisplay,
+  type AdminBgPreset,
+} from '@/utils/admin-tokens'
 
 const { t } = useI18n()
 const {
-  seed, mode, resolvedMode, railStyle, fontDisplay,
-  setSeed, setMode, setRailStyle, setFontDisplay, resetToDefaults,
+  seed, mode, resolvedMode, railStyle, fontDisplay, bgPreset,
+  setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset, resetToDefaults,
 } = useAdminTheme()
 const { override: editorThemeOverride, setOverride: setEditorThemeOverride } = useEditorTheme()
 
@@ -36,6 +42,26 @@ const fontDisplayOptions: { value: AdminFontDisplay; label: string; preview: str
   { value: 'serif', label: 'admin.theme.fontSerif', preview: "'Source Serif 4', ui-serif, Georgia, serif" },
   { value: 'sans',  label: 'admin.theme.fontSans',  preview: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif" },
 ]
+
+// Each entry's swatch shows the preset's bg / surface / border at a
+// glance. 'auto' has no preset triple — render a small label instead.
+const bgPresetOptions: { value: AdminBgPreset; label: string }[] = [
+  { value: 'auto',  label: 'admin.theme.bgAuto' },
+  { value: 'paper', label: 'admin.theme.bgPaper' },
+  { value: 'slate', label: 'admin.theme.bgSlate' },
+  { value: 'white', label: 'admin.theme.bgWhite' },
+  { value: 'sepia', label: 'admin.theme.bgSepia' },
+]
+
+function bgPresetSwatchStyle(preset: AdminBgPreset) {
+  const def = BG_PRESETS[preset]
+  if (!def) return {}
+  const triple = resolvedMode.value === 'dark' ? def.dark : def.light
+  return {
+    backgroundColor: triple.bg,
+    borderColor: triple.border,
+  }
+}
 
 // Debounced seed apply for picker drag responsiveness
 let seedTimer: ReturnType<typeof setTimeout> | null = null
@@ -78,6 +104,36 @@ function handleSeedChange(hex: string) {
         @update:model-value="handleSeedChange"
       />
       <p class="hint">{{ t('admin.theme.seedHint') }}</p>
+    </section>
+
+    <!-- Background -->
+    <section class="group">
+      <h3 class="group-label">{{ t('admin.theme.bgHeading') }}</h3>
+      <div class="bg-options" role="radiogroup" :aria-label="t('admin.theme.bgHeading')">
+        <label
+          v-for="opt in bgPresetOptions"
+          :key="opt.value"
+          class="bg-option"
+          :class="{ active: bgPreset === opt.value }"
+        >
+          <input
+            type="radio"
+            :checked="bgPreset === opt.value"
+            :value="opt.value"
+            name="admin-bg-preset"
+            @change="setBgPreset(opt.value)"
+          />
+          <span
+            class="bg-swatch"
+            :class="{ 'bg-swatch-auto': opt.value === 'auto' }"
+            :style="bgPresetSwatchStyle(opt.value)"
+          >
+            <span v-if="opt.value === 'auto'" class="bg-swatch-auto-label">auto</span>
+          </span>
+          <span class="bg-label">{{ t(opt.label) }}</span>
+        </label>
+      </div>
+      <p class="hint">{{ t('admin.theme.bgHint') }}</p>
     </section>
 
     <!-- Display font -->
@@ -182,6 +238,47 @@ function handleSeedChange(hex: string) {
   margin: 0 0 6px;
 }
 .mode-options, .rail-options { display: flex; flex-direction: column; gap: 6px; }
+.bg-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px;
+}
+.bg-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #ece8db;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  color: #1a1813;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.bg-option:hover { border-color: #1e3d6f; }
+.bg-option.active { border-color: #1e3d6f; background: #f5f3ec; color: #1e3d6f; font-weight: 500; }
+.bg-option input { display: none; }
+.bg-swatch {
+  width: 100%;
+  height: 32px;
+  border: 1px solid #ece8db;
+  border-radius: 3px;
+}
+.bg-swatch-auto {
+  background: linear-gradient(135deg, #f7f7f9 0%, #f9f7f7 50%, #f7f9f7 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bg-swatch-auto-label {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  color: #5b6b7a;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.bg-label { line-height: 1; }
 .font-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .font-option {
   display: flex;

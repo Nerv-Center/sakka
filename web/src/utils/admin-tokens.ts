@@ -59,3 +59,37 @@ export const FONT_DISPLAY_SERIF =
   "'Source Serif 4', ui-serif, Georgia, serif"
 export const FONT_DISPLAY_SANS =
   "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif"
+
+/** Background-color preset. 'auto' keeps the seed-derived neutrals;
+ *  the named presets override admin-bg, admin-surface, admin-border with
+ *  curated values that work alongside any seed-driven accent. */
+export type AdminBgPreset = 'auto' | 'paper' | 'slate' | 'white' | 'sepia'
+export const DEFAULT_BG_PRESET: AdminBgPreset = 'auto'
+
+interface BgTriple { bg: string; surface: string; border: string }
+type BgPresetDef = { light: BgTriple; dark: BgTriple } | null
+
+/** Triples for each preset. `null` means "do not override". */
+export const BG_PRESETS: Record<AdminBgPreset, BgPresetDef> = {
+  auto: null,
+  // Warm cream — matches the original Phase 3 hardcoded look.
+  paper: {
+    light: { bg: '#fbfaf6', surface: '#ffffff', border: '#ece8db' },
+    dark:  { bg: '#1c1815', surface: '#262019', border: '#352c24' },
+  },
+  // Cool neutral gray — modern, monitor-friendly.
+  slate: {
+    light: { bg: '#f6f7fa', surface: '#ffffff', border: '#e2e6ee' },
+    dark:  { bg: '#11141a', surface: '#1a1f29', border: '#2a3142' },
+  },
+  // Pure / minimal.
+  white: {
+    light: { bg: '#ffffff', surface: '#fafafa', border: '#e8e8e8' },
+    dark:  { bg: '#0a0a0a', surface: '#161616', border: '#2a2a2a' },
+  },
+  // Kindle-style sepia.
+  sepia: {
+    light: { bg: '#f4ecd8', surface: '#faf2dd', border: '#d8c9a6' },
+    dark:  { bg: '#1a1612', surface: '#251f17', border: '#3a3122' },
+  },
+}

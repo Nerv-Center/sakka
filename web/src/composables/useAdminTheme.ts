@@ -4,11 +4,14 @@ import {
   ADMIN_TOKEN_NAMES,
   DEFAULT_SEED,
   DEFAULT_FONT_DISPLAY,
+  DEFAULT_BG_PRESET,
+  BG_PRESETS,
   FONT_DISPLAY_SERIF,
   FONT_DISPLAY_SANS,
   type AdminThemeMode,
   type AdminRailStyle,
   type AdminFontDisplay,
+  type AdminBgPreset,
 } from '@/utils/admin-tokens'
 import { generateAdminPalette } from '@/utils/admin-palette'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
@@ -19,6 +22,7 @@ const seed = ref<string>(loadSeed())
 const mode = ref<AdminThemeMode>(loadMode())
 const railStyle = ref<AdminRailStyle>(loadRailStyle())
 const fontDisplay = ref<AdminFontDisplay>(loadFontDisplay())
+const bgPreset = ref<AdminBgPreset>(loadBgPreset())
 
 const osPrefersDark = ref<boolean>(detectOSPrefersDark())
 
@@ -84,6 +88,15 @@ function loadFontDisplay(): AdminFontDisplay {
   return raw === 'sans' ? 'sans' : 'serif'
 }
 
+function loadBgPreset(): AdminBgPreset {
+  if (typeof localStorage === 'undefined') return DEFAULT_BG_PRESET
+  const raw = localStorage.getItem(STORAGE_KEYS.ADMIN_BG_PRESET)
+  if (raw === 'paper' || raw === 'slate' || raw === 'white' || raw === 'sepia' || raw === 'auto') {
+    return raw
+  }
+  return DEFAULT_BG_PRESET
+}
+
 // --- DOM application ---
 
 function applyPalette() {
@@ -97,6 +110,17 @@ function applyPalette() {
 
   for (const name of ADMIN_TOKEN_NAMES) {
     html.style.setProperty(`--${name}`, palette[name])
+  }
+
+  // Background preset override: replaces the seed-derived neutrals on
+  // bg, surface, and border with curated values. Accent + status stay
+  // seed-driven; mode (light/dark) picks which triple in the preset.
+  const preset = BG_PRESETS[bgPreset.value]
+  if (preset) {
+    const triple = resolvedMode.value === 'dark' ? preset.dark : preset.light
+    html.style.setProperty('--admin-bg', triple.bg)
+    html.style.setProperty('--admin-surface', triple.surface)
+    html.style.setProperty('--admin-border', triple.border)
   }
 
   // Rail-style override: when 'follow', point rail tokens at fg/bg
@@ -114,7 +138,7 @@ function applyPalette() {
 }
 
 // Re-apply whenever inputs change; flush:sync so DOM updates are immediate
-watch([seed, mode, railStyle, osPrefersDark, fontDisplay], applyPalette, { immediate: true, flush: 'sync' })
+watch([seed, mode, railStyle, osPrefersDark, fontDisplay, bgPreset], applyPalette, { immediate: true, flush: 'sync' })
 
 // --- Public API ---
 
@@ -156,15 +180,23 @@ export function useAdminTheme() {
     }
   }
 
+  function setBgPreset(p: AdminBgPreset) {
+    bgPreset.value = p
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEYS.ADMIN_BG_PRESET, p)
+    }
+  }
+
   function resetToDefaults() {
     setSeed(DEFAULT_SEED)
     setMode('auto')
     setRailStyle('dark')
     setFontDisplay(DEFAULT_FONT_DISPLAY)
+    setBgPreset(DEFAULT_BG_PRESET)
   }
 
   return {
-    seed, mode, resolvedMode, railStyle, fontDisplay,
-    setSeed, setMode, setRailStyle, setFontDisplay, resetToDefaults,
+    seed, mode, resolvedMode, railStyle, fontDisplay, bgPreset,
+    setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset, resetToDefaults,
   }
 }
