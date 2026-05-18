@@ -15,6 +15,7 @@ import {
 } from '@/utils/admin-tokens'
 import { generateAdminPalette } from '@/utils/admin-palette'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { getUserPreferences, updateUserPreferences } from '@/api/client'
 
 // --- Module-level singleton state (same pattern as useEditorState) ---
 
@@ -139,6 +140,107 @@ function applyPalette() {
 
 // Re-apply whenever inputs change; flush:sync so DOM updates are immediate
 watch([seed, mode, railStyle, osPrefersDark, fontDisplay, bgPreset], applyPalette, { immediate: true, flush: 'sync' })
+
+// --- Backend persistence ---
+//
+// localStorage stays the source of truth at first paint (sync, no flash).
+// On app boot we fire-and-forget syncAdminThemeFromApi() which reads the
+// user_preferences API and updates the refs/localStorage if the server
+// has values (e.g. user set them on another device). On every user
+// change, queueApiSave debounces a write-through of the whole theme
+// pref bundle so other devices pick it up next time they sync.
+//
+// API key set is identical to the localStorage keys for this composable
+// (no rename needed — keys are already short and clear).
+const API_KEY_MAP: Record<string, string> = {
+  [STORAGE_KEYS.ADMIN_THEME_SEED]:   STORAGE_KEYS.ADMIN_THEME_SEED,
+  [STORAGE_KEYS.ADMIN_THEME_MODE]:   STORAGE_KEYS.ADMIN_THEME_MODE,
+  [STORAGE_KEYS.ADMIN_RAIL_STYLE]:   STORAGE_KEYS.ADMIN_RAIL_STYLE,
+  [STORAGE_KEYS.ADMIN_FONT_DISPLAY]: STORAGE_KEYS.ADMIN_FONT_DISPLAY,
+  [STORAGE_KEYS.ADMIN_BG_PRESET]:    STORAGE_KEYS.ADMIN_BG_PRESET,
+}
+
+let apiSaveTimer: ReturnType<typeof setTimeout> | null = null
+let suppressApiSave = false
+
+function queueApiSave() {
+  if (suppressApiSave) return
+  if (typeof localStorage === 'undefined') return
+  if (apiSaveTimer) clearTimeout(apiSaveTimer)
+  apiSaveTimer = setTimeout(() => {
+    const prefs: Record<string, string> = {}
+    for (const [lsKey, apiKey] of Object.entries(API_KEY_MAP)) {
+      const val = localStorage.getItem(lsKey)
+      if (val !== null) prefs[apiKey] = val
+    }
+    updateUserPreferences(prefs).catch((e) => {
+      // 401 (no user / expired session), network, etc. — localStorage
+      // values stand and we'll retry on the next change.
+      console.warn('[useAdminTheme] failed to save preferences:', e)
+    })
+  }, 500)
+}
+
+// Watcher fires on every user-driven change. flush:'sync' so it runs
+// while suppressApiSave is still true during syncAdminThemeFromApi —
+// otherwise the default 'pre' flush defers the callback past the
+// function's suppression window and we'd re-write the values we just
+// fetched right back to the API.
+watch([seed, mode, railStyle, fontDisplay, bgPreset], () => {
+  queueApiSave()
+}, { flush: 'sync' })
+
+/**
+ * Pull the saved theme prefs from the backend and apply any newer values
+ * to the singleton state + localStorage. Silently swallows errors — if
+ * the user is not logged in (401) we keep using localStorage values.
+ */
+export async function syncAdminThemeFromApi(): Promise<void> {
+  let payload: { preferences: Record<string, string> }
+  try {
+    payload = await getUserPreferences()
+  } catch {
+    return
+  }
+  const prefs = payload?.preferences
+  if (!prefs) return
+
+  // Validate then assign unconditionally — Vue's reactivity already
+  // no-ops ref assignments that don't change the value, so we don't
+  // need a manual equality check. The localStorage.setItem is
+  // idempotent and ensures the local cache always reflects the API
+  // for keys the server returned.
+  suppressApiSave = true
+  try {
+    const seedHex = prefs[STORAGE_KEYS.ADMIN_THEME_SEED]
+    if (seedHex && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(seedHex)) {
+      seed.value = seedHex
+      localStorage.setItem(STORAGE_KEYS.ADMIN_THEME_SEED, seedHex)
+    }
+    const apiMode = prefs[STORAGE_KEYS.ADMIN_THEME_MODE]
+    if (apiMode === 'auto' || apiMode === 'light' || apiMode === 'dark') {
+      mode.value = apiMode
+      localStorage.setItem(STORAGE_KEYS.ADMIN_THEME_MODE, apiMode)
+    }
+    const apiRail = prefs[STORAGE_KEYS.ADMIN_RAIL_STYLE]
+    if (apiRail === 'dark' || apiRail === 'follow') {
+      railStyle.value = apiRail
+      localStorage.setItem(STORAGE_KEYS.ADMIN_RAIL_STYLE, apiRail)
+    }
+    const apiFont = prefs[STORAGE_KEYS.ADMIN_FONT_DISPLAY]
+    if (apiFont === 'serif' || apiFont === 'sans') {
+      fontDisplay.value = apiFont
+      localStorage.setItem(STORAGE_KEYS.ADMIN_FONT_DISPLAY, apiFont)
+    }
+    const apiBg = prefs[STORAGE_KEYS.ADMIN_BG_PRESET]
+    if (apiBg === 'auto' || apiBg === 'paper' || apiBg === 'slate' || apiBg === 'white' || apiBg === 'sepia') {
+      bgPreset.value = apiBg
+      localStorage.setItem(STORAGE_KEYS.ADMIN_BG_PRESET, apiBg)
+    }
+  } finally {
+    suppressApiSave = false
+  }
+}
 
 // --- Public API ---
 
