@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, inject, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { useAdminTheme } from '@/composables/useAdminTheme'
@@ -49,6 +49,29 @@ defineExpose({
   expandAdvanced: () => { advancedOpen.value = true },
 })
 
+// Search context provided by EditorSettingsDialog so this component
+// can hide non-matching sections under an active filter and auto-pop
+// the Advanced section when nested settings match.
+interface SettingsSearchContext {
+  isFiltering: Readonly<Ref<boolean>>
+  matchingIds: Readonly<Ref<Set<string>>>
+  isSettingVisible: (id: string) => boolean
+}
+const searchCtx = inject<SettingsSearchContext>('settingsSearchContext', {
+  isFiltering: ref(false) as Readonly<Ref<boolean>>,
+  matchingIds: ref(new Set<string>()) as Readonly<Ref<Set<string>>>,
+  isSettingVisible: () => true,
+})
+const isSettingVisible = searchCtx.isSettingVisible
+
+// Auto-expand Advanced when search matches a setting nested inside it,
+// so the user can see the result land in place while typing — not only
+// after clicking a result.
+watch(
+  () => searchCtx.isFiltering.value && (searchCtx.matchingIds.value.has('rail-style') || searchCtx.matchingIds.value.has('editor-theme')),
+  (nested) => { if (nested) advancedOpen.value = true },
+)
+
 // Each entry's swatch shows the preset's bg / surface / border at a
 // glance. 'auto' has no preset triple — render a small label instead.
 const bgPresetOptions: { value: AdminBgPreset; label: string }[] = [
@@ -80,7 +103,7 @@ function handleSeedChange(hex: string) {
 <template>
   <div class="appearance-settings">
     <!-- Mode -->
-    <section class="group" data-setting-id="theme-mode">
+    <section class="group" data-setting-id="theme-mode" v-show="isSettingVisible('theme-mode')">
       <h3 class="group-label">{{ t('admin.theme.modeHeading') }}</h3>
       <div class="mode-options" role="radiogroup" :aria-label="t('admin.theme.modeHeading')">
         <label
@@ -103,7 +126,7 @@ function handleSeedChange(hex: string) {
     </section>
 
     <!-- Seed -->
-    <section class="group" data-setting-id="seed">
+    <section class="group" data-setting-id="seed" v-show="isSettingVisible('seed')">
       <h3 class="group-label">{{ t('admin.theme.seedHeading') }}</h3>
       <ColorSeedInput
         :model-value="seed"
@@ -113,7 +136,7 @@ function handleSeedChange(hex: string) {
     </section>
 
     <!-- Background -->
-    <section class="group" data-setting-id="bg-preset">
+    <section class="group" data-setting-id="bg-preset" v-show="isSettingVisible('bg-preset')">
       <h3 class="group-label">{{ t('admin.theme.bgHeading') }}</h3>
       <div class="bg-options" role="radiogroup" :aria-label="t('admin.theme.bgHeading')">
         <label
@@ -143,7 +166,7 @@ function handleSeedChange(hex: string) {
     </section>
 
     <!-- Display font -->
-    <section class="group" data-setting-id="font-display">
+    <section class="group" data-setting-id="font-display" v-show="isSettingVisible('font-display')">
       <h3 class="group-label">{{ t('admin.theme.fontHeading') }}</h3>
       <div class="font-options" role="radiogroup" :aria-label="t('admin.theme.fontHeading')">
         <label
@@ -166,14 +189,16 @@ function handleSeedChange(hex: string) {
       <p class="hint">{{ t('admin.theme.fontHint') }}</p>
     </section>
 
-    <!-- Advanced (collapsible) -->
-    <section class="group">
+    <!-- Advanced (collapsible). Hidden during filtering when neither
+         nested setting matches, so users don't see a stranded toggle. -->
+    <section class="group" v-show="isSettingVisible('rail-style') || isSettingVisible('editor-theme')">
       <button class="advanced-toggle" @click="advancedOpen = !advancedOpen">
         <span class="i-carbon-chevron-right" :class="{ rotated: advancedOpen }"></span>
         {{ t('admin.theme.advanced') }}
       </button>
       <div v-if="advancedOpen" class="advanced-content">
-        <h4 class="sub-label" data-setting-id="rail-style">{{ t('admin.theme.railStyleHeading') }}</h4>
+        <div v-show="isSettingVisible('rail-style')" data-setting-id="rail-style">
+        <h4 class="sub-label">{{ t('admin.theme.railStyleHeading') }}</h4>
         <div class="rail-options" role="radiogroup" :aria-label="t('admin.theme.railStyleHeading')">
           <label
             v-for="opt in railOptions"
@@ -194,8 +219,10 @@ function handleSeedChange(hex: string) {
             </div>
           </label>
         </div>
+        </div>
 
-        <h4 class="sub-label" data-setting-id="editor-theme">{{ t('admin.theme.editorThemeHeading') }}</h4>
+        <div v-show="isSettingVisible('editor-theme')" data-setting-id="editor-theme">
+        <h4 class="sub-label">{{ t('admin.theme.editorThemeHeading') }}</h4>
         <div class="rail-options" role="radiogroup" :aria-label="t('admin.theme.editorThemeHeading')">
           <label
             v-for="opt in editorThemeOptions"
@@ -216,6 +243,7 @@ function handleSeedChange(hex: string) {
             </div>
           </label>
         </div>
+        </div><!-- /editor-theme wrapper -->
       </div>
     </section>
 

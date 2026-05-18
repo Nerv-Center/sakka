@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, provide, readonly } from 'vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -189,6 +189,67 @@ const searchResults = computed(() => {
   }).slice(0, 12)
 })
 
+// Filtering is "active" when the user has typed something AND there's
+// at least one match. A query with zero matches falls back to showing
+// everything — per user feedback: "if it finds nothing then we just
+// show everything".
+const isFiltering = computed(() => searchQuery.value.trim() !== '' && searchResults.value.length > 0)
+const matchingIds = computed<Set<string>>(() => new Set(searchResults.value.map(r => r.id)))
+const matchingCategories = computed<Set<SettingsTab>>(() => new Set(searchResults.value.map(r => r.category)))
+
+const visibleCategories = computed(() => {
+  if (!isFiltering.value) return categories
+  return categories.filter(c => matchingCategories.value.has(c.key))
+})
+
+// True when the given setting should be visible right now. Used in
+// the right pane's settings rows: when filtering, only matched rows
+// show; otherwise all rows show.
+function isSettingVisible(id: string): boolean {
+  return !isFiltering.value || matchingIds.value.has(id)
+}
+
+// Expose search context to nested settings components (e.g.
+// AppearanceSettings) so they can apply the same v-show pattern to
+// their own rows without prop-drilling.
+provide('settingsSearchContext', {
+  isFiltering: readonly(isFiltering),
+  matchingIds: readonly(matchingIds),
+  isSettingVisible,
+})
+
+// Auto-switch activeTab to a matching category when the current tab
+// gets filtered out. Avoids staring at a blank pane while typing.
+watch([isFiltering, matchingCategories], () => {
+  if (isFiltering.value && !matchingCategories.value.has(activeTab.value)) {
+    const first = visibleCategories.value[0]
+    if (first) activeTab.value = first.key
+  }
+})
+
+// Keyboard navigation in the search results dropdown.
+const highlightedResultIdx = ref(0)
+watch(searchResults, () => { highlightedResultIdx.value = 0 })
+
+function onSearchKeydown(e: KeyboardEvent) {
+  const results = searchResults.value
+  if (!results.length) return
+  switch (e.key) {
+    case 'ArrowDown':
+      e.preventDefault()
+      highlightedResultIdx.value = Math.min(highlightedResultIdx.value + 1, results.length - 1)
+      break
+    case 'ArrowUp':
+      e.preventDefault()
+      highlightedResultIdx.value = Math.max(highlightedResultIdx.value - 1, 0)
+      break
+    case 'Enter':
+      e.preventDefault()
+      selectSearchResult(results[highlightedResultIdx.value])
+      break
+  }
+}
+
 function categoryLabelFor(cat: SettingsTab): string {
   return categories.find(c => c.key === cat)?.label ?? cat
 }
@@ -249,7 +310,10 @@ const focusRingOptions = [
           class="w-full pl-7 pr-7 py-1 text-xs rounded border border-gray-200 bg-white placeholder-gray-400 focus:outline-none focus:border-indigo-300"
           placeholder="Search settings…"
           aria-label="Search settings"
+          aria-autocomplete="list"
+          :aria-activedescendant="searchResults.length ? `settings-search-result-${highlightedResultIdx}` : undefined"
           @keydown.escape="searchQuery = ''"
+          @keydown="onSearchKeydown"
         />
         <button
           v-if="searchQuery"
@@ -263,9 +327,14 @@ const focusRingOptions = [
           class="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg max-h-72 overflow-y-auto z-10"
         >
           <button
-            v-for="r in searchResults"
+            v-for="(r, idx) in searchResults"
+            :id="`settings-search-result-${idx}`"
             :key="r.id"
-            class="w-full text-left px-3 py-2 text-xs cursor-pointer border-none border-b border-gray-100 last:border-b-0 bg-white hover:bg-indigo-50 transition-colors"
+            role="option"
+            :aria-selected="idx === highlightedResultIdx"
+            class="w-full text-left px-3 py-2 text-xs cursor-pointer border-none border-b border-gray-100 last:border-b-0 transition-colors"
+            :class="idx === highlightedResultIdx ? 'bg-indigo-50' : 'bg-white hover:bg-indigo-50'"
+            @mouseenter="highlightedResultIdx = idx"
             @click="selectSearchResult(r)"
           >
             <div class="flex items-center justify-between gap-2">
@@ -283,10 +352,12 @@ const focusRingOptions = [
     </template>
     <div class="flex-1 flex min-h-0">
       <!-- Left nav: category list. The search moved into the dialog
-           title bar (v2) so the nav can stay clean and full-height. -->
+           title bar (v2) so the nav can stay clean and full-height.
+           When a search filter is active, only categories that have
+           matching settings show. -->
       <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
         <button
-          v-for="cat in categories"
+          v-for="cat in visibleCategories"
           :key="cat.key"
           class="flex items-center justify-center sm:justify-start gap-2 w-full text-left px-2 sm:px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
           :class="activeTab === cat.key
@@ -403,7 +474,7 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Outline rail</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between" data-setting-id="outline-position">
+            <div class="flex items-center justify-between" data-setting-id="outline-position" v-show="isSettingVisible('outline-position')">
               <div>
                 <div class="text-sm text-gray-700">Position</div>
                 <div class="text-xs text-gray-400 mt-0.5">Which side of the editor body the Outline panel docks to.</div>
@@ -414,7 +485,7 @@ const focusRingOptions = [
               </div>
             </div>
 
-            <div class="flex items-center justify-between gap-3" data-setting-id="outline-placement">
+            <div class="flex items-center justify-between gap-3" data-setting-id="outline-placement" v-show="isSettingVisible('outline-placement')">
               <div>
                 <div class="text-sm text-gray-700">Placement</div>
                 <div class="text-xs text-gray-400 mt-0.5">Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.</div>
@@ -432,7 +503,7 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Preview</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between" data-setting-id="preview-layout">
+            <div class="flex items-center justify-between" data-setting-id="preview-layout" v-show="isSettingVisible('preview-layout')">
               <div>
                 <div class="text-sm text-gray-700">Layout</div>
                 <div class="text-xs text-gray-400 mt-0.5">Split: side by side. Tab: full-width swap.</div>
@@ -449,14 +520,14 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Editor / Preview Split</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between" data-setting-id="split-lock">
+            <div class="flex items-center justify-between" data-setting-id="split-lock" v-show="isSettingVisible('split-lock')">
               <div>
                 <div class="text-sm text-gray-700">Lock ratio</div>
                 <div class="text-xs text-gray-400 mt-0.5">Prevents accidental drag resizing.</div>
               </div>
               <ToggleSwitch :model-value="splitLocked" @update:model-value="setSplitLocked" />
             </div>
-            <div data-setting-id="split-ratio">
+            <div data-setting-id="split-ratio" v-show="isSettingVisible('split-ratio')">
               <RangeSlider
                 :model-value="splitRatio"
                 :min="15" :max="85" :step="1"
@@ -479,7 +550,7 @@ const focusRingOptions = [
       <div v-if="activeTab === 'accessibility'" class="space-y-6">
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Vision</h3>
-          <div class="space-y-3" data-setting-id="contrast">
+          <div class="space-y-3" data-setting-id="contrast" v-show="isSettingVisible('contrast') || isSettingVisible('focus-ring')">
             <div class="text-sm text-gray-700">Contrast</div>
             <div class="space-y-2" role="radiogroup" aria-label="Contrast">
               <label
@@ -528,7 +599,7 @@ const focusRingOptions = [
           </div>
         </div>
 
-        <div data-setting-id="reduce-motion">
+        <div data-setting-id="reduce-motion" v-show="isSettingVisible('reduce-motion')">
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Motion</h3>
           <div class="space-y-3">
             <div class="text-xs text-gray-500">
@@ -561,7 +632,7 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Keyboard</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between gap-3" data-setting-id="tab-moves-focus">
+            <div class="flex items-center justify-between gap-3" data-setting-id="tab-moves-focus" v-show="isSettingVisible('tab-moves-focus')">
               <div>
                 <div class="text-sm text-gray-700">Tab moves focus</div>
                 <div class="text-xs text-gray-400 mt-0.5">When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.</div>
@@ -577,21 +648,21 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Code Editor</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between" data-setting-id="word-wrap">
+            <div class="flex items-center justify-between" data-setting-id="word-wrap" v-show="isSettingVisible('word-wrap')">
               <div>
                 <div class="text-sm text-gray-700">Word wrap</div>
                 <div class="text-xs text-gray-400 mt-0.5">Wrap long lines instead of horizontal scroll.</div>
               </div>
               <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
             </div>
-            <div class="flex items-center justify-between" data-setting-id="line-numbers">
+            <div class="flex items-center justify-between" data-setting-id="line-numbers" v-show="isSettingVisible('line-numbers')">
               <div>
                 <div class="text-sm text-gray-700">Line numbers</div>
                 <div class="text-xs text-gray-400 mt-0.5">Show the line-number gutter on the left of the editor.</div>
               </div>
               <ToggleSwitch :model-value="lineNumbersOn" @update:model-value="setLineNumbersOn" />
             </div>
-            <div class="flex items-center justify-between gap-3" data-setting-id="tab-size">
+            <div class="flex items-center justify-between gap-3" data-setting-id="tab-size" v-show="isSettingVisible('tab-size')">
               <div>
                 <div class="text-sm text-gray-700">Tab size</div>
                 <div class="text-xs text-gray-400 mt-0.5">Number of spaces a tab character represents and inserts.</div>
@@ -607,28 +678,28 @@ const focusRingOptions = [
                 >{{ n }}</button>
               </div>
             </div>
-            <div class="flex items-center justify-between" data-setting-id="show-whitespace">
+            <div class="flex items-center justify-between" data-setting-id="show-whitespace" v-show="isSettingVisible('show-whitespace')">
               <div>
                 <div class="text-sm text-gray-700">Show whitespace</div>
                 <div class="text-xs text-gray-400 mt-0.5">Render spaces and tabs as faint visible characters.</div>
               </div>
               <ToggleSwitch :model-value="showWhitespace" @update:model-value="setShowWhitespace" />
             </div>
-            <div class="flex items-center justify-between" data-setting-id="vim-mode">
+            <div class="flex items-center justify-between" data-setting-id="vim-mode" v-show="isSettingVisible('vim-mode')">
               <div>
                 <div class="text-sm text-gray-700">Vim mode</div>
                 <div class="text-xs text-gray-400 mt-0.5">Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.</div>
               </div>
               <ToggleSwitch :model-value="vimModeOn" @update:model-value="setVimMode" />
             </div>
-            <div class="flex items-center justify-between" data-setting-id="spell-check">
+            <div class="flex items-center justify-between" data-setting-id="spell-check" v-show="isSettingVisible('spell-check')">
               <div>
                 <div class="text-sm text-gray-700">Spell check</div>
                 <div class="text-xs text-gray-400 mt-0.5">Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.</div>
               </div>
               <ToggleSwitch :model-value="spellCheckOn" @update:model-value="setSpellCheck" />
             </div>
-            <div class="flex items-center justify-between gap-3" data-setting-id="autosave-interval">
+            <div class="flex items-center justify-between gap-3" data-setting-id="autosave-interval" v-show="isSettingVisible('autosave-interval')">
               <div>
                 <div class="text-sm text-gray-700">Local draft autosave</div>
                 <div class="text-xs text-gray-400 mt-0.5">How long after the last keystroke we persist the in-progress draft to localStorage.</div>
@@ -645,7 +716,7 @@ const focusRingOptions = [
                 >{{ opt.label }}</button>
               </div>
             </div>
-            <div data-setting-id="font-size">
+            <div data-setting-id="font-size" v-show="isSettingVisible('font-size')">
               <RangeSlider
                 :model-value="fontSize"
                 :min="10" :max="24" :step="1"
