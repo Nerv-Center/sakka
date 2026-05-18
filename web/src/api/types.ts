@@ -103,6 +103,14 @@ export interface PostFull extends PostInfo {
   body: string
 }
 
+/** One incoming wikilink edge to a post, with a snippet of where it appears. */
+export interface BacklinkRef {
+  slug: string
+  title: string
+  category_slug: string
+  context_snippet: string | null
+}
+
 export interface CreatePost {
   title: string
   slug?: string

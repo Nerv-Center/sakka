@@ -458,6 +458,10 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/{category}/posts/{slug}",
             get(posts::get_one),
         )
+        .route(
+            "/spaces/{space}/posts/{slug}/backlinks",
+            get(posts::list_backlinks),
+        )
         .route("/media", get(media::list))
         .route("/media/backends", get(media::list_backends))
         .route("/tags", get(tags::list))
