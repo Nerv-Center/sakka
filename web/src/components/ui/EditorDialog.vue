@@ -24,8 +24,8 @@ function onKeydown(e: KeyboardEvent) {
       @click="onOverlayClick"
       @keydown="onKeydown"
     >
-      <div class="bg-white rounded-xl shadow-xl w-full overflow-hidden" :class="size === 'lg' ? 'max-w-lg' : 'max-w-md'" @click.stop>
-        <div class="flex items-center px-4 py-3 border-b border-gray-100">
+      <div class="bg-white rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden" :class="size === 'lg' ? 'max-w-lg' : 'max-w-md'" @click.stop>
+        <div class="flex items-center px-4 py-3 border-b border-gray-100 shrink-0">
           <span class="text-sm font-semibold text-gray-800">{{ title }}</span>
           <div class="flex-1"></div>
           <button
@@ -35,7 +35,7 @@ function onKeydown(e: KeyboardEvent) {
             <div class="i-carbon-close text-sm"></div>
           </button>
         </div>
-        <div class="px-4 py-4">
+        <div class="px-4 py-4 overflow-y-auto">
           <slot />
         </div>
       </div>
