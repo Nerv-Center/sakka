@@ -34,10 +34,12 @@ import PreviewPane from '@/components/editor/PreviewPane.vue'
 import LeftAppRail from '@/components/editor/LeftAppRail.vue'
 import TopBar from '@/components/editor/TopBar.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
+import NoteHead from '@/components/editor/NoteHead.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import OutlinePanel from '@/components/editor/OutlinePanel.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
+import { useEditorKind } from '@/composables/useEditorKind'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
 import SettingsTab from '@/components/editor/SettingsTab.vue'
@@ -80,6 +82,20 @@ const backTarget = computed(() => {
 })
 function goBack() {
   router.push(backTarget.value)
+}
+
+const { isNotesMode } = useEditorKind()
+
+// Notes-mode last-edited timestamp (epoch seconds from post.modified). null for new notes.
+const noteUpdatedAt = computed<string | null>(() => {
+  const m = postModified.value
+  return m ? new Date(m * 1000).toISOString() : null
+})
+const postModified = ref<number | null>(null)
+
+function onNavigateToTag(tag: string) {
+  // Phase 1 stub. Phase 5 wires this to NavigatorPanel's tag filter.
+  console.log('[notes] navigate-to-tag (stub):', tag)
 }
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
@@ -642,6 +658,7 @@ onMounted(async () => {
     if (paramSpace && paramCategory && paramSlug) {
       const post = await getPost(paramSpace, paramCategory, paramSlug)
       loadPost(post, paramSlug)
+      postModified.value = post.modified ?? null
       draftAutosave.setServerHash(post.title, post.body)
       takeSnapshot()
     }
@@ -789,8 +806,19 @@ async function loadHistory() {
 
   <!-- Editor -->
   <div v-else class="flex-1 flex flex-col overflow-hidden relative">
-    <!-- Manuscript head -->
+    <!-- Manuscript / Note head — switches on space.space_type -->
+    <NoteHead
+      v-if="isNotesMode"
+      :title="title"
+      :tags="tags"
+      :body="body"
+      :updated-at="noteUpdatedAt"
+      @update:title="title = $event"
+      @update:tags="tags = $event"
+      @navigate-to-tag="onNavigateToTag"
+    />
     <ManuscriptHead
+      v-else
       :post-id="postId"
       :space="selectedSpace"
       :category="selectedCategory"
@@ -808,7 +836,7 @@ async function loadHistory() {
       @delete="confirmDelete"
     />
 
-    <!-- Tab strip -->
+    <!-- Tab strip — Save/Publish actions hidden in notes mode (autosave handles it) -->
     <EditorTabStrip
       :active-tab="activeTab"
       :attachments-count="attachmentsCount"
@@ -818,6 +846,7 @@ async function loadHistory() {
       :saving="saving"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
+      :show-save-actions="!isNotesMode"
       @change-tab="setTab"
       @save-draft="saveDraft"
       @update="updatePublished"
@@ -1143,9 +1172,10 @@ async function loadHistory() {
       @delete="handleDelete"
     />
 
-    <!-- Publish/Schedule confirmation modal — available from any tab -->
+    <!-- Publish/Schedule confirmation modal — available from any tab.
+         Notes-mode bypasses the publish flow entirely. -->
     <PublishConfirmModal
-      v-if="publishConfirmMode"
+      v-if="publishConfirmMode && !isNotesMode"
       :mode="publishConfirmMode"
       :title="title"
       :space="selectedSpace"
