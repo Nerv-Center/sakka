@@ -132,8 +132,8 @@ const activeTab = ref<SettingsTab>('layout')
           </div>
           <!-- Body -->
           <div class="flex-1 flex overflow-hidden relative">
-            <!-- Outline rail on left -->
-            <div v-if="outlineSide === 'left'" class="w-7 shrink-0 border-r border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
+            <!-- Outline rail on left, inline (docked in column flow) -->
+            <div v-if="outlinePlacement === 'inline' && outlineSide === 'left'" class="w-7 shrink-0 border-r border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
               <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
               <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
               <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
@@ -157,8 +157,18 @@ const activeTab = ref<SettingsTab>('layout')
                 <div class="w-6 h-3 rounded bg-gray-100"></div>
               </div>
             </template>
-            <!-- Outline rail on right -->
-            <div v-if="outlineSide === 'right'" class="w-7 shrink-0 border-l border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
+            <!-- Outline rail on right, inline (docked in column flow) -->
+            <div v-if="outlinePlacement === 'inline' && outlineSide === 'right'" class="w-7 shrink-0 border-l border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
+              <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
+              <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
+              <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+            </div>
+            <!-- Floating outline overlay (absolute, doesn't push the editor pane) -->
+            <div
+              v-if="outlinePlacement === 'floating'"
+              class="absolute top-0 bottom-0 w-7 bg-indigo-50/95 flex flex-col items-stretch pt-1 gap-0.5 px-1 shadow-md ring-1 ring-indigo-200/60"
+              :class="outlineSide === 'left' ? 'left-0' : 'right-0'"
+            >
               <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
               <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
               <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
