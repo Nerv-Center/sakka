@@ -70,6 +70,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/categories",          auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts",    auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}", auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: Public },
     RoutePolicy { method: Method::GET,  path: "/media",                              auth: Public },
     RoutePolicy { method: Method::GET,  path: "/media/backends",                     auth: Public },
     RoutePolicy { method: Method::GET,  path: "/tags",                               auth: Public },

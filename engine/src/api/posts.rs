@@ -7,7 +7,10 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::{self, AuthUser};
+use sakka_content::config::SiteConfig;
+use sakka_content::content::context_snippet::extract_context_snippet;
 use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
+use sakka_content::content::graph::{ContentGraph, ContentId};
 use crate::serve::AppState;
 
 use super::{require_content_creator, require_owner_or_editor, require_space_write, validate_slug, ApiError};
@@ -827,6 +830,137 @@ pub async fn delete(
     Ok(Json(serde_json::json!({ "deleted": slug })))
 }
 
+/// Response item for the backlinks endpoint.
+#[derive(Serialize)]
+pub struct BacklinkOut {
+    pub slug: String,
+    pub title: String,
+    pub category_slug: String,
+    pub context_snippet: Option<String>,
+}
+
+const SNIPPET_RADIUS: usize = 80;
+
+/// GET /api/spaces/:space/posts/:slug/backlinks
+///
+/// Returns the list of notes/posts that contain a `[[slug]]` wikilink
+/// pointing at the requested post. Each item includes a short context
+/// snippet extracted from the source body.
+///
+/// The content graph is rebuilt on every request (v1 — cache if profiling
+/// shows it's a hot path).
+pub async fn list_backlinks(
+    State(state): State<Arc<AppState>>,
+    Path((space_slug, post_slug)): Path<(String, String)>,
+) -> Result<Json<Vec<BacklinkOut>>, ApiError> {
+    validate_slug(&space_slug)?;
+    validate_slug(&post_slug)?;
+
+    let content_dir = state.project_dir.join("content");
+    let config = SiteConfig::load(&state.project_dir)
+        .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
+
+    // Build the graph on a blocking thread (filesystem I/O), then wire
+    // References edges from `[[slug]]` patterns in the raw `typst_body`.
+    // ContentGraph::load doesn't wire wikilink References edges — the
+    // full build pipeline does that after Typst compilation.  For this
+    // read-only endpoint we parse the raw source directly, which is both
+    // faster and correct.
+    let mut graph = tokio::task::spawn_blocking(move || {
+        ContentGraph::load(&content_dir, config, /*include_drafts=*/ true, None)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Graph load task panicked: {e}")))?
+    .map_err(|e| ApiError::internal(format!("Failed to load content graph: {e}")))?;
+
+    // Wire References edges from `[[slug]]` wikilinks in raw source bodies.
+    let wikilink_refs: Vec<(ContentId, ContentId)> = {
+        let all = graph.all_content();
+        let mut refs = Vec::new();
+        for (from_id, _, _) in all {
+            let body = graph.content(from_id).typst_body.clone();
+            for (src_slug, _display) in parse_wikilink_slugs(&body) {
+                if let Some(to_id) = graph.resolve_wikilink(&src_slug) {
+                    refs.push((from_id, to_id));
+                }
+            }
+        }
+        refs
+    };
+    for (from_id, to_id) in wikilink_refs {
+        graph.add_reference(from_id, to_id);
+    }
+
+    // Find the requested space.
+    let space_id = graph
+        .spaces()
+        .into_iter()
+        .find(|(_, data)| data.slug == space_slug)
+        .map(|(id, _)| id)
+        .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
+
+    // Resolve the post within the space.
+    let content_id = graph
+        .find_by_slug_in_space(space_id, &post_slug)
+        .ok_or_else(|| {
+            ApiError::not_found(format!("Post '{post_slug}' not found in space '{space_slug}'"))
+        })?;
+
+    // Collect backlinks and build response items.
+    let mut backlinks: Vec<BacklinkOut> = graph
+        .backlinks_to(content_id)
+        .into_iter()
+        .map(|(src_id, src_data)| {
+            let (cat_id, cat_data) = graph.parent_category(src_id);
+            let _ = cat_id;
+            let snippet =
+                extract_context_snippet(&src_data.typst_body, &post_slug, SNIPPET_RADIUS);
+            BacklinkOut {
+                slug: src_data.slug.clone(),
+                title: src_data.frontmatter.title.clone(),
+                category_slug: cat_data.slug.clone(),
+                context_snippet: snippet,
+            }
+        })
+        .collect();
+
+    // Stable ordering: sort by slug ascending.
+    backlinks.sort_by(|a, b| a.slug.cmp(&b.slug));
+
+    Ok(Json(backlinks))
+}
+
+/// Parse `[[slug]]` and `[[slug|Display]]` wikilinks from raw Typst source.
+/// Returns `(slug, display_text)` pairs. Does not skip code blocks (mirrors
+/// the existing `preprocess_wikilinks` preprocessor behaviour).
+fn parse_wikilink_slugs(source: &str) -> Vec<(String, String)> {
+    let mut result = Vec::new();
+    let mut rest = source;
+    while let Some(open) = rest.find("[[") {
+        rest = &rest[open + 2..];
+        let Some(close) = rest.find("]]") else {
+            break;
+        };
+        let inner = &rest[..close];
+        rest = &rest[close + 2..];
+        let (slug, display) = match inner.find('|') {
+            Some(pipe) => {
+                let s = inner[..pipe].trim();
+                let d = inner[pipe + 1..].trim();
+                (s, if d.is_empty() { s } else { d })
+            }
+            None => {
+                let s = inner.trim();
+                (s, s)
+            }
+        };
+        if !slug.is_empty() {
+            result.push((slug.to_string(), display.to_string()));
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1315,5 +1449,141 @@ mod tests {
         #[allow(clippy::err_expect)]
         let err = result.err().expect("rotated nonce should revoke share token");
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
+
+    // -----------------------------------------------------------------------
+    // Backlinks endpoint integration tests
+    // -----------------------------------------------------------------------
+
+    /// Write a minimal `sakka.toml` so `SiteConfig::load` succeeds.
+    fn create_minimal_site_config(project_dir: &std::path::Path) {
+        std::fs::write(
+            project_dir.join("sakka.toml"),
+            "title = \"Test Site\"\nbase_url = \"http://localhost\"\n",
+        ).unwrap();
+    }
+
+    /// Write a .typ file with a custom body (for wikilink testing).
+    fn create_note_on_disk(
+        project_dir: &std::path::Path,
+        space: &str, category: &str, slug: &str, title: &str, body: &str,
+    ) {
+        let dir = project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\n---\n{body}"),
+        ).unwrap();
+    }
+
+    /// GET /spaces/:space/posts/:slug/backlinks with three notes: A, B→A, C→A+B.
+    /// Verifies that B and C appear as backlinks of A, with correct snippets,
+    /// sorted by slug, and that querying a non-existent post returns 404.
+    #[tokio::test]
+    async fn backlinks_returns_correct_results() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        // Note A — the target
+        create_note_on_disk(
+            tmp.path(), "notes", "general", "a",
+            "Note A",
+            "This is note A, the target note.",
+        );
+        // Note B — links to A with plain wikilink
+        create_note_on_disk(
+            tmp.path(), "notes", "general", "b",
+            "Note B",
+            "B refers to [[a]] in this line.",
+        );
+        // Note C — links to A with display text AND to B
+        create_note_on_disk(
+            tmp.path(), "notes", "general", "c",
+            "Note C",
+            "C links to [[a|see A]] and also to [[b]].",
+        );
+
+        // Query backlinks for A
+        let result = list_backlinks(
+            State(state.clone()),
+            Path(("notes".into(), "a".into())),
+        ).await;
+        let Json(backlinks) = result.expect("should succeed");
+
+        // Expect B and C (sorted by slug: b, c)
+        assert_eq!(backlinks.len(), 2, "A should have 2 backlinks: {:?}",
+            backlinks.iter().map(|b| &b.slug).collect::<Vec<_>>());
+        assert_eq!(backlinks[0].slug, "b");
+        assert_eq!(backlinks[1].slug, "c");
+
+        // B's snippet should contain the wikilink reference
+        let b_snippet = backlinks[0].context_snippet.as_deref().unwrap_or("");
+        assert!(
+            b_snippet.contains("[[a]]"),
+            "B's snippet should contain [[a]]: {b_snippet}"
+        );
+
+        // C's snippet should contain the wikilink reference (with display text)
+        let c_snippet = backlinks[1].context_snippet.as_deref().unwrap_or("");
+        assert!(
+            c_snippet.contains("[[a|see A]]"),
+            "C's snippet should contain [[a|see A]]: {c_snippet}"
+        );
+
+        // Verify category_slug is populated
+        assert_eq!(backlinks[0].category_slug, "general");
+        assert_eq!(backlinks[1].category_slug, "general");
+    }
+
+    /// Querying backlinks for a post that doesn't exist returns 404.
+    #[tokio::test]
+    async fn backlinks_404_for_nonexistent_post() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        // Create the space + another post so the graph loads, but don't
+        // create the "ghost" post.
+        create_note_on_disk(
+            tmp.path(), "notes", "general", "other",
+            "Other", "Some content here.",
+        );
+
+        let result = list_backlinks(
+            State(state),
+            Path(("notes".into(), "ghost".into())),
+        ).await;
+
+        let err = result.err().expect("should return an error for missing post");
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    /// Verify backlinks ordering is stable (sorted by slug ascending).
+    #[tokio::test]
+    async fn backlinks_ordering_is_stable() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        create_note_on_disk(tmp.path(), "notes", "general", "target",
+            "Target", "The target note.");
+        // Create backlinks with slugs out of alphabetical order as directories
+        create_note_on_disk(tmp.path(), "notes", "general", "zzz-last",
+            "ZZZ Last", "Links to [[target]].");
+        create_note_on_disk(tmp.path(), "notes", "general", "aaa-first",
+            "AAA First", "Also links to [[target]].");
+        create_note_on_disk(tmp.path(), "notes", "general", "mmm-mid",
+            "MMM Mid", "Middle reference to [[target]].");
+
+        let Json(backlinks) = list_backlinks(
+            State(state),
+            Path(("notes".into(), "target".into())),
+        ).await.expect("should succeed");
+
+        assert_eq!(backlinks.len(), 3);
+        let slugs: Vec<&str> = backlinks.iter().map(|b| b.slug.as_str()).collect();
+        assert_eq!(slugs, vec!["aaa-first", "mmm-mid", "zzz-last"],
+            "backlinks must be sorted by slug ascending: {:?}", slugs);
     }
 }
