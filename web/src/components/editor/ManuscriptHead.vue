@@ -266,15 +266,24 @@ function handleDelete() {
   line-height: 1.12;
   color: var(--admin-fg);
   letter-spacing: -0.012em;
-  margin: 0 0 8px;
+  /* Padding + negative margin lets the hover/edit bg have breathing room
+     without shifting the text's visible left edge. */
+  margin: 0 -6px 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: text;
+  transition: background-color 0.12s;
 }
+.title:hover, .title:focus-visible { background: var(--admin-accent-soft); outline: none; }
 .title-input {
   background: transparent;
   border: none;
-  outline: 2px solid var(--admin-accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+  outline: none;
   width: 100%;
+}
+.title-input:focus-visible {
+  /* Subtle keyboard-only focus hint — mouse users get the cursor + hover state. */
+  background: var(--admin-accent-soft);
 }
 .dek {
   font-family: 'Source Serif 4', ui-serif, Georgia, serif;
@@ -282,19 +291,23 @@ function handleDelete() {
   font-size: 15px;
   color: var(--admin-muted);
   line-height: 1.5;
-  margin: 0 0 14px;
-  max-width: 60ch;
+  margin: 0 -6px 14px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  max-width: calc(60ch + 12px);
+  cursor: text;
+  transition: background-color 0.12s;
 }
+.dek:hover, .dek:focus-visible { background: var(--admin-accent-soft); outline: none; }
 .dek.placeholder { color: #a8a496; }
 .dek-input {
   background: transparent;
   border: none;
-  outline: 2px solid var(--admin-accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+  outline: none;
   width: 100%;
   display: block;
 }
+.dek-input:focus-visible { background: var(--admin-accent-soft); }
 .dateline {
   font-family: 'JetBrains Mono', monospace;
   font-size: 10px;
