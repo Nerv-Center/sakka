@@ -5,7 +5,8 @@ import 'virtual:uno.css'
 import App from './App.vue'
 import { router } from './router'
 import i18n from './i18n'
-import { useAdminTheme } from './composables/useAdminTheme'
+import { useAdminTheme, syncAdminThemeFromApi } from './composables/useAdminTheme'
+import { syncEditorThemeFromApi } from './composables/useEditorTheme'
 
 // Rewrite /invite/:token to /_kanri/invite/:token so the SPA router matches.
 // The component restores the clean URL after mount.
@@ -22,3 +23,9 @@ app.use(i18n)
 useAdminTheme()
 
 app.mount('#app')
+
+// After mount, fire-and-forget a backend sync. localStorage was already
+// applied synchronously above; this catches up any prefs the user has
+// saved on another device. Silently no-ops if the user isn't logged in.
+void syncAdminThemeFromApi()
+void syncEditorThemeFromApi()

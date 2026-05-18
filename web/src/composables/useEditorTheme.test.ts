@@ -1,6 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { useEditorTheme } from './useEditorTheme'
+
+// Mock the API client BEFORE importing — both composables wire a
+// watcher that queues updateUserPreferences on every change.
+vi.mock('@/api/client', () => ({
+  getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+  updateUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+}))
+
+import { useEditorTheme, syncEditorThemeFromApi } from './useEditorTheme'
 import { useAdminTheme } from './useAdminTheme'
+import { getUserPreferences, updateUserPreferences } from '@/api/client'
+
+const getUserPreferencesMock = vi.mocked(getUserPreferences)
+const updateUserPreferencesMock = vi.mocked(updateUserPreferences)
 
 // happy-dom under Node 26 doesn't expose localStorage as a global.
 // Stub it the same way useAdminTheme.test.ts does.
@@ -28,11 +40,21 @@ const mockMatchMedia = (matches: boolean) => {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
   vi.stubGlobal('localStorage', makeLocalStorageMock())
   document.documentElement.removeAttribute('data-admin-theme')
+  // Reset the singleton override to default so prior tests don't leak.
+  mockMatchMedia(false)
+  useEditorTheme().setOverride('auto')
+  // Drop any setTimeout queued by the reset above so it can't fire
+  // during a later advanceTimersByTime and pollute the mock.
+  vi.clearAllTimers()
+  getUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
+  updateUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -75,5 +97,58 @@ describe('useEditorTheme', () => {
     const { setOverride } = useEditorTheme()
     setOverride('dark')
     expect(localStorage.getItem('editor-theme-override')).toBe('dark')
+  })
+})
+
+describe('useEditorTheme — backend persistence', () => {
+  it('debounces an API write when the override changes', () => {
+    mockMatchMedia(false)
+    const { setOverride } = useEditorTheme()
+    setOverride('dark')
+    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(500)
+    expect(updateUserPreferencesMock).toHaveBeenCalledWith({ 'editor-theme-override': 'dark' })
+  })
+
+  it('syncEditorThemeFromApi applies a remote override to state + localStorage', async () => {
+    mockMatchMedia(false)
+    getUserPreferencesMock.mockResolvedValueOnce({
+      preferences: { 'editor-theme-override': 'light' },
+    })
+    const { override } = useEditorTheme()
+    await syncEditorThemeFromApi()
+    expect(override.value).toBe('light')
+    expect(localStorage.getItem('editor-theme-override')).toBe('light')
+  })
+
+  it('syncEditorThemeFromApi does NOT re-write the value back to the API', async () => {
+    mockMatchMedia(false)
+    getUserPreferencesMock.mockResolvedValueOnce({
+      preferences: { 'editor-theme-override': 'dark' },
+    })
+    useEditorTheme()
+    await syncEditorThemeFromApi()
+    vi.advanceTimersByTime(500)
+    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+  })
+
+  it('syncEditorThemeFromApi silently no-ops on 401 / network error', async () => {
+    mockMatchMedia(false)
+    getUserPreferencesMock.mockRejectedValueOnce(new Error('401'))
+    const { override } = useEditorTheme()
+    const before = override.value
+    await expect(syncEditorThemeFromApi()).resolves.toBeUndefined()
+    expect(override.value).toBe(before)
+  })
+
+  it('syncEditorThemeFromApi ignores invalid override values', async () => {
+    mockMatchMedia(false)
+    getUserPreferencesMock.mockResolvedValueOnce({
+      preferences: { 'editor-theme-override': 'bogus' },
+    })
+    const { override } = useEditorTheme()
+    const before = override.value
+    await syncEditorThemeFromApi()
+    expect(override.value).toBe(before)
   })
 })
