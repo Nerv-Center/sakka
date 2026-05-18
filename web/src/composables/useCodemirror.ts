@@ -2,6 +2,7 @@ import { ref, shallowRef, watch, type Ref } from 'vue'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightWhitespace } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { vim } from '@replit/codemirror-vim'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -106,6 +107,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   // navigate past the editor with Tab. Default off (editor is a
   // writing surface; Tab indenting is the expected behavior).
   const tabMovesFocus = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS) === '1')
+  const vimMode = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_VIM_MODE) === '1')
   const wrapCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
   const themeCompartment = new Compartment()
@@ -114,6 +116,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const tabSizeCompartment = new Compartment()
   const whitespaceCompartment = new Compartment()
   const tabKeymapCompartment = new Compartment()
+  const vimCompartment = new Compartment()
   const { seed } = useAdminTheme()
   const { editorMode } = useEditorTheme()
 
@@ -168,6 +171,9 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     const state = EditorState.create({
       doc: opts.body.value,
       extensions: [
+        // Vim mode (when enabled) must come BEFORE the rest of the
+        // keymap stack so its modal bindings win over defaultKeymap.
+        vimCompartment.of(vimMode.value ? vim() : []),
         lineNumbersCompartment.of(lineNumbersOn.value ? lineNumbers() : []),
         tabSizeCompartment.of([
           EditorState.tabSize.of(tabSize.value),
@@ -359,6 +365,13 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     localStorage.setItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0')
   })
 
+  watch(vimMode, (on) => {
+    editorView.value?.dispatch({
+      effects: vimCompartment.reconfigure(on ? vim() : []),
+    })
+    localStorage.setItem(STORAGE_KEYS.EDITOR_VIM_MODE, on ? '1' : '0')
+  })
+
   function resetBaseline() {
     if (!editorView.value) return
     editorView.value.dispatch({
@@ -376,7 +389,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
 
   return {
     editorRef, editorView, cursorPos,
-    wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus,
+    wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode,
     init, resetBaseline, destroy,
   }
 }
