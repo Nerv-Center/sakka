@@ -22,10 +22,18 @@ app.use(i18n)
 // before the first paint, avoiding a flash of default-themed UI.
 useAdminTheme()
 
-app.mount('#app')
+// Wait for the router to resolve the initial URL before mounting.
+// Otherwise App.vue runs its layout-decision computed (BundleLayout
+// vs RouterView, gated on route.meta.bareLayout) BEFORE the route
+// resolves, and we flash the classical CMS chrome for a frame on
+// editor / write routes before the bare layout takes over.
+router.isReady().then(() => {
+  app.mount('#app')
 
-// After mount, fire-and-forget a backend sync. localStorage was already
-// applied synchronously above; this catches up any prefs the user has
-// saved on another device. Silently no-ops if the user isn't logged in.
-void syncAdminThemeFromApi()
-void syncEditorThemeFromApi()
+  // After mount, fire-and-forget a backend sync. localStorage was
+  // already applied synchronously above; this catches up any prefs
+  // the user has saved on another device. Silently no-ops if the
+  // user isn't logged in.
+  void syncAdminThemeFromApi()
+  void syncEditorThemeFromApi()
+})
