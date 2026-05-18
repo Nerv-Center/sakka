@@ -1145,7 +1145,7 @@ async function loadHistory() {
   position: fixed;
   top: 48px;
   bottom: 0;
-  width: 280px;
+  width: 260px;
   background: var(--admin-surface);
   z-index: 51;
   display: flex;
@@ -1155,6 +1155,14 @@ async function loadHistory() {
 }
 .floating-sidebar.side-left { left: 52px; }
 .floating-sidebar.side-right { right: 0; }
+/* OutlinePanel ships with its own fixed width + side borders for the
+   inline (docked) mode. Inside the floating shell we want it to fill
+   the shell, and the shell's elevation already provides the boundary. */
+.floating-sidebar .outline-panel {
+  width: 100% !important;
+  border-left: none !important;
+  border-right: none !important;
+}
 
 .cm-mergeView {
   height: 100%;
