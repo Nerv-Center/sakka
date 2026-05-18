@@ -1,7 +1,7 @@
 import type {
   SpaceInfo, CreateSpace, UpdateSpace,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
-  PostEntry, PostInfo, PostFull, CreatePost, UpdatePost,
+  PostEntry, PostInfo, PostFull, CreatePost, UpdatePost, BacklinkRef,
   TrashedPost,
   MediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
@@ -162,6 +162,14 @@ export function getPost(
   slug: string,
 ): Promise<PostFull> {
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`)
+}
+
+/** Notes/posts that link TO `slug` via `[[slug]]` wikilinks. Notes-mode rail. */
+export function getBacklinks(
+  space: string,
+  slug: string,
+): Promise<BacklinkRef[]> {
+  return request(`/spaces/${e(space)}/posts/${e(slug)}/backlinks`)
 }
 
 export function createPost(
