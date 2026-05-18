@@ -184,10 +184,10 @@ function handleDelete() {
     >{{ summary || t('editor.head.addSummary') }}</p>
 
     <div data-testid="head-dateline" class="dateline">
-      <span v-if="formattedDate">{{ formattedDate }}</span>
-      <span v-if="formattedDate && slug" class="sep">·</span>
-      <span v-if="slug" class="slug">{{ slug }}</span>
-      <span class="sep">·</span>
+      <template v-if="formattedDate">
+        <span>{{ formattedDate }}</span>
+        <span class="sep">·</span>
+      </template>
       <span>{{ formattedWordCount }} {{ t('editor.head.words') }}</span>
       <span class="sep">·</span>
       <span class="status" :style="{ color: statusColor }">{{ statusLabel }}</span>

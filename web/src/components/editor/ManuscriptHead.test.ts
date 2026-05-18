@@ -56,7 +56,14 @@ describe('ManuscriptHead — shell', () => {
     const dateline = w.find('[data-testid="head-dateline"]').text()
     expect(dateline.toUpperCase()).toContain('DRAFT')
     expect(dateline).toContain('1,247')
-    expect(dateline.toLowerCase()).toContain('borrow-checking-music')
+  })
+
+  it('does not duplicate the slug in the dateline', () => {
+    // The slug lives in Settings > Identity; surfacing it next to the
+    // title was redundant noise — title already shows the human form.
+    const w = mount(ManuscriptHead, { props: makeProps(), global: { plugins: [i18n] } })
+    const dateline = w.find('[data-testid="head-dateline"]').text()
+    expect(dateline.toLowerCase()).not.toContain('borrow-checking-music')
   })
 })
 
