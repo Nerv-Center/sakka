@@ -18,6 +18,25 @@ const activeIdx = computed(() => {
   return active
 })
 
+// Indices of headings that are ancestors of the active item, so we can
+// faintly highlight the cursor's path through the hierarchy. Walks
+// backwards from the active item, picking up each strictly-shallower
+// heading until a level-1 is found.
+const activePathIndices = computed(() => {
+  const set = new Set<number>()
+  const idx = activeIdx.value
+  if (idx < 0) return set
+  let minLevel = items.value[idx].level
+  for (let i = idx - 1; i >= 0; i--) {
+    if (items.value[i].level < minLevel) {
+      set.add(i)
+      minLevel = items.value[i].level
+      if (minLevel === 1) break
+    }
+  }
+  return set
+})
+
 const listEl = ref<HTMLElement | null>(null)
 
 // Auto-scroll the active item into view when it changes
@@ -42,13 +61,23 @@ watch(activeIdx, async () => {
       <span v-if="items.length > 0" class="count">({{ items.length }})</span>
     </header>
     <div ref="listEl" class="items">
-      <div v-if="items.length === 0" class="empty">{{ t('editor.outlinePanel.empty') }}</div>
+      <div v-if="items.length === 0" class="empty">
+        <p class="empty-title">{{ t('editor.outlinePanel.emptyTitle') }}</p>
+        <p class="empty-hint">
+          {{ t('editor.outlinePanel.emptyHintBefore') }}
+          <code class="empty-code">= {{ t('editor.outlinePanel.emptyHintExample') }}</code>
+          {{ t('editor.outlinePanel.emptyHintAfter') }}
+        </p>
+      </div>
       <button
         v-for="(item, idx) in items"
         :key="`${item.line}-${item.text}`"
         :data-testid="`outline-item-${idx}`"
         class="item"
-        :class="[`level-${item.level}`, { active: idx === activeIdx }]"
+        :class="[
+          `level-${item.level}`,
+          { active: idx === activeIdx, 'in-path': activePathIndices.has(idx) },
+        ]"
         :title="item.text"
         @click="emit('jump-to-line', item.line)"
       ><span class="item-text">{{ item.text }}</span></button>
@@ -96,13 +125,35 @@ watch(activeIdx, async () => {
 }
 
 .empty {
-  padding: 18px 14px;
+  padding: 22px 16px;
   color: var(--admin-muted);
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+.empty-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--admin-fg);
+  text-align: center;
+}
+.empty-hint {
+  margin: 0;
   font-size: 11px;
   text-align: center;
-  line-height: 1.5;
-  font-style: italic;
-  opacity: 0.7;
+}
+.empty-code {
+  display: inline-block;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 /* Item — truncates on overflow so long headings don't wrap and bloat
@@ -140,10 +191,17 @@ watch(activeIdx, async () => {
   background: var(--admin-accent-soft);
   color: var(--admin-accent);
 }
+/* Active-path emphasis — ancestor headings of the active item get a
+   subtle accent tint so the cursor's place in the hierarchy reads at
+   a glance without competing with the actual active marker. */
+.item.in-path:not(.active) {
+  color: var(--admin-fg);
+  border-left-color: var(--admin-accent-soft);
+}
 
 /* Hierarchy: bold heading at level-1, descending size + lighter weight
    for sub-levels. Indent compounds with each level so the tree shape
-   reads visually. */
+   reads visually. Typst supports h1..h6 so we style all six. */
 .item.level-1 {
   font-weight: 600;
   color: var(--admin-fg);
@@ -154,10 +212,24 @@ watch(activeIdx, async () => {
   padding-left: 28px;
   font-size: 11.5px;
 }
-
 .item.level-3 {
   padding-left: 42px;
   font-size: 11px;
   opacity: 0.88;
+}
+.item.level-4 {
+  padding-left: 56px;
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+.item.level-5 {
+  padding-left: 70px;
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+.item.level-6 {
+  padding-left: 84px;
+  font-size: 10.5px;
+  opacity: 0.66;
 }
 </style>

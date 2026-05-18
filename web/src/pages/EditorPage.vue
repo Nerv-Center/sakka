@@ -494,11 +494,21 @@ function handleJumpToLine(line: number) {
   const view = editorView.value
   if (!view) return
   const targetLine = view.state.doc.line(line)
-  view.dispatch({
-    selection: { anchor: targetLine.from },
-    scrollIntoView: true,
-  })
+  // Move the cursor without CM's instant scroll, then smooth-scroll the
+  // editor's scroll container to the target's vertical position. We do
+  // this manually instead of relying on a global `scroll-behavior: smooth`
+  // so autocomplete/search/etc. retain their instant-scroll feel.
+  view.dispatch({ selection: { anchor: targetLine.from } })
   view.focus()
+  const coords = view.coordsAtPos(targetLine.from)
+  if (coords) {
+    const scroller = view.scrollDOM
+    const scrollerRect = scroller.getBoundingClientRect()
+    // Place the target line ~60px below the scroller's top edge so it's
+    // visually settled rather than hugging the top.
+    const targetTop = scroller.scrollTop + (coords.top - scrollerRect.top) - 60
+    scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
+  }
 }
 
 const formattedLastSaved = computed(() => {

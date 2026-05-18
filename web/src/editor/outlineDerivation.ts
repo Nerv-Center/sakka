@@ -1,5 +1,7 @@
+export type OutlineLevel = 1 | 2 | 3 | 4 | 5 | 6
+
 export interface OutlineItem {
-  level: 1 | 2 | 3
+  level: OutlineLevel
   text: string
   line: number
 }
@@ -18,8 +20,8 @@ export function deriveOutline(body: string): OutlineItem[] {
     if (inCodeFence) continue
 
     const m = line.match(/^(=+)\s+(.+)$/)
-    if (m && m[1].length <= 3) {
-      items.push({ level: m[1].length as 1 | 2 | 3, text: m[2].trim(), line: i + 1 })
+    if (m && m[1].length >= 1 && m[1].length <= 6) {
+      items.push({ level: m[1].length as OutlineLevel, text: m[2].trim(), line: i + 1 })
     }
   }
   return items

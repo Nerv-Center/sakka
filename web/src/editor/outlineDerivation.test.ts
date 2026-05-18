@@ -29,4 +29,22 @@ content
   it('returns empty array for body without headings', () => {
     expect(deriveOutline('just text')).toEqual([])
   })
+
+  it('extracts heading levels 4 through 6 (Typst supports = .. ======)', () => {
+    const body = '==== H4\n===== H5\n====== H6'
+    const items = deriveOutline(body)
+    expect(items).toEqual([
+      { level: 4, text: 'H4', line: 1 },
+      { level: 5, text: 'H5', line: 2 },
+      { level: 6, text: 'H6', line: 3 },
+    ])
+  })
+
+  it('ignores deeper-than-6 = sequences (not valid Typst headings)', () => {
+    const body = '======= ignored\n= valid'
+    const items = deriveOutline(body)
+    expect(items).toEqual([
+      { level: 1, text: 'valid', line: 2 },
+    ])
+  })
 })
