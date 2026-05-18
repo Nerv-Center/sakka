@@ -77,3 +77,49 @@ describe('OutlinePanel — empty state', () => {
     expect(code.text()).toMatch(/^=\s/)
   })
 })
+
+describe('OutlinePanel — search/filter', () => {
+  const body = '= Apples\n== Sliced\n== Whole\n= Bananas\n== Yellow\n== Green'
+
+  it('renders all items and a search input when there are headings', () => {
+    const w = makeWrapper(body)
+    expect(w.findAll('.item')).toHaveLength(6)
+    expect(w.find('input[type="search"]').exists()).toBe(true)
+  })
+
+  it('filters items by case-insensitive substring on the heading text', async () => {
+    const w = makeWrapper(body)
+    await w.find('input[type="search"]').setValue('banana')
+    const items = w.findAll('.item')
+    expect(items).toHaveLength(1)
+    expect(items[0].text()).toBe('Bananas')
+  })
+
+  it('shows the no-matches empty state when filter has zero hits', async () => {
+    const w = makeWrapper(body)
+    await w.find('input[type="search"]').setValue('zzz nothing')
+    expect(w.findAll('.item')).toHaveLength(0)
+    expect(w.find('.empty-title').text()).toContain('No matches')
+  })
+
+  it('preserves the active marker when the active heading is in the filtered list', async () => {
+    // Cursor on line 4 — active item is "Bananas" (line 4).
+    const w = mount(OutlinePanel, {
+      props: { body, cursorLine: 4 },
+      global: { plugins: [i18n] },
+    })
+    await w.find('input[type="search"]').setValue('banana')
+    const items = w.findAll('.item')
+    expect(items).toHaveLength(1)
+    expect(items[0].classes()).toContain('active')
+  })
+
+  it('Esc key clears the filter', async () => {
+    const w = makeWrapper(body)
+    const input = w.find('input[type="search"]')
+    await input.setValue('apple')
+    expect(w.findAll('.item')).toHaveLength(1)
+    await input.trigger('keydown', { key: 'Escape' })
+    expect(w.findAll('.item')).toHaveLength(6)
+  })
+})

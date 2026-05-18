@@ -173,7 +173,11 @@
       "emptyTitle": "No headings yet",
       "emptyHintBefore": "Start a line with",
       "emptyHintExample": "Your heading",
-      "emptyHintAfter": "to add one."
+      "emptyHintAfter": "to add one.",
+      "searchPlaceholder": "Filter headings…",
+      "searchClear": "Clear filter",
+      "noMatches": "No matches",
+      "noMatchesHint": "Nothing matches \"{query}\". Press Esc to clear."
     },
     "publishModal": {
       "titlePublish": "Publish post?",

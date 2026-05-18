@@ -17,6 +17,8 @@ export default defineConfig({
     'i-carbon-star',
     'i-carbon-template',
     'i-carbon-accessibility',
+    'i-carbon-search',
+    'i-carbon-close',
     'i-sakka-body',
     'i-sakka-figure',
     'i-carbon-open-panel-top',

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { deriveOutline } from '@/editor/outlineDerivation'
+import { deriveOutline, type OutlineItem } from '@/editor/outlineDerivation'
 
 const props = defineProps<{ body: string; cursorLine: number; side?: 'left' | 'right' }>()
 const emit = defineEmits<{ 'jump-to-line': [line: number] }>()
@@ -18,23 +18,36 @@ const activeIdx = computed(() => {
   return active
 })
 
-// Indices of headings that are ancestors of the active item, so we can
-// faintly highlight the cursor's path through the hierarchy. Walks
+// Reference to the active item itself (rather than an index) so the
+// active marker travels with the item when the list is filtered.
+const activeItem = computed<OutlineItem | null>(
+  () => activeIdx.value >= 0 ? items.value[activeIdx.value] : null,
+)
+
+// Set of ancestor items (by reference, for the same reason). Walks
 // backwards from the active item, picking up each strictly-shallower
 // heading until a level-1 is found.
-const activePathIndices = computed(() => {
-  const set = new Set<number>()
+const activePathItems = computed(() => {
+  const set = new Set<OutlineItem>()
   const idx = activeIdx.value
   if (idx < 0) return set
   let minLevel = items.value[idx].level
   for (let i = idx - 1; i >= 0; i--) {
     if (items.value[i].level < minLevel) {
-      set.add(i)
+      set.add(items.value[i])
       minLevel = items.value[i].level
       if (minLevel === 1) break
     }
   }
   return set
+})
+
+// Search / filter. Case-insensitive substring match on the heading text.
+const query = ref('')
+const filteredItems = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return items.value
+  return items.value.filter(item => item.text.toLowerCase().includes(q))
 })
 
 const listEl = ref<HTMLElement | null>(null)
@@ -58,8 +71,30 @@ watch(activeIdx, async () => {
   <aside class="outline-panel" :class="`side-${side ?? 'right'}`">
     <header class="header">
       <span class="title">{{ t('editor.outlinePanel.title') }}</span>
-      <span v-if="items.length > 0" class="count">({{ items.length }})</span>
+      <span v-if="items.length > 0" class="count">
+        ({{ query ? `${filteredItems.length}/${items.length}` : items.length }})
+      </span>
     </header>
+    <div v-if="items.length > 0" class="search">
+      <span class="i-carbon-search search-icon" aria-hidden="true"></span>
+      <input
+        v-model="query"
+        type="search"
+        class="search-input"
+        :placeholder="t('editor.outlinePanel.searchPlaceholder')"
+        :aria-label="t('editor.outlinePanel.searchPlaceholder')"
+        @keydown.escape="query = ''"
+      />
+      <button
+        v-if="query"
+        type="button"
+        class="search-clear"
+        :aria-label="t('editor.outlinePanel.searchClear')"
+        @click="query = ''"
+      >
+        <span class="i-carbon-close" aria-hidden="true"></span>
+      </button>
+    </div>
     <div ref="listEl" class="items">
       <div v-if="items.length === 0" class="empty">
         <p class="empty-title">{{ t('editor.outlinePanel.emptyTitle') }}</p>
@@ -69,14 +104,18 @@ watch(activeIdx, async () => {
           {{ t('editor.outlinePanel.emptyHintAfter') }}
         </p>
       </div>
+      <div v-else-if="filteredItems.length === 0" class="empty">
+        <p class="empty-title">{{ t('editor.outlinePanel.noMatches') }}</p>
+        <p class="empty-hint">{{ t('editor.outlinePanel.noMatchesHint', { query }) }}</p>
+      </div>
       <button
-        v-for="(item, idx) in items"
+        v-for="(item, idx) in filteredItems"
         :key="`${item.line}-${item.text}`"
         :data-testid="`outline-item-${idx}`"
         class="item"
         :class="[
           `level-${item.level}`,
-          { active: idx === activeIdx, 'in-path': activePathIndices.has(idx) },
+          { active: item === activeItem, 'in-path': activePathItems.has(item) },
         ]"
         :title="item.text"
         @click="emit('jump-to-line', item.line)"
@@ -117,6 +156,53 @@ watch(activeIdx, async () => {
 }
 .header .title { color: var(--admin-muted); }
 .header .count { color: var(--admin-muted); font-weight: 400; opacity: 0.6; }
+
+/* Search / filter input. Type to live-filter the headings; Esc clears. */
+.search {
+  position: relative;
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--admin-border);
+}
+.search-icon {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--admin-muted);
+  pointer-events: none;
+}
+.search-input {
+  width: 100%;
+  padding: 4px 22px 4px 22px;
+  border: 1px solid var(--admin-border);
+  border-radius: 3px;
+  background: var(--admin-bg);
+  color: var(--admin-fg);
+  font-family: inherit;
+  font-size: 11px;
+  outline: none;
+  transition: border-color 0.1s;
+}
+.search-input::placeholder { color: var(--admin-muted); opacity: 0.7; }
+.search-input:focus-visible { border-color: var(--admin-accent); }
+.search-input::-webkit-search-cancel-button { display: none; }
+.search-clear {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: var(--admin-muted);
+  padding: 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  border-radius: 2px;
+}
+.search-clear:hover { color: var(--admin-fg); background: var(--admin-accent-soft); }
+.search-clear .i-carbon-close { font-size: 11px; }
 
 .items {
   flex: 1;
