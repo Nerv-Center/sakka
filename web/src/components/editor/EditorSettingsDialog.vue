@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import AppearanceSettings from './AppearanceSettings.vue'
 import { getUserPreferences, updateUserPreferences } from '@/api/client'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 
@@ -90,7 +91,7 @@ function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set(STORAGE_KEYS.ED
 function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set(STORAGE_KEYS.EDITOR_FONTSIZE, String(fontSize.value)) }
 
 // Tab state
-type SettingsTab = 'layout' | 'editor'
+type SettingsTab = 'layout' | 'editor' | 'appearance'
 const activeTab = ref<SettingsTab>('layout')
 </script>
 
@@ -185,6 +186,15 @@ const activeTab = ref<SettingsTab>('layout')
         >
           Editor
         </button>
+        <button
+          class="px-4 py-2 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
+          :class="activeTab === 'appearance'
+            ? 'border-b-indigo-500 text-indigo-600 font-medium'
+            : 'border-b-transparent text-gray-400 hover:text-gray-600'"
+          @click="activeTab = 'appearance'"
+        >
+          Appearance
+        </button>
       </div>
 
       <!-- Layout tab -->
@@ -246,6 +256,11 @@ const activeTab = ref<SettingsTab>('layout')
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- Appearance tab -->
+      <div v-if="activeTab === 'appearance'" class="space-y-6">
+        <AppearanceSettings />
       </div>
 
       <!-- Editor tab -->

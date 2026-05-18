@@ -102,13 +102,13 @@ function cancelRename() {
   gap: 16px;
   align-items: center;
   padding: 10px 0;
-  border-bottom: 1px solid #ece8db;
+  border-bottom: 1px solid var(--admin-border);
 }
 .row:last-of-type { border-bottom: none; }
 .row-label {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 10px;
-  color: #5b6d8c;
+  color: var(--admin-muted);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -119,13 +119,13 @@ function cancelRename() {
   min-width: 0;
 }
 .row-value {
-  background: #f5f3ec;
-  border: 1px solid #ece8db;
+  background: var(--admin-accent-soft);
+  border: 1px solid var(--admin-border);
   padding: 3px 8px;
   border-radius: 3px;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 12px;
-  color: #1a1813;
+  color: var(--admin-fg);
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -133,9 +133,9 @@ function cancelRename() {
   white-space: nowrap;
 }
 .row-action {
-  background: white;
-  border: 1px solid #d4dbe8;
-  color: #1e3d6f;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
+  color: var(--admin-accent);
   padding: 4px 12px;
   border-radius: 3px;
   font-size: 11px;
@@ -144,19 +144,19 @@ function cancelRename() {
   flex-shrink: 0;
   transition: background-color 0.12s, border-color 0.12s;
 }
-.row-action:hover { background: #f5f3ec; border-color: #1e3d6f; }
+.row-action:hover { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
 .row-action-primary {
-  background: #1e3d6f;
-  color: white;
-  border-color: #1e3d6f;
+  background: var(--admin-accent);
+  color: var(--admin-accent-fg);
+  border-color: var(--admin-accent);
 }
-.row-action-primary:hover { background: #0d2240; border-color: #0d2240; }
+.row-action-primary:hover { background: var(--admin-fg); border-color: var(--admin-fg); }
 .slug-input {
   flex: 1;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 12px;
   padding: 4px 8px;
-  border: 1px solid #fbbf24;
+  border: 1px solid var(--admin-warning);
   background: #fffbeb;
   border-radius: 3px;
   outline: none;

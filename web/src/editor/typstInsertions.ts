@@ -28,9 +28,9 @@ export const TYPST_INSERTIONS: Insertion[] = [
   { id: 'link',   label: 'link',   icon: 'i-carbon-link',               group: 'format', snippet: '#link("$0")[]' },
 
   // Structure
-  { id: 'h1',    label: 'h1',       icon: 'i-carbon-heading',        group: 'structure', atLineStart: true, prefix: '= ' },
-  { id: 'h2',    label: 'h2',       icon: 'i-carbon-heading',        group: 'structure', atLineStart: true, prefix: '== ' },
-  { id: 'h3',    label: 'h3',       icon: 'i-carbon-heading',        group: 'structure', atLineStart: true, prefix: '=== ' },
+  { id: 'h1',    label: 'h1',       icon: 'i-sakka-heading-1',       group: 'structure', atLineStart: true, prefix: '= ' },
+  { id: 'h2',    label: 'h2',       icon: 'i-sakka-heading-2',       group: 'structure', atLineStart: true, prefix: '== ' },
+  { id: 'h3',    label: 'h3',       icon: 'i-sakka-heading-3',       group: 'structure', atLineStart: true, prefix: '=== ' },
   { id: 'ul',    label: 'list',     icon: 'i-carbon-list',           group: 'structure', atLineStart: true, prefix: '- ' },
   { id: 'ol',    label: 'numberedList', icon: 'i-carbon-list-numbered',  group: 'structure', atLineStart: true, prefix: '+ ' },
   { id: 'quote', label: 'quote',    icon: 'i-carbon-quotes',         group: 'structure', snippet: '#quote[$0]' },

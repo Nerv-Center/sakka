@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAdminTheme } from '@/composables/useAdminTheme'
+import type { AdminThemeMode } from '@/utils/admin-tokens'
 
 defineProps<{
   saveState: 'saved' | 'dirty' | 'error'
@@ -20,6 +23,27 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const { mode, resolvedMode, setMode } = useAdminTheme()
+
+// Auto → Light → Dark → Auto. Auto shows a contrast glyph; explicit
+// modes show their literal icon so users can tell at a glance.
+const THEME_CYCLE: AdminThemeMode[] = ['auto', 'light', 'dark']
+const themeIcon = computed(() => ({
+  auto:  'i-carbon-contrast',
+  light: 'i-carbon-sun',
+  dark:  'i-carbon-asleep',
+}[mode.value]))
+const themeTitle = computed(() => {
+  if (mode.value === 'auto') {
+    return t('editor.rail.theme.auto', { resolved: t(`editor.rail.theme.${resolvedMode.value}`) })
+  }
+  return t(`editor.rail.theme.${mode.value}`)
+})
+function cycleTheme() {
+  const i = THEME_CYCLE.indexOf(mode.value)
+  setMode(THEME_CYCLE[(i + 1) % THEME_CYCLE.length])
+}
 </script>
 
 <template>
@@ -51,9 +75,9 @@ const { t } = useI18n()
         data-testid="left-rail-save-dot-indicator"
         class="dot"
         :class="{
-          'bg-emerald-500': saveState === 'saved',
-          'bg-amber-400': saveState === 'dirty',
-          'bg-red-500': saveState === 'error',
+          'bg-admin-success': saveState === 'saved',
+          'bg-admin-warning': saveState === 'dirty',
+          'bg-admin-danger': saveState === 'error',
         }"
       ></span>
     </button>
@@ -94,6 +118,16 @@ const { t } = useI18n()
     <div class="flex-1"></div>
 
     <button
+      data-testid="left-rail-theme"
+      class="rail-btn"
+      :title="themeTitle"
+      :aria-label="themeTitle"
+      @click="cycleTheme"
+    >
+      <div :class="themeIcon" class="text-lg"></div>
+    </button>
+
+    <button
       data-testid="left-rail-prefs"
       class="rail-btn"
       :title="t('editor.rail.prefs')"
@@ -118,7 +152,7 @@ const { t } = useI18n()
 <style scoped>
 .left-rail {
   width: 52px;
-  background: #0d2240;
+  background: var(--admin-rail-bg);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -128,8 +162,8 @@ const { t } = useI18n()
 }
 .logo {
   width: 32px; height: 32px;
-  background: #1e3d6f; color: white;
-  font-family: 'Source Serif 4', serif;
+  background: var(--admin-accent); color: white;
+  font-family: var(--admin-font-display);
   font-size: 16px; font-weight: 700;
   border-radius: 4px;
   display: flex; align-items: center; justify-content: center;
@@ -140,7 +174,7 @@ const { t } = useI18n()
   display: flex; align-items: center; justify-content: center;
   border: 1px solid transparent;
   background: transparent;
-  color: #6b80a5;
+  color: var(--admin-rail-fg);
   border-radius: 4px;
   cursor: pointer;
   transition: background-color 0.12s, color 0.12s;
@@ -156,7 +190,7 @@ const { t } = useI18n()
   width: 26px; height: 26px; border-radius: 50%;
   background: linear-gradient(135deg, #d4a64a, #a06030);
   color: white;
-  font-family: 'Source Serif 4', serif;
+  font-family: var(--admin-font-display);
   font-size: 12px; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
 }

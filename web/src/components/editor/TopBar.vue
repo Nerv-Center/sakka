@@ -58,8 +58,8 @@ const { t } = useI18n()
 
 <style scoped>
 .top-bar {
-  background: white;
-  border-bottom: 1px solid #ece8db;
+  background: var(--admin-surface);
+  border-bottom: 1px solid var(--admin-border);
   padding: 6px 18px;
   display: flex;
   align-items: center;
@@ -73,7 +73,7 @@ const { t } = useI18n()
 .crumb-seg {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 10px;
-  color: #8a8675;
+  color: var(--admin-muted);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   background: transparent;
@@ -82,15 +82,15 @@ const { t } = useI18n()
   border-radius: 3px;
   cursor: pointer;
 }
-.crumb-seg:hover { background: #f5f3ec; color: #1e3d6f; }
-.crumb-current { cursor: default; color: #5b6d8c; }
-.crumb-current:hover { background: transparent; color: #5b6d8c; }
-.crumb-sep { color: #d4c890; font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+.crumb-seg:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
+.crumb-current { cursor: default; color: var(--admin-muted); }
+.crumb-current:hover { background: transparent; color: var(--admin-muted); }
+.crumb-sep { color: var(--admin-border); font-family: 'JetBrains Mono', monospace; font-size: 10px; }
 .spacer { flex: 1; }
 .search-wrap {
   display: flex; align-items: center; gap: 6px;
-  background: #f5f3ec;
-  border: 1px solid #e5dfce;
+  background: var(--admin-accent-soft);
+  border: 1px solid var(--admin-border);
   border-radius: 14px;
   padding: 3px 10px;
   max-width: 320px;
@@ -98,27 +98,27 @@ const { t } = useI18n()
   cursor: not-allowed;
   opacity: 0.6;
 }
-.search-icon { font-size: 11px; color: #8a8675; }
+.search-icon { font-size: 11px; color: var(--admin-muted); }
 .search-input {
   flex: 1;
   background: transparent;
   border: none;
   outline: none;
   font-size: 11px;
-  color: #8a8675;
+  color: var(--admin-muted);
 }
 .search-kbd {
-  background: white;
-  border: 1px solid #d4c890;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   border-radius: 2px;
   padding: 0 4px;
   font-family: 'JetBrains Mono', monospace;
   font-size: 9px;
-  color: #5b6d8c;
+  color: var(--admin-muted);
 }
 .saved-at {
   font-style: italic;
-  color: #8a8675;
+  color: var(--admin-muted);
   font-size: 11px;
 }
 </style>

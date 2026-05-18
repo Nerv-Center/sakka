@@ -1,0 +1,63 @@
+/* web/src/styles/admin-tokens.css
+ *
+ * Default admin theme tokens. Light values in :root, dark overrides in
+ * [data-admin-theme="dark"]. JS may override individual vars at runtime
+ * via :root inline styles when a user seed is active — last-wins.
+ *
+ * Wrapped in @layer admin-tokens so unlayered component styles win
+ * cleanly without specificity hacks (matches the public theme's
+ * @layer theme pattern). */
+
+@layer admin-tokens {
+
+:root {
+  /* Surfaces */
+  --admin-bg: #fbfaf6;
+  --admin-surface: #ffffff;
+  --admin-rail-bg: #0d2240;
+  --admin-rail-fg: #cdd6f4;
+
+  /* Text */
+  --admin-fg: #1a1813;
+  --admin-muted: #5b6b7a;
+
+  /* Borders */
+  --admin-border: #ece8db;
+
+  /* Accent — default Hokusai blue (matches Phase 3 hardcoded design) */
+  --admin-accent: #1e3d6f;
+  --admin-accent-soft: #f5f3ec;
+  --admin-accent-fg: #ffffff;
+
+  /* Status — mode-independent constants */
+  --admin-danger: #a04848;
+  --admin-warning: #d4a64a;
+  --admin-success: #5b9d6e;
+
+  /* Editorial display font — serif by default, swappable via
+     useAdminTheme().setFontDisplay() to a system sans stack. */
+  --admin-font-display: 'Source Serif 4', ui-serif, Georgia, serif;
+}
+
+[data-admin-theme="dark"] {
+  /* Surfaces */
+  --admin-bg: #11111b;
+  --admin-surface: #1e1e2e;
+  /* --admin-rail-bg and --admin-rail-fg stay unchanged (always-dark default) */
+
+  /* Text */
+  --admin-fg: #cdd6f4;
+  --admin-muted: #7c8aa3;
+
+  /* Borders */
+  --admin-border: #2a2a3e;
+
+  /* Accent — lighter Hokusai for dark mode */
+  --admin-accent: #89b4fa;
+  --admin-accent-soft: #1c2342;
+  --admin-accent-fg: #11111b;
+
+  /* Status colors stay constant — no overrides */
+}
+
+}  /* end @layer admin-tokens */

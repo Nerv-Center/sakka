@@ -40,4 +40,12 @@ export const STORAGE_KEYS = {
 
   // Draft (static new-post key only; per-post draft keys are dynamic)
   DRAFT_NEW: 'sakka:draft:new',
+
+  // Admin theme preferences
+  ADMIN_THEME_SEED: 'admin-theme-seed',
+  ADMIN_THEME_MODE: 'admin-theme-mode',
+  ADMIN_RAIL_STYLE: 'admin-rail-style',
+  ADMIN_FONT_DISPLAY: 'admin-font-display',
+  ADMIN_BG_PRESET: 'admin-bg-preset',
+  EDITOR_THEME_OVERRIDE: 'editor-theme-override',
 } as const

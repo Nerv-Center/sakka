@@ -1,0 +1,103 @@
+// web/src/utils/admin-palette.test.ts
+import { describe, it, expect } from 'vitest'
+import { generateAdminPalette, contrastRatio } from './admin-palette'
+import { DEFAULT_SEED, RAIL_BG_DARK, STATUS_DANGER } from './admin-tokens'
+
+describe('generateAdminPalette', () => {
+  it('returns both light and dark palettes', () => {
+    const pair = generateAdminPalette(DEFAULT_SEED)
+    expect(pair.light).toBeDefined()
+    expect(pair.dark).toBeDefined()
+  })
+
+  it('produces all 13 admin token keys in each palette', () => {
+    const pair = generateAdminPalette(DEFAULT_SEED)
+    expect(Object.keys(pair.light)).toHaveLength(13)
+    expect(Object.keys(pair.dark)).toHaveLength(13)
+  })
+
+  it('rail tokens are mode-independent constants', () => {
+    const pair = generateAdminPalette(DEFAULT_SEED)
+    expect(pair.light['admin-rail-bg']).toBe(RAIL_BG_DARK)
+    expect(pair.dark['admin-rail-bg']).toBe(RAIL_BG_DARK)
+  })
+
+  it('status colors are mode-independent constants', () => {
+    const pair = generateAdminPalette(DEFAULT_SEED)
+    expect(pair.light['admin-danger']).toBe(STATUS_DANGER)
+    expect(pair.dark['admin-danger']).toBe(STATUS_DANGER)
+  })
+
+  it('accent in light mode matches the seed input', () => {
+    const pair = generateAdminPalette('#1e3d6f')
+    // Allow case-insensitive comparison; generator may normalize
+    expect(pair.light['admin-accent'].toLowerCase()).toBe('#1e3d6f')
+  })
+
+  it('different seeds produce different palettes', () => {
+    const blue = generateAdminPalette('#1e3d6f')
+    const red = generateAdminPalette('#a04848')
+    expect(blue.light['admin-bg']).not.toBe(red.light['admin-bg'])
+  })
+
+  it('rejects invalid hex by throwing', () => {
+    expect(() => generateAdminPalette('not-a-hex')).toThrow()
+    expect(() => generateAdminPalette('#gg00gg')).toThrow()
+    expect(() => generateAdminPalette('')).toThrow()
+  })
+
+  // --- WCAG AA contrast assertions ---
+
+  const WCAG_AA_NORMAL = 4.5
+  const WCAG_AA_LARGE = 3.0
+  const TEST_SEEDS = [
+    '#1e3d6f',  // cool blue (default)
+    '#a04848',  // warm red
+    '#888888',  // gray
+    '#222222',  // near black
+    '#eeeeee',  // near white
+    '#ff0000',  // vivid red
+    '#00ff00',  // neon green
+    '#ffc0cb',  // pastel pink
+  ]
+
+  it.each(TEST_SEEDS)('light: admin-fg over admin-bg meets WCAG AA for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).light
+    const ratio = contrastRatio(palette['admin-fg'], palette['admin-bg'])
+    expect(ratio).toBeGreaterThanOrEqual(WCAG_AA_NORMAL)
+  })
+
+  it.each(TEST_SEEDS)('dark: admin-fg over admin-bg meets WCAG AA for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).dark
+    const ratio = contrastRatio(palette['admin-fg'], palette['admin-bg'])
+    expect(ratio).toBeGreaterThanOrEqual(WCAG_AA_NORMAL)
+  })
+
+  it.each(TEST_SEEDS)('light: admin-accent-fg over admin-accent meets WCAG AA for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).light
+    const ratio = contrastRatio(palette['admin-accent-fg'], palette['admin-accent'])
+    expect(ratio).toBeGreaterThanOrEqual(WCAG_AA_NORMAL)
+  })
+
+  it.each(TEST_SEEDS)('light: admin-muted over admin-bg meets WCAG AA-large for seed %s', (seed) => {
+    const palette = generateAdminPalette(seed).light
+    const ratio = contrastRatio(palette['admin-muted'], palette['admin-bg'])
+    expect(ratio).toBeGreaterThanOrEqual(WCAG_AA_LARGE)
+  })
+})
+
+describe('contrastRatio', () => {
+  it('returns 21 for black on white (max)', () => {
+    expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 1)
+  })
+
+  it('returns 1 for identical colors (min)', () => {
+    expect(contrastRatio('#888888', '#888888')).toBeCloseTo(1, 1)
+  })
+
+  it('order-independent (foreground vs background swap)', () => {
+    const a = contrastRatio('#1e3d6f', '#ffffff')
+    const b = contrastRatio('#ffffff', '#1e3d6f')
+    expect(a).toBeCloseTo(b, 5)
+  })
+})

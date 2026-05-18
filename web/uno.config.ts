@@ -39,12 +39,15 @@ export default defineConfig({
     'i-carbon-text-italic',
     'i-carbon-text-strikethrough',
     'i-carbon-link',
-    'i-carbon-heading',
+    'i-sakka-heading-1',
+    'i-sakka-heading-2',
+    'i-sakka-heading-3',
     'i-carbon-list-numbered',
     'i-carbon-quotes',
     'i-carbon-subtract',
     'i-carbon-play',
     'i-carbon-chevron-down',
+    'i-carbon-chevron-right',
     'i-carbon-chat',
     'i-carbon-function',
     // Component editor group icons (applied via dynamic :class)
@@ -60,6 +63,10 @@ export default defineConfig({
     'i-carbon-document-pdf',
     'i-carbon-zip',
     'i-carbon-document',
+    // Left-rail theme cycle icons (applied via computed :class)
+    'i-carbon-contrast',
+    'i-carbon-sun',
+    'i-carbon-asleep',
     // Settings tab icons (applied via dynamic :class from sections.ts)
     'i-carbon-settings',
     'i-carbon-settings-adjust',
@@ -79,6 +86,16 @@ export default defineConfig({
     'i-simple-icons-patreon', 'i-simple-icons-kofi', 'i-simple-icons-buymeacoffee',
     'i-simple-icons-steam', 'i-simple-icons-itchdotio',
     'i-simple-icons-keybase', 'i-simple-icons-gnuprivacyguard',
+    // Admin theme utilities (some are used via dynamic :class bindings)
+    'bg-admin-bg',
+    'bg-admin-surface',
+    'bg-admin-accent',
+    'bg-admin-accent-soft',
+    'text-admin-fg',
+    'text-admin-muted',
+    'text-admin-accent',
+    'text-admin-accent-fg',
+    'border-admin-border',
   ],
   presets: [
     presetWind(),
@@ -211,6 +228,24 @@ export default defineConfig({
                 '<path stroke="currentColor" stroke-linecap="round" stroke-width="4" d="M10 35.5h17" fill="none"/>',
               ].join(''),
             },
+            // Heading icons — Lucide-style line work, distinct H1/H2/H3.
+            // 24x24 viewBox so width/height below override the default 32x32.
+            // Shared "H" glyph (M4 12h8m-8 6V6m8 12V6) + per-level digit shape.
+            'heading-1': {
+              width: 24,
+              height: 24,
+              body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h8m-8 6V6m8 12V6m5 6l3-2v8"/>',
+            },
+            'heading-2': {
+              width: 24,
+              height: 24,
+              body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h8m-8 6V6m8 12V6m9 12h-4c0-4 4-3 4-6c0-1.5-2-2.5-4-1"/>',
+            },
+            'heading-3': {
+              width: 24,
+              height: 24,
+              body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h8m-8 6V6m8 12V6m5.5 4.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2m-2 3.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2"/>',
+            },
             // Metadata expand: 3 varied-length lines + left chevron (fill-based)
             'meta-expand': {
               body: [
@@ -267,5 +302,28 @@ export default defineConfig({
     'tab-btn-lg': 'px-4 py-2.5 text-sm',
     'select-trigger': 'appearance-none rounded-md border-none ring-1 ring-gray-300 bg-white cursor-pointer flex items-center hover:ring-indigo-300 hover:bg-indigo-50/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
     'select-trigger-active': 'ring-indigo-300! bg-indigo-50!',
+  },
+  theme: {
+    colors: {
+      admin: {
+        bg: 'var(--admin-bg)',
+        surface: 'var(--admin-surface)',
+        rail: {
+          bg: 'var(--admin-rail-bg)',
+          fg: 'var(--admin-rail-fg)',
+        },
+        fg: 'var(--admin-fg)',
+        muted: 'var(--admin-muted)',
+        border: 'var(--admin-border)',
+        accent: {
+          DEFAULT: 'var(--admin-accent)',
+          soft: 'var(--admin-accent-soft)',
+          fg: 'var(--admin-accent-fg)',
+        },
+        danger: 'var(--admin-danger)',
+        warning: 'var(--admin-warning)',
+        success: 'var(--admin-success)',
+      },
+    },
   },
 })

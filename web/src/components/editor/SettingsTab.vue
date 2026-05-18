@@ -78,13 +78,13 @@ const navItems: { key: SettingsSection; label: string; danger?: boolean }[] = [
   flex: 1;
   display: flex;
   overflow: hidden;
-  background: #fbfaf6;
+  background: var(--admin-bg);
 }
 .settings-nav {
   width: 200px;
   flex-shrink: 0;
-  border-right: 1px solid #ece8db;
-  background: white;
+  border-right: 1px solid var(--admin-border);
+  background: var(--admin-surface);
   display: flex;
   flex-direction: column;
   padding: 14px 0;
@@ -97,23 +97,23 @@ const navItems: { key: SettingsSection; label: string; danger?: boolean }[] = [
   text-align: left;
   padding: 8px 18px;
   cursor: pointer;
-  color: #5b6b7a;
+  color: var(--admin-muted);
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 13px;
 }
-.nav-item:hover { background: #f5f3ec; color: #1e3d6f; }
+.nav-item:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .nav-item.active {
-  background: #f5f3ec;
-  color: #1e3d6f;
-  border-left-color: #1e3d6f;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
+  border-left-color: var(--admin-accent);
   font-weight: 600;
 }
-.nav-item.danger { color: #a04848; }
-.nav-item.danger:hover { background: #fef2f2; color: #842c2c; }
-.nav-item.danger.active { background: #fef2f2; border-left-color: #a04848; color: #842c2c; }
+.nav-item.danger { color: var(--admin-danger); }
+.nav-item.danger:hover { background: #fef2f2; color: var(--admin-danger); }
+.nav-item.danger.active { background: #fef2f2; border-left-color: var(--admin-danger); color: var(--admin-danger); }
 .nav-divider {
   height: 1px;
-  background: #ece8db;
+  background: var(--admin-border);
   margin: 8px 18px;
 }
 .settings-content {

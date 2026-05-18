@@ -85,8 +85,8 @@ function pick(id: string) {
 
 <style scoped>
 .toolbar {
-  background: #f5f3ec;
-  border-bottom: 1px solid #ece8db;
+  background: var(--admin-accent-soft);
+  border-bottom: 1px solid var(--admin-border);
   padding: 5px 24px;
   display: flex;
   gap: 8px;
@@ -97,8 +97,8 @@ function pick(id: string) {
 .group {
   display: flex;
   gap: 1px;
-  background: white;
-  border: 1px solid #e5dfce;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   padding: 2px;
   position: relative;
@@ -107,7 +107,7 @@ function pick(id: string) {
   background: transparent;
   border: none;
   padding: 4px 8px;
-  color: #5b6b7a;
+  color: var(--admin-muted);
   cursor: pointer;
   border-radius: 2px;
   font-size: 13px;
@@ -116,15 +116,15 @@ function pick(id: string) {
   align-items: center;
   justify-content: center;
 }
-.tbtn:hover { background: #f5f3ec; color: #1e3d6f; }
+.tbtn:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .tbtn.more { font-weight: 700; padding: 4px 6px; }
 .more-popover {
   position: absolute;
   top: 100%;
   right: 0;
   margin-top: 4px;
-  background: white;
-  border: 1px solid #e5dfce;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   box-shadow: 0 6px 20px rgba(0,0,0,0.1);
   z-index: 50;
@@ -142,7 +142,7 @@ function pick(id: string) {
   cursor: pointer;
   text-align: left;
   font-size: 12px;
-  color: #2a2620;
+  color: var(--admin-fg);
 }
-.more-item:hover { background: #f5f3ec; }
+.more-item:hover { background: var(--admin-accent-soft); }
 </style>

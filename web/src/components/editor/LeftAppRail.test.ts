@@ -63,6 +63,6 @@ describe('LeftAppRail', () => {
       },
     })
     const dot = wrapper.find('[data-testid="left-rail-save-dot-indicator"]')
-    expect(dot.classes().some(c => c.includes('amber') || c.includes('yellow'))).toBe(true)
+    expect(dot.classes().some(c => c.includes('admin-warning') || c.includes('amber') || c.includes('yellow'))).toBe(true)
   })
 })

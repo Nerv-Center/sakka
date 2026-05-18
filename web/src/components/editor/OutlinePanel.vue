@@ -58,19 +58,19 @@ watch(activeIdx, async () => {
 <style scoped>
 .outline-panel {
   width: 220px;
-  background: white;
+  background: var(--admin-surface);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
 }
-.outline-panel.side-right { border-left: 1px solid #ece8db; }
-.outline-panel.side-left { border-right: 1px solid #ece8db; }
+.outline-panel.side-right { border-left: 1px solid var(--admin-border); }
+.outline-panel.side-left { border-right: 1px solid var(--admin-border); }
 
 .header {
   padding: 10px 12px;
-  border-bottom: 1px solid #ece8db;
+  border-bottom: 1px solid var(--admin-border);
   font-size: 11px;
-  color: #1e3d6f;
+  color: var(--admin-accent);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   font-family: ui-sans-serif;
@@ -81,7 +81,7 @@ watch(activeIdx, async () => {
 }
 
 .header .count {
-  color: #8a8675;
+  color: var(--admin-muted);
   margin-left: 6px;
 }
 
@@ -93,7 +93,7 @@ watch(activeIdx, async () => {
 
 .empty {
   padding: 16px;
-  color: #8a8675;
+  color: var(--admin-muted);
   font-size: 11px;
   text-align: center;
   line-height: 1.5;
@@ -108,24 +108,24 @@ watch(activeIdx, async () => {
   border-left: 2px solid transparent;
   padding: 4px 12px;
   font-size: 12px;
-  color: #5b6b7a;
+  color: var(--admin-muted);
   cursor: pointer;
   font-family: ui-sans-serif;
 }
 
 .item:hover {
-  background: #f5f3ec;
+  background: var(--admin-accent-soft);
 }
 
 .item.active {
-  border-left-color: #1e3d6f;
-  background: #f5f3ec;
-  color: #1e3d6f;
+  border-left-color: var(--admin-accent);
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
 }
 
 .item.level-1 {
   font-weight: 600;
-  color: #0d2240;
+  color: var(--admin-fg);
 }
 
 .item.level-2 {
@@ -138,6 +138,6 @@ watch(activeIdx, async () => {
 
 .item.level-2.active,
 .item.level-3.active {
-  color: #1e3d6f;
+  color: var(--admin-accent);
 }
 </style>

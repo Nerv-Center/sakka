@@ -56,7 +56,12 @@
       "focus": "Focus mode",
       "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
       "prefs": "Editor preferences",
-      "account": "Account"
+      "account": "Account",
+      "theme": {
+        "auto": "Theme: Auto (currently {resolved}) — click for Light",
+        "light": "Theme: Light — click for Dark",
+        "dark": "Theme: Dark — click for Auto"
+      }
     },
     "topBar": {
       "searchPlaceholder": "Search posts, media, settings…",
@@ -188,6 +193,44 @@
         "noSummary": "Summary is empty — feed and search renderers will use auto-generated text.",
         "lowWordCount": "Word count is below {n} — is this really ready to publish?"
       }
+    }
+  },
+  "admin": {
+    "theme": {
+      "seedSwatchLabel": "Seed color swatch",
+      "seedHexLabel": "Seed color hex value",
+      "modeHeading": "Theme mode",
+      "modeAuto": "Auto (follows your OS preference)",
+      "modeLight": "Light",
+      "modeDark": "Dark",
+      "modeCurrentlyResolved": "Currently: {resolved}",
+      "seedHeading": "Seed color",
+      "seedHint": "All other admin colors are derived from this seed.",
+      "bgHeading": "Background",
+      "bgAuto": "Auto",
+      "bgPaper": "Paper",
+      "bgSlate": "Slate",
+      "bgWhite": "White",
+      "bgSepia": "Sepia",
+      "bgHint": "Auto follows the seed. Presets override the background, surface, and border with curated neutrals.",
+      "fontHeading": "Display font",
+      "fontSerif": "Serif",
+      "fontSans": "Sans",
+      "fontHint": "Sets the title and other editorial display text. Body text is unaffected.",
+      "advanced": "Advanced",
+      "railStyleHeading": "Rail style",
+      "railDark": "Always dark",
+      "railDarkDesc": "Default — left rail stays dark in both modes (matches VS Code / Linear style).",
+      "railFollow": "Follow theme",
+      "railFollowDesc": "Rail flips light/dark with the resolved theme mode.",
+      "editorThemeHeading": "Code editor theme",
+      "editorAuto": "Match app theme",
+      "editorAutoDesc": "Editor follows the app theme mode above (default).",
+      "editorLight": "Always light",
+      "editorLightDesc": "Force light editor theme regardless of app theme.",
+      "editorDark": "Always dark",
+      "editorDarkDesc": "Force dark editor theme regardless of app theme.",
+      "reset": "Reset to defaults (Hokusai blue, Auto)"
     }
   }
 }
