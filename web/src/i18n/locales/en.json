@@ -167,6 +167,11 @@
         "delete": "Delete…"
       }
     },
+    "notehead": {
+      "editedRelative": "edited {time}",
+      "editedNever": "Never edited",
+      "words": "{n} words"
+    },
     "outlinePanel": {
       "title": "Outline",
       "empty": "Add a heading (= for H1) to see the outline.",
