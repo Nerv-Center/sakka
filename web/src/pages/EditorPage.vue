@@ -178,11 +178,12 @@ const {
 const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
 
+const autosaveIntervalMs = ref(parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL) ?? '2000', 10))
 const draftAutosave = useDraftAutosave({
   title, body, tags, summary, draft, slug,
   selectedSpace, selectedCategory, isNew,
   editorView: es.editorView,
-})
+}, { intervalMs: autosaveIntervalMs })
 const { pendingDraft, scheduleAutosave } = draftAutosave
 
 // --- CodeMirror ---
@@ -608,6 +609,7 @@ function syncSettings() {
   tabMovesFocus.value = localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS) === '1'
   vimMode.value = localStorage.getItem(STORAGE_KEYS.EDITOR_VIM_MODE) === '1'
   spellCheck.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SPELL_CHECK) === '1'
+  autosaveIntervalMs.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL) ?? '2000', 10)
   outlineSide.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
   const placementRaw = localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE)
   outlinePlacement.value = placementRaw === 'floating' || placementRaw === 'pinned' ? placementRaw : 'inline'

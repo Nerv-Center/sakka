@@ -25,6 +25,7 @@ const showWhitespace = ref(false)
 const tabMovesFocus = ref(false)
 const vimModeOn = ref(false)
 const spellCheckOn = ref(false)
+const autosaveInterval = ref(2000)
 
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
@@ -41,6 +42,7 @@ const PREF_KEYS = {
   [STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS]: 'tab-moves-focus',
   [STORAGE_KEYS.EDITOR_VIM_MODE]: 'vim-mode',
   [STORAGE_KEYS.EDITOR_SPELL_CHECK]: 'spell-check',
+  [STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL]: 'autosave-interval',
 } as const
 
 function loadFromMap(prefs: Record<string, string>) {
@@ -57,6 +59,7 @@ function loadFromMap(prefs: Record<string, string>) {
   tabMovesFocus.value = prefs['tab-moves-focus'] === '1'
   vimModeOn.value = prefs['vim-mode'] === '1'
   spellCheckOn.value = prefs['spell-check'] === '1'
+  autosaveInterval.value = parseInt(prefs['autosave-interval'] ?? '2000', 10)
 }
 
 onMounted(async () => {
@@ -119,6 +122,7 @@ function setShowWhitespace(on: boolean) { showWhitespace.value = on; set(STORAGE
 function setTabMovesFocus(on: boolean) { tabMovesFocus.value = on; set(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0') }
 function setVimMode(on: boolean) { vimModeOn.value = on; set(STORAGE_KEYS.EDITOR_VIM_MODE, on ? '1' : '0') }
 function setSpellCheck(on: boolean) { spellCheckOn.value = on; set(STORAGE_KEYS.EDITOR_SPELL_CHECK, on ? '1' : '0') }
+function setAutosaveInterval(ms: number) { autosaveInterval.value = ms; set(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL, String(ms)) }
 
 // Tab state
 type SettingsTab = 'layout' | 'editor' | 'appearance' | 'accessibility'
@@ -528,6 +532,23 @@ const focusRingOptions = [
                 <div class="text-xs text-gray-400 mt-0.5">Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.</div>
               </div>
               <ToggleSwitch :model-value="spellCheckOn" @update:model-value="setSpellCheck" />
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm text-gray-700">Local draft autosave</div>
+                <div class="text-xs text-gray-400 mt-0.5">How long after the last keystroke we persist the in-progress draft to localStorage.</div>
+              </div>
+              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
+                <button v-for="opt in [{ ms: 500, label: 'Fast' }, { ms: 2000, label: 'Normal' }, { ms: 5000, label: 'Relaxed' }]"
+                  :key="opt.ms"
+                  class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors"
+                  :class="[
+                    autosaveInterval === opt.ms ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
+                    opt.ms !== 500 ? 'border-l border-gray-200' : '',
+                  ]"
+                  @click="setAutosaveInterval(opt.ms)"
+                >{{ opt.label }}</button>
+              </div>
             </div>
             <div>
               <RangeSlider

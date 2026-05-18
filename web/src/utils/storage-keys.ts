@@ -28,6 +28,7 @@ export const STORAGE_KEYS = {
   EDITOR_TAB_MOVES_FOCUS: 'sakka-editor-tab-moves-focus',
   EDITOR_VIM_MODE: 'sakka-editor-vim-mode',
   EDITOR_SPELL_CHECK: 'sakka-editor-spell-check',
+  EDITOR_AUTOSAVE_INTERVAL: 'sakka-editor-autosave-interval',
   EDITOR_LAYOUT: 'sakka:editor-layout',
 
   // Sidebar

@@ -33,7 +33,15 @@ interface DraftFields {
   editorView: Ref<import('@codemirror/view').EditorView | null>
 }
 
-export function useDraftAutosave(fields: DraftFields) {
+interface UseDraftAutosaveOptions {
+  /** Debounce milliseconds before the in-progress draft is persisted to
+   *  localStorage after the last keystroke. Passed as a Ref so users can
+   *  tune it live via Editor settings without remount. Defaults to 2000ms. */
+  intervalMs?: Ref<number>
+}
+
+export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOptions = {}) {
+  const intervalMs = opts.intervalMs
   const pendingDraft = ref<DraftData | null>(null)
   let currentServerHash = ''
   let draftTimer: ReturnType<typeof setTimeout> | null = null
@@ -66,7 +74,7 @@ export function useDraftAutosave(fields: DraftFields) {
 
   function scheduleAutosave() {
     if (draftTimer) clearTimeout(draftTimer)
-    draftTimer = setTimeout(persistDraft, 2000)
+    draftTimer = setTimeout(persistDraft, intervalMs?.value ?? 2000)
   }
 
   function loadDraft() {
