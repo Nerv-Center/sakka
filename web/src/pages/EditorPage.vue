@@ -90,11 +90,17 @@ const showRightRail = ref(false)
 const outlineSide = ref<'left' | 'right'>(
   (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
 )
-// Outline rail placement: inline (docked in the editor column) or floating
-// (overlays content like VS Code's sidebar). Storage key preserved from the
-// older EditorSidebar implementation so existing user prefs carry over.
-const outlinePlacement = ref<'inline' | 'floating'>(
-  (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
+// Outline rail placement:
+//   - 'inline'   — docked in the editor's column flow (shares editor space)
+//   - 'floating' — overlay anchored to the editor body, dismissed by click/Escape
+//   - 'pinned'   — window-chrome column beside the LeftAppRail, always visible
+// Storage key preserved from the older EditorSidebar implementation so existing
+// user prefs carry over.
+const outlinePlacement = ref<'inline' | 'floating' | 'pinned'>(
+  (() => {
+    const raw = localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE)
+    return raw === 'floating' || raw === 'pinned' ? raw : 'inline'
+  })()
 )
 
 // Escape-to-close for the floating overlay. Only active while the overlay
@@ -590,7 +596,8 @@ function syncSettings() {
   wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
   fontSize.value = parseInt(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE) ?? '13', 10)
   outlineSide.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
-  outlinePlacement.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE) as 'inline' | 'floating') || 'inline'
+  const placementRaw = localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE)
+  outlinePlacement.value = placementRaw === 'floating' || placementRaw === 'pinned' ? placementRaw : 'inline'
 }
 
 
@@ -732,6 +739,15 @@ async function loadHistory() {
       @enter-focus="enterFocus('editor')"
       @open-prefs="openDialog = 'editor-settings'"
       @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
+    />
+
+    <!-- Pinned outline (left side, window chrome) -->
+    <OutlinePanel
+      v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left'"
+      side="left"
+      :body="body"
+      :cursor-line="cursorLine"
+      @jump-to-line="handleJumpToLine"
     />
 
     <!-- Main column: everything that was previously root content -->
@@ -1038,6 +1054,15 @@ async function loadHistory() {
         @jump-to-line="handleJumpToLine"
       />
     </div>
+
+    <!-- Pinned outline (right side, window chrome) -->
+    <OutlinePanel
+      v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'"
+      side="right"
+      :body="body"
+      :cursor-line="cursorLine"
+      @jump-to-line="handleJumpToLine"
+    />
 
     <!-- Floating outline (overlays content, VS Code-style) -->
     <Teleport to="body">

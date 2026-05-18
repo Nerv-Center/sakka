@@ -12,7 +12,7 @@ const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
 // Outline rail position (key kept as SIDEBAR_SIDE for prefs continuity with prior versions)
 const outlineSide = ref<'left' | 'right'>('right')
 // Outline rail placement: inline (docked in editor column) or floating (overlays content).
-const outlinePlacement = ref<'inline' | 'floating'>('inline')
+const outlinePlacement = ref<'inline' | 'floating' | 'pinned'>('inline')
 const splitLocked = ref(false)
 const splitRatio = ref(50)
 const previewLayout = ref<'split' | 'tab'>('split')
@@ -32,7 +32,7 @@ const PREF_KEYS = {
 
 function loadFromMap(prefs: Record<string, string>) {
   outlineSide.value = (prefs['sidebar-side'] as any) || 'right'
-  outlinePlacement.value = (prefs['sidebar-mode'] as any) || 'inline'
+  outlinePlacement.value = (prefs['sidebar-mode'] === 'floating' || prefs['sidebar-mode'] === 'pinned' ? prefs['sidebar-mode'] : 'inline') as 'inline' | 'floating' | 'pinned'
   splitLocked.value = prefs['split-locked'] === '1'
   splitRatio.value = parseFloat(prefs['split-ratio'] ?? '50')
   previewLayout.value = (prefs['preview-layout'] as any) || 'split'
@@ -87,7 +87,7 @@ function saveToApi() {
 }
 
 function setOutlineSide(side: 'left' | 'right') { outlineSide.value = side; set(STORAGE_KEYS.SIDEBAR_SIDE, side) }
-function setOutlinePlacement(p: 'inline' | 'floating') { outlinePlacement.value = p; set(STORAGE_KEYS.SIDEBAR_MODE, p) }
+function setOutlinePlacement(p: 'inline' | 'floating' | 'pinned') { outlinePlacement.value = p; set(STORAGE_KEYS.SIDEBAR_MODE, p) }
 function setSplitLocked(locked: boolean) { splitLocked.value = locked; set(STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked ? '1' : '0') }
 function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set(STORAGE_KEYS.EDITOR_SPLIT, String(splitRatio.value)) }
 function resetSplit() { setSplitRatio(50); setSplitLocked(false) }
@@ -105,7 +105,15 @@ const activeTab = ref<SettingsTab>('layout')
     <div class="space-y-5">
       <!-- Live layout preview -->
       <div class="rounded-lg border border-gray-200 bg-gray-50/50 p-3">
-        <div class="flex flex-col rounded-md border border-gray-300 bg-white overflow-hidden shadow-sm relative" style="height: 110px">
+        <!-- Window chrome row: pinned rails sit outside the editor frame -->
+        <div class="flex gap-1" style="height: 110px">
+          <!-- Pinned outline (left, window chrome) -->
+          <div v-if="outlinePlacement === 'pinned' && outlineSide === 'left'" class="w-7 shrink-0 rounded-md bg-indigo-50 ring-1 ring-indigo-200/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
+            <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
+            <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
+            <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+          </div>
+        <div class="flex-1 flex flex-col rounded-md border border-gray-300 bg-white overflow-hidden shadow-sm relative">
           <!-- Top bar -->
           <div class="h-3.5 bg-gray-100 border-b border-gray-200 flex items-center px-1.5 gap-1 shrink-0">
             <div class="w-1.5 h-1.5 rounded-full bg-gray-300"></div>
@@ -179,6 +187,13 @@ const activeTab = ref<SettingsTab>('layout')
             <div class="w-1 h-1 rounded-full bg-emerald-400"></div>
           </div>
         </div>
+          <!-- Pinned outline (right, window chrome) -->
+          <div v-if="outlinePlacement === 'pinned' && outlineSide === 'right'" class="w-7 shrink-0 rounded-md bg-indigo-50 ring-1 ring-indigo-200/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
+            <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
+            <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
+            <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+          </div>
+        </div>
       </div>
 
       <!-- Tab strip -->
@@ -229,14 +244,15 @@ const activeTab = ref<SettingsTab>('layout')
               </div>
             </div>
 
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-3">
               <div>
                 <div class="text-sm text-gray-700">Placement</div>
-                <div class="text-xs text-gray-400 mt-0.5">Inline shares column space; Floating overlays the editor like VS Code's sidebar.</div>
+                <div class="text-xs text-gray-400 mt-0.5">Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.</div>
               </div>
               <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('inline')">Inline</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('floating')">Floating</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('inline')">Inline</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('floating')">Floating</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'pinned' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('pinned')">Pinned</button>
               </div>
             </div>
           </div>
