@@ -110,20 +110,24 @@ const categories: { key: SettingsTab; label: string; icon: string }[] = [
   <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
     <div class="flex h-full min-h-0">
       <!-- Left nav: category list. Each category mounts its own settings
-           section in the right pane. Search-across-settings will live in
-           this nav as a follow-up. -->
-      <nav class="w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
+           section in the right pane. Below the sm breakpoint the nav
+           collapses to icon-only (label hidden, narrow column) so the
+           content pane keeps room to breathe on small viewports. Hover
+           title gives the label back when collapsed.
+           Search-across-settings will live in this nav as a follow-up. -->
+      <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
         <button
           v-for="cat in categories"
           :key="cat.key"
-          class="flex items-center gap-2 w-full text-left px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
+          class="flex items-center justify-center sm:justify-start gap-2 w-full text-left px-2 sm:px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
           :class="activeTab === cat.key
             ? 'border-l-indigo-500 bg-indigo-50 text-indigo-700 font-medium'
             : 'border-l-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700'"
+          :title="cat.label"
           @click="activeTab = cat.key"
         >
-          <span :class="cat.icon" class="text-[13px] shrink-0"></span>
-          <span>{{ cat.label }}</span>
+          <span :class="cat.icon" class="text-[15px] sm:text-[13px] shrink-0"></span>
+          <span class="hidden sm:inline">{{ cat.label }}</span>
         </button>
       </nav>
 

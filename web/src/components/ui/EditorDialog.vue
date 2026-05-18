@@ -12,7 +12,10 @@ const props = defineProps<{
 
 const maxWidthClass = computed(() => {
   switch (props.size) {
-    case 'xl': return 'max-w-3xl'
+    // xl is the settings-page surface: grow on bigger viewports so we
+    // don't sit in a sea of empty space on a 4K monitor, but cap
+    // somewhere reasonable so reading flow doesn't become wide-line ugly.
+    case 'xl': return 'max-w-3xl xl:max-w-4xl 2xl:max-w-5xl'
     case 'lg': return 'max-w-lg'
     default:   return 'max-w-md'
   }
