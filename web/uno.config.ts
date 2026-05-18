@@ -39,7 +39,9 @@ export default defineConfig({
     'i-carbon-text-italic',
     'i-carbon-text-strikethrough',
     'i-carbon-link',
-    'i-carbon-heading',
+    'i-sakka-heading-1',
+    'i-sakka-heading-2',
+    'i-sakka-heading-3',
     'i-carbon-list-numbered',
     'i-carbon-quotes',
     'i-carbon-subtract',
@@ -221,6 +223,24 @@ export default defineConfig({
                 '<path stroke="currentColor" stroke-linejoin="round" stroke-width="4" d="M4 29L9.038 4.999H39.02l4.98 24" fill="none"/>',
                 '<path stroke="currentColor" stroke-linecap="round" stroke-width="4" d="M10 35.5h17" fill="none"/>',
               ].join(''),
+            },
+            // Heading icons — Lucide-style line work, distinct H1/H2/H3.
+            // 24x24 viewBox so width/height below override the default 32x32.
+            // Shared "H" glyph (M4 12h8m-8 6V6m8 12V6) + per-level digit shape.
+            'heading-1': {
+              width: 24,
+              height: 24,
+              body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h8m-8 6V6m8 12V6m5 6l3-2v8"/>',
+            },
+            'heading-2': {
+              width: 24,
+              height: 24,
+              body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h8m-8 6V6m8 12V6m9 12h-4c0-4 4-3 4-6c0-1.5-2-2.5-4-1"/>',
+            },
+            'heading-3': {
+              width: 24,
+              height: 24,
+              body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h8m-8 6V6m8 12V6m5.5 4.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2m-2 3.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2"/>',
             },
             // Metadata expand: 3 varied-length lines + left chevron (fill-based)
             'meta-expand': {
