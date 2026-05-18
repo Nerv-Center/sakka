@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -123,6 +123,16 @@ const categories: { key: SettingsTab; label: string; icon: string }[] = [
   { key: 'accessibility', label: 'Accessibility', icon: 'i-carbon-accessibility' },
 ]
 
+// Category filter v1 — case-insensitive label match. Per-setting search
+// will come once the dialog hosts enough options (CodeMirror, Plugins,
+// AI, Git, etc.) that scanning a single category becomes painful.
+const categoryQuery = ref('')
+const filteredCategories = computed(() => {
+  const q = categoryQuery.value.trim().toLowerCase()
+  if (!q) return categories
+  return categories.filter(c => c.label.toLowerCase().includes(q))
+})
+
 // --- Accessibility: reduce motion / contrast / focus-ring come from
 // useAdminTheme so the resolved attributes on <html> stay driven from
 // one source of truth.
@@ -149,15 +159,23 @@ const focusRingOptions = [
 <template>
   <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
     <div class="flex-1 flex min-h-0">
-      <!-- Left nav: category list. Each category mounts its own settings
-           section in the right pane. Below the sm breakpoint the nav
-           collapses to icon-only (label hidden, narrow column) so the
-           content pane keeps room to breathe on small viewports. Hover
-           title gives the label back when collapsed.
-           Search-across-settings will live in this nav as a follow-up. -->
-      <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
+      <!-- Left nav: category list with a filter input. Below the sm
+           breakpoint the nav collapses to icon-only (label hidden,
+           narrow column) and the search hides — the filter is a power
+           feature for wider viewports where it earns its space. -->
+      <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto flex flex-col gap-1">
+        <div class="hidden sm:block px-3 pb-1">
+          <input
+            v-model="categoryQuery"
+            type="search"
+            class="w-full px-2 py-1 text-xs rounded border border-gray-200 bg-white placeholder-gray-400 focus:outline-none focus:border-indigo-300"
+            placeholder="Search…"
+            aria-label="Filter settings categories"
+            @keydown.escape="categoryQuery = ''"
+          />
+        </div>
         <button
-          v-for="cat in categories"
+          v-for="cat in filteredCategories"
           :key="cat.key"
           class="flex items-center justify-center sm:justify-start gap-2 w-full text-left px-2 sm:px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
           :class="activeTab === cat.key
@@ -169,6 +187,10 @@ const focusRingOptions = [
           <span :class="cat.icon" class="text-[15px] sm:text-[13px] shrink-0"></span>
           <span class="hidden sm:inline">{{ cat.label }}</span>
         </button>
+        <p
+          v-if="filteredCategories.length === 0"
+          class="hidden sm:block px-3 py-2 text-[11px] text-gray-400 italic"
+        >No matches.</p>
       </nav>
 
       <!-- Right content: scrollable. Each category's content lives inside
