@@ -123,3 +123,51 @@ describe('OutlinePanel — search/filter', () => {
     expect(w.findAll('.item')).toHaveLength(6)
   })
 })
+
+describe('OutlinePanel — collapse/expand', () => {
+  const body = '= Apples\n== Sliced\n== Whole\n= Bananas\n== Yellow\n== Green'
+
+  it('renders chevrons only on headings that have children', () => {
+    const w = makeWrapper(body)
+    // Apples (line 1) and Bananas (line 4) have h2 children; the h2s don't.
+    const items = w.findAll('.item')
+    expect(items).toHaveLength(6)
+    expect(items[0].find('.item-chevron').exists()).toBe(true)  // Apples
+    expect(items[1].find('.item-chevron').exists()).toBe(false) // Sliced
+    expect(items[2].find('.item-chevron').exists()).toBe(false) // Whole
+    expect(items[3].find('.item-chevron').exists()).toBe(true)  // Bananas
+    expect(items[4].find('.item-chevron').exists()).toBe(false) // Yellow
+    expect(items[5].find('.item-chevron').exists()).toBe(false) // Green
+  })
+
+  it('clicking a parent chevron hides its children', async () => {
+    const w = makeWrapper(body)
+    expect(w.findAll('.item')).toHaveLength(6)
+    // Collapse Apples.
+    await w.findAll('.item')[0].find('.item-chevron').trigger('click')
+    const after = w.findAll('.item').map(i => i.text())
+    expect(after).toEqual(['Apples', 'Bananas', 'Yellow', 'Green'])
+  })
+
+  it('clicking the chevron does not jump-to-line (stopPropagation)', async () => {
+    const w = makeWrapper(body)
+    await w.findAll('.item')[0].find('.item-chevron').trigger('click')
+    expect(w.emitted('jump-to-line')).toBeUndefined()
+  })
+
+  it('clicking elsewhere on a parent item still jumps to its line', async () => {
+    const w = makeWrapper(body)
+    await w.findAll('.item')[0].find('.item-text').trigger('click')
+    expect(w.emitted('jump-to-line')?.[0]).toEqual([1])
+  })
+
+  it('search ignores collapse state — collapsed children show when matched', async () => {
+    const w = makeWrapper(body)
+    await w.findAll('.item')[0].find('.item-chevron').trigger('click')
+    // Apples collapsed: Sliced/Whole hidden.
+    expect(w.findAll('.item').map(i => i.text())).toEqual(['Apples', 'Bananas', 'Yellow', 'Green'])
+    // Search for sliced — should reveal it despite collapse.
+    await w.find('input[type="search"]').setValue('sliced')
+    expect(w.findAll('.item').map(i => i.text())).toEqual(['Sliced'])
+  })
+})

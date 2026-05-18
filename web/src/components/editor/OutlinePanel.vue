@@ -50,6 +50,52 @@ const filteredItems = computed(() => {
   return items.value.filter(item => item.text.toLowerCase().includes(q))
 })
 
+// Collapse/expand. Set of line numbers for parent headings that are
+// currently collapsed; their deeper-level descendants are hidden from
+// visibleItems. Ephemeral (per-mount) — pageloads start fully expanded.
+const collapsedLines = ref<Set<number>>(new Set())
+
+function toggleCollapse(line: number) {
+  const next = new Set(collapsedLines.value)
+  if (next.has(line)) next.delete(line)
+  else next.add(line)
+  collapsedLines.value = next
+}
+
+// A heading "has children" if it's immediately followed by a strictly
+// deeper-level heading (before any sibling-or-shallower). Computed
+// against the unfiltered list so chevrons stay stable regardless of
+// search state.
+const hasChildren = computed<Set<number>>(() => {
+  const set = new Set<number>()
+  for (let i = 0; i < items.value.length; i++) {
+    const next = items.value[i + 1]
+    if (next && next.level > items.value[i].level) {
+      set.add(items.value[i].line)
+    }
+  }
+  return set
+})
+
+// Final render list. When a query is active, collapse is ignored —
+// search results take precedence over manual fold state. Without a
+// query, walk filteredItems and skip any item whose ancestor is
+// collapsed.
+const visibleItems = computed(() => {
+  if (query.value.trim()) return filteredItems.value
+  const result: OutlineItem[] = []
+  let skipBelowLevel = 0
+  for (const item of filteredItems.value) {
+    if (skipBelowLevel > 0 && item.level > skipBelowLevel) continue
+    skipBelowLevel = 0
+    result.push(item)
+    if (collapsedLines.value.has(item.line) && hasChildren.value.has(item.line)) {
+      skipBelowLevel = item.level
+    }
+  }
+  return result
+})
+
 const listEl = ref<HTMLElement | null>(null)
 
 // Auto-scroll the active item into view when it changes
@@ -109,7 +155,7 @@ watch(activeIdx, async () => {
         <p class="empty-hint">{{ t('editor.outlinePanel.noMatchesHint', { query }) }}</p>
       </div>
       <button
-        v-for="(item, idx) in filteredItems"
+        v-for="(item, idx) in visibleItems"
         :key="`${item.line}-${item.text}`"
         :data-testid="`outline-item-${idx}`"
         class="item"
@@ -119,7 +165,19 @@ watch(activeIdx, async () => {
         ]"
         :title="item.text"
         @click="emit('jump-to-line', item.line)"
-      ><span class="item-text">{{ item.text }}</span></button>
+      ><span
+          v-if="hasChildren.has(item.line)"
+          class="item-chevron"
+          :class="{ collapsed: collapsedLines.has(item.line) }"
+          :aria-label="collapsedLines.has(item.line) ? t('editor.outlinePanel.expand') : t('editor.outlinePanel.collapse')"
+          @click.stop="toggleCollapse(item.line)"
+        >
+          <span class="i-carbon-chevron-down" aria-hidden="true"></span>
+        </span><span
+          v-else
+          class="item-chevron-spacer"
+          aria-hidden="true"
+        ></span><span class="item-text">{{ item.text }}</span></button>
     </div>
   </aside>
 </template>
@@ -268,6 +326,27 @@ watch(activeIdx, async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Chevron + spacer keep the text column aligned across items with /
+   without children, so siblings line up vertically. */
+.item-chevron, .item-chevron-spacer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+.item-chevron {
+  cursor: pointer;
+  color: var(--admin-muted);
+  border-radius: 2px;
+  transition: color 0.1s, background-color 0.1s, transform 0.12s;
+}
+.item-chevron:hover { color: var(--admin-fg); background: var(--admin-accent-soft); }
+.item-chevron .i-carbon-chevron-down { font-size: 11px; transition: transform 0.12s; }
+.item-chevron.collapsed .i-carbon-chevron-down { transform: rotate(-90deg); }
 .item:hover {
   background: var(--admin-accent-soft);
   color: var(--admin-fg);
