@@ -214,8 +214,8 @@ const activeTab = ref<SettingsTab>('layout')
                 <div class="text-xs text-gray-400 mt-0.5">Which side of the editor body the Outline panel docks to.</div>
               </div>
               <div class="flex rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('left')">Left</button>
-                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('right')">Right</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('left')">Left</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('right')">Right</button>
               </div>
             </div>
 
@@ -225,8 +225,8 @@ const activeTab = ref<SettingsTab>('layout')
                 <div class="text-xs text-gray-400 mt-0.5">Inline shares column space; Floating overlays the editor like VS Code's sidebar.</div>
               </div>
               <div class="flex rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('inline')">Inline</button>
-                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('floating')">Floating</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('inline')">Inline</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('floating')">Floating</button>
               </div>
             </div>
           </div>
@@ -242,8 +242,8 @@ const activeTab = ref<SettingsTab>('layout')
                 <div class="text-xs text-gray-400 mt-0.5">Split: side by side. Tab: full-width swap.</div>
               </div>
               <div class="flex rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('split')">Split</button>
-                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('tab')">Tab</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('split')">Split</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('tab')">Tab</button>
               </div>
             </div>
           </div>
