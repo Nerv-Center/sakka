@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -135,15 +135,85 @@ const categories: { key: SettingsTab; label: string; icon: string }[] = [
   { key: 'accessibility', label: 'Accessibility', icon: 'i-carbon-accessibility' },
 ]
 
-// Category filter v1 — case-insensitive label match. Per-setting search
-// will come once the dialog hosts enough options (CodeMirror, Plugins,
-// AI, Git, etc.) that scanning a single category becomes painful.
-const categoryQuery = ref('')
-const filteredCategories = computed(() => {
-  const q = categoryQuery.value.trim().toLowerCase()
-  if (!q) return categories
-  return categories.filter(c => c.label.toLowerCase().includes(q))
+// Search across ALL settings. Each entry's id matches a
+// data-setting-id attribute on the corresponding row in the right
+// pane so we can jump-to-and-highlight on result selection.
+interface SettingsEntry {
+  id: string
+  category: SettingsTab
+  label: string
+  description: string
+  /** Extra search terms — option labels, alternative names, etc. */
+  keywords?: string
+}
+const settingsIndex: SettingsEntry[] = [
+  // Layout
+  { id: 'outline-position',  category: 'layout', label: 'Outline rail position', description: 'Which side of the editor body the Outline panel docks to.', keywords: 'left right side' },
+  { id: 'outline-placement', category: 'layout', label: 'Outline placement', description: 'Inline shares column space; Floating overlays; Pinned is permanent window chrome.', keywords: 'inline floating pinned overlay docked' },
+  { id: 'preview-layout',    category: 'layout', label: 'Preview layout', description: 'Split side by side or Tab full-width swap.', keywords: 'split tab' },
+  { id: 'split-lock',        category: 'layout', label: 'Lock editor / preview split ratio', description: 'Prevents accidental drag resizing.' },
+  { id: 'split-ratio',       category: 'layout', label: 'Editor / preview split ratio', description: 'Percentage of width given to the editor pane.' },
+
+  // Editor
+  { id: 'word-wrap',         category: 'editor', label: 'Word wrap', description: 'Wrap long lines instead of horizontal scroll.' },
+  { id: 'line-numbers',      category: 'editor', label: 'Line numbers', description: 'Show the line-number gutter on the left of the editor.', keywords: 'gutter' },
+  { id: 'tab-size',          category: 'editor', label: 'Tab size', description: 'Number of spaces a tab character represents and inserts.', keywords: 'indent 2 4 8' },
+  { id: 'show-whitespace',   category: 'editor', label: 'Show whitespace', description: 'Render spaces and tabs as faint visible characters.', keywords: 'invisible characters dots' },
+  { id: 'vim-mode',          category: 'editor', label: 'Vim mode', description: 'Modal editing with Vim keybindings. Esc returns to Normal mode.', keywords: 'modal keymap' },
+  { id: 'spell-check',       category: 'editor', label: 'Spell check', description: 'Show browser spell-check underlines in the editor.', keywords: 'spelling typos' },
+  { id: 'autosave-interval', category: 'editor', label: 'Local draft autosave', description: 'Debounce after the last keystroke before persisting drafts to localStorage.', keywords: 'save debounce timer' },
+  { id: 'font-size',         category: 'editor', label: 'Editor font size', description: 'Font size of the code editor in pixels.' },
+
+  // Appearance
+  { id: 'theme-mode',        category: 'appearance', label: 'Theme mode', description: 'Auto, Light, or Dark.', keywords: 'dark light auto color scheme' },
+  { id: 'seed',              category: 'appearance', label: 'Seed color', description: 'All other admin colors are derived from this seed.', keywords: 'color picker accent palette' },
+  { id: 'bg-preset',         category: 'appearance', label: 'Background preset', description: 'Paper (warm cream), Slate (cool gray), Off-white, or Sepia.', keywords: 'paper slate white sepia background' },
+  { id: 'font-display',      category: 'appearance', label: 'Display font', description: 'Serif or Sans for title text.', keywords: 'serif sans typography font' },
+  { id: 'rail-style',        category: 'appearance', label: 'Rail style', description: 'Always dark, or follow the resolved theme.', keywords: 'sidebar rail' },
+  { id: 'editor-theme',      category: 'appearance', label: 'Code editor theme', description: 'Match app, Always light, or Always dark.', keywords: 'codemirror cm6' },
+
+  // Accessibility
+  { id: 'contrast',          category: 'accessibility', label: 'Contrast', description: 'Normal seed-derived palette or WCAG-AAA high contrast.', keywords: 'wcag aaa accessibility contrast' },
+  { id: 'focus-ring',        category: 'accessibility', label: 'Focus indicator', description: 'Default 2px or strong 3px keyboard focus outline.', keywords: 'keyboard outline focus' },
+  { id: 'reduce-motion',     category: 'accessibility', label: 'Reduce motion', description: 'Match OS, Always on, Always off.', keywords: 'animation transition motion' },
+  { id: 'tab-moves-focus',   category: 'accessibility', label: 'Tab moves focus', description: 'When on, Tab leaves the editor instead of inserting an indent.', keywords: 'keyboard tab' },
+]
+
+const searchQuery = ref('')
+const searchResults = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return []
+  return settingsIndex.filter(s => {
+    const haystack = `${s.label} ${s.description} ${s.keywords ?? ''} ${categories.find(c => c.key === s.category)?.label ?? ''}`.toLowerCase()
+    return haystack.includes(q)
+  }).slice(0, 12)
 })
+
+function categoryLabelFor(cat: SettingsTab): string {
+  return categories.find(c => c.key === cat)?.label ?? cat
+}
+
+// Template ref to the AppearanceSettings instance so we can pop its
+// Advanced collapsible when search navigates to a setting nested
+// inside it (rail-style, editor-theme).
+const appearanceRef = ref<{ expandAdvanced: () => void } | null>(null)
+
+/** Click a result: switch to that setting's category, then scroll the
+ *  matching row into view and flash a brief highlight. */
+async function selectSearchResult(entry: SettingsEntry) {
+  activeTab.value = entry.category
+  searchQuery.value = ''
+  await nextTick()
+  if (entry.category === 'appearance' && (entry.id === 'rail-style' || entry.id === 'editor-theme')) {
+    appearanceRef.value?.expandAdvanced()
+    await nextTick()
+  }
+  const el = document.querySelector(`[data-setting-id="${entry.id}"]`) as HTMLElement | null
+  if (!el) return
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.classList.add('setting-highlight')
+  setTimeout(() => el.classList.remove('setting-highlight'), 1500)
+}
 
 // --- Accessibility: reduce motion / contrast / focus-ring come from
 // useAdminTheme so the resolved attributes on <html> stay driven from
@@ -170,24 +240,53 @@ const focusRingOptions = [
 
 <template>
   <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
-    <div class="flex-1 flex min-h-0">
-      <!-- Left nav: category list with a filter input. Below the sm
-           breakpoint the nav collapses to icon-only (label hidden,
-           narrow column) and the search hides — the filter is a power
-           feature for wider viewports where it earns its space. -->
-      <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto flex flex-col gap-1">
-        <div class="hidden sm:block px-3 pb-1">
-          <input
-            v-model="categoryQuery"
-            type="search"
-            class="w-full px-2 py-1 text-xs rounded border border-gray-200 bg-white placeholder-gray-400 focus:outline-none focus:border-indigo-300"
-            placeholder="Search…"
-            aria-label="Filter settings categories"
-            @keydown.escape="categoryQuery = ''"
-          />
-        </div>
+    <template #header>
+      <div class="relative w-full max-w-md">
+        <span class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs" aria-hidden="true"></span>
+        <input
+          v-model="searchQuery"
+          type="search"
+          class="w-full pl-7 pr-7 py-1 text-xs rounded border border-gray-200 bg-white placeholder-gray-400 focus:outline-none focus:border-indigo-300"
+          placeholder="Search settings…"
+          aria-label="Search settings"
+          @keydown.escape="searchQuery = ''"
+        />
         <button
-          v-for="cat in filteredCategories"
+          v-if="searchQuery"
+          type="button"
+          class="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0.5"
+          aria-label="Clear search"
+          @click="searchQuery = ''"
+        ><span class="i-carbon-close text-xs"></span></button>
+        <div
+          v-if="searchQuery && searchResults.length"
+          class="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg max-h-72 overflow-y-auto z-10"
+        >
+          <button
+            v-for="r in searchResults"
+            :key="r.id"
+            class="w-full text-left px-3 py-2 text-xs cursor-pointer border-none border-b border-gray-100 last:border-b-0 bg-white hover:bg-indigo-50 transition-colors"
+            @click="selectSearchResult(r)"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-gray-700 font-medium truncate">{{ r.label }}</span>
+              <span class="text-[10px] text-indigo-500 shrink-0">{{ categoryLabelFor(r.category) }}</span>
+            </div>
+            <div class="text-[11px] text-gray-400 mt-0.5 truncate">{{ r.description }}</div>
+          </button>
+        </div>
+        <div
+          v-else-if="searchQuery && searchResults.length === 0"
+          class="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg z-10 px-3 py-2 text-xs text-gray-400 italic"
+        >No settings match "{{ searchQuery }}"</div>
+      </div>
+    </template>
+    <div class="flex-1 flex min-h-0">
+      <!-- Left nav: category list. The search moved into the dialog
+           title bar (v2) so the nav can stay clean and full-height. -->
+      <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
+        <button
+          v-for="cat in categories"
           :key="cat.key"
           class="flex items-center justify-center sm:justify-start gap-2 w-full text-left px-2 sm:px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
           :class="activeTab === cat.key
@@ -199,10 +298,6 @@ const focusRingOptions = [
           <span :class="cat.icon" class="text-[15px] sm:text-[13px] shrink-0"></span>
           <span class="hidden sm:inline">{{ cat.label }}</span>
         </button>
-        <p
-          v-if="filteredCategories.length === 0"
-          class="hidden sm:block px-3 py-2 text-[11px] text-gray-400 italic"
-        >No matches.</p>
       </nav>
 
       <!-- Right content: scrollable. Each category's content lives inside
@@ -308,7 +403,7 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Outline rail</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="outline-position">
               <div>
                 <div class="text-sm text-gray-700">Position</div>
                 <div class="text-xs text-gray-400 mt-0.5">Which side of the editor body the Outline panel docks to.</div>
@@ -319,7 +414,7 @@ const focusRingOptions = [
               </div>
             </div>
 
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-3" data-setting-id="outline-placement">
               <div>
                 <div class="text-sm text-gray-700">Placement</div>
                 <div class="text-xs text-gray-400 mt-0.5">Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.</div>
@@ -337,7 +432,7 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Preview</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="preview-layout">
               <div>
                 <div class="text-sm text-gray-700">Layout</div>
                 <div class="text-xs text-gray-400 mt-0.5">Split: side by side. Tab: full-width swap.</div>
@@ -354,14 +449,14 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Editor / Preview Split</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="split-lock">
               <div>
                 <div class="text-sm text-gray-700">Lock ratio</div>
                 <div class="text-xs text-gray-400 mt-0.5">Prevents accidental drag resizing.</div>
               </div>
               <ToggleSwitch :model-value="splitLocked" @update:model-value="setSplitLocked" />
             </div>
-            <div>
+            <div data-setting-id="split-ratio">
               <RangeSlider
                 :model-value="splitRatio"
                 :min="15" :max="85" :step="1"
@@ -377,14 +472,14 @@ const focusRingOptions = [
 
       <!-- Appearance tab -->
       <div v-if="activeTab === 'appearance'" class="space-y-6">
-        <AppearanceSettings />
+        <AppearanceSettings ref="appearanceRef" />
       </div>
 
       <!-- Accessibility tab -->
       <div v-if="activeTab === 'accessibility'" class="space-y-6">
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Vision</h3>
-          <div class="space-y-3">
+          <div class="space-y-3" data-setting-id="contrast">
             <div class="text-sm text-gray-700">Contrast</div>
             <div class="space-y-2" role="radiogroup" aria-label="Contrast">
               <label
@@ -408,7 +503,7 @@ const focusRingOptions = [
               </label>
             </div>
 
-            <div class="text-sm text-gray-700 pt-2">Focus indicator</div>
+            <div class="text-sm text-gray-700 pt-2" data-setting-id="focus-ring">Focus indicator</div>
             <div class="space-y-2" role="radiogroup" aria-label="Focus indicator">
               <label
                 v-for="opt in focusRingOptions"
@@ -433,7 +528,7 @@ const focusRingOptions = [
           </div>
         </div>
 
-        <div>
+        <div data-setting-id="reduce-motion">
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Motion</h3>
           <div class="space-y-3">
             <div class="text-xs text-gray-500">
@@ -466,7 +561,7 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Keyboard</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-3" data-setting-id="tab-moves-focus">
               <div>
                 <div class="text-sm text-gray-700">Tab moves focus</div>
                 <div class="text-xs text-gray-400 mt-0.5">When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.</div>
@@ -482,21 +577,21 @@ const focusRingOptions = [
         <div>
           <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Code Editor</h3>
           <div class="space-y-4">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="word-wrap">
               <div>
                 <div class="text-sm text-gray-700">Word wrap</div>
                 <div class="text-xs text-gray-400 mt-0.5">Wrap long lines instead of horizontal scroll.</div>
               </div>
               <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
             </div>
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="line-numbers">
               <div>
                 <div class="text-sm text-gray-700">Line numbers</div>
                 <div class="text-xs text-gray-400 mt-0.5">Show the line-number gutter on the left of the editor.</div>
               </div>
               <ToggleSwitch :model-value="lineNumbersOn" @update:model-value="setLineNumbersOn" />
             </div>
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-3" data-setting-id="tab-size">
               <div>
                 <div class="text-sm text-gray-700">Tab size</div>
                 <div class="text-xs text-gray-400 mt-0.5">Number of spaces a tab character represents and inserts.</div>
@@ -512,28 +607,28 @@ const focusRingOptions = [
                 >{{ n }}</button>
               </div>
             </div>
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="show-whitespace">
               <div>
                 <div class="text-sm text-gray-700">Show whitespace</div>
                 <div class="text-xs text-gray-400 mt-0.5">Render spaces and tabs as faint visible characters.</div>
               </div>
               <ToggleSwitch :model-value="showWhitespace" @update:model-value="setShowWhitespace" />
             </div>
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="vim-mode">
               <div>
                 <div class="text-sm text-gray-700">Vim mode</div>
                 <div class="text-xs text-gray-400 mt-0.5">Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.</div>
               </div>
               <ToggleSwitch :model-value="vimModeOn" @update:model-value="setVimMode" />
             </div>
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="spell-check">
               <div>
                 <div class="text-sm text-gray-700">Spell check</div>
                 <div class="text-xs text-gray-400 mt-0.5">Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.</div>
               </div>
               <ToggleSwitch :model-value="spellCheckOn" @update:model-value="setSpellCheck" />
             </div>
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-3" data-setting-id="autosave-interval">
               <div>
                 <div class="text-sm text-gray-700">Local draft autosave</div>
                 <div class="text-xs text-gray-400 mt-0.5">How long after the last keystroke we persist the in-progress draft to localStorage.</div>
@@ -550,7 +645,7 @@ const focusRingOptions = [
                 >{{ opt.label }}</button>
               </div>
             </div>
-            <div>
+            <div data-setting-id="font-size">
               <RangeSlider
                 :model-value="fontSize"
                 :min="10" :max="24" :step="1"

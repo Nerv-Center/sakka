@@ -43,6 +43,12 @@ const fontDisplayOptions: { value: AdminFontDisplay; label: string; preview: str
   { value: 'sans',  label: 'admin.theme.fontSans',  preview: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif" },
 ]
 
+// Expose for parent (EditorSettingsDialog) to pop the Advanced
+// collapsible when search navigates to a setting nested inside it.
+defineExpose({
+  expandAdvanced: () => { advancedOpen.value = true },
+})
+
 // Each entry's swatch shows the preset's bg / surface / border at a
 // glance. 'auto' has no preset triple — render a small label instead.
 const bgPresetOptions: { value: AdminBgPreset; label: string }[] = [
@@ -74,7 +80,7 @@ function handleSeedChange(hex: string) {
 <template>
   <div class="appearance-settings">
     <!-- Mode -->
-    <section class="group">
+    <section class="group" data-setting-id="theme-mode">
       <h3 class="group-label">{{ t('admin.theme.modeHeading') }}</h3>
       <div class="mode-options" role="radiogroup" :aria-label="t('admin.theme.modeHeading')">
         <label
@@ -97,7 +103,7 @@ function handleSeedChange(hex: string) {
     </section>
 
     <!-- Seed -->
-    <section class="group">
+    <section class="group" data-setting-id="seed">
       <h3 class="group-label">{{ t('admin.theme.seedHeading') }}</h3>
       <ColorSeedInput
         :model-value="seed"
@@ -107,7 +113,7 @@ function handleSeedChange(hex: string) {
     </section>
 
     <!-- Background -->
-    <section class="group">
+    <section class="group" data-setting-id="bg-preset">
       <h3 class="group-label">{{ t('admin.theme.bgHeading') }}</h3>
       <div class="bg-options" role="radiogroup" :aria-label="t('admin.theme.bgHeading')">
         <label
@@ -137,7 +143,7 @@ function handleSeedChange(hex: string) {
     </section>
 
     <!-- Display font -->
-    <section class="group">
+    <section class="group" data-setting-id="font-display">
       <h3 class="group-label">{{ t('admin.theme.fontHeading') }}</h3>
       <div class="font-options" role="radiogroup" :aria-label="t('admin.theme.fontHeading')">
         <label
@@ -167,7 +173,7 @@ function handleSeedChange(hex: string) {
         {{ t('admin.theme.advanced') }}
       </button>
       <div v-if="advancedOpen" class="advanced-content">
-        <h4 class="sub-label">{{ t('admin.theme.railStyleHeading') }}</h4>
+        <h4 class="sub-label" data-setting-id="rail-style">{{ t('admin.theme.railStyleHeading') }}</h4>
         <div class="rail-options" role="radiogroup" :aria-label="t('admin.theme.railStyleHeading')">
           <label
             v-for="opt in railOptions"
@@ -189,7 +195,7 @@ function handleSeedChange(hex: string) {
           </label>
         </div>
 
-        <h4 class="sub-label">{{ t('admin.theme.editorThemeHeading') }}</h4>
+        <h4 class="sub-label" data-setting-id="editor-theme">{{ t('admin.theme.editorThemeHeading') }}</h4>
         <div class="rail-options" role="radiogroup" :aria-label="t('admin.theme.editorThemeHeading')">
           <label
             v-for="opt in editorThemeOptions"

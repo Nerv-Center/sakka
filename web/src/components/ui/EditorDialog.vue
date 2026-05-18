@@ -42,11 +42,17 @@ function onKeydown(e: KeyboardEvent) {
       @keydown="onKeydown"
     >
       <div class="bg-white rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden" :class="maxWidthClass" @click.stop>
-        <div class="flex items-center px-4 py-3 border-b border-gray-100 shrink-0">
-          <span class="text-sm font-semibold text-gray-800">{{ title }}</span>
-          <div class="flex-1"></div>
+        <div class="flex items-center gap-3 px-4 py-3 border-b border-gray-100 shrink-0">
+          <span class="text-sm font-semibold text-gray-800 shrink-0">{{ title }}</span>
+          <!-- Optional centered action area — consumers (e.g. settings)
+               can slot a search input here so it lives in the chrome
+               instead of competing with content. Empty by default; the
+               flex-1 wrapper keeps the close button right-aligned. -->
+          <div class="flex-1 flex items-center justify-center min-w-0">
+            <slot name="header" />
+          </div>
           <button
-            class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 bg-transparent border-none cursor-pointer transition-colors"
+            class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 bg-transparent border-none cursor-pointer transition-colors shrink-0"
             @click="emit('close')"
           >
             <div class="i-carbon-close text-sm"></div>

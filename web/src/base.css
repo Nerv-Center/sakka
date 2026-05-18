@@ -12,6 +12,18 @@ html {
   text-rendering: optimizeLegibility;
 }
 
+/* Settings search highlight — briefly fades a yellow tint behind the
+   row when search-result navigation lands on it. Triggered by adding
+   .setting-highlight via JS; removed after the animation. */
+@keyframes setting-highlight-fade {
+  0%   { background-color: rgba(250, 204, 21, 0.35); box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.18); }
+  100% { background-color: transparent; box-shadow: 0 0 0 4px transparent; }
+}
+.setting-highlight {
+  animation: setting-highlight-fade 1.4s ease-out;
+  border-radius: 6px;
+}
+
 /* Strong focus ring — when the user opts in via Accessibility settings,
    :focus-visible outlines get wider and brighter so keyboard navigation
    is harder to lose. The default app-level :focus-visible styles stay
