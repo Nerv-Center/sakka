@@ -11,6 +11,8 @@ const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
 
 // Outline rail position (key kept as SIDEBAR_SIDE for prefs continuity with prior versions)
 const outlineSide = ref<'left' | 'right'>('right')
+// Outline rail placement: inline (docked in editor column) or floating (overlays content).
+const outlinePlacement = ref<'inline' | 'floating'>('inline')
 const splitLocked = ref(false)
 const splitRatio = ref(50)
 const previewLayout = ref<'split' | 'tab'>('split')
@@ -20,6 +22,7 @@ const fontSize = ref(13)
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
   [STORAGE_KEYS.SIDEBAR_SIDE]: 'sidebar-side',
+  [STORAGE_KEYS.SIDEBAR_MODE]: 'sidebar-mode',
   [STORAGE_KEYS.EDITOR_SPLIT_LOCKED]: 'split-locked',
   [STORAGE_KEYS.EDITOR_SPLIT]: 'split-ratio',
   [STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT]: 'preview-layout',
@@ -29,6 +32,7 @@ const PREF_KEYS = {
 
 function loadFromMap(prefs: Record<string, string>) {
   outlineSide.value = (prefs['sidebar-side'] as any) || 'right'
+  outlinePlacement.value = (prefs['sidebar-mode'] as any) || 'inline'
   splitLocked.value = prefs['split-locked'] === '1'
   splitRatio.value = parseFloat(prefs['split-ratio'] ?? '50')
   previewLayout.value = (prefs['preview-layout'] as any) || 'split'
@@ -83,6 +87,7 @@ function saveToApi() {
 }
 
 function setOutlineSide(side: 'left' | 'right') { outlineSide.value = side; set(STORAGE_KEYS.SIDEBAR_SIDE, side) }
+function setOutlinePlacement(p: 'inline' | 'floating') { outlinePlacement.value = p; set(STORAGE_KEYS.SIDEBAR_MODE, p) }
 function setSplitLocked(locked: boolean) { splitLocked.value = locked; set(STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked ? '1' : '0') }
 function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set(STORAGE_KEYS.EDITOR_SPLIT, String(splitRatio.value)) }
 function resetSplit() { setSplitRatio(50); setSplitLocked(false) }
@@ -211,6 +216,17 @@ const activeTab = ref<SettingsTab>('layout')
               <div class="flex rounded-md border border-gray-200 overflow-hidden">
                 <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('left')">Left</button>
                 <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('right')">Right</button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Placement</div>
+                <div class="text-xs text-gray-400 mt-0.5">Inline shares column space; Floating overlays the editor like VS Code's sidebar.</div>
+              </div>
+              <div class="flex rounded-md border border-gray-200 overflow-hidden">
+                <button class="px-3.5 py-1.5 text-xs border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('inline')">Inline</button>
+                <button class="px-3.5 py-1.5 text-xs border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('floating')">Floating</button>
               </div>
             </div>
           </div>
