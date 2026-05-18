@@ -5,13 +5,18 @@ import {
   DEFAULT_SEED,
   DEFAULT_FONT_DISPLAY,
   DEFAULT_BG_PRESET,
+  DEFAULT_CONTRAST,
+  DEFAULT_FOCUS_RING,
   BG_PRESETS,
+  HIGH_CONTRAST_PALETTE,
   FONT_DISPLAY_SERIF,
   FONT_DISPLAY_SANS,
   type AdminThemeMode,
   type AdminRailStyle,
   type AdminFontDisplay,
   type AdminBgPreset,
+  type AdminContrast,
+  type AdminFocusRing,
 } from '@/utils/admin-tokens'
 import { generateAdminPalette } from '@/utils/admin-palette'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
@@ -28,6 +33,8 @@ const bgPreset = ref<AdminBgPreset>(loadBgPreset())
 // force the preference regardless of OS.
 export type AdminReduceMotion = 'auto' | 'on' | 'off'
 const reduceMotionPref = ref<AdminReduceMotion>(loadReduceMotion())
+const contrast = ref<AdminContrast>(loadContrast())
+const focusRing = ref<AdminFocusRing>(loadFocusRing())
 
 const osPrefersDark = ref<boolean>(detectOSPrefersDark())
 
@@ -108,6 +115,18 @@ function loadReduceMotion(): AdminReduceMotion {
   return raw === 'on' || raw === 'off' ? raw : 'auto'
 }
 
+function loadContrast(): AdminContrast {
+  if (typeof localStorage === 'undefined') return DEFAULT_CONTRAST
+  const raw = localStorage.getItem(STORAGE_KEYS.ADMIN_CONTRAST)
+  return raw === 'high' ? 'high' : 'normal'
+}
+
+function loadFocusRing(): AdminFocusRing {
+  if (typeof localStorage === 'undefined') return DEFAULT_FOCUS_RING
+  const raw = localStorage.getItem(STORAGE_KEYS.ADMIN_FOCUS_RING)
+  return raw === 'strong' ? 'strong' : 'default'
+}
+
 function detectOSReduceMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -164,6 +183,24 @@ function applyPalette() {
     fontDisplay.value === 'sans' ? FONT_DISPLAY_SANS : FONT_DISPLAY_SERIF,
   )
 
+  // High-contrast: overrides everything above. WCAG AAA palette applied
+  // wholesale for the resolved mode, ignoring seed/bg-preset/rail-style
+  // since high-contrast users need predictable, validated colors.
+  if (contrast.value === 'high') {
+    const hc = resolvedMode.value === 'dark' ? HIGH_CONTRAST_PALETTE.dark : HIGH_CONTRAST_PALETTE.light
+    for (const name of ADMIN_TOKEN_NAMES) {
+      html.style.setProperty(`--${name}`, hc[name])
+    }
+    html.setAttribute('data-contrast', 'high')
+  } else {
+    html.removeAttribute('data-contrast')
+  }
+
+  // Focus-ring strength — drives a [data-focus-ring="strong"] attribute
+  // that base.css uses to widen and brighten :focus-visible outlines.
+  if (focusRing.value === 'strong') html.setAttribute('data-focus-ring', 'strong')
+  else html.removeAttribute('data-focus-ring')
+
   // Reduced motion: 'auto' tracks the OS, 'on'/'off' force it. The
   // resolved value drives a [data-reduce-motion="true"] attribute on
   // <html> so CSS rules can disable transitions/animations.
@@ -175,7 +212,7 @@ function applyPalette() {
 }
 
 // Re-apply whenever inputs change; flush:sync so DOM updates are immediate
-watch([seed, mode, railStyle, osPrefersDark, fontDisplay, bgPreset, reduceMotionPref, osPrefersReduceMotion], applyPalette, { immediate: true, flush: 'sync' })
+watch([seed, mode, railStyle, osPrefersDark, fontDisplay, bgPreset, reduceMotionPref, osPrefersReduceMotion, contrast, focusRing], applyPalette, { immediate: true, flush: 'sync' })
 
 // --- Backend persistence ---
 //
@@ -195,6 +232,8 @@ const API_KEY_MAP: Record<string, string> = {
   [STORAGE_KEYS.ADMIN_FONT_DISPLAY]: STORAGE_KEYS.ADMIN_FONT_DISPLAY,
   [STORAGE_KEYS.ADMIN_BG_PRESET]:    STORAGE_KEYS.ADMIN_BG_PRESET,
   [STORAGE_KEYS.ADMIN_REDUCE_MOTION]: STORAGE_KEYS.ADMIN_REDUCE_MOTION,
+  [STORAGE_KEYS.ADMIN_CONTRAST]: STORAGE_KEYS.ADMIN_CONTRAST,
+  [STORAGE_KEYS.ADMIN_FOCUS_RING]: STORAGE_KEYS.ADMIN_FOCUS_RING,
 }
 
 let apiSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -223,7 +262,7 @@ function queueApiSave() {
 // otherwise the default 'pre' flush defers the callback past the
 // function's suppression window and we'd re-write the values we just
 // fetched right back to the API.
-watch([seed, mode, railStyle, fontDisplay, bgPreset, reduceMotionPref], () => {
+watch([seed, mode, railStyle, fontDisplay, bgPreset, reduceMotionPref, contrast, focusRing], () => {
   queueApiSave()
 }, { flush: 'sync' })
 
@@ -278,6 +317,16 @@ export async function syncAdminThemeFromApi(): Promise<void> {
     if (apiReduceMotion === 'auto' || apiReduceMotion === 'on' || apiReduceMotion === 'off') {
       reduceMotionPref.value = apiReduceMotion
       localStorage.setItem(STORAGE_KEYS.ADMIN_REDUCE_MOTION, apiReduceMotion)
+    }
+    const apiContrast = prefs[STORAGE_KEYS.ADMIN_CONTRAST]
+    if (apiContrast === 'normal' || apiContrast === 'high') {
+      contrast.value = apiContrast
+      localStorage.setItem(STORAGE_KEYS.ADMIN_CONTRAST, apiContrast)
+    }
+    const apiFocusRing = prefs[STORAGE_KEYS.ADMIN_FOCUS_RING]
+    if (apiFocusRing === 'default' || apiFocusRing === 'strong') {
+      focusRing.value = apiFocusRing
+      localStorage.setItem(STORAGE_KEYS.ADMIN_FOCUS_RING, apiFocusRing)
     }
   } finally {
     suppressApiSave = false
@@ -338,6 +387,20 @@ export function useAdminTheme() {
     }
   }
 
+  function setContrast(c: AdminContrast) {
+    contrast.value = c
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEYS.ADMIN_CONTRAST, c)
+    }
+  }
+
+  function setFocusRing(f: AdminFocusRing) {
+    focusRing.value = f
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEYS.ADMIN_FOCUS_RING, f)
+    }
+  }
+
   function resetToDefaults() {
     setSeed(DEFAULT_SEED)
     setMode('auto')
@@ -345,10 +408,14 @@ export function useAdminTheme() {
     setFontDisplay(DEFAULT_FONT_DISPLAY)
     setBgPreset(DEFAULT_BG_PRESET)
     setReduceMotion('auto')
+    setContrast(DEFAULT_CONTRAST)
+    setFocusRing(DEFAULT_FOCUS_RING)
   }
 
   return {
-    seed, mode, resolvedMode, railStyle, fontDisplay, bgPreset, reduceMotion: reduceMotionPref,
-    setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset, setReduceMotion, resetToDefaults,
+    seed, mode, resolvedMode, railStyle, fontDisplay, bgPreset,
+    reduceMotion: reduceMotionPref, contrast, focusRing,
+    setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset,
+    setReduceMotion, setContrast, setFocusRing, resetToDefaults,
   }
 }

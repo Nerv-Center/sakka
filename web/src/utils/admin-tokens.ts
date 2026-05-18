@@ -93,3 +93,48 @@ export const BG_PRESETS: Record<AdminBgPreset, BgPresetDef> = {
     dark:  { bg: '#1a1612', surface: '#251f17', border: '#3a3122' },
   },
 }
+
+/** Contrast mode. 'high' replaces the seed-derived palette with WCAG-AAA-
+ *  oriented values (>=7:1 for body text) and overrides any bg preset. */
+export type AdminContrast = 'normal' | 'high'
+export const DEFAULT_CONTRAST: AdminContrast = 'normal'
+
+/** Focus-ring strength. 'strong' widens and brightens :focus-visible
+ *  outlines for keyboard users with low vision. */
+export type AdminFocusRing = 'default' | 'strong'
+export const DEFAULT_FOCUS_RING: AdminFocusRing = 'default'
+
+/** High-contrast palette overrides applied wholesale when contrast='high'.
+ *  Values chosen for >=7:1 text/bg contrast (AAA) and >=4.5:1 muted/bg. */
+export const HIGH_CONTRAST_PALETTE: { light: AdminPalette; dark: AdminPalette } = {
+  light: {
+    'admin-bg':           '#ffffff',
+    'admin-surface':      '#ffffff',
+    'admin-rail-bg':      '#000000',
+    'admin-rail-fg':      '#ffffff',
+    'admin-fg':           '#000000',
+    'admin-muted':        '#3a3a3a',
+    'admin-border':       '#000000',
+    'admin-accent':       '#0050b0',
+    'admin-accent-soft':  '#e6eef9',
+    'admin-accent-fg':    '#ffffff',
+    'admin-danger':       '#a00020',
+    'admin-warning':      '#6a4400',
+    'admin-success':      '#1a5a20',
+  },
+  dark: {
+    'admin-bg':           '#000000',
+    'admin-surface':      '#0a0a0a',
+    'admin-rail-bg':      '#000000',
+    'admin-rail-fg':      '#ffffff',
+    'admin-fg':           '#ffffff',
+    'admin-muted':        '#d0d0d0',
+    'admin-border':       '#ffffff',
+    'admin-accent':       '#7fd5ff',
+    'admin-accent-soft':  '#0e2738',
+    'admin-accent-fg':    '#000000',
+    'admin-danger':       '#ff8585',
+    'admin-warning':      '#ffd54f',
+    'admin-success':      '#7fde90',
+  },
+}

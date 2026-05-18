@@ -52,5 +52,7 @@ export const STORAGE_KEYS = {
   ADMIN_FONT_DISPLAY: 'admin-font-display',
   ADMIN_BG_PRESET: 'admin-bg-preset',
   ADMIN_REDUCE_MOTION: 'admin-reduce-motion',
+  ADMIN_CONTRAST: 'admin-contrast',
+  ADMIN_FOCUS_RING: 'admin-focus-ring',
   EDITOR_THEME_OVERRIDE: 'editor-theme-override',
 } as const

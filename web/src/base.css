@@ -12,6 +12,16 @@ html {
   text-rendering: optimizeLegibility;
 }
 
+/* Strong focus ring — when the user opts in via Accessibility settings,
+   :focus-visible outlines get wider and brighter so keyboard navigation
+   is harder to lose. The default app-level :focus-visible styles stay
+   in place; this rule strengthens them. */
+html[data-focus-ring="strong"] *:focus-visible {
+  outline: 3px solid var(--admin-accent) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px var(--admin-accent-soft) !important;
+}
+
 /* Reduced motion: kill transitions, animations, and smooth-scroll when
    the user (or their OS) has asked for less motion. The attribute is set
    by useAdminTheme based on the user's pref ('auto' tracks the OS). */
