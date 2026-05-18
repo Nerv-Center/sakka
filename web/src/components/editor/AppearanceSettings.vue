@@ -4,10 +4,13 @@ import { useI18n } from 'vue-i18n'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useEditorTheme, type EditorThemeOverride } from '@/composables/useEditorTheme'
-import type { AdminThemeMode, AdminRailStyle } from '@/utils/admin-tokens'
+import type { AdminThemeMode, AdminRailStyle, AdminFontDisplay } from '@/utils/admin-tokens'
 
 const { t } = useI18n()
-const { seed, mode, resolvedMode, railStyle, setSeed, setMode, setRailStyle, resetToDefaults } = useAdminTheme()
+const {
+  seed, mode, resolvedMode, railStyle, fontDisplay,
+  setSeed, setMode, setRailStyle, setFontDisplay, resetToDefaults,
+} = useAdminTheme()
 const { override: editorThemeOverride, setOverride: setEditorThemeOverride } = useEditorTheme()
 
 const advancedOpen = ref(false)
@@ -27,6 +30,11 @@ const editorThemeOptions: { value: EditorThemeOverride; label: string; desc: str
   { value: 'auto',  label: 'admin.theme.editorAuto',  desc: 'admin.theme.editorAutoDesc' },
   { value: 'light', label: 'admin.theme.editorLight', desc: 'admin.theme.editorLightDesc' },
   { value: 'dark',  label: 'admin.theme.editorDark',  desc: 'admin.theme.editorDarkDesc' },
+]
+
+const fontDisplayOptions: { value: AdminFontDisplay; label: string; preview: string }[] = [
+  { value: 'serif', label: 'admin.theme.fontSerif', preview: "'Source Serif 4', ui-serif, Georgia, serif" },
+  { value: 'sans',  label: 'admin.theme.fontSans',  preview: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif" },
 ]
 
 // Debounced seed apply for picker drag responsiveness
@@ -70,6 +78,30 @@ function handleSeedChange(hex: string) {
         @update:model-value="handleSeedChange"
       />
       <p class="hint">{{ t('admin.theme.seedHint') }}</p>
+    </section>
+
+    <!-- Display font -->
+    <section class="group">
+      <h3 class="group-label">{{ t('admin.theme.fontHeading') }}</h3>
+      <div class="font-options" role="radiogroup" :aria-label="t('admin.theme.fontHeading')">
+        <label
+          v-for="opt in fontDisplayOptions"
+          :key="opt.value"
+          class="font-option"
+          :class="{ active: fontDisplay === opt.value }"
+        >
+          <input
+            type="radio"
+            :checked="fontDisplay === opt.value"
+            :value="opt.value"
+            name="admin-font-display"
+            @change="setFontDisplay(opt.value)"
+          />
+          <span class="font-sample" :style="{ fontFamily: opt.preview }">Aa</span>
+          <span class="font-label">{{ t(opt.label) }}</span>
+        </label>
+      </div>
+      <p class="hint">{{ t('admin.theme.fontHint') }}</p>
     </section>
 
     <!-- Advanced (collapsible) -->
@@ -150,6 +182,25 @@ function handleSeedChange(hex: string) {
   margin: 0 0 6px;
 }
 .mode-options, .rail-options { display: flex; flex-direction: column; gap: 6px; }
+.font-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.font-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #ece8db;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #1a1813;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.font-option:hover { border-color: #1e3d6f; background: #f5f3ec; }
+.font-option.active { border-color: #1e3d6f; background: #f5f3ec; color: #1e3d6f; font-weight: 500; }
+.font-option input { margin: 0; }
+.font-sample { font-size: 22px; line-height: 1; min-width: 30px; text-align: center; color: #1a1813; }
+.font-option.active .font-sample { color: #1e3d6f; }
+.font-label { font-size: 12px; }
 .mode-option, .rail-option {
   display: flex;
   gap: 10px;

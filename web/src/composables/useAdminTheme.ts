@@ -3,8 +3,12 @@ import { ref, computed, watch } from 'vue'
 import {
   ADMIN_TOKEN_NAMES,
   DEFAULT_SEED,
+  DEFAULT_FONT_DISPLAY,
+  FONT_DISPLAY_SERIF,
+  FONT_DISPLAY_SANS,
   type AdminThemeMode,
   type AdminRailStyle,
+  type AdminFontDisplay,
 } from '@/utils/admin-tokens'
 import { generateAdminPalette } from '@/utils/admin-palette'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
@@ -14,6 +18,7 @@ import { STORAGE_KEYS } from '@/utils/storage-keys'
 const seed = ref<string>(loadSeed())
 const mode = ref<AdminThemeMode>(loadMode())
 const railStyle = ref<AdminRailStyle>(loadRailStyle())
+const fontDisplay = ref<AdminFontDisplay>(loadFontDisplay())
 
 const osPrefersDark = ref<boolean>(detectOSPrefersDark())
 
@@ -73,6 +78,12 @@ function loadRailStyle(): AdminRailStyle {
   return raw === 'follow' ? 'follow' : 'dark'
 }
 
+function loadFontDisplay(): AdminFontDisplay {
+  if (typeof localStorage === 'undefined') return DEFAULT_FONT_DISPLAY
+  const raw = localStorage.getItem(STORAGE_KEYS.ADMIN_FONT_DISPLAY)
+  return raw === 'sans' ? 'sans' : 'serif'
+}
+
 // --- DOM application ---
 
 function applyPalette() {
@@ -94,10 +105,16 @@ function applyPalette() {
     html.style.setProperty('--admin-rail-bg', palette['admin-fg'])
     html.style.setProperty('--admin-rail-fg', palette['admin-bg'])
   }
+
+  // Editorial-display font preference.
+  html.style.setProperty(
+    '--admin-font-display',
+    fontDisplay.value === 'sans' ? FONT_DISPLAY_SANS : FONT_DISPLAY_SERIF,
+  )
 }
 
 // Re-apply whenever inputs change; flush:sync so DOM updates are immediate
-watch([seed, mode, railStyle, osPrefersDark], applyPalette, { immediate: true, flush: 'sync' })
+watch([seed, mode, railStyle, osPrefersDark, fontDisplay], applyPalette, { immediate: true, flush: 'sync' })
 
 // --- Public API ---
 
@@ -132,11 +149,22 @@ export function useAdminTheme() {
     }
   }
 
+  function setFontDisplay(f: AdminFontDisplay) {
+    fontDisplay.value = f
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEYS.ADMIN_FONT_DISPLAY, f)
+    }
+  }
+
   function resetToDefaults() {
     setSeed(DEFAULT_SEED)
     setMode('auto')
     setRailStyle('dark')
+    setFontDisplay(DEFAULT_FONT_DISPLAY)
   }
 
-  return { seed, mode, resolvedMode, railStyle, setSeed, setMode, setRailStyle, resetToDefaults }
+  return {
+    seed, mode, resolvedMode, railStyle, fontDisplay,
+    setSeed, setMode, setRailStyle, setFontDisplay, resetToDefaults,
+  }
 }

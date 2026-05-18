@@ -260,7 +260,7 @@ function handleDelete() {
   margin-bottom: 6px;
 }
 .title {
-  font-family: 'Source Serif 4', ui-serif, Georgia, serif;
+  font-family: var(--admin-font-display);
   font-size: 30px;
   font-weight: 600;
   line-height: 1.12;
@@ -286,7 +286,7 @@ function handleDelete() {
   background: var(--admin-accent-soft);
 }
 .dek {
-  font-family: 'Source Serif 4', ui-serif, Georgia, serif;
+  font-family: var(--admin-font-display);
   font-style: italic;
   font-size: 15px;
   color: var(--admin-muted);

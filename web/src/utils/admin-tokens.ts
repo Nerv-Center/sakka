@@ -50,3 +50,12 @@ export type AdminThemeMode = 'auto' | 'light' | 'dark'
 
 /** Rail visual style preference. */
 export type AdminRailStyle = 'dark' | 'follow'
+
+/** Editorial-display font preference. Applied via --admin-font-display
+ *  to the manuscript head title/dek, the rail logo, and the avatar. */
+export type AdminFontDisplay = 'serif' | 'sans'
+export const DEFAULT_FONT_DISPLAY: AdminFontDisplay = 'serif'
+export const FONT_DISPLAY_SERIF =
+  "'Source Serif 4', ui-serif, Georgia, serif"
+export const FONT_DISPLAY_SANS =
+  "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif"

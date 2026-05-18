@@ -163,7 +163,7 @@ function cycleTheme() {
 .logo {
   width: 32px; height: 32px;
   background: var(--admin-accent); color: white;
-  font-family: 'Source Serif 4', serif;
+  font-family: var(--admin-font-display);
   font-size: 16px; font-weight: 700;
   border-radius: 4px;
   display: flex; align-items: center; justify-content: center;
@@ -190,7 +190,7 @@ function cycleTheme() {
   width: 26px; height: 26px; border-radius: 50%;
   background: linear-gradient(135deg, #d4a64a, #a06030);
   color: white;
-  font-family: 'Source Serif 4', serif;
+  font-family: var(--admin-font-display);
   font-size: 12px; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
 }

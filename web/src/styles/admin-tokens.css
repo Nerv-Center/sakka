@@ -33,6 +33,10 @@
   --admin-danger: #a04848;
   --admin-warning: #d4a64a;
   --admin-success: #5b9d6e;
+
+  /* Editorial display font — serif by default, swappable via
+     useAdminTheme().setFontDisplay() to a system sans stack. */
+  --admin-font-display: 'Source Serif 4', ui-serif, Georgia, serif;
 }
 
 [data-admin-theme="dark"] {
