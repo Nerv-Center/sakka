@@ -24,6 +24,7 @@ const tabSize = ref(4)
 const showWhitespace = ref(false)
 const tabMovesFocus = ref(false)
 const vimModeOn = ref(false)
+const spellCheckOn = ref(false)
 
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
@@ -39,6 +40,7 @@ const PREF_KEYS = {
   [STORAGE_KEYS.EDITOR_SHOW_WHITESPACE]: 'show-whitespace',
   [STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS]: 'tab-moves-focus',
   [STORAGE_KEYS.EDITOR_VIM_MODE]: 'vim-mode',
+  [STORAGE_KEYS.EDITOR_SPELL_CHECK]: 'spell-check',
 } as const
 
 function loadFromMap(prefs: Record<string, string>) {
@@ -54,6 +56,7 @@ function loadFromMap(prefs: Record<string, string>) {
   showWhitespace.value = prefs['show-whitespace'] === '1'
   tabMovesFocus.value = prefs['tab-moves-focus'] === '1'
   vimModeOn.value = prefs['vim-mode'] === '1'
+  spellCheckOn.value = prefs['spell-check'] === '1'
 }
 
 onMounted(async () => {
@@ -115,6 +118,7 @@ function setTabSize(n: number) { tabSize.value = n; set(STORAGE_KEYS.EDITOR_TAB_
 function setShowWhitespace(on: boolean) { showWhitespace.value = on; set(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on ? '1' : '0') }
 function setTabMovesFocus(on: boolean) { tabMovesFocus.value = on; set(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0') }
 function setVimMode(on: boolean) { vimModeOn.value = on; set(STORAGE_KEYS.EDITOR_VIM_MODE, on ? '1' : '0') }
+function setSpellCheck(on: boolean) { spellCheckOn.value = on; set(STORAGE_KEYS.EDITOR_SPELL_CHECK, on ? '1' : '0') }
 
 // Tab state
 type SettingsTab = 'layout' | 'editor' | 'appearance' | 'accessibility'
@@ -517,6 +521,13 @@ const focusRingOptions = [
                 <div class="text-xs text-gray-400 mt-0.5">Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.</div>
               </div>
               <ToggleSwitch :model-value="vimModeOn" @update:model-value="setVimMode" />
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Spell check</div>
+                <div class="text-xs text-gray-400 mt-0.5">Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.</div>
+              </div>
+              <ToggleSwitch :model-value="spellCheckOn" @update:model-value="setSpellCheck" />
             </div>
             <div>
               <RangeSlider

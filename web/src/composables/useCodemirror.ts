@@ -108,6 +108,10 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   // writing surface; Tab indenting is the expected behavior).
   const tabMovesFocus = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS) === '1')
   const vimMode = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_VIM_MODE) === '1')
+  // Browser-native spell check via the contenteditable spellcheck
+  // attribute. Off by default — squiggles are distracting and many
+  // writers prefer the editor to leave their text alone.
+  const spellCheck = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_SPELL_CHECK) === '1')
   const wrapCompartment = new Compartment()
   const fontSizeCompartment = new Compartment()
   const themeCompartment = new Compartment()
@@ -117,6 +121,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const whitespaceCompartment = new Compartment()
   const tabKeymapCompartment = new Compartment()
   const vimCompartment = new Compartment()
+  const spellCheckCompartment = new Compartment()
   const { seed } = useAdminTheme()
   const { editorMode } = useEditorTheme()
 
@@ -180,6 +185,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
           indentUnit.of(' '.repeat(tabSize.value)),
         ]),
         whitespaceCompartment.of(showWhitespace.value ? highlightWhitespace() : []),
+        spellCheckCompartment.of(EditorView.contentAttributes.of({ spellcheck: spellCheck.value ? 'true' : 'false' })),
         foldGutter(),
         history(),
         keymap.of([
@@ -372,6 +378,15 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     localStorage.setItem(STORAGE_KEYS.EDITOR_VIM_MODE, on ? '1' : '0')
   })
 
+  watch(spellCheck, (on) => {
+    editorView.value?.dispatch({
+      effects: spellCheckCompartment.reconfigure(
+        EditorView.contentAttributes.of({ spellcheck: on ? 'true' : 'false' }),
+      ),
+    })
+    localStorage.setItem(STORAGE_KEYS.EDITOR_SPELL_CHECK, on ? '1' : '0')
+  })
+
   function resetBaseline() {
     if (!editorView.value) return
     editorView.value.dispatch({
@@ -389,7 +404,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
 
   return {
     editorRef, editorView, cursorPos,
-    wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode,
+    wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck,
     init, resetBaseline, destroy,
   }
 }

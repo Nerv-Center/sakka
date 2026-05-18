@@ -186,7 +186,7 @@ const draftAutosave = useDraftAutosave({
 const { pendingDraft, scheduleAutosave } = draftAutosave
 
 // --- CodeMirror ---
-const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
+const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
   body,
   onDocChanged() {
     scheduleAutosave()
@@ -607,6 +607,7 @@ function syncSettings() {
   showWhitespace.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE) === '1'
   tabMovesFocus.value = localStorage.getItem(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS) === '1'
   vimMode.value = localStorage.getItem(STORAGE_KEYS.EDITOR_VIM_MODE) === '1'
+  spellCheck.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SPELL_CHECK) === '1'
   outlineSide.value = (localStorage.getItem(STORAGE_KEYS.SIDEBAR_SIDE) as 'left' | 'right') || 'right'
   const placementRaw = localStorage.getItem(STORAGE_KEYS.SIDEBAR_MODE)
   outlinePlacement.value = placementRaw === 'floating' || placementRaw === 'pinned' ? placementRaw : 'inline'
