@@ -231,6 +231,15 @@ watch([isFiltering, matchingCategories], () => {
 const highlightedResultIdx = ref(0)
 watch(searchResults, () => { highlightedResultIdx.value = 0 })
 
+// Keep the highlighted result scrolled into view as the user arrows
+// past the dropdown's max-height overflow. block:'nearest' keeps the
+// scroll minimal — no jump when the item is already visible.
+watch(highlightedResultIdx, async (idx) => {
+  await nextTick()
+  const el = document.getElementById(`settings-search-result-${idx}`)
+  el?.scrollIntoView({ block: 'nearest' })
+})
+
 function onSearchKeydown(e: KeyboardEvent) {
   const results = searchResults.value
   if (!results.length) return
