@@ -1,7 +1,7 @@
 import { ref, shallowRef, watch, type Ref } from 'vue'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightWhitespace } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -172,6 +172,11 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         history(),
         keymap.of([
           { key: 'Mod-s', run: () => opts.onSave(), preventDefault: true },
+          // Tab indents / Shift-Tab dedents inside the editor. CM6 leaves
+          // Tab unbound by default for screen-reader navigation reasons,
+          // but for a writing surface users expect Tab to insert an
+          // indent. Place BEFORE defaultKeymap so it wins for plain Tab.
+          indentWithTab,
           ...defaultKeymap,
           ...historyKeymap,
           ...foldKeymap,
