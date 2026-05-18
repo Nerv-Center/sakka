@@ -22,6 +22,9 @@ export const STORAGE_KEYS = {
   EDITOR_SPLIT_LOCKED: 'sakka-editor-split-locked',
   EDITOR_WORDWRAP: 'sakka-editor-wordwrap',
   EDITOR_FONTSIZE: 'sakka-editor-fontsize',
+  EDITOR_LINE_NUMBERS: 'sakka-editor-line-numbers',
+  EDITOR_TAB_SIZE: 'sakka-editor-tab-size',
+  EDITOR_SHOW_WHITESPACE: 'sakka-editor-show-whitespace',
   EDITOR_LAYOUT: 'sakka:editor-layout',
 
   // Sidebar

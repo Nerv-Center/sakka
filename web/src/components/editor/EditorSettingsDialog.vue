@@ -18,6 +18,9 @@ const splitRatio = ref(50)
 const previewLayout = ref<'split' | 'tab'>('split')
 const wordWrap = ref(false)
 const fontSize = ref(13)
+const lineNumbersOn = ref(true)
+const tabSize = ref(4)
+const showWhitespace = ref(false)
 
 // Key mapping: localStorage key → preference key (same names for simplicity)
 const PREF_KEYS = {
@@ -28,6 +31,9 @@ const PREF_KEYS = {
   [STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT]: 'preview-layout',
   [STORAGE_KEYS.EDITOR_WORDWRAP]: 'word-wrap',
   [STORAGE_KEYS.EDITOR_FONTSIZE]: 'font-size',
+  [STORAGE_KEYS.EDITOR_LINE_NUMBERS]: 'line-numbers',
+  [STORAGE_KEYS.EDITOR_TAB_SIZE]: 'tab-size',
+  [STORAGE_KEYS.EDITOR_SHOW_WHITESPACE]: 'show-whitespace',
 } as const
 
 function loadFromMap(prefs: Record<string, string>) {
@@ -38,6 +44,9 @@ function loadFromMap(prefs: Record<string, string>) {
   previewLayout.value = (prefs['preview-layout'] as any) || 'split'
   wordWrap.value = prefs['word-wrap'] === '1'
   fontSize.value = parseInt(prefs['font-size'] ?? '13', 10)
+  lineNumbersOn.value = prefs['line-numbers'] !== '0' // default on
+  tabSize.value = parseInt(prefs['tab-size'] ?? '4', 10)
+  showWhitespace.value = prefs['show-whitespace'] === '1'
 }
 
 onMounted(async () => {
@@ -94,6 +103,9 @@ function resetSplit() { setSplitRatio(50); setSplitLocked(false) }
 function setPreviewLayout(layout: 'split' | 'tab') { previewLayout.value = layout; set(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, layout) }
 function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set(STORAGE_KEYS.EDITOR_WORDWRAP, wrap ? '1' : '0') }
 function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set(STORAGE_KEYS.EDITOR_FONTSIZE, String(fontSize.value)) }
+function setLineNumbersOn(on: boolean) { lineNumbersOn.value = on; set(STORAGE_KEYS.EDITOR_LINE_NUMBERS, on ? '1' : '0') }
+function setTabSize(n: number) { tabSize.value = n; set(STORAGE_KEYS.EDITOR_TAB_SIZE, String(n)) }
+function setShowWhitespace(on: boolean) { showWhitespace.value = on; set(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on ? '1' : '0') }
 
 // Tab state
 type SettingsTab = 'layout' | 'editor' | 'appearance'
@@ -317,6 +329,36 @@ const categories: { key: SettingsTab; label: string; icon: string }[] = [
                 <div class="text-xs text-gray-400 mt-0.5">Wrap long lines instead of horizontal scroll.</div>
               </div>
               <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Line numbers</div>
+                <div class="text-xs text-gray-400 mt-0.5">Show the line-number gutter on the left of the editor.</div>
+              </div>
+              <ToggleSwitch :model-value="lineNumbersOn" @update:model-value="setLineNumbersOn" />
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <div class="text-sm text-gray-700">Tab size</div>
+                <div class="text-xs text-gray-400 mt-0.5">Number of spaces a tab character represents and inserts.</div>
+              </div>
+              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
+                <button v-for="n in [2, 4, 8]" :key="n"
+                  class="px-3.5 py-1.5 text-xs min-w-[3rem] text-center border-none cursor-pointer transition-colors"
+                  :class="[
+                    tabSize === n ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
+                    n !== 2 ? 'border-l border-gray-200' : '',
+                  ]"
+                  @click="setTabSize(n)"
+                >{{ n }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm text-gray-700">Show whitespace</div>
+                <div class="text-xs text-gray-400 mt-0.5">Render spaces and tabs as faint visible characters.</div>
+              </div>
+              <ToggleSwitch :model-value="showWhitespace" @update:model-value="setShowWhitespace" />
             </div>
             <div>
               <RangeSlider
