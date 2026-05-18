@@ -184,6 +184,18 @@
       "noMatches": "No matches",
       "noMatchesHint": "Nothing matches \"{query}\". Press Esc to clear."
     },
+    "metaRail": {
+      "backlinks": {
+        "title": "Backlinks",
+        "empty": "No incoming links yet.",
+        "error": "Couldn't load backlinks.",
+        "retry": "Retry"
+      },
+      "forwardLinks": {
+        "title": "Links from this note",
+        "empty": "No links from this note."
+      }
+    },
     "publishModal": {
       "titlePublish": "Publish post?",
       "titleSchedule": "Schedule post?",

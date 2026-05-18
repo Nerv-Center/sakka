@@ -48,6 +48,11 @@ export const STORAGE_KEYS = {
   // Draft (static new-post key only; per-post draft keys are dynamic)
   DRAFT_NEW: 'sakka:draft:new',
 
+  // Editor meta rail section open/closed state
+  META_RAIL_OUTLINE_OPEN: 'sakka-meta-rail-outline-open',
+  META_RAIL_BACKLINKS_OPEN: 'sakka-meta-rail-backlinks-open',
+  META_RAIL_FORWARD_LINKS_OPEN: 'sakka-meta-rail-forward-links-open',
+
   // Admin theme preferences
   ADMIN_THEME_SEED: 'admin-theme-seed',
   ADMIN_THEME_MODE: 'admin-theme-mode',
