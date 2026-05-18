@@ -212,6 +212,13 @@
       "railDarkDesc": "Default — left rail stays dark in both modes (matches VS Code / Linear style).",
       "railFollow": "Follow theme",
       "railFollowDesc": "Rail flips light/dark with the resolved theme mode.",
+      "editorThemeHeading": "Code editor theme",
+      "editorAuto": "Match app theme",
+      "editorAutoDesc": "Editor follows the app theme mode above (default).",
+      "editorLight": "Always light",
+      "editorLightDesc": "Force light editor theme regardless of app theme.",
+      "editorDark": "Always dark",
+      "editorDarkDesc": "Force dark editor theme regardless of app theme.",
       "reset": "Reset to defaults (Hokusai blue, Auto)"
     }
   }

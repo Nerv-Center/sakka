@@ -16,6 +16,7 @@ import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToo
 import { listLibModules } from '@/api/client'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { useAdminTheme } from './useAdminTheme'
+import { useEditorTheme } from './useEditorTheme'
 
 // Minimal inline light theme derived from admin CSS tokens.
 // Keeps the editor visually consistent with the admin palette in light mode.
@@ -101,7 +102,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const fontSizeCompartment = new Compartment()
   const themeCompartment = new Compartment()
   const accentCompartment = new Compartment()
-  const { resolvedMode, seed } = useAdminTheme()
+  const { seed } = useAdminTheme()
+  const { editorMode } = useEditorTheme()
 
   let stopHoverTabsFn: (() => void) | null = null
 
@@ -168,7 +170,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
         closeBrackets(),
         keymap.of(closeBracketsKeymap),
         ...lspExt,
-        themeCompartment.of(resolvedMode.value === 'dark' ? oneDark : buildLightTheme()),
+        themeCompartment.of(editorMode.value === 'dark' ? oneDark : buildLightTheme()),
         accentCompartment.of(buildAccentOverlay()),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -276,7 +278,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   }
 
   // Reconfigure compartments when settings change
-  watch(resolvedMode, (m) => {
+  watch(editorMode, (m) => {
     editorView.value?.dispatch({
       effects: themeCompartment.reconfigure(m === 'dark' ? oneDark : buildLightTheme()),
     })

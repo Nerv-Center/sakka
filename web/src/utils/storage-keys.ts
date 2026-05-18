@@ -45,4 +45,5 @@ export const STORAGE_KEYS = {
   ADMIN_THEME_SEED: 'admin-theme-seed',
   ADMIN_THEME_MODE: 'admin-theme-mode',
   ADMIN_RAIL_STYLE: 'admin-rail-style',
+  EDITOR_THEME_OVERRIDE: 'editor-theme-override',
 } as const

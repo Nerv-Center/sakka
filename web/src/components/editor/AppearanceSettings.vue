@@ -3,10 +3,12 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { useAdminTheme } from '@/composables/useAdminTheme'
+import { useEditorTheme, type EditorThemeOverride } from '@/composables/useEditorTheme'
 import type { AdminThemeMode, AdminRailStyle } from '@/utils/admin-tokens'
 
 const { t } = useI18n()
 const { seed, mode, resolvedMode, railStyle, setSeed, setMode, setRailStyle, resetToDefaults } = useAdminTheme()
+const { override: editorThemeOverride, setOverride: setEditorThemeOverride } = useEditorTheme()
 
 const advancedOpen = ref(false)
 
@@ -19,6 +21,12 @@ const modeOptions: { value: AdminThemeMode; label: string }[] = [
 const railOptions: { value: AdminRailStyle; label: string; desc: string }[] = [
   { value: 'dark', label: 'admin.theme.railDark', desc: 'admin.theme.railDarkDesc' },
   { value: 'follow', label: 'admin.theme.railFollow', desc: 'admin.theme.railFollowDesc' },
+]
+
+const editorThemeOptions: { value: EditorThemeOverride; label: string; desc: string }[] = [
+  { value: 'auto',  label: 'admin.theme.editorAuto',  desc: 'admin.theme.editorAutoDesc' },
+  { value: 'light', label: 'admin.theme.editorLight', desc: 'admin.theme.editorLightDesc' },
+  { value: 'dark',  label: 'admin.theme.editorDark',  desc: 'admin.theme.editorDarkDesc' },
 ]
 
 // Debounced seed apply for picker drag responsiveness
@@ -85,6 +93,28 @@ function handleSeedChange(hex: string) {
               :value="opt.value"
               name="admin-rail-style"
               @change="setRailStyle(opt.value)"
+            />
+            <div>
+              <div class="rail-option-label">{{ t(opt.label) }}</div>
+              <div class="rail-option-desc">{{ t(opt.desc) }}</div>
+            </div>
+          </label>
+        </div>
+
+        <h4 class="sub-label">{{ t('admin.theme.editorThemeHeading') }}</h4>
+        <div class="rail-options" role="radiogroup" :aria-label="t('admin.theme.editorThemeHeading')">
+          <label
+            v-for="opt in editorThemeOptions"
+            :key="opt.value"
+            class="rail-option"
+            :class="{ active: editorThemeOverride === opt.value }"
+          >
+            <input
+              type="radio"
+              :checked="editorThemeOverride === opt.value"
+              :value="opt.value"
+              name="editor-theme-override"
+              @change="setEditorThemeOverride(opt.value)"
             />
             <div>
               <div class="rail-option-label">{{ t(opt.label) }}</div>
