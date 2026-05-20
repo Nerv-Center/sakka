@@ -458,14 +458,6 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/{category}/posts/{slug}",
             get(posts::get_one),
         )
-        .route(
-            "/spaces/{space}/posts/{slug}/backlinks",
-            get(posts::list_backlinks),
-        )
-        .route(
-            "/spaces/{space}/posts/light",
-            get(posts::list_lightweight),
-        )
         .route("/media", get(media::list))
         .route("/media/backends", get(media::list_backends))
         .route("/tags", get(tags::list))
@@ -515,6 +507,15 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/spaces/{space}/{category}/posts/{slug}/move",
             post(posts::move_post),
+        )
+        // Read-only but auth-gated: drafts + private posts must not leak to anonymous callers.
+        .route(
+            "/spaces/{space}/posts/{slug}/backlinks",
+            get(posts::list_backlinks),
+        )
+        .route(
+            "/spaces/{space}/posts/light",
+            get(posts::list_lightweight),
         )
         .route(
             "/media",

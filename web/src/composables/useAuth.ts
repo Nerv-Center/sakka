@@ -32,6 +32,8 @@ export function useAuth() {
       credentials: 'include',
     }).catch(() => {})
     removeToken() // clean up stale localStorage entries
+    // Notify cache modules to clear user-specific data before routing away.
+    window.dispatchEvent(new Event('sakka:logout'))
     user.value = null
     loaded = false
     // Dynamic import avoids a circular dependency between composable ↔ router.

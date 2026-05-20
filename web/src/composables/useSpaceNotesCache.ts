@@ -56,6 +56,15 @@ export function useSpaceNotesCache(spaceSlug: Ref<string | null>) {
   return { notes, slugs, loading, error, refresh, invalidate }
 }
 
+// Invalidate all space caches on logout so stale data from the previous user
+// is never served to the next user who logs in on the same browser tab.
+// Event-hook approach avoids a circular dependency between this module and useAuth.
+if (typeof window !== 'undefined') {
+  window.addEventListener('sakka:logout', () => {
+    caches.clear()
+  })
+}
+
 // Test-only: reset the module cache between tests.
 export function __resetSpaceNotesCacheForTests() {
   caches.clear()
