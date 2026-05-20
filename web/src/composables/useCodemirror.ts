@@ -3,7 +3,7 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightWhitespace } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { vim } from '@replit/codemirror-vim'
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { autocompletion, closeBrackets, closeBracketsKeymap, type CompletionSource } from '@codemirror/autocomplete'
 import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { lintGutter } from '@codemirror/lint'
@@ -11,6 +11,7 @@ import { gutterDiffExtension, setBaseline } from '@/editor/gutterDiff'
 import { typstLanguage } from '@/editor/typstHighlight'
 import { typstAutocomplete, setLibCompletions, sakkaParamValueSource } from '@/editor/typstAutocomplete'
 import { typstLspExtension } from '@/editor/lspClient'
+import { wikilinkClickPlugin } from '@/editor/wikilinkClickPlugin'
 import { startHoverHighlighter, stopHoverHighlighter } from '@/editor/hoverHighlight'
 import { startHoverTabs } from '@/editor/hoverTabs'
 import { floatingToolbar, setFloatingToolbarActions } from '@/editor/floatingToolbar'
@@ -74,6 +75,12 @@ interface UseCodemirrorOptions {
   /** Called when selection or doc changes. lineTextUpToCursor is the text on
    *  the current line from line-start to the cursor (i.e. the prefix). */
   onTextChange?: (cursorPos: number, lineTextUpToCursor: string) => void
+  /** When non-null, installs a [[ autocomplete source via a reactive Compartment.
+   *  Null disables the wikilink autocomplete (blog mode). */
+  wikilinkSource?: Ref<CompletionSource | null>
+  /** When non-null, installs the Cmd/Ctrl+click jump-to-note plugin.
+   *  Null disables it (blog mode). */
+  onWikilinkJump?: Ref<((slug: string) => void) | null>
 }
 
 interface LspConfig {
@@ -122,6 +129,8 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const tabKeymapCompartment = new Compartment()
   const vimCompartment = new Compartment()
   const spellCheckCompartment = new Compartment()
+  const wikilinkCompartment = new Compartment()
+  const wikilinkClickCompartment = new Compartment()
   const { seed } = useAdminTheme()
   const { editorMode } = useEditorTheme()
 
@@ -240,6 +249,10 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
           '&': { height: '100%' },
           '.cm-scroller': { overflow: 'auto' },
         }),
+        // Wikilink autocomplete — null in blog mode, source in notes/wiki mode
+        wikilinkCompartment.of(buildWikilinkExt(opts.wikilinkSource?.value ?? null)),
+        // Cmd/Ctrl+click jump — null in blog mode
+        wikilinkClickCompartment.of(buildWikilinkClickExt(opts.onWikilinkJump?.value ?? null)),
       ],
     })
 
@@ -386,6 +399,37 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     })
     localStorage.setItem(STORAGE_KEYS.EDITOR_SPELL_CHECK, on ? '1' : '0')
   })
+
+  // --- Wikilink helpers ---
+
+  function buildWikilinkExt(src: CompletionSource | null) {
+    if (!src) return []
+    return autocompletion({
+      override: [src],
+      activateOnTyping: true,
+    })
+  }
+
+  function buildWikilinkClickExt(handler: ((slug: string) => void) | null) {
+    if (!handler) return []
+    return wikilinkClickPlugin(handler)
+  }
+
+  if (opts.wikilinkSource) {
+    watch(opts.wikilinkSource, (src) => {
+      editorView.value?.dispatch({
+        effects: wikilinkCompartment.reconfigure(buildWikilinkExt(src)),
+      })
+    })
+  }
+
+  if (opts.onWikilinkJump) {
+    watch(opts.onWikilinkJump, (handler) => {
+      editorView.value?.dispatch({
+        effects: wikilinkClickCompartment.reconfigure(buildWikilinkClickExt(handler)),
+      })
+    })
+  }
 
   function resetBaseline() {
     if (!editorView.value) return
