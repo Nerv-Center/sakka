@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   getPost, listSpaces, listCategories, listTags,
   getPostHistory, getSettings, getThemeFile,
-  createPost,
 } from '@/api/client'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -44,12 +43,7 @@ import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
 import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
 import { useEditorKind } from '@/composables/useEditorKind'
-import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
-import { makeWikilinkSource } from '@/editor/wikilinkAutocomplete'
-import type { SlugInfo } from '@/editor/resolveWikilinksFrontend'
-import type { CompletionSource } from '@codemirror/autocomplete'
-import { noteRoute } from '@/utils/note-paths'
-import { resolveJump } from '@/utils/note-jump'
+import { useNotesEditor } from '@/composables/useNotesEditor'
 import NavigatorPanel from '@/components/editor/NavigatorPanel.vue'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
@@ -97,80 +91,18 @@ function goBack() {
 
 const { isNotesMode, isWikiMode } = useEditorKind()
 
-// --- Notes cache + wikilink autocomplete ---
-const notesCache = useSpaceNotesCache(selectedSpace)
-// Refresh when space changes (immediate covers initial mount)
-watch(selectedSpace, (s) => { if (s) notesCache.refresh() }, { immediate: true })
-
-/**
- * O(1) slug → info map derived from notesCache. Passed to PreviewPane so it
- * can resolve [[wikilink]] placeholder anchors emitted by the Typst compiler.
- * Uses the same cache singleton — no extra fetches.
- */
-const slugInfoMap = computed<Map<string, SlugInfo>>(() => {
-  const m = new Map<string, SlugInfo>()
-  for (const n of notesCache.notes.value) {
-    m.set(n.slug, { slug: n.slug, title: n.title, category_slug: n.category_slug })
-  }
-  return m
-})
-
-/** Inline create-new-note flow triggered from autocomplete's "Create new note" row. */
-async function createNewNoteInline(query: string): Promise<{ slug: string } | null> {
-  if (!isNotesMode.value || !selectedSpace.value || !selectedCategory.value) return null
-  try {
-    const result = await createPost(selectedSpace.value, selectedCategory.value, {
-      slug: query,
-      title: query,
-      body: '',
-      draft: false,
-    })
-    notesCache.refresh(true)
-    return { slug: result.slug }
-  } catch (e) {
-    console.error('[notes] inline create failed:', e)
-    return null
-  }
-}
-
-/** CompletionSource ref — null when not in notes/wiki mode so the compartment installs []. */
-const wikilinkSource = computed<CompletionSource | null>(() => {
-  if (!isNotesMode.value && !isWikiMode.value) return null
-  return makeWikilinkSource({
-    getNotes: () => notesCache.notes.value,
-    onCreateNew: createNewNoteInline,
-  })
-})
-
-/** Cmd/Ctrl+click handler ref — null when not in notes/wiki mode. */
-const onWikilinkJump = computed<((slug: string) => void) | null>(() => {
-  if (!isNotesMode.value && !isWikiMode.value) return null
-  return (slug: string) => {
-    const path = resolveJump(selectedSpace.value, slug, slugInfoMap.value)
-    if (path) router.push(path)
-  }
-})
-
-// Notes-mode last-edited timestamp (epoch seconds from post.modified). null for new notes.
-const noteUpdatedAt = computed<string | null>(() => {
-  const m = postModified.value
-  return m ? new Date(m * 1000).toISOString() : null
-})
-const postModified = ref<number | null>(null)
-
-function onNavigateToTag(tag: string) {
-  // Phase 1 stub. Phase 5 wires this to NavigatorPanel's tag filter.
-  console.log('[notes] navigate-to-tag (stub):', tag)
-}
-
-function onMetaRailNavigate(slug: string, categorySlug?: string) {
-  if (categorySlug) {
-    router.push(noteRoute(selectedSpace.value, categorySlug, slug))
-    return
-  }
-  const path = resolveJump(selectedSpace.value, slug, slugInfoMap.value)
-  if (path) router.push(path)
-}
+// --- Notes-mode state (cache, autocomplete, navigation, timestamps) ---
+const {
+  notesCache,
+  slugInfoMap,
+  wikilinkSource,
+  onWikilinkJump,
+  onNavigateToTag,
+  onMetaRailNavigate,
+  postModified,
+  noteUpdatedAt,
+  navigatorOpen,
+} = useNotesEditor({ selectedSpace, selectedCategory })
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
 const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
@@ -192,11 +124,6 @@ const outlinePlacement = ref<'inline' | 'floating' | 'pinned'>(
     return raw === 'floating' || raw === 'pinned' ? raw : 'inline'
   })()
 )
-
-// Navigator open/close state (notes mode only).
-// Defaults to open; persisted to localStorage so it survives navigation.
-const navigatorOpen = ref<boolean>(localStorage.getItem(STORAGE_KEYS.NAVIGATOR_OPEN) !== '0')
-watch(navigatorOpen, (v) => localStorage.setItem(STORAGE_KEYS.NAVIGATOR_OPEN, v ? '1' : '0'))
 
 // Escape-to-close for the floating overlay. Only active while the overlay
 // is open; otherwise we'd swallow Escape from other components.
