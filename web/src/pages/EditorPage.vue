@@ -44,6 +44,7 @@ import { useEditorTabs } from '@/composables/useEditorTabs'
 import { useEditorKind } from '@/composables/useEditorKind'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 import { makeWikilinkSource } from '@/editor/wikilinkAutocomplete'
+import type { SlugInfo } from '@/editor/resolveWikilinksFrontend'
 import type { CompletionSource } from '@codemirror/autocomplete'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
@@ -95,6 +96,19 @@ const { isNotesMode, isWikiMode } = useEditorKind()
 const notesCache = useSpaceNotesCache(selectedSpace)
 // Refresh when space changes (immediate covers initial mount)
 watch(selectedSpace, (s) => { if (s) notesCache.refresh() }, { immediate: true })
+
+/**
+ * O(1) slug → info map derived from notesCache. Passed to PreviewPane so it
+ * can resolve [[wikilink]] placeholder anchors emitted by the Typst compiler.
+ * Uses the same cache singleton — no extra fetches.
+ */
+const slugInfoMap = computed<Map<string, SlugInfo>>(() => {
+  const m = new Map<string, SlugInfo>()
+  for (const n of notesCache.notes.value) {
+    m.set(n.slug, { slug: n.slug, title: n.title, category_slug: n.category_slug })
+  }
+  return m
+})
 
 /** Inline create-new-note flow triggered from autocomplete's "Create new note" row. */
 async function createNewNoteInline(query: string): Promise<{ slug: string } | null> {
@@ -1149,6 +1163,8 @@ async function loadHistory() {
             :mode="previewMode"
             :blocks="previewBlocks"
             :theme-css="previewThemeCss"
+            :slug-info="slugInfoMap"
+            :space-slug="selectedSpace"
             class="flex-1"
             :class="splitDragging ? 'pointer-events-none' : ''"
             @media-click="handleImageClick"
