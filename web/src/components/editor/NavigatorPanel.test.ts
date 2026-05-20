@@ -1,0 +1,463 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { ref } from 'vue'
+import en from '../../i18n/locales/en.json'
+import NavigatorPanel from './NavigatorPanel.vue'
+import type { PostLight, CategoryInfo, TagInfo, SpaceInfo } from '@/api/types'
+
+// ── Mock API client ──────────────────────────────────────────────────────────
+vi.mock('@/api/client', () => ({
+  listCategories: vi.fn(),
+  listPostsLight: vi.fn(),
+}))
+import { listCategories, listPostsLight } from '@/api/client'
+const mockListCategories = vi.mocked(listCategories)
+const mockListPostsLight = vi.mocked(listPostsLight)
+
+// ── Mock vue-router ──────────────────────────────────────────────────────────
+const mockPush = vi.fn()
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: mockPush }),
+}))
+
+// ── Mock useEditorState ──────────────────────────────────────────────────────
+const mockAllSpaces = ref<SpaceInfo[]>([
+  { slug: 'notes', name: 'My Notes', description: null, theme: null, space_type: 'notes',
+    layout: null, cover: null, cover_display: null, cover_remix_id: null, visibility: 'private',
+    default_visibility: null, default_license: null, backend_name: null, git_remote: null },
+])
+const mockAllTags = ref<TagInfo[]>([
+  { name: 'rust', count: 5 },
+  { name: 'vue', count: 3 },
+])
+vi.mock('@/composables/useEditorState', () => ({
+  useEditorState: () => ({
+    allSpaces: mockAllSpaces,
+    allTags: mockAllTags,
+  }),
+}))
+
+// ── Mock useSpaceNotesCache ──────────────────────────────────────────────────
+const mockNotes = ref<PostLight[]>([])
+const mockRefresh = vi.fn()
+vi.mock('@/composables/useSpaceNotesCache', () => ({
+  useSpaceNotesCache: () => ({
+    notes: mockNotes,
+    loading: ref(false),
+    error: ref(null),
+    refresh: mockRefresh,
+    slugs: ref(new Set()),
+    invalidate: vi.fn(),
+  }),
+  __resetSpaceNotesCacheForTests: vi.fn(),
+}))
+
+// ── i18n ─────────────────────────────────────────────────────────────────────
+const i18n = createI18n({
+  legacy: false,
+  locale: 'en',
+  fallbackLocale: 'en',
+  messages: { en },
+})
+const globalPlugins = { plugins: [i18n] }
+
+// ── localStorage mock ────────────────────────────────────────────────────────
+function createLocalStorageMock(): Storage {
+  const store = new Map<string, string>()
+  return {
+    getItem:    (key: string) => store.get(key) ?? null,
+    setItem:    (key: string, value: string) => { store.set(key, String(value)) },
+    removeItem: (key: string) => { store.delete(key) },
+    clear:      () => { store.clear() },
+    get length() { return store.size },
+    key:        (index: number) => [...store.keys()][index] ?? null,
+  }
+}
+
+// ── Fixtures ─────────────────────────────────────────────────────────────────
+function makeNotes(count = 3): PostLight[] {
+  return Array.from({ length: count }, (_, i) => ({
+    slug: `note-${i}`,
+    title: `Note Title ${i}`,
+    category_slug: `cat-${i % 2}`,
+    updated_at: Date.now() - i * 1000,
+  }))
+}
+
+function makeCategories(): CategoryInfo[] {
+  return [
+    { slug: 'cat-0', name: 'Category Zero', description: null, icon: null, color: null, post_count: 2 },
+    { slug: 'cat-1', name: 'Category One', description: null, icon: null, color: null, post_count: 1 },
+  ]
+}
+
+// ── Tests ────────────────────────────────────────────────────────────────────
+
+describe('NavigatorPanel — initial render', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = makeNotes(5)
+    mockListCategories.mockResolvedValue(makeCategories())
+    mockListPostsLight.mockResolvedValue(makeNotes(5))
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders the space name from allSpaces', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+    expect(w.find('.nav-title').text()).toBe('My Notes')
+  })
+
+  it('renders note count', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+    expect(w.find('.nav-count').text()).toContain('5')
+  })
+
+  it('falls back to spaceSlug when space not found in allSpaces', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'unknown-space' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+    expect(w.find('.nav-title').text()).toBe('unknown-space')
+  })
+
+  it('calls refresh on mount', async () => {
+    mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+    expect(mockRefresh).toHaveBeenCalled()
+  })
+})
+
+describe('NavigatorPanel — search', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = [
+      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1 },
+      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2 },
+      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3 },
+    ]
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders search input', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+    expect(w.find('[data-testid="nav-search-input"]').exists()).toBe(true)
+  })
+
+  it('shows filtered results when searching', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-search-input"]').setValue('rust')
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-results"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-lifetimes"]').exists()).toBe(true)
+    // vue-composables should not appear
+    expect(w.find('[data-testid="nav-item-vue-composables"]').exists()).toBe(false)
+  })
+
+  it('hides sections when searching', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-search-input"]').setValue('rust')
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-section-recent"]').exists()).toBe(false)
+    expect(w.find('[data-testid="nav-section-categories"]').exists()).toBe(false)
+  })
+
+  it('restores sections when search is cleared', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-search-input"]').setValue('rust')
+    await flushPromises()
+    expect(w.find('[data-testid="nav-section-recent"]').exists()).toBe(false)
+
+    await w.find('[data-testid="nav-search-input"]').setValue('')
+    await flushPromises()
+    expect(w.find('[data-testid="nav-section-recent"]').exists()).toBe(true)
+  })
+
+  it('shows no-matches when search has no results', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-search-input"]').setValue('zzznomatch')
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-no-matches"]').exists()).toBe(true)
+  })
+})
+
+describe('NavigatorPanel — active note highlighting', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = makeNotes(3)
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('applies active class to the note matching currentSlug', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', currentSlug: 'note-1' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    const activeItem = w.find('[data-testid="nav-item-note-1"]')
+    expect(activeItem.exists()).toBe(true)
+    expect(activeItem.classes()).toContain('active')
+  })
+
+  it('does not apply active class to non-matching notes', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', currentSlug: 'note-1' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    const otherItem = w.find('[data-testid="nav-item-note-0"]')
+    expect(otherItem.exists()).toBe(true)
+    expect(otherItem.classes()).not.toContain('active')
+  })
+})
+
+describe('NavigatorPanel — navigation', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = [
+      { slug: 'my-note', title: 'My Note', category_slug: 'general', updated_at: 1 },
+    ]
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+    mockPush.mockClear()
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('pushes /write/<space>/<category>/<slug> when clicking a note', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-item-my-note"]').trigger('click')
+    expect(mockPush).toHaveBeenCalledWith('/write/notes/general/my-note')
+  })
+
+  it('URL-encodes space, category, and slug', async () => {
+    mockNotes.value = [
+      { slug: 'my note', title: 'My Note', category_slug: 'my cat', updated_at: 1 },
+    ]
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'my space' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-item-my note"]').trigger('click')
+    expect(mockPush).toHaveBeenCalledWith('/write/my%20space/my%20cat/my%20note')
+  })
+})
+
+describe('NavigatorPanel — section collapse persistence', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('persists section toggle state to localStorage', async () => {
+    const ls = createLocalStorageMock()
+    vi.stubGlobal('localStorage', ls)
+    mockNotes.value = makeNotes(2)
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Collapse the recent section
+    await w.find('[data-testid="nav-section-recent"]').trigger('click')
+    await flushPromises()
+
+    // Verify localStorage was written
+    const stored = ls.getItem('sakka:navigator:sections')
+    expect(stored).toBeTruthy()
+    const parsed = JSON.parse(stored!)
+    expect(parsed.recent).toBe(false)
+  })
+
+  it('restores section state from localStorage on mount', async () => {
+    const ls = createLocalStorageMock()
+    // Pre-populate localStorage: recent collapsed
+    ls.setItem('sakka:navigator:sections', JSON.stringify({ recent: false, categories: true, tags: true }))
+    vi.stubGlobal('localStorage', ls)
+    mockNotes.value = makeNotes(3)
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Recent section header exists but its content is collapsed — no items rendered
+    expect(w.find('[data-testid="nav-section-recent"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-note-0"]').exists()).toBe(false)
+  })
+})
+
+describe('NavigatorPanel — category expand', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = [
+      { slug: 'note-a', title: 'Note A', category_slug: 'cat-0', updated_at: 1 },
+      { slug: 'note-b', title: 'Note B', category_slug: 'cat-0', updated_at: 2 },
+    ]
+    mockListCategories.mockResolvedValue(makeCategories())
+    mockListPostsLight.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows category notes after clicking the category header', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Category section exists; category row is present but no nav-item-nested initially
+    const catSection = w.find('[data-testid="nav-section-categories"]').element.closest('section')
+    expect(catSection).toBeTruthy()
+    // nav-item-nested items are not rendered before expand
+    expect(w.findAll('.nav-item-nested').length).toBe(0)
+
+    // Expand category
+    await w.find('[data-testid="nav-category-cat-0"]').trigger('click')
+    await flushPromises()
+
+    // After expand: nested items visible
+    const nested = w.findAll('.nav-item-nested')
+    expect(nested.length).toBeGreaterThanOrEqual(2)
+    const slugs = nested.map(n => n.attributes('data-testid'))
+    expect(slugs).toContain('nav-item-note-a')
+    expect(slugs).toContain('nav-item-note-b')
+  })
+
+  it('collapses category notes on second click', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Expand
+    await w.find('[data-testid="nav-category-cat-0"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.nav-item-nested').length).toBeGreaterThan(0)
+
+    // Collapse
+    await w.find('[data-testid="nav-category-cat-0"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.nav-item-nested').length).toBe(0)
+  })
+})
+
+describe('NavigatorPanel — tags', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = []
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders tags from allTags (global useEditorState fallback)', async () => {
+    mockAllTags.value = [
+      { name: 'rust', count: 5 },
+      { name: 'vue', count: 3 },
+    ]
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-tag-rust"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tag-vue"]').exists()).toBe(true)
+  })
+
+  it('hides Tags section when allTags is empty', async () => {
+    mockAllTags.value = []
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-section-tags"]').exists()).toBe(false)
+  })
+})

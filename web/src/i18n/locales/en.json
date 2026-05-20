@@ -53,6 +53,7 @@
       },
       "preview": "Toggle preview",
       "outline": "Toggle outline",
+      "toggleNavigator": "Toggle navigator",
       "focus": "Focus mode",
       "focusUnavailable": "Focus mode is for writing. Switch to Editor tab first.",
       "prefs": "Editor preferences",
@@ -219,6 +220,17 @@
         "lowWordCount": "Word count is below {n} — is this really ready to publish?"
       }
     }
+  },
+  "navigator": {
+    "label": "Notes browser",
+    "noteCount": "{n} notes",
+    "searchPlaceholder": "Search notes…",
+    "results": "{n} results",
+    "noMatches": "No matches",
+    "recent": "Recent",
+    "categories": "Categories",
+    "tags": "Tags",
+    "empty": "No notes yet"
   },
   "admin": {
     "theme": {
