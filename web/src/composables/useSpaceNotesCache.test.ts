@@ -190,6 +190,53 @@ describe('useSpaceNotesCache', () => {
     expect(cache.notes.value).toEqual([])
   })
 
+  // ── Logout event clears all caches ───────────────────────────────
+
+  it('sakka:logout event clears all space caches', async () => {
+    const spaceSlug = ref<string | null>('my-space')
+    mockListPostsLight
+      .mockResolvedValueOnce(makeNotes([{ slug: 'user-a-note' }]))
+      .mockResolvedValueOnce(makeNotes([{ slug: 'user-b-note' }]))
+
+    const cache = useSpaceNotesCache(spaceSlug)
+    await cache.refresh()
+    // Verify the first user's data is cached (no re-fetch)
+    expect(mockListPostsLight).toHaveBeenCalledOnce()
+
+    // Simulate logout — cache must be wiped
+    window.dispatchEvent(new Event('sakka:logout'))
+
+    // Next refresh must re-fetch (cache was cleared)
+    await cache.refresh()
+    expect(mockListPostsLight).toHaveBeenCalledTimes(2)
+    expect(cache.notes.value[0].slug).toBe('user-b-note')
+  })
+
+  it('cross-user isolation: user B data replaces user A after logout event', async () => {
+    const spaceSlug = ref<string | null>('shared-space')
+    const userANotes = makeNotes([{ slug: 'user-a-private' }])
+    const userBNotes = makeNotes([{ slug: 'user-b-note' }])
+    mockListPostsLight
+      .mockResolvedValueOnce(userANotes)
+      .mockResolvedValueOnce(userBNotes)
+
+    // User A populates the cache
+    const cacheA = useSpaceNotesCache(spaceSlug)
+    await cacheA.refresh()
+    expect(cacheA.notes.value).toEqual(userANotes)
+
+    // Logout clears the cache
+    window.dispatchEvent(new Event('sakka:logout'))
+
+    // User B fetches fresh data for the same space
+    const cacheB = useSpaceNotesCache(spaceSlug)
+    await cacheB.refresh()
+    expect(cacheB.notes.value).toEqual(userBNotes)
+    expect(cacheB.notes.value[0].slug).toBe('user-b-note')
+    // User A's slug must not be present
+    expect(cacheB.notes.value.some(n => n.slug === 'user-a-private')).toBe(false)
+  })
+
   // ── loading flag lifecycle ────────────────────────────────────────
 
   it('loading is true during fetch and false after', async () => {
