@@ -847,10 +847,15 @@ const SNIPPET_RADIUS: usize = 80;
 /// pointing at the requested post. Each item includes a short context
 /// snippet extracted from the source body.
 ///
+/// Requires authentication — anonymous callers must not enumerate draft
+/// or private note titles/snippets via the backlinks graph.
+/// Draft and private posts are always filtered from the response.
+///
 /// The content graph is rebuilt on every request (v1 — cache if profiling
 /// shows it's a hot path).
 pub async fn list_backlinks(
     State(state): State<Arc<AppState>>,
+    Extension(_auth_user): Extension<AuthUser>,
     Path((space_slug, post_slug)): Path<(String, String)>,
 ) -> Result<Json<Vec<BacklinkOut>>, ApiError> {
     validate_slug(&space_slug)?;
@@ -907,9 +912,13 @@ pub async fn list_backlinks(
         })?;
 
     // Collect backlinks and build response items.
+    // Filter out draft and private posts — they must not leak metadata to callers.
     let mut backlinks: Vec<BacklinkOut> = graph
         .backlinks_to(content_id)
         .into_iter()
+        .filter(|(_, src_data)| {
+            !src_data.frontmatter.draft && src_data.frontmatter.visibility != "private"
+        })
         .map(|(src_id, src_data)| {
             let (cat_id, cat_data) = graph.parent_category(src_id);
             let _ = cat_id;
@@ -962,12 +971,16 @@ const LIST_LIGHT_DEFAULT: usize = 200;
 
 /// GET /api/spaces/:space_slug/posts/light?limit=200
 ///
-/// Returns a slim list of all posts in a space (including drafts — this
-/// endpoint is for authenticated editor tooling), ordered by `updated_at`
-/// DESC.  The content graph is rebuilt on every request (v1 — cache if
+/// Returns a slim list of all published, non-private posts in a space,
+/// ordered by `updated_at` DESC. Requires authentication — this endpoint
+/// is for authenticated editor tooling (autocomplete, NavigatorPanel).
+/// Draft and private posts are filtered from the response.
+///
+/// The content graph is rebuilt on every request (v1 — cache if
 /// profiling shows it's a hot path).
 pub async fn list_lightweight(
     State(state): State<Arc<AppState>>,
+    Extension(_auth_user): Extension<AuthUser>,
     Path(space_slug): Path<String>,
     Query(params): Query<ListLightParams>,
 ) -> Result<Json<Vec<PostLight>>, ApiError> {
@@ -997,6 +1010,7 @@ pub async fn list_lightweight(
         .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
 
     // Collect PostLight items across all categories in the space.
+    // Filter out draft and private posts — they must not be enumerated by callers.
     let project_dir = state.project_dir.clone();
     let mut posts: Vec<PostLight> = graph
         .categories_of(space_id)
@@ -1009,6 +1023,10 @@ pub async fn list_lightweight(
             graph
                 .contents_of(cat_id)
                 .into_iter()
+                .filter(|(_, content_data)| {
+                    !content_data.frontmatter.draft
+                        && content_data.frontmatter.visibility != "private"
+                })
                 .map(move |(_, content_data)| {
                     let updated_at = file_mtime_or_date_fallback(
                         &proj,
@@ -1653,8 +1671,10 @@ mod tests {
         );
 
         // Query backlinks for A
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
         let result = list_backlinks(
             State(state.clone()),
+            Extension(auth),
             Path(("notes".into(), "a".into())),
         ).await;
         let Json(backlinks) = result.expect("should succeed");
@@ -1698,8 +1718,10 @@ mod tests {
             "Other", "Some content here.",
         );
 
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
         let result = list_backlinks(
             State(state),
+            Extension(auth),
             Path(("notes".into(), "ghost".into())),
         ).await;
 
@@ -1724,8 +1746,10 @@ mod tests {
         create_note_on_disk(tmp.path(), "notes", "general", "mmm-mid",
             "MMM Mid", "Middle reference to [[target]].");
 
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
         let Json(backlinks) = list_backlinks(
             State(state),
+            Extension(auth),
             Path(("notes".into(), "target".into())),
         ).await.expect("should succeed");
 
@@ -1765,8 +1789,10 @@ mod tests {
         create_note_with_date(tmp.path(), "notes", "general", "beta",   "Beta Note",   "2026-02-01");
         create_note_with_date(tmp.path(), "notes", "general", "gamma",  "Gamma Note",  "2026-03-01");
 
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
         let Json(posts) = list_lightweight(
             State(state),
+            Extension(auth),
             Path("notes".into()),
             Query(ListLightParams { limit: None }),
         ).await.expect("should succeed");
@@ -1811,8 +1837,10 @@ mod tests {
         create_note_with_date(tmp.path(), "notes", "gen", "p3", "Post 3", "2026-03-01");
         create_note_with_date(tmp.path(), "notes", "gen", "p4", "Post 4", "2026-04-01");
 
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
         let Json(posts) = list_lightweight(
             State(state),
+            Extension(auth),
             Path("notes".into()),
             Query(ListLightParams { limit: Some(2) }),
         ).await.expect("should succeed");
@@ -1836,8 +1864,10 @@ mod tests {
         create_note_with_date(tmp.path(), "notes", "gen", "x3", "X3", "2026-01-30");
 
         // Request limit=10000 — must be clamped to 500 without error.
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
         let result = list_lightweight(
             State(state),
+            Extension(auth),
             Path("notes".into()),
             Query(ListLightParams { limit: Some(10_000) }),
         ).await;
@@ -1857,13 +1887,145 @@ mod tests {
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
 
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
         let result = list_lightweight(
             State(state),
+            Extension(auth),
             Path("nonexistent-space".into()),
             Query(ListLightParams { limit: None }),
         ).await;
 
         let err = result.err().expect("unknown space should return an error");
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    // -----------------------------------------------------------------------
+    // Security: auth required + draft/private filtering
+    // -----------------------------------------------------------------------
+
+    /// Helper: write a .typ file with `draft = true` in the frontmatter.
+    fn create_draft_note_on_disk(
+        project_dir: &std::path::Path,
+        space: &str, category: &str, slug: &str, title: &str, body: &str,
+    ) {
+        let dir = project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\ndraft = true\n---\n{body}"),
+        ).unwrap();
+    }
+
+    /// Helper: write a .typ file with `visibility = "private"`.
+    fn create_private_note_on_disk(
+        project_dir: &std::path::Path,
+        space: &str, category: &str, slug: &str, title: &str, body: &str,
+    ) {
+        let dir = project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\nvisibility = \"private\"\n---\n{body}"),
+        ).unwrap();
+    }
+
+    /// A draft note linking to a published note must NOT appear in backlinks.
+    ///
+    /// This prevents leaking the existence/title/snippet of an unpublished note
+    /// to callers who query the target's backlinks.
+    #[tokio::test]
+    async fn list_backlinks_omits_drafts() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        // Published target note
+        create_note_on_disk(tmp.path(), "notes", "general", "target",
+            "Target Note", "The target.");
+        // Draft note that links to the target — must be filtered from backlinks
+        create_draft_note_on_disk(tmp.path(), "notes", "general", "draft-linker",
+            "Draft Linker", "Draft links to [[target]] here.");
+        // Published note that also links — should appear normally
+        create_note_on_disk(tmp.path(), "notes", "general", "pub-linker",
+            "Published Linker", "Also links to [[target]].");
+
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
+        let Json(backlinks) = list_backlinks(
+            State(state),
+            Extension(auth),
+            Path(("notes".into(), "target".into())),
+        ).await.expect("should succeed");
+
+        let slugs: Vec<&str> = backlinks.iter().map(|b| b.slug.as_str()).collect();
+        assert!(
+            !slugs.contains(&"draft-linker"),
+            "draft note must not appear in backlinks, got: {slugs:?}"
+        );
+        assert!(
+            slugs.contains(&"pub-linker"),
+            "published linker must appear in backlinks, got: {slugs:?}"
+        );
+        assert_eq!(backlinks.len(), 1,
+            "only 1 published backlink expected, got {}: {slugs:?}", backlinks.len());
+    }
+
+    /// Private notes must not appear in backlinks or the light listing.
+    ///
+    /// A private note linking to a published note must be excluded from
+    /// the backlinks response, same as drafts.
+    #[tokio::test]
+    async fn list_backlinks_omits_private() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        create_note_on_disk(tmp.path(), "notes", "general", "target2",
+            "Target 2", "Another target note.");
+        create_private_note_on_disk(tmp.path(), "notes", "general", "priv-linker",
+            "Private Linker", "Private note links to [[target2]].");
+
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
+        let Json(backlinks) = list_backlinks(
+            State(state),
+            Extension(auth),
+            Path(("notes".into(), "target2".into())),
+        ).await.expect("should succeed");
+
+        assert!(
+            backlinks.is_empty(),
+            "private linker must not appear in backlinks, got: {:?}",
+            backlinks.iter().map(|b| &b.slug).collect::<Vec<_>>()
+        );
+    }
+
+    /// list_lightweight must not return draft posts.
+    ///
+    /// Space with 2 published notes + 1 draft → only 2 returned.
+    #[tokio::test]
+    async fn list_lightweight_omits_drafts() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        create_note_with_date(tmp.path(), "notes", "general", "pub1", "Published 1", "2026-01-01");
+        create_note_with_date(tmp.path(), "notes", "general", "pub2", "Published 2", "2026-02-01");
+        // Draft note — must not appear in response
+        create_draft_note_on_disk(tmp.path(), "notes", "general", "draft-note",
+            "Draft Note", "This is a draft.");
+
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
+        let Json(posts) = list_lightweight(
+            State(state),
+            Extension(auth),
+            Path("notes".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("should succeed");
+
+        let slugs: Vec<&str> = posts.iter().map(|p| p.slug.as_str()).collect();
+        assert_eq!(posts.len(), 2,
+            "only 2 published posts expected, draft must be filtered, got {}: {slugs:?}",
+            posts.len());
+        assert!(!slugs.contains(&"draft-note"),
+            "draft-note must not appear in light listing: {slugs:?}");
     }
 }
