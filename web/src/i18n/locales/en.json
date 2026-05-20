@@ -230,6 +230,36 @@
       }
     }
   },
+  "palette": {
+    "searchPlaceholder": "Search commands, posts, spaces…",
+    "noResults": "No results",
+    "groups": {
+      "navigation": "Navigation",
+      "notes": "Notes",
+      "posts": "Posts",
+      "wiki": "Wiki Pages",
+      "spaces": "Spaces"
+    },
+    "nav": {
+      "dashboard": "Dashboard",
+      "posts": "Posts",
+      "media": "Media",
+      "library": "Library",
+      "spaces": "Spaces",
+      "trash": "Trash",
+      "themes": "Themes",
+      "settings": "Settings",
+      "viewSite": "View Site"
+    },
+    "newNoteIn": "New note in {name}"
+  },
+  "contentPage": {
+    "newPost": "New Post",
+    "newNote": "New Note",
+    "loadingPosts": "Loading posts…",
+    "noPostsYet": "No posts yet. Create your first one!",
+    "noMatchingPosts": "No posts match your filters."
+  },
   "navigator": {
     "label": "Notes browser",
     "noteCount": "{n} notes",
