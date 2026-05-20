@@ -6,6 +6,9 @@ import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 import { useEditorState } from '@/composables/useEditorState'
 import { listCategories } from '@/api/client'
 import type { CategoryInfo, PostLight } from '@/api/types'
+import { noteRoute } from '@/utils/note-paths'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { rankPosts } from '@/utils/rank-posts'
 
 const props = defineProps<{
   spaceSlug: string
@@ -43,33 +46,26 @@ watch(spaceSlugRef, loadCategories, { immediate: true })
 const search = ref('')
 const isFiltering = computed(() => search.value.trim().length > 0)
 
-// Filtered list when searching (fuzzy match against title + slug, scored)
+// Filtered list when searching (ranked by relevance via shared rankPosts utility)
 const filteredNotes = computed(() => {
-  const q = search.value.trim().toLowerCase()
+  const q = search.value.trim()
   if (!q) return []
-  return cache.notes.value
-    .map(n => ({ n, score: scoreNote(n, q) }))
-    .filter(x => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 30)
-    .map(x => x.n)
+  return rankPosts(cache.notes.value, q).slice(0, 30)
 })
-
-function scoreNote(n: PostLight, q: string): number {
-  const s = n.slug.toLowerCase()
-  const tl = n.title.toLowerCase()
-  if (s.startsWith(q) || tl.startsWith(q)) return 3
-  if (s.includes(q) || tl.includes(q)) return 1
-  return 0
-}
 
 // Recent (top 12, sorted by updated_at desc — cache already returns this order)
 const recentNotes = computed(() => cache.notes.value.slice(0, 12))
 
-// Notes by category
-function notesInCategory(catSlug: string): PostLight[] {
-  return cache.notes.value.filter(n => n.category_slug === catSlug)
-}
+// Notes by category — computed Map to avoid O(N×C) per-render filter calls
+const notesByCategory = computed<Map<string, PostLight[]>>(() => {
+  const m = new Map<string, PostLight[]>()
+  for (const n of cache.notes.value) {
+    const list = m.get(n.category_slug)
+    if (list) list.push(n)
+    else m.set(n.category_slug, [n])
+  }
+  return m
+})
 
 // Tag counts (derived from useEditorState's allTags — already populated by EditorPage on mount)
 // allTags is across ALL posts in the project, not scoped to this space. For Phase 4, fall back
@@ -80,16 +76,28 @@ const tagCounts = computed(() => {
 })
 
 // Section open/close state (localStorage)
-const STORAGE_KEY = 'sakka:navigator:sections'
-function loadOpen(): Record<string, boolean> {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') } catch { return {} }
+const SECTION_KEYS = ['recent', 'categories', 'tags'] as const
+type SectionKey = typeof SECTION_KEYS[number]
+
+function loadOpen(): Partial<Record<SectionKey, boolean>> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.NAVIGATOR_SECTIONS) ?? '{}') as Record<string, unknown>
+    const out: Partial<Record<SectionKey, boolean>> = {}
+    for (const k of SECTION_KEYS) {
+      if (typeof raw[k] === 'boolean') out[k] = raw[k] as boolean
+    }
+    return out
+  } catch { return {} }
 }
-const sectionOpen = ref<Record<string, boolean>>({
-  recent: true, categories: true, tags: true, ...loadOpen(),
+
+const sectionOpen = ref<Record<SectionKey, boolean>>({
+  ...(Object.fromEntries(SECTION_KEYS.map(k => [k, true])) as Record<SectionKey, boolean>),
+  ...loadOpen(),
 })
-function toggleSection(key: string) {
+
+function toggleSection(key: SectionKey) {
   sectionOpen.value[key] = !sectionOpen.value[key]
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(sectionOpen.value))
+  localStorage.setItem(STORAGE_KEYS.NAVIGATOR_SECTIONS, JSON.stringify(sectionOpen.value))
 }
 
 // Expanded categories (within Categories section)
@@ -100,9 +108,7 @@ function toggleCategory(slug: string) {
 }
 
 function gotoNote(n: PostLight) {
-  router.push(
-    `/write/${encodeURIComponent(props.spaceSlug)}/${encodeURIComponent(n.category_slug)}/${encodeURIComponent(n.slug)}`
-  )
+  router.push(noteRoute(props.spaceSlug, n.category_slug, n.slug))
 }
 </script>
 
@@ -182,7 +188,7 @@ function gotoNote(n: PostLight) {
             </button>
             <template v-if="expandedCategories.has(cat.slug)">
               <button
-                v-for="n in notesInCategory(cat.slug)" :key="n.slug"
+                v-for="n in notesByCategory.get(cat.slug) ?? []" :key="n.slug"
                 class="nav-item nav-item-nested"
                 :class="{ active: n.slug === currentSlug }"
                 :data-testid="`nav-item-${n.slug}`"
