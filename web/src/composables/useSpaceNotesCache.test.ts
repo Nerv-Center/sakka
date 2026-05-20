@@ -237,6 +237,65 @@ describe('useSpaceNotesCache', () => {
     expect(cacheB.notes.value.some(n => n.slug === 'user-a-private')).toBe(false)
   })
 
+  // ── Shared ref per space (Fix 1) ─────────────────────────────────
+
+  it('two instances for the same space share the same notes after refresh', async () => {
+    const slug = ref<string | null>('shared-space')
+    const notes = makeNotes([{ slug: 'shared-note' }])
+    mockListPostsLight.mockResolvedValue(notes)
+
+    const cacheA = useSpaceNotesCache(slug)
+    const cacheB = useSpaceNotesCache(slug)
+
+    await cacheA.refresh()
+
+    // Both should see the result — they share the same underlying entry.notes ref
+    expect(cacheA.notes.value).toEqual(notes)
+    expect(cacheB.notes.value).toEqual(notes)
+    // Only one fetch should have happened
+    expect(mockListPostsLight).toHaveBeenCalledOnce()
+  })
+
+  it('refresh on one instance updates the other instance for the same space', async () => {
+    const slug = ref<string | null>('my-space')
+    const first = makeNotes([{ slug: 'first' }])
+    const second = makeNotes([{ slug: 'second' }])
+    mockListPostsLight
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second)
+
+    const cacheA = useSpaceNotesCache(slug)
+    const cacheB = useSpaceNotesCache(slug)
+
+    await cacheA.refresh()
+    expect(cacheA.notes.value).toEqual(first)
+    expect(cacheB.notes.value).toEqual(first)  // B also sees A's fetch
+
+    await cacheA.refresh(true)  // force re-fetch
+    expect(cacheA.notes.value).toEqual(second)
+    expect(cacheB.notes.value).toEqual(second)  // B sees the update immediately
+  })
+
+  it('refresh on space A does not affect space B notes', async () => {
+    const slugA = ref<string | null>('space-a')
+    const slugB = ref<string | null>('space-b')
+    const notesA = makeNotes([{ slug: 'note-a' }])
+    const notesB = makeNotes([{ slug: 'note-b' }])
+    mockListPostsLight
+      .mockResolvedValueOnce(notesA)
+      .mockResolvedValueOnce(notesB)
+
+    const cacheA = useSpaceNotesCache(slugA)
+    const cacheB = useSpaceNotesCache(slugB)
+
+    await cacheA.refresh()
+    await cacheB.refresh()
+
+    expect(cacheA.notes.value).toEqual(notesA)
+    expect(cacheB.notes.value).toEqual(notesB)
+    expect(mockListPostsLight).toHaveBeenCalledTimes(2)
+  })
+
   // ── loading flag lifecycle ────────────────────────────────────────
 
   it('loading is true during fetch and false after', async () => {
