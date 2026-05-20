@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   getPost, listSpaces, listCategories, listTags,
   getPostHistory, getSettings, getThemeFile,
+  createPost,
 } from '@/api/client'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -41,6 +42,10 @@ import OutlinePanel from '@/components/editor/OutlinePanel.vue'
 import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
 import { useEditorKind } from '@/composables/useEditorKind'
+import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
+import { makeWikilinkSource } from '@/editor/wikilinkAutocomplete'
+import type { SlugInfo } from '@/editor/resolveWikilinksFrontend'
+import type { CompletionSource } from '@codemirror/autocomplete'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
 import SettingsTab from '@/components/editor/SettingsTab.vue'
@@ -85,7 +90,62 @@ function goBack() {
   router.push(backTarget.value)
 }
 
-const { isNotesMode } = useEditorKind()
+const { isNotesMode, isWikiMode } = useEditorKind()
+
+// --- Notes cache + wikilink autocomplete ---
+const notesCache = useSpaceNotesCache(selectedSpace)
+// Refresh when space changes (immediate covers initial mount)
+watch(selectedSpace, (s) => { if (s) notesCache.refresh() }, { immediate: true })
+
+/**
+ * O(1) slug → info map derived from notesCache. Passed to PreviewPane so it
+ * can resolve [[wikilink]] placeholder anchors emitted by the Typst compiler.
+ * Uses the same cache singleton — no extra fetches.
+ */
+const slugInfoMap = computed<Map<string, SlugInfo>>(() => {
+  const m = new Map<string, SlugInfo>()
+  for (const n of notesCache.notes.value) {
+    m.set(n.slug, { slug: n.slug, title: n.title, category_slug: n.category_slug })
+  }
+  return m
+})
+
+/** Inline create-new-note flow triggered from autocomplete's "Create new note" row. */
+async function createNewNoteInline(query: string): Promise<{ slug: string } | null> {
+  if (!isNotesMode.value || !selectedSpace.value || !selectedCategory.value) return null
+  try {
+    const result = await createPost(selectedSpace.value, selectedCategory.value, {
+      slug: query,
+      title: query,
+      body: '',
+      draft: false,
+    })
+    notesCache.refresh(true)
+    return { slug: result.slug }
+  } catch (e) {
+    console.error('[notes] inline create failed:', e)
+    return null
+  }
+}
+
+/** CompletionSource ref — null when not in notes/wiki mode so the compartment installs []. */
+const wikilinkSource = computed<CompletionSource | null>(() => {
+  if (!isNotesMode.value && !isWikiMode.value) return null
+  return makeWikilinkSource({
+    getNotes: () => notesCache.notes.value,
+    onCreateNew: createNewNoteInline,
+  })
+})
+
+/** Cmd/Ctrl+click handler ref — null when not in notes/wiki mode. */
+const onWikilinkJump = computed<((slug: string) => void) | null>(() => {
+  if (!isNotesMode.value && !isWikiMode.value) return null
+  return (slug: string) => {
+    const target = notesCache.notes.value.find(n => n.slug === slug)
+    if (!target) return
+    router.push(`/admin/posts/${selectedSpace.value}/${target.category_slug}/${slug}`)
+  }
+})
 
 // Notes-mode last-edited timestamp (epoch seconds from post.modified). null for new notes.
 const noteUpdatedAt = computed<string | null>(() => {
@@ -251,6 +311,8 @@ const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tab
       editorTabRef.value?.hideSlash()
     }
   },
+  wikilinkSource,
+  onWikilinkJump,
 })
 
 // Sync editorView into shared state
@@ -284,7 +346,11 @@ const {
     setServerHash: draftAutosave.setServerHash,
     clearDraft: draftAutosave.clearDraft,
   },
-  reloadHistory() { loadHistory() },
+  reloadHistory() {
+    loadHistory()
+    // Keep notes cache fresh after any save so [[ autocomplete sees the latest titles/slugs
+    if (isNotesMode.value || isWikiMode.value) notesCache.refresh(true)
+  },
 })
 
 // --- Image editor ---
@@ -1097,6 +1163,8 @@ async function loadHistory() {
             :mode="previewMode"
             :blocks="previewBlocks"
             :theme-css="previewThemeCss"
+            :slug-info="slugInfoMap"
+            :space-slug="selectedSpace"
             class="flex-1"
             :class="splitDragging ? 'pointer-events-none' : ''"
             @media-click="handleImageClick"

@@ -4,6 +4,7 @@ import { injectBlockAttrs, type SourceBlock } from '@/editor/blockMap'
 import { enhanceComponents } from '@/composables/usePreviewEnhancements'
 import { usePreviewDragReorder } from '@/composables/usePreviewDragReorder'
 import { usePreviewHandPan } from '@/composables/usePreviewHandPan'
+import { resolveWikilinksInDom, type SlugInfo } from '@/editor/resolveWikilinksFrontend'
 
 export type PreviewMode = 'browse' | 'pan' | 'block'
 
@@ -14,6 +15,10 @@ const props = defineProps<{
   blocks?: SourceBlock[]
   /** Theme CSS to inject into the Shadow DOM for accurate preview */
   themeCss?: string
+  /** Slug → info map for resolving [[wikilink]] placeholders in the preview */
+  slugInfo?: Map<string, SlugInfo>
+  /** Space slug used to build /admin/posts/<space>/... URLs */
+  spaceSlug?: string
 }>()
 
 const emit = defineEmits<{
@@ -153,6 +158,28 @@ const baseStyles = `
       background: transparent; user-select: auto;
     }
     .sp-redacted:not(.revealed):hover > .sp-redacted-text { opacity: 0.7; }
+    /* Wikilink styles — resolved (known slug) and broken (unknown slug) */
+    .wikilink-resolved {
+      color: var(--admin-accent, #1e3d6f);
+      background: var(--admin-accent-soft, #e8edf8);
+      padding: 0 3px;
+      border-radius: 3px;
+      text-decoration: none;
+      border-bottom: 1px dotted var(--admin-accent, #1e3d6f);
+      cursor: pointer;
+    }
+    .wikilink-resolved:hover {
+      filter: brightness(0.97);
+    }
+    .wikilink-broken {
+      color: #be4b4b;
+      background: #fef2f2;
+      padding: 0 3px;
+      border-radius: 3px;
+      text-decoration: none;
+      border-bottom: 1px dashed #fca5a5;
+      cursor: help;
+    }
   </style>
 `
 
@@ -179,6 +206,10 @@ function render() {
     }
     // Run component enhancements (spoiler labels, sortable tables, etc.)
     enhanceComponents(wrapper, containerRef)
+    // Resolve [[wikilink]] placeholder anchors emitted by the Typst compiler
+    if (props.slugInfo && props.spaceSlug) {
+      resolveWikilinksInDom(wrapper, props.slugInfo, props.spaceSlug)
+    }
   }
   if (props.mode === 'block') {
     setupEditMode()
