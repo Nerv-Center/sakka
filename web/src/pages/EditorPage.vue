@@ -102,6 +102,7 @@ const {
   postModified,
   noteUpdatedAt,
   navigatorOpen,
+  navigatorSearch,
 } = useNotesEditor({ selectedSpace, selectedCategory })
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
@@ -583,6 +584,17 @@ function handleSlugRename(newSlug: string) {
   else updatePublished()
 }
 
+/**
+ * Triggered from the Note info section in EditorMetaRail (notes mode only).
+ * Uses a simple prompt for Phase 5C — a dedicated rename dialog is planned.
+ */
+function handleRenameSlugFromRail() {
+  const newSlug = window.prompt('Rename slug:', slug.value)
+  if (newSlug && newSlug !== slug.value) {
+    handleSlugRename(newSlug)
+  }
+}
+
 // Load media/history when switching tabs
 watch(activeTab, (tab) => {
   if (tab === 'attachments') loadMediaPanel()
@@ -816,6 +828,7 @@ async function loadHistory() {
       <NavigatorPanel
         :space-slug="selectedSpace"
         :current-slug="effectiveSlug"
+        :search-query="navigatorSearch"
       />
     </EditorSidebar>
 
@@ -835,7 +848,12 @@ async function loadHistory() {
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
         :cursor-line="cursorLine"
+        :license="license"
+        :default-license="es.siteConfig.value?.default_license ?? null"
         @navigate="onMetaRailNavigate"
+        @rename-slug="handleRenameSlugFromRail"
+        @change-license="openDialog = 'license'"
+        @delete="confirmDelete"
       />
       <OutlinePanel
         v-else
@@ -856,6 +874,7 @@ async function loadHistory() {
       :slug="slug"
       :saved-at="formattedLastSaved"
       @navigate="q => router.push({ path: backTarget, query: q })"
+      @navigate-space="isNotesMode ? router.push(`/write/${selectedSpace}`) : router.push({ path: backTarget, query: { space: selectedSpace } })"
     />
 
   <!-- Loading -->
@@ -1209,7 +1228,12 @@ async function loadHistory() {
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
         :cursor-line="cursorLine"
+        :license="license"
+        :default-license="es.siteConfig.value?.default_license ?? null"
         @navigate="onMetaRailNavigate"
+        @rename-slug="handleRenameSlugFromRail"
+        @change-license="openDialog = 'license'"
+        @delete="confirmDelete"
       />
       <OutlinePanel
         v-else
@@ -1234,7 +1258,12 @@ async function loadHistory() {
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
         :cursor-line="cursorLine"
+        :license="license"
+        :default-license="es.siteConfig.value?.default_license ?? null"
         @navigate="onMetaRailNavigate"
+        @rename-slug="handleRenameSlugFromRail"
+        @change-license="openDialog = 'license'"
+        @delete="confirmDelete"
       />
       <OutlinePanel
         v-else

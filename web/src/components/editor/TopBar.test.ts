@@ -1,8 +1,10 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import TopBar from './TopBar.vue'
+import { useEditorState } from '@/composables/useEditorState'
+import type { SpaceInfo } from '@/api/types'
 
 // Create a test instance of i18n
 const i18n = createI18n({
@@ -12,15 +14,36 @@ const i18n = createI18n({
   messages: { en },
 })
 
-describe('TopBar', () => {
-  it('renders breadcrumb segments', () => {
+const globalPlugins = { plugins: [i18n] }
+
+function mkSpace(slug: string, space_type: string, name: string = slug): SpaceInfo {
+  return {
+    slug, name, description: null, theme: null, space_type,
+    layout: null, cover: null, cover_display: null, cover_remix_id: null,
+    visibility: 'public', default_visibility: null, default_license: null,
+    backend_name: null, git_remote: null,
+  }
+}
+
+describe('TopBar — blog mode (default behavior)', () => {
+  beforeEach(() => {
+    const s = useEditorState()
+    s.allSpaces.value = [mkSpace('drafts', 'blog', 'Drafts Blog')]
+    s.selectedSpace.value = 'drafts'
+  })
+
+  afterEach(() => {
+    const s = useEditorState()
+    s.allSpaces.value = []
+    s.selectedSpace.value = ''
+  })
+
+  it('renders slug (not name) in blog mode', () => {
     const wrapper = mount(TopBar, {
       props: { space: 'drafts', category: 'essays', slug: 'borrow', savedAt: '2m ago' },
-      global: {
-        plugins: [i18n],
-      },
+      global: globalPlugins,
     })
-    expect(wrapper.text()).toContain('drafts')
+    expect(wrapper.find('[data-testid="top-bar-crumb-space"]').text()).toBe('drafts')
     expect(wrapper.text()).toContain('essays')
     expect(wrapper.text()).toContain('borrow')
   })
@@ -28,32 +51,80 @@ describe('TopBar', () => {
   it('renders saved-at text', () => {
     const wrapper = mount(TopBar, {
       props: { space: 'drafts', category: 'essays', slug: 'borrow', savedAt: '2m ago' },
-      global: {
-        plugins: [i18n],
-      },
+      global: globalPlugins,
     })
     expect(wrapper.text()).toContain('2m ago')
   })
 
-  it('emits navigate when breadcrumb space clicked', async () => {
+  it('emits navigate when breadcrumb space clicked in blog mode', async () => {
     const wrapper = mount(TopBar, {
       props: { space: 'drafts', category: 'essays', slug: 'borrow', savedAt: '' },
-      global: {
-        plugins: [i18n],
-      },
+      global: globalPlugins,
     })
     await wrapper.find('[data-testid="top-bar-crumb-space"]').trigger('click')
     expect(wrapper.emitted('navigate')?.[0]).toEqual([{ space: 'drafts' }])
+    expect(wrapper.emitted('navigate-space')).toBeFalsy()
   })
 
   it('search input is disabled (Phase 3 placeholder)', () => {
     const wrapper = mount(TopBar, {
       props: { space: 'drafts', category: 'essays', slug: 'borrow', savedAt: '' },
-      global: {
-        plugins: [i18n],
-      },
+      global: globalPlugins,
     })
     const search = wrapper.find('[data-testid="top-bar-search"]')
     expect((search.element as HTMLInputElement).disabled).toBe(true)
+  })
+})
+
+describe('TopBar — notes mode breadcrumb', () => {
+  beforeEach(() => {
+    const s = useEditorState()
+    s.allSpaces.value = [mkSpace('my-notes', 'notes', 'My Knowledge Base')]
+    s.selectedSpace.value = 'my-notes'
+  })
+
+  afterEach(() => {
+    const s = useEditorState()
+    s.allSpaces.value = []
+    s.selectedSpace.value = ''
+  })
+
+  it('renders space name (not slug) in notes mode', () => {
+    const wrapper = mount(TopBar, {
+      props: { space: 'my-notes', category: 'general', slug: 'rust-ownership', savedAt: '' },
+      global: globalPlugins,
+    })
+    const spaceCrumb = wrapper.find('[data-testid="top-bar-crumb-space"]')
+    expect(spaceCrumb.text()).toBe('My Knowledge Base')
+    expect(spaceCrumb.text()).not.toBe('my-notes')
+  })
+
+  it('falls back to slug when space not found in allSpaces', () => {
+    const s = useEditorState()
+    s.allSpaces.value = [] // empty — space not found
+    const wrapper = mount(TopBar, {
+      props: { space: 'my-notes', category: 'general', slug: 'rust-ownership', savedAt: '' },
+      global: globalPlugins,
+    })
+    expect(wrapper.find('[data-testid="top-bar-crumb-space"]').text()).toBe('my-notes')
+  })
+
+  it('emits navigate-space (not navigate) when space clicked in notes mode', async () => {
+    const wrapper = mount(TopBar, {
+      props: { space: 'my-notes', category: 'general', slug: 'rust-ownership', savedAt: '' },
+      global: globalPlugins,
+    })
+    await wrapper.find('[data-testid="top-bar-crumb-space"]').trigger('click')
+    expect(wrapper.emitted('navigate-space')).toBeTruthy()
+    expect(wrapper.emitted('navigate')).toBeFalsy()
+  })
+
+  it('renders category and slug segments normally in notes mode', () => {
+    const wrapper = mount(TopBar, {
+      props: { space: 'my-notes', category: 'general', slug: 'rust-ownership', savedAt: '' },
+      global: globalPlugins,
+    })
+    expect(wrapper.find('[data-testid="top-bar-crumb-category"]').text()).toBe('general')
+    expect(wrapper.find('[data-testid="top-bar-crumb-slug"]').text()).toBe('rust-ownership')
   })
 })
