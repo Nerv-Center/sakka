@@ -195,6 +195,15 @@
       "forwardLinks": {
         "title": "Links from this note",
         "empty": "No links from this note."
+      },
+      "noteInfo": {
+        "title": "Note info",
+        "slug": "Slug",
+        "rename": "rename",
+        "license": "License",
+        "licenseNone": "(none)",
+        "change": "change",
+        "deleteNote": "Delete this note"
       }
     },
     "publishModal": {

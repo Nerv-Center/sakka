@@ -52,6 +52,7 @@ export const STORAGE_KEYS = {
   META_RAIL_OUTLINE_OPEN: 'sakka-meta-rail-outline-open',
   META_RAIL_BACKLINKS_OPEN: 'sakka-meta-rail-backlinks-open',
   META_RAIL_FORWARD_LINKS_OPEN: 'sakka-meta-rail-forward-links-open',
+  META_RAIL_NOTE_INFO_OPEN: 'sakka-meta-rail-note-info-open',
 
   // Navigator panel
   NAVIGATOR_OPEN: 'sakka:editor:navigator-open',
