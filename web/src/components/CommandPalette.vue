@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 
 const props = defineProps<{
@@ -11,6 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
+const { t } = useI18n()
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -29,27 +31,50 @@ interface GroupedResult {
   items: PaletteItem[]
 }
 
-const navItems: PaletteItem[] = [
-  { id: 'nav-dashboard', label: 'Dashboard', icon: 'i-carbon-dashboard',   action: () => router.push('/dashboard') },
-  { id: 'nav-posts',     label: 'Posts',     icon: 'i-carbon-document',    action: () => router.push('/posts') },
-  { id: 'nav-media',     label: 'Media',     icon: 'i-carbon-image',       action: () => router.push('/media') },
-  { id: 'nav-library',   label: 'Library',   icon: 'i-carbon-catalog',     action: () => router.push('/library') },
-  { id: 'nav-spaces',    label: 'Spaces',    icon: 'i-carbon-categories',  action: () => router.push('/spaces') },
-  { id: 'nav-trash',     label: 'Trash',     icon: 'i-carbon-trash-can',   action: () => router.push('/trash') },
-  { id: 'nav-themes',    label: 'Themes',    icon: 'i-carbon-paint-brush', action: () => router.push('/themes') },
-  { id: 'nav-settings',  label: 'Settings',  icon: 'i-carbon-settings',    action: () => router.push('/settings') },
-  { id: 'nav-view-site', label: 'View Site', icon: 'i-carbon-launch',      action: () => window.open('/', '_blank') },
-]
+const navItems = computed((): PaletteItem[] => [
+  { id: 'nav-dashboard', label: t('palette.nav.dashboard'), icon: 'i-carbon-dashboard',   action: () => router.push('/dashboard') },
+  { id: 'nav-posts',     label: t('palette.nav.posts'),     icon: 'i-carbon-document',    action: () => router.push('/posts') },
+  { id: 'nav-media',     label: t('palette.nav.media'),     icon: 'i-carbon-image',       action: () => router.push('/media') },
+  { id: 'nav-library',   label: t('palette.nav.library'),   icon: 'i-carbon-catalog',     action: () => router.push('/library') },
+  { id: 'nav-spaces',    label: t('palette.nav.spaces'),    icon: 'i-carbon-categories',  action: () => router.push('/spaces') },
+  { id: 'nav-trash',     label: t('palette.nav.trash'),     icon: 'i-carbon-trash-can',   action: () => router.push('/trash') },
+  { id: 'nav-themes',    label: t('palette.nav.themes'),    icon: 'i-carbon-paint-brush', action: () => router.push('/themes') },
+  { id: 'nav-settings',  label: t('palette.nav.settings'),  icon: 'i-carbon-settings',    action: () => router.push('/settings') },
+  { id: 'nav-view-site', label: t('palette.nav.viewSite'),  icon: 'i-carbon-launch',      action: () => window.open('/', '_blank') },
+])
+
+const noteSpaces = computed(() =>
+  props.spaces.filter(s => s.space_type === 'notes')
+)
+
+const newNoteItems = computed((): PaletteItem[] =>
+  noteSpaces.value.map(s => ({
+    id: `new-note-${s.slug}`,
+    label: t('palette.newNoteIn', { name: s.name }),
+    description: s.slug,
+    icon: 'i-carbon-notebook',
+    action: () => router.push(`/write/${s.slug}`),
+  }))
+)
 
 const groupedResults = computed((): GroupedResult[] => {
   const q = query.value.toLowerCase().trim()
   const results: GroupedResult[] = []
   let idx = 0
 
-  const navFiltered = navItems.filter(item => !q || item.label.toLowerCase().includes(q))
+  const navFiltered = navItems.value.filter(item => !q || item.label.toLowerCase().includes(q))
   if (navFiltered.length) {
-    results.push({ label: 'Navigation', startIndex: idx, items: navFiltered })
+    results.push({ label: t('palette.groups.navigation'), startIndex: idx, items: navFiltered })
     idx += navFiltered.length
+  }
+
+  // "New note in <space>" commands — shown always (filtered by query if present)
+  const noteFiltered = newNoteItems.value.filter(
+    item => !q || item.label.toLowerCase().includes(q) || (item.description ?? '').toLowerCase().includes(q)
+  )
+  if (noteFiltered.length) {
+    results.push({ label: t('palette.groups.notes'), startIndex: idx, items: noteFiltered })
+    idx += noteFiltered.length
   }
 
   if (q) {
@@ -57,9 +82,9 @@ const groupedResults = computed((): GroupedResult[] => {
     const spaceTypeMap = new Map(props.spaces.map(s => [s.slug, s.space_type]))
 
     const typeConfig: Record<string, { label: string; icon: string }> = {
-      wiki:  { label: 'Wiki Pages', icon: 'i-carbon-book' },
-      notes: { label: 'Notes',      icon: 'i-carbon-notebook' },
-      blog:  { label: 'Posts',       icon: 'i-carbon-document' },
+      wiki:  { label: t('palette.groups.wiki'),  icon: 'i-carbon-book' },
+      notes: { label: t('palette.groups.notes'), icon: 'i-carbon-notebook' },
+      blog:  { label: t('palette.groups.posts'), icon: 'i-carbon-document' },
     }
 
     // Group content by space type
@@ -107,7 +132,7 @@ const groupedResults = computed((): GroupedResult[] => {
         action: () => router.push(`/spaces/${s.slug}`),
       }))
     if (spaceItems.length) {
-      results.push({ label: 'Spaces', startIndex: idx, items: spaceItems })
+      results.push({ label: t('palette.groups.spaces'), startIndex: idx, items: spaceItems })
     }
   }
 
@@ -161,7 +186,7 @@ onMounted(() => inputRef.value?.focus())
             ref="inputRef"
             v-model="query"
             type="text"
-            placeholder="Search commands, posts, spaces…"
+            :placeholder="t('palette.searchPlaceholder')"
             class="flex-1 px-3 py-3.5 text-sm bg-transparent outline-none border-none"
             @keydown="handleKeydown"
           />
@@ -197,7 +222,7 @@ onMounted(() => inputRef.value?.focus())
             </div>
           </template>
           <div v-else class="text-sm text-gray-400 text-center py-8">
-            No results
+            {{ t('palette.noResults') }}
           </div>
         </div>
       </div>
