@@ -1,5 +1,6 @@
 import type { CompletionContext, CompletionResult, Completion } from '@codemirror/autocomplete'
 import type { PostLight } from '@/api/types'
+import { rankPosts } from '@/utils/rank-posts'
 
 export interface WikilinkAutocompleteOptions {
   /** Sync slug list snapshot. Caller pre-loads via useSpaceNotesCache.refresh(). */
@@ -24,7 +25,7 @@ export function makeWikilinkSource(opts: WikilinkAutocompleteOptions) {
 
     const query = before.text.slice(2)  // strip the `[[`
     const notes = opts.getNotes()
-    const ranked = rankNotes(notes, query).slice(0, 20)
+    const ranked = rankPosts(notes, query).slice(0, 20)
 
     const options: Completion[] = ranked.map(n => ({
       label: `${n.title} (${n.slug})`,
@@ -65,21 +66,7 @@ export function makeWikilinkSource(opts: WikilinkAutocompleteOptions) {
   }
 }
 
+/** @deprecated Use rankPosts from @/utils/rank-posts instead. */
 export function rankNotes(notes: PostLight[], q: string): PostLight[] {
-  if (q === '') return notes  // already ordered by recency
-  const needle = q.toLowerCase()
-  return notes
-    .map(n => ({ n, score: scoreNote(n, needle) }))
-    .filter(x => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map(x => x.n)
-}
-
-function scoreNote(n: PostLight, needle: string): number {
-  const slug = n.slug.toLowerCase()
-  const title = n.title.toLowerCase()
-  if (slug.startsWith(needle)) return 3
-  if (title.startsWith(needle)) return 2
-  if (slug.includes(needle) || title.includes(needle)) return 1
-  return 0
+  return rankPosts(notes, q)
 }
