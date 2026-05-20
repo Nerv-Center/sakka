@@ -214,6 +214,15 @@ pub fn build(
         }
         out
     };
+    // Extended variant: also injects a sakka-new meta for "Add…" actions.
+    let bar_new = |html: &str, edit: Option<&str>, admin: Option<&str>, new: Option<&str>, page_path: &str| -> String {
+        let mut out = crate::page_controls::inject_page_scripts_ext(html, base_url, edit, admin, new);
+        #[cfg(feature = "serve")]
+        if let Some(ref secret) = canary {
+            out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
+        }
+        out
+    };
 
     // Home page
     let home_html = pages::render_home(&templates, &graph, home_sections)?;
@@ -271,7 +280,11 @@ pub fn build(
         let admin = format!("spaces/{}", space_data.slug);
         let space_path = format!("/{}/{}", prefix, space_data.slug);
         let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
-        std::fs::write(space_dir.join("index.html"), bar(&index_html, None, Some(&admin), &space_path))?;
+        // Notes spaces get a sakka-new meta so reader.js can show an "Add note" link.
+        let new_note_path = (space_data.config.space_type == "notes")
+            .then(|| format!("write/{}", space_data.slug));
+        let index_out = bar_new(&index_html, None, Some(&admin), new_note_path.as_deref(), &space_path);
+        std::fs::write(space_dir.join("index.html"), index_out)?;
 
         // Space RSS feed
         let space_feed = feed::render_space_feed(&graph, sub_id);
