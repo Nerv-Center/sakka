@@ -422,6 +422,67 @@ describe('NavigatorPanel — category expand', () => {
   })
 })
 
+describe('NavigatorPanel — localStorage sanitization (Fix 5)', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('ignores unknown keys from tampered localStorage (no prototype pollution)', async () => {
+    const ls = createLocalStorageMock()
+    // Attacker injects __proto__ key
+    ls.setItem('sakka:navigator:sections', JSON.stringify({
+      recent: false,
+      categories: true,
+      tags: true,
+      '__proto__': { polluted: true },
+      evil: true,
+    }))
+    vi.stubGlobal('localStorage', ls)
+    mockNotes.value = makeNotes(2)
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Should still render using the known keys (recent=false means items hidden)
+    expect(w.find('[data-testid="nav-section-recent"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-note-0"]').exists()).toBe(false)
+    // Prototype must not be polluted
+    expect(({}  as any).polluted).toBeUndefined()
+  })
+
+  it('ignores non-boolean values for known section keys, keeping defaults', async () => {
+    const ls = createLocalStorageMock()
+    // categories value is a string, not boolean — should fall back to default true
+    // recent is a valid boolean false — should be respected
+    ls.setItem('sakka:navigator:sections', JSON.stringify({
+      recent: false,
+      categories: 'evil-string',
+      tags: 42,
+    }))
+    vi.stubGlobal('localStorage', ls)
+    mockNotes.value = makeNotes(2)
+    mockListCategories.mockResolvedValue(makeCategories())
+    mockListPostsLight.mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // recent=false from storage is the only valid boolean, so it should be collapsed
+    expect(w.find('[data-testid="nav-item-note-0"]').exists()).toBe(false)
+    // categories falls back to default=true, so section header is present
+    expect(w.find('[data-testid="nav-section-categories"]').exists()).toBe(true)
+  })
+})
+
 describe('NavigatorPanel — tags', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())

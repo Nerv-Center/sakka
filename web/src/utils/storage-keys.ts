@@ -53,6 +53,10 @@ export const STORAGE_KEYS = {
   META_RAIL_BACKLINKS_OPEN: 'sakka-meta-rail-backlinks-open',
   META_RAIL_FORWARD_LINKS_OPEN: 'sakka-meta-rail-forward-links-open',
 
+  // Navigator panel
+  NAVIGATOR_OPEN: 'sakka:editor:navigator-open',
+  NAVIGATOR_SECTIONS: 'sakka:navigator:sections',
+
   // Admin theme preferences
   ADMIN_THEME_SEED: 'admin-theme-seed',
   ADMIN_THEME_MODE: 'admin-theme-mode',
