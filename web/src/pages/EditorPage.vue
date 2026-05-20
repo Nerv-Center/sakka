@@ -48,6 +48,8 @@ import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 import { makeWikilinkSource } from '@/editor/wikilinkAutocomplete'
 import type { SlugInfo } from '@/editor/resolveWikilinksFrontend'
 import type { CompletionSource } from '@codemirror/autocomplete'
+import { noteRoute } from '@/utils/note-paths'
+import { resolveJump } from '@/utils/note-jump'
 import NavigatorPanel from '@/components/editor/NavigatorPanel.vue'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
@@ -144,11 +146,8 @@ const wikilinkSource = computed<CompletionSource | null>(() => {
 const onWikilinkJump = computed<((slug: string) => void) | null>(() => {
   if (!isNotesMode.value && !isWikiMode.value) return null
   return (slug: string) => {
-    const target = notesCache.notes.value.find(n => n.slug === slug)
-    if (!target) return
-    router.push(
-      `/write/${encodeURIComponent(selectedSpace.value)}/${encodeURIComponent(target.category_slug)}/${encodeURIComponent(slug)}`
-    )
+    const path = resolveJump(selectedSpace.value, slug, slugInfoMap.value)
+    if (path) router.push(path)
   }
 })
 
@@ -165,12 +164,12 @@ function onNavigateToTag(tag: string) {
 }
 
 function onMetaRailNavigate(slug: string, categorySlug?: string) {
-  const cat = categorySlug
-    ?? notesCache.notes.value.find(n => n.slug === slug)?.category_slug
-  if (!cat) return
-  router.push(
-    `/write/${encodeURIComponent(selectedSpace.value)}/${encodeURIComponent(cat)}/${encodeURIComponent(slug)}`
-  )
+  if (categorySlug) {
+    router.push(noteRoute(selectedSpace.value, categorySlug, slug))
+    return
+  }
+  const path = resolveJump(selectedSpace.value, slug, slugInfoMap.value)
+  if (path) router.push(path)
 }
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
@@ -196,9 +195,8 @@ const outlinePlacement = ref<'inline' | 'floating' | 'pinned'>(
 
 // Navigator open/close state (notes mode only).
 // Defaults to open; persisted to localStorage so it survives navigation.
-const NAV_OPEN_KEY = 'sakka:editor:navigator-open'
-const navigatorOpen = ref<boolean>(localStorage.getItem(NAV_OPEN_KEY) !== '0')
-watch(navigatorOpen, (v) => localStorage.setItem(NAV_OPEN_KEY, v ? '1' : '0'))
+const navigatorOpen = ref<boolean>(localStorage.getItem(STORAGE_KEYS.NAVIGATOR_OPEN) !== '0')
+watch(navigatorOpen, (v) => localStorage.setItem(STORAGE_KEYS.NAVIGATOR_OPEN, v ? '1' : '0'))
 
 // Escape-to-close for the floating overlay. Only active while the overlay
 // is open; otherwise we'd swallow Escape from other components.
