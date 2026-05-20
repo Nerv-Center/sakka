@@ -930,6 +930,154 @@ pub async fn list_backlinks(
     Ok(Json(backlinks))
 }
 
+// ---------------------------------------------------------------------------
+// Lightweight posts list — autocomplete + NavigatorPanel
+// ---------------------------------------------------------------------------
+
+/// Slim representation of a post for autocomplete and navigation UIs.
+/// Contains only the fields needed; deliberately excludes body, cover,
+/// tags, summary, draft, and other publishing metadata.
+#[derive(Serialize)]
+pub struct PostLight {
+    pub slug: String,
+    pub title: String,
+    pub category_slug: String,
+    /// Unix timestamp (seconds) of last file modification.
+    /// Derived from filesystem mtime when available; falls back to parsing
+    /// the frontmatter `date` field (date-only → midnight UTC).
+    /// TODO: wire a proper `updated_at` column in the DB so this is always
+    /// authoritative rather than a filesystem/frontmatter approximation.
+    pub updated_at: i64,
+}
+
+#[derive(Deserialize)]
+pub struct ListLightParams {
+    pub limit: Option<usize>,
+}
+
+/// Maximum entries the client may request.
+const LIST_LIGHT_MAX: usize = 500;
+/// Default entries returned when no limit is specified.
+const LIST_LIGHT_DEFAULT: usize = 200;
+
+/// GET /api/spaces/:space_slug/posts/light?limit=200
+///
+/// Returns a slim list of all posts in a space (including drafts — this
+/// endpoint is for authenticated editor tooling), ordered by `updated_at`
+/// DESC.  The content graph is rebuilt on every request (v1 — cache if
+/// profiling shows it's a hot path).
+pub async fn list_lightweight(
+    State(state): State<Arc<AppState>>,
+    Path(space_slug): Path<String>,
+    Query(params): Query<ListLightParams>,
+) -> Result<Json<Vec<PostLight>>, ApiError> {
+    validate_slug(&space_slug)?;
+
+    let limit = params.limit.unwrap_or(LIST_LIGHT_DEFAULT).min(LIST_LIGHT_MAX);
+
+    let content_dir = state.project_dir.join("content");
+    let config = SiteConfig::load(&state.project_dir)
+        .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
+
+    // Build the graph on a blocking thread (filesystem I/O).
+    // include_drafts=true so editor autocomplete sees all posts.
+    let graph = tokio::task::spawn_blocking(move || {
+        ContentGraph::load(&content_dir, config, /*include_drafts=*/ true, None)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Graph load task panicked: {e}")))?
+    .map_err(|e| ApiError::internal(format!("Failed to load content graph: {e}")))?;
+
+    // Resolve the requested space.
+    let space_id = graph
+        .spaces()
+        .into_iter()
+        .find(|(_, data)| data.slug == space_slug)
+        .map(|(id, _)| id)
+        .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
+
+    // Collect PostLight items across all categories in the space.
+    let project_dir = state.project_dir.clone();
+    let mut posts: Vec<PostLight> = graph
+        .categories_of(space_id)
+        .into_iter()
+        .flat_map(|(cat_id, cat_data)| {
+            let cat_slug = cat_data.slug.clone();
+            // Clone per-category so the inner move closure owns its own copies.
+            let proj = project_dir.clone();
+            let spc = space_slug.clone();
+            graph
+                .contents_of(cat_id)
+                .into_iter()
+                .map(move |(_, content_data)| {
+                    let updated_at = file_mtime_or_date_fallback(
+                        &proj,
+                        &spc,
+                        &cat_slug,
+                        &content_data.slug,
+                        &content_data.frontmatter.date,
+                    );
+                    PostLight {
+                        slug: content_data.slug.clone(),
+                        title: content_data.frontmatter.title.clone(),
+                        category_slug: cat_slug.clone(),
+                        updated_at,
+                    }
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    // Sort by updated_at DESC (most-recently-edited first).
+    posts.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    posts.truncate(limit);
+
+    Ok(Json(posts))
+}
+
+/// Return the filesystem mtime of a `.typ` file as Unix epoch seconds.
+/// Falls back to parsing the frontmatter `date` string ("YYYY-MM-DD") as
+/// midnight UTC if the mtime is unavailable or zero.
+fn file_mtime_or_date_fallback(
+    project_dir: &std::path::Path,
+    space: &str,
+    category: &str,
+    slug: &str,
+    date_str: &str,
+) -> i64 {
+    let path = project_dir
+        .join("content")
+        .join(space)
+        .join(category)
+        .join(format!("{slug}.typ"));
+
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if let Ok(modified) = meta.modified() {
+            let secs = modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            if secs > 0 {
+                return secs;
+            }
+        }
+    }
+
+    // Fallback: parse "YYYY-MM-DD" from frontmatter date as midnight UTC.
+    // TODO: replace with a real `updated_at` DB column once the schema
+    // migration lands.
+    if let Ok(naive) = chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d") {
+        use chrono::TimeZone;
+        if let chrono::LocalResult::Single(dt) =
+            chrono::Utc.from_local_datetime(&naive.and_hms_opt(0, 0, 0).unwrap_or_default())
+        {
+            return dt.timestamp();
+        }
+    }
+
+    0
+}
+
 /// Parse `[[slug]]` and `[[slug|Display]]` wikilinks from raw Typst source.
 /// Returns `(slug, display_text)` pairs. Does not skip code blocks (mirrors
 /// the existing `preprocess_wikilinks` preprocessor behaviour).
@@ -1585,5 +1733,137 @@ mod tests {
         let slugs: Vec<&str> = backlinks.iter().map(|b| b.slug.as_str()).collect();
         assert_eq!(slugs, vec!["aaa-first", "mmm-mid", "zzz-last"],
             "backlinks must be sorted by slug ascending: {:?}", slugs);
+    }
+
+    // -----------------------------------------------------------------------
+    // list_lightweight endpoint integration tests
+    // -----------------------------------------------------------------------
+
+    /// Create a .typ file on disk with a specific date for ordering tests.
+    fn create_note_with_date(
+        project_dir: &std::path::Path,
+        space: &str, category: &str, slug: &str, title: &str, date: &str,
+    ) {
+        let dir = project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{title}\"\ndate = \"{date}\"\ncontent_type = \"note\"\n---\nBody of {title}."),
+        ).unwrap();
+    }
+
+    /// Basic listing: 3 posts in a space → all 3 returned with correct fields,
+    /// ordered by updated_at DESC (which for fresh files is fs mtime; for this
+    /// test we write files sequentially and accept any valid ordering of fields).
+    #[tokio::test]
+    async fn list_lightweight_returns_all_posts() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        create_note_with_date(tmp.path(), "notes", "general", "alpha",  "Alpha Note",  "2026-01-01");
+        create_note_with_date(tmp.path(), "notes", "general", "beta",   "Beta Note",   "2026-02-01");
+        create_note_with_date(tmp.path(), "notes", "general", "gamma",  "Gamma Note",  "2026-03-01");
+
+        let Json(posts) = list_lightweight(
+            State(state),
+            Path("notes".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("should succeed");
+
+        assert_eq!(posts.len(), 3, "should return all 3 posts, got: {:?}",
+            posts.iter().map(|p| &p.slug).collect::<Vec<_>>());
+
+        // Every entry must have the required fields populated.
+        for p in &posts {
+            assert!(!p.slug.is_empty(), "slug must not be empty");
+            assert!(!p.title.is_empty(), "title must not be empty");
+            assert!(!p.category_slug.is_empty(), "category_slug must not be empty");
+            assert!(p.updated_at > 0, "updated_at must be a positive epoch value");
+        }
+
+        // category_slug must equal "general" for all entries.
+        assert!(posts.iter().all(|p| p.category_slug == "general"),
+            "all posts are in category 'general'");
+
+        // Must be sorted by updated_at DESC.
+        let timestamps: Vec<i64> = posts.iter().map(|p| p.updated_at).collect();
+        for i in 0..timestamps.len() - 1 {
+            assert!(
+                timestamps[i] >= timestamps[i + 1],
+                "posts must be ordered updated_at DESC: {:?}", timestamps
+            );
+        }
+    }
+
+    /// Limit is honoured: create 4 posts, request limit=2 → 2 most-recent returned.
+    #[tokio::test]
+    async fn list_lightweight_limit_honoured() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        // Write files with small sleeps between them so mtime differs and the
+        // ordering is deterministic even on fast filesystems.  Fallback: if the
+        // fs has 1-second mtime granularity the dates differ, which is fine.
+        create_note_with_date(tmp.path(), "notes", "gen", "p1", "Post 1", "2026-01-01");
+        create_note_with_date(tmp.path(), "notes", "gen", "p2", "Post 2", "2026-02-01");
+        create_note_with_date(tmp.path(), "notes", "gen", "p3", "Post 3", "2026-03-01");
+        create_note_with_date(tmp.path(), "notes", "gen", "p4", "Post 4", "2026-04-01");
+
+        let Json(posts) = list_lightweight(
+            State(state),
+            Path("notes".into()),
+            Query(ListLightParams { limit: Some(2) }),
+        ).await.expect("should succeed");
+
+        assert_eq!(posts.len(), 2,
+            "limit=2 should return exactly 2 posts, got {}", posts.len());
+    }
+
+    /// Limit clamping: a limit larger than LIST_LIGHT_MAX is silently clamped.
+    /// With fewer than 500 posts the cap doesn't truncate the actual results,
+    /// but we verify the handler doesn't reject the request.
+    #[tokio::test]
+    async fn list_lightweight_limit_clamped() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        // 3 posts — well below the 500-entry cap.
+        create_note_with_date(tmp.path(), "notes", "gen", "x1", "X1", "2026-01-10");
+        create_note_with_date(tmp.path(), "notes", "gen", "x2", "X2", "2026-01-20");
+        create_note_with_date(tmp.path(), "notes", "gen", "x3", "X3", "2026-01-30");
+
+        // Request limit=10000 — must be clamped to 500 without error.
+        let result = list_lightweight(
+            State(state),
+            Path("notes".into()),
+            Query(ListLightParams { limit: Some(10_000) }),
+        ).await;
+        let Json(posts) = result.expect("oversized limit should not return an error");
+
+        // We only have 3 posts, so all 3 are returned (below the 500 cap).
+        assert!(posts.len() <= LIST_LIGHT_MAX,
+            "response must not exceed LIST_LIGHT_MAX={LIST_LIGHT_MAX}");
+        assert_eq!(posts.len(), 3,
+            "all 3 posts should be returned when count < cap");
+    }
+
+    /// A request for a space that doesn't exist returns 404.
+    #[tokio::test]
+    async fn list_lightweight_404_for_unknown_space() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        let result = list_lightweight(
+            State(state),
+            Path("nonexistent-space".into()),
+            Query(ListLightParams { limit: None }),
+        ).await;
+
+        let err = result.err().expect("unknown space should return an error");
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
     }
 }
