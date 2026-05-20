@@ -111,6 +111,14 @@ export interface BacklinkRef {
   context_snippet: string | null
 }
 
+/** Lightweight post record for [[ autocomplete and navigator cache. */
+export interface PostLight {
+  slug: string
+  title: string
+  category_slug: string
+  updated_at: number
+}
+
 export interface CreatePost {
   title: string
   slug?: string

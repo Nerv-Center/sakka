@@ -1,7 +1,7 @@
 import type {
   SpaceInfo, CreateSpace, UpdateSpace,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
-  PostEntry, PostInfo, PostFull, CreatePost, UpdatePost, BacklinkRef,
+  PostEntry, PostInfo, PostFull, CreatePost, UpdatePost, BacklinkRef, PostLight,
   TrashedPost,
   MediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
@@ -170,6 +170,16 @@ export function getBacklinks(
   slug: string,
 ): Promise<BacklinkRef[]> {
   return request(`/spaces/${e(space)}/posts/${e(slug)}/backlinks`)
+}
+
+/** Lightweight list of all posts in a space, sorted by updated_at DESC.
+ *  Used by the [[ autocomplete cache and the navigator panel. */
+export function listPostsLight(
+  space: string,
+  opts: { limit?: number } = {},
+): Promise<PostLight[]> {
+  const q = opts.limit ? `?limit=${encodeURIComponent(opts.limit)}` : ''
+  return request(`/spaces/${e(space)}/posts/light${q}`)
 }
 
 export function createPost(
