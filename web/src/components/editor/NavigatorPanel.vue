@@ -13,6 +13,12 @@ import { rankPosts } from '@/utils/rank-posts'
 const props = defineProps<{
   spaceSlug: string
   currentSlug?: string
+  /**
+   * External search seed. When set (e.g. from a tag-click on NoteHead), the
+   * local search field is populated with this value. One-way seeding only —
+   * the user can continue typing freely after it is applied.
+   */
+  searchQuery?: string
 }>()
 
 const router = useRouter()
@@ -42,15 +48,25 @@ async function loadCategories() {
 }
 watch(spaceSlugRef, loadCategories, { immediate: true })
 
-// Search
-const search = ref('')
+// Search — seeded from external searchQuery prop (one-way), user-editable after
+const search = ref(props.searchQuery ?? '')
+watch(() => props.searchQuery, (q) => {
+  if (q !== undefined) search.value = q
+})
+
 const isFiltering = computed(() => search.value.trim().length > 0)
 
 // Filtered list when searching (ranked by relevance via shared rankPosts utility)
+// When searching by #tag: strip the '#' prefix and match against title/slug —
+// PostLight does not carry tags yet, so this is an approximation.
+// TODO: improve once the backend includes tags on PostLight.
 const filteredNotes = computed(() => {
   const q = search.value.trim()
   if (!q) return []
-  return rankPosts(cache.notes.value, q).slice(0, 30)
+  // Tag search (#tag): strip the # and search title+slug — imperfect fallback
+  // until PostLight carries tags (backend enhancement needed).
+  const needle = q.startsWith('#') ? q.slice(1) : q
+  return rankPosts(cache.notes.value, needle).slice(0, 30)
 })
 
 // Recent (top 12, sorted by updated_at desc — cache already returns this order)

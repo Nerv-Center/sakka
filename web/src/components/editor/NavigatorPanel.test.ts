@@ -483,6 +483,76 @@ describe('NavigatorPanel — localStorage sanitization (Fix 5)', () => {
   })
 })
 
+describe('NavigatorPanel — searchQuery prop (tag-click integration)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = [
+      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1 },
+      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2 },
+      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3 },
+    ]
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('populates search input when searchQuery prop is set', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '#rust' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    const input = w.find<HTMLInputElement>('[data-testid="nav-search-input"]').element
+    expect(input.value).toBe('#rust')
+  })
+
+  it('shows filtered results when searchQuery prop is set', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '#rust' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-results"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-lifetimes"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-vue-composables"]').exists()).toBe(false)
+  })
+
+  it('strips # prefix and searches title/slug when searchQuery is a tag', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '#vue' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-item-vue-composables"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(false)
+  })
+
+  it('updates search when searchQuery prop changes', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Initially no filtering
+    expect(w.find('[data-testid="nav-results"]').exists()).toBe(false)
+
+    await w.setProps({ searchQuery: '#rust' })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-results"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(true)
+  })
+})
+
 describe('NavigatorPanel — tags', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())

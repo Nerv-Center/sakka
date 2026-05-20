@@ -77,10 +77,18 @@ export function useNotesEditor(opts: UseNotesEditorOptions) {
     }
   })
 
-  // ── Tag click + meta-rail navigate ───────────────────────────────────────
+  // ── Tag click + navigator search ─────────────────────────────────────────
+  /**
+   * Seed string pushed from NoteHead tag-clicks to NavigatorPanel's search
+   * input. NavigatorPanel treats this as a one-way "initial query" — the user
+   * can continue typing freely after it is applied.
+   */
+  const navigatorSearch = ref<string>('')
+
   function onNavigateToTag(tag: string) {
-    // Phase 1 stub. Phase 5C wires this to NavigatorPanel's tag filter.
-    console.log('[notes] navigate-to-tag (stub):', tag)
+    navigatorSearch.value = `#${tag}`
+    // Open the navigator so the filtered results are immediately visible
+    navigatorOpen.value = true
   }
 
   function onMetaRailNavigate(slug: string, categorySlug?: string) {
@@ -127,5 +135,6 @@ export function useNotesEditor(opts: UseNotesEditorOptions) {
     noteUpdatedAt,
     // Navigator state
     navigatorOpen,
+    navigatorSearch,
   }
 }

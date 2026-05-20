@@ -317,6 +317,33 @@ describe('useNotesEditor', () => {
     expect(routerPush).not.toHaveBeenCalled()
   })
 
+  // ── onNavigateToTag ───────────────────────────────────────────────────────
+
+  it('onNavigateToTag sets navigatorSearch to "#<tag>"', async () => {
+    const selectedSpace = ref('n')
+    const selectedCategory = ref('docs')
+
+    const { onNavigateToTag, navigatorSearch } = useNotesEditor({ selectedSpace, selectedCategory })
+    onNavigateToTag('rust')
+    await nextTick()
+
+    expect(navigatorSearch.value).toBe('#rust')
+  })
+
+  it('onNavigateToTag opens the navigator', async () => {
+    localStorage.setItem('sakka:editor:navigator-open', '0') // start closed
+    const selectedSpace = ref('n')
+    const selectedCategory = ref('docs')
+
+    const { onNavigateToTag, navigatorOpen } = useNotesEditor({ selectedSpace, selectedCategory })
+    expect(navigatorOpen.value).toBe(false)
+
+    onNavigateToTag('vue')
+    await nextTick()
+
+    expect(navigatorOpen.value).toBe(true)
+  })
+
   // ── navigatorOpen ─────────────────────────────────────────────────────────
 
   it('navigatorOpen defaults to true when localStorage has no value', () => {
