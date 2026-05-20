@@ -65,4 +65,37 @@ describe('LeftAppRail', () => {
     const dot = wrapper.find('[data-testid="left-rail-save-dot-indicator"]')
     expect(dot.classes().some(c => c.includes('admin-warning') || c.includes('amber') || c.includes('yellow'))).toBe(true)
   })
+
+  it('does not render navigator toggle button when showNavigator is false/absent', () => {
+    const wrapper = mount(LeftAppRail, {
+      props: { saveState: 'saved', showPreview: false, showRail: false, focusModeAvailable: true, userInitial: 'N' },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.find('[data-testid="rail-navigator-toggle"]').exists()).toBe(false)
+  })
+
+  it('renders navigator toggle button when showNavigator=true', () => {
+    const wrapper = mount(LeftAppRail, {
+      props: { saveState: 'saved', showPreview: false, showRail: false, focusModeAvailable: true, userInitial: 'N', showNavigator: true },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.find('[data-testid="rail-navigator-toggle"]').exists()).toBe(true)
+  })
+
+  it('navigator toggle has active class when navigatorOpen=true', () => {
+    const wrapper = mount(LeftAppRail, {
+      props: { saveState: 'saved', showPreview: false, showRail: false, focusModeAvailable: true, userInitial: 'N', showNavigator: true, navigatorOpen: true },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.find('[data-testid="rail-navigator-toggle"]').classes()).toContain('active')
+  })
+
+  it('emits toggle-navigator when navigator toggle is clicked', async () => {
+    const wrapper = mount(LeftAppRail, {
+      props: { saveState: 'saved', showPreview: false, showRail: false, focusModeAvailable: true, userInitial: 'N', showNavigator: true },
+      global: { plugins: [i18n] },
+    })
+    await wrapper.find('[data-testid="rail-navigator-toggle"]').trigger('click')
+    expect(wrapper.emitted('toggle-navigator')).toHaveLength(1)
+  })
 })

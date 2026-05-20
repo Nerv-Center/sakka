@@ -48,6 +48,7 @@ import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 import { makeWikilinkSource } from '@/editor/wikilinkAutocomplete'
 import type { SlugInfo } from '@/editor/resolveWikilinksFrontend'
 import type { CompletionSource } from '@codemirror/autocomplete'
+import NavigatorPanel from '@/components/editor/NavigatorPanel.vue'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
 import SettingsTab from '@/components/editor/SettingsTab.vue'
@@ -145,7 +146,9 @@ const onWikilinkJump = computed<((slug: string) => void) | null>(() => {
   return (slug: string) => {
     const target = notesCache.notes.value.find(n => n.slug === slug)
     if (!target) return
-    router.push(`/admin/posts/${selectedSpace.value}/${target.category_slug}/${slug}`)
+    router.push(
+      `/write/${encodeURIComponent(selectedSpace.value)}/${encodeURIComponent(target.category_slug)}/${encodeURIComponent(slug)}`
+    )
   }
 })
 
@@ -162,8 +165,12 @@ function onNavigateToTag(tag: string) {
 }
 
 function onMetaRailNavigate(slug: string, categorySlug?: string) {
-  // Phase 2 stub. Phase 4 wires this through router.push to switch the editor target.
-  console.log('[notes] meta-rail navigate (stub):', slug, categorySlug)
+  const cat = categorySlug
+    ?? notesCache.notes.value.find(n => n.slug === slug)?.category_slug
+  if (!cat) return
+  router.push(
+    `/write/${encodeURIComponent(selectedSpace.value)}/${encodeURIComponent(cat)}/${encodeURIComponent(slug)}`
+  )
 }
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
@@ -186,6 +193,12 @@ const outlinePlacement = ref<'inline' | 'floating' | 'pinned'>(
     return raw === 'floating' || raw === 'pinned' ? raw : 'inline'
   })()
 )
+
+// Navigator open/close state (notes mode only).
+// Defaults to open; persisted to localStorage so it survives navigation.
+const NAV_OPEN_KEY = 'sakka:editor:navigator-open'
+const navigatorOpen = ref<boolean>(localStorage.getItem(NAV_OPEN_KEY) !== '0')
+watch(navigatorOpen, (v) => localStorage.setItem(NAV_OPEN_KEY, v ? '1' : '0'))
 
 // Escape-to-close for the floating overlay. Only active while the overlay
 // is open; otherwise we'd swallow Escape from other components.
@@ -854,19 +867,39 @@ async function loadHistory() {
       :show-rail="showRightRail"
       :focus-mode-available="activeTab === 'editor'"
       :user-initial="userInitial"
+      :show-navigator="isNotesMode"
+      :navigator-open="navigatorOpen"
       @go-back="goBack"
       @force-save="forceSave"
       @toggle-preview="showPreview = !showPreview"
       @toggle-rail="showRightRail = !showRightRail"
+      @toggle-navigator="navigatorOpen = !navigatorOpen"
       @enter-focus="enterFocus('editor')"
       @open-prefs="openDialog = 'editor-settings'"
       @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
     />
 
-    <!-- Pinned outline / meta rail (left side, window chrome).
-         Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections. -->
+    <!-- NavigatorPanel (notes mode, left side, pinned).
+         In notes mode with navigator open, the navigator takes the pinned-left
+         slot. The outline/meta-rail will use the right side to avoid conflict. -->
     <EditorSidebar
-      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left'"
+      :open="isNotesMode && navigatorOpen && !focusMode"
+      placement="pinned"
+      side="left"
+      :width="240"
+    >
+      <NavigatorPanel
+        :space-slug="selectedSpace"
+        :current-slug="effectiveSlug"
+      />
+    </EditorSidebar>
+
+    <!-- Pinned outline / meta rail (left side, window chrome).
+         Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections.
+         When notes mode + navigator open, skip the left side to avoid fighting
+         the NavigatorPanel for the same slot. -->
+    <EditorSidebar
+      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left' && !(isNotesMode && navigatorOpen)"
       placement="pinned"
       side="left"
       :width="240"

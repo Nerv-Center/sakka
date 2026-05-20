@@ -10,6 +10,8 @@ defineProps<{
   showRail: boolean
   focusModeAvailable: boolean
   userInitial: string
+  showNavigator?: boolean
+  navigatorOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -17,6 +19,7 @@ const emit = defineEmits<{
   'force-save': []
   'toggle-preview': []
   'toggle-rail': []
+  'toggle-navigator': []
   'enter-focus': []
   'open-prefs': []
   'open-avatar-menu': []
@@ -102,6 +105,18 @@ function cycleTheme() {
       @click="emit('toggle-rail')"
     >
       <div class="i-carbon-side-panel-open text-lg"></div>
+    </button>
+
+    <button
+      v-if="showNavigator"
+      data-testid="rail-navigator-toggle"
+      class="rail-btn"
+      :class="{ active: navigatorOpen }"
+      :title="t('editor.rail.toggleNavigator')"
+      :aria-label="t('editor.rail.toggleNavigator')"
+      @click="emit('toggle-navigator')"
+    >
+      <div class="i-carbon-list-boxes text-lg"></div>
     </button>
 
     <button
