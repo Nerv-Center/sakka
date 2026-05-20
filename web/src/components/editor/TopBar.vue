@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEditorKind } from '@/composables/useEditorKind'
+import { useEditorState } from '@/composables/useEditorState'
 
-defineProps<{
+const props = defineProps<{
   space: string
   category: string
   slug: string
@@ -10,9 +13,31 @@ defineProps<{
 
 const emit = defineEmits<{
   navigate: [query: { space?: string; category?: string }]
+  'navigate-space': []
 }>()
 
 const { t } = useI18n()
+const { isNotesMode } = useEditorKind()
+const { allSpaces } = useEditorState()
+
+/**
+ * In notes mode, show the human-readable space name instead of the slug.
+ * Falls back to the slug if the space is not found in allSpaces.
+ */
+const spaceCrumbLabel = computed(() => {
+  if (!isNotesMode.value) return props.space
+  const found = allSpaces.value.find(s => s.slug === props.space)
+  return found?.name ?? props.space
+})
+
+function handleSpaceClick() {
+  if (isNotesMode.value) {
+    // Notes mode: clicking space navigates to the space root (new-note path)
+    emit('navigate-space')
+  } else {
+    emit('navigate', { space: props.space })
+  }
+}
 </script>
 
 <template>
@@ -22,14 +47,15 @@ const { t } = useI18n()
         v-if="space"
         data-testid="top-bar-crumb-space"
         class="crumb-seg"
-        @click="emit('navigate', { space })"
-      >{{ space }}</button>
+        @click="handleSpaceClick"
+      >{{ spaceCrumbLabel }}</button>
       <span v-if="space && category" class="crumb-sep">/</span>
       <button
         v-if="category"
         data-testid="top-bar-crumb-category"
         class="crumb-seg"
-        @click="emit('navigate', { space, category })"
+        :class="{ 'crumb-noop': isNotesMode }"
+        @click="!isNotesMode && emit('navigate', { space, category })"
       >{{ category }}</button>
       <span v-if="category && slug" class="crumb-sep">/</span>
       <span v-if="slug" class="crumb-seg crumb-current" data-testid="top-bar-crumb-slug">{{ slug }}</span>
@@ -85,6 +111,8 @@ const { t } = useI18n()
 .crumb-seg:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .crumb-current { cursor: default; color: var(--admin-muted); }
 .crumb-current:hover { background: transparent; color: var(--admin-muted); }
+.crumb-noop { cursor: default; }
+.crumb-noop:hover { background: transparent; color: var(--admin-muted); }
 .crumb-sep { color: var(--admin-border); font-family: 'JetBrains Mono', monospace; font-size: 10px; }
 .spacer { flex: 1; }
 .search-wrap {

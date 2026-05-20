@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import OutlinePanel from './OutlinePanel.vue'
 import BacklinksPanel from './BacklinksPanel.vue'
 import ForwardLinksPanel from './ForwardLinksPanel.vue'
+import NoteInfoSection from './NoteInfoSection.vue'
 import { useForwardLinks } from '@/composables/useForwardLinks'
 import { getBacklinks } from '@/api/client'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
@@ -21,10 +22,17 @@ const props = defineProps<{
    * activates once the slug cache exists.
    */
   knownSlugs?: Set<string>
+  /** Current note's license (null = inherit from site default). */
+  license?: string | null
+  /** Site-level default license (from siteConfig). */
+  defaultLicense?: string | null
 }>()
 
 const emit = defineEmits<{
   'navigate': [slug: string, categorySlug?: string]
+  'rename-slug': []
+  'change-license': []
+  'delete': []
 }>()
 
 const { t } = useI18n()
@@ -72,10 +80,12 @@ function saveBool(key: string, val: boolean) {
 const outlineOpen      = ref(loadBool(STORAGE_KEYS.META_RAIL_OUTLINE_OPEN, true))
 const backlinksOpen    = ref(loadBool(STORAGE_KEYS.META_RAIL_BACKLINKS_OPEN, true))
 const forwardLinksOpen = ref(loadBool(STORAGE_KEYS.META_RAIL_FORWARD_LINKS_OPEN, true))
+const noteInfoOpen     = ref(loadBool(STORAGE_KEYS.META_RAIL_NOTE_INFO_OPEN, false))
 
 watch(outlineOpen,      v => saveBool(STORAGE_KEYS.META_RAIL_OUTLINE_OPEN, v))
 watch(backlinksOpen,    v => saveBool(STORAGE_KEYS.META_RAIL_BACKLINKS_OPEN, v))
 watch(forwardLinksOpen, v => saveBool(STORAGE_KEYS.META_RAIL_FORWARD_LINKS_OPEN, v))
+watch(noteInfoOpen,     v => saveBool(STORAGE_KEYS.META_RAIL_NOTE_INFO_OPEN, v))
 
 // ── Event forwarding ─────────────────────────────────────────────────────────
 
@@ -90,6 +100,18 @@ function onForwardNavigate(slug: string) {
 // create-new is a Phase 3 hook; emit a navigate with no category for now
 function onForwardCreateNew(slug: string) {
   emit('navigate', slug)
+}
+
+function onNoteInfoRenameSlug() {
+  emit('rename-slug')
+}
+
+function onNoteInfoChangeLicense() {
+  emit('change-license')
+}
+
+function onNoteInfoDelete() {
+  emit('delete')
 }
 </script>
 
@@ -186,6 +208,39 @@ function onForwardCreateNew(slug: string) {
           :links="forwardLinks"
           @navigate="onForwardNavigate"
           @create-new="onForwardCreateNew"
+        />
+      </div>
+    </section>
+
+    <!-- ── Note info section (slug rename, license, delete) ─────────── -->
+    <section class="meta-section" data-testid="meta-section-note-info">
+      <button
+        class="section-hdr"
+        :class="{ collapsed: !noteInfoOpen }"
+        :aria-expanded="noteInfoOpen"
+        :aria-controls="'meta-note-info-body'"
+        @click="noteInfoOpen = !noteInfoOpen"
+      >
+        <span
+          class="chevron i-carbon-chevron-down"
+          :class="{ 'chevron-closed': !noteInfoOpen }"
+          aria-hidden="true"
+        />
+        {{ t('editor.metaRail.noteInfo.title') }}
+      </button>
+      <div
+        v-if="noteInfoOpen"
+        id="meta-note-info-body"
+        class="section-body"
+        data-testid="meta-note-info-body"
+      >
+        <NoteInfoSection
+          :slug="postSlug"
+          :license="license ?? null"
+          :default-license="defaultLicense ?? null"
+          @rename-slug="onNoteInfoRenameSlug"
+          @change-license="onNoteInfoChangeLicense"
+          @delete="onNoteInfoDelete"
         />
       </div>
     </section>

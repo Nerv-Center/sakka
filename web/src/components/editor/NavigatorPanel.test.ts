@@ -422,6 +422,137 @@ describe('NavigatorPanel — category expand', () => {
   })
 })
 
+describe('NavigatorPanel — localStorage sanitization (Fix 5)', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('ignores unknown keys from tampered localStorage (no prototype pollution)', async () => {
+    const ls = createLocalStorageMock()
+    // Attacker injects __proto__ key
+    ls.setItem('sakka:navigator:sections', JSON.stringify({
+      recent: false,
+      categories: true,
+      tags: true,
+      '__proto__': { polluted: true },
+      evil: true,
+    }))
+    vi.stubGlobal('localStorage', ls)
+    mockNotes.value = makeNotes(2)
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Should still render using the known keys (recent=false means items hidden)
+    expect(w.find('[data-testid="nav-section-recent"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-note-0"]').exists()).toBe(false)
+    // Prototype must not be polluted
+    expect(({}  as any).polluted).toBeUndefined()
+  })
+
+  it('ignores non-boolean values for known section keys, keeping defaults', async () => {
+    const ls = createLocalStorageMock()
+    // categories value is a string, not boolean — should fall back to default true
+    // recent is a valid boolean false — should be respected
+    ls.setItem('sakka:navigator:sections', JSON.stringify({
+      recent: false,
+      categories: 'evil-string',
+      tags: 42,
+    }))
+    vi.stubGlobal('localStorage', ls)
+    mockNotes.value = makeNotes(2)
+    mockListCategories.mockResolvedValue(makeCategories())
+    mockListPostsLight.mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // recent=false from storage is the only valid boolean, so it should be collapsed
+    expect(w.find('[data-testid="nav-item-note-0"]').exists()).toBe(false)
+    // categories falls back to default=true, so section header is present
+    expect(w.find('[data-testid="nav-section-categories"]').exists()).toBe(true)
+  })
+})
+
+describe('NavigatorPanel — searchQuery prop (tag-click integration)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = [
+      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1 },
+      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2 },
+      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3 },
+    ]
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('populates search input when searchQuery prop is set', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '#rust' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    const input = w.find<HTMLInputElement>('[data-testid="nav-search-input"]').element
+    expect(input.value).toBe('#rust')
+  })
+
+  it('shows filtered results when searchQuery prop is set', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '#rust' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-results"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-lifetimes"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-vue-composables"]').exists()).toBe(false)
+  })
+
+  it('strips # prefix and searches title/slug when searchQuery is a tag', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '#vue' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-item-vue-composables"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(false)
+  })
+
+  it('updates search when searchQuery prop changes', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes', searchQuery: '' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // Initially no filtering
+    expect(w.find('[data-testid="nav-results"]').exists()).toBe(false)
+
+    await w.setProps({ searchQuery: '#rust' })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-results"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(true)
+  })
+})
+
 describe('NavigatorPanel — tags', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())

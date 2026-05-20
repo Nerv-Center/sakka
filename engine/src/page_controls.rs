@@ -4,12 +4,27 @@
 /// button or top bar, handles reader settings, and injects admin controls
 /// when the visitor is authenticated (via /api/auth/me).
 ///
-/// Meta tags tell reader.js what edit/admin links to show for the current page.
+/// Meta tags tell reader.js what edit/admin links to show for the current page:
+/// - `sakka-edit`   — path to edit the current post in the CMS editor
+/// - `sakka-admin`  — path to the space/settings admin page for the current space
+/// - `sakka-new`    — kanri-relative path for a "New…" primary action (e.g. notes index)
 pub fn inject_page_scripts(
     html: &str,
     base_url: &str,
     edit_path: Option<&str>,
     admin_path: Option<&str>,
+) -> String {
+    inject_page_scripts_ext(html, base_url, edit_path, admin_path, None)
+}
+
+/// Extended version with an optional `new_path` that adds a `sakka-new` meta tag.
+/// reader.js renders this as a secondary "Add…" action in the admin section.
+pub fn inject_page_scripts_ext(
+    html: &str,
+    base_url: &str,
+    edit_path: Option<&str>,
+    admin_path: Option<&str>,
+    new_path: Option<&str>,
 ) -> String {
     // Build <head> injection: meta tags for reader.js admin section
     let mut head_inject = String::new();
@@ -25,6 +40,13 @@ pub fn inject_page_scripts(
             r#"    <meta name="sakka-admin" content="{}">
 "#,
             ap,
+        ));
+    }
+    if let Some(np) = new_path {
+        head_inject.push_str(&format!(
+            r#"    <meta name="sakka-new" content="{}">
+"#,
+            np,
         ));
     }
 
@@ -91,5 +113,29 @@ mod tests {
         let result = inject_page_scripts(html, "", None, None);
 
         assert!(result.contains("<p>No head or body tags</p>"));
+    }
+
+    #[test]
+    fn includes_new_meta_when_present() {
+        let html = "<html><head></head><body></body></html>";
+        let result = inject_page_scripts_ext(html, "", None, None, Some("write/journal"));
+
+        assert!(result.contains(r#"name="sakka-new" content="write/journal""#));
+    }
+
+    #[test]
+    fn omits_new_meta_when_none() {
+        let html = "<html><head></head><body></body></html>";
+        let result = inject_page_scripts_ext(html, "", None, None, None);
+
+        assert!(!result.contains("sakka-new"));
+    }
+
+    #[test]
+    fn inject_page_scripts_delegates_to_ext_with_no_new() {
+        let html = "<html><head></head><body></body></html>";
+        let a = inject_page_scripts(html, "https://example.com", Some("edit/post"), Some("spaces/s"));
+        let b = inject_page_scripts_ext(html, "https://example.com", Some("edit/post"), Some("spaces/s"), None);
+        assert_eq!(a, b);
     }
 }

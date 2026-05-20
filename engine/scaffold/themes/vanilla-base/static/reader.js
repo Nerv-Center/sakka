@@ -270,17 +270,26 @@
         var editPath = editMeta ? editMeta.content : null;
         var adminMeta = document.querySelector('meta[name="sakka-admin"]');
         var adminPath = adminMeta ? adminMeta.content : null;
+        // sakka-new: optional secondary "Add…" action (e.g. notes index → "Add note")
+        var newMeta = document.querySelector('meta[name="sakka-new"]');
+        var newPath = newMeta ? newMeta.content : null;
 
         var editUrl, editLabel;
         if (editPath) { editUrl = '/_kanri/editor/' + editPath; editLabel = 'Edit this page'; }
         else if (adminPath) { editUrl = '/_kanri/' + adminPath; editLabel = 'Space settings'; }
         else { editUrl = '/_kanri/'; editLabel = 'Dashboard'; }
 
+        var newUrl = newPath ? '/_kanri/' + newPath : null;
+        var newLabel = newUrl ? 'Add note' : null;
+
         // Floating mode: admin section inside the popover
         if (slot) {
             var html = '<div class="sakka-bar-section-label">Admin</div>'
                 + '<nav class="sakka-bar-nav">'
                 + '<a href="' + editUrl + '" class="primary sakka-bar-edit-link">' + editLabel + '</a>';
+            if (newUrl) {
+                html += '<a href="' + newUrl + '" class="sakka-bar-new-link">' + newLabel + '</a>';
+            }
             if (editUrl !== '/_kanri/') {
                 html += '<a href="/_kanri/" class="sakka-bar-dashboard-link">Dashboard</a>';
             }
@@ -294,6 +303,9 @@
         // Strip mode: inline admin links in the strip
         if (stripSlot) {
             var shtml = '<a href="' + editUrl + '" class="sakka-bar-edit">' + editLabel + '</a>';
+            if (newUrl) {
+                shtml += '<a href="' + newUrl + '" class="sakka-bar-new-link">' + newLabel + '</a>';
+            }
             if (editUrl !== '/_kanri/') {
                 shtml += '<a href="/_kanri/" class="sakka-bar-brand">Dashboard</a>';
             }

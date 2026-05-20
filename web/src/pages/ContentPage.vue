@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { listAllPosts, listSpaces, listTags, deletePost, movePost, updatePost } from '@/api/client'
 import type { PostEntry, SpaceInfo, TagInfo, UpdatePost } from '@/api/types'
 import { useConfirmAction } from '@/composables/useConfirmAction'
@@ -20,6 +21,7 @@ import { toErrorMessage } from '@/utils/error'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 const posts = ref<PostEntry[]>([])
 const spaces = ref<SpaceInfo[]>([])
@@ -239,7 +241,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
         @click="newPost"
       >
         <div class="i-carbon-add text-base"></div>
-        New Post
+        {{ activeSpaceType === 'notes' ? t('contentPage.newNote') : t('contentPage.newPost') }}
       </button>
     </template>
   </PageHeader>
@@ -264,12 +266,12 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
     />
 
     <!-- Loading -->
-    <LoadingPlaceholder v-if="loading" text="Loading posts..." />
+    <LoadingPlaceholder v-if="loading" :text="t('contentPage.loadingPosts')" />
 
     <!-- Empty -->
     <EmptyState v-else-if="filteredPosts.length === 0 && !error">
-      <template v-if="posts.length === 0">No posts yet. Create your first one!</template>
-      <template v-else>No posts match your filters.</template>
+      <template v-if="posts.length === 0">{{ t('contentPage.noPostsYet') }}</template>
+      <template v-else>{{ t('contentPage.noMatchingPosts') }}</template>
     </EmptyState>
 
     <!-- Notes list view -->
