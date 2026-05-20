@@ -145,7 +145,9 @@ const onWikilinkJump = computed<((slug: string) => void) | null>(() => {
   return (slug: string) => {
     const target = notesCache.notes.value.find(n => n.slug === slug)
     if (!target) return
-    router.push(`/admin/posts/${selectedSpace.value}/${target.category_slug}/${slug}`)
+    router.push(
+      `/write/${encodeURIComponent(selectedSpace.value)}/${encodeURIComponent(target.category_slug)}/${encodeURIComponent(slug)}`
+    )
   }
 })
 
@@ -162,8 +164,12 @@ function onNavigateToTag(tag: string) {
 }
 
 function onMetaRailNavigate(slug: string, categorySlug?: string) {
-  // Phase 2 stub. Phase 4 wires this through router.push to switch the editor target.
-  console.log('[notes] meta-rail navigate (stub):', slug, categorySlug)
+  const cat = categorySlug
+    ?? notesCache.notes.value.find(n => n.slug === slug)?.category_slug
+  if (!cat) return
+  router.push(
+    `/write/${encodeURIComponent(selectedSpace.value)}/${encodeURIComponent(cat)}/${encodeURIComponent(slug)}`
+  )
 }
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
