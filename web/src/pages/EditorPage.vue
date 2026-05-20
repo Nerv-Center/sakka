@@ -26,6 +26,7 @@ import { useEditorKeybindings } from '@/composables/useEditorKeybindings'
 import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { resolveAutosaveInterval } from '@/utils/autosave-interval'
 import { countWords } from '@/utils/word-count'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import { ensureSakkaImport } from '@/editor/ensureImport'
@@ -262,10 +263,20 @@ const historyLoading = ref(false)
 
 // Autosave cadence: user override (set via Settings) wins. Otherwise default
 // per kind — notes feel right at 500ms (live-feel), blog/wiki at 2000ms.
-const _autosaveUserOverride = localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL)
-const autosaveIntervalMs = computed(() => {
-  if (_autosaveUserOverride !== null) return parseInt(_autosaveUserOverride, 10)
-  return isNotesMode.value ? 500 : 2000
+// Writable ref so syncSettings() can update it when the user changes the
+// preference in the Settings dialog (computed refs are read-only).
+const autosaveIntervalMs = ref<number>(
+  resolveAutosaveInterval(
+    localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL),
+    isNotesMode.value,
+  ),
+)
+// When the user navigates between a notes space and a blog/wiki space, reset
+// to the kind default — but only if they have not set an explicit override.
+watch(isNotesMode, (notes) => {
+  if (localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL) === null) {
+    autosaveIntervalMs.value = notes ? 500 : 2000
+  }
 })
 const draftAutosave = useDraftAutosave({
   title, body, tags, summary, draft, slug,
