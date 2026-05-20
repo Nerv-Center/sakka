@@ -41,6 +41,7 @@ import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import OutlinePanel from '@/components/editor/OutlinePanel.vue'
 import EditorMetaRail from '@/components/editor/EditorMetaRail.vue'
+import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
 import { useEditorKind } from '@/composables/useEditorKind'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
@@ -864,7 +865,12 @@ async function loadHistory() {
 
     <!-- Pinned outline / meta rail (left side, window chrome).
          Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections. -->
-    <template v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left'">
+    <EditorSidebar
+      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left'"
+      placement="pinned"
+      side="left"
+      :width="240"
+    >
       <EditorMetaRail
         v-if="isNotesMode"
         :body="body"
@@ -880,7 +886,7 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         @jump-to-line="handleJumpToLine"
       />
-    </template>
+    </EditorSidebar>
 
     <!-- Main column: everything that was previously root content -->
     <div class="flex-1 flex flex-col overflow-hidden">
@@ -1057,7 +1063,12 @@ async function loadHistory() {
     <!-- Editor + Panels -->
     <div class="flex-1 flex overflow-hidden relative">
       <!-- Outline rail / meta rail (left position, inline mode) -->
-      <template v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'left'">
+      <EditorSidebar
+        :open="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'left'"
+        placement="inline"
+        side="left"
+        :width="240"
+      >
         <EditorMetaRail
           v-if="isNotesMode"
           :body="body"
@@ -1073,7 +1084,7 @@ async function loadHistory() {
           :cursor-line="cursorLine"
           @jump-to-line="handleJumpToLine"
         />
-      </template>
+      </EditorSidebar>
 
       <!-- Split zone: editor + handle + preview (excludes sidebar for ratio math) -->
       <div ref="splitZoneRef" class="flex-1 flex overflow-hidden min-w-0">
@@ -1202,7 +1213,12 @@ async function loadHistory() {
       </div>
 
       <!-- Outline rail / meta rail (right position, inline mode) -->
-      <template v-if="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'right'">
+      <EditorSidebar
+        :open="showRightRail && !focusMode && outlinePlacement === 'inline' && outlineSide === 'right'"
+        placement="inline"
+        side="right"
+        :width="240"
+      >
         <EditorMetaRail
           v-if="isNotesMode"
           :body="body"
@@ -1218,12 +1234,17 @@ async function loadHistory() {
           :cursor-line="cursorLine"
           @jump-to-line="handleJumpToLine"
         />
-      </template>
+      </EditorSidebar>
     </div>
 
     <!-- Pinned outline / meta rail (right side, window chrome).
          Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections. -->
-    <template v-if="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'">
+    <EditorSidebar
+      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'"
+      placement="pinned"
+      side="right"
+      :width="240"
+    >
       <EditorMetaRail
         v-if="isNotesMode"
         :body="body"
@@ -1239,38 +1260,32 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         @jump-to-line="handleJumpToLine"
       />
-    </template>
+    </EditorSidebar>
 
     <!-- Floating outline (overlays content, VS Code-style) -->
-    <Teleport to="body">
-      <template v-if="showRightRail && !focusMode && outlinePlacement === 'floating'">
-        <div
-          class="floating-sidebar-backdrop"
-          @click="showRightRail = false"
-        ></div>
-        <aside
-          class="floating-sidebar"
-          :class="`side-${outlineSide}`"
-          role="complementary"
-        >
-          <EditorMetaRail
-            v-if="isNotesMode"
-            :body="body"
-            :space-slug="selectedSpace"
-            :post-slug="effectiveSlug"
-            :cursor-line="cursorLine"
-            @navigate="onMetaRailNavigate"
-          />
-          <OutlinePanel
-            v-else
-            :side="outlineSide"
-            :body="body"
-            :cursor-line="cursorLine"
-            @jump-to-line="handleJumpToLine"
-          />
-        </aside>
-      </template>
-    </Teleport>
+    <EditorSidebar
+      :open="showRightRail && !focusMode && outlinePlacement === 'floating'"
+      placement="floating"
+      :side="outlineSide"
+      :width="240"
+      @close="showRightRail = false"
+    >
+      <EditorMetaRail
+        v-if="isNotesMode"
+        :body="body"
+        :space-slug="selectedSpace"
+        :post-slug="effectiveSlug"
+        :cursor-line="cursorLine"
+        @navigate="onMetaRailNavigate"
+      />
+      <OutlinePanel
+        v-else
+        :side="outlineSide"
+        :body="body"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
+      />
+    </EditorSidebar>
 
     <!-- Status bar -->
     <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
@@ -1340,41 +1355,7 @@ async function loadHistory() {
 </template>
 
 <style>
-/* Floating outline (VS Code-style sidebar overlay).
-   Teleported to body so it escapes the editor's nested overflow:hidden
-   ancestors. Position offsets are relative to viewport — top below the
-   topbar (~48px), left after the rail (~52px) when docked-left.
-   Backdrop captures clicks outside the panel to close it. */
-.floating-sidebar-backdrop {
-  position: fixed;
-  top: 48px;
-  left: 52px;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-}
-.floating-sidebar {
-  position: fixed;
-  top: 48px;
-  bottom: 0;
-  width: 260px;
-  background: var(--admin-surface);
-  z-index: 51;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 0 0 1px var(--admin-border),
-              0 16px 48px -8px rgba(0, 0, 0, 0.35);
-}
-.floating-sidebar.side-left { left: 52px; }
-.floating-sidebar.side-right { right: 0; }
-/* OutlinePanel ships with its own fixed width + side borders for the
-   inline (docked) mode. Inside the floating shell we want it to fill
-   the shell, and the shell's elevation already provides the boundary. */
-.floating-sidebar .outline-panel {
-  width: 100% !important;
-  border-left: none !important;
-  border-right: none !important;
-}
+/* Floating sidebar CSS lives in EditorSidebar.vue (migrated from here). */
 
 .cm-mergeView {
   height: 100%;
