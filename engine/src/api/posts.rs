@@ -6,6 +6,7 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::access::{can_read_post, require_space_read, PostMeta};
 use crate::api::auth::{self, AuthUser};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::context_snippet::extract_context_snippet;
@@ -831,7 +832,7 @@ pub async fn delete(
 }
 
 /// Response item for the backlinks endpoint.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct BacklinkOut {
     pub slug: String,
     pub title: String,
@@ -855,11 +856,14 @@ const SNIPPET_RADIUS: usize = 80;
 /// shows it's a hot path).
 pub async fn list_backlinks(
     State(state): State<Arc<AppState>>,
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space_slug, post_slug)): Path<(String, String)>,
 ) -> Result<Json<Vec<BacklinkOut>>, ApiError> {
     validate_slug(&space_slug)?;
     validate_slug(&post_slug)?;
+
+    // Gate: caller must be able to read this space (404 for private+unprivileged).
+    require_space_read(&state, Some(&auth_user), &space_slug).await?;
 
     let content_dir = state.project_dir.join("content");
     let config = SiteConfig::load(&state.project_dir)
@@ -911,27 +915,53 @@ pub async fn list_backlinks(
             ApiError::not_found(format!("Post '{post_slug}' not found in space '{space_slug}'"))
         })?;
 
-    // Collect backlinks and build response items.
-    // Filter out draft and private posts — they must not leak metadata to callers.
-    let mut backlinks: Vec<BacklinkOut> = graph
-        .backlinks_to(content_id)
-        .into_iter()
-        .filter(|(_, src_data)| {
-            !src_data.frontmatter.draft && src_data.frontmatter.visibility != "private"
-        })
-        .map(|(src_id, src_data)| {
-            let (cat_id, cat_data) = graph.parent_category(src_id);
-            let _ = cat_id;
-            let snippet =
-                extract_context_snippet(&src_data.typst_body, &post_slug, SNIPPET_RADIUS);
-            BacklinkOut {
-                slug: src_data.slug.clone(),
-                title: src_data.frontmatter.title.clone(),
-                category_slug: cat_data.slug.clone(),
+    // Collect backlinks.
+    // Apply per-post access rules: for each backlink, check whether the
+    // caller can read it. Drafts are author-only unless shared via post_shares.
+    let raw_backlinks: Vec<(ContentId, sakka_content::content::graph::ContentData)> =
+        graph.backlinks_to(content_id).into_iter()
+            .map(|(id, data)| (id, data.clone()))
+            .collect();
+
+    let mut backlinks: Vec<BacklinkOut> = Vec::new();
+    for (src_id, src_data) in raw_backlinks {
+        let (_, cat_data) = graph.parent_category(src_id);
+        let category_slug = cat_data.slug.clone();
+
+        // Look up author_id from DB for draft posts.
+        let author_id = if src_data.frontmatter.draft || src_data.frontmatter.visibility == "private" {
+            sakka_db::posts::find_author_id(
+                &state.pool,
+                &space_slug,
+                &category_slug,
+                &src_data.slug,
+            )
+            .await
+            .ok()
+            .flatten()
+        } else {
+            None
+        };
+
+        let meta = PostMeta {
+            space_slug:    &space_slug,
+            category_slug: &category_slug,
+            slug:          &src_data.slug,
+            author_id,
+            visibility:    &src_data.frontmatter.visibility,
+            draft:         src_data.frontmatter.draft,
+        };
+
+        if can_read_post(&state, Some(&auth_user), &meta).await? {
+            let snippet = extract_context_snippet(&src_data.typst_body, &post_slug, SNIPPET_RADIUS);
+            backlinks.push(BacklinkOut {
+                slug:           src_data.slug.clone(),
+                title:          src_data.frontmatter.title.clone(),
+                category_slug,
                 context_snippet: snippet,
-            }
-        })
-        .collect();
+            });
+        }
+    }
 
     // Stable ordering: sort by slug ascending.
     backlinks.sort_by(|a, b| a.slug.cmp(&b.slug));
@@ -946,7 +976,7 @@ pub async fn list_backlinks(
 /// Slim representation of a post for autocomplete and navigation UIs.
 /// Contains only the fields needed; deliberately excludes body, cover,
 /// tags, summary, draft, and other publishing metadata.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct PostLight {
     pub slug: String,
     pub title: String,
@@ -984,11 +1014,14 @@ const LIST_LIGHT_DEFAULT: usize = 200;
 /// profiling shows it's a hot path).
 pub async fn list_lightweight(
     State(state): State<Arc<AppState>>,
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(space_slug): Path<String>,
     Query(params): Query<ListLightParams>,
 ) -> Result<Json<Vec<PostLight>>, ApiError> {
     validate_slug(&space_slug)?;
+
+    // Gate: caller must be able to read this space (404 for private+unprivileged).
+    require_space_read(&state, Some(&auth_user), &space_slug).await?;
 
     let limit = params.limit.unwrap_or(LIST_LIGHT_DEFAULT).min(LIST_LIGHT_MAX);
 
@@ -997,7 +1030,7 @@ pub async fn list_lightweight(
         .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
 
     // Build the graph on a blocking thread (filesystem I/O).
-    // include_drafts=true so editor autocomplete sees all posts.
+    // include_drafts=true so the author's own drafts are visible to them.
     let graph = tokio::task::spawn_blocking(move || {
         ContentGraph::load(&content_dir, config, /*include_drafts=*/ true, None)
     })
@@ -1014,42 +1047,63 @@ pub async fn list_lightweight(
         .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
 
     // Collect PostLight items across all categories in the space.
-    // Filter out draft and private posts — they must not be enumerated by callers.
+    // Apply per-post RBAC: non-draft public/unlisted posts are always included;
+    // draft or private posts are checked against author_id + post_shares.
+    let mut all_content: Vec<(String, sakka_content::content::graph::ContentData)> = Vec::new();
+    for (cat_id, cat_data) in graph.categories_of(space_id) {
+        for (_, content_data) in graph.contents_of(cat_id) {
+            all_content.push((cat_data.slug.clone(), content_data.clone()));
+        }
+    }
+
     let project_dir = state.project_dir.clone();
-    let mut posts: Vec<PostLight> = graph
-        .categories_of(space_id)
-        .into_iter()
-        .flat_map(|(cat_id, cat_data)| {
-            let cat_slug = cat_data.slug.clone();
-            // Clone per-category so the inner move closure owns its own copies.
-            let proj = project_dir.clone();
-            let spc = space_slug.clone();
-            graph
-                .contents_of(cat_id)
-                .into_iter()
-                .filter(|(_, content_data)| {
-                    !content_data.frontmatter.draft
-                        && content_data.frontmatter.visibility != "private"
-                })
-                .map(move |(_, content_data)| {
-                    let updated_at = file_mtime_or_date_fallback(
-                        &proj,
-                        &spc,
-                        &cat_slug,
-                        &content_data.slug,
-                        &content_data.frontmatter.date,
-                    );
-                    PostLight {
-                        slug: content_data.slug.clone(),
-                        title: content_data.frontmatter.title.clone(),
-                        category_slug: cat_slug.clone(),
-                        updated_at,
-                        tags: content_data.frontmatter.tags.clone(),
-                    }
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let mut posts: Vec<PostLight> = Vec::new();
+    for (cat_slug, content_data) in all_content {
+        let is_restricted =
+            content_data.frontmatter.draft || content_data.frontmatter.visibility == "private";
+
+        let include = if is_restricted {
+            // Look up author_id from DB so we can enforce draft-author rule.
+            let author_id = sakka_db::posts::find_author_id(
+                &state.pool,
+                &space_slug,
+                &cat_slug,
+                &content_data.slug,
+            )
+            .await
+            .ok()
+            .flatten();
+
+            let meta = PostMeta {
+                space_slug:    &space_slug,
+                category_slug: &cat_slug,
+                slug:          &content_data.slug,
+                author_id,
+                visibility:    &content_data.frontmatter.visibility,
+                draft:         content_data.frontmatter.draft,
+            };
+            can_read_post(&state, Some(&auth_user), &meta).await?
+        } else {
+            true
+        };
+
+        if include {
+            let updated_at = file_mtime_or_date_fallback(
+                &project_dir,
+                &space_slug,
+                &cat_slug,
+                &content_data.slug,
+                &content_data.frontmatter.date,
+            );
+            posts.push(PostLight {
+                slug:         content_data.slug.clone(),
+                title:        content_data.frontmatter.title.clone(),
+                category_slug: cat_slug,
+                updated_at,
+                tags:         content_data.frontmatter.tags.clone(),
+            });
+        }
+    }
 
     // Sort by updated_at DESC (most-recently-edited first).
     posts.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -1634,6 +1688,43 @@ mod tests {
         ).unwrap();
     }
 
+    /// Insert a space row into the DB with the given visibility.
+    /// Required so `require_space_read` can resolve the space.
+    async fn create_space_in_db(
+        pool:       &sakka_db::Pool,
+        slug:       &str,
+        visibility: &str,
+    ) {
+        sakka_db::spaces::insert(pool, &sakka_db::spaces::SpaceRow {
+            slug:              slug.into(),
+            name:              slug.into(),
+            description:       None,
+            theme:             None,
+            space_type:        "notes".into(),
+            layout:            None,
+            sections_json:     None,
+            cover:             None,
+            cover_display:     None,
+            cover_remix_id:    None,
+            visibility:        visibility.into(),
+            default_visibility: None,
+            default_license:   None,
+            sort_order:        0,
+            backend_name:      None,
+            git_remote:        None,
+        }).await.unwrap();
+    }
+
+    /// Insert a `space_permissions` row so a user has access to a private space.
+    async fn grant_space_role(
+        pool:       &sakka_db::Pool,
+        user_id:    i64,
+        space_slug: &str,
+        role:       &str,
+    ) {
+        sakka_db::permissions::set(pool, user_id, space_slug, role).await.unwrap();
+    }
+
     /// Write a .typ file with a custom body (for wikilink testing).
     fn create_note_on_disk(
         project_dir: &std::path::Path,
@@ -1655,6 +1746,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         // Note A — the target
         create_note_on_disk(
@@ -1715,6 +1807,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         // Create the space + another post so the graph loads, but don't
         // create the "ghost" post.
@@ -1740,6 +1833,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         create_note_on_disk(tmp.path(), "notes", "general", "target",
             "Target", "The target note.");
@@ -1789,6 +1883,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         create_note_with_date(tmp.path(), "notes", "general", "alpha",  "Alpha Note",  "2026-01-01");
         create_note_with_date(tmp.path(), "notes", "general", "beta",   "Beta Note",   "2026-02-01");
@@ -1833,6 +1928,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         // Write files with small sleeps between them so mtime differs and the
         // ordering is deterministic even on fast filesystems.  Fallback: if the
@@ -1862,6 +1958,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         // 3 posts — well below the 500-entry cap.
         create_note_with_date(tmp.path(), "notes", "gen", "x1", "X1", "2026-01-10");
@@ -1943,6 +2040,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         // Published target note
         create_note_on_disk(tmp.path(), "notes", "general", "target",
@@ -1983,6 +2081,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         create_note_on_disk(tmp.path(), "notes", "general", "target2",
             "Target 2", "Another target note.");
@@ -2011,6 +2110,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         create_minimal_site_config(tmp.path());
         let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
 
         create_note_with_date(tmp.path(), "notes", "general", "pub1", "Published 1", "2026-01-01");
         create_note_with_date(tmp.path(), "notes", "general", "pub2", "Published 2", "2026-02-01");
@@ -2032,5 +2132,414 @@ mod tests {
             posts.len());
         assert!(!slugs.contains(&"draft-note"),
             "draft-note must not appear in light listing: {slugs:?}");
+    }
+
+    // -----------------------------------------------------------------------
+    // RBAC enforcement tests — list_lightweight
+    // Pattern-setting tests for the locked RBAC model (2026-05-21).
+    // -----------------------------------------------------------------------
+
+    /// Helper: write a .typ file with draft=true, owned by user_id in DB.
+    async fn create_draft_with_author(
+        state:    &Arc<AppState>,
+        space:    &str, category: &str, slug: &str, title: &str,
+        user_id:  i64,
+    ) {
+        let dir = state.project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\ndraft = true\n---\nBody."),
+        ).unwrap();
+        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
+            space: space.into(), category: category.into(), slug: slug.into(),
+            title: title.into(), date: "2026-01-01".into(),
+            summary: None, draft: true, sticky: false,
+            visibility: "private".into(), publish_at: None,
+            content_type: "note".into(), parent: None,
+            tags: "[]".into(), file_mtime: 0,
+            author_id: Some(user_id), license: None, cover: None,
+        }).await.unwrap();
+    }
+
+    /// Helper: write a published .typ file, owned by user_id in DB.
+    async fn create_published_with_author(
+        state:   &Arc<AppState>,
+        space:   &str, category: &str, slug: &str, title: &str,
+        user_id: i64,
+    ) {
+        let dir = state.project_dir.join("content").join(space).join(category);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\n---\nBody."),
+        ).unwrap();
+        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
+            space: space.into(), category: category.into(), slug: slug.into(),
+            title: title.into(), date: "2026-01-01".into(),
+            summary: None, draft: false, sticky: false,
+            visibility: "public".into(), publish_at: None,
+            content_type: "note".into(), parent: None,
+            tags: "[]".into(), file_mtime: 0,
+            author_id: Some(user_id), license: None, cover: None,
+        }).await.unwrap();
+    }
+
+    /// Helper: create a user in the DB.
+    async fn make_user(pool: &sakka_db::Pool, username: &str) -> i64 {
+        sakka_db::users::create(
+            pool, username,
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Author,
+        ).await.unwrap()
+    }
+
+    /// rbac_light_1: Any authenticated user on a public space → succeeds,
+    /// returns only non-draft posts.
+    #[tokio::test]
+    async fn rbac_light_public_space_returns_published_only() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "pub-space", "public").await;
+
+        let author_id = make_user(&state.pool, "author").await;
+        create_published_with_author(&state, "pub-space", "general", "pub-post", "Published", author_id).await;
+        create_draft_with_author(&state, "pub-space", "general", "my-draft", "Draft", author_id).await;
+
+        // A different user (no space role) queries the public space.
+        let other_id = make_user(&state.pool, "other").await;
+        let user = AuthUser { id: other_id, username: "other".into(), role: "author".into() };
+        let Json(posts) = list_lightweight(
+            State(state.clone()),
+            Extension(user),
+            Path("pub-space".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("public space should succeed");
+
+        let slugs: Vec<&str> = posts.iter().map(|p| p.slug.as_str()).collect();
+        assert!(slugs.contains(&"pub-post"), "published post must appear: {slugs:?}");
+        assert!(!slugs.contains(&"my-draft"),
+            "other user must not see author's draft: {slugs:?}");
+    }
+
+    /// rbac_light_2: User without per-space role on a private space → 404.
+    #[tokio::test]
+    async fn rbac_light_private_space_no_role_returns_404() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "secret", "private").await;
+        create_note_with_date(tmp.path(), "secret", "gen", "post1", "Post 1", "2026-01-01");
+
+        let user_id = make_user(&state.pool, "outsider").await;
+        let user = AuthUser { id: user_id, username: "outsider".into(), role: "author".into() };
+
+        let err = list_lightweight(
+            State(state),
+            Extension(user),
+            Path("secret".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect_err("private space without role must return 404");
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND,
+            "private space with no role must 404, got {}", err.0);
+    }
+
+    /// rbac_light_3: User with `reader` role on a private space → succeeds,
+    /// sees published posts but NOT other users' drafts.
+    #[tokio::test]
+    async fn rbac_light_private_space_reader_sees_published_not_others_drafts() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "gated", "private").await;
+
+        let author_id = make_user(&state.pool, "the-author").await;
+        let reader_id = make_user(&state.pool, "reader-user").await;
+        grant_space_role(&state.pool, reader_id, "gated", "reader").await;
+
+        create_published_with_author(&state, "gated", "notes", "pub-gated", "Published", author_id).await;
+        create_draft_with_author(&state, "gated", "notes", "draft-gated", "Secret Draft", author_id).await;
+
+        let user = AuthUser { id: reader_id, username: "reader-user".into(), role: "author".into() };
+        let Json(posts) = list_lightweight(
+            State(state),
+            Extension(user),
+            Path("gated".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("reader in private space should succeed");
+
+        let slugs: Vec<&str> = posts.iter().map(|p| p.slug.as_str()).collect();
+        assert!(slugs.contains(&"pub-gated"), "published post must appear: {slugs:?}");
+        assert!(!slugs.contains(&"draft-gated"),
+            "reader must not see author's draft: {slugs:?}");
+    }
+
+    /// rbac_light_4: Author of a draft sees their own draft.
+    #[tokio::test]
+    async fn rbac_light_author_sees_own_draft() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "my-space", "public").await;
+
+        let author_id = make_user(&state.pool, "the-writer").await;
+        create_draft_with_author(&state, "my-space", "gen", "own-draft", "My Draft", author_id).await;
+
+        let user = AuthUser { id: author_id, username: "the-writer".into(), role: "author".into() };
+        let Json(posts) = list_lightweight(
+            State(state),
+            Extension(user),
+            Path("my-space".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("author should see own drafts");
+
+        let slugs: Vec<&str> = posts.iter().map(|p| p.slug.as_str()).collect();
+        assert!(slugs.contains(&"own-draft"),
+            "author must see their own draft: {slugs:?}");
+    }
+
+    /// rbac_light_5: Another user (editor role in space) must NOT see
+    /// an unshared draft even with editor per-space role.
+    #[tokio::test]
+    async fn rbac_light_editor_cannot_see_other_users_unshared_draft() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "collab", "private").await;
+
+        let author_id = make_user(&state.pool, "author-x").await;
+        let editor_id = make_user(&state.pool, "editor-y").await;
+        grant_space_role(&state.pool, author_id, "collab", "author").await;
+        grant_space_role(&state.pool, editor_id, "collab", "editor").await;
+
+        create_draft_with_author(&state, "collab", "notes", "secret-draft", "Secret", author_id).await;
+
+        let user = AuthUser { id: editor_id, username: "editor-y".into(), role: "author".into() };
+        let Json(posts) = list_lightweight(
+            State(state),
+            Extension(user),
+            Path("collab".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("editor in private space should succeed");
+
+        let slugs: Vec<&str> = posts.iter().map(|p| p.slug.as_str()).collect();
+        assert!(!slugs.contains(&"secret-draft"),
+            "editor must NOT see another user's unshared draft: {slugs:?}");
+    }
+
+    /// rbac_light_6: User with whom a draft is shared → sees that draft.
+    #[tokio::test]
+    async fn rbac_light_shared_draft_visible_to_shared_user() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "share-space", "public").await;
+
+        let author_id = make_user(&state.pool, "sharer").await;
+        let friend_id = make_user(&state.pool, "friend").await;
+
+        create_draft_with_author(&state, "share-space", "notes", "shared-draft", "Shared Draft", author_id).await;
+
+        // Share the draft with the friend.
+        sakka_db::post_shares::add(&state.pool, "share-space", "notes", "shared-draft", friend_id)
+            .await.unwrap();
+
+        let user = AuthUser { id: friend_id, username: "friend".into(), role: "author".into() };
+        let Json(posts) = list_lightweight(
+            State(state),
+            Extension(user),
+            Path("share-space".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("shared user should succeed");
+
+        let slugs: Vec<&str> = posts.iter().map(|p| p.slug.as_str()).collect();
+        assert!(slugs.contains(&"shared-draft"),
+            "user with explicit share must see the draft: {slugs:?}");
+    }
+
+    /// rbac_light_7: System admin without per-space role on a private space → 404.
+    /// System admin role does NOT auto-grant space access.
+    #[tokio::test]
+    async fn rbac_light_system_admin_no_space_role_gets_404_on_private() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "admin-private", "private").await;
+        create_note_with_date(tmp.path(), "admin-private", "gen", "post1", "Post 1", "2026-01-01");
+
+        let admin_id = make_user(&state.pool, "sysadmin").await;
+        // Note: NOT granting any space_permissions row for admin.
+        let admin = AuthUser { id: admin_id, username: "sysadmin".into(), role: "admin".into() };
+
+        let err = list_lightweight(
+            State(state),
+            Extension(admin),
+            Path("admin-private".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect_err("system admin without space role must 404 on private space");
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND,
+            "system admin with no space role must 404, not bypass private gate: {}", err.0);
+    }
+
+    /// rbac_light_8: System admin WITH reader per-space role → succeeds,
+    /// but sees only their own drafts (NOT other users' drafts).
+    #[tokio::test]
+    async fn rbac_light_system_admin_with_space_role_sees_own_drafts_not_others() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "admin-space", "private").await;
+
+        let author_id = make_user(&state.pool, "regular-author").await;
+        let admin_id = make_user(&state.pool, "admin-with-role").await;
+        grant_space_role(&state.pool, admin_id, "admin-space", "reader").await;
+
+        create_draft_with_author(&state, "admin-space", "notes", "other-draft", "Other Draft", author_id).await;
+
+        let admin = AuthUser { id: admin_id, username: "admin-with-role".into(), role: "admin".into() };
+        let Json(posts) = list_lightweight(
+            State(state),
+            Extension(admin),
+            Path("admin-space".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("admin with space role should access private space");
+
+        let slugs: Vec<&str> = posts.iter().map(|p| p.slug.as_str()).collect();
+        assert!(!slugs.contains(&"other-draft"),
+            "system admin must NOT see other users' drafts: {slugs:?}");
+    }
+
+    // -----------------------------------------------------------------------
+    // RBAC enforcement tests — list_backlinks
+    // -----------------------------------------------------------------------
+
+    /// rbac_backlinks_1: Private space + no role → 404 before any content is seen.
+    #[tokio::test]
+    async fn rbac_backlinks_private_space_no_role_returns_404() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "bl-private", "private").await;
+        // Target note exists on disk, but caller has no space role.
+        create_note_on_disk(tmp.path(), "bl-private", "gen", "target", "Target", "Content.");
+
+        let user_id = make_user(&state.pool, "outsider").await;
+        let user = AuthUser { id: user_id, username: "outsider".into(), role: "author".into() };
+        let err = list_backlinks(
+            State(state),
+            Extension(user),
+            Path(("bl-private".into(), "target".into())),
+        ).await.expect_err("private space with no role must 404");
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND,
+            "private space with no role must 404: {}", err.0);
+    }
+
+    /// rbac_backlinks_2: Public space, draft linker is author's own → author sees it.
+    #[tokio::test]
+    async fn rbac_backlinks_author_sees_own_draft_linker() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "bl-pub", "public").await;
+
+        let author_id = make_user(&state.pool, "bl-author").await;
+
+        create_note_on_disk(tmp.path(), "bl-pub", "gen", "target",
+            "Target", "The target note.");
+        create_draft_with_author(&state, "bl-pub", "gen", "draft-linker",
+            "Draft Linker", author_id).await;
+        // Also write the draft file with a wikilink to target
+        {
+            let dir = state.project_dir.join("content").join("bl-pub").join("gen");
+            std::fs::write(
+                dir.join("draft-linker.typ"),
+                "---\ntitle = \"Draft Linker\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\ndraft = true\n---\nLinks to [[target]].",
+            ).unwrap();
+        }
+
+        let user = AuthUser { id: author_id, username: "bl-author".into(), role: "author".into() };
+        let Json(backlinks) = list_backlinks(
+            State(state),
+            Extension(user),
+            Path(("bl-pub".into(), "target".into())),
+        ).await.expect("author should see own draft linker in backlinks");
+
+        let slugs: Vec<&str> = backlinks.iter().map(|b| b.slug.as_str()).collect();
+        assert!(slugs.contains(&"draft-linker"),
+            "author must see their own draft in backlinks: {slugs:?}");
+    }
+
+    /// rbac_backlinks_3: Public space, draft linker is NOT shared → other user
+    /// does not see it in backlinks.
+    #[tokio::test]
+    async fn rbac_backlinks_other_user_cannot_see_unshared_draft_linker() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "bl-pub2", "public").await;
+
+        let author_id = make_user(&state.pool, "bl-author2").await;
+        let reader_id = make_user(&state.pool, "bl-reader").await;
+
+        create_note_on_disk(tmp.path(), "bl-pub2", "gen", "target3",
+            "Target 3", "Target note.");
+        create_draft_with_author(&state, "bl-pub2", "gen", "hidden-draft",
+            "Hidden Draft", author_id).await;
+        {
+            let dir = state.project_dir.join("content").join("bl-pub2").join("gen");
+            std::fs::write(
+                dir.join("hidden-draft.typ"),
+                "---\ntitle = \"Hidden Draft\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\ndraft = true\n---\nLinks to [[target3]].",
+            ).unwrap();
+        }
+
+        let user = AuthUser { id: reader_id, username: "bl-reader".into(), role: "author".into() };
+        let Json(backlinks) = list_backlinks(
+            State(state),
+            Extension(user),
+            Path(("bl-pub2".into(), "target3".into())),
+        ).await.expect("public space should be accessible");
+
+        let slugs: Vec<&str> = backlinks.iter().map(|b| b.slug.as_str()).collect();
+        assert!(!slugs.contains(&"hidden-draft"),
+            "other user must not see unshared draft in backlinks: {slugs:?}");
+    }
+
+    /// rbac_backlinks_4: Draft shared with user → user sees it in backlinks.
+    #[tokio::test]
+    async fn rbac_backlinks_shared_draft_linker_visible() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "bl-share", "public").await;
+
+        let author_id = make_user(&state.pool, "bl-sharer").await;
+        let friend_id = make_user(&state.pool, "bl-friend").await;
+
+        create_note_on_disk(tmp.path(), "bl-share", "gen", "target4",
+            "Target 4", "Target note.");
+        create_draft_with_author(&state, "bl-share", "gen", "shared-draft-link",
+            "Shared Draft Link", author_id).await;
+        {
+            let dir = state.project_dir.join("content").join("bl-share").join("gen");
+            std::fs::write(
+                dir.join("shared-draft-link.typ"),
+                "---\ntitle = \"Shared Draft Link\"\ndate = \"2026-01-01\"\ncontent_type = \"note\"\ndraft = true\n---\nLinks to [[target4]].",
+            ).unwrap();
+        }
+        sakka_db::post_shares::add(&state.pool, "bl-share", "gen", "shared-draft-link", friend_id)
+            .await.unwrap();
+
+        let user = AuthUser { id: friend_id, username: "bl-friend".into(), role: "author".into() };
+        let Json(backlinks) = list_backlinks(
+            State(state),
+            Extension(user),
+            Path(("bl-share".into(), "target4".into())),
+        ).await.expect("public space accessible");
+
+        let slugs: Vec<&str> = backlinks.iter().map(|b| b.slug.as_str()).collect();
+        assert!(slugs.contains(&"shared-draft-link"),
+            "user with share must see draft linker in backlinks: {slugs:?}");
     }
 }
