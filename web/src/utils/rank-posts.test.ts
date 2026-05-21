@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { scorePost, rankPosts } from './rank-posts'
+import { scorePost, rankPosts, rankPostsByTag } from './rank-posts'
 import type { PostLight } from '@/api/types'
 
-function note(slug: string, title: string): PostLight {
-  return { slug, title, category_slug: 'general', updated_at: 1000 }
+function note(slug: string, title: string, tags: string[] = []): PostLight {
+  return { slug, title, category_slug: 'general', updated_at: 1000, tags }
 }
 
 describe('scorePost', () => {
@@ -80,5 +80,47 @@ describe('rankPosts', () => {
     const result = rankPosts(posts, 'RUST')
     expect(result.length).toBeGreaterThan(0)
     expect(result.some(p => p.slug === 'rust-syntax')).toBe(true)
+  })
+})
+
+describe('rankPostsByTag', () => {
+  const posts: PostLight[] = [
+    note('a', 'Alpha', ['rust', 'lang']),
+    note('b', 'Beta',  ['rustacean']),    // tag prefix-match
+    note('c', 'Cal',   ['python', 'web']), // no rust
+    note('d', 'Delta', []),                 // no tags at all
+  ]
+
+  it('returns posts whose tag exactly matches first', () => {
+    const r = rankPostsByTag(posts, 'rust')
+    // 'a' has exact tag 'rust' → score 2, ranks first
+    // 'b' has tag 'rustacean' starts with 'rust' → score 1
+    expect(r.map(p => p.slug)).toEqual(['a', 'b'])
+  })
+
+  it('excludes posts whose tags do not match', () => {
+    const r = rankPostsByTag(posts, 'rust')
+    expect(r.some(p => p.slug === 'c')).toBe(false)
+    expect(r.some(p => p.slug === 'd')).toBe(false)
+  })
+
+  it('returns empty when no tag matches', () => {
+    expect(rankPostsByTag(posts, 'xyz')).toEqual([])
+  })
+
+  it('is case-insensitive', () => {
+    expect(rankPostsByTag(posts, 'RUST').map(p => p.slug)).toEqual(['a', 'b'])
+    expect(rankPostsByTag(posts, 'Rust').map(p => p.slug)).toEqual(['a', 'b'])
+  })
+
+  it('empty needle returns all tagged posts sorted by tag count', () => {
+    const r = rankPostsByTag(posts, '')
+    expect(r.map(p => p.slug)).toEqual(['a', 'c', 'b'])  // a has 2 tags, c has 2, b has 1
+  })
+
+  it('tolerates a post with undefined tags (defensive)', () => {
+    const wonky = [{ slug: 'x', title: 'X', category_slug: 'g', updated_at: 1, tags: undefined as unknown as string[] }]
+    expect(() => rankPostsByTag(wonky, 'rust')).not.toThrow()
+    expect(rankPostsByTag(wonky, 'rust')).toEqual([])
   })
 })

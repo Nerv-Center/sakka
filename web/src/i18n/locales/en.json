@@ -236,7 +236,7 @@
     }
   },
   "palette": {
-    "searchPlaceholder": "Search notes, commands, spaces…",
+    "searchPlaceholder": "Search notes, commands, spaces… ( # for tag )",
     "noResults": "No results",
     "groups": {
       "navigation": "Navigation",

@@ -3,7 +3,7 @@ import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listPostsLight } from '@/api/client'
-import { rankPosts } from '@/utils/rank-posts'
+import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { noteRoute } from '@/utils/note-paths'
 import { todayDateSlug } from '@/utils/daily-note'
 import type { PostEntry, PostLight, SpaceInfo } from '@/api/types'
@@ -162,8 +162,16 @@ const groupedResults = computed((): GroupedResult[] => {
 
   // ── With query: ranked notes + filtered commands ─────────────────────────
 
-  // Notes: rank with rankPosts (works on PostLight shape), cap at MAX_NOTES_RESULTS
-  const rankedNotes = rankPosts(allNotes.value, q) as PaletteNote[]
+  // Prefix dispatch (single mode for now — `#tag`). When more prefixes land
+  // (`>command`, `:graph`, `[[note`, etc.) extract a mode-router rather than
+  // nesting more branches here.
+  const isTagMode = q.startsWith('#')
+  const tagQuery = isTagMode ? q.slice(1) : q
+
+  // Notes: rank by tag when in tag mode, else by slug/title relevance.
+  const rankedNotes = (isTagMode
+    ? rankPostsByTag(allNotes.value, tagQuery)
+    : rankPosts(allNotes.value, q)) as PaletteNote[]
   const matchedNotes = rankedNotes.slice(0, MAX_NOTES_RESULTS)
 
   if (matchedNotes.length > 0) {
@@ -174,6 +182,10 @@ const groupedResults = computed((): GroupedResult[] => {
     })
     idx += matchedNotes.length
   }
+
+  // In tag mode (`#tag`) commands/new-note rows aren't relevant — the user is
+  // filtering by tag, return early with just the matched notes.
+  if (isTagMode) return results
 
   // Commands: nav items filtered by substring
   const navFiltered = navItems.value
@@ -319,7 +331,7 @@ onMounted(() => {
       <div class="absolute inset-0 bg-black/50" @mousedown="emit('close')" />
 
       <!-- Panel -->
-      <div class="relative w-full max-w-lg mx-4 bg-white rounded-xl shadow-2xl overflow-hidden">
+      <div class="relative w-full max-w-2xl mx-4 bg-white rounded-xl shadow-2xl overflow-hidden">
         <!-- Search input -->
         <div class="flex items-center px-4 border-b border-gray-100">
           <div class="i-carbon-search text-gray-400 text-lg shrink-0" />
@@ -338,7 +350,7 @@ onMounted(() => {
         </div>
 
         <!-- Results -->
-        <div class="max-h-80 overflow-y-auto">
+        <div class="max-h-[60vh] overflow-y-auto">
           <template v-if="groupedResults.length">
             <div v-for="group in groupedResults" :key="group.label">
               <div class="text-[0.65rem] uppercase tracking-widest text-gray-400 px-4 pt-3 pb-1">
