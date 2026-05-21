@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEditorKind } from '@/composables/useEditorKind'
 import { useEditorState } from '@/composables/useEditorState'
+import { useCommandPalette } from '@/composables/useCommandPalette'
 
 const props = defineProps<{
   space: string
@@ -19,6 +20,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { isNotesMode } = useEditorKind()
 const { allSpaces } = useEditorState()
+const { open: openPalette } = useCommandPalette()
 
 /**
  * In notes mode, show the human-readable space name instead of the slug.
@@ -63,18 +65,17 @@ function handleSpaceClick() {
 
     <div class="spacer"></div>
 
-    <div class="search-wrap" :title="t('editor.topBar.searchComingSoon')">
+    <button
+      type="button"
+      class="search-wrap"
+      data-testid="top-bar-search"
+      :aria-label="t('editor.topBar.searchPlaceholder')"
+      @click="openPalette"
+    >
       <span class="i-carbon-search search-icon"></span>
-      <input
-        data-testid="top-bar-search"
-        type="text"
-        class="search-input"
-        :placeholder="t('editor.topBar.searchPlaceholder')"
-        disabled
-        aria-label="Search (coming soon)"
-      />
+      <span class="search-placeholder">{{ t('editor.topBar.searchPlaceholder') }}</span>
       <kbd class="search-kbd">Ctrl K</kbd>
-    </div>
+    </button>
 
     <div class="spacer"></div>
 
@@ -123,15 +124,20 @@ function handleSpaceClick() {
   padding: 3px 10px;
   max-width: 320px;
   flex: 0 1 320px;
-  cursor: not-allowed;
-  opacity: 0.6;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  color: var(--admin-muted);
+  transition: background 0.12s, border-color 0.12s;
+}
+.search-wrap:hover {
+  background: var(--admin-accent-soft);
+  border-color: var(--admin-accent);
+  color: var(--admin-fg);
 }
 .search-icon { font-size: 11px; color: var(--admin-muted); }
-.search-input {
+.search-placeholder {
   flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
   font-size: 11px;
   color: var(--admin-muted);
 }

@@ -1,5 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+// listAllPosts + listSpaces are called by useCommandPalette.open() — mock so
+// the test doesn't try a real fetch.
+vi.mock('@/api/client', () => ({
+  listAllPosts: vi.fn().mockResolvedValue([]),
+  listSpaces: vi.fn().mockResolvedValue([]),
+}))
 import { createI18n } from 'vue-i18n'
 import en from '../../i18n/locales/en.json'
 import TopBar from './TopBar.vue'
@@ -66,13 +73,19 @@ describe('TopBar — blog mode (default behavior)', () => {
     expect(wrapper.emitted('navigate-space')).toBeFalsy()
   })
 
-  it('search input is disabled (Phase 3 placeholder)', () => {
+  it('clicking the search field opens the command palette', async () => {
+    const { useCommandPalette } = await import('@/composables/useCommandPalette')
+    const { paletteOpen, close } = useCommandPalette()
+    close()
+    expect(paletteOpen.value).toBe(false)
     const wrapper = mount(TopBar, {
       props: { space: 'drafts', category: 'essays', slug: 'borrow', savedAt: '' },
       global: globalPlugins,
     })
-    const search = wrapper.find('[data-testid="top-bar-search"]')
-    expect((search.element as HTMLInputElement).disabled).toBe(true)
+    await wrapper.find('[data-testid="top-bar-search"]').trigger('click')
+    await flushPromises()
+    expect(paletteOpen.value).toBe(true)
+    close()
   })
 })
 

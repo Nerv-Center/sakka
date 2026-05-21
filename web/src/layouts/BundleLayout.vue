@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listAllPosts, listSpaces } from '@/api/client'
-import type { PostEntry, SpaceInfo } from '@/api/types'
-import CommandPalette from '@/components/CommandPalette.vue'
 import BundleSwitcher from '@/components/BundleSwitcher.vue'
 import { useAuth } from '@/composables/useAuth'
 import { useBundle } from '@/composables/useBundle'
@@ -17,31 +14,9 @@ const { t } = useI18n()
 const { user, logout } = useAuth()
 const { activeBundle, activeBundleId } = useBundle()
 
-// ── Command palette ────────────────────────────────────────────────────────
-const paletteOpen = ref(false)
-const palettePosts = ref<PostEntry[]>([])
-const paletteSpaces = ref<SpaceInfo[]>([])
-let paletteLoaded = false
-
-async function openPalette() {
-  if (!paletteLoaded) {
-    const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
-    palettePosts.value = p
-    paletteSpaces.value = s
-    paletteLoaded = true
-  }
-  paletteOpen.value = true
-}
-
-function handleGlobalKey(e: KeyboardEvent) {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-    e.preventDefault()
-    paletteOpen.value ? (paletteOpen.value = false) : openPalette()
-  }
-}
-
-onMounted(() => document.addEventListener('keydown', handleGlobalKey))
-onUnmounted(() => document.removeEventListener('keydown', handleGlobalKey))
+// Command palette state lives in useCommandPalette (App.vue mounts the
+// component + binds Ctrl/Cmd+K globally so it's available in bare-layout
+// routes like the editor too).
 
 // ── Role hierarchy for atom visibility filtering ───────────────────────────
 const ROLE_RANK: Record<string, number> = {
@@ -210,11 +185,5 @@ function isSectionOpen(section: NavSection): boolean {
       <RouterView />
     </main>
 
-    <CommandPalette
-      v-if="paletteOpen"
-      :posts="palettePosts"
-      :spaces="paletteSpaces"
-      @close="paletteOpen = false"
-    />
   </div>
 </template>
