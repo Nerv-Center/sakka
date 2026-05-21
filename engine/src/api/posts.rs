@@ -957,6 +957,10 @@ pub struct PostLight {
     /// TODO: wire a proper `updated_at` column in the DB so this is always
     /// authoritative rather than a filesystem/frontmatter approximation.
     pub updated_at: i64,
+    /// Tags from frontmatter. Kept in PostLight so the navigator can derive
+    /// per-space tag counts client-side without a separate endpoint. Tag
+    /// namespace itself is global; this is just the per-post projection.
+    pub tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -1040,6 +1044,7 @@ pub async fn list_lightweight(
                         title: content_data.frontmatter.title.clone(),
                         category_slug: cat_slug.clone(),
                         updated_at,
+                        tags: content_data.frontmatter.tags.clone(),
                     }
                 })
                 .collect::<Vec<_>>()

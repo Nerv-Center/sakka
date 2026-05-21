@@ -111,12 +111,16 @@ export interface BacklinkRef {
   context_snippet: string | null
 }
 
-/** Lightweight post record for [[ autocomplete and navigator cache. */
+/** Lightweight post record for [[ autocomplete and navigator cache.
+ *  `tags` lets the navigator derive per-space tag counts without a separate
+ *  endpoint; the tag namespace itself is global (a #rust tag is the same tag
+ *  across spaces), this is just the per-post projection. */
 export interface PostLight {
   slug: string
   title: string
   category_slug: string
   updated_at: number
+  tags: string[]
 }
 
 export interface CreatePost {
