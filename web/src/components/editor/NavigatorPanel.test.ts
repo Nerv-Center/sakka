@@ -82,6 +82,7 @@ function makeNotes(count = 3): PostLight[] {
     title: `Note Title ${i}`,
     category_slug: `cat-${i % 2}`,
     updated_at: Date.now() - i * 1000,
+    tags: [],
   }))
 }
 
@@ -148,9 +149,9 @@ describe('NavigatorPanel — search', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())
     mockNotes.value = [
-      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1 },
-      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2 },
-      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3 },
+      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1, tags: [] },
+      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2, tags: [] },
+      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3, tags: [] },
     ]
     mockListCategories.mockResolvedValue([])
     mockListPostsLight.mockResolvedValue([])
@@ -273,7 +274,7 @@ describe('NavigatorPanel — navigation', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())
     mockNotes.value = [
-      { slug: 'my-note', title: 'My Note', category_slug: 'general', updated_at: 1 },
+      { slug: 'my-note', title: 'My Note', category_slug: 'general', updated_at: 1, tags: [] },
     ]
     mockListCategories.mockResolvedValue([])
     mockListPostsLight.mockResolvedValue([])
@@ -298,7 +299,7 @@ describe('NavigatorPanel — navigation', () => {
 
   it('URL-encodes space, category, and slug', async () => {
     mockNotes.value = [
-      { slug: 'my note', title: 'My Note', category_slug: 'my cat', updated_at: 1 },
+      { slug: 'my note', title: 'My Note', category_slug: 'my cat', updated_at: 1, tags: [] },
     ]
     const w = mount(NavigatorPanel, {
       props: { spaceSlug: 'my space' },
@@ -366,8 +367,8 @@ describe('NavigatorPanel — category expand', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())
     mockNotes.value = [
-      { slug: 'note-a', title: 'Note A', category_slug: 'cat-0', updated_at: 1 },
-      { slug: 'note-b', title: 'Note B', category_slug: 'cat-0', updated_at: 2 },
+      { slug: 'note-a', title: 'Note A', category_slug: 'cat-0', updated_at: 1, tags: [] },
+      { slug: 'note-b', title: 'Note B', category_slug: 'cat-0', updated_at: 2, tags: [] },
     ]
     mockListCategories.mockResolvedValue(makeCategories())
     mockListPostsLight.mockResolvedValue([])
@@ -487,9 +488,9 @@ describe('NavigatorPanel — searchQuery prop (tag-click integration)', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())
     mockNotes.value = [
-      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1 },
-      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2 },
-      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3 },
+      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1, tags: [] },
+      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2, tags: [] },
+      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3, tags: [] },
     ]
     mockListCategories.mockResolvedValue([])
     mockListPostsLight.mockResolvedValue([])
@@ -566,10 +567,11 @@ describe('NavigatorPanel — tags', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders tags from allTags (global useEditorState fallback)', async () => {
-    mockAllTags.value = [
-      { name: 'rust', count: 5 },
-      { name: 'vue', count: 3 },
+  it('derives tag counts from this space\'s notes (not global allTags)', async () => {
+    mockNotes.value = [
+      { slug: 'a', title: 'A', category_slug: 'c', updated_at: 1, tags: ['rust', 'vue'] },
+      { slug: 'b', title: 'B', category_slug: 'c', updated_at: 2, tags: ['rust'] },
+      { slug: 'c', title: 'C', category_slug: 'c', updated_at: 3, tags: ['vue', 'extra'] },
     ]
     const w = mount(NavigatorPanel, {
       props: { spaceSlug: 'notes' },
@@ -579,10 +581,18 @@ describe('NavigatorPanel — tags', () => {
 
     expect(w.find('[data-testid="nav-tag-rust"]').exists()).toBe(true)
     expect(w.find('[data-testid="nav-tag-vue"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tag-extra"]').exists()).toBe(true)
+    // Count pills reflect frequency within this space's notes
+    const rustText = w.find('[data-testid="nav-tag-rust"]').text()
+    expect(rustText).toContain('2')
+    const extraText = w.find('[data-testid="nav-tag-extra"]').text()
+    expect(extraText).toContain('1')
   })
 
-  it('hides Tags section when allTags is empty', async () => {
-    mockAllTags.value = []
+  it('hides Tags section when no notes carry tags in this space', async () => {
+    mockNotes.value = [
+      { slug: 'a', title: 'A', category_slug: 'c', updated_at: 1, tags: [] },
+    ]
     const w = mount(NavigatorPanel, {
       props: { spaceSlug: 'notes' },
       global: globalPlugins,
@@ -590,5 +600,21 @@ describe('NavigatorPanel — tags', () => {
     await flushPromises()
 
     expect(w.find('[data-testid="nav-section-tags"]').exists()).toBe(false)
+  })
+
+  it('clicking a tag row seeds the search with #tag', async () => {
+    mockNotes.value = [
+      { slug: 'a', title: 'A', category_slug: 'c', updated_at: 1, tags: ['rust'] },
+    ]
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-tag-rust"]').trigger('click')
+
+    const search = w.find('[data-testid="nav-search-input"]').element as HTMLInputElement
+    expect(search.value).toBe('#rust')
   })
 })

@@ -23,7 +23,7 @@ const props = defineProps<{
 
 const router = useRouter()
 const { t } = useI18n()
-const { allSpaces, allTags } = useEditorState()
+const { allSpaces } = useEditorState()
 
 const spaceSlugRef = computed(() => props.spaceSlug)
 const cache = useSpaceNotesCache(spaceSlugRef)
@@ -83,12 +83,21 @@ const notesByCategory = computed<Map<string, PostLight[]>>(() => {
   return m
 })
 
-// Tag counts (derived from useEditorState's allTags — already populated by EditorPage on mount)
-// allTags is across ALL posts in the project, not scoped to this space. For Phase 4, fall back
-// to the global allTags. Better: extend PostLight to include tags in a future Phase.
-// TODO(phase-5): derive tag counts from cache.notes instead (requires tags on PostLight).
-const tagCounts = computed(() => {
-  return allTags.value.slice(0, 20)
+// Tag counts derived from this space's notes (cache is space-scoped). The
+// tag namespace itself is still global (a #rust tag means the same tag across
+// spaces), but the view here only surfaces tags actually used in THIS space.
+const TAG_LIMIT = 20
+const tagCounts = computed<{ name: string; count: number }[]>(() => {
+  const counts = new Map<string, number>()
+  for (const n of cache.notes.value) {
+    for (const tag of n.tags) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, TAG_LIMIT)
 })
 
 // Section open/close state (localStorage)
@@ -217,21 +226,22 @@ function gotoNote(n: PostLight) {
         </template>
       </section>
 
-      <!-- Tags (uses global allTags for Phase 4 — see TODO above) -->
+      <!-- Tags scoped to this space's notes -->
       <section v-if="tagCounts.length > 0" class="nav-section">
         <button class="nav-section-header" @click="toggleSection('tags')" data-testid="nav-section-tags">
           <span class="chevron" :class="{ open: sectionOpen.tags }">&#9658;</span>
           <span>{{ t('navigator.tags') }}</span>
         </button>
         <template v-if="sectionOpen.tags">
-          <div
+          <button
             v-for="tag in tagCounts" :key="tag.name"
             class="nav-tag-row"
             :data-testid="`nav-tag-${tag.name}`"
+            @click="search = `#${tag.name}`"
           >
-            #{{ tag.name }}
+            <span class="nav-tag-name">#{{ tag.name }}</span>
             <span class="nav-count-pill">{{ tag.count }}</span>
-          </div>
+          </button>
         </template>
       </section>
     </template>
@@ -367,6 +377,12 @@ function gotoNote(n: PostLight) {
   padding: 4px 14px 8px 22px;
 }
 .nav-tag-row {
+  /* Button reset — the row is a <button> for keyboard/a11y but visually a row. */
+  background: transparent;
+  border: none;
+  text-align: left;
+  width: 100%;
+  font: inherit;
   padding: 3px 14px 3px 22px;
   font-size: 11.5px;
   color: var(--admin-muted);
@@ -374,4 +390,5 @@ function gotoNote(n: PostLight) {
   display: flex; align-items: center;
 }
 .nav-tag-row:hover { background: var(--admin-accent-soft); color: var(--admin-fg); }
+.nav-tag-name { flex: 1; }
 </style>
