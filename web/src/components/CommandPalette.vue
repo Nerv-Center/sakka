@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listPostsLight } from '@/api/client'
 import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { noteRoute } from '@/utils/note-paths'
 import { todayDateSlug } from '@/utils/daily-note'
+import { STORAGE_KEYS } from '@/utils/storage-keys'
 import type { PostEntry, PostLight, SpaceInfo } from '@/api/types'
 
 const props = defineProps<{
@@ -16,21 +17,37 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
+const route = useRoute()
 const { t } = useI18n()
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
 
-// ── Notes index ─────────────────────────────────────────────────────────────
+// ── Universal content index ──────────────────────────────────────────────────
+
+/** Known space kinds — anything else is treated as 'blog' */
+type SpaceKind = 'notes' | 'blog' | 'wiki'
+const KNOWN_KINDS: SpaceKind[] = ['notes', 'blog', 'wiki']
+
+function normalizeKind(raw: string): SpaceKind {
+  return (KNOWN_KINDS as string[]).includes(raw) ? (raw as SpaceKind) : 'blog'
+}
 
 interface PaletteNote extends PostLight {
   spaceSlug: string
   spaceName: string
+  spaceType: SpaceKind
 }
 
 const allNotes = ref<PaletteNote[]>([])
 const notesLoading = ref(false)
 
+/** ALL spaces (not just notes). Defensive: only recognized kinds are indexed. */
+const indexableSpaces = computed(() =>
+  props.spaces.filter(s => (KNOWN_KINDS as string[]).includes(s.space_type)),
+)
+
+/** Notes-only spaces kept for the Today's note / New note commands. */
 const notesSpaces = computed(() =>
   props.spaces.filter(s => s.space_type === 'notes'),
 )
@@ -40,9 +57,14 @@ async function indexAllNotes() {
   notesLoading.value = true
   try {
     const results = await Promise.allSettled(
-      notesSpaces.value.map(s =>
+      indexableSpaces.value.map(s =>
         listPostsLight(s.slug, { limit: 100 }).then(notes =>
-          notes.map((n): PaletteNote => ({ ...n, spaceSlug: s.slug, spaceName: s.name })),
+          notes.map((n): PaletteNote => ({
+            ...n,
+            spaceSlug: s.slug,
+            spaceName: s.name,
+            spaceType: normalizeKind(s.space_type),
+          })),
         ),
       ),
     )
@@ -57,6 +79,71 @@ async function indexAllNotes() {
   }
 }
 
+// ── Current kind detection ───────────────────────────────────────────────────
+
+/**
+ * Detect the kind of the currently active space by looking up
+ * route.params.space in the spaces prop. Returns null when not in a space
+ * context (dashboard, settings, etc.) or when the space slug is unknown.
+ */
+const currentKind = computed((): SpaceKind | null => {
+  const spaceParam = route.params.space
+  if (!spaceParam || typeof spaceParam !== 'string') return null
+  const match = props.spaces.find(s => s.slug === spaceParam)
+  if (!match) return null
+  return normalizeKind(match.space_type)
+})
+
+// ── Scope-lock ───────────────────────────────────────────────────────────────
+
+function readScopeLock(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.PALETTE_SCOPE_LOCK) === 'true'
+  } catch {
+    return false
+  }
+}
+
+const scopeLocked = ref<boolean>(readScopeLock())
+
+function toggleScopeLock() {
+  scopeLocked.value = !scopeLocked.value
+  try {
+    localStorage.setItem(STORAGE_KEYS.PALETTE_SCOPE_LOCK, String(scopeLocked.value))
+  } catch {
+    // storage unavailable — state lives in memory only
+  }
+}
+
+// Refresh scope-lock from storage each time the palette opens (onMounted covers first open).
+// The composable that opens the palette resets query each time, which is a natural hook;
+// but since palette is kept in DOM, we rely on the onMounted call below.
+
+const scopeLockLabel = computed((): string => {
+  if (!currentKind.value) return t('palette.scopeLock.all')
+  if (scopeLocked.value) {
+    const key = currentKind.value as keyof typeof t
+    return t(`palette.scopeLock.${currentKind.value}`)
+  }
+  return t('palette.scopeLock.all')
+})
+
+// ── Kind bonus for ranking ───────────────────────────────────────────────────
+
+function kindBonus(n: PaletteNote): number {
+  return currentKind.value !== null && n.spaceType === currentKind.value ? 10 : 0
+}
+
+/**
+ * Apply kind-first ordering on top of an already-ranked list.
+ * Within each kind-group (current vs other), existing relevance order is
+ * preserved (stable partition via sort-by-boolean is stable in V8).
+ */
+function applyKindBoost(ranked: PaletteNote[]): PaletteNote[] {
+  if (!currentKind.value) return ranked
+  return [...ranked].sort((a, b) => kindBonus(b) - kindBonus(a))
+}
+
 // ── Palette item types ───────────────────────────────────────────────────────
 
 interface PaletteItem {
@@ -64,6 +151,7 @@ interface PaletteItem {
   label: string
   description?: string
   icon: string
+  kindBadge?: string
   action: () => void
 }
 
@@ -116,6 +204,10 @@ const MAX_CREATE_SPACES = 2
 const MAX_NOTES_RESULTS = 8
 const MAX_NAV_RESULTS = 9   // full nav list is short
 
+function kindBadgeLabel(spaceType: SpaceKind): string {
+  return t(`palette.kindBadge.${spaceType}`)
+}
+
 function noteToItem(n: PaletteNote): PaletteItem {
   const categoryLabel = n.category_slug ? n.category_slug : ''
   return {
@@ -123,6 +215,7 @@ function noteToItem(n: PaletteNote): PaletteItem {
     label: n.title || n.slug,
     description: categoryLabel ? `${n.spaceName} / ${categoryLabel}` : n.spaceName,
     icon: 'i-carbon-document',
+    kindBadge: kindBadgeLabel(n.spaceType),
     action: () => {
       router.push(noteRoute(n.spaceSlug, n.category_slug, n.slug))
       emit('close')
@@ -131,6 +224,14 @@ function noteToItem(n: PaletteNote): PaletteItem {
 }
 
 // ── Grouped results computation ──────────────────────────────────────────────
+//
+// Note for future: `groupedResults` is accumulating multiple responsibilities:
+// universal indexing + kind-first ranking + #tag prefix mode + scope-lock
+// filtering + create-new-note generation + legacy posts-prop lookup. Each
+// addition so far has fit as a sequential branch. If 2-3 more modes/prefixes
+// land (e.g. '>command', ':graph', '[[note') this should be extracted into a
+// small search-mode dispatcher so groupedResults becomes a thin dispatcher
+// rather than a monolithic conditional chain.
 
 const groupedResults = computed((): GroupedResult[] => {
   const q = query.value.trim()
@@ -139,15 +240,22 @@ const groupedResults = computed((): GroupedResult[] => {
   let idx = 0
 
   if (!q) {
-    // ── Empty query: show recent notes + full nav ────────────────────────────
+    // ── Empty query: show recent content + full nav ──────────────────────────
 
-    // Notes section: top MAX_NOTES_RESULTS by recency
-    if (notesSpaces.value.length > 0) {
-      const recentNotes = allNotes.value.slice(0, MAX_NOTES_RESULTS).map(noteToItem)
-      if (recentNotes.length > 0) {
-        results.push({ label: t('palette.groups.notes'), startIndex: idx, items: recentNotes })
-        idx += recentNotes.length
-      }
+    // Apply scope-lock filter to the full sorted list
+    const candidateNotes = scopeLocked.value && currentKind.value !== null
+      ? allNotes.value.filter(n => n.spaceType === currentKind.value)
+      : allNotes.value
+
+    // Apply kind-boost to get current-kind first, then rest by recency
+    const sortedNotes = currentKind.value && !scopeLocked.value
+      ? applyKindBoost(candidateNotes)
+      : candidateNotes
+
+    const recentNotes = sortedNotes.slice(0, MAX_NOTES_RESULTS).map(noteToItem)
+    if (recentNotes.length > 0) {
+      results.push({ label: t('palette.groups.content'), startIndex: idx, items: recentNotes })
+      idx += recentNotes.length
     }
 
     // Navigation commands
@@ -160,7 +268,7 @@ const groupedResults = computed((): GroupedResult[] => {
     return results
   }
 
-  // ── With query: ranked notes + filtered commands ─────────────────────────
+  // ── With query: ranked content + filtered commands ───────────────────────
 
   // Prefix dispatch (single mode for now — `#tag`). When more prefixes land
   // (`>command`, `:graph`, `[[note`, etc.) extract a mode-router rather than
@@ -168,15 +276,26 @@ const groupedResults = computed((): GroupedResult[] => {
   const isTagMode = q.startsWith('#')
   const tagQuery = isTagMode ? q.slice(1) : q
 
-  // Notes: rank by tag when in tag mode, else by slug/title relevance.
+  // Apply scope-lock to universe before ranking
+  const universe = scopeLocked.value && currentKind.value !== null
+    ? allNotes.value.filter(n => n.spaceType === currentKind.value)
+    : allNotes.value
+
+  // Rank by tag when in tag mode, else by slug/title relevance.
   const rankedNotes = (isTagMode
-    ? rankPostsByTag(allNotes.value, tagQuery)
-    : rankPosts(allNotes.value, q)) as PaletteNote[]
-  const matchedNotes = rankedNotes.slice(0, MAX_NOTES_RESULTS)
+    ? rankPostsByTag(universe, tagQuery)
+    : rankPosts(universe, q)) as PaletteNote[]
+
+  // Apply kind-first boost (no-op when scope-locked, since universe is already filtered)
+  const boostedNotes = (isTagMode || scopeLocked.value)
+    ? rankedNotes
+    : applyKindBoost(rankedNotes)
+
+  const matchedNotes = boostedNotes.slice(0, MAX_NOTES_RESULTS)
 
   if (matchedNotes.length > 0) {
     results.push({
-      label: t('palette.groups.notesCount', { n: matchedNotes.length }),
+      label: t('palette.groups.contentCount', { n: matchedNotes.length }),
       startIndex: idx,
       items: matchedNotes.map(noteToItem),
     })
@@ -242,7 +361,7 @@ const groupedResults = computed((): GroupedResult[] => {
     }
     const byType = new Map<string, PaletteItem[]>()
     for (const p of props.posts) {
-      if (p.space && spaceTypeMap.get(p.space) === 'notes') continue // handled by notes section
+      if (p.space && spaceTypeMap.get(p.space) === 'notes') continue // handled by content section
       const matchText = [p.title, p.slug, p.space, p.category, ...p.tags]
         .join(' ').toLowerCase()
       if (!matchText.includes(qLower)) continue
@@ -315,10 +434,16 @@ function handleKeydown(e: KeyboardEvent) {
     if (item) { item.action(); emit('close') }
   } else if (e.key === 'Escape') {
     emit('close')
+  } else if ((e.metaKey || e.ctrlKey) && e.key === 'l') {
+    if (currentKind.value !== null) {
+      e.preventDefault()
+      toggleScopeLock()
+    }
   }
 }
 
 onMounted(() => {
+  scopeLocked.value = readScopeLock()
   inputRef.value?.focus()
   indexAllNotes()
 })
@@ -332,7 +457,7 @@ onMounted(() => {
 
       <!-- Panel -->
       <div class="relative w-full max-w-2xl mx-4 bg-white rounded-xl shadow-2xl overflow-hidden">
-        <!-- Search input -->
+        <!-- Search input row -->
         <div class="flex items-center px-4 border-b border-gray-100">
           <div class="i-carbon-search text-gray-400 text-lg shrink-0" />
           <input
@@ -343,9 +468,21 @@ onMounted(() => {
             class="flex-1 px-3 py-3.5 text-sm bg-transparent outline-none border-none"
             @keydown="handleKeydown"
           />
+          <!-- Scope-lock pill (only when a current kind is active) -->
+          <button
+            v-if="currentKind !== null"
+            class="shrink-0 ml-2 px-2 py-0.5 rounded text-[0.65rem] font-mono uppercase tracking-wide border transition-colors"
+            :class="scopeLocked
+              ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
+              : 'bg-gray-50 border-gray-200 text-gray-400 hover:text-gray-600'"
+            :title="scopeLocked ? 'Unlock scope (Ctrl+L)' : 'Lock to current kind (Ctrl+L)'"
+            @mousedown.prevent="toggleScopeLock"
+          >
+            {{ scopeLockLabel }}
+          </button>
           <div
             v-if="notesLoading"
-            class="i-carbon-circle-dash text-gray-300 text-base shrink-0 animate-spin"
+            class="i-carbon-circle-dash text-gray-300 text-base shrink-0 ml-2 animate-spin"
           />
         </div>
 
@@ -360,6 +497,7 @@ onMounted(() => {
                 v-for="(item, i) in group.items"
                 :id="`palette-item-${group.startIndex + i}`"
                 :key="item.id"
+                :data-testid="`palette-result-${group.startIndex + i}`"
                 class="w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer border-none transition-colors"
                 :class="group.startIndex + i === selectedIndex
                   ? 'bg-indigo-50 text-indigo-700'
@@ -375,6 +513,16 @@ onMounted(() => {
                 <span v-if="item.description" class="text-xs text-gray-400 shrink-0 ml-2 truncate max-w-[8rem]">
                   {{ item.description }}
                 </span>
+                <!-- Kind badge: subtle monospace chip on the right edge -->
+                <span
+                  v-if="item.kindBadge"
+                  class="kind-badge shrink-0 ml-1 px-1.5 py-px rounded text-[0.6rem] font-mono tracking-wide"
+                  :class="{
+                    'bg-blue-50 text-blue-400':   item.kindBadge === 'NOTE',
+                    'bg-amber-50 text-amber-500': item.kindBadge === 'POST',
+                    'bg-emerald-50 text-emerald-500': item.kindBadge === 'PAGE',
+                  }"
+                >{{ item.kindBadge }}</span>
               </button>
             </div>
           </template>

@@ -55,6 +55,9 @@ export const STORAGE_KEYS = {
   META_RAIL_NOTE_INFO_OPEN: 'sakka-meta-rail-note-info-open',
   META_RAIL_GRAPH_OPEN: 'sakka-meta-rail-graph-open',
 
+  // Command palette
+  PALETTE_SCOPE_LOCK: 'sakka:palette:scope-lock',
+
   // Navigator panel
   NAVIGATOR_OPEN: 'sakka:editor:navigator-open',
   NAVIGATOR_SECTIONS: 'sakka:navigator:sections',

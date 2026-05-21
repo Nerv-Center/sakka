@@ -242,11 +242,24 @@
       "navigation": "Navigation",
       "notes": "Notes",
       "notesCount": "Notes ({n})",
+      "content": "Content",
+      "contentCount": "Content ({n})",
       "commands": "Commands",
       "commandsCount": "Commands ({n})",
       "posts": "Posts",
       "wiki": "Wiki Pages",
       "spaces": "Spaces"
+    },
+    "kindBadge": {
+      "notes": "NOTE",
+      "blog": "POST",
+      "wiki": "PAGE"
+    },
+    "scopeLock": {
+      "all": "All",
+      "notes": "Notes only",
+      "blog": "Posts only",
+      "wiki": "Pages only"
     },
     "nav": {
       "dashboard": "Dashboard",

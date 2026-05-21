@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { nextTick } from 'vue'
@@ -8,9 +8,27 @@ import type { SpaceInfo, PostEntry, PostLight } from '@/api/types'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 
+// ── localStorage mock (happy-dom doesn't expose localStorage by default) ─────
+
+function makeLocalStorageMock(): Storage {
+  const store = new Map<string, string>()
+  return {
+    getItem:    (key: string) => store.get(key) ?? null,
+    setItem:    (key: string, value: string) => { store.set(key, String(value)) },
+    removeItem: (key: string) => { store.delete(key) },
+    clear:      () => { store.clear() },
+    get length() { return store.size },
+    key: (index: number) => [...store.keys()][index] ?? null,
+  }
+}
+
 const mockPush = vi.fn()
+
+// Route mock — start with no space param, overridable per test
+const mockRouteParams = { space: undefined as string | undefined }
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: mockPush }),
+  useRoute:  () => ({ params: mockRouteParams }),
 }))
 
 // Mock listPostsLight so tests don't hit the network
@@ -47,6 +65,7 @@ function makeNote(slug: string, title: string, category = 'general', updated_at 
 const blogSpace   = makeSpace('blog',    'My Blog', 'blog')
 const notesSpace1 = makeSpace('journal', 'Journal', 'notes')
 const notesSpace2 = makeSpace('ideas',   'Ideas',   'notes')
+const wikiSpace   = makeSpace('wiki',    'My Wiki',  'wiki')
 
 const journalNotes: PostLight[] = [
   makeNote('ownership',     'Ownership',         'lang',  3000),
@@ -56,6 +75,10 @@ const journalNotes: PostLight[] = [
 const ideasNotes: PostLight[] = [
   makeNote('idea-one', 'Big Idea',   'general', 2500),
   makeNote('idea-two', 'Small Idea', 'general', 500),
+]
+const blogPosts: PostLight[] = [
+  makeNote('post-alpha', 'Post Alpha', 'general', 4000),
+  makeNote('post-beta',  'Post Beta',  'general', 3500),
 ]
 
 // ── Mount helper ─────────────────────────────────────────────────────────────
@@ -79,6 +102,14 @@ describe('CommandPalette', () => {
     mockListPostsLight.mockClear()
     // Default: return empty for any space unless overridden
     mockListPostsLight.mockResolvedValue([])
+    // Reset route to no-space context
+    mockRouteParams.space = undefined
+    // Provide a fresh localStorage mock for each test (happy-dom doesn't expose it)
+    vi.stubGlobal('localStorage', makeLocalStorageMock())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   // ── Legacy "New note in <space>" behavior ────────────────────────────────
@@ -114,6 +145,37 @@ describe('CommandPalette', () => {
     expect(text).not.toContain('New note in')
   })
 
+  // ── Universal indexing ───────────────────────────────────────────────────
+
+  it('indexes posts from ALL space kinds (blog + notes + wiki), not just notes', async () => {
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'journal') return Promise.resolve(journalNotes)
+      if (slug === 'blog')    return Promise.resolve(blogPosts)
+      return Promise.resolve([])
+    })
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    expect(mockListPostsLight).toHaveBeenCalledWith('journal', expect.any(Object))
+    expect(mockListPostsLight).toHaveBeenCalledWith('blog',    expect.any(Object))
+
+    const text = wrapper.text()
+    expect(text).toContain('Ownership')
+    expect(text).toContain('Post Alpha')
+  })
+
+  it('does NOT index spaces with unrecognized kind', async () => {
+    const unknownSpace = makeSpace('custom', 'Custom', 'gallery')
+    mockListPostsLight.mockResolvedValue([])
+
+    mountPalette([unknownSpace])
+    await flushPromises()
+
+    // Should not have tried to fetch from an unrecognized-kind space
+    expect(mockListPostsLight).not.toHaveBeenCalledWith('custom', expect.any(Object))
+  })
+
   // ── Notes indexing on mount ──────────────────────────────────────────────
 
   it('indexes notes from all notes spaces on mount', async () => {
@@ -126,17 +188,15 @@ describe('CommandPalette', () => {
     const wrapper = mountPalette([blogSpace, notesSpace1, notesSpace2])
     await flushPromises()
 
-    // Both spaces should have been fetched
     expect(mockListPostsLight).toHaveBeenCalledWith('journal', expect.objectContaining({ limit: 100 }))
     expect(mockListPostsLight).toHaveBeenCalledWith('ideas',   expect.objectContaining({ limit: 100 }))
 
-    // Notes should appear in the Notes section
     const text = wrapper.text()
     expect(text).toContain('Ownership')
     expect(text).toContain('Big Idea')
   })
 
-  it('shows NOTES section with recent notes in empty-query state', async () => {
+  it('shows CONTENT section with recent posts in empty-query state', async () => {
     mockListPostsLight.mockImplementation((slug: string) => {
       if (slug === 'journal') return Promise.resolve(journalNotes)
       return Promise.resolve([])
@@ -146,19 +206,238 @@ describe('CommandPalette', () => {
     await flushPromises()
 
     const text = wrapper.text()
-    // Notes section header present
-    expect(text).toMatch(/Notes/i)
-    // Recent notes visible
+    expect(text).toMatch(/content/i)
     expect(text).toContain('Ownership')
     expect(text).toContain('Borrow Owner')
   })
 
-  it('hides NOTES section entirely when no notes spaces exist', async () => {
+  it('hides CONTENT section entirely when no indexable spaces exist', async () => {
+    const unknownSpace = makeSpace('custom', 'Custom', 'gallery')
+    const wrapper = mountPalette([unknownSpace])
+    await flushPromises()
+
+    expect(mockListPostsLight).not.toHaveBeenCalled()
+  })
+
+  // ── Kind-first ranking ───────────────────────────────────────────────────
+
+  it('shows notes-kind posts first when current route is a notes space', async () => {
+    // blog posts updated more recently but notes space is current
+    const recentBlogPost = makeNote('new-post', 'Very New Post', 'general', 9999)
+    const olderNote      = makeNote('old-note', 'Older Note',    'general', 1000)
+
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'blog')    return Promise.resolve([recentBlogPost])
+      if (slug === 'journal') return Promise.resolve([olderNote])
+      return Promise.resolve([])
+    })
+
+    mockRouteParams.space = 'journal'
+
+    const wrapper = mountPalette([blogSpace, notesSpace1])
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button[data-testid^="palette-result-"]')
+    const labels = buttons.map(b => {
+      const span = b.find('span.text-sm')
+      return span.exists() ? span.text() : b.text()
+    })
+
+    const noteIdx  = labels.findIndex(l => l.includes('Older Note'))
+    const postIdx  = labels.findIndex(l => l.includes('Very New Post'))
+    expect(noteIdx).toBeGreaterThanOrEqual(0)
+    expect(postIdx).toBeGreaterThanOrEqual(0)
+    // The older note should rank ABOVE the more recent blog post because current kind = notes
+    expect(noteIdx).toBeLessThan(postIdx)
+  })
+
+  it('shows blog-kind posts first when current route is a blog space', async () => {
+    const recentNote = makeNote('recent-note', 'Recent Note',  'general', 9999)
+    const olderPost  = makeNote('old-post',    'Older Post',   'general', 1000)
+
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'journal') return Promise.resolve([recentNote])
+      if (slug === 'blog')    return Promise.resolve([olderPost])
+      return Promise.resolve([])
+    })
+
+    mockRouteParams.space = 'blog'
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button[data-testid^="palette-result-"]')
+    const labels = buttons.map(b => {
+      const span = b.find('span.text-sm')
+      return span.exists() ? span.text() : b.text()
+    })
+
+    const noteIdx = labels.findIndex(l => l.includes('Recent Note'))
+    const postIdx = labels.findIndex(l => l.includes('Older Post'))
+    expect(noteIdx).toBeGreaterThanOrEqual(0)
+    expect(postIdx).toBeGreaterThanOrEqual(0)
+    // The older blog post should rank above the more recent note because current kind = blog
+    expect(postIdx).toBeLessThan(noteIdx)
+  })
+
+  it('uses unbiased recency ordering when no route space is active', async () => {
+    const note = makeNote('note-1', 'Older Note',  'general', 1000)
+    const post = makeNote('post-1', 'Newer Post',  'general', 9999)
+
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'journal') return Promise.resolve([note])
+      if (slug === 'blog')    return Promise.resolve([post])
+      return Promise.resolve([])
+    })
+
+    // No route space (admin dashboard, etc.)
+    mockRouteParams.space = undefined
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button[data-testid^="palette-result-"]')
+    const labels = buttons.map(b => {
+      const span = b.find('span.text-sm')
+      return span.exists() ? span.text() : b.text()
+    })
+
+    const noteIdx = labels.findIndex(l => l.includes('Older Note'))
+    const postIdx = labels.findIndex(l => l.includes('Newer Post'))
+    // Newer post should appear first (pure recency, no kind boost)
+    expect(postIdx).toBeLessThan(noteIdx)
+  })
+
+  // ── Kind badges ──────────────────────────────────────────────────────────
+
+  it('renders NOTE badge on notes-kind results', async () => {
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'journal') return Promise.resolve([makeNote('n', 'Note Title')])
+      return Promise.resolve([])
+    })
+
+    const wrapper = mountPalette([notesSpace1])
+    await flushPromises()
+
+    const badges = wrapper.findAll('span.kind-badge')
+    expect(badges.some(b => b.text() === 'NOTE')).toBe(true)
+  })
+
+  it('renders POST badge on blog-kind results', async () => {
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'blog') return Promise.resolve([makeNote('p', 'Post Title')])
+      return Promise.resolve([])
+    })
+
     const wrapper = mountPalette([blogSpace])
     await flushPromises()
 
-    // listPostsLight should not be called for a non-notes space
-    expect(mockListPostsLight).not.toHaveBeenCalled()
+    const badges = wrapper.findAll('span.kind-badge')
+    expect(badges.some(b => b.text() === 'POST')).toBe(true)
+  })
+
+  it('renders PAGE badge on wiki-kind results', async () => {
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'wiki') return Promise.resolve([makeNote('w', 'Wiki Page')])
+      return Promise.resolve([])
+    })
+
+    const wrapper = mountPalette([wikiSpace])
+    await flushPromises()
+
+    const badges = wrapper.findAll('span.kind-badge')
+    expect(badges.some(b => b.text() === 'PAGE')).toBe(true)
+  })
+
+  // ── Scope-lock ───────────────────────────────────────────────────────────
+
+  it('scope-lock toggle is hidden when no current space is active', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    mockRouteParams.space = undefined
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    // No scope-lock button should appear
+    const scopeBtn = wrapper.findAll('button').find(
+      b => b.text().includes('All') || b.text().includes('only'),
+    )
+    expect(scopeBtn).toBeUndefined()
+  })
+
+  it('scope-lock toggle is shown when a current space is active', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    mockRouteParams.space = 'journal'
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    const scopeBtn = wrapper.findAll('button').find(b => b.text().includes('All'))
+    expect(scopeBtn).toBeDefined()
+  })
+
+  it('scope-lock ON in notes space shows only notes results', async () => {
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'journal') return Promise.resolve(journalNotes)
+      if (slug === 'blog')    return Promise.resolve(blogPosts)
+      return Promise.resolve([])
+    })
+
+    mockRouteParams.space = 'journal'
+    localStorage.setItem('sakka:palette:scope-lock', 'true')
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('Ownership')          // notes — visible
+    expect(text).not.toContain('Post Alpha')     // blog  — filtered out
+  })
+
+  it('scope-lock ON in blog space shows only blog results', async () => {
+    mockListPostsLight.mockImplementation((slug: string) => {
+      if (slug === 'journal') return Promise.resolve(journalNotes)
+      if (slug === 'blog')    return Promise.resolve(blogPosts)
+      return Promise.resolve([])
+    })
+
+    mockRouteParams.space = 'blog'
+    localStorage.setItem('sakka:palette:scope-lock', 'true')
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('Post Alpha')     // blog — visible
+    expect(text).not.toContain('Ownership') // notes — filtered out
+  })
+
+  it('scope-lock toggle persists across palette closes (localStorage round-trip)', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    mockRouteParams.space = 'journal'
+
+    const wrapper = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+
+    // Should start unlocked
+    expect(localStorage.getItem('sakka:palette:scope-lock')).not.toBe('true')
+
+    // Click the scope toggle button
+    const scopeBtn = wrapper.findAll('button').find(b => b.text().includes('All'))
+    expect(scopeBtn).toBeDefined()
+    await scopeBtn!.trigger('mousedown')
+    await nextTick()
+
+    // Now persisted as true
+    expect(localStorage.getItem('sakka:palette:scope-lock')).toBe('true')
+
+    // A fresh mount should read the persisted value
+    const wrapper2 = mountPalette([notesSpace1, blogSpace])
+    await flushPromises()
+    const scopeBtn2 = wrapper2.findAll('button').find(
+      b => b.text().includes('only'),
+    )
+    expect(scopeBtn2).toBeDefined()
   })
 
   // ── Ranked filtering ─────────────────────────────────────────────────────
@@ -179,11 +458,10 @@ describe('CommandPalette', () => {
     const text = wrapper.text()
     expect(text).toContain('Ownership')
     expect(text).toContain('Borrow Owner')
-    // Daily note does not match "own"
     expect(text).not.toContain('Daily / 2026-05-21')
   })
 
-  it('shows NOTES section label with count when query is active', async () => {
+  it('shows CONTENT section label with count when query is active', async () => {
     mockListPostsLight.mockImplementation((slug: string) => {
       if (slug === 'journal') return Promise.resolve(journalNotes)
       return Promise.resolve([])
@@ -197,11 +475,11 @@ describe('CommandPalette', () => {
     await nextTick()
 
     const text = wrapper.text()
-    // Should show "Notes (2)" or similar — two notes match "own"
-    expect(text).toMatch(/notes.*2/i)
+    // Should show "Content (2)" — two notes match "own"
+    expect(text).toMatch(/content.*2/i)
   })
 
-  it('hides NOTES section when no notes match the query', async () => {
+  it('hides CONTENT section when no content matches the query', async () => {
     mockListPostsLight.mockImplementation((slug: string) => {
       if (slug === 'journal') return Promise.resolve(journalNotes)
       return Promise.resolve([])
@@ -214,7 +492,6 @@ describe('CommandPalette', () => {
     await input.setValue('zzznomatch')
     await nextTick()
 
-    // Notes section absent (no results)
     const buttons = wrapper.findAll('button')
     const noteButtons = buttons.filter(b =>
       ['Ownership', 'Borrow Owner', 'Daily'].some(t => b.text().includes(t)),
@@ -252,10 +529,8 @@ describe('CommandPalette', () => {
     await flushPromises()
 
     const text = wrapper.text()
-    // Notes from both spaces present
     expect(text).toContain('Ownership')
     expect(text).toContain('Big Idea')
-    // Both space names appear as sub-labels
     expect(text).toContain('Journal')
     expect(text).toContain('Ideas')
   })
@@ -294,7 +569,6 @@ describe('CommandPalette', () => {
     const buttons = wrapper.findAll('button')
     const labels = buttons.map(b => b.text())
     expect(labels.some(l => l.includes('New note in Ideas'))).toBe(true)
-    // Journal doesn't match "idea"
     expect(labels.some(l => l.includes('New note in Journal'))).toBe(false)
   })
 
@@ -311,7 +585,6 @@ describe('CommandPalette', () => {
     await flushPromises()
 
     const text = wrapper.text()
-    // Ideas notes still visible despite journal failing
     expect(text).toContain('Big Idea')
   })
 
