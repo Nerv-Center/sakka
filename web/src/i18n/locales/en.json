@@ -196,6 +196,11 @@
         "title": "Links from this note",
         "empty": "No links from this note."
       },
+      "graph": {
+        "title": "Graph",
+        "empty": "This note has no links yet.",
+        "youAreHere": "Current note"
+      },
       "noteInfo": {
         "title": "Note info",
         "slug": "Slug",
@@ -231,11 +236,14 @@
     }
   },
   "palette": {
-    "searchPlaceholder": "Search commands, posts, spaces…",
+    "searchPlaceholder": "Search notes, commands, spaces…",
     "noResults": "No results",
     "groups": {
       "navigation": "Navigation",
       "notes": "Notes",
+      "notesCount": "Notes ({n})",
+      "commands": "Commands",
+      "commandsCount": "Commands ({n})",
       "posts": "Posts",
       "wiki": "Wiki Pages",
       "spaces": "Spaces"
@@ -251,7 +259,9 @@
       "settings": "Settings",
       "viewSite": "View Site"
     },
-    "newNoteIn": "New note in {name}"
+    "newNoteIn": "New note in {name}",
+    "createNoteIn": "Create \"{query}\" in {name}",
+    "todaysNoteIn": "Today's note in {name}"
   },
   "contentPage": {
     "newPost": "New Post",
@@ -269,7 +279,14 @@
     "recent": "Recent",
     "categories": "Categories",
     "tags": "Tags",
-    "empty": "No notes yet"
+    "empty": "No notes yet",
+    "todaysNote": "Today's note"
+  },
+  "templates": {
+    "picker": {
+      "title": "Choose a template",
+      "blank": "Blank note"
+    }
   },
   "admin": {
     "theme": {

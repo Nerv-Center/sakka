@@ -5,10 +5,14 @@ import OutlinePanel from './OutlinePanel.vue'
 import BacklinksPanel from './BacklinksPanel.vue'
 import ForwardLinksPanel from './ForwardLinksPanel.vue'
 import NoteInfoSection from './NoteInfoSection.vue'
+import LocalGraphView from './LocalGraphView.vue'
 import { useForwardLinks } from '@/composables/useForwardLinks'
+import { useLocalGraph } from '@/composables/useLocalGraph'
+import { useEditorState } from '@/composables/useEditorState'
 import { getBacklinks } from '@/api/client'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import type { BacklinkRef } from '@/api/types'
+import type { SlugInfo } from '@/editor/resolveWikilinksFrontend'
 
 const props = defineProps<{
   body: string
@@ -26,6 +30,12 @@ const props = defineProps<{
   license?: string | null
   /** Site-level default license (from siteConfig). */
   defaultLicense?: string | null
+  /**
+   * Optional O(1) slug → info map for resolving forward link titles.
+   * Comes from useNotesEditor's slugInfoMap (Phase 3+). When absent, forward
+   * links are shown with slug-as-title and marked unresolved.
+   */
+  slugMap?: Map<string, SlugInfo>
 }>()
 
 const emit = defineEmits<{
@@ -66,6 +76,28 @@ const bodyRef = computed(() => props.body)
 const knownRef = computed(() => props.knownSlugs ?? new Set<string>())
 const { links: forwardLinks } = useForwardLinks(bodyRef, knownRef)
 
+// ── Local graph ───────────────────────────────────────────────────────────────
+
+// Title and category come from the singleton editor state (set by EditorPage).
+const es = useEditorState()
+const currentTitle    = computed(() => es.title.value)
+const currentCategory = computed(() => es.selectedCategory.value)
+const slugMapRef      = computed(() => props.slugMap ?? new Map<string, SlugInfo>())
+const forwardSlugsRef = computed(() => forwardLinks.value.map(l => l.slug))
+
+const { data: graphData } = useLocalGraph({
+  currentSlug:     computed(() => props.postSlug),
+  currentTitle,
+  currentCategory,
+  backlinks:       computed(() => backlinks.value),
+  forwardSlugs:    forwardSlugsRef,
+  slugMap:         slugMapRef,
+})
+
+const graphNodeCount = computed(
+  () => graphData.value.incoming.length + graphData.value.outgoing.length,
+)
+
 // ── Section open/closed state (persisted in localStorage) ────────────────────
 
 function loadBool(key: string, def: boolean): boolean {
@@ -80,11 +112,13 @@ function saveBool(key: string, val: boolean) {
 const outlineOpen      = ref(loadBool(STORAGE_KEYS.META_RAIL_OUTLINE_OPEN, true))
 const backlinksOpen    = ref(loadBool(STORAGE_KEYS.META_RAIL_BACKLINKS_OPEN, true))
 const forwardLinksOpen = ref(loadBool(STORAGE_KEYS.META_RAIL_FORWARD_LINKS_OPEN, true))
+const graphOpen        = ref(loadBool(STORAGE_KEYS.META_RAIL_GRAPH_OPEN, false))
 const noteInfoOpen     = ref(loadBool(STORAGE_KEYS.META_RAIL_NOTE_INFO_OPEN, false))
 
 watch(outlineOpen,      v => saveBool(STORAGE_KEYS.META_RAIL_OUTLINE_OPEN, v))
 watch(backlinksOpen,    v => saveBool(STORAGE_KEYS.META_RAIL_BACKLINKS_OPEN, v))
 watch(forwardLinksOpen, v => saveBool(STORAGE_KEYS.META_RAIL_FORWARD_LINKS_OPEN, v))
+watch(graphOpen,        v => saveBool(STORAGE_KEYS.META_RAIL_GRAPH_OPEN, v))
 watch(noteInfoOpen,     v => saveBool(STORAGE_KEYS.META_RAIL_NOTE_INFO_OPEN, v))
 
 // ── Event forwarding ─────────────────────────────────────────────────────────
@@ -208,6 +242,36 @@ function onNoteInfoDelete() {
           :links="forwardLinks"
           @navigate="onForwardNavigate"
           @create-new="onForwardCreateNew"
+        />
+      </div>
+    </section>
+
+    <!-- ── Local graph section ────────────────────────────────────────── -->
+    <section class="meta-section" data-testid="meta-section-graph">
+      <button
+        class="section-hdr"
+        :class="{ collapsed: !graphOpen }"
+        :aria-expanded="graphOpen"
+        :aria-controls="'meta-graph-body'"
+        @click="graphOpen = !graphOpen"
+      >
+        <span
+          class="chevron i-carbon-chevron-down"
+          :class="{ 'chevron-closed': !graphOpen }"
+          aria-hidden="true"
+        />
+        {{ t('editor.metaRail.graph.title') }}
+        <span v-if="graphNodeCount > 0" class="count">{{ graphNodeCount }}</span>
+      </button>
+      <div
+        v-if="graphOpen"
+        id="meta-graph-body"
+        class="section-body"
+        data-testid="meta-graph-body"
+      >
+        <LocalGraphView
+          :data="graphData"
+          @navigate="slug => emit('navigate', slug)"
         />
       </div>
     </section>

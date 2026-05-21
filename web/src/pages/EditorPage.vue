@@ -3,8 +3,9 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getPost, listSpaces, listCategories, listTags,
-  getPostHistory, getSettings, getThemeFile,
+  getPostHistory, getSettings, getThemeFile, createCategory,
 } from '@/api/client'
+import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
 import type { VersionEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import EditorStatusBar from '@/components/editor/EditorStatusBar.vue'
@@ -682,6 +683,79 @@ useEditorKeybindings({
   saveDraft, updatePublished,
 })
 
+// ── Daily note / 404 → new-post helpers ─────────────────────────────────────
+
+/**
+ * Returns true when the API error looks like a 404 "not found" response.
+ * The Sakka API throws `new Error(body.error)` — we match on the message.
+ */
+function isNotFoundError(e: unknown): boolean {
+  if (!(e instanceof Error)) return false
+  const msg = e.message.toLowerCase()
+  return msg.includes('not found') || msg.includes('404')
+}
+
+/**
+ * Retrieve the template body stored by NavigatorPanel/CommandPalette before
+ * routing to a new note, and clear it.
+ */
+function consumeTemplateBody(space: string, category: string, sl: string): string {
+  const key = `sakka:template-body:${space}/${category}/${sl}`
+  const value = sessionStorage.getItem(key) ?? ''
+  if (value) sessionStorage.removeItem(key)
+  return value
+}
+
+/**
+ * Enter "new note" mode for a slug that doesn't exist yet.
+ * - Infers the title from the slug (date title for daily notes, else the slug itself).
+ * - Applies a template body if one was stored in sessionStorage by the picker.
+ * - Resets the editor state so the user sees a fresh blank (or templated) note.
+ */
+function enterNewNoteMode(space: string, category: string, sl: string) {
+  const templateBody = consumeTemplateBody(space, category, sl)
+
+  selectedSpace.value = space
+  selectedCategory.value = category
+  // Keep slug ref set so effectiveSlug = sl (manual slug)
+  slug.value = ''
+  customSlug.value = sl
+  slugManuallyEdited.value = true
+  isNew.value = true
+
+  // Infer title
+  if (isDailyNoteSlug(sl) && category === 'daily') {
+    title.value = formatDateTitle(sl) ?? sl
+  } else {
+    title.value = sl
+  }
+
+  // Apply template body or the default Typst import header
+  const resolvedBody = templateBody || defaultBody
+  body.value = resolvedBody
+  setCmBody(resolvedBody)
+
+  postModified.value = null
+  error.value = ''
+  takeSnapshot()
+}
+
+/**
+ * Ensure the 'daily' category exists in the given space before creating a
+ * new daily note. Silently ignores errors (race condition — category already
+ * created by another concurrent request is fine).
+ */
+async function ensureDailyCategoryExists(space: string) {
+  const exists = categories.value.some(c => c.slug === 'daily')
+  if (exists) return
+  try {
+    await createCategory(space, { name: 'Daily' })
+    categories.value = await listCategories(space)
+  } catch {
+    // Either already exists or failed — let the save surface any real error
+  }
+}
+
 // --- Load ---
 let ready = false
 onMounted(async () => {
@@ -696,11 +770,24 @@ onMounted(async () => {
     }
 
     if (paramSpace && paramCategory && paramSlug) {
-      const post = await getPost(paramSpace, paramCategory, paramSlug)
-      loadPost(post, paramSlug)
-      postModified.value = post.modified ?? null
-      draftAutosave.setServerHash(post.title, post.body)
-      takeSnapshot()
+      try {
+        const post = await getPost(paramSpace, paramCategory, paramSlug)
+        loadPost(post, paramSlug)
+        postModified.value = post.modified ?? null
+        draftAutosave.setServerHash(post.title, post.body)
+        takeSnapshot()
+      } catch (fetchErr: unknown) {
+        if (isNotFoundError(fetchErr)) {
+          // Note doesn't exist yet — enter new-post mode with the slug pre-filled.
+          // For daily notes, also ensure the 'daily' category exists.
+          if (paramCategory === 'daily') {
+            await ensureDailyCategoryExists(paramSpace)
+          }
+          enterNewNoteMode(paramSpace, paramCategory, paramSlug)
+        } else {
+          throw fetchErr  // Re-throw non-404 errors to the outer catch
+        }
+      }
     }
 
     draftAutosave.loadDraft()
@@ -761,7 +848,15 @@ watch(
       takeSnapshot()
       error.value = ''
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to load')
+      if (isNotFoundError(e)) {
+        // Note doesn't exist yet — gracefully enter new-post mode.
+        if (c === 'daily') {
+          await ensureDailyCategoryExists(s)
+        }
+        enterNewNoteMode(s, c, sl)
+      } else {
+        error.value = toErrorMessage(e, 'Failed to load')
+      }
     }
   },
 )
@@ -877,6 +972,7 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         :license="license"
         :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
@@ -1079,6 +1175,7 @@ async function loadHistory() {
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
         />
         <OutlinePanel
@@ -1229,6 +1326,7 @@ async function loadHistory() {
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
         />
         <OutlinePanel
@@ -1257,6 +1355,7 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         :license="license"
         :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
@@ -1287,6 +1386,7 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         :license="license"
         :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"

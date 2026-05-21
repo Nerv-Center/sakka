@@ -6,6 +6,7 @@ import EditorMetaRail from './EditorMetaRail.vue'
 import OutlinePanel from './OutlinePanel.vue'
 import BacklinksPanel from './BacklinksPanel.vue'
 import ForwardLinksPanel from './ForwardLinksPanel.vue'
+import LocalGraphView from './LocalGraphView.vue'
 import type { BacklinkRef } from '@/api/types'
 
 // ── Mock API client ──────────────────────────────────────────────────────────
@@ -192,5 +193,74 @@ describe('EditorMetaRail — navigate emit forwarding', () => {
     const emitted = w.emitted()['navigate']
     expect(emitted).toBeTruthy()
     expect(emitted![0]).toEqual(['ownership', 'rust'])
+  })
+})
+
+// ── Graph section tests ───────────────────────────────────────────────────────
+
+describe('EditorMetaRail — graph section', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockGetBacklinks.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders graph section header', async () => {
+    const w = mount(EditorMetaRail, { props: makeProps(), global: globalPlugins })
+    await flushPromises()
+    expect(w.find('[data-testid="meta-section-graph"]').exists()).toBe(true)
+  })
+
+  it('graph section is collapsed by default (LocalGraphView not mounted)', async () => {
+    const w = mount(EditorMetaRail, { props: makeProps(), global: globalPlugins })
+    await flushPromises()
+    expect(w.find('[data-testid="meta-graph-body"]').exists()).toBe(false)
+    expect(w.findComponent(LocalGraphView).exists()).toBe(false)
+  })
+
+  it('clicking graph section header expands it and mounts LocalGraphView', async () => {
+    const w = mount(EditorMetaRail, { props: makeProps(), global: globalPlugins })
+    await flushPromises()
+    const hdr = w.find('[data-testid="meta-section-graph"] .section-hdr')
+    await hdr.trigger('click')
+    expect(w.find('[data-testid="meta-graph-body"]').exists()).toBe(true)
+    expect(w.findComponent(LocalGraphView).exists()).toBe(true)
+  })
+
+  it('persists graph section open state across re-mounts', async () => {
+    const ls = createLocalStorageMock()
+    vi.stubGlobal('localStorage', ls)
+
+    // Mount and open the graph section
+    const w1 = mount(EditorMetaRail, { props: makeProps(), global: globalPlugins })
+    await flushPromises()
+    const hdr = w1.find('[data-testid="meta-section-graph"] .section-hdr')
+    await hdr.trigger('click')
+    expect(w1.find('[data-testid="meta-graph-body"]').exists()).toBe(true)
+
+    w1.unmount()
+    const w2 = mount(EditorMetaRail, { props: makeProps(), global: globalPlugins })
+    await flushPromises()
+    expect(w2.find('[data-testid="meta-graph-body"]').exists()).toBe(true)
+  })
+
+  it('navigate from LocalGraphView bubbles up through EditorMetaRail', async () => {
+    const w = mount(EditorMetaRail, { props: makeProps(), global: globalPlugins })
+    await flushPromises()
+
+    // Open the graph section
+    const hdr = w.find('[data-testid="meta-section-graph"] .section-hdr')
+    await hdr.trigger('click')
+
+    const graphView = w.findComponent(LocalGraphView)
+    expect(graphView.exists()).toBe(true)
+    await graphView.vm.$emit('navigate', 'some-note')
+    const emitted = w.emitted()['navigate']
+    expect(emitted).toBeTruthy()
+    expect(emitted![0]).toEqual(['some-note'])
   })
 })

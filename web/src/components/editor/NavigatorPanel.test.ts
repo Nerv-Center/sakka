@@ -10,10 +10,14 @@ import type { PostLight, CategoryInfo, TagInfo, SpaceInfo } from '@/api/types'
 vi.mock('@/api/client', () => ({
   listCategories: vi.fn(),
   listPostsLight: vi.fn(),
+  createCategory: vi.fn(),
+  listPosts: vi.fn(),
+  getPost: vi.fn(),
 }))
-import { listCategories, listPostsLight } from '@/api/client'
+import { listCategories, listPostsLight, createCategory } from '@/api/client'
 const mockListCategories = vi.mocked(listCategories)
 const mockListPostsLight = vi.mocked(listPostsLight)
+const mockCreateCategory = vi.mocked(createCategory)
 
 // ── Mock vue-router ──────────────────────────────────────────────────────────
 const mockPush = vi.fn()
@@ -616,5 +620,89 @@ describe('NavigatorPanel — tags', () => {
 
     const search = w.find('[data-testid="nav-search-input"]').element as HTMLInputElement
     expect(search.value).toBe('#rust')
+  })
+})
+
+describe('NavigatorPanel — Today\'s note button', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = []
+    mockListCategories.mockResolvedValue(makeCategories())
+    mockListPostsLight.mockResolvedValue([])
+    mockPush.mockClear()
+    mockCreateCategory.mockClear()
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders the Today\'s note button', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+    expect(w.find('[data-testid="nav-today-note"]').exists()).toBe(true)
+  })
+
+  it('clicking Today\'s note pushes to /write/<space>/daily/<YYYY-MM-DD>', async () => {
+    // daily category already exists — no need to create it
+    mockListCategories.mockResolvedValue([
+      { slug: 'daily', name: 'Daily', description: null, icon: null, color: null, post_count: 0 },
+    ])
+    // useTemplates fetches listPosts for _templates — mock to return empty
+    vi.mocked(await import('@/api/client')).listPosts = vi.fn().mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-today-note"]').trigger('click')
+    await flushPromises()
+
+    // Should push to /write/notes/daily/YYYY-MM-DD
+    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/write\/notes\/daily\/\d{4}-\d{2}-\d{2}$/))
+  })
+
+  it('creates the daily category if it does not exist', async () => {
+    // daily category NOT in the list
+    mockListCategories.mockResolvedValue([])
+    mockCreateCategory.mockResolvedValue(
+      { slug: 'daily', name: 'Daily', description: null, icon: null, color: null, post_count: 0 }
+    )
+    vi.mocked(await import('@/api/client')).listPosts = vi.fn().mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-today-note"]').trigger('click')
+    await flushPromises()
+
+    expect(mockCreateCategory).toHaveBeenCalledWith('notes', { name: 'Daily' })
+  })
+
+  it('still routes even if createCategory fails (graceful)', async () => {
+    mockListCategories.mockResolvedValue([])
+    mockCreateCategory.mockRejectedValue(new Error('Already exists'))
+    vi.mocked(await import('@/api/client')).listPosts = vi.fn().mockResolvedValue([])
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'notes' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    await w.find('[data-testid="nav-today-note"]').trigger('click')
+    await flushPromises()
+
+    // Still navigates
+    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/daily\/\d{4}-\d{2}-\d{2}$/))
   })
 })
