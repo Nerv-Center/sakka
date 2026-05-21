@@ -231,11 +231,14 @@
     }
   },
   "palette": {
-    "searchPlaceholder": "Search commands, posts, spaces…",
+    "searchPlaceholder": "Search notes, commands, spaces…",
     "noResults": "No results",
     "groups": {
       "navigation": "Navigation",
       "notes": "Notes",
+      "notesCount": "Notes ({n})",
+      "commands": "Commands",
+      "commandsCount": "Commands ({n})",
       "posts": "Posts",
       "wiki": "Wiki Pages",
       "spaces": "Spaces"
@@ -251,7 +254,8 @@
       "settings": "Settings",
       "viewSite": "View Site"
     },
-    "newNoteIn": "New note in {name}"
+    "newNoteIn": "New note in {name}",
+    "createNoteIn": "Create \"{query}\" in {name}"
   },
   "contentPage": {
     "newPost": "New Post",
