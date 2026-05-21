@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { listPostsLight } from '@/api/client'
 import { rankPosts } from '@/utils/rank-posts'
 import { noteRoute } from '@/utils/note-paths'
+import { todayDateSlug } from '@/utils/daily-note'
 import type { PostEntry, PostLight, SpaceInfo } from '@/api/types'
 
 const props = defineProps<{
@@ -96,6 +97,19 @@ const newNoteItems = computed((): PaletteItem[] =>
   })),
 )
 
+const todaysNoteItems = computed((): PaletteItem[] =>
+  notesSpaces.value.map(s => ({
+    id: `todays-note-${s.slug}`,
+    label: t('palette.todaysNoteIn', { name: s.name }),
+    description: s.slug,
+    icon: 'i-carbon-calendar',
+    action: () => {
+      router.push(noteRoute(s.slug, 'daily', todayDateSlug()))
+      emit('close')
+    },
+  })),
+)
+
 // ── "Create new" suggestion items (shown when query has no exact match) ───────
 
 const MAX_CREATE_SPACES = 2
@@ -137,7 +151,7 @@ const groupedResults = computed((): GroupedResult[] => {
     }
 
     // Navigation commands
-    const allNavItems = [...navItems.value, ...newNoteItems.value]
+    const allNavItems = [...navItems.value, ...todaysNoteItems.value, ...newNoteItems.value]
     if (allNavItems.length) {
       results.push({ label: t('palette.groups.commands'), startIndex: idx, items: allNavItems })
       idx += allNavItems.length
@@ -171,7 +185,12 @@ const groupedResults = computed((): GroupedResult[] => {
     item => item.label.toLowerCase().includes(qLower) || (item.description ?? '').toLowerCase().includes(qLower),
   )
 
-  const commandItems = [...navFiltered, ...newNoteFiltered]
+  // Today's note items filtered by substring
+  const todaysNoteFiltered = todaysNoteItems.value.filter(
+    item => item.label.toLowerCase().includes(qLower) || (item.description ?? '').toLowerCase().includes(qLower),
+  )
+
+  const commandItems = [...navFiltered, ...todaysNoteFiltered, ...newNoteFiltered]
 
   // Also add "Create note '<query>' in <space>" entries for each notes space
   // (capped at MAX_CREATE_SPACES) — shown when no exact slug match

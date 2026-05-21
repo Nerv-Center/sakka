@@ -314,4 +314,50 @@ describe('CommandPalette', () => {
     // Ideas notes still visible despite journal failing
     expect(text).toContain('Big Idea')
   })
+
+  // ── Today's note command ─────────────────────────────────────────────────
+
+  it('shows "Today\'s note in <space>" for each notes space with empty query', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    const wrapper = mountPalette([blogSpace, notesSpace1, notesSpace2])
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain("Today's note in Journal")
+    expect(text).toContain("Today's note in Ideas")
+    expect(text).not.toContain("Today's note in My Blog")
+  })
+
+  it('routes to /write/<space>/daily/<YYYY-MM-DD> when Today\'s note is clicked', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    const wrapper = mountPalette([notesSpace1])
+    await flushPromises()
+
+    const btn = wrapper.findAll('button').find(b => b.text().includes("Today's note in Journal"))
+    expect(btn).toBeDefined()
+    await btn!.trigger('mousedown')
+    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/write\/journal\/daily\/\d{4}-\d{2}-\d{2}$/))
+  })
+
+  it('Today\'s note command appears when filtering by "today"', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    const wrapper = mountPalette([notesSpace1])
+    await flushPromises()
+
+    const input = wrapper.find('input')
+    await input.setValue('today')
+    await nextTick()
+
+    const text = wrapper.text()
+    expect(text).toContain("Today's note in Journal")
+  })
+
+  it('Today\'s note command does not appear when there are no notes spaces', async () => {
+    mockListPostsLight.mockResolvedValue([])
+    const wrapper = mountPalette([blogSpace])
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).not.toContain("Today's note")
+  })
 })

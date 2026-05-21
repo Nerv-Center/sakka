@@ -255,7 +255,8 @@
       "viewSite": "View Site"
     },
     "newNoteIn": "New note in {name}",
-    "createNoteIn": "Create \"{query}\" in {name}"
+    "createNoteIn": "Create \"{query}\" in {name}",
+    "todaysNoteIn": "Today's note in {name}"
   },
   "contentPage": {
     "newPost": "New Post",
@@ -273,7 +274,14 @@
     "recent": "Recent",
     "categories": "Categories",
     "tags": "Tags",
-    "empty": "No notes yet"
+    "empty": "No notes yet",
+    "todaysNote": "Today's note"
+  },
+  "templates": {
+    "picker": {
+      "title": "Choose a template",
+      "blank": "Blank note"
+    }
   },
   "admin": {
     "theme": {
