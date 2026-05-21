@@ -4,11 +4,14 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 import { useEditorState } from '@/composables/useEditorState'
-import { listCategories } from '@/api/client'
+import { useTemplates } from '@/composables/useTemplates'
+import { listCategories, createCategory } from '@/api/client'
 import type { CategoryInfo, PostLight } from '@/api/types'
 import { noteRoute } from '@/utils/note-paths'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { rankPosts } from '@/utils/rank-posts'
+import { todayDateSlug } from '@/utils/daily-note'
+import TemplatePickerModal from './TemplatePickerModal.vue'
 
 const props = defineProps<{
   spaceSlug: string
@@ -27,6 +30,74 @@ const { allSpaces } = useEditorState()
 
 const spaceSlugRef = computed(() => props.spaceSlug)
 const cache = useSpaceNotesCache(spaceSlugRef)
+
+// ── Templates ─────────────────────────────────────────────────────────────────
+const { templates, loaded: templatesLoaded, refresh: refreshTemplates } = useTemplates(spaceSlugRef)
+
+// Load templates once on mount / space change so the picker is ready
+watch(spaceSlugRef, () => refreshTemplates(), { immediate: true })
+
+// Template picker state
+const showTemplatePicker = ref(false)
+/** Body to inject when the picker resolves. Null means not pending. */
+const pendingPickerRoute = ref<{ category: string; slug: string } | null>(null)
+
+async function ensureCategoryExists(categorySlug: string, categoryName: string): Promise<void> {
+  // Check if the category already exists in the loaded list
+  const exists = categories.value.some(c => c.slug === categorySlug)
+  if (exists) return
+  try {
+    await createCategory(props.spaceSlug, { name: categoryName })
+    // Reload category list so subsequent saves don't re-create it
+    categories.value = await listCategories(props.spaceSlug)
+  } catch {
+    // If it already exists server-side (race), that's fine
+  }
+}
+
+/**
+ * Open the route, optionally showing the template picker first.
+ * - If templates are not loaded yet, route directly (no picker).
+ * - If the template list is empty, route directly (no picker).
+ * - If templates are available, show the picker and wait for selection.
+ */
+function openWithOptionalPicker(category: string, slug: string) {
+  if (!templatesLoaded.value || templates.value.length === 0) {
+    router.push(noteRoute(props.spaceSlug, category, slug))
+    return
+  }
+  pendingPickerRoute.value = { category, slug }
+  showTemplatePicker.value = true
+}
+
+function onPickerSelect(body: string) {
+  showTemplatePicker.value = false
+  const route = pendingPickerRoute.value
+  pendingPickerRoute.value = null
+  if (!route) return
+  // Pass the template body via sessionStorage so EditorPage can pick it up.
+  // This avoids coupling NavigatorPanel to EditorPage's internals.
+  if (body) {
+    const key = `sakka:template-body:${props.spaceSlug}/${route.category}/${route.slug}`
+    sessionStorage.setItem(key, body)
+  }
+  router.push(noteRoute(props.spaceSlug, route.category, route.slug))
+}
+
+function onPickerClose() {
+  showTemplatePicker.value = false
+  pendingPickerRoute.value = null
+}
+
+// ── Today's note ──────────────────────────────────────────────────────────────
+const DAILY_CATEGORY_SLUG = 'daily'
+const DAILY_CATEGORY_NAME = 'Daily'
+
+async function goTodayNote() {
+  const slug = todayDateSlug()
+  await ensureCategoryExists(DAILY_CATEGORY_SLUG, DAILY_CATEGORY_NAME)
+  openWithOptionalPicker(DAILY_CATEGORY_SLUG, slug)
+}
 
 const spaceName = computed(() => {
   const s = allSpaces.value.find(x => x.slug === props.spaceSlug)
@@ -145,6 +216,18 @@ function gotoNote(n: PostLight) {
       <span class="nav-count">{{ t('navigator.noteCount', { n: cache.notes.value.length }) }}</span>
     </header>
 
+    <!-- Today's note shortcut -->
+    <div class="nav-today">
+      <button
+        class="nav-today-btn"
+        data-testid="nav-today-note"
+        @click="goTodayNote"
+      >
+        <span class="i-carbon-calendar" />
+        <span>{{ t('navigator.todaysNote') }}</span>
+      </button>
+    </div>
+
     <!-- Search -->
     <div class="nav-search">
       <input
@@ -155,6 +238,14 @@ function gotoNote(n: PostLight) {
         data-testid="nav-search-input"
       />
     </div>
+
+    <!-- Template picker modal -->
+    <TemplatePickerModal
+      v-if="showTemplatePicker"
+      :templates="templates"
+      @select="onPickerSelect"
+      @close="onPickerClose"
+    />
 
     <!-- Filtered results when searching -->
     <div v-if="isFiltering" class="nav-section" data-testid="nav-results">
@@ -274,6 +365,35 @@ function gotoNote(n: PostLight) {
   color: var(--admin-muted);
   margin-left: auto;
 }
+.nav-today {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--admin-border);
+  flex-shrink: 0;
+}
+.nav-today-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--admin-fg);
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.nav-today-btn:hover {
+  background: var(--admin-accent-soft);
+}
+.nav-today-btn [class^="i-carbon-"] {
+  font-size: 13px;
+  color: var(--admin-accent);
+  flex-shrink: 0;
+}
+
 .nav-search {
   padding: 8px 12px;
   border-bottom: 1px solid var(--admin-border);
