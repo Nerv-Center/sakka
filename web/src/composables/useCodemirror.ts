@@ -438,6 +438,16 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     })
   }
 
+  /** Replace the editor's document content. Used when switching to a different
+   *  post within the same EditorPage mount (route change without re-mount). */
+  function setBody(content: string) {
+    const view = editorView.value
+    if (!view) return
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: content },
+    })
+  }
+
   function destroy() {
     stopHoverHighlighter()
     stopHoverTabsFn?.()
@@ -449,6 +459,6 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   return {
     editorRef, editorView, cursorPos,
     wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck,
-    init, resetBaseline, destroy,
+    init, resetBaseline, setBody, destroy,
   }
 }

@@ -226,7 +226,7 @@ const draftAutosave = useDraftAutosave({
 const { pendingDraft, scheduleAutosave } = draftAutosave
 
 // --- CodeMirror ---
-const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck, init: initCM, resetBaseline, destroy: destroyCM } = useCodemirror({
+const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck, init: initCM, resetBaseline, setBody: setCmBody, destroy: destroyCM } = useCodemirror({
   body,
   onDocChanged() {
     scheduleAutosave()
@@ -738,6 +738,33 @@ onMounted(async () => {
     }
   }
 })
+
+// Route-change reload — when the user navigates to a different note within
+// the SAME EditorPage mount (e.g. clicking a NavigatorPanel row or Cmd-clicking
+// a [[wikilink]]), Vue Router reuses this component and onMounted does NOT
+// re-fire. We need to manually re-load the post and refresh the editor body.
+watch(
+  () => [route.params.space, route.params.category, route.params.slug] as const,
+  async ([s, c, sl]) => {
+    if (typeof s !== 'string' || typeof c !== 'string' || typeof sl !== 'string') return
+    // Skip if route is already loaded (avoid double-load on initial onMounted)
+    if (s === selectedSpace.value && c === selectedCategory.value && sl === slug.value) return
+    try {
+      selectedSpace.value = s
+      selectedCategory.value = c
+      slug.value = sl
+      const post = await getPost(s, c, sl)
+      loadPost(post, sl)
+      postModified.value = post.modified ?? null
+      draftAutosave.setServerHash(post.title, post.body)
+      setCmBody(post.body)
+      takeSnapshot()
+      error.value = ''
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to load')
+    }
+  },
+)
 
 // When space changes, reload categories
 watch(selectedSpace, async (sb) => {
