@@ -1,0 +1,181 @@
+//! Draft sharing: per-user explicit read access to a draft post.
+//!
+//! A `post_shares` row grants the named user read-only visibility of a
+//! specific post regardless of its `visibility` / `draft` flags. Rows are
+//! added by the post's author via the editor UI and removed on publish
+//! or explicit revocation.
+
+use anyhow::Result;
+use super::{Pool, q};
+
+/// Share a draft post with a specific user.
+pub async fn add(
+    pool:          &Pool,
+    space_slug:    &str,
+    category_slug: &str,
+    post_slug:     &str,
+    user_id:       i64,
+) -> Result<()> {
+    sqlx::query(&q(
+        "INSERT INTO post_shares (space_slug, category_slug, post_slug, user_id)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (space_slug, category_slug, post_slug, user_id) DO NOTHING",
+    ))
+    .bind(space_slug)
+    .bind(category_slug)
+    .bind(post_slug)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Revoke a share for a specific user.
+pub async fn remove(
+    pool:          &Pool,
+    space_slug:    &str,
+    category_slug: &str,
+    post_slug:     &str,
+    user_id:       i64,
+) -> Result<()> {
+    sqlx::query(&q(
+        "DELETE FROM post_shares
+         WHERE space_slug = $1 AND category_slug = $2 AND post_slug = $3 AND user_id = $4",
+    ))
+    .bind(space_slug)
+    .bind(category_slug)
+    .bind(post_slug)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Returns true when `user_id` has an explicit share for this post.
+pub async fn is_shared_with(
+    pool:          &Pool,
+    space_slug:    &str,
+    category_slug: &str,
+    post_slug:     &str,
+    user_id:       i64,
+) -> Result<bool> {
+    let row: (i64,) = sqlx::query_as(&q(
+        "SELECT COUNT(*) FROM post_shares
+         WHERE space_slug = $1 AND category_slug = $2 AND post_slug = $3 AND user_id = $4",
+    ))
+    .bind(space_slug)
+    .bind(category_slug)
+    .bind(post_slug)
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(row.0 > 0)
+}
+
+/// Remove all shares for a post (e.g. when it is published).
+pub async fn remove_all_for_post(
+    pool:          &Pool,
+    space_slug:    &str,
+    category_slug: &str,
+    post_slug:     &str,
+) -> Result<()> {
+    sqlx::query(&q(
+        "DELETE FROM post_shares
+         WHERE space_slug = $1 AND category_slug = $2 AND post_slug = $3",
+    ))
+    .bind(space_slug)
+    .bind(category_slug)
+    .bind(post_slug)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::init_in_memory;
+
+    async fn setup() -> Pool {
+        init_in_memory().await.unwrap()
+    }
+
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
+        crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
+            .await
+            .unwrap()
+    }
+
+    async fn make_post(pool: &Pool, space: &str, category: &str, slug: &str, user_id: i64) {
+        // Insert the space and category so FK constraints pass.
+        let _ = sqlx::query("INSERT OR IGNORE INTO spaces (slug, name, visibility) VALUES (?, ?, 'public')")
+            .bind(space)
+            .bind(space)
+            .execute(pool)
+            .await;
+        let _ = sqlx::query("INSERT OR IGNORE INTO categories (space, slug, name) VALUES (?, ?, ?)")
+            .bind(space)
+            .bind(category)
+            .bind(category)
+            .execute(pool)
+            .await;
+        crate::posts::upsert(pool, &crate::posts::PostRow {
+            space: space.into(), category: category.into(), slug: slug.into(),
+            title: "Test".into(), date: "2026-01-01".into(),
+            summary: None, draft: true, sticky: false,
+            visibility: "private".into(), publish_at: None,
+            content_type: "note".into(), parent: None,
+            tags: "[]".into(), file_mtime: 0,
+            author_id: Some(user_id), license: None, cover: None,
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn add_and_check_shared() {
+        let pool = setup().await;
+        let uid = make_user(&pool, "alice").await;
+        make_post(&pool, "notes", "general", "my-draft", uid).await;
+
+        assert!(!is_shared_with(&pool, "notes", "general", "my-draft", uid).await.unwrap());
+        add(&pool, "notes", "general", "my-draft", uid).await.unwrap();
+        assert!(is_shared_with(&pool, "notes", "general", "my-draft", uid).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn add_is_idempotent() {
+        let pool = setup().await;
+        let uid = make_user(&pool, "bob").await;
+        make_post(&pool, "notes", "general", "draft2", uid).await;
+
+        add(&pool, "notes", "general", "draft2", uid).await.unwrap();
+        add(&pool, "notes", "general", "draft2", uid).await.unwrap(); // no error
+        assert!(is_shared_with(&pool, "notes", "general", "draft2", uid).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn remove_revokes_access() {
+        let pool = setup().await;
+        let uid = make_user(&pool, "carol").await;
+        make_post(&pool, "notes", "general", "draft3", uid).await;
+
+        add(&pool, "notes", "general", "draft3", uid).await.unwrap();
+        remove(&pool, "notes", "general", "draft3", uid).await.unwrap();
+        assert!(!is_shared_with(&pool, "notes", "general", "draft3", uid).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn remove_all_for_post_clears_shares() {
+        let pool = setup().await;
+        let u1 = make_user(&pool, "u1").await;
+        let u2 = make_user(&pool, "u2").await;
+        make_post(&pool, "notes", "general", "shared-post", u1).await;
+
+        add(&pool, "notes", "general", "shared-post", u1).await.unwrap();
+        add(&pool, "notes", "general", "shared-post", u2).await.unwrap();
+
+        remove_all_for_post(&pool, "notes", "general", "shared-post").await.unwrap();
+
+        assert!(!is_shared_with(&pool, "notes", "general", "shared-post", u1).await.unwrap());
+        assert!(!is_shared_with(&pool, "notes", "general", "shared-post", u2).await.unwrap());
+    }
+}

@@ -9,6 +9,7 @@ use axum::Router;
 
 use crate::serve::AppState;
 
+pub mod access;
 pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;

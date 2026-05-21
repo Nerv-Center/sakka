@@ -26,6 +26,7 @@ pub mod pages;
 pub mod passkeys;
 pub mod permissions;
 pub mod post_access;
+pub mod post_shares;
 pub mod posts;
 pub mod search;
 pub mod sessions;
