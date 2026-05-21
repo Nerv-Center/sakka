@@ -196,6 +196,11 @@
         "title": "Links from this note",
         "empty": "No links from this note."
       },
+      "graph": {
+        "title": "Graph",
+        "empty": "This note has no links yet.",
+        "youAreHere": "Current note"
+      },
       "noteInfo": {
         "title": "Note info",
         "slug": "Slug",
