@@ -3,7 +3,7 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightWhitespace } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { vim } from '@replit/codemirror-vim'
-import { autocompletion, closeBrackets, closeBracketsKeymap, type CompletionSource } from '@codemirror/autocomplete'
+import { closeBrackets, closeBracketsKeymap, type CompletionSource } from '@codemirror/autocomplete'
 import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { lintGutter } from '@codemirror/lint'
@@ -129,8 +129,18 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   const tabKeymapCompartment = new Compartment()
   const vimCompartment = new Compartment()
   const spellCheckCompartment = new Compartment()
-  const wikilinkCompartment = new Compartment()
   const wikilinkClickCompartment = new Compartment()
+
+  // Wikilink completion source wrapper. Lives in the typst autocompletion's
+  // override list so we don't create a second `autocompletion()` extension —
+  // CodeMirror's autocompletion facet refuses to merge two `override` fields
+  // ("Config merge conflict for field override"). Reading `wikilinkSource.value`
+  // at call time gives us reactivity without a Compartment reconfigure: in blog
+  // mode the wrapper returns null and falls through to typst sources.
+  const wikilinkSourceWrapper = (ctx: import('@codemirror/autocomplete').CompletionContext) => {
+    const src = opts.wikilinkSource?.value
+    return src ? src(ctx) : null
+  }
   const { seed } = useAdminTheme()
   const { editorMode } = useEditorTheme()
 
@@ -179,7 +189,10 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
       // patchLspAutocompletion(ext)  // DISABLED: debugging hover regression
       lspExt = [lintGutter(), ext]
     } else {
-      lspExt = [typstAutocomplete()]
+      // Wikilink source rides as an extra override in the typst autocompletion.
+      // LSP mode below doesn't get the wikilink source yet — TODO: patch the
+      // LSP's override array (see patchLspAutocompletion).
+      lspExt = [typstAutocomplete([wikilinkSourceWrapper])]
     }
 
     const state = EditorState.create({
@@ -249,8 +262,9 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
           '&': { height: '100%' },
           '.cm-scroller': { overflow: 'auto' },
         }),
-        // Wikilink autocomplete — null in blog mode, source in notes/wiki mode
-        wikilinkCompartment.of(buildWikilinkExt(opts.wikilinkSource?.value ?? null)),
+        // Wikilink autocomplete is folded into the typst autocompletion's
+        // override list above (the wikilinkSourceWrapper). No separate
+        // compartment — see comment near wikilinkSourceWrapper declaration.
         // Cmd/Ctrl+click jump — null in blog mode
         wikilinkClickCompartment.of(buildWikilinkClickExt(opts.onWikilinkJump?.value ?? null)),
       ],
@@ -402,26 +416,12 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
 
   // --- Wikilink helpers ---
 
-  function buildWikilinkExt(src: CompletionSource | null) {
-    if (!src) return []
-    return autocompletion({
-      override: [src],
-      activateOnTyping: true,
-    })
-  }
-
   function buildWikilinkClickExt(handler: ((slug: string) => void) | null) {
     if (!handler) return []
     return wikilinkClickPlugin(handler)
   }
-
-  if (opts.wikilinkSource) {
-    watch(opts.wikilinkSource, (src) => {
-      editorView.value?.dispatch({
-        effects: wikilinkCompartment.reconfigure(buildWikilinkExt(src)),
-      })
-    })
-  }
+  // Note: wikilinkSource is read lazily through wikilinkSourceWrapper above,
+  // so no reactive Compartment reconfigure is needed when the ref flips.
 
   if (opts.onWikilinkJump) {
     watch(opts.onWikilinkJump, (handler) => {

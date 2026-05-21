@@ -269,9 +269,13 @@ function importPathCompletionSource(context: CompletionContext) {
   }
 }
 
-export function typstAutocomplete() {
+/** Build the autocompletion extension for non-LSP mode. `extraSources` are
+ *  prepended to the override list so they get first chance at matching
+ *  (e.g. the `[[` wikilink source in notes mode). They must return `null`
+ *  when they don't apply so the typst sources can run. */
+export function typstAutocomplete(extraSources: import('@codemirror/autocomplete').CompletionSource[] = []) {
   return autocompletion({
-    override: [sakkaParamValueSource, importPathCompletionSource, typstCompletionSource],
+    override: [...extraSources, sakkaParamValueSource, importPathCompletionSource, typstCompletionSource],
     activateOnTyping: true,
     icons: true,
   })
