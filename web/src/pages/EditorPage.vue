@@ -972,6 +972,7 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         :license="license"
         :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
@@ -1174,6 +1175,7 @@ async function loadHistory() {
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
         />
         <OutlinePanel
@@ -1324,6 +1326,7 @@ async function loadHistory() {
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
           :cursor-line="cursorLine"
+          :slug-map="slugInfoMap"
           @navigate="onMetaRailNavigate"
         />
         <OutlinePanel
@@ -1352,6 +1355,7 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         :license="license"
         :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
@@ -1382,6 +1386,7 @@ async function loadHistory() {
         :cursor-line="cursorLine"
         :license="license"
         :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
         @navigate="onMetaRailNavigate"
         @rename-slug="handleRenameSlugFromRail"
         @change-license="openDialog = 'license'"
