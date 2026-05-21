@@ -161,7 +161,9 @@ const TAG_LIMIT = 20
 const tagCounts = computed<{ name: string; count: number }[]>(() => {
   const counts = new Map<string, number>()
   for (const n of cache.notes.value) {
-    for (const tag of n.tags) {
+    // Defensive: backend may transitionally omit `tags` (older builds or
+    // race during a Rust hot-rebuild); treat as empty if absent.
+    for (const tag of n.tags ?? []) {
       counts.set(tag, (counts.get(tag) ?? 0) + 1)
     }
   }
