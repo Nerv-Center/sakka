@@ -2,6 +2,230 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## web-1.0.0-rc.3 - 2026-05-22
+#### Features
+- (**web**) CommandPalette: universal index + kind-first ranking + scope-lock - (501f958) - 0xdev
+- (**web**) CommandPalette: wider panel + #tag prefix search - (85da474) - 0xdev
+- (**web**) wire slugInfoMap into all 5 EditorMetaRail mount sites for graph titles - (6fb3286) - 0xdev
+- (**web**) local graph view in EditorMetaRail (1-hop neighborhood) - (fd786f7) - 0xdev
+- (**web**) note templates: pick from _templates/ category when creating notes - (6489cb7) - 0xdev
+- (**web**) daily notes: today's-note button + auto-creation flow - (7605d43) - 0xdev
+- (**web**) CommandPalette indexes notes across spaces (quick switcher) - (5c0be67) - 0xdev
+- (**web**) NavigatorPanel tag rows derive from cache + clickable to seed search - (9d2d85f) - 0xdev
+- (**web**) PostLight carries tags; navigator scopes tag view to current space - (3ed8080) - 0xdev
+- (**web**) CommandPalette 'New note in <space>' commands per notes space - (6596a5c) - 0xdev
+- (**web**) ContentPage flips new-button label to 'New Note' for notes spaces - (bae1725) - 0xdev
+- (**web**) Note info section in EditorMetaRail (slug rename, license, delete) - (0664c95) - 0xdev
+- (**web**) tag-click on NoteHead filters NavigatorPanel by tag - (29959f5) - 0xdev
+- (**web**) notes-mode breadcrumb in TopBar (space name + clickable segments) - (8135863) - 0xdev
+- (**web**) wire NavigatorPanel into EditorPage with LeftAppRail toggle - (4f283a8) - 0xdev
+- (**web**) NavigatorPanel for notes-mode multi-doc browsing - (d27268e) - 0xdev
+- (**web**) wire preview wikilink resolution + broken styling - (48072a5) - 0xdev
+- (**web**) frontend wikilink resolver utility + tests - (932ad1c) - 0xdev
+- (**web**) Cmd/Ctrl+click on [[slug]] in editor jumps to that note - (916e920) - 0xdev
+- (**web**) wire [[ autocomplete into CodeMirror via reactive Compartment - (2d35a91) - 0xdev
+- (**web**) wikilink [[ autocomplete CompletionSource for CodeMirror - (5235966) - 0xdev
+- (**web**) useSpaceNotesCache composable + listPostsLight client method - (70662db) - 0xdev
+- (**web**) wire EditorMetaRail into all 5 OutlinePanel placement sites in notes mode - (30b3071) - 0xdev
+- (**web**) EditorMetaRail container with stacked sections - (ec39ab0) - 0xdev
+- (**web**) ForwardLinksPanel and useForwardLinks composable - (5aa6fb8) - 0xdev
+- (**web**) BacklinksPanel for notes-mode right rail - (a53d591) - 0xdev
+- (**web**) getBacklinks API client method + BacklinkRef type - (60d9237) - 0xdev
+- (**web**) notes-mode autosave defaults to 500ms (vs 2000ms blog) - (239e5d1) - 0xdev
+- (**web**) hide Publishing section in SettingsTab for notes mode - (8717d55) - 0xdev
+- (**web**) branch editor head and tab strip on space.space_type - (9b7bac3) - 0xdev
+- (**web**) NoteHead component for notes-mode editor chrome - (774b168) - 0xdev
+- (**web**) useEditorKind composable for space-type-aware editor branching - (b574061) - 0xdev
+- (**web**) keyboard nav in search dropdown + filter the whole settings UI - (0efb4d6) - 0xdev
+- (**web**) per-setting search with jump-to-and-highlight + title-bar placement - (8ee77f5) - 0xdev
+- (**web**) local-draft autosave interval setting - (3221d2a) - 0xdev
+- (**web**) spell-check toggle for the code editor - (a7847b8) - 0xdev
+- (**web**) Vim mode toggle for the code editor - (9cd071e) - 0xdev
+- (**web**) search/filter input in the settings dialog left-nav - (144893b) - 0xdev
+#### Bug Fixes
+- (**web**) Playwright RBAC spec: align expectations with dev-mode auth + reduce auth-rate-limit pressure - (0d94958) - 0xdev
+- (**web**) BundleLayout sidebar Search button now opens palette (was referencing undefined openPalette) - (4a85654) - 0xdev
+- (**web**) RBAC sweep — palette nav items filtered by system role - (46bbc38) - 0xdev
+- (**web**) guard against undefined tags in NavigatorPanel (backend transitional shape) - (82180c9) - 0xdev
+- (**web**) hoist CommandPalette to App.vue (works in bare-layout) + wire TopBar search field - (afb6205) - 0xdev
+- (**web**) reload post when navigating between notes within same EditorPage mount - (8637cbd) - 0xdev
+- (**web**) wikilink autocomplete: merge into typst override (was double-autocompletion config conflict) - (3b4f9a9) - 0xdev
+- (**web**) sanitize NavigatorPanel section state load (only accept known keys, boolean values) - (93ea221) - 0xdev
+- (**web**) share notes ref per space in useSpaceNotesCache (avoid dual-ref divergence) - (969cfbf) - 0xdev
+- (**web**) route wikilink jumps to /write/... (not /admin/posts/, which 404'd) - (f4a89e1) - 0xdev
+- (**web**) invalidate space notes cache on logout (cross-user leak) - (90aeb00) - 0xdev
+- (**web**) autosaveIntervalMs ref + per-kind watch (was computed, broke user override) - (3b90a79) - 0xdev
+- (**web**) keep highlighted search result scrolled into view - (72a7837) - 0xdev
+#### Tests
+- (**web**) Playwright E2E for RBAC across roles and visibility tiers - (5c1f4a0) - 0xdev
+- (**web**) Playwright E2E for full notes graph workflow - (45c06df) - 0xdev
+- (**web**) extract resolveJump utility for routing regression coverage - (c1bb478) - 0xdev
+#### Refactoring
+- (**web**) extract useNotesEditor composable from EditorPage - (3dcb4d7) - 0xdev
+- (**web**) extract rankPosts utility (consolidates duplicate ranking in NavigatorPanel + wikilinkAutocomplete) - (8f01390) - 0xdev
+- (**web**) extract noteRoute() helper + use slugInfoMap for O(1) lookups - (9f8345a) - 0xdev
+- (**web**) NavigatorPanel notesByCategory computed Map (was O(N×C) per render) - (d5ea8bc) - 0xdev
+- (**web**) extract EditorSidebar shell from 5 duplicate placement sites - (5a9b547) - 0xdev
+
+- - -
+
+## web-1.0.0-rc.2 - 2026-05-18
+#### Features
+- (**web**) keyboard navigation in the outline panel - (5ea9ce5) - 0xdev
+- (**web**) collapse / expand sections in the outline - (92d2bdd) - 0xdev
+- (**web**) outline search/filter - (e40e06e) - 0xdev
+- (**web**) high-contrast palette + strong focus ring in Accessibility - (682afd8) - 0xdev
+- (**web**) dedicated Accessibility category in settings - (cd19089) - 0xdev
+- (**web**) accessibility — Tab moves focus + reduce motion - (e7a9c4d) - 0xdev
+- (**web**) line numbers, tab size, and show-whitespace settings for CodeMirror - (e0835f9) - 0xdev
+- (**web**) responsive settings dialog — grows on big screens, collapses nav on small - (54a470e) - 0xdev
+- (**web**) settings dialog left-nav + scrollable content layout - (2faa6b7) - 0xdev
+- (**web**) sync admin + editor theme prefs through the backend - (4930c1c) - 0xdev
+#### Bug Fixes
+- (**web**) Tab now indents inside the editor instead of moving browser focus - (98c48ed) - 0xdev
+- (**web**) settings dialog content scrolls again when it exceeds the viewport - (302094b) - 0xdev
+- (**web**) wait for router.isReady() before mounting to kill the CMS-flash - (fd5cc5f) - 0xdev
+#### Miscellaneous Chores
+- (**version**) web-1.0.0-rc.2 - (27b9756) - 0xdev
+
+- - -
+
+## web-1.0.0-rc.1 - 2026-05-18
+#### Features
+- (**web**) outline polish — smooth scroll, active path, h4-h6, empty nudge - (8f2bf07) - 0xdev
+- (**web**) Pinned outline placement (VS Code-style window chrome) - (2df693e) - 0xdev
+- (**web**) Layout previewer reflects Inline vs Floating placement - (e22bedb) - 0xdev
+- (**web**) VS Code-style floating outline overlay - (8c8f37b) - 0xdev
+#### Bug Fixes
+- (**web**) outline active item now tracks the real cursor line - (d3ca1bb) - 0xdev
+- (**web**) keep Layout-tab segmented controls from being squeezed - (fade4a8) - 0xdev
+- (**web**) equal-width segmented control buttons in Layout tab - (4f71fbf) - 0xdev
+- (**web**) floating outline sized to content, no double border - (64ee175) - 0xdev
+#### Tests
+- (**web**) pin OutlinePanel level-1..6, active-path, and empty-state contracts - (91f4076) - 0xdev
+#### Refactoring
+- (**web**) OutlinePanel typography + truncation + tighter hierarchy - (3e3b7ce) - 0xdev
+#### Miscellaneous Chores
+- (**version**) web-1.0.0-rc.1 - (dc84338) - 0xdev
+
+- - -
+
+## web-1.0.0-rc.0 - 2026-05-18
+#### Features
+- (**web**) background preset picker in admin theme - (2390c2d) - 0xdev
+- (**web**) display font preference (Serif / Sans) in admin theme - (713ff83) - 0xdev
+- (**web**) independent code editor theme override (Match app / Always light / Always dark) - (441c207) - 0xdev
+- (**web**) theme cycle button in left rail (Auto -> Light -> Dark) - (d732b0a) - 0xdev
+- (**web**) distinct H1/H2/H3 icons in Typst toolbar - (bc13121) - 0xdev
+- (**web**) CodeMirror accent-tinted selection + cursor + active line - (23d3656) - 0xdev
+- (**web**) CodeMirror light/dark theme swap via Compartment - (a83987b) - 0xdev
+- (**web**) add Appearance tab to EditorSettingsDialog - (d32f84f) - 0xdev
+- (**web**) add AppearanceSettings component (seed + mode + advanced rail) - (5918d6b) - 0xdev
+- (**web**) add ColorSeedInput component (native color + hex text) - (800e156) - 0xdev
+- (**web**) bootstrap admin theme at app load (import CSS + init composable) - (1bc9d7d) - 0xdev
+- (**web**) wire admin tokens into UnoCSS theme config - (f03e3fb) - 0xdev
+- (**web**) add useAdminTheme composable (mode resolution, OS following, var application) - (2a36a31) - 0xdev
+- (**web**) add admin theme storage keys - (c9172ef) - 0xdev
+- (**web**) add generateAdminPalette pure fn with WCAG contrast tests - (38d142d) - 0xdev
+- (**web**) add admin-tokens.css with light + dark defaults - (cbc9a34) - 0xdev
+- (**web**) add admin theme token list and constants - (8d0f4a0) - 0xdev
+- (**web**) editor Phase 3 — restructure into proper editing app - (707ea4c) - 0xdev
+- (**web**) soft warnings in publish confirmation modal - (0786eda) - 0xdev
+- (**web**) publish/schedule confirmation modal - (e027376) - 0xdev
+- (**web**) add OutlinePanel (right content rail) - (8dee791) - 0xdev
+- (**web**) add VersionsTab; relocate diff out of editor overlay - (c109a5c) - 0xdev
+- (**web**) add SettingsTab composing Publishing/Identity/Presentation/Danger - (ac8ef99) - 0xdev
+- (**web**) add PostDangerSection - (82928ae) - 0xdev
+- (**web**) add PostIdentitySection (slug rename + move stub) - (ff6c063) - 0xdev
+- (**web**) add AttachmentsTab - (37074ee) - 0xdev
+- (**web**) wire CodeMirror selection + slash command + TypstToolbar - (759d1a1) - 0xdev
+- (**web**) add EditorTab composition shell - (30a2bb7) - 0xdev
+- (**web**) add slash command popover + filter logic - (af50a4b) - 0xdev
+- (**web**) add SelectionFormatBar component - (4ce417d) - 0xdev
+- (**web**) add TypstToolbar component - (fb9bd86) - 0xdev
+- (**web**) add Typst insertion catalog - (c49b615) - 0xdev
+- (**web**) add ⋯ menu (Duplicate/Delete) to ManuscriptHead - (3cd6e2a) - 0xdev
+- (**web**) add inline chip editor to ManuscriptHead - (0248e21) - 0xdev
+- (**web**) add click-to-edit dek to ManuscriptHead - (ef7efe6) - 0xdev
+- (**web**) add click-to-edit title to ManuscriptHead - (833da7c) - 0xdev
+- (**web**) add ManuscriptHead component shell - (eac87d4) - 0xdev
+- (**web**) add EditorTabStrip component - (de8fcb3) - 0xdev
+- (**web**) add TopBar component (breadcrumb + search placeholder) - (6780598) - 0xdev
+- (**web**) add LeftAppRail component - (1e682b9) - 0xdev
+- (**web**) add useEditorTabs composable for URL-backed tab state - (6472e49) - 0xdev
+- (**web**) persona bundles + editor-as-own-room - (1b709d7) - 0xdev
+- (**web**) editor takes over full viewport (bare layout) - (74adb4c) - 0xdev
+- (**web**) add public-site FAB injection script - (7696cde) - 0xdev
+- (**web**) add Preferences section to profile with FAB visibility toggle - (fa39e6d) - 0xdev
+- (**web**) add TrashEditorView — list + restore, no permanent delete - (d115f05) - 0xdev
+- (**web**) add MediaEditorView — upload + recent grid, click to copy URL - (e114b1a) - 0xdev
+- (**web**) add PostsEditorView — drafts + recent posts, big New button - (15753cd) - 0xdev
+- (**web**) add BundleSwitcher component - (4f22a94) - 0xdev
+- (**web**) redirect to default_bundle landing after login - (6312330) - 0xdev
+- (**web**) add useBundle composable for reading active bundle from route - (e73fef1) - 0xdev
+- (**web**) add buildBundleRoutes generator with view fallback - (79594ca) - 0xdev
+- (**web**) add Admin and Editor bundle definitions - (21545eb) - 0xdev
+- (**web**) add atom registry with all current admin pages - (a511ca7) - 0xdev
+- (**web**) add atom/bundle TypeScript types for persona bundles - (8800447) - 0xdev
+- (**web**) DataTable toolbar harmonization - (82a7199) - 0xdev
+- (**web**) add toolbar slot to DataTable for integrated toolbar hosting - (5b98abe) - 0xdev
+- (**web**) add DataTableToolbar wrapping FilterBar and BulkActionBar - (9087460) - 0xdev
+- (**web**) add useTableFilters composable for chained page-level filters - (779c042) - 0xdev
+#### Bug Fixes
+- (**web**) scroll long EditorDialog content instead of overflowing - (c165836) - 0xdev
+- (**web**) smarter word counter that ignores Typst markup - (154b51e) - 0xdev
+- (**web**) drop slug from manuscript dateline - (318c3eb) - 0xdev
+- (**web**) drop persistent edit border on title and dek, use hover affordance - (c20131f) - 0xdev
+- (**web**) remap leftover #d4c890 gold to admin-border so it adapts in dark mode - (b794ed5) - 0xdev
+- (**web**) teleport ColorSeedInput picker popover to body to escape modal overflow - (a3f8359) - 0xdev
+- (**web**) elevate ColorSeedInput popover so it stands clear of the modal - (8a1725b) - 0xdev
+- (**web**) tighten Identity + Danger section layouts in Settings - (0794573) - 0xdev
+- (**web**) CoverBlock preview renders for space-scoped media - (a00f1d4) - 0xdev
+- (**web**) modal padding + show resolved license name with default suffix - (2e6bcb5) - 0xdev
+- (**web**) redesign PublishConfirmModal for easier review - (ecb4ff5) - 0xdev
+- (**web**) drop breadcrumb from ManuscriptHead kicker (already in TopBar) - (ee78ffe) - 0xdev
+- (**web**) repurpose stale sidebar settings for the new Outline rail - (ada9c23) - 0xdev
+- (**web**) keep CodeMirror DOM mounted across tab switches (v-if -> v-show) - (9f4a935) - 0xdev
+- (**web**) reflow ManuscriptHead chips from absolute column to inline wrap - (b62c592) - 0xdev
+- (**web**) safelist TypstToolbar Carbon icons for UnoCSS scanning - (0e281dd) - 0xdev
+- (**web**) stop EditorTab from collapsing the editor body - (509cdbd) - 0xdev
+- (**web**) warm rule on inline editor sidebar separator - (4c19722) - 0xdev
+- (**web**) FAB lands at /editor/posts instead of broken /write/new - (24d3a24) - 0xdev
+- (**web**) add missing nav.pages i18n key - (b25e2f5) - 0xdev
+- (**web**) strip default link underline from btn-primary/secondary/danger shortcuts - (41278be) - 0xdev
+#### Tests
+- (**web**) E2E for Phase 3 editor workflow - (e4d4f6e) - 0xdev
+- (**web**) cover PublishConfirmModal warnings + emit contract - (b0be93a) - 0xdev
+- (**web**) cover the resolveLicense chain (post -> space -> site) - (28fdd73) - 0xdev
+- (**web**) tighten useEditorTabs coverage (array values, reactivity) - (a88301c) - 0xdev
+#### Refactoring
+- (**web**) use vue-color ChromePicker in ColorSeedInput instead of native input - (d25c11c) - 0xdev
+- (**web**) migrate floating bars + tab content to admin tokens - (8f2031b) - 0xdev
+- (**web**) migrate Settings sections + OutlinePanel + PublishModal to admin tokens - (e869be6) - 0xdev
+- (**web**) migrate ManuscriptHead + EditorTabStrip + TypstToolbar to admin tokens - (3cf243b) - 0xdev
+- (**web**) migrate LeftAppRail + TopBar to admin token utilities - (5d01ba1) - 0xdev
+- (**web**) extract cover URL helpers + add regression tests - (bcf1cc8) - 0xdev
+- (**web**) Settings tab gets a left navigation sidebar - (c0f8613) - 0xdev
+- (**web**) move Publish/Schedule from Settings to tab strip - (c5ea84f) - 0xdev
+- (**web**) finalize EditorPage cleanup post Phase 3 - (a543467) - 0xdev
+- (**web**) trim editor keybindings to Phase 3 set - (ce6c369) - 0xdev
+- (**web**) drop header-block drag-reorder (manuscript head has fixed structure) - (a0418de) - 0xdev
+- (**web**) remove InsertToolbar (replaced by TypstToolbar) - (a870a2c) - 0xdev
+- (**web**) remove EditorSidebar (Media->Attachments tab, History->Versions tab) - (6c236f7) - 0xdev
+- (**web**) remove EditorToolbar (replaced by LeftAppRail + TopBar + TabStrip) - (bad02c1) - 0xdev
+- (**web**) integrate Phase 3 scaffolding zones into EditorPage - (aae6d90) - 0xdev
+- (**web**) replace AdminLayout with atom-driven BundleLayout - (b15d070) - 0xdev
+- (**web**) generate router routes from atom/bundle config - (8259da2) - 0xdev
+- (**web**) migrate TrashPage to DataTableToolbar with bulk action slot - (f3f63af) - 0xdev
+- (**web**) migrate AuditPage to DataTableToolbar + useTableFilters - (fa25152) - 0xdev
+- (**web**) migrate UsersPage to DataTableToolbar + useTableFilters - (1bd3a7d) - 0xdev
+#### Miscellaneous Chores
+- (**version**) web-1.0.0-rc.0 - (4b90c1d) - 0xdev
+- (**web**) sync @vue/test-utils + happy-dom from linux workflow - (c03ef9c) - 0xdev
+- migrate web from npm to pnpm - (c3c0b5b) - 0xdev
+
+- - -
+
 ## engine-1.0.0-rc.4 - 2026-05-22
 #### Features
 - (**auth**) add default_bundle field to UserInfo - (cb5d6e2) - 0xdev
