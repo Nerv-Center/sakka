@@ -20,7 +20,7 @@ const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
-const { user } = useAuth()
+const { isAdmin } = useAuth()
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -194,9 +194,8 @@ const allNavItems = computed((): NavItemDef[] => [
 ])
 
 const navItems = computed((): PaletteItem[] => {
-  const isAdmin = user.value?.role === 'admin'
   return allNavItems.value
-    .filter(item => !item.adminOnly || isAdmin)
+    .filter(item => !item.adminOnly || isAdmin.value)
     .map(({ id, label, icon, action }) => ({ id, label, icon, action }))
 })
 

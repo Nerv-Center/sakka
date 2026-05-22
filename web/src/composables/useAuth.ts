@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
 import { removeToken } from '@/utils/auth'
 
@@ -40,5 +40,9 @@ export function useAuth() {
     import('../router').then(m => m.router.push('/login')).catch(() => {})
   }
 
-  return { user, loadUser, ensureLoaded, logout }
+  // Binary admin check — true only when the current user has system role 'admin'.
+  // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
+  const isAdmin = computed(() => user.value?.role === 'admin')
+
+  return { user, isAdmin, loadUser, ensureLoaded, logout }
 }

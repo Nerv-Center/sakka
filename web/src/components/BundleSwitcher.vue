@@ -6,11 +6,11 @@ import { useBundle } from '@/composables/useBundle'
 import { bundles, bundleLandingPath } from '@/bundles'
 
 const router = useRouter()
-const { user } = useAuth()
+const { isAdmin } = useAuth()
 const { activeBundleId, activeBundle } = useBundle()
 
 // Admins can switch bundles; everyone else is locked.
-const canSwitch = computed(() => user.value?.role === 'admin')
+const canSwitch = isAdmin
 
 const open = ref(false)
 
