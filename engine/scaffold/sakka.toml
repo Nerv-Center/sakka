@@ -5,6 +5,15 @@ description = "A blog powered by Sakka"
 # icon = "icon.png"  # Site icon for social cards (from media/)
 # api_token_hash = "run: sakka token generate"
 
+[server]
+# Dev mode: allow unauthenticated admin access on the loopback interface.
+# Required only when api_token_hash is not set. The server will refuse to
+# start otherwise — see startup error message for details.
+#
+# BEFORE PRODUCTION: run `sakka token generate`, paste the hash above into
+# api_token_hash, then remove this dev_mode line.
+dev_mode = true
+
 # [analytics]  # requires --features analytics
 # provider = "plausible"        # plausible, umami, fathom, matomo, custom
 # site_id = "example.com"

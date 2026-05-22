@@ -277,6 +277,18 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
     rt.block_on(async move {
         let config = SiteConfig::load(&project_dir)?;
 
+        // Fail-closed: a missing api_token_hash means the auth middleware
+        // would inject __dev__ admin for unauthenticated requests. Refuse to
+        // start unless the operator has explicitly opted in via
+        // [server].dev_mode = true. This prevents a forgotten
+        // `sakka token generate` from silently exposing admin on the network.
+        if let Err(msg) = check_dev_mode_consent(
+            config.api_token_hash.is_some(),
+            config.server.dev_mode,
+        ) {
+            bail!("{msg}");
+        }
+
         // Warn if base_url uses HTTP on a non-localhost host. Session tokens,
         // passkeys, and API tokens are sent over the wire — HTTP exposes them
         // to MITM interception. This doesn't block startup (development use),
@@ -1463,6 +1475,33 @@ fn is_loopback_bind(bind: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Bail message shown when neither api_token_hash nor [server].dev_mode is set.
+/// Public so the unit test can match against it.
+const DEV_MODE_CONSENT_BAIL: &str =
+    "sakka.toml is missing api_token_hash AND [server].dev_mode is not enabled.\n\n\
+     An API token is required to start the server. Choose one:\n\
+     \n\
+     1. Production: run `sakka token generate` to configure an API token, \
+     then copy the hash into sakka.toml under api_token_hash = \"…\"\n\
+     \n\
+     2. Development: add to sakka.toml to opt into the __dev__ admin \
+     fallback (loopback-only, see warnings on startup):\n\
+     \n\
+         [server]\n\
+         dev_mode = true\n";
+
+/// Fail-closed gate: refuse to start when no token is configured AND the
+/// operator has not explicitly opted into dev mode. This prevents a fresh
+/// deploy that forgot to run `sakka token generate` from silently falling
+/// back to `__dev__` admin and exposing it (loopback or otherwise).
+fn check_dev_mode_consent(has_token: bool, dev_mode: bool) -> Result<(), &'static str> {
+    if !has_token && !dev_mode {
+        Err(DEV_MODE_CONSENT_BAIL)
+    } else {
+        Ok(())
+    }
+}
+
 /// Decide the effective bind address for the server.
 ///
 /// When `has_token` is false, the auth middleware injects an `__dev__` admin
@@ -1526,6 +1565,31 @@ mod tests {
             downgrade_bind_for_dev("::1", false),
             ("::1".to_string(), false),
         );
+    }
+
+    #[test]
+    fn dev_mode_consent_blocks_when_no_token_and_no_dev_mode() {
+        // Fail-closed: a fresh deploy that forgot `sakka token generate` and
+        // never opted into dev mode must not be allowed to start.
+        let err = check_dev_mode_consent(false, false)
+            .expect_err("must refuse to start");
+        assert!(err.contains("api_token_hash"));
+        assert!(err.contains("dev_mode"));
+        assert!(err.contains("sakka token generate"));
+    }
+
+    #[test]
+    fn dev_mode_consent_passes_with_token() {
+        // Token configured → no dev fallback needed; any dev_mode value is fine.
+        assert!(check_dev_mode_consent(true, false).is_ok());
+        assert!(check_dev_mode_consent(true, true).is_ok());
+    }
+
+    #[test]
+    fn dev_mode_consent_passes_with_explicit_dev_mode() {
+        // Operator opted in → __dev__ fallback allowed; bind guard still
+        // downgrades any non-loopback bind to 127.0.0.1.
+        assert!(check_dev_mode_consent(false, true).is_ok());
     }
 
     #[test]

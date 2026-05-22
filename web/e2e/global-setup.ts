@@ -21,9 +21,11 @@ export default async function globalSetup() {
 
   // Write a concrete sakka.toml with a proper base_url so WebAuthn RP
   // initialisation succeeds (hostname is required for the RP ID).
+  // dev_mode = true opts into the unauthenticated __dev__ admin fallback —
+  // required when api_token_hash is absent (test setup doesn't configure one).
   writeFileSync(
     join(tempDir, 'sakka.toml'),
-    `title = "Test Blog"\nbase_url = "http://localhost:${PORT}"\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n`,
+    `title = "Test Blog"\nbase_url = "http://localhost:${PORT}"\ndescription = "E2E test blog"\n\n[git]\nenabled = true\n\n[server]\ndev_mode = true\n`,
   )
 
   // 2. Copy web/dist into the temp project so CMS is served
