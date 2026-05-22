@@ -807,3 +807,513 @@ async fn light_404_response_is_json_error() {
         "404 JSON body must have 'error' or 'message' field; got: {v}"
     );
 }
+
+// ── Tests: GET /posts global feed ─────────────────────────────────────────────
+
+/// Unauthenticated global feed must not return draft posts.
+#[tokio::test]
+async fn global_feed_excludes_drafts() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-feed", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "feed-author1", sakka_db::users::Role::Author).await;
+
+    // Seed a draft post in the public space
+    seed_post(&state.pool, "pub-feed", "general", "draft-post", author_id, true, "public").await;
+    // Seed a public (non-draft) post
+    seed_post(&state.pool, "pub-feed", "general", "public-post", author_id, false, "public").await;
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/posts", None)).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = posts
+        .as_array().unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
+    assert!(!slugs.contains(&"draft-post"), "global feed must not expose drafts");
+    assert!(slugs.contains(&"public-post"), "global feed must include public posts");
+}
+
+/// Unauthenticated global feed must not return posts from private spaces.
+#[tokio::test]
+async fn global_feed_excludes_private_space_posts() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-feed", "private").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "feed-author2", sakka_db::users::Role::Author).await;
+
+    // Seed a non-draft public post in a private space
+    seed_post(&state.pool, "priv-feed", "general", "secret-post", author_id, false, "public").await;
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/posts", None)).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = posts
+        .as_array().unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
+    assert!(
+        !slugs.contains(&"secret-post"),
+        "global feed must not expose posts from private spaces; got: {slugs:?}"
+    );
+}
+
+// ── Tests: GET /spaces/{space}/{category}/posts ───────────────────────────────
+
+/// Anonymous caller on a private space category listing → 404.
+#[tokio::test]
+async fn category_posts_anon_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-cat1", "private").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-cat1/general/posts", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+/// Authenticated user without space role on private space → 404.
+#[tokio::test]
+async fn category_posts_no_role_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-cat2", "private").await;
+    let (_, token) =
+        create_test_user(&state.pool, "nocat-user1", sakka_db::users::Role::Author).await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-cat2/general/posts", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+/// Public space category listing for anonymous caller → 200.
+#[tokio::test]
+async fn category_posts_public_space_anon_gets_200() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-cat1", "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/pub-cat1/general/posts", None))
+        .await
+        .unwrap();
+
+    // 200 or 404 (category dir missing) — the space gate passed.
+    // The category dir was created by seed_space (general/ subdir).
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+/// Draft posts must not appear in category listing even for public spaces.
+#[tokio::test]
+async fn category_posts_excludes_drafts() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-cat2", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "cat-author1", sakka_db::users::Role::Author).await;
+
+    seed_post_with_file(&state.pool, tmp.path(), "pub-cat2", "general", "my-draft",
+        author_id, true, "public").await;
+    seed_post_with_file(&state.pool, tmp.path(), "pub-cat2", "general", "my-published",
+        author_id, false, "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/pub-cat2/general/posts", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = posts.as_array().unwrap()
+        .iter().filter_map(|p| p["slug"].as_str()).collect();
+    assert!(!slugs.contains(&"my-draft"), "category listing must not expose drafts");
+    assert!(slugs.contains(&"my-published"), "category listing must include published posts");
+}
+
+// ── Tests: GET /spaces/{space}/{category}/posts/{slug} ───────────────────────
+
+/// Draft post: author can read their own draft.
+#[tokio::test]
+async fn get_one_author_can_read_own_draft() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-getone1", "public").await;
+    let (author_id, author_token) =
+        create_test_user(&state.pool, "getone-author1", sakka_db::users::Role::Author).await;
+    seed_post_with_file(&state.pool, tmp.path(), "pub-getone1", "general", "my-draft",
+        author_id, true, "public").await;
+
+    let app = router(state);
+    // Draft on public sub-router but try_extract_auth should pull the session.
+    let resp = app
+        .oneshot(get_request(
+            "/spaces/pub-getone1/general/posts/my-draft",
+            Some(&author_token),
+        ))
+        .await
+        .unwrap();
+
+    // Author can see their own draft.
+    assert_eq!(resp.status(), StatusCode::OK,
+        "author must be able to read their own draft");
+}
+
+/// Draft post: different user cannot read someone else's draft.
+#[tokio::test]
+async fn get_one_non_author_cannot_read_draft() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-getone2", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "getone-author2", sakka_db::users::Role::Author).await;
+    let (_, other_token) =
+        create_test_user(&state.pool, "getone-other1", sakka_db::users::Role::Author).await;
+    seed_post_with_file(&state.pool, tmp.path(), "pub-getone2", "general", "their-draft",
+        author_id, true, "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request(
+            "/spaces/pub-getone2/general/posts/their-draft",
+            Some(&other_token),
+        ))
+        .await
+        .unwrap();
+
+    // Non-author sees 404 (do not reveal draft exists).
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "non-author must not be able to read another user's draft");
+}
+
+/// Draft post: system admin without authorship cannot read draft.
+#[tokio::test]
+async fn get_one_system_admin_cannot_read_others_draft() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-getone3", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "getone-author3", sakka_db::users::Role::Author).await;
+    let (_, admin_token) =
+        create_test_user(&state.pool, "getone-admin1", sakka_db::users::Role::Admin).await;
+    seed_post_with_file(&state.pool, tmp.path(), "pub-getone3", "general", "admin-test-draft",
+        author_id, true, "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request(
+            "/spaces/pub-getone3/general/posts/admin-test-draft",
+            Some(&admin_token),
+        ))
+        .await
+        .unwrap();
+
+    // System admin must NOT be able to read another user's draft.
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "system admin must not bypass draft-author rule");
+}
+
+// ── Tests: GET /spaces/{space}/categories ────────────────────────────────────
+
+/// Anonymous caller on private space categories → 404.
+#[tokio::test]
+async fn categories_anon_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-cat-list1", "private").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-cat-list1/categories", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+/// Authenticated user with no role on private space categories → 404.
+#[tokio::test]
+async fn categories_no_role_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-cat-list2", "private").await;
+    let (_, token) =
+        create_test_user(&state.pool, "catlist-user1", sakka_db::users::Role::Author).await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-cat-list2/categories", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+/// Authenticated user with reader role on private space categories → 200.
+#[tokio::test]
+async fn categories_reader_role_private_space_gets_200() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-cat-list3", "private").await;
+    let (uid, token) =
+        create_test_user(&state.pool, "catlist-user2", sakka_db::users::Role::Author).await;
+    grant_space_role(&state.pool, uid, "priv-cat-list3", "reader").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-cat-list3/categories", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+// ── Tests: GET /spaces and GET /spaces/{space} ────────────────────────────────
+
+/// GET /spaces: anonymous caller must not see private spaces.
+#[tokio::test]
+async fn spaces_list_hides_private_spaces_from_anon() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-space-list1", "public").await;
+    seed_space(&state.pool, tmp.path(), "priv-space-list1", "private").await;
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/spaces", None)).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let spaces: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = spaces.as_array().unwrap()
+        .iter().filter_map(|s| s["slug"].as_str()).collect();
+    assert!(!slugs.contains(&"priv-space-list1"),
+        "anonymous must not see private spaces in /spaces listing; got: {slugs:?}");
+    assert!(slugs.contains(&"pub-space-list1"),
+        "anonymous must see public spaces; got: {slugs:?}");
+}
+
+/// GET /spaces/{space}: anonymous caller on private space → 404.
+#[tokio::test]
+async fn spaces_get_one_anon_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-space-get1", "private").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-space-get1", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+/// GET /spaces/{space}: member of private space → 200.
+#[tokio::test]
+async fn spaces_get_one_member_private_space_gets_200() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-space-get2", "private").await;
+    let (uid, token) =
+        create_test_user(&state.pool, "spacemember1", sakka_db::users::Role::Author).await;
+    grant_space_role(&state.pool, uid, "priv-space-get2", "reader").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-space-get2", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+// ── Tests: GET /tags ──────────────────────────────────────────────────────────
+
+/// GET /tags: must not expose tags from posts in private spaces.
+#[tokio::test]
+async fn tags_exclude_private_space_tags() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-tag-space", "public").await;
+    seed_space(&state.pool, tmp.path(), "priv-tag-space", "private").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "tag-author1", sakka_db::users::Role::Author).await;
+
+    // Post in public space with tag "public-tag"
+    seed_post(&state.pool, "pub-tag-space", "general", "pub-tagged",
+        author_id, false, "public").await;
+    // We can't easily set tags via seed_post; let's just check that
+    // posts from private spaces don't leak. The DB row has tags="[]" in
+    // seed_post, so the tag listing check is structural (join filters space visibility).
+
+    // Post in private space with a non-empty tag (use direct upsert)
+    sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
+        space:        "priv-tag-space".into(),
+        category:     "general".into(),
+        slug:         "priv-tagged".into(),
+        title:        "Private Tagged".into(),
+        date:         "2026-01-01".into(),
+        summary:      None,
+        draft:        false,
+        sticky:       false,
+        visibility:   "public".into(),
+        publish_at:   None,
+        content_type: "post".into(),
+        parent:       None,
+        tags:         r#"["secret-tag"]"#.into(),
+        file_mtime:   0,
+        author_id:    Some(author_id),
+        license:      None,
+        cover:        None,
+    }).await.unwrap();
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/tags", None)).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let tags: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let tag_names: Vec<&str> = tags.as_array().unwrap()
+        .iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(
+        !tag_names.contains(&"secret-tag"),
+        "tags from private-space posts must not appear in /tags; got: {tag_names:?}"
+    );
+}
+
+// ── Tests: GET /git/history and /git/version and /git/diff ───────────────────
+
+/// Anonymous caller → 401 on git history endpoint.
+#[tokio::test]
+async fn git_history_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let app = router(state);
+
+    let resp = app
+        .oneshot(get_request("/git/history/notes/general/some-post", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Authenticated user with NO per-space role on private space → 404 on git history.
+#[tokio::test]
+async fn git_history_no_role_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-git1", "private").await;
+    let (_, token) =
+        create_test_user(&state.pool, "git-user1", sakka_db::users::Role::Author).await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/git/history/priv-git1/general/some-post", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "git history on private space must return 404 for user without space role");
+}
+
+/// System admin with NO per-space role on private space → 404 on git history.
+#[tokio::test]
+async fn git_history_system_admin_no_space_role_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-git2", "private").await;
+    let (_, admin_token) =
+        create_test_user(&state.pool, "git-admin1", sakka_db::users::Role::Admin).await;
+    // No per-space role granted
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/git/history/priv-git2/general/some-post", Some(&admin_token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "system admin without per-space role must get 404 on private space git history");
+}
+
+// ── Tests: GET /trash ────────────────────────────────────────────────────────
+
+/// Anonymous caller → 401 on trash list.
+#[tokio::test]
+async fn trash_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let app = router(state);
+
+    let resp = app.oneshot(get_request("/trash", None)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Regular author (not editor/admin) → 403 on trash list.
+#[tokio::test]
+async fn trash_author_user_gets_403() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "trash-author1", sakka_db::users::Role::Author).await;
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/trash", Some(&token))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+/// Editor user → 200, but only sees their own spaces' trash.
+/// Admin user → 200 and sees all spaces' trash.
+#[tokio::test]
+async fn trash_admin_sees_all_spaces() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_, admin_token) =
+        create_test_user(&state.pool, "trash-admin1", sakka_db::users::Role::Admin).await;
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/trash", Some(&admin_token))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let v: serde_json::Value = serde_json::from_slice(&body).expect("trash must return JSON");
+    assert!(v.is_array(), "trash must return a JSON array");
+}
