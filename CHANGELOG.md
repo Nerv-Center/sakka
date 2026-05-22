@@ -2,6 +2,40 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-1.0.0-rc.4 - 2026-05-22
+#### Features
+- (**auth**) add default_bundle field to UserInfo - (cb5d6e2) - 0xdev
+- (**engine**) write-path RBAC: auto-grant space-admin on space creation; close open-access shortcut - (fdefa89) - 0xdev
+- (**engine**) users.role: collapse 5-tier hierarchy to admin/user (matches locked RBAC model) - (548785a) - 0xdev
+- (**engine**) permission API accepts locked-model roles (reader/author/editor/space-admin) - (513ea6c) - 0xdev
+- (**engine**) add list_public and list_tags_public DB queries - (9351582) - 0xdev
+- (**engine**) apply RBAC pattern to list_lightweight and list_backlinks - (7142b2b) - 0xdev
+- (**engine**) RBAC access helpers — require_space_read, can_read_post - (b2a2754) - 0xdev
+- (**engine**) post_shares table + space_permissions default role update - (5125ac9) - 0xdev
+- (**engine**) admin-bar FAB shows 'Add note' on notes-space index pages - (6872d55) - 0xdev
+- (**engine**) lightweight posts list endpoint for autocomplete + navigator - (e35df8d) - 0xdev
+- (**engine**) backlinks endpoint + context_snippet utility - (66432a4) - 0xdev
+- (**themes**) inject FAB script tag in base layout - (29054d7) - 0xdev
+- (**web**) PostLight carries tags; navigator scopes tag view to current space - (3ed8080) - 0xdev
+- (**web**) persona bundles + editor-as-own-room - (1b709d7) - 0xdev
+#### Bug Fixes
+- (**engine**) RBAC sweep — important/minor backend findings - (63fa492) - 0xdev
+- (**engine**) RBAC sweep — critical leaks in post read endpoints - (9afb35e) - 0xdev
+- (**engine**) require auth + filter drafts on backlinks and lightweight endpoints - (278d0b6) - 0xdev
+- (**engine**) hide /git/status remote_url from non-admins - (73d5188) - 0xdev
+- (**engine**) close 401-vs-404 router-partition oracle - (0ecde1d) - 0xdev
+- (**engine**) hide auth-policy keys from public /api/settings - (e50afa8) - 0xdev
+- (**engine**) bail on non-empty-but-invalid base_url for WebAuthn - (b0d1f8f) - 0xdev
+- (**engine**) role-gate lsp_ticket and preview to editor-or-admin - (c3a44e4) - 0xdev
+#### Tests
+- (**engine**) HTTP-layer RBAC tests for sweep endpoints - (72ad60e) - 0xdev
+- (**engine**) HTTP-layer integration tests for RBAC on list_lightweight + list_backlinks - (e27d5d8) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) stage leftover Role::User test updates + bytes dep + proptest seed from RBAC role migration - (21da7ea) - 0xdev
+- (**engine**) fix html_sanitize fuzz assertion and add LSan suppressions - (c305c5b) - 0xdev
+
+- - -
+
 ## web-1.0.0-rc.2 - 2026-05-18
 #### Features
 - (**web**) keyboard navigation in the outline panel - (78dbc4a) - 0xdev
