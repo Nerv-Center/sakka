@@ -18,15 +18,25 @@ const { activeBundle, activeBundleId } = useBundle()
 // component + binds Ctrl/Cmd+K globally so it's available in bare-layout
 // routes like the editor too).
 
-// ── Role hierarchy for atom visibility filtering ───────────────────────────
-const ROLE_RANK: Record<string, number> = {
-  viewer: 0, author: 1, editor: 2, moderator: 3, admin: 4,
-}
-
+// ── Role check for atom visibility ───────────────────────────────────────────
+//
+// Per the locked RBAC model the system tier is binary: `admin` or `user`
+// (everything else). Editorial roles (reader/author/editor/space-admin) live
+// at the per-space layer and are NOT system-tier decisions.
+//
+// Atom `requiredRole` values:
+//   'admin' → visible only to system admins
+//   'user'  → visible to any authenticated user (including legacy role names)
+//
+// Legacy 5-tier role names that may still appear in user.role during the
+// migration period ('author', 'editor', 'moderator', 'viewer') are all
+// treated as 'user' — they are not admin.
 function userMeetsRole(userRole: string | undefined, requiredRole: string): boolean {
-  const u = ROLE_RANK[userRole ?? ''] ?? -1
-  const r = ROLE_RANK[requiredRole] ?? 99
-  return u >= r
+  if (requiredRole === 'admin') {
+    return userRole === 'admin'
+  }
+  // 'user' or any other requiredRole → any authenticated user passes
+  return userRole !== undefined && userRole !== null && userRole !== ''
 }
 
 // ── Atoms in the current bundle, filtered by user role ─────────────────────

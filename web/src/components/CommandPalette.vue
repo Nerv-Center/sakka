@@ -2,6 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useAuth } from '@/composables/useAuth'
 import { listPostsLight } from '@/api/client'
 import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { noteRoute } from '@/utils/note-paths'
@@ -19,6 +20,7 @@ const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
+const { user } = useAuth()
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -163,17 +165,40 @@ interface GroupedResult {
 
 // ── Command items ────────────────────────────────────────────────────────────
 
-const navItems = computed((): PaletteItem[] => [
-  { id: 'nav-dashboard', label: t('palette.nav.dashboard'), icon: 'i-carbon-dashboard',   action: () => router.push('/dashboard') },
-  { id: 'nav-posts',     label: t('palette.nav.posts'),     icon: 'i-carbon-document',    action: () => router.push('/posts') },
-  { id: 'nav-media',     label: t('palette.nav.media'),     icon: 'i-carbon-image',       action: () => router.push('/media') },
-  { id: 'nav-library',   label: t('palette.nav.library'),   icon: 'i-carbon-catalog',     action: () => router.push('/library') },
-  { id: 'nav-spaces',    label: t('palette.nav.spaces'),    icon: 'i-carbon-categories',  action: () => router.push('/spaces') },
-  { id: 'nav-trash',     label: t('palette.nav.trash'),     icon: 'i-carbon-trash-can',   action: () => router.push('/trash') },
-  { id: 'nav-themes',    label: t('palette.nav.themes'),    icon: 'i-carbon-paint-brush', action: () => router.push('/themes') },
-  { id: 'nav-settings',  label: t('palette.nav.settings'),  icon: 'i-carbon-settings',    action: () => router.push('/settings') },
-  { id: 'nav-view-site', label: t('palette.nav.viewSite'),  icon: 'i-carbon-launch',      action: () => window.open('/', '_blank') },
+// ── Role-gated nav items ─────────────────────────────────────────────────────
+//
+// Each item declares whether it requires the system `admin` role. Non-admin
+// users must not see shortcuts to admin-only pages (spaces, themes, settings)
+// — clicking them would only result in a backend 403 and a confusing UX.
+// The gating mirrors the `atoms.ts` `requiredRole` + `BundleLayout.vue`
+// `userMeetsRole` logic, collapsed to the 2-tier system: admin | user.
+
+interface NavItemDef {
+  id: string
+  label: string
+  icon: string
+  adminOnly: boolean
+  action: () => void
+}
+
+const allNavItems = computed((): NavItemDef[] => [
+  { id: 'nav-dashboard', label: t('palette.nav.dashboard'), icon: 'i-carbon-dashboard',   adminOnly: false, action: () => router.push('/dashboard') },
+  { id: 'nav-posts',     label: t('palette.nav.posts'),     icon: 'i-carbon-document',    adminOnly: false, action: () => router.push('/posts') },
+  { id: 'nav-media',     label: t('palette.nav.media'),     icon: 'i-carbon-image',       adminOnly: false, action: () => router.push('/media') },
+  { id: 'nav-library',   label: t('palette.nav.library'),   icon: 'i-carbon-catalog',     adminOnly: false, action: () => router.push('/library') },
+  { id: 'nav-spaces',    label: t('palette.nav.spaces'),    icon: 'i-carbon-categories',  adminOnly: true,  action: () => router.push('/spaces') },
+  { id: 'nav-trash',     label: t('palette.nav.trash'),     icon: 'i-carbon-trash-can',   adminOnly: false, action: () => router.push('/trash') },
+  { id: 'nav-themes',    label: t('palette.nav.themes'),    icon: 'i-carbon-paint-brush', adminOnly: true,  action: () => router.push('/themes') },
+  { id: 'nav-settings',  label: t('palette.nav.settings'),  icon: 'i-carbon-settings',    adminOnly: true,  action: () => router.push('/settings') },
+  { id: 'nav-view-site', label: t('palette.nav.viewSite'),  icon: 'i-carbon-launch',      adminOnly: false, action: () => window.open('/', '_blank') },
 ])
+
+const navItems = computed((): PaletteItem[] => {
+  const isAdmin = user.value?.role === 'admin'
+  return allNavItems.value
+    .filter(item => !item.adminOnly || isAdmin)
+    .map(({ id, label, icon, action }) => ({ id, label, icon, action }))
+})
 
 const newNoteItems = computed((): PaletteItem[] =>
   notesSpaces.value.map(s => ({

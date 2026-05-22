@@ -12,7 +12,8 @@ export const atoms: Atom[] = [
     label: 'nav.dashboard',
     icon: 'i-carbon-dashboard',
     category: 'system',
-    requiredRole: 'editor',
+    // Any authenticated user (not admin-only): dashboard is for contributors too.
+    requiredRole: 'user',
     views: {
       admin: () => import('@/pages/DashboardPage.vue'),
     },
@@ -22,7 +23,7 @@ export const atoms: Atom[] = [
     label: 'nav.posts',
     icon: 'i-carbon-document',
     category: 'content',
-    requiredRole: 'author',
+    requiredRole: 'user',
     views: {
       admin: () => import('@/pages/ContentPage.vue'),
       editor: () => import('@/pages/editor-views/PostsEditorView.vue'),
@@ -33,7 +34,7 @@ export const atoms: Atom[] = [
     label: 'nav.media',
     icon: 'i-carbon-image',
     category: 'content',
-    requiredRole: 'author',
+    requiredRole: 'user',
     views: {
       admin: () => import('@/pages/MediaPage.vue'),
       editor: () => import('@/pages/editor-views/MediaEditorView.vue'),
@@ -44,7 +45,7 @@ export const atoms: Atom[] = [
     label: 'nav.library',
     icon: 'i-carbon-catalog',
     category: 'content',
-    requiredRole: 'editor',
+    requiredRole: 'user',
     views: {
       admin: () => import('@/pages/LibraryPage.vue'),
     },
@@ -64,7 +65,7 @@ export const atoms: Atom[] = [
     label: 'nav.trash',
     icon: 'i-carbon-trash-can',
     category: 'content',
-    requiredRole: 'author',
+    requiredRole: 'user',
     views: {
       admin: () => import('@/pages/TrashPage.vue'),
       editor: () => import('@/pages/editor-views/TrashEditorView.vue'),
@@ -105,7 +106,8 @@ export const atoms: Atom[] = [
     label: 'nav.pages',
     icon: 'i-carbon-document-blank',
     category: 'appearance',
-    requiredRole: 'editor',
+    // Pages editing is a contributor feature; not admin-only.
+    requiredRole: 'user',
     views: {
       admin: () => import('@/pages/PagesPage.vue'),
     },
