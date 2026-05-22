@@ -150,31 +150,43 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   listLibModules().then(mods => setLibCompletions(mods)).catch((e) => { console.warn('Failed to load library modules:', e) })
 
   /**
-   * Walk the LSP extension tree and find the autocompletion config's override
-   * array. Prepend sakkaParamValueSource so our param completions take priority
-   * when the cursor is inside a known param context, while LSP completions
-   * still work for everything else.
+   * Walk the LSP extension tree and prepend the given completion sources to
+   * the autocompletion config's override array. Returns true once a patch is
+   * applied. Each source must return null when it doesn't apply so the LSP
+   * source still runs for everything else.
+   *
+   * This is the only safe way to combine custom sources with the LSP's
+   * autocompletion in LSP mode — CodeMirror's autocompletion facet refuses
+   * to merge two extensions with `override` ("Config merge conflict for
+   * field override"), so we mutate the existing override array.
+   *
+   * Note: an earlier version of this helper wrapped `override[0]` with an
+   * async function to inject sakkaParamValueSource. That caused a hover
+   * regression (suspected: async wrapping interfered with the LSP's
+   * tooltip state). Prepending plain sources to the array — no wrapping,
+   * no async around the existing source — sidesteps the issue.
    */
-  function patchLspAutocompletion(ext: any): boolean {
+  function prependLspAutocompletionSources(
+    ext: unknown,
+    sources: CompletionSource[],
+  ): boolean {
     if (Array.isArray(ext)) {
       for (const item of ext) {
-        if (patchLspAutocompletion(item)) return true
+        if (prependLspAutocompletionSources(item, sources)) return true
       }
-    } else if (
-      ext?.value?.override &&
-      Array.isArray(ext.value.override) &&
-      typeof ext.value.override[0] === 'function' &&
-      // Ensure this is the autocompletion config, not some other facet.
-      // Autocompletion configs have override + optionally activateOnTyping etc.
-      !ext.value.client && !ext.value.documentUri
+      return false
+    }
+    const cfg = (ext as { value?: { override?: unknown; client?: unknown; documentUri?: unknown } })?.value
+    if (
+      cfg
+      && Array.isArray(cfg.override)
+      && typeof (cfg.override as unknown[])[0] === 'function'
+      // Ensure this is the autocompletion config, not the LSP client facet
+      // (which also has nested objects under `value`).
+      && !cfg.client && !cfg.documentUri
     ) {
-      const originalSource = ext.value.override[0]
-      ext.value.override[0] = async (context: any) => {
-        const sakkaResult = sakkaParamValueSource(context)
-        if (sakkaResult && sakkaResult.options.length > 0) return sakkaResult
-        return originalSource ? originalSource(context) : null
-      }
-      return true // stop after patching
+      (cfg.override as unknown[]).unshift(...sources)
+      return true
     }
     return false
   }
@@ -185,13 +197,13 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     let lspExt: Extension[]
     if (lsp.enabled && lsp.space && lsp.category && lsp.slug) {
       const ext = await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.category, lsp.slug)
-      // Patch the LSP's autocompletion override to include sakka param values.
-      // patchLspAutocompletion(ext)  // DISABLED: debugging hover regression
+      // Inject the wikilink source so `[[...]]` autocomplete works in LSP
+      // mode too. The wrapper returns null when wikilink isn't active (blog
+      // mode or wrong cursor context), so the LSP source still runs for
+      // every other completion.
+      prependLspAutocompletionSources(ext, [wikilinkSourceWrapper])
       lspExt = [lintGutter(), ext]
     } else {
-      // Wikilink source rides as an extra override in the typst autocompletion.
-      // LSP mode below doesn't get the wikilink source yet — TODO: patch the
-      // LSP's override array (see patchLspAutocompletion).
       lspExt = [typstAutocomplete([wikilinkSourceWrapper])]
     }
 
