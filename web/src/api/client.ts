@@ -30,6 +30,7 @@ import type {
   StatsResponse,
   UserEntry,
   PermissionEntry,
+  MySpacePermission,
   AuditEntry,
   PageSummary,
   PageFull,
@@ -575,6 +576,16 @@ export function listAudit(limit = 50, offset = 0): Promise<AuditEntry[]> {
 }
 
 // --- Permissions ---
+
+// Re-export so composables/components can import the type from client directly
+export type { MySpacePermission }
+
+/** Returns the calling user's per-space role + read/write capability flags.
+ *  Requires authentication (401 for anonymous). Returns 404 when the space does
+ *  not exist or is private and the caller has no explicit role. */
+export function getMySpacePermission(space: string): Promise<MySpacePermission> {
+  return request(`/spaces/${e(space)}/permissions/me`)
+}
 
 export function listSpacePermissions(space: string): Promise<PermissionEntry[]> {
   return request(`/admin/spaces/${e(space)}/permissions`)

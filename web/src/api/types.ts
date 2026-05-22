@@ -807,6 +807,19 @@ export interface PermissionEntry {
   role: string
 }
 
+/** Caller's per-space role + read/write capabilities for a single space.
+ *  Returned by GET /spaces/:space/permissions/me. */
+export interface MySpacePermission {
+  /** "public" | "unlisted" | "private" */
+  space_visibility: 'public' | 'unlisted' | 'private'
+  /** The caller's per-space role, or null when they have no explicit row. */
+  role: 'reader' | 'author' | 'editor' | 'space-admin' | null
+  /** True when the caller can read posts in this space. */
+  can_read: boolean
+  /** True when the caller has author+ per-space role (can create/edit posts). */
+  can_write: boolean
+}
+
 // --- Audit ---
 
 export interface AuditEntry {
