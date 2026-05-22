@@ -160,16 +160,23 @@ pub async fn list_all(
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = params.offset.unwrap_or(0);
-    let rows = sakka_db::posts::list_all(&state.pool, limit, offset).await?;
+    // Public feed: only non-draft, non-private posts in non-private spaces.
+    // Anonymous callers must never receive drafts or content from private spaces.
+    let rows = sakka_db::posts::list_public(&state.pool, limit, offset).await?;
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Path((space, category)): Path<(String, String)>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<PostInfo>>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
+
+    // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
+    let auth_user = try_extract_auth(&state, &headers).await;
+    require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let cat_dir = state
         .project_dir
@@ -193,6 +200,11 @@ pub async fn list(
 
         let raw = std::fs::read_to_string(&path)?;
         if let Ok((fm, _)) = parse_frontmatter(&raw) {
+            // Filter: never expose drafts or private-visibility posts to this listing.
+            // (Space is already gated above; per-post visibility is the second layer.)
+            if fm.draft || fm.visibility == "private" {
+                continue;
+            }
             let slug = path
                 .file_stem()
                 .and_then(|n| n.to_str())
@@ -216,6 +228,12 @@ pub async fn get_one(
     validate_slug(&category)?;
     validate_slug(&slug)?;
 
+    // Optional auth — present for logged-in callers, None for anonymous.
+    let auth_user = try_extract_auth(&state, &headers).await;
+
+    // Space visibility gate first (404 for private+unprivileged, per model).
+    require_space_read(&state, auth_user.as_ref(), &space).await?;
+
     let path = state
         .project_dir
         .join("content")
@@ -233,14 +251,79 @@ pub async fn get_one(
     let raw = std::fs::read_to_string(&path)?;
     let (fm, body) = parse_frontmatter(&raw)?;
 
-    // Enforce visibility for private posts
-    if fm.visibility == "private" {
-        let user = try_extract_auth(&state, &headers).await;
-        let post_path = format!("{}/{}/{}", space, category, slug);
-        check_private_access(
-            &state, user, query.token.as_deref(),
-            &space, &category, &slug, &post_path,
-        ).await?;
+    // Post-level access gate — two independent rules:
+    //
+    // 1. Draft posts (`fm.draft = true`):
+    //    Author-only by default (or post_shares recipient). Admin role does NOT bypass.
+    //    The old admin/editor bypass in `check_private_access` violated the locked model
+    //    ("even system admins cannot see other users' drafts") and has been removed.
+    //
+    // 2. Published private posts (`fm.visibility = "private"`, `draft = false`):
+    //    Checked via the existing post_access bitfield OR a share token.
+    //    This is the pre-existing published-post gating system (separate from draft sharing).
+
+    // --- Gate 1: Draft check (author-only, no role bypass) ---
+    if fm.draft {
+        let author_id = sakka_db::posts::find_author_id(
+            &state.pool, &space, &category, &slug,
+        ).await.ok().flatten();
+
+        let meta = PostMeta {
+            space_slug:    &space,
+            category_slug: &category,
+            slug:          &slug,
+            author_id,
+            visibility:    &fm.visibility,
+            draft:         true,
+        };
+
+        if !can_read_post(&state, auth_user.as_ref(), &meta).await? {
+            return Err(ApiError::not_found(format!(
+                "Post not found: {}/{}/{}",
+                space, category, slug
+            )));
+        }
+    }
+    // --- Gate 2: Published private post (bitfield + share token) ---
+    else if fm.visibility == "private" {
+        // Try share token first.
+        let share_handled = if let Some(token) = query.token.as_deref() {
+            let post_path = format!("{}/{}/{}", space, category, slug);
+            check_share_token(&state, token, &post_path, &space, &category, &slug).await
+        } else {
+            None
+        };
+
+        match share_handled {
+            Some(Ok(())) => {} // valid token — allow
+            Some(Err(e)) => return Err(e), // invalid token — reject
+            None => {
+                // No share token: check bitfield (the published-private sharing mechanism).
+                // Admin/editor role bypass is intentionally NOT present here — per the model,
+                // even admins must have an explicit access grant.
+                let mut allowed = false;
+                if let Some(ref u) = auth_user {
+                    if let Some(bit_idx) = sakka_db::post_access::get_bit_index(
+                        &state.pool, &space, &category, &slug,
+                    ).await? {
+                        allowed = sakka_db::post_access::has_access(
+                            &state.pool, u.id, bit_idx,
+                        ).await?;
+                    }
+                    // Also check post_shares (unified with draft-share table).
+                    if !allowed {
+                        allowed = sakka_db::post_shares::is_shared_with(
+                            &state.pool, &space, &category, &slug, u.id,
+                        ).await.unwrap_or(false);
+                    }
+                }
+                if !allowed {
+                    return Err(ApiError::forbidden(
+                        "This post requires access — sign in or use a share link"
+                    ));
+                }
+            }
+        }
     }
 
     Ok(Json(PostFull {
@@ -256,7 +339,7 @@ pub async fn get_one(
 ///
 /// Used by public routes that need *optional* auth (e.g. `get_one` for
 /// private-post visibility checks).
-async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> Option<AuthUser> {
+pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> Option<AuthUser> {
     // Try cookie first (browser sessions), then Bearer token (API clients).
     // Without the cookie path, logged-in browser users would be treated as
     // unauthenticated when viewing private posts.
@@ -289,70 +372,52 @@ async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> Option<AuthU
     None
 }
 
-/// Verify the caller has access to a private post.
+/// Validate a share token for anonymous access to a private/visibility=private post.
 ///
-/// Access is granted if any of the following hold:
-/// 1. Authenticated user with admin/editor/moderator role
-/// 2. Authenticated user whose `post_access` bitfield includes this post
-/// 3. Valid, non-revoked share token in the `?token=` query param
-async fn check_private_access(
+/// Returns `Some(Ok(()))` when the token is valid and matches the post.
+/// Returns `Some(Err(_))` when the token is present but invalid/revoked.
+/// Returns `None` when no token was supplied (caller should fall back to auth checks).
+///
+/// Note: The old `check_private_access` function contained an admin/editor/moderator
+/// bypass that violated the locked RBAC model ("even system admins cannot see other
+/// users' drafts"). That bypass has been removed. Draft and private-post access is
+/// now enforced exclusively via `can_read_post` (author-id check + post_shares).
+async fn check_share_token(
     state: &AppState,
-    user: Option<AuthUser>,
-    share_token: Option<&str>,
+    share_token: &str,
+    post_path: &str,
     space: &str,
     category: &str,
     slug: &str,
-    post_path: &str,
-) -> Result<(), ApiError> {
-    // Admin/editor/moderator bypasses all checks
-    if let Some(ref u) = user {
-        if u.role == "admin" || u.role == "editor" || u.role == "moderator" {
-            return Ok(());
-        }
-    }
+) -> Option<Result<(), ApiError>> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
 
-    // Check bitfield access for authenticated users
-    if let Some(ref u) = user {
-        if let Some(bit_idx) = sakka_db::post_access::get_bit_index(&state.pool, space, category, slug).await? {
-            if sakka_db::post_access::has_access(&state.pool, u.id, bit_idx).await? {
-                return Ok(());
+    let secret = state.share_secret.as_bytes();
+
+    match sakka_auth::share_token::validate_share_token(secret, share_token, now) {
+        Ok(payload) => {
+            if payload.post_path != post_path {
+                return Some(Err(ApiError::forbidden("Share token is for a different post")));
             }
-        }
-    }
-
-    // Check share token for anonymous access
-    if let Some(token) = share_token {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-
-        let secret = state.share_secret.as_bytes();
-
-        match sakka_auth::share_token::validate_share_token(secret, token, now) {
-            Ok(payload) => {
-                if payload.post_path != post_path {
-                    return Err(ApiError::forbidden("Share token is for a different post"));
-                }
-                // Verify nonce matches (revocation check)
-                let current_nonce = sakka_db::post_access::get_share_nonce(
-                    &state.pool, space, category, slug,
-                )
-                .await
-                .map_err(ApiError::from)?
-                .unwrap_or_default();
-                if payload.nonce != current_nonce {
-                    return Err(ApiError::forbidden("Share link has been revoked"));
-                }
-                return Ok(());
+            // Verify nonce matches (revocation check)
+            let current_nonce = match sakka_db::post_access::get_share_nonce(
+                &state.pool, space, category, slug,
+            )
+            .await
+            .map_err(ApiError::from) {
+                Ok(n) => n.unwrap_or_default(),
+                Err(e) => return Some(Err(e)),
+            };
+            if payload.nonce != current_nonce {
+                return Some(Err(ApiError::forbidden("Share link has been revoked")));
             }
-            Err(_) => {
-                return Err(ApiError::forbidden("Invalid or expired share token"));
-            }
+            Some(Ok(()))
         }
+        Err(_) => Some(Err(ApiError::forbidden("Invalid or expired share token"))),
     }
-
-    Err(ApiError::forbidden("This post requires access — sign in or use a share link"))
 }
 
 pub async fn create(
@@ -1398,6 +1463,18 @@ mod tests {
     // Per-post access control integration tests
     // -----------------------------------------------------------------------
 
+    /// Insert a space row into the DB so that `require_space_read` can resolve it.
+    /// Tests that call `get_one` on a space MUST call this first (or `create_private_space_in_db`).
+    async fn create_public_space_in_db(pool: &sakka_db::Pool, slug: &str) {
+        let _ = sakka_db::spaces::insert(pool, &sakka_db::spaces::SpaceRow {
+            slug: slug.into(), name: slug.into(), description: None, theme: None,
+            space_type: "blog".into(), layout: None, sections_json: None,
+            cover: None, cover_display: None, cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+        }).await;
+    }
+
     /// Insert a DB record for a post without an author (no FK constraint).
     async fn create_post_in_db_no_author(
         pool: &sakka_db::Pool, space: &str, category: &str, slug: &str,
@@ -1429,6 +1506,7 @@ mod tests {
     async fn public_post_serves_without_auth() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "blog").await;
         create_post_on_disk(tmp.path(), "blog", "general", "hello");
 
         let result = get_one(
@@ -1446,6 +1524,7 @@ mod tests {
     async fn private_post_denied_without_auth() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "blog").await;
         create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
 
         let result = get_one(
@@ -1455,25 +1534,36 @@ mod tests {
             Query(PostAccessQuery { token: None }),
         ).await;
 
+        // Published private post (`visibility=private`, `draft=false`) with no auth/token → 403.
+        // The 404-masking rule applies to private *spaces* (don't reveal space exists);
+        // for published private posts within accessible spaces, 403 is correct (post exists,
+        // caller needs access). Draft posts return 404 (don't reveal the draft's existence).
         #[allow(clippy::err_expect)]
         let err = result.err().expect("private post without auth should be rejected");
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
     }
 
+    /// Regression: admin must NOT bypass draft/private-post access.
+    /// Per the locked RBAC model: "even system admins cannot see other users' drafts."
+    /// The old `check_private_access` function had an admin/editor bypass that violated
+    /// this rule. This test verifies the bypass is gone.
     #[tokio::test]
-    async fn admin_bypasses_private_post_check() {
+    async fn admin_must_not_bypass_private_post_without_authorship() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
-
-        // Create admin user
+        create_public_space_in_db(&state.pool, "blog").await;
+        // Create admin user (NOT the post author — no author_id in DB for this post)
         let user_id = sakka_db::users::create(
             &state.pool, "admin1",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
             sakka_db::users::Role::Admin,
         ).await.unwrap();
 
-        // Set up session in cache
+        // Seed post on disk (visibility=private) but with no author_id in DB
+        create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
+        create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
+
+        // Set up session
         let raw_token = "test-admin-session-token";
         let token_hash = auth::sha256_hex(raw_token);
         state.session_cache.insert(
@@ -1491,13 +1581,26 @@ mod tests {
             Query(PostAccessQuery { token: None }),
         ).await;
 
-        assert!(result.is_ok(), "admin should bypass private post check");
+        // Admin is not the author and has no bitfield grant → access denied (403).
+        // The key invariant: admin role alone does NOT grant access to other users' private posts.
+        // (The old check_private_access had a bypass here; this confirms it is gone.)
+        // Note: for published private posts (draft=false), we return 403 not 404 — the post
+        // exists in a public space, the caller just lacks the explicit access grant.
+        let err = result.err().expect(
+            "admin must NOT bypass private-post check when not the author (locked RBAC model)"
+        );
+        assert_eq!(
+            err.0, axum::http::StatusCode::FORBIDDEN,
+            "Expected 403 for admin without bitfield grant on private post, got {}",
+            err.0
+        );
     }
 
     #[tokio::test]
     async fn bitfield_grant_allows_private_access() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "blog").await;
         create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
 
         // Create DB record for the post (needed for bit_index)
@@ -1541,6 +1644,7 @@ mod tests {
     async fn bitfield_revoke_denies_access() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "blog").await;
         create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
         create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
 
@@ -1584,6 +1688,7 @@ mod tests {
     async fn share_token_allows_private_access() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "blog").await;
         create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
         create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
 
@@ -1615,6 +1720,7 @@ mod tests {
     async fn expired_share_token_denied() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "blog").await;
         create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
         create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
 
@@ -1645,6 +1751,7 @@ mod tests {
     async fn rotated_nonce_revokes_share_token() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "blog").await;
         create_private_post_on_disk(tmp.path(), "blog", "general", "secret");
         create_post_in_db_no_author(&state.pool, "blog", "general", "secret").await;
 
