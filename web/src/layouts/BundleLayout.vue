@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import BundleSwitcher from '@/components/BundleSwitcher.vue'
 import { useAuth } from '@/composables/useAuth'
 import { useBundle } from '@/composables/useBundle'
+import { useCommandPalette } from '@/composables/useCommandPalette'
 import { atoms } from '@/atoms'
 import type { Atom, AtomCategory } from '@/atom-types'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
@@ -16,7 +17,8 @@ const { activeBundle, activeBundleId } = useBundle()
 
 // Command palette state lives in useCommandPalette (App.vue mounts the
 // component + binds Ctrl/Cmd+K globally so it's available in bare-layout
-// routes like the editor too).
+// routes like the editor too). Sidebar search button reuses the same open().
+const { open: openPalette } = useCommandPalette()
 
 // ── Role check for atom visibility ───────────────────────────────────────────
 //
