@@ -491,10 +491,12 @@ describe('NavigatorPanel — localStorage sanitization (Fix 5)', () => {
 describe('NavigatorPanel — searchQuery prop (tag-click integration)', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createLocalStorageMock())
+    // Mock notes now carry real tags so #-prefixed searches can match the
+    // actual tag set instead of falling back to title/slug substring matching.
     mockNotes.value = [
-      { slug: 'rust-ownership', title: 'Rust Ownership', category_slug: 'rust', updated_at: 1, tags: [] },
-      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue', updated_at: 2, tags: [] },
-      { slug: 'rust-lifetimes', title: 'Rust Lifetimes', category_slug: 'rust', updated_at: 3, tags: [] },
+      { slug: 'rust-ownership',  title: 'Rust Ownership',  category_slug: 'rust', updated_at: 1, tags: ['rust', 'memory'] },
+      { slug: 'vue-composables', title: 'Vue Composables', category_slug: 'vue',  updated_at: 2, tags: ['vue'] },
+      { slug: 'rust-lifetimes',  title: 'Rust Lifetimes',  category_slug: 'rust', updated_at: 3, tags: ['rust'] },
     ]
     mockListCategories.mockResolvedValue([])
     mockListPostsLight.mockResolvedValue([])
@@ -516,7 +518,7 @@ describe('NavigatorPanel — searchQuery prop (tag-click integration)', () => {
     expect(input.value).toBe('#rust')
   })
 
-  it('shows filtered results when searchQuery prop is set', async () => {
+  it('shows posts tagged with the search tag when searchQuery is #tag', async () => {
     const w = mount(NavigatorPanel, {
       props: { spaceSlug: 'notes', searchQuery: '#rust' },
       global: globalPlugins,
@@ -529,7 +531,10 @@ describe('NavigatorPanel — searchQuery prop (tag-click integration)', () => {
     expect(w.find('[data-testid="nav-item-vue-composables"]').exists()).toBe(false)
   })
 
-  it('strips # prefix and searches title/slug when searchQuery is a tag', async () => {
+  it('matches tags against the #-stripped needle (not title/slug)', async () => {
+    // 'vue-composables' has the 'vue' tag; the rust posts do NOT have a 'vue'
+    // tag even though "vue" doesn't appear in their slug/title either. This
+    // asserts the search is filtering on tags, not falling back to substring.
     const w = mount(NavigatorPanel, {
       props: { spaceSlug: 'notes', searchQuery: '#vue' },
       global: globalPlugins,
@@ -538,6 +543,7 @@ describe('NavigatorPanel — searchQuery prop (tag-click integration)', () => {
 
     expect(w.find('[data-testid="nav-item-vue-composables"]').exists()).toBe(true)
     expect(w.find('[data-testid="nav-item-rust-ownership"]').exists()).toBe(false)
+    expect(w.find('[data-testid="nav-item-rust-lifetimes"]').exists()).toBe(false)
   })
 
   it('updates search when searchQuery prop changes', async () => {

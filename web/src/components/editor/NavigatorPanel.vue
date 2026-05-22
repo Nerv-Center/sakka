@@ -9,7 +9,7 @@ import { listCategories, createCategory } from '@/api/client'
 import type { CategoryInfo, PostLight } from '@/api/types'
 import { noteRoute } from '@/utils/note-paths'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
-import { rankPosts } from '@/utils/rank-posts'
+import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { todayDateSlug } from '@/utils/daily-note'
 import TemplatePickerModal from './TemplatePickerModal.vue'
 
@@ -127,17 +127,15 @@ watch(() => props.searchQuery, (q) => {
 
 const isFiltering = computed(() => search.value.trim().length > 0)
 
-// Filtered list when searching (ranked by relevance via shared rankPosts utility)
-// When searching by #tag: strip the '#' prefix and match against title/slug —
-// PostLight does not carry tags yet, so this is an approximation.
-// TODO: improve once the backend includes tags on PostLight.
+// Filtered list when searching. `#tag` queries match against PostLight.tags
+// via rankPostsByTag; everything else ranks against title + slug.
 const filteredNotes = computed(() => {
   const q = search.value.trim()
   if (!q) return []
-  // Tag search (#tag): strip the # and search title+slug — imperfect fallback
-  // until PostLight carries tags (backend enhancement needed).
-  const needle = q.startsWith('#') ? q.slice(1) : q
-  return rankPosts(cache.notes.value, needle).slice(0, 30)
+  if (q.startsWith('#')) {
+    return rankPostsByTag(cache.notes.value, q.slice(1)).slice(0, 30)
+  }
+  return rankPosts(cache.notes.value, q).slice(0, 30)
 })
 
 // Recent (top 12, sorted by updated_at desc — cache already returns this order)
