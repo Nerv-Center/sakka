@@ -6,8 +6,8 @@ export type LazyComponent = () => Promise<{ default: Component } | Component>
 /** Atom category — drives sidebar grouping. */
 export type AtomCategory = 'content' | 'appearance' | 'configure' | 'system'
 
-/** Minimum role required to access an atom. */
-export type RequiredRole = 'author' | 'editor' | 'moderator' | 'admin'
+/** Minimum role required to access an atom. Binary: 'admin' or 'user'. */
+export type RequiredRole = 'user' | 'admin'
 
 /** Bundle identifier — only built-in IDs for MVP. */
 export type BundleId = 'admin' | 'editor' | 'mod'

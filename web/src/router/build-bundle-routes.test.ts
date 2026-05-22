@@ -10,7 +10,7 @@ const mockAtoms: Atom[] = [
     label: 'nav.posts',
     icon: 'i-x',
     category: 'content',
-    requiredRole: 'author',
+    requiredRole: 'user',
     views: { admin: stubComponent, editor: stubComponent },
   },
   {
@@ -71,7 +71,7 @@ describe('buildBundleRoutes', () => {
     expect(adminPosts!.meta).toEqual({
       bundle: 'admin',
       atom: 'posts',
-      requiredRole: 'author',
+      requiredRole: 'user',
     })
   })
 

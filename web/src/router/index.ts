@@ -5,18 +5,15 @@ import { atoms } from '@/atoms'
 import { bundles, bundleLandingPath } from '@/bundles'
 import { buildBundleRoutes } from './build-bundle-routes'
 
-const ROLE_HIERARCHY: Record<string, number> = {
-  viewer: 0,
-  author: 1,
-  editor: 2,
-  moderator: 3,
-  admin: 4,
-}
-
+// Binary 2-tier check: 'admin' requires admin role; anything else ('user') is
+// satisfied by any authenticated user. Legacy 5-tier role names are treated as
+// 'user' — they are not admin. Mirrors BundleLayout.vue's userMeetsRole().
 function hasRole(userRole: string | undefined, required: string): boolean {
-  const userRank = ROLE_HIERARCHY[userRole ?? ''] ?? -1
-  const requiredRank = ROLE_HIERARCHY[required] ?? 99
-  return userRank >= requiredRank
+  if (required === 'admin') {
+    return userRole === 'admin'
+  }
+  // 'user' or any legacy value → any authenticated user passes
+  return userRole !== undefined && userRole !== null && userRole !== ''
 }
 
 // Public routes — accessible without auth
@@ -74,33 +71,39 @@ const atomSubRoutes: RouteRecordRaw[] = [
     path: '/admin/spaces/:slug',
     name: 'space-editor',
     component: () => import('../pages/SpaceEditorPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   // Admin library editor
   {
     path: '/admin/library/:name',
     name: 'library-editor',
     component: () => import('../pages/LibraryEditorPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   // Admin theme workspace
   {
     path: '/admin/themes/:slug/style',
     name: 'theme-style',
     component: () => import('../pages/ThemeEditorPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   {
     path: '/admin/themes/:slug/components',
     name: 'theme-components',
     component: () => import('../pages/ComponentsPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   {
     path: '/admin/themes/:slug/components/:name',
     name: 'theme-component-editor',
     component: () => import('../pages/ComponentEditorPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   {
     path: '/admin/themes/:slug/portal',
     name: 'theme-portal',
     component: () => import('../pages/HomeSectionsPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   {
     path: '/admin/themes/:slug',
@@ -111,12 +114,14 @@ const atomSubRoutes: RouteRecordRaw[] = [
     path: '/admin/pages/:slug',
     name: 'page-editor',
     component: () => import('../pages/PageEditorPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   // Admin media remix editor
   {
     path: '/admin/media/remix/:filename(.*)',
     name: 'remix-editor',
     component: () => import('../pages/RemixEditorPage.vue'),
+    meta: { requiredRole: 'admin' },
   },
   // Admin settings with sub-tabs
   {
