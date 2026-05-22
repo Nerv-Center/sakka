@@ -47,4 +47,10 @@ export interface Bundle {
   atoms: string[]
   /** Which view to render for atoms in this bundle. */
   preferredView: 'admin' | 'editor' | 'mod'
+  /**
+   * When set, clicking this bundle navigates directly to this route instead
+   * of rendering the atom sidebar. The atoms array is kept as an admin
+   * escape hatch (direct URL navigation still works).
+   */
+  directRoute?: string
 }
