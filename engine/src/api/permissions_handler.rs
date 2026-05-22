@@ -56,9 +56,11 @@ pub async fn set(
 ) -> Result<Json<PermissionEntry>, ApiError> {
     require_admin(&auth_user)?;
 
-    if !matches!(payload.role.as_str(), "editor" | "author") {
+    // Per the locked RBAC model: reader < author < editor < space-admin.
+    // Old values 'editor'/'author' kept; new model adds 'reader' and 'space-admin'.
+    if !matches!(payload.role.as_str(), "reader" | "author" | "editor" | "space-admin") {
         return Err(ApiError::bad_request(
-            "space permission role must be 'editor' or 'author'",
+            "space permission role must be one of: reader, author, editor, space-admin",
         ));
     }
 
@@ -230,6 +232,37 @@ mod tests {
         assert_eq!(list.0.len(), 1);
         assert_eq!(list.0[0].user_id, target_id);
         assert_eq!(list.0[0].role, "editor");
+    }
+
+    // ---------------------------------------------------------------
+    // 2b. set accepts all four locked-model roles
+    // ---------------------------------------------------------------
+    #[tokio::test]
+    async fn test_set_accepts_locked_model_roles() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+
+        for role in &["reader", "author", "editor", "space-admin"] {
+            // Fresh target user per iteration — `set` UPSERTs so we'd see only
+            // the final role otherwise, but we want each accepted independently.
+            let target_id = create_user(
+                &state,
+                &format!("u-{role}"),
+                sakka_db::users::Role::Author,
+            ).await;
+
+            let entry = set(
+                State(state.clone()),
+                Extension(make_auth_user(admin_id)),
+                Path(("tech".to_string(), target_id)),
+                Json(SetPermission { role: role.to_string() }),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("role '{role}' should be accepted; got {:?}", e));
+
+            assert_eq!(entry.0.role, *role, "role '{role}' should be stored as-is");
+        }
     }
 
     // ---------------------------------------------------------------
