@@ -14,6 +14,7 @@ import {
 } from '@/api/client'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { useAuth } from '@/composables/useAuth'
+import { bundleLandingPath } from '@/bundles'
 import { toErrorMessage } from '@/utils/error'
 import type { OidcProvider } from '@/api/types'
 import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
@@ -108,7 +109,7 @@ async function onPasskeyLogin() {
     await finishPasskeyAuthentication(state_id, credential)
     await loadUser()
     const dest = user.value?.default_bundle
-      ? `/${user.value.default_bundle}/${user.value.default_bundle === 'editor' ? 'posts' : 'dashboard'}`
+      ? bundleLandingPath(user.value.default_bundle)
       : '/'
     await router.push(dest)
   } catch (e: unknown) {
@@ -134,7 +135,7 @@ async function onPasswordLogin() {
     }
     await loadUser()
     const dest = user.value?.default_bundle
-      ? `/${user.value.default_bundle}/${user.value.default_bundle === 'editor' ? 'posts' : 'dashboard'}`
+      ? bundleLandingPath(user.value.default_bundle)
       : '/'
     await router.push(dest)
   } catch (e: unknown) {
@@ -151,7 +152,7 @@ async function onTotpVerify() {
     await verifyTotp(mfaToken.value, totpCode.value.trim())
     await loadUser()
     const dest = user.value?.default_bundle
-      ? `/${user.value.default_bundle}/${user.value.default_bundle === 'editor' ? 'posts' : 'dashboard'}`
+      ? bundleLandingPath(user.value.default_bundle)
       : '/'
     await router.push(dest)
   } catch (e: unknown) {
