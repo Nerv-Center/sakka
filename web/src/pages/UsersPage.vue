@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Badge from '@/components/ui/Badge.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -18,6 +19,8 @@ import type { UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
+const { t } = useI18n()
+
 const users = ref<UserEntry[]>([])
 const error = ref('')
 
@@ -28,13 +31,10 @@ const { loading } = usePageLoad(async () => {
 // ── Filters ────────────────────────────────────────────────────────────────
 
 const filterRole = ref('')
-const roleOptions = [
-  { value: 'admin', label: 'admin' },
-  { value: 'moderator', label: 'moderator' },
-  { value: 'editor', label: 'editor' },
-  { value: 'author', label: 'author' },
-  { value: 'viewer', label: 'viewer' },
-]
+const roleOptions = computed(() => [
+  { value: 'admin', label: t('roles.admin') },
+  { value: 'user', label: t('roles.user') },
+])
 
 const filterOrigin = ref('')
 const originOptions = computed(() => {
@@ -99,13 +99,13 @@ const table = useDataTable<UserEntry>({
   pageSize: 25,
 })
 
-const ROLES = ['admin', 'moderator', 'editor', 'author', 'viewer']
+const ROLES = ['admin', 'user']
 
 const pendingDelete = ref<UserEntry | null>(null)
 const deleting = ref(false)
 
 function roleBadgeVariant(role: string): string {
-  const map: Record<string, string> = { admin: 'red', moderator: 'indigo', editor: 'blue', author: 'emerald', viewer: 'gray' }
+  const map: Record<string, string> = { admin: 'red', user: 'indigo' }
   return map[role] ?? 'gray'
 }
 
@@ -205,7 +205,7 @@ function formatDate(ts: number): string {
             <div v-if="row.display_name" class="text-xs text-gray-400">{{ row.display_name }}</div>
           </td>
           <td class="px-4 py-2.5">
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ row.role }}</Badge>
+            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
           </td>
           <td class="px-4 py-2.5 text-gray-500">{{ row.email ?? '&mdash;' }}</td>
           <td class="px-4 py-2.5">
@@ -222,7 +222,7 @@ function formatDate(ts: number): string {
                 class="text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white"
                 @change="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
               >
-                <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
+                <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
               </select>
               <IconButton
                 icon="i-carbon-trash-can"
@@ -240,7 +240,7 @@ function formatDate(ts: number): string {
               <div class="font-medium text-sm text-gray-900">{{ row.username }}</div>
               <div v-if="row.display_name" class="text-xs text-gray-400">{{ row.display_name }}</div>
             </div>
-            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ row.role }}</Badge>
+            <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
           </div>
           <div class="data-card-field">
             <span class="data-card-label">Email</span>

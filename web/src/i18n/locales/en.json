@@ -338,5 +338,9 @@
       "editorDarkDesc": "Force dark editor theme regardless of app theme.",
       "reset": "Reset to defaults (Hokusai blue, Auto)"
     }
+  },
+  "roles": {
+    "admin": "Admin",
+    "user": "User"
   }
 }

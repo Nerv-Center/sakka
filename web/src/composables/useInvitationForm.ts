@@ -23,7 +23,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
   // ── Create form fields ──
   const formType = ref<'url' | 'email' | 'oauth'>('url')
   const formIdentityValue = ref('')
-  const formRole = ref('author')
+  const formRole = ref('user')
   const formScopeType = ref('site')
   const formScopeValue = ref('')
   const formMaxUses = ref(1)
@@ -46,7 +46,7 @@ export function useInvitationForm(deps: InvitationFormDeps) {
   function resetForm() {
     formType.value = 'url'
     formIdentityValue.value = ''
-    formRole.value = 'author'
+    formRole.value = 'user'
     formScopeType.value = 'site'
     formScopeValue.value = ''
     formMaxUses.value = 1

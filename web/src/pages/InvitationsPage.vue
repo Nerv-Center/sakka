@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { useInvitationCrud } from '@/composables/useInvitationCrud'
 import { useInvitationForm } from '@/composables/useInvitationForm'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -24,6 +25,8 @@ const {
   creating, created, createdUrls, resetForm, handleCreate, copyUrl,
   editing, editForm, editSaving, startEdit, cancelEdit, saveEdit,
 } = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, error })
+
+const { t } = useI18n()
 
 function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
   rawSelectInvitation(inv, () => { editing.value = false })
@@ -305,10 +308,11 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
           <FormField label="Role">
             <template v-if="editing">
               <select v-model="editForm.role" class="input-base text-sm">
-                <option v-for="r in ['admin', 'moderator', 'editor', 'author', 'viewer']" :key="r" :value="r">{{ r }}</option>
+                <option value="user">{{ t('roles.user') }}</option>
+                <option value="admin">{{ t('roles.admin') }}</option>
               </select>
             </template>
-            <span v-else class="text-sm text-gray-700 capitalize">{{ selectedInvitation.role }}</span>
+            <span v-else class="text-sm text-gray-700 capitalize">{{ t(`roles.${selectedInvitation.role}`) || selectedInvitation.role }}</span>
           </FormField>
 
           <!-- Scope -->
@@ -457,11 +461,8 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
           <!-- Role -->
           <FormField label="Role">
             <select v-model="formRole" class="input-base" :disabled="creating">
-              <option value="viewer">Viewer</option>
-              <option value="author">Author</option>
-              <option value="editor">Editor</option>
-              <option value="moderator">Moderator</option>
-              <option value="admin">Admin</option>
+              <option value="user">{{ t('roles.user') }}</option>
+              <option value="admin">{{ t('roles.admin') }}</option>
             </select>
           </FormField>
 
