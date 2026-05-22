@@ -140,6 +140,26 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
     Ok(rows)
 }
 
+/// List publicly accessible posts: non-draft, non-private posts in
+/// non-private spaces only. Used by the unauthenticated `GET /posts` feed.
+pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
+    let rows = sqlx::query_as::<_, PostRow>(
+        &q("SELECT p.* FROM posts p
+            JOIN spaces s ON s.slug = p.space
+            WHERE p.draft = FALSE
+              AND p.visibility != 'private'
+              AND s.visibility != 'private'
+            ORDER BY p.date DESC
+            LIMIT $1 OFFSET $2"),
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows)
+}
+
 /// Returns the `author_id` stored for a post (the user who first created it).
 /// Returns `None` either when the post doesn't exist or when no author was
 /// recorded (legacy content created before auth was wired).
@@ -172,6 +192,41 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
     #[cfg(feature = "postgres")]
     let sql = q("SELECT t.tag, COUNT(*) as cnt \
                  FROM posts, unnest(posts.tags) AS t(tag) \
+                 GROUP BY t.tag \
+                 ORDER BY t.tag");
+
+    let rows: Vec<(String, i64)> = sqlx::query_as(&sql)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows)
+}
+
+/// Like `list_tags` but restricted to publicly visible posts/spaces.
+/// Excludes posts in private spaces or with `visibility = 'private'`.
+/// Uses LEFT JOIN so posts whose space has no DB row (disk-only spaces
+/// not yet registered) are treated as non-private (fail-open for tags,
+/// since no space row means it can't be private).
+/// Used by the unauthenticated `GET /tags` endpoint.
+pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
+    #[cfg(feature = "sqlite")]
+    let sql = q("SELECT t.value, COUNT(*) as cnt \
+                 FROM posts p \
+                 LEFT JOIN spaces s ON s.slug = p.space, \
+                      json_each(p.tags) AS t \
+                 WHERE p.visibility != 'private' \
+                   AND p.draft = FALSE \
+                   AND (s.visibility IS NULL OR s.visibility != 'private') \
+                 GROUP BY t.value \
+                 ORDER BY t.value");
+
+    #[cfg(feature = "postgres")]
+    let sql = q("SELECT t.tag, COUNT(*) as cnt \
+                 FROM posts p \
+                 LEFT JOIN spaces s ON s.slug = p.space, \
+                      unnest(p.tags) AS t(tag) \
+                 WHERE p.visibility != 'private' \
+                   AND p.draft = FALSE \
+                   AND (s.visibility IS NULL OR s.visibility != 'private') \
                  GROUP BY t.tag \
                  ORDER BY t.tag");
 
