@@ -77,6 +77,26 @@ export default defineConfig({
     'i-carbon-send-alt',
     'i-carbon-bot',
     'i-carbon-api',
+    // Sidebar atom icons (rendered via :class="atom.icon" in BundleLayout.vue,
+    // sourced from atoms.ts string literals). The dev-mode extractor is
+    // unreliable about picking up icon classes from .ts object-property
+    // values when no .vue file in the eager module graph also references
+    // them — lazy-loaded admin pages like Users/Firewall/Audit aren't
+    // scanned until visited. Safelist guarantees the rules ship regardless.
+    'i-carbon-dashboard',
+    'i-carbon-catalog',
+    'i-carbon-categories',
+    'i-carbon-trash-can',
+    'i-carbon-paint-brush',
+    'i-carbon-terminal',
+    'i-carbon-document-blank',
+    'i-carbon-user-multiple',
+    'i-carbon-security',
+    'i-carbon-activity',
+    // Bundle switcher destination icons (rendered via computed :class in
+    // BundleSwitcher.vue based on the OTHER bundle).
+    'i-carbon-pen',
+    'i-carbon-arrow-right',
     // Contact page icon previews (Simple Icons, applied via dynamic :class)
     'i-simple-icons-github', 'i-simple-icons-gitlab', 'i-simple-icons-codeberg',
     'i-simple-icons-bitbucket', 'i-simple-icons-x', 'i-simple-icons-mastodon',
