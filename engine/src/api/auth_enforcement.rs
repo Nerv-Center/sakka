@@ -230,6 +230,9 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,    path: "/admin/users/{id}/permissions",     auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/admin/users/{id}",                 auth: Admin },
 
+    // ── Protected: caller's own per-space role ───────────────────────
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/permissions/me",                auth: Auth  },
+
     // ── Admin: space permissions ─────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Admin },

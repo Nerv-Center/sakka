@@ -48,6 +48,7 @@ pub mod trash;
 pub mod preview_handler;
 pub mod firewall_handler;
 pub mod post_access_handler;
+pub mod space_role_handler;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
 
@@ -616,6 +617,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))
         .route("/admin/users/{id}/permissions", get(permissions_handler::list_for_user))
         .route("/admin/users/{id}",             axum::routing::delete(users_handler::delete))
+        // Caller's own per-space role (any authenticated user, not admin-only)
+        .route(
+            "/spaces/{space}/permissions/me",
+            get(space_role_handler::get_my_permission),
+        )
         .route("/admin/spaces/{space}/permissions",
                get(permissions_handler::list_for_space))
         .route("/admin/spaces/{space}/permissions/{user_id}",

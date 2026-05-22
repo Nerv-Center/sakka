@@ -1438,3 +1438,145 @@ async fn write_space_creator_can_write() {
         "creator with space-admin per-space role must pass can_write_to_space"
     );
 }
+
+// ── Tests: GET /spaces/{space}/permissions/me ─────────────────────────────────
+
+/// Anonymous caller (no cookie) → 401. The route is on the protected sub-router.
+#[tokio::test]
+async fn permissions_me_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let app = router(state);
+
+    let resp = app
+        .oneshot(get_request("/spaces/some-space/permissions/me", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Authenticated user with no per-space role on a public space → 200,
+/// role=null, can_read=true, can_write=false.
+#[tokio::test]
+async fn permissions_me_no_role_public_space_can_read_not_write() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-perm1", "public").await;
+    let (_, token) =
+        create_test_user(&state.pool, "perm-user1", sakka_db::users::Role::User).await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/pub-perm1/permissions/me", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(v["role"].is_null(), "no role row → role must be null");
+    assert_eq!(v["can_read"], serde_json::json!(true), "public space must be readable");
+    assert_eq!(v["can_write"], serde_json::json!(false), "no role → cannot write");
+    assert_eq!(v["space_visibility"], serde_json::json!("public"));
+}
+
+/// User with explicit reader role on a private space → 200,
+/// role="reader", can_read=true, can_write=false.
+#[tokio::test]
+async fn permissions_me_reader_role_private_space() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-perm1", "private").await;
+    let (uid, token) =
+        create_test_user(&state.pool, "perm-reader1", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "priv-perm1", "reader").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-perm1/permissions/me", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["role"], serde_json::json!("reader"));
+    assert_eq!(v["can_read"], serde_json::json!(true));
+    assert_eq!(v["can_write"], serde_json::json!(false));
+}
+
+/// User with author role → can_write=true.
+#[tokio::test]
+async fn permissions_me_author_role_can_write() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-perm2", "public").await;
+    let (uid, token) =
+        create_test_user(&state.pool, "perm-author1", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "pub-perm2", "author").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/pub-perm2/permissions/me", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["role"], serde_json::json!("author"));
+    assert_eq!(v["can_write"], serde_json::json!(true));
+}
+
+/// User with no per-space role on a private space → 404 (don't reveal existence).
+#[tokio::test]
+async fn permissions_me_no_role_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-perm2", "private").await;
+    let (_, token) =
+        create_test_user(&state.pool, "perm-norole1", sakka_db::users::Role::User).await;
+    // No grant_space_role call
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-perm2/permissions/me", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "user with no per-space role on private space must get 404"
+    );
+}
+
+/// System admin with no per-space role on a private space → 404.
+/// Admin does NOT auto-grant per-space access (locked RBAC model).
+#[tokio::test]
+async fn permissions_me_system_admin_no_role_private_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-perm3", "private").await;
+    let (_, admin_token) =
+        create_test_user(&state.pool, "perm-admin1", sakka_db::users::Role::Admin).await;
+    // No per-space role granted
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/spaces/priv-perm3/permissions/me", Some(&admin_token)))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "system admin with no per-space role must get 404 on private space"
+    );
+}
