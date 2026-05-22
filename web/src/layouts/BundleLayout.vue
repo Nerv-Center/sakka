@@ -116,11 +116,6 @@ function isSectionOpen(section: NavSection): boolean {
         Sakka
       </div>
 
-      <!-- Bundle switcher -->
-      <div class="px-3 pb-2">
-        <BundleSwitcher />
-      </div>
-
       <!-- Search / command palette trigger -->
       <div class="px-3 pb-2">
         <button
@@ -131,6 +126,11 @@ function isSectionOpen(section: NavSection): boolean {
           <span class="flex-1 text-left">Search</span>
           <kbd class="text-[0.6rem] bg-white/10 text-white/40 px-1.5 py-0.5 rounded font-mono leading-none">Ctrl K</kbd>
         </button>
+      </div>
+
+      <!-- Bundle switcher (admin only) -->
+      <div class="px-3 pb-2">
+        <BundleSwitcher />
       </div>
 
       <nav class="px-3 flex-1 overflow-y-auto scrollbar-dark">

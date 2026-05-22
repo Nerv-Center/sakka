@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '@/composables/useAuth'
 import { useBundle } from '@/composables/useBundle'
@@ -7,68 +7,35 @@ import { bundles, bundleLandingPath } from '@/bundles'
 
 const router = useRouter()
 const { isAdmin } = useAuth()
-const { activeBundleId, activeBundle } = useBundle()
+const { activeBundleId } = useBundle()
 
-// Admins can switch bundles; everyone else is locked.
-const canSwitch = isAdmin
-
-const open = ref(false)
-
-function toggle() {
-  if (canSwitch.value) open.value = !open.value
-}
-
-function close() {
-  open.value = false
-}
-
-const otherBundles = computed(() =>
-  Object.values(bundles).filter(b => b.id !== activeBundleId.value),
+// With exactly two bundles (admin, editor), the "other" bundle is the one
+// not currently active. If a third bundle ever lands, this collapses to
+// the first non-active entry and a follow-up should reintroduce a picker.
+const otherBundle = computed(() =>
+  Object.values(bundles).find(b => b.id !== activeBundleId.value),
 )
 
-function switchTo(bundleId: string) {
-  close()
-  router.push(bundleLandingPath(bundleId))
-}
+// Icon represents the destination bundle, not the action.
+const otherIcon = computed(() =>
+  otherBundle.value?.id === 'editor' ? 'i-carbon-pen' : 'i-carbon-dashboard',
+)
 
-// Close on outside click
-function onDocClick(e: MouseEvent) {
-  if (!(e.target as HTMLElement).closest('.bundle-switcher')) close()
+function switchTo() {
+  if (!otherBundle.value) return
+  router.push(bundleLandingPath(otherBundle.value.id))
 }
-
-onMounted(() => document.addEventListener('click', onDocClick))
-onUnmounted(() => document.removeEventListener('click', onDocClick))
 </script>
 
 <template>
-  <div class="bundle-switcher relative">
-    <button
-      class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-sm bg-white/5 text-white/80 border-none cursor-pointer transition-colors"
-      :class="canSwitch ? 'hover:bg-white/10' : 'cursor-default'"
-      :disabled="!canSwitch"
-      @click="toggle"
-    >
-      <span class="flex items-center gap-2">
-        <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-        {{ activeBundle?.label ?? 'Admin' }}
-      </span>
-      <div v-if="canSwitch" class="i-carbon-chevron-down text-xs op-60" />
-    </button>
-
-    <!-- Dropdown -->
-    <div
-      v-if="open"
-      class="absolute left-0 right-0 mt-1 z-10 bg-[#252543] rounded-md shadow-lg border border-white/10 overflow-hidden"
-    >
-      <button
-        v-for="b in otherBundles"
-        :key="b.id"
-        class="w-full text-left px-3 py-2 text-sm text-white/80 bg-transparent border-none cursor-pointer hover:bg-white/10 transition-colors flex items-center gap-2"
-        @click="switchTo(b.id)"
-      >
-        <span class="w-1.5 h-1.5 rounded-full bg-white/30"></span>
-        {{ b.label }}
-      </button>
-    </div>
-  </div>
+  <button
+    v-if="isAdmin && otherBundle"
+    class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-[#a0a3b1] bg-transparent border-none cursor-pointer hover:bg-white/8 hover:text-gray-300 transition-colors"
+    :aria-label="`Switch to ${otherBundle.label}`"
+    @click="switchTo"
+  >
+    <div :class="otherIcon" class="text-lg op-70"></div>
+    <span class="flex-1 text-left">{{ otherBundle.label }}</span>
+    <div class="i-carbon-arrow-right text-xs op-40"></div>
+  </button>
 </template>
