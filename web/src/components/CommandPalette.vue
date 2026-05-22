@@ -3,7 +3,7 @@ import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
-import { listPostsLight } from '@/api/client'
+import { listPostsLight, getMySpacePermission } from '@/api/client'
 import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { noteRoute } from '@/utils/note-paths'
 import { todayDateSlug } from '@/utils/daily-note'
@@ -44,6 +44,11 @@ interface PaletteNote extends PostLight {
 const allNotes = ref<PaletteNote[]>([])
 const notesLoading = ref(false)
 
+/** Set of notes-space slugs where the caller has author+ write role.
+ *  Populated in parallel with indexAllNotes() to filter "New note in <space>"
+ *  entries so users don't see create actions they cannot perform. */
+const writableNotesSpaceSlugs = ref<Set<string>>(new Set())
+
 /** ALL spaces (not just notes). Defensive: only recognized kinds are indexed. */
 const indexableSpaces = computed(() =>
   props.spaces.filter(s => (KNOWN_KINDS as string[]).includes(s.space_type)),
@@ -79,6 +84,26 @@ async function indexAllNotes() {
   } finally {
     notesLoading.value = false
   }
+}
+
+/** Fetch per-space write roles for all notes spaces in parallel.
+ *  Cache hits (30 s TTL) make repeated palette opens cheap.
+ *  On error the space is conservatively excluded from writable set. */
+async function indexWritableNotesSpaces() {
+  const slugs = notesSpaces.value.map(s => s.slug)
+  if (slugs.length === 0) return
+  const results = await Promise.allSettled(
+    slugs.map(slug => getMySpacePermission(slug)),
+  )
+  const writable = new Set<string>()
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i]
+    if (r.status === 'fulfilled' && r.value.can_write) {
+      writable.add(slugs[i])
+    }
+    // Rejected (404 on private space, 401, network error) → not writable
+  }
+  writableNotesSpaceSlugs.value = writable
 }
 
 // ── Current kind detection ───────────────────────────────────────────────────
@@ -200,13 +225,15 @@ const navItems = computed((): PaletteItem[] => {
 })
 
 const newNoteItems = computed((): PaletteItem[] =>
-  notesSpaces.value.map(s => ({
-    id: `new-note-${s.slug}`,
-    label: t('palette.newNoteIn', { name: s.name }),
-    description: s.slug,
-    icon: 'i-carbon-notebook',
-    action: () => router.push(`/write/${s.slug}`),
-  })),
+  notesSpaces.value
+    .filter(s => writableNotesSpaceSlugs.value.has(s.slug))
+    .map(s => ({
+      id: `new-note-${s.slug}`,
+      label: t('palette.newNoteIn', { name: s.name }),
+      description: s.slug,
+      icon: 'i-carbon-notebook',
+      action: () => router.push(`/write/${s.slug}`),
+    })),
 )
 
 const todaysNoteItems = computed((): PaletteItem[] =>
@@ -347,11 +374,14 @@ const groupedResults = computed((): GroupedResult[] => {
 
   const commandItems = [...navFiltered, ...todaysNoteFiltered, ...newNoteFiltered]
 
-  // Also add "Create note '<query>' in <space>" entries for each notes space
-  // (capped at MAX_CREATE_SPACES) — shown when no exact slug match
+  // Also add "Create note '<query>' in <space>" entries for each writable notes
+  // space (capped at MAX_CREATE_SPACES) — shown when no exact slug match.
+  // Only shows spaces where the caller has author+ role (writableNotesSpaceSlugs).
   const hasExactSlugMatch = allNotes.value.some(n => n.slug === q.toLowerCase())
   if (!hasExactSlugMatch && notesSpaces.value.length > 0) {
-    const createSpaces = notesSpaces.value.slice(0, MAX_CREATE_SPACES)
+    const createSpaces = notesSpaces.value
+      .filter(s => writableNotesSpaceSlugs.value.has(s.slug))
+      .slice(0, MAX_CREATE_SPACES)
     for (const s of createSpaces) {
       commandItems.push({
         id: `create-note-${s.slug}`,
@@ -470,6 +500,7 @@ onMounted(() => {
   scopeLocked.value = readScopeLock()
   inputRef.value?.focus()
   indexAllNotes()
+  indexWritableNotesSpaces()
 })
 </script>
 

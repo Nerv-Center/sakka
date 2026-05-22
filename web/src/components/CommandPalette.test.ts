@@ -31,10 +31,16 @@ vi.mock('vue-router', () => ({
   useRoute:  () => ({ params: mockRouteParams }),
 }))
 
-// Mock listPostsLight so tests don't hit the network
+// Mock listPostsLight so tests don't hit the network.
+// getMySpacePermission is also mocked — defaults to can_write: true so existing
+// tests see the same "New note in <space>" items they expect.
 const mockListPostsLight = vi.fn()
+const mockGetMySpacePermission = vi.fn(() =>
+  Promise.resolve({ space_visibility: 'public', role: 'author', can_read: true, can_write: true }),
+)
 vi.mock('@/api/client', () => ({
   listPostsLight: (...args: unknown[]) => mockListPostsLight(...args),
+  getMySpacePermission: (...args: unknown[]) => mockGetMySpacePermission(...args),
 }))
 
 // ── Fixture helpers ──────────────────────────────────────────────────────────

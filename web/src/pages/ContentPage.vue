@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { listAllPosts, listSpaces, listTags, deletePost, movePost, updatePost } from '@/api/client'
 import type { PostEntry, SpaceInfo, TagInfo, UpdatePost } from '@/api/types'
 import { useConfirmAction } from '@/composables/useConfirmAction'
+import { useSpaceRole } from '@/composables/useSpaceRole'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
@@ -44,6 +45,13 @@ const { loading } = usePageLoad(async () => {
   spaces.value = s
   allTags.value = t
 }, error)
+
+// Per-space role lookup for the currently-filtered space.
+// When no space is selected (filterSpace = '') we have no single target space,
+// so canWrite stays false — the button is hidden until the user picks a space
+// or until a write succeeds (backend still gates; this is a UX hint only).
+const activeSpaceSlug = computed(() => filterSpace.value || null)
+const spaceRole = useSpaceRole(activeSpaceSlug)
 
 // Reset category when space changes
 watch(filterSpace, () => {
@@ -236,12 +244,12 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 <template>
   <PageHeader title="Posts" :count="headerCount">
     <template #actions>
-      <!-- "New post/note" is visible to all authenticated users.
-           Per-space authorship is enforced backend-side (403 on create if the
-           user lacks author+ in the target space). There is currently no
-           frontend per-space role lookup to conditionally hide this button;
-           that is tracked as a roadmap UX gap. -->
+      <!-- "New post/note" is only shown when the user has author+ in the
+           active space (per useSpaceRole). When no space is filtered the
+           button is hidden — the user must pick a space so we can look up
+           their role. The backend still enforces the same rule. -->
       <button
+        v-if="spaceRole.canWrite.value"
         class="btn-primary flex items-center gap-1.5"
         @click="newPost"
       >
