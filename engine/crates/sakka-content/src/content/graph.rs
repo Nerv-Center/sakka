@@ -756,6 +756,7 @@ mod tests {
             snippets: vec![],
             security: Default::default(),
             monitoring: Default::default(),
+            server: Default::default(),
         };
         let site = graph.add_node(NodeKind::Site(SiteData {
             config: config.clone(),

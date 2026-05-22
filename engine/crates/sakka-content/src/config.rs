@@ -84,6 +84,22 @@ pub struct SiteConfig {
     /// Error reporting config. Stored in sakka.toml.
     #[serde(default)]
     pub monitoring: MonitoringConfig,
+    /// Server runtime config (e.g. dev_mode opt-in). Stored in sakka.toml.
+    #[serde(default)]
+    pub server: ServerConfig,
+}
+
+/// `[server]` section — runtime config for the HTTP server.
+///
+/// `dev_mode = true` opts the instance into the unauthenticated `__dev__`
+/// admin fallback (see `engine/src/api/mod.rs::auth_middleware`). Without
+/// it, a missing `api_token_hash` causes the server to refuse to start —
+/// fail-closed semantics so a forgotten `sakka token generate` cannot
+/// silently expose admin to the network.
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+#[serde(default)]
+pub struct ServerConfig {
+    pub dev_mode: bool,
 }
 
 /// `[monitoring]` section — error reporting backend config.
@@ -781,6 +797,44 @@ public_url = "https://cdn.wasabi.com"
     }
 
     #[test]
+    fn server_config_defaults_to_dev_mode_false() {
+        // No [server] section at all → dev_mode defaults to false (fail-closed).
+        let toml_str = r#"
+title = "Test Site"
+base_url = ""
+"#;
+        let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+        assert!(!config.server.dev_mode);
+    }
+
+    #[test]
+    fn server_config_dev_mode_opt_in() {
+        let toml_str = r#"
+title = "Test Site"
+base_url = ""
+
+[server]
+dev_mode = true
+"#;
+        let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+        assert!(config.server.dev_mode);
+    }
+
+    #[test]
+    fn server_config_empty_section_keeps_default() {
+        // Empty [server] section → all fields default. Future-proofs the
+        // parser when fields are added; existing configs shouldn't break.
+        let toml_str = r#"
+title = "Test Site"
+base_url = ""
+
+[server]
+"#;
+        let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+        assert!(!config.server.dev_mode);
+    }
+
+    #[test]
     fn toml_legacy_format_still_works() {
         let toml_str = r#"
 title = "Test Site"
@@ -846,6 +900,7 @@ backend = "local"
             show_title: true,
             security: SecurityConfig::default(),
             monitoring: Default::default(),
+            server: ServerConfig::default(),
         };
 
         let mut backend_secrets = HashMap::new();

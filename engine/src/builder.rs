@@ -1938,6 +1938,7 @@ mod tests {
             snippets: vec![],
             security: Default::default(),
             monitoring: Default::default(),
+            server: Default::default(),
         }
     }
 
