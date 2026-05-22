@@ -87,26 +87,32 @@ pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
 
 /// Pure authorization helper — no DB call, safe to use in sync middleware.
 ///
-/// Rules:
-/// - `viewer` → never allowed (read-only role, cannot write anywhere)
-/// - `admin` → always allowed (ignores space_permissions entirely)
-/// - Non-admin with no permission rows → open access (allowed everywhere)
-/// - Non-admin with permission rows → must appear in the list for this space
+/// Rules (per the locked RBAC model, 2-tier system roles):
+/// - `admin` → allowed if they have an explicit space-admin per-space role.
+///   System admin does NOT auto-grant write access; they must be invited to
+///   the space. If they have zero rows they are denied like any other user.
+/// - `user` (or any non-admin role) → must have an explicit space-level row
+///   with role `author`, `editor`, or `space-admin` in the target space.
+///   Readers cannot write.
+///
+/// The old "no permission rows → open access" shortcut has been removed.
+/// Every newly-created space must have at least one space-admin row (the
+/// creator, auto-granted in the API handler). Existing spaces are backfilled
+/// by migration 0050 (PG) / 0015 (SQLite).
+///
+/// Per-space write threshold: `author` or above (reader cannot write).
 pub fn can_write_to_space(
-    global_role:      &str,
+    _global_role:     &str,
     user_permissions: &[SpacePermission],
     space_slug:       &str,
 ) -> bool {
-    if global_role == "viewer" {
-        return false;
-    }
-    if global_role == "admin" {
-        return true;
-    }
-    if user_permissions.is_empty() {
-        return true;
-    }
-    user_permissions.iter().any(|p| p.space_slug == space_slug)
+    user_permissions.iter().any(|p| {
+        p.space_slug == space_slug
+            && matches!(
+                p.role.as_str(),
+                "author" | "editor" | "space-admin"
+            )
+    })
 }
 
 #[cfg(test)]
@@ -115,7 +121,7 @@ mod tests {
     use crate::init_in_memory;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
-        crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
+        crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
             .await
             .unwrap()
     }
@@ -203,49 +209,48 @@ mod tests {
 
     // --- can_write_to_space ---
 
+    // Regression: "write-path RBAC: close open-access shortcut"
+    // No permission rows → DENIED (the old open-access shortcut is gone).
     #[test]
-    fn test_admin_always_allowed() {
-        let perms: Vec<SpacePermission> = vec![];
-        assert!(can_write_to_space("admin", &perms, "any-space"));
-    }
-
-    #[test]
-    fn test_admin_with_permissions_always_allowed() {
-        // Even if somehow the table has rows for an admin, they still pass.
-        let perms = vec![SpacePermission {
-            user_id: 1, space_slug: "tech".into(), role: "author".into()
-        }];
-        assert!(can_write_to_space("admin", &perms, "other-space"));
-    }
-
-    #[test]
-    fn test_no_permissions_open_access() {
-        let perms: Vec<SpacePermission> = vec![];
-        assert!(can_write_to_space("editor", &perms, "any-space"));
-        assert!(can_write_to_space("author", &perms, "any-space"));
-    }
-
-    // Regression: fix(engine) RBAC — viewer must never have write access
-    #[test]
-    fn regression_viewer_must_not_write_to_spaces() {
+    fn regression_no_permissions_denies_write() {
         let perms: Vec<SpacePermission> = vec![];
         assert!(
-            !can_write_to_space("viewer", &perms, "any-space"),
-            "viewer must not have write access even with no permission rows"
+            !can_write_to_space("user", &perms, "any-space"),
+            "user with no space permission rows must be denied write access"
+        );
+        assert!(
+            !can_write_to_space("admin", &perms, "any-space"),
+            "admin with no space permission rows must also be denied (no auto-grant)"
         );
     }
 
-    // Regression: viewer with explicit space permissions still denied
+    // Admin with explicit author+ per-space role → allowed.
     #[test]
-    fn regression_viewer_denied_even_with_space_entry() {
+    fn test_admin_with_space_role_allowed() {
         let perms = vec![SpacePermission {
-            user_id: 1,
-            space_slug: "tech".into(),
-            role: "viewer".into(),
+            user_id: 1, space_slug: "tech".into(), role: "space-admin".into()
+        }];
+        assert!(can_write_to_space("admin", &perms, "tech"));
+    }
+
+    // Admin with explicit per-space role on a DIFFERENT space → denied for the other space.
+    #[test]
+    fn test_admin_denied_for_space_without_role() {
+        let perms = vec![SpacePermission {
+            user_id: 1, space_slug: "tech".into(), role: "space-admin".into()
+        }];
+        assert!(!can_write_to_space("admin", &perms, "other-space"));
+    }
+
+    // reader per-space role cannot write even with a row.
+    #[test]
+    fn regression_reader_role_cannot_write() {
+        let perms = vec![SpacePermission {
+            user_id: 1, space_slug: "tech".into(), role: "reader".into()
         }];
         assert!(
-            !can_write_to_space("viewer", &perms, "tech"),
-            "viewer must not have write access even with a space permission row"
+            !can_write_to_space("user", &perms, "tech"),
+            "reader per-space role must not grant write access"
         );
     }
 
@@ -254,8 +259,8 @@ mod tests {
         let perms = vec![SpacePermission {
             user_id: 1, space_slug: "tech".into(), role: "author".into()
         }];
-        assert!(can_write_to_space("author", &perms, "tech"));
-        assert!(!can_write_to_space("author", &perms, "cooking"));
+        assert!(can_write_to_space("user", &perms, "tech"));
+        assert!(!can_write_to_space("user", &perms, "cooking"));
     }
 
     #[test]
@@ -264,9 +269,23 @@ mod tests {
             SpacePermission { user_id: 1, space_slug: "tech".into(), role: "author".into() },
             SpacePermission { user_id: 1, space_slug: "cooking".into(), role: "editor".into() },
         ];
-        assert!(can_write_to_space("author", &perms, "tech"));
-        assert!(can_write_to_space("author", &perms, "cooking"));
-        assert!(!can_write_to_space("author", &perms, "music"));
+        assert!(can_write_to_space("user", &perms, "tech"));
+        assert!(can_write_to_space("user", &perms, "cooking"));
+        assert!(!can_write_to_space("user", &perms, "music"));
+    }
+
+    // All four write-eligible per-space roles must be accepted.
+    #[test]
+    fn test_all_write_eligible_roles_allowed() {
+        for role in &["author", "editor", "space-admin"] {
+            let perms = vec![SpacePermission {
+                user_id: 1, space_slug: "tech".into(), role: role.to_string(),
+            }];
+            assert!(
+                can_write_to_space("user", &perms, "tech"),
+                "per-space role '{role}' should grant write access"
+            );
+        }
     }
 
     #[tokio::test]

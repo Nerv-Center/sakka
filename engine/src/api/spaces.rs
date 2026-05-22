@@ -189,6 +189,12 @@ pub async fn create(
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 
+    // Auto-grant the creator space-admin role so they can write to the space
+    // immediately. This also ensures the space has at least one row in
+    // space_permissions, which prevents the (now-removed) open-access shortcut
+    // from ever triggering for new spaces.
+    sakka_db::permissions::set(&state.pool, auth_user.id, &slug, "space-admin").await?;
+
     // Auto-create default "general" category
     sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
         space: slug.clone(),

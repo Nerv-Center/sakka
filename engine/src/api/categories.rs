@@ -605,6 +605,10 @@ mod tests {
             sort_order: 0,
         }).await.unwrap();
 
+        // Grant the admin space-admin so require_space_write passes.
+        // After the write-path RBAC fix, explicit per-space role is required.
+        sakka_db::permissions::set(&state.pool, user_id, "blog", "space-admin").await.unwrap();
+
         let user = AuthUser { id: user_id, username: "admin1".into(), role: "admin".into() };
 
         let result = delete(
@@ -683,7 +687,7 @@ mod tests {
 
         let user_id = sakka_db::users::create(
             &state.pool, "editor1", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Editor,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         // Restrict editor to "allowed" only
