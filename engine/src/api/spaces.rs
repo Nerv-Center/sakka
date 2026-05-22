@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_content::content::space::Section;
@@ -64,8 +66,29 @@ async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<SpaceInfo>>, ApiError> {
     let rows = sakka_db::spaces::list(&state.pool).await?;
+    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+
+    // Filter: anonymous callers must not see private spaces (metadata leak).
+    // Authenticated users see spaces they have a per-space role in, plus all
+    // non-private spaces.
+    let rows = if auth_user.is_none() {
+        rows.into_iter().filter(|r| r.visibility != "private").collect::<Vec<_>>()
+    } else {
+        let user = auth_user.as_ref().unwrap();
+        // Collect this user's per-space roles in one query.
+        let user_perms = sakka_db::permissions::list_for_user(&state.pool, user.id)
+            .await
+            .unwrap_or_default();
+        let user_spaces: std::collections::HashSet<String> =
+            user_perms.into_iter().map(|p| p.space_slug).collect();
+        rows.into_iter()
+            .filter(|r| r.visibility != "private" || user_spaces.contains(&r.slug))
+            .collect::<Vec<_>>()
+    };
+
     // Batch-load all theme assignments in one query to avoid N+1.
     let all_assignments = sakka_db::theme_assignments::get_all(&state.pool).await
         .unwrap_or_default();
@@ -83,8 +106,13 @@ pub async fn list(
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
+
+    // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
+    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let row = sakka_db::spaces::get(&state.pool, &space)
         .await?

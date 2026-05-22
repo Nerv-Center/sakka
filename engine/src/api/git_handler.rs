@@ -5,6 +5,7 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use sakka_content::config::SiteConfig;
 use sakka_content::content::frontmatter::parse_frontmatter;
@@ -116,12 +117,17 @@ pub async fn get_status(
 
 pub async fn get_history(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
     Query(query): Query<HistoryQuery>,
 ) -> Result<Json<Vec<git::VersionEntry>>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
+
+    // Space visibility gate: private spaces require per-space role.
+    // Git history for private spaces is sensitive (may include deleted content).
+    require_space_read(&state, Some(&auth_user), &space).await?;
 
     let limit = query.limit.unwrap_or(50);
 
@@ -144,12 +150,16 @@ pub async fn get_history(
 
 pub async fn get_version(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((commit_id, space, category, slug)): Path<(String, String, String, String)>,
 ) -> Result<Json<VersionContent>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
+
+    // Space visibility gate: private spaces require per-space role.
+    require_space_read(&state, Some(&auth_user), &space).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
@@ -190,12 +200,16 @@ pub async fn get_version(
 
 pub async fn get_diff(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path((commit_id, space, category, slug)): Path<(String, String, String, String)>,
 ) -> Result<Json<Vec<git::DiffLine>>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
     validate_commit_id(&commit_id)?;
+
+    // Space visibility gate: private spaces require per-space role.
+    require_space_read(&state, Some(&auth_user), &space).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?

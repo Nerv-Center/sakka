@@ -24,7 +24,11 @@ pub struct TrashedPost {
     pub deleted_at: String,
 }
 
-/// List all trashed posts by walking .trash/ directory.
+/// List trashed posts by walking .trash/ directory.
+///
+/// Per the locked RBAC model, an editor restricted to specific spaces must not
+/// see trashed posts from spaces they have no access to.  System admins see all
+/// spaces; non-admins see only spaces where they hold a per-space role.
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -37,6 +41,19 @@ pub async fn list(
         return Ok(Json(entries));
     }
 
+    // Build the set of spaces this user may see trashed posts from.
+    // Admins see all; non-admins see only their explicitly-assigned spaces.
+    let is_admin = auth_user.role == "admin";
+    let allowed_spaces: std::collections::HashSet<String> = if is_admin {
+        // Admin: no filter needed, use an empty set as sentinel.
+        std::collections::HashSet::new()
+    } else {
+        let perms = sakka_db::permissions::list_for_user(&state.pool, auth_user.id)
+            .await
+            .unwrap_or_default();
+        perms.into_iter().map(|p| p.space_slug).collect()
+    };
+
     for sp_entry in std::fs::read_dir(&trash_dir)? {
         let sp_entry = sp_entry?;
         let sp_path = sp_entry.path();
@@ -48,6 +65,11 @@ pub async fn list(
             .and_then(|n| n.to_str())
             .unwrap_or("")
             .to_string();
+
+        // Non-admin: skip spaces not in the allowed set.
+        if !is_admin && !allowed_spaces.contains(&space) {
+            continue;
+        }
 
         for cat_entry in std::fs::read_dir(&sp_path)? {
             let cat_entry = cat_entry?;

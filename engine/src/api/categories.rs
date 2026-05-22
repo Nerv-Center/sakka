@@ -5,6 +5,8 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use axum::http::HeaderMap;
+use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_db::categories::CategoryRow;
@@ -73,12 +75,14 @@ fn info_from_row(row: &CategoryRow, post_count: usize) -> CategoryInfo {
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Path(space): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<CategoryInfo>>, ApiError> {
     validate_slug(&space)?;
 
-    if !sakka_db::spaces::exists(&state.pool, &space).await? {
-        return Err(ApiError::not_found(format!("Space '{}' not found", space)));
-    }
+    // Space visibility gate: private spaces return 404 to anonymous/unprivileged callers.
+    // This also verifies the space exists (returns 404 for missing spaces too).
+    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    require_space_read(&state, auth_user.as_ref(), &space).await?;
 
     let rows = sakka_db::categories::list(&state.pool, &space).await?;
     let space_dir = state.project_dir.join("content").join(&space);
