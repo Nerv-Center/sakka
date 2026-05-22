@@ -2,6 +2,8 @@
 import { ref, watch, onMounted, computed } from 'vue'
 import type { SpaceInfo, CategoryInfo } from '@/api/types'
 import { listSpaces, listCategories, createCategory } from '@/api/client'
+import { useAuth } from '@/composables/useAuth'
+import { getWritableSpaceSlugs } from '@/composables/useSpaceRole'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import BaseModal from './BaseModal.vue'
 
@@ -15,6 +17,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const { isAdmin } = useAuth()
 const spaces = ref<SpaceInfo[]>([])
 const categories = ref<CategoryInfo[]>([])
 const selectedSpace = ref('')
@@ -32,7 +35,16 @@ const canConfirm = computed(() =>
 const hasNoSpaces = computed(() => spaces.value.length === 0)
 
 onMounted(async () => {
-  spaces.value = await listSpaces()
+  const all = await listSpaces()
+  // Filter to spaces where the user has write role. Admins skip the lookup
+  // because they always pass the backend gate. Showing unwritable spaces
+  // here would create the same dead-end the button gating prevents.
+  if (isAdmin.value) {
+    spaces.value = all
+  } else {
+    const writable = await getWritableSpaceSlugs(all.map(s => s.slug))
+    spaces.value = all.filter(s => writable.has(s.slug))
+  }
 
   if (spaces.value.length === 1) {
     selectedSpace.value = spaces.value[0].slug

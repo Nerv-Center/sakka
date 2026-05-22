@@ -3,7 +3,8 @@ import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
-import { listPostsLight, getMySpacePermission } from '@/api/client'
+import { listPostsLight } from '@/api/client'
+import { getWritableSpaceSlugs } from '@/composables/useSpaceRole'
 import { rankPosts, rankPostsByTag } from '@/utils/rank-posts'
 import { noteRoute } from '@/utils/note-paths'
 import { todayDateSlug } from '@/utils/daily-note'
@@ -86,24 +87,12 @@ async function indexAllNotes() {
   }
 }
 
-/** Fetch per-space write roles for all notes spaces in parallel.
- *  Cache hits (30 s TTL) make repeated palette opens cheap.
- *  On error the space is conservatively excluded from writable set. */
+/** Fetch per-space write roles for all notes spaces (cached via shared
+ *  module-level Map with 30 s TTL — see getWritableSpaceSlugs). */
 async function indexWritableNotesSpaces() {
-  const slugs = notesSpaces.value.map(s => s.slug)
-  if (slugs.length === 0) return
-  const results = await Promise.allSettled(
-    slugs.map(slug => getMySpacePermission(slug)),
+  writableNotesSpaceSlugs.value = await getWritableSpaceSlugs(
+    notesSpaces.value.map(s => s.slug),
   )
-  const writable = new Set<string>()
-  for (let i = 0; i < results.length; i++) {
-    const r = results[i]
-    if (r.status === 'fulfilled' && r.value.can_write) {
-      writable.add(slugs[i])
-    }
-    // Rejected (404 on private space, 401, network error) → not writable
-  }
-  writableNotesSpaceSlugs.value = writable
 }
 
 // ── Current kind detection ───────────────────────────────────────────────────
@@ -236,17 +225,22 @@ const newNoteItems = computed((): PaletteItem[] =>
     })),
 )
 
+// "Today's note in X" is a writing affordance — opening today's daily note
+// to write into it. Read-only users would land in the editor on a doc they
+// cannot save. Mirror the write-gating used by `newNoteItems` above.
 const todaysNoteItems = computed((): PaletteItem[] =>
-  notesSpaces.value.map(s => ({
-    id: `todays-note-${s.slug}`,
-    label: t('palette.todaysNoteIn', { name: s.name }),
-    description: s.slug,
-    icon: 'i-carbon-calendar',
-    action: () => {
-      router.push(noteRoute(s.slug, 'daily', todayDateSlug()))
-      emit('close')
-    },
-  })),
+  notesSpaces.value
+    .filter(s => writableNotesSpaceSlugs.value.has(s.slug))
+    .map(s => ({
+      id: `todays-note-${s.slug}`,
+      label: t('palette.todaysNoteIn', { name: s.name }),
+      description: s.slug,
+      icon: 'i-carbon-calendar',
+      action: () => {
+        router.push(noteRoute(s.slug, 'daily', todayDateSlug()))
+        emit('close')
+      },
+    })),
 )
 
 // ── "Create new" suggestion items (shown when query has no exact match) ───────

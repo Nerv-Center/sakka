@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { useSpaceRole, __resetSpaceRoleCacheForTests } from './useSpaceRole'
+import { useSpaceRole, getWritableSpaceSlugs, __resetSpaceRoleCacheForTests } from './useSpaceRole'
 import type { MySpacePermission } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
@@ -172,5 +172,65 @@ describe('useSpaceRole', () => {
     expect(srA.canWrite.value).toBe(true)
     expect(srB.canWrite.value).toBe(false)
     expect(mockGet).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('getWritableSpaceSlugs', () => {
+  beforeEach(() => {
+    __resetSpaceRoleCacheForTests()
+    mockGet.mockReset()
+  })
+
+  it('empty input returns empty set without fetching', async () => {
+    const result = await getWritableSpaceSlugs([])
+    expect(result.size).toBe(0)
+    expect(mockGet).not.toHaveBeenCalled()
+  })
+
+  it('returns only slugs where can_write is true', async () => {
+    mockGet.mockImplementation((slug: string) => {
+      const can_write = slug === 'writable-a' || slug === 'writable-b'
+      return Promise.resolve(makePublicPerm({ can_write, role: can_write ? 'author' : null }))
+    })
+
+    const result = await getWritableSpaceSlugs(['writable-a', 'readonly', 'writable-b'])
+    expect(result).toEqual(new Set(['writable-a', 'writable-b']))
+  })
+
+  it('excludes slugs whose permission fetch rejects (e.g. 404 on private space)', async () => {
+    mockGet.mockImplementation((slug: string) => {
+      if (slug === 'private') return Promise.reject(new Error('404'))
+      return Promise.resolve(makePublicPerm({ can_write: true, role: 'author' }))
+    })
+
+    const result = await getWritableSpaceSlugs(['public', 'private'])
+    expect(result).toEqual(new Set(['public']))
+  })
+
+  it('cache hits skip the network', async () => {
+    mockGet.mockResolvedValue(makePublicPerm({ can_write: true, role: 'author' }))
+
+    const first = await getWritableSpaceSlugs(['a', 'b'])
+    expect(first).toEqual(new Set(['a', 'b']))
+    expect(mockGet).toHaveBeenCalledTimes(2)
+
+    const second = await getWritableSpaceSlugs(['a', 'b'])
+    expect(second).toEqual(new Set(['a', 'b']))
+    // No additional fetches — cached.
+    expect(mockGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares cache with useSpaceRole — slug previously fetched via composable is not re-fetched', async () => {
+    mockGet.mockResolvedValue(makePublicPerm({ can_write: true, role: 'author' }))
+
+    const slug = ref<string | null>('shared')
+    useSpaceRole(slug)
+    await flushPromises()
+    expect(mockGet).toHaveBeenCalledTimes(1)
+
+    const result = await getWritableSpaceSlugs(['shared'])
+    expect(result).toEqual(new Set(['shared']))
+    // Cache hit — still only one call total.
+    expect(mockGet).toHaveBeenCalledTimes(1)
   })
 })

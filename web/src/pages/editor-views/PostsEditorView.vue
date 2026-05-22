@@ -12,13 +12,15 @@ import NewPostModal from '@/components/ui/NewPostModal.vue'
 import { useAuth } from '@/composables/useAuth'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useLocale } from '@/composables/useLocale'
+import { getWritableSpaceSlugs } from '@/composables/useSpaceRole'
 
-const { user } = useAuth()
+const { user, isAdmin } = useAuth()
 const { formatRelative } = useLocale()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
 const spaces = ref<SpaceInfo[]>([])
+const writableSlugs = ref<Set<string>>(new Set())
 const error = ref('')
 const showNewPost = ref(false)
 
@@ -26,7 +28,18 @@ const { loading } = usePageLoad(async () => {
   const [p, s] = await Promise.all([listAllPosts(), listSpaces()])
   posts.value = p
   spaces.value = s
+  // Admins skip the per-space lookup — they can always write.
+  if (!isAdmin.value) {
+    writableSlugs.value = await getWritableSpaceSlugs(s.map(sp => sp.slug))
+  }
 }, error)
+
+// Hide the "Write a new post" button when the user has no write role on any
+// space — clicking it would only land them in a modal full of unsavable
+// targets. Admins always see it.
+const canWriteAnywhere = computed(() =>
+  isAdmin.value || writableSlugs.value.size > 0,
+)
 
 // Filter to the current user's posts only (drafts + published they authored).
 // Backend doesn't currently expose author on PostEntry directly, so for MVP
@@ -62,8 +75,9 @@ function handleNewPostConfirm(space: string, category: string) {
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <div v-else class="max-w-3xl mx-auto">
-      <!-- New post button -->
+      <!-- New post button — only shown when the user can write in at least one space -->
       <button
+        v-if="canWriteAnywhere"
         class="w-full flex items-center justify-center gap-2 py-4 mb-6 rounded-lg bg-indigo-500 text-white text-sm font-medium border-none cursor-pointer hover:bg-indigo-600 transition-colors"
         @click="newPost"
       >

@@ -62,6 +62,44 @@ export function useSpaceRole(spaceSlug: Ref<string | null | undefined>) {
   }
 }
 
+/**
+ * Batch lookup: return the subset of `slugs` where the caller has write role.
+ *
+ * Mirrors the cache semantics of `useSpaceRole` — a hit within the TTL
+ * window skips the network. Errors (private spaces returning 404, transient
+ * network failures) conservatively exclude the slug. Used by affordance
+ * gates that need to filter a list of spaces (e.g. "Write a new post"
+ * button, NewPostModal's space picker, palette "Today's note in X").
+ */
+export async function getWritableSpaceSlugs(slugs: string[]): Promise<Set<string>> {
+  if (slugs.length === 0) return new Set()
+  const writable = new Set<string>()
+  const now = Date.now()
+  const toFetch: string[] = []
+
+  for (const slug of slugs) {
+    const cached = cache.get(slug)
+    if (cached && now - cached.fetchedAt < TTL_MS) {
+      if (cached.perm.can_write) writable.add(slug)
+    } else {
+      toFetch.push(slug)
+    }
+  }
+
+  if (toFetch.length === 0) return writable
+
+  const results = await Promise.allSettled(toFetch.map(s => getMySpacePermission(s)))
+  for (let i = 0; i < results.length; i++) {
+    const slug = toFetch[i]
+    const r = results[i]
+    if (r.status === 'fulfilled') {
+      cache.set(slug, { fetchedAt: Date.now(), perm: r.value })
+      if (r.value.can_write) writable.add(slug)
+    }
+  }
+  return writable
+}
+
 // Clear on logout so the next user doesn't see stale permission data.
 if (typeof window !== 'undefined') {
   window.addEventListener('sakka:logout', () => {
