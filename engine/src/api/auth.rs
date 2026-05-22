@@ -423,9 +423,8 @@ pub async fn register(
     .map_err(|e| anyhow::anyhow!("argon2 error: {e}"))?;
 
     let role_enum = match role.as_str() {
-        "admin"  => sakka_db::users::Role::Admin,
-        "editor" => sakka_db::users::Role::Editor,
-        _        => sakka_db::users::Role::Author,
+        "admin" => sakka_db::users::Role::Admin,
+        _       => sakka_db::users::Role::User,
     };
 
     let user_id = sakka_db::users::create(pool, username, &password_hash, role_enum).await?;

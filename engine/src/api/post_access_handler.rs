@@ -281,7 +281,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let target = create_user(&state, "reader", sakka_db::users::Role::Viewer).await;
+        let target = create_user(&state, "reader", sakka_db::users::Role::User).await;
         create_test_post(&state).await;
 
         let resp = grant_access(
@@ -306,7 +306,7 @@ mod tests {
     async fn test_grant_access_non_admin_rejected() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "author", sakka_db::users::Role::Author).await;
+        let uid = create_user(&state, "author", sakka_db::users::Role::User).await;
         create_test_post(&state).await;
 
         let err = grant_access(
@@ -328,7 +328,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let target = create_user(&state, "reader", sakka_db::users::Role::Viewer).await;
+        let target = create_user(&state, "reader", sakka_db::users::Role::User).await;
         create_test_post(&state).await;
 
         // Grant first
@@ -404,8 +404,8 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let user_a = create_user(&state, "alice", sakka_db::users::Role::Viewer).await;
-        let user_b = create_user(&state, "bob", sakka_db::users::Role::Viewer).await;
+        let user_a = create_user(&state, "alice", sakka_db::users::Role::User).await;
+        let user_b = create_user(&state, "bob", sakka_db::users::Role::User).await;
         create_test_post(&state).await;
 
         // Grant both users

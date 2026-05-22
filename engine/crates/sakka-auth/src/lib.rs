@@ -45,13 +45,16 @@ pub struct UserInfo {
 
 /// Map a user role to their default persona bundle.
 ///
-/// Returns `None` for roles with no admin access.
-/// Moderator currently maps to "admin" — the dedicated Mod bundle ships in V2.
+/// System tier is binary: `admin` → admin bundle, `user` → editor bundle
+/// (users can be invited to spaces with author/editor per-space roles).
+/// Legacy 5-tier role strings are treated conservatively: `user` covers them.
 pub fn default_bundle_for_role(role: &str) -> Option<String> {
     match role {
-        "admin" | "moderator" => Some("admin".to_string()),
-        "editor" | "author" => Some("editor".to_string()),
-        _ => None,
+        "admin"                              => Some("admin".to_string()),
+        "user"                               => Some("editor".to_string()),
+        // Legacy role strings from pre-migration data — map conservatively.
+        "editor" | "author" | "moderator"   => Some("editor".to_string()),
+        _                                    => None,
     }
 }
 
@@ -65,22 +68,29 @@ mod default_bundle_tests {
     }
 
     #[test]
-    fn moderator_maps_to_admin_until_mod_bundle_ships() {
-        assert_eq!(default_bundle_for_role("moderator"), Some("admin".into()));
+    fn user_role_maps_to_editor_bundle() {
+        assert_eq!(default_bundle_for_role("user"), Some("editor".into()));
     }
 
+    // Legacy role strings from pre-migration data handled conservatively.
     #[test]
-    fn editor_maps_to_editor_bundle() {
+    fn legacy_editor_maps_to_editor_bundle() {
         assert_eq!(default_bundle_for_role("editor"), Some("editor".into()));
     }
 
     #[test]
-    fn author_maps_to_editor_bundle() {
+    fn legacy_author_maps_to_editor_bundle() {
         assert_eq!(default_bundle_for_role("author"), Some("editor".into()));
     }
 
     #[test]
-    fn viewer_has_no_bundle() {
+    fn legacy_moderator_maps_to_editor_bundle() {
+        assert_eq!(default_bundle_for_role("moderator"), Some("editor".into()));
+    }
+
+    #[test]
+    fn legacy_viewer_has_no_bundle() {
+        // viewer was the bottom tier — no bundle, no content access.
         assert_eq!(default_bundle_for_role("viewer"), None);
     }
 
@@ -136,39 +146,54 @@ pub fn require_admin(user: &AuthUser) -> Result<(), AuthError> {
     }
 }
 
+/// Require the system `admin` role.
+///
+/// After the 5-tier → 2-tier migration `editor` is no longer a system role.
+/// Callers that previously relied on this function to gate "admin or content-editor"
+/// should now use `require_admin` (admin-only gate) or a per-space role check.
+/// This function is kept for backward compatibility on endpoints that still use it,
+/// but it now only passes for `admin`.
 pub fn require_editor_or_admin(user: &AuthUser) -> Result<(), AuthError> {
-    if user.role == "admin" || user.role == "editor" {
+    if user.role == "admin" {
         Ok(())
     } else {
-        Err(AuthError::InsufficientRole("requires editor or admin role"))
+        Err(AuthError::InsufficientRole("requires admin role"))
     }
 }
 
-/// Require at least the `author` role — rejects `viewer`.
+/// Require at least `user` role — rejects only completely unrecognised roles.
 ///
-/// Use this for actions that create content (post creation, media upload)
-/// where any non-viewer should be allowed.
+/// After the 5-tier → 2-tier migration, all authenticated users hold either
+/// `admin` or `user`. Both are allowed to create content (write access is
+/// further gated by per-space roles via `require_space_write`). This function
+/// acts as a lightweight authenticated-user guard at the system tier.
 pub fn require_content_creator(user: &AuthUser) -> Result<(), AuthError> {
     match user.role.as_str() {
-        "admin" | "moderator" | "editor" | "author" => Ok(()),
+        "admin" | "user" => Ok(()),
         _ => Err(AuthError::InsufficientRole(
-            "requires author role or above",
+            "requires authenticated user role",
         )),
     }
 }
 
+/// Require ownership of the resource OR system-admin role.
+///
+/// After the 5-tier → 2-tier migration `editor` is no longer a system role;
+/// editor access is a per-space role. A system-tier user who wants to edit
+/// others' posts needs an explicit `editor` per-space role in that space.
+/// This function enforces the ownership-or-admin rule at the system tier.
 pub fn require_owner_or_editor(
     user: &AuthUser,
     author_id: Option<i64>,
 ) -> Result<(), AuthError> {
-    if user.role == "admin" || user.role == "editor" {
+    if user.role == "admin" {
         return Ok(());
     }
-    if user.role == "author" && author_id == Some(user.id) {
+    if author_id == Some(user.id) {
         return Ok(());
     }
     Err(AuthError::InsufficientRole(
-        "requires editor/admin role or ownership",
+        "requires admin role or ownership",
     ))
 }
 
@@ -382,21 +407,17 @@ mod tests {
 
     #[test]
     fn require_admin_rejects_non_admin() {
-        for role in &["editor", "author", "viewer"] {
+        for role in &["user", "editor", "author", "viewer"] {
             assert!(require_admin(&user(role)).is_err(), "should reject {role}");
         }
     }
 
     #[test]
-    fn require_editor_or_admin_accepts_both() {
+    fn require_editor_or_admin_accepts_only_admin_post_migration() {
+        // After 5-tier → 2-tier migration, 'editor' is a per-space role,
+        // not a system role. require_editor_or_admin now only passes admin.
         assert!(require_editor_or_admin(&user("admin")).is_ok());
-        assert!(require_editor_or_admin(&user("editor")).is_ok());
-    }
-
-    #[test]
-    fn require_editor_or_admin_rejects_others() {
-        assert!(require_editor_or_admin(&user("author")).is_err());
-        assert!(require_editor_or_admin(&user("viewer")).is_err());
+        assert!(require_editor_or_admin(&user("user")).is_err());
     }
 
     #[test]
@@ -406,14 +427,14 @@ mod tests {
     }
 
     #[test]
-    fn require_owner_or_editor_author_own_post() {
-        let u = AuthUser { id: 42, username: "a".into(), role: "author".into() };
+    fn require_owner_or_editor_user_own_post() {
+        let u = AuthUser { id: 42, username: "a".into(), role: "user".into() };
         assert!(require_owner_or_editor(&u, Some(42)).is_ok());
     }
 
     #[test]
-    fn require_owner_or_editor_author_other_post() {
-        let u = AuthUser { id: 42, username: "a".into(), role: "author".into() };
+    fn require_owner_or_editor_user_other_post() {
+        let u = AuthUser { id: 42, username: "a".into(), role: "user".into() };
         assert!(require_owner_or_editor(&u, Some(99)).is_err());
     }
 

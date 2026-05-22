@@ -201,7 +201,7 @@ mod tests {
     use tempfile::TempDir;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
-        crate::users::create(pool, username, "$2b$hash", crate::users::Role::Author)
+        crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
             .await
             .unwrap()
     }

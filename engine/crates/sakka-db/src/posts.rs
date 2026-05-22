@@ -676,10 +676,10 @@ mod tests {
 
         // Create real users — author_id is a FK to users(id).
         let original_uid = crate::users::create(
-            &pool, "original_author", "$2b$hash", crate::users::Role::Author,
+            &pool, "original_author", "$2b$hash", crate::users::Role::User,
         ).await.unwrap();
         let other_uid = crate::users::create(
-            &pool, "other_author", "$2b$hash", crate::users::Role::Author,
+            &pool, "other_author", "$2b$hash", crate::users::Role::User,
         ).await.unwrap();
 
         let row = PostRow {
@@ -970,7 +970,7 @@ mod tests {
 
         // Create a real user — author_id is a FK to users(id).
         let uid = crate::users::create(
-            &pool, "post_author", "$2b$hash", crate::users::Role::Author,
+            &pool, "post_author", "$2b$hash", crate::users::Role::User,
         ).await.unwrap();
 
         let row = PostRow {

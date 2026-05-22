@@ -618,7 +618,7 @@ async fn find_or_create_user(
                 &state.pool,
                 &candidate,
                 "*",
-                sakka_db::users::Role::Author,
+                sakka_db::users::Role::User,
             )
             .await?;
             resolver.link(provider, sub, uid).await.map_err(|e| anyhow::anyhow!("{e}"))?;

@@ -14,24 +14,22 @@ pub struct UserRow {
     pub email:         Option<String>,
 }
 
-/// Valid role values for the `role` column.
+/// Valid role values for the `role` column (2-tier: admin | user).
+///
+/// The legacy 5-tier roles (moderator, editor, author, viewer) were collapsed
+/// to `user` in migration 0050 (PG) / 0015 (SQLite). Per-space editorial
+/// nuance lives in `space_permissions.role`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Admin,
-    Moderator,
-    Editor,
-    Author,
-    Viewer,
+    User,
 }
 
 impl Role {
     pub fn as_str(self) -> &'static str {
         match self {
-            Role::Admin     => "admin",
-            Role::Moderator => "moderator",
-            Role::Editor    => "editor",
-            Role::Author    => "author",
-            Role::Viewer    => "viewer",
+            Role::Admin => "admin",
+            Role::User  => "user",
         }
     }
 }
@@ -169,7 +167,7 @@ mod tests {
     use crate::init_in_memory;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
-        create(pool, username, "$2b$hash", Role::Author).await.unwrap()
+        create(pool, username, "$2b$hash", Role::User).await.unwrap()
     }
 
     #[tokio::test]
@@ -178,7 +176,7 @@ mod tests {
         let id = make_user(&pool, "alice").await;
         let user = find_by_id(&pool, id).await.unwrap().expect("user must exist");
         assert_eq!(user.username, "alice");
-        assert_eq!(user.role, "author");
+        assert_eq!(user.role, "user");
         assert_eq!(user.password_hash, "$2b$hash");
     }
 
@@ -201,7 +199,8 @@ mod tests {
     async fn test_duplicate_username_is_error() {
         let pool = init_in_memory().await.unwrap();
         make_user(&pool, "carol").await;
-        let result = create(&pool, "carol", "$2b$hash2", Role::Admin).await;
+        // Duplicate username is rejected regardless of role
+        let result = create(&pool, "carol", "$2b$hash2", Role::User).await;
         assert!(result.is_err(), "duplicate username must be rejected");
     }
 
@@ -248,7 +247,7 @@ mod tests {
     async fn test_sql_injection_in_username() {
         let pool = init_in_memory().await.unwrap();
         let injection = "'; DROP TABLE users; --";
-        let id = create(&pool, injection, "$2b$hash", Role::Author).await.unwrap();
+        let id = create(&pool, injection, "$2b$hash", Role::User).await.unwrap();
 
         // Table must survive and the user must be findable.
         let user = find_by_id(&pool, id).await.unwrap().expect("user must exist after injection");
@@ -263,10 +262,10 @@ mod tests {
     async fn test_unicode_username() {
         let pool = init_in_memory().await.unwrap();
         let username = "用户-🦀-المستخدم";
-        let id = create(&pool, username, "$2b$hash", Role::Editor).await.unwrap();
+        let id = create(&pool, username, "$2b$hash", Role::User).await.unwrap();
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
         assert_eq!(user.username, username);
-        assert_eq!(user.role, "editor");
+        assert_eq!(user.role, "user");
 
         // Partial match must not succeed.
         assert!(find_by_username(&pool, "用户").await.unwrap().is_none());
@@ -290,12 +289,10 @@ mod tests {
     /// Role enum Display must produce the column string exactly.
     #[tokio::test]
     async fn test_role_display() {
-        assert_eq!(Role::Admin.as_str(),  "admin");
-        assert_eq!(Role::Editor.as_str(), "editor");
-        assert_eq!(Role::Author.as_str(), "author");
-        assert_eq!(Role::Admin.to_string(),  "admin");
-        assert_eq!(Role::Editor.to_string(), "editor");
-        assert_eq!(Role::Author.to_string(), "author");
+        assert_eq!(Role::Admin.as_str(), "admin");
+        assert_eq!(Role::User.as_str(),  "user");
+        assert_eq!(Role::Admin.to_string(), "admin");
+        assert_eq!(Role::User.to_string(),  "user");
     }
 
     /// created_at and updated_at are set on create; updated_at advances on role change.
@@ -314,6 +311,46 @@ mod tests {
         update_role(&pool, id, Role::Admin).await.unwrap();
         let updated = find_by_id(&pool, id).await.unwrap().unwrap();
         assert!(updated.updated_at >= user.updated_at);
+    }
+
+    // ── 2-tier role migration regression tests ───────────────────────────
+
+    /// Regression: the `role` column must only accept 'admin' and 'user' after
+    /// the 0015/0050 migration. Attempting to insert a legacy role string must
+    /// be rejected by the CHECK constraint.
+    #[tokio::test]
+    async fn regression_legacy_role_rejected_by_constraint() {
+        let pool = init_in_memory().await.unwrap();
+
+        // Attempt to bypass the Role enum and INSERT a legacy role string directly.
+        let now = chrono::Utc::now().timestamp();
+        for legacy_role in &["author", "editor", "moderator", "viewer"] {
+            let result = sqlx::query(
+                "INSERT INTO users (username, password_hash, role, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(format!("legacy-{legacy_role}"))
+            .bind("$2b$hash")
+            .bind(legacy_role)
+            .bind(now)
+            .bind(now)
+            .execute(&pool)
+            .await;
+
+            assert!(
+                result.is_err(),
+                "legacy role '{legacy_role}' must be rejected by the CHECK constraint"
+            );
+        }
+    }
+
+    /// Regression: 'user' is accepted as a valid role (new base role name).
+    #[tokio::test]
+    async fn regression_user_role_accepted() {
+        let pool = init_in_memory().await.unwrap();
+        let id = create(&pool, "newuser", "$2b$hash", Role::User).await.unwrap();
+        let user = find_by_id(&pool, id).await.unwrap().unwrap();
+        assert_eq!(user.role, "user");
     }
 
     // ── Scalability regression tests ────────────────────────────────────
@@ -351,7 +388,7 @@ mod tests {
         assert_eq!(count_admins(&pool).await.unwrap(), 2);
 
         // Demoting an admin reduces the count
-        update_role(&pool, id1, Role::Author).await.unwrap();
+        update_role(&pool, id1, Role::User).await.unwrap();
         assert_eq!(count_admins(&pool).await.unwrap(), 1);
     }
 }

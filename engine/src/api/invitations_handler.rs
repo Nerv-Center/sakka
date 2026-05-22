@@ -15,8 +15,8 @@ use super::{require_admin, ApiError};
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
 
-/// Valid role strings.
-const VALID_ROLES: &[&str] = &["admin", "moderator", "editor", "author", "viewer"];
+/// Valid role strings for the system tier (2-tier model: admin | user).
+const VALID_ROLES: &[&str] = &["admin", "user"];
 
 /// Valid scope types.
 const VALID_SCOPES: &[&str] = &["site", "space", "category", "post"];
@@ -154,7 +154,7 @@ pub async fn create(
     require_admin(&auth_user)?;
 
     // Validate role
-    let role = payload.role.as_deref().unwrap_or("author");
+    let role = payload.role.as_deref().unwrap_or("user");
     if !VALID_ROLES.contains(&role) {
         return Err(ApiError::bad_request(format!("Invalid role: '{role}'")));
     }
@@ -459,7 +459,7 @@ mod tests {
             Extension(auth),
             Json(CreateInvitation {
                 email: Some("user@example.com".into()),
-                role: Some("editor".into()),
+                role: Some("user".into()),
                 identity_type: None, identity_value: None,
                 scope_type: None, scope_value: None,
                 max_uses: None, theme: None, message: None,

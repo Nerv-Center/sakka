@@ -100,7 +100,7 @@ mod tests {
     use crate::init_in_memory;
 
     async fn make_user(pool: &Pool) -> i64 {
-        crate::users::create(pool, "oidcuser", "$2b$hash", crate::users::Role::Author)
+        crate::users::create(pool, "oidcuser", "$2b$hash", crate::users::Role::User)
             .await
             .unwrap()
     }
@@ -146,7 +146,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let uid1 = make_user(&pool).await;
         // second user needs a different username
-        crate::users::create(&pool, "user2", "$2b$hash", crate::users::Role::Viewer)
+        crate::users::create(&pool, "user2", "$2b$hash", crate::users::Role::User)
             .await
             .unwrap();
         let uid2 = uid1 + 1;
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(map[&uid2], vec!["github"]);
 
         // User with no OIDC identities
-        let uid3 = crate::users::create(&pool, "user3", "$2b$hash", crate::users::Role::Viewer)
+        let uid3 = crate::users::create(&pool, "user3", "$2b$hash", crate::users::Role::User)
             .await
             .unwrap();
         let map2 = providers_for_users(&pool, &[uid3]).await.unwrap();

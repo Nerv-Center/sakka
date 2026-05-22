@@ -87,12 +87,9 @@ pub async fn update_role(
     require_admin(&auth_user)?;
 
     let role = match payload.role.as_str() {
-        "admin"     => sakka_db::users::Role::Admin,
-        "moderator" => sakka_db::users::Role::Moderator,
-        "editor"    => sakka_db::users::Role::Editor,
-        "author"    => sakka_db::users::Role::Author,
-        "viewer"    => sakka_db::users::Role::Viewer,
-        other       => return Err(ApiError::bad_request(format!("Invalid role: '{}'", other))),
+        "admin" => sakka_db::users::Role::Admin,
+        "user"  => sakka_db::users::Role::User,
+        other   => return Err(ApiError::bad_request(format!("Invalid role: '{other}' (valid: admin, user)"))),
     };
 
     // Prevent demoting the last admin
@@ -232,8 +229,8 @@ mod tests {
         AuthUser { id, role: "admin".into(), username: "admin".into() }
     }
 
-    fn author_user(id: i64) -> AuthUser {
-        AuthUser { id, role: "author".into(), username: "author".into() }
+    fn regular_user(id: i64) -> AuthUser {
+        AuthUser { id, role: "user".into(), username: "user".into() }
     }
 
     #[tokio::test]
@@ -243,21 +240,21 @@ mod tests {
 
         let user_id = sakka_db::users::create(
             &state.pool, "testuser", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         let Json(resp) = update_role(
             State(state.clone()),
             Extension(admin_user(1)),
             Path(user_id),
-            Json(UpdateRole { role: "editor".into() }),
+            Json(UpdateRole { role: "user".into() }),
         ).await.unwrap();
 
-        assert_eq!(resp.role, "editor");
+        assert_eq!(resp.role, "user");
 
         // Verify persisted
         let user = sakka_db::users::find_by_id(&state.pool, user_id).await.unwrap().unwrap();
-        assert_eq!(user.role, "editor");
+        assert_eq!(user.role, "user");
     }
 
     #[tokio::test]
@@ -267,9 +264,9 @@ mod tests {
 
         let err = update_role(
             State(state),
-            Extension(author_user(2)),
+            Extension(regular_user(2)),
             Path(1),
-            Json(UpdateRole { role: "editor".into() }),
+            Json(UpdateRole { role: "user".into() }),
         ).await.err().expect("should be rejected");
 
         assert_eq!(err.0, StatusCode::FORBIDDEN);
@@ -304,7 +301,7 @@ mod tests {
             State(state),
             Extension(admin_user(admin_id)),
             Path(admin_id),
-            Json(UpdateRole { role: "author".into() }),
+            Json(UpdateRole { role: "user".into() }),
         ).await.err().expect("should be rejected");
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
@@ -321,7 +318,7 @@ mod tests {
         ).await.unwrap();
         let user_id = sakka_db::users::create(
             &state.pool, "doomed", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         let Json(resp) = delete(
@@ -380,7 +377,7 @@ mod tests {
 
         let err = delete(
             State(state),
-            Extension(author_user(2)),
+            Extension(regular_user(2)),
             Path(1),
         ).await.err().expect("should be rejected");
 
@@ -394,11 +391,11 @@ mod tests {
 
         sakka_db::users::create(
             &state.pool, "alice", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
         sakka_db::users::create(
             &state.pool, "bob", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Editor,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         let Json(resp) = list(

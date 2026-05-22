@@ -130,6 +130,19 @@ async fn create_test_user(
     (id, token)
 }
 
+/// Build a POST request with a JSON body, optionally with a session cookie.
+fn post_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+    let bytes = serde_json::to_vec(&body).unwrap();
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some(t) = token {
+        builder = builder.header("cookie", format!("sakka_session={t}"));
+    }
+    builder.body(Body::from(bytes)).unwrap()
+}
+
 /// Build a GET request, optionally with a session cookie.
 fn get_request(uri: &str, token: Option<&str>) -> Request<Body> {
     let mut builder = Request::builder()
@@ -336,7 +349,7 @@ async fn light_no_role_private_space_gets_404() {
     let state = make_state(tmp.path()).await;
 
     seed_space(&state.pool, tmp.path(), "priv-notes", "private").await;
-    let (_, token) = create_test_user(&state.pool, "reader1", sakka_db::users::Role::Author).await;
+    let (_, token) = create_test_user(&state.pool, "reader1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -356,7 +369,7 @@ async fn light_reader_role_private_space_gets_200() {
 
     seed_space(&state.pool, tmp.path(), "priv-reader", "private").await;
     let (uid, token) =
-        create_test_user(&state.pool, "reader2", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "reader2", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "priv-reader", "reader").await;
 
     let app = router(state);
@@ -382,7 +395,7 @@ async fn light_public_space_auth_user_gets_200() {
 
     seed_space(&state.pool, tmp.path(), "pub-space", "public").await;
     let (_, token) =
-        create_test_user(&state.pool, "reader3", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "reader3", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -403,7 +416,7 @@ async fn light_author_sees_own_draft() {
 
     seed_space(&state.pool, tmp.path(), "priv-draft", "private").await;
     let (author_id, token) =
-        create_test_user(&state.pool, "author1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "author1", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, author_id, "priv-draft", "author").await;
 
     // Seed draft: both DB row (for author_id lookup) and .typ file (for graph)
@@ -449,11 +462,11 @@ async fn light_non_author_does_not_see_others_draft() {
 
     seed_space(&state.pool, tmp.path(), "priv-noread", "private").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "author2", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "author2", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, author_id, "priv-noread", "author").await;
 
     let (other_id, other_token) =
-        create_test_user(&state.pool, "other1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "other1", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, other_id, "priv-noread", "reader").await;
 
     // Seed draft owned by author2
@@ -497,11 +510,11 @@ async fn light_shared_draft_visible_to_share_recipient() {
 
     seed_space(&state.pool, tmp.path(), "priv-share", "private").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "author3", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "author3", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, author_id, "priv-share", "author").await;
 
     let (reader_id, reader_token) =
-        create_test_user(&state.pool, "reader4", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "reader4", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, reader_id, "priv-share", "reader").await;
 
     seed_post_with_file(
@@ -582,7 +595,7 @@ async fn light_system_admin_with_role_sees_no_others_drafts() {
 
     seed_space(&state.pool, tmp.path(), "priv-admin2", "private").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "author4", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "author4", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, author_id, "priv-admin2", "author").await;
     seed_post(
         &state.pool,
@@ -645,7 +658,7 @@ async fn backlinks_no_role_private_space_gets_404() {
 
     seed_space(&state.pool, tmp.path(), "priv-bl", "private").await;
     let (_, token) =
-        create_test_user(&state.pool, "reader5", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "reader5", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -668,7 +681,7 @@ async fn backlinks_reader_role_private_space_passes_space_gate() {
 
     seed_space(&state.pool, tmp.path(), "priv-bl2", "private").await;
     let (uid, token) =
-        create_test_user(&state.pool, "reader6", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "reader6", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "priv-bl2", "reader").await;
 
     let app = router(state);
@@ -731,7 +744,7 @@ async fn light_response_shape_matches_post_light() {
 
     seed_space(&state.pool, tmp.path(), "pub-shape", "public").await;
     let (author_id, token) =
-        create_test_user(&state.pool, "author5", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "author5", sakka_db::users::Role::User).await;
 
     // Seed a public, non-draft post that should appear in the response.
     seed_post(
@@ -786,7 +799,7 @@ async fn light_404_response_is_json_error() {
 
     // Do NOT seed any space — the space does not exist.
     let (_, token) =
-        create_test_user(&state.pool, "reader7", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "reader7", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -818,7 +831,7 @@ async fn global_feed_excludes_drafts() {
 
     seed_space(&state.pool, tmp.path(), "pub-feed", "public").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "feed-author1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "feed-author1", sakka_db::users::Role::User).await;
 
     // Seed a draft post in the public space
     seed_post(&state.pool, "pub-feed", "general", "draft-post", author_id, true, "public").await;
@@ -848,7 +861,7 @@ async fn global_feed_excludes_private_space_posts() {
 
     seed_space(&state.pool, tmp.path(), "priv-feed", "private").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "feed-author2", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "feed-author2", sakka_db::users::Role::User).await;
 
     // Seed a non-draft public post in a private space
     seed_post(&state.pool, "priv-feed", "general", "secret-post", author_id, false, "public").await;
@@ -897,7 +910,7 @@ async fn category_posts_no_role_private_space_gets_404() {
 
     seed_space(&state.pool, tmp.path(), "priv-cat2", "private").await;
     let (_, token) =
-        create_test_user(&state.pool, "nocat-user1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "nocat-user1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -935,7 +948,7 @@ async fn category_posts_excludes_drafts() {
 
     seed_space(&state.pool, tmp.path(), "pub-cat2", "public").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "cat-author1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "cat-author1", sakka_db::users::Role::User).await;
 
     seed_post_with_file(&state.pool, tmp.path(), "pub-cat2", "general", "my-draft",
         author_id, true, "public").await;
@@ -967,7 +980,7 @@ async fn get_one_author_can_read_own_draft() {
 
     seed_space(&state.pool, tmp.path(), "pub-getone1", "public").await;
     let (author_id, author_token) =
-        create_test_user(&state.pool, "getone-author1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "getone-author1", sakka_db::users::Role::User).await;
     seed_post_with_file(&state.pool, tmp.path(), "pub-getone1", "general", "my-draft",
         author_id, true, "public").await;
 
@@ -994,9 +1007,9 @@ async fn get_one_non_author_cannot_read_draft() {
 
     seed_space(&state.pool, tmp.path(), "pub-getone2", "public").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "getone-author2", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "getone-author2", sakka_db::users::Role::User).await;
     let (_, other_token) =
-        create_test_user(&state.pool, "getone-other1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "getone-other1", sakka_db::users::Role::User).await;
     seed_post_with_file(&state.pool, tmp.path(), "pub-getone2", "general", "their-draft",
         author_id, true, "public").await;
 
@@ -1022,7 +1035,7 @@ async fn get_one_system_admin_cannot_read_others_draft() {
 
     seed_space(&state.pool, tmp.path(), "pub-getone3", "public").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "getone-author3", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "getone-author3", sakka_db::users::Role::User).await;
     let (_, admin_token) =
         create_test_user(&state.pool, "getone-admin1", sakka_db::users::Role::Admin).await;
     seed_post_with_file(&state.pool, tmp.path(), "pub-getone3", "general", "admin-test-draft",
@@ -1069,7 +1082,7 @@ async fn categories_no_role_private_space_gets_404() {
 
     seed_space(&state.pool, tmp.path(), "priv-cat-list2", "private").await;
     let (_, token) =
-        create_test_user(&state.pool, "catlist-user1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "catlist-user1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -1088,7 +1101,7 @@ async fn categories_reader_role_private_space_gets_200() {
 
     seed_space(&state.pool, tmp.path(), "priv-cat-list3", "private").await;
     let (uid, token) =
-        create_test_user(&state.pool, "catlist-user2", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "catlist-user2", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "priv-cat-list3", "reader").await;
 
     let app = router(state);
@@ -1150,7 +1163,7 @@ async fn spaces_get_one_member_private_space_gets_200() {
 
     seed_space(&state.pool, tmp.path(), "priv-space-get2", "private").await;
     let (uid, token) =
-        create_test_user(&state.pool, "spacemember1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "spacemember1", sakka_db::users::Role::User).await;
     grant_space_role(&state.pool, uid, "priv-space-get2", "reader").await;
 
     let app = router(state);
@@ -1173,7 +1186,7 @@ async fn tags_exclude_private_space_tags() {
     seed_space(&state.pool, tmp.path(), "pub-tag-space", "public").await;
     seed_space(&state.pool, tmp.path(), "priv-tag-space", "private").await;
     let (author_id, _) =
-        create_test_user(&state.pool, "tag-author1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "tag-author1", sakka_db::users::Role::User).await;
 
     // Post in public space with tag "public-tag"
     seed_post(&state.pool, "pub-tag-space", "general", "pub-tagged",
@@ -1242,7 +1255,7 @@ async fn git_history_no_role_private_space_gets_404() {
 
     seed_space(&state.pool, tmp.path(), "priv-git1", "private").await;
     let (_, token) =
-        create_test_user(&state.pool, "git-user1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "git-user1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app
@@ -1294,7 +1307,7 @@ async fn trash_author_user_gets_403() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
     let (_, token) =
-        create_test_user(&state.pool, "trash-author1", sakka_db::users::Role::Author).await;
+        create_test_user(&state.pool, "trash-author1", sakka_db::users::Role::User).await;
 
     let app = router(state);
     let resp = app.oneshot(get_request("/trash", Some(&token))).await.unwrap();
@@ -1316,4 +1329,112 @@ async fn trash_admin_sees_all_spaces() {
     let body = body_bytes(resp).await;
     let v: serde_json::Value = serde_json::from_slice(&body).expect("trash must return JSON");
     assert!(v.is_array(), "trash must return a JSON array");
+}
+
+// ── Tests: write-path RBAC ────────────────────────────────────────────────────
+
+/// Regression: write-path RBAC — user with no per-space role cannot create
+/// a post in a space they were never invited to.
+///
+/// Before fix: "no permission rows → open access" allowed any authenticated
+/// user with author+ system role to write anywhere. After fix: explicit per-
+/// space author/editor/space-admin row is required.
+#[tokio::test]
+async fn write_no_space_role_post_create_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    // Admin creates the space (auto-gets space-admin, per the fix).
+    let (admin_id, admin_token) =
+        create_test_user(&state.pool, "write-admin1", sakka_db::users::Role::Admin).await;
+
+    // Create the space via POST /spaces (this grants the admin space-admin).
+    let create_resp = router(state.clone())
+        .oneshot(post_request(
+            "/spaces",
+            Some(&admin_token),
+            serde_json::json!({ "name": "write-test-space-01" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        create_resp.status(),
+        StatusCode::OK,
+        "admin must be able to create a space"
+    );
+
+    // Confirm auto-grant: admin's space-admin row must exist.
+    let perm = sakka_db::permissions::get(
+        &state.pool, admin_id, "write-test-space-01",
+    ).await.unwrap();
+    assert!(
+        perm.is_some(),
+        "creator must have an auto-granted space-admin row after space creation"
+    );
+    assert_eq!(perm.unwrap().role, "space-admin");
+
+    // A regular user with no per-space role tries to create a post.
+    let (_, user_token) =
+        create_test_user(&state.pool, "write-noRole1", sakka_db::users::Role::User).await;
+
+    // Ensure the content directory exists so the handler doesn't fail on fs.
+    std::fs::create_dir_all(
+        tmp.path().join("content").join("write-test-space-01").join("general"),
+    ).unwrap();
+
+    let post_resp = router(state)
+        .oneshot(post_request(
+            "/spaces/write-test-space-01/general/posts",
+            Some(&user_token),
+            serde_json::json!({
+                "title": "Unauthorized Post",
+                "date": "2026-05-22",
+                "body": "Should be rejected."
+            }),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        post_resp.status(),
+        StatusCode::FORBIDDEN,
+        "user with no per-space role must get 403 when trying to create a post"
+    );
+}
+
+/// Regression: write-path RBAC — space creator can write to their space.
+///
+/// After the auto-grant fix the creator immediately has space-admin per-space
+/// role and can create posts without any additional setup.
+#[tokio::test]
+async fn write_space_creator_can_write() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let (admin_id, admin_token) =
+        create_test_user(&state.pool, "write-admin2", sakka_db::users::Role::Admin).await;
+
+    // Create the space — this auto-grants admin space-admin.
+    let create_resp = router(state.clone())
+        .oneshot(post_request(
+            "/spaces",
+            Some(&admin_token),
+            serde_json::json!({ "name": "write-creator-space" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(create_resp.status(), StatusCode::OK);
+
+    // The creator must now have a space-admin row.
+    let perm = sakka_db::permissions::get(
+        &state.pool, admin_id, "write-creator-space",
+    ).await.unwrap();
+    assert!(perm.is_some(), "creator must have auto-granted space-admin row");
+
+    // Verify the admin can use require_space_write (indirectly via DB helper).
+    let all_perms = sakka_db::permissions::list_for_user(&state.pool, admin_id).await.unwrap();
+    assert!(
+        sakka_db::permissions::can_write_to_space("admin", &all_perms, "write-creator-space"),
+        "creator with space-admin per-space role must pass can_write_to_space"
+    );
 }

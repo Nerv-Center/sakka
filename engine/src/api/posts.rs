@@ -1348,7 +1348,7 @@ mod tests {
 
         let user_id = sakka_db::users::create(
             &state.pool, "author1", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         // Restrict user to "allowed" space only
@@ -1392,7 +1392,7 @@ mod tests {
 
         let user_id = sakka_db::users::create(
             &state.pool, "author2", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         sakka_db::permissions::set(&state.pool, user_id, "allowed", "author").await.unwrap();
@@ -1434,7 +1434,7 @@ mod tests {
 
         let user_id = sakka_db::users::create(
             &state.pool, "author3", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         sakka_db::permissions::set(&state.pool, user_id, "allowed", "author").await.unwrap();
@@ -1610,7 +1610,7 @@ mod tests {
         let user_id = sakka_db::users::create(
             &state.pool, "viewer1",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         // Assign bit_index to post and grant user access
@@ -1651,7 +1651,7 @@ mod tests {
         let user_id = sakka_db::users::create(
             &state.pool, "viewer2",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap();
 
         // Grant then revoke
@@ -2297,7 +2297,7 @@ mod tests {
         sakka_db::users::create(
             pool, username,
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Author,
+            sakka_db::users::Role::User,
         ).await.unwrap()
     }
 

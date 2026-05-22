@@ -459,7 +459,7 @@ async fn admin_routes_reject_viewer() {
     let token = create_user_session(
         &state.pool,
         "viewer1",
-        sakka_db::users::Role::Viewer,
+        sakka_db::users::Role::User,
     )
     .await;
     let app = router(state);
@@ -493,7 +493,7 @@ async fn admin_routes_reject_author() {
     let token = create_user_session(
         &state.pool,
         "author1",
-        sakka_db::users::Role::Author,
+        sakka_db::users::Role::User,
     )
     .await;
     let app = router(state);

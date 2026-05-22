@@ -879,19 +879,23 @@ mod tests {
 
     #[test]
     fn require_admin_rejects_non_admin() {
+        assert!(require_admin(&user("user")).is_err());
         assert!(require_admin(&user("editor")).is_err());
         assert!(require_admin(&user("author")).is_err());
         assert!(require_admin(&user("viewer")).is_err());
     }
 
+    // After 5-tier → 2-tier migration: require_editor_or_admin now only
+    // passes for system admin (editor is a per-space role, not a system role).
     #[test]
-    fn require_editor_or_admin_accepts_both() {
+    fn require_editor_or_admin_post_migration_accepts_admin_only() {
         assert!(require_editor_or_admin(&user("admin")).is_ok());
-        assert!(require_editor_or_admin(&user("editor")).is_ok());
+        assert!(require_editor_or_admin(&user("user")).is_err());
+        assert!(require_editor_or_admin(&user("editor")).is_err());
     }
 
     #[test]
-    fn require_editor_or_admin_rejects_author() {
+    fn require_editor_or_admin_rejects_legacy_roles() {
         assert!(require_editor_or_admin(&user("author")).is_err());
         assert!(require_editor_or_admin(&user("viewer")).is_err());
     }
@@ -1390,11 +1394,11 @@ mod tests {
             }
 
             #[test]
-            fn author_only_passes_own_post(
+            fn user_only_passes_own_post(
                 own_id in 1i64..1000,
                 other_id in 1001i64..2000,
             ) {
-                let u = auth::AuthUser { id: own_id, username: "a".into(), role: "author".into() };
+                let u = auth::AuthUser { id: own_id, username: "a".into(), role: "user".into() };
                 prop_assert!(require_owner_or_editor(&u, Some(own_id)).is_ok());
                 prop_assert!(require_owner_or_editor(&u, Some(other_id)).is_err());
                 prop_assert!(require_owner_or_editor(&u, None).is_err());
@@ -1402,31 +1406,30 @@ mod tests {
 
             // ── Space permission property tests ─────────────────────
 
+            // After write-path RBAC fix: admin needs an explicit per-space role too.
+            // Test: admin WITH a space-admin row on the target space → allowed.
             #[test]
-            fn admin_can_write_to_any_space(
+            fn admin_with_space_role_can_write(
                 space in "[a-z]{1,20}",
-                perm_spaces in proptest::collection::vec("[a-z]{1,10}", 0..5),
             ) {
-                let perms: Vec<sakka_db::permissions::SpacePermission> = perm_spaces.iter().map(|s| {
-                    sakka_db::permissions::SpacePermission {
-                        user_id: 1, space_slug: s.clone(), role: "author".into(),
-                    }
-                }).collect();
+                let perms = vec![sakka_db::permissions::SpacePermission {
+                    user_id: 1, space_slug: space.clone(), role: "space-admin".into(),
+                }];
                 prop_assert!(sakka_db::permissions::can_write_to_space("admin", &perms, &space));
             }
 
+            // After the write-path RBAC fix, empty permissions → denied for all roles.
             #[test]
-            fn empty_perms_means_open_access(
-                role in "(editor|author)",
+            fn empty_perms_denies_write_access(
+                role in "(admin|user)",
                 space in "[a-z]{1,20}",
             ) {
                 let perms: Vec<sakka_db::permissions::SpacePermission> = vec![];
-                prop_assert!(sakka_db::permissions::can_write_to_space(&role, &perms, &space));
+                prop_assert!(!sakka_db::permissions::can_write_to_space(&role, &perms, &space));
             }
 
             #[test]
-            fn restricted_user_denied_unlisted_space(
-                role in "(editor|author)",
+            fn user_denied_unlisted_space(
                 allowed in "[a-z]{1,10}",
                 denied in "[A-Z]{1,10}",
             ) {
@@ -1435,11 +1438,11 @@ mod tests {
                     user_id: 1, space_slug: allowed.clone(), role: "author".into(),
                 }];
                 prop_assert!(
-                    sakka_db::permissions::can_write_to_space(&role, &perms, &allowed),
+                    sakka_db::permissions::can_write_to_space("user", &perms, &allowed),
                     "listed space must be allowed"
                 );
                 prop_assert!(
-                    !sakka_db::permissions::can_write_to_space(&role, &perms, &denied),
+                    !sakka_db::permissions::can_write_to_space("user", &perms, &denied),
                     "unlisted space must be denied"
                 );
             }
