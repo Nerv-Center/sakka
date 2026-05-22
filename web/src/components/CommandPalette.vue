@@ -187,7 +187,7 @@ const allNavItems = computed((): NavItemDef[] => [
   { id: 'nav-media',     label: t('palette.nav.media'),     icon: 'i-carbon-image',       adminOnly: false, action: () => router.push('/media') },
   { id: 'nav-library',   label: t('palette.nav.library'),   icon: 'i-carbon-catalog',     adminOnly: false, action: () => router.push('/library') },
   { id: 'nav-spaces',    label: t('palette.nav.spaces'),    icon: 'i-carbon-categories',  adminOnly: true,  action: () => router.push('/spaces') },
-  { id: 'nav-trash',     label: t('palette.nav.trash'),     icon: 'i-carbon-trash-can',   adminOnly: false, action: () => router.push('/trash') },
+  { id: 'nav-trash',     label: t('palette.nav.trash'),     icon: 'i-carbon-trash-can',   adminOnly: true,  action: () => router.push('/trash') },
   { id: 'nav-themes',    label: t('palette.nav.themes'),    icon: 'i-carbon-paint-brush', adminOnly: true,  action: () => router.push('/themes') },
   { id: 'nav-settings',  label: t('palette.nav.settings'),  icon: 'i-carbon-settings',    adminOnly: true,  action: () => router.push('/settings') },
   { id: 'nav-view-site', label: t('palette.nav.viewSite'),  icon: 'i-carbon-launch',      adminOnly: false, action: () => window.open('/', '_blank') },

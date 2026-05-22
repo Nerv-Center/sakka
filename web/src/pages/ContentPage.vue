@@ -236,6 +236,11 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 <template>
   <PageHeader title="Posts" :count="headerCount">
     <template #actions>
+      <!-- "New post/note" is visible to all authenticated users.
+           Per-space authorship is enforced backend-side (403 on create if the
+           user lacks author+ in the target space). There is currently no
+           frontend per-space role lookup to conditionally hide this button;
+           that is tracked as a roadmap UX gap. -->
       <button
         class="btn-primary flex items-center gap-1.5"
         @click="newPost"

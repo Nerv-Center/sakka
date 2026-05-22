@@ -17,6 +17,12 @@ export const bundles: Record<string, Bundle> = {
       'settings', 'users', 'invitations', 'bot-protection', 'firewall', 'audit',
     ],
   },
+  // Note: 'editor' here is a workspace/bundle label, not a system role.
+  // Under the 2-tier model there is no 'editor' system role — only 'admin'
+  // and 'user'. All atoms in this bundle use requiredRole: 'user' or 'admin'.
+  // Renaming this bundle ID (to e.g. 'contributor') would require updating
+  // BundleId in atom-types.ts, routing, and tests — deferred as a cosmetic
+  // rename separate from the security-critical 2-tier migration.
   editor: {
     id: 'editor',
     label: 'Editor',

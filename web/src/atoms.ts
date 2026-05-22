@@ -65,7 +65,9 @@ export const atoms: Atom[] = [
     label: 'nav.trash',
     icon: 'i-carbon-trash-can',
     category: 'content',
-    requiredRole: 'user',
+    // Backend GET /trash requires admin after the 2-tier migration.
+    // Non-admin users who navigate here receive a 403.
+    requiredRole: 'admin',
     views: {
       admin: () => import('@/pages/TrashPage.vue'),
       editor: () => import('@/pages/editor-views/TrashEditorView.vue'),
