@@ -205,7 +205,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let target_id = create_user(&state, "alice", sakka_db::users::Role::Author).await;
+        let target_id = create_user(&state, "alice", sakka_db::users::Role::User).await;
 
         let entry = set(
             State(state.clone()),
@@ -249,7 +249,7 @@ mod tests {
             let target_id = create_user(
                 &state,
                 &format!("u-{role}"),
-                sakka_db::users::Role::Author,
+                sakka_db::users::Role::User,
             ).await;
 
             let entry = set(
@@ -273,7 +273,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let target_id = create_user(&state, "bob", sakka_db::users::Role::Author).await;
+        let target_id = create_user(&state, "bob", sakka_db::users::Role::User).await;
 
         for bad_role in &["viewer", "admin", "moderator", "superuser", ""] {
             let err = set(
@@ -297,7 +297,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let target_id = create_user(&state, "carol", sakka_db::users::Role::Author).await;
+        let target_id = create_user(&state, "carol", sakka_db::users::Role::User).await;
 
         let _ = set(
             State(state.clone()),
@@ -340,7 +340,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let target_id = create_user(&state, "dave", sakka_db::users::Role::Author).await;
+        let target_id = create_user(&state, "dave", sakka_db::users::Role::User).await;
 
         let _ = set(
             State(state.clone()),
@@ -380,7 +380,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
-        let target_id = create_user(&state, "eve", sakka_db::users::Role::Author).await;
+        let target_id = create_user(&state, "eve", sakka_db::users::Role::User).await;
 
         let _ = set(
             State(state.clone()),
@@ -423,7 +423,7 @@ mod tests {
     async fn test_non_admin_rejected_list_for_space() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::Author).await;
+        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
 
         let err = list_for_space(
             State(state),
@@ -440,7 +440,7 @@ mod tests {
     async fn test_non_admin_rejected_set() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::Author).await;
+        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
 
         let err = set(
             State(state),
@@ -458,7 +458,7 @@ mod tests {
     async fn test_non_admin_rejected_delete() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::Author).await;
+        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
 
         let err = delete(
             State(state),
@@ -475,7 +475,7 @@ mod tests {
     async fn test_non_admin_rejected_list_for_user() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::Author).await;
+        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
 
         let err = list_for_user(
             State(state),
