@@ -1146,10 +1146,30 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_secs(30)))
             .layer(TraceLayer::new_for_http());
 
-        let addr = format!("{}:{}", bind, port);
-        tracing::info!("Serving at http://{}:{}/", bind, port);
-        tracing::info!("CMS at http://{}:{}/_kanri/", bind, port);
-        tracing::info!("API at http://{}:{}/api/", bind, port);
+        // When no api_token_hash is configured, the auth middleware injects a
+        // synthetic `__dev__` admin user for unauthenticated requests
+        // (see api/mod.rs auth_middleware). That fallback is fine on a
+        // loopback bind, but exposing it on a public interface would silently
+        // grant admin access to anyone on the network. Downgrade to 127.0.0.1
+        // and shout about it; the operator can fix it by running
+        // `sakka token generate`.
+        let (effective_bind, downgraded) = downgrade_bind_for_dev(bind, has_token);
+        if !has_token {
+            tracing::warn!("DEV MODE: no api_token_hash configured in sakka.toml.");
+            tracing::warn!("DEV MODE: unauthenticated requests are treated as __dev__ admin.");
+            tracing::warn!("DEV MODE: run `sakka token generate` before exposing this instance.");
+        }
+        if downgraded {
+            tracing::warn!(
+                "Refusing to bind '{}' without an api_token_hash — listening on \
+                 127.0.0.1:{} only. Generate a token to enable the requested bind.",
+                bind, port
+            );
+        }
+        let addr = format!("{}:{}", effective_bind, port);
+        tracing::info!("Serving at http://{}:{}/", effective_bind, port);
+        tracing::info!("CMS at http://{}:{}/_kanri/", effective_bind, port);
+        tracing::info!("API at http://{}:{}/api/", effective_bind, port);
         if !has_token {
             tracing::warn!("No API token configured. All write endpoints are open.");
             tracing::warn!("Run `sakka token generate` to secure your instance.");
@@ -1428,6 +1448,107 @@ async fn serve_cms(uri: Uri) -> impl IntoResponse {
                 None => StatusCode::NOT_FOUND.into_response(),
             }
         }
+    }
+}
+
+/// Returns true when `bind` resolves to a loopback address (127.0.0.1, ::1,
+/// 127.x.y.z, or the literal "localhost"). Used to decide whether the
+/// no-token __dev__ admin fallback is safe to expose at the bind address.
+fn is_loopback_bind(bind: &str) -> bool {
+    if bind == "localhost" {
+        return true;
+    }
+    bind.parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
+
+/// Decide the effective bind address for the server.
+///
+/// When `has_token` is false, the auth middleware injects an `__dev__` admin
+/// user for unauthenticated requests. That behaviour must not reach the
+/// network, so a non-loopback `bind` is downgraded to `127.0.0.1` and the
+/// caller is expected to log a warning. Returns `(effective_bind, downgraded)`
+/// so the caller can decide whether to emit a warning.
+fn downgrade_bind_for_dev(bind: &str, has_token: bool) -> (String, bool) {
+    if has_token || is_loopback_bind(bind) {
+        return (bind.to_string(), false);
+    }
+    ("127.0.0.1".to_string(), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_bind_recognised() {
+        assert!(is_loopback_bind("127.0.0.1"));
+        assert!(is_loopback_bind("127.0.0.5"));
+        assert!(is_loopback_bind("::1"));
+        assert!(is_loopback_bind("localhost"));
+    }
+
+    #[test]
+    fn non_loopback_bind_recognised() {
+        assert!(!is_loopback_bind("0.0.0.0"));
+        assert!(!is_loopback_bind("::"));
+        assert!(!is_loopback_bind("192.168.1.10"));
+        assert!(!is_loopback_bind("10.0.0.1"));
+        assert!(!is_loopback_bind("example.com"));
+    }
+
+    #[test]
+    fn token_present_skips_downgrade() {
+        // With a token configured, the operator owns the exposure — leave bind alone.
+        assert_eq!(
+            downgrade_bind_for_dev("0.0.0.0", true),
+            ("0.0.0.0".to_string(), false),
+        );
+        assert_eq!(
+            downgrade_bind_for_dev("192.168.1.10", true),
+            ("192.168.1.10".to_string(), false),
+        );
+    }
+
+    #[test]
+    fn loopback_bind_skips_downgrade_when_no_token() {
+        // Loopback + no token is still "dev mode" but isn't a network exposure.
+        assert_eq!(
+            downgrade_bind_for_dev("127.0.0.1", false),
+            ("127.0.0.1".to_string(), false),
+        );
+        assert_eq!(
+            downgrade_bind_for_dev("localhost", false),
+            ("localhost".to_string(), false),
+        );
+        assert_eq!(
+            downgrade_bind_for_dev("::1", false),
+            ("::1".to_string(), false),
+        );
+    }
+
+    #[test]
+    fn non_loopback_bind_without_token_is_downgraded() {
+        // Regression: the silent __dev__ admin fallback must never bind a
+        // public interface. Operators who forget `sakka token generate` get
+        // a localhost bind + WARN, not an open admin API on the LAN/WAN.
+        assert_eq!(
+            downgrade_bind_for_dev("0.0.0.0", false),
+            ("127.0.0.1".to_string(), true),
+        );
+        assert_eq!(
+            downgrade_bind_for_dev("::", false),
+            ("127.0.0.1".to_string(), true),
+        );
+        assert_eq!(
+            downgrade_bind_for_dev("192.168.1.10", false),
+            ("127.0.0.1".to_string(), true),
+        );
+        assert_eq!(
+            downgrade_bind_for_dev("10.0.0.1", false),
+            ("127.0.0.1".to_string(), true),
+        );
     }
 }
 
