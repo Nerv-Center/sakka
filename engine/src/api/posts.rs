@@ -100,6 +100,20 @@ fn serialize_post(fm: &Frontmatter, body: &str) -> Result<String, toml::ser::Err
     fm.serialize_with_body(body)
 }
 
+/// Read a `.typ` file's mtime as a unix-seconds i64. Returns `None` when the
+/// file is missing, the mtime is unreadable, or it predates the unix epoch.
+/// Used by single-post handlers (get_one, create, update, etc.) to fill the
+/// `modified` field on the response — the list endpoint pulls this from the
+/// DB row's `file_mtime` column, but single-post reads parse straight from
+/// disk and need to read the metadata themselves.
+fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+}
+
 fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
     PostInfo {
         slug,
@@ -326,10 +340,9 @@ pub async fn get_one(
         }
     }
 
-    Ok(Json(PostFull {
-        info: post_info(slug, &fm),
-        body,
-    }))
+    let mut info = post_info(slug, &fm);
+    info.modified = read_post_mtime(&path);
+    Ok(Json(PostFull { info, body }))
 }
 
 /// Attempt to extract an `AuthUser` from the request headers without
@@ -526,7 +539,9 @@ pub async fn create(
     // Rebuild so the post is immediately live (serialized via BuildQueue)
     state.build_queue.build_background();
 
-    Ok(Json(post_info(slug, &fm)))
+    let mut info = post_info(slug, &fm);
+    info.modified = read_post_mtime(&path);
+    Ok(Json(info))
 }
 
 pub async fn update(
@@ -741,7 +756,12 @@ pub async fn update(
 
     state.build_queue.build_background();
 
-    Ok(Json(post_info(new_slug, &fm)))
+    // The file's effective path may have changed due to slug rename — recompute
+    // before reading mtime so we always look at the current location.
+    let final_path = cat_dir.join(format!("{}.typ", new_slug));
+    let mut info = post_info(new_slug, &fm);
+    info.modified = read_post_mtime(&final_path);
+    Ok(Json(info))
 }
 
 #[derive(Deserialize)]
