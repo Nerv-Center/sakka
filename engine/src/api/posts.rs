@@ -74,7 +74,7 @@ pub struct CreatePost {
     cover: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct UpdatePost {
     title: Option<String>,
     slug: Option<String>,
@@ -729,6 +729,22 @@ pub async fn update(
     if parent_changed {
         changes.push("parent");
     }
+    // Validate the new parent assignment when it changed.  Uses the same
+    // helper as `create` — self-reference / parent-exists / cycle / mixed.
+    //
+    // Cycle detection IS meaningful here (unlike create where the new post
+    // has no DB row yet): the post being updated already has an existing row,
+    // so walk_ancestors CAN find it if the new parent's chain reaches back.
+    if parent_changed {
+        validate_parent_assignment(
+            &state,
+            &space,
+            &category,
+            &slug,
+            fm.parent_category.as_deref(),
+            fm.parent_slug.as_deref(),
+        ).await?;
+    }
     if let Some(ref license) = payload.license {
         let new_val = if license.is_empty() { None } else { Some(license.clone()) };
         if new_val != fm.license {
@@ -796,6 +812,20 @@ pub async fn update(
             &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, author_id),
         ).await {
             eprintln!("DB upsert after slug rename failed: {}", e);
+        }
+
+        // Phase-2: retarget any wiki children whose parent_slug points at the
+        // old slug.  NOT in the same transaction as the rename itself — a crash
+        // between the two would leave children with a dangling parent_slug
+        // until sync_from_dir reconciles.  Acceptable narrow window.
+        if let Err(e) = sakka_db::posts::cascade_slug_rename(
+            &state.pool,
+            &space,
+            &category,
+            &slug,     // old slug
+            &new_slug, // new slug
+        ).await {
+            eprintln!("cascade_slug_rename failed after slug rename: {}", e);
         }
     } else {
         std::fs::write(&path, &content)?;
@@ -3098,6 +3128,197 @@ mod tests {
             result.is_ok(),
             "slug collision across categories must NOT produce a false cycle; got: {:?}",
             result.err()
+        );
+    }
+
+    // ── update handler: parent validation + slug-rename cascade ──────────────
+
+    /// Updating a post to point at a nonexistent parent must be rejected (404).
+    ///
+    /// Exercises the validate_parent_assignment call that was wired into the
+    /// update handler in Task 7.
+    #[tokio::test]
+    async fn update_validates_parent_change() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_upd1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed P1 (no parent).
+        create_post_on_disk(tmp.path(), "docs", "general", "p1");
+        create_post_in_db(&state.pool, "docs", "general", "p1", user_id).await;
+
+        // Call update: set parent to a nonexistent post (ghost/missing).
+        // The .typ file for ghost/missing does NOT exist on disk.
+        let auth_user = AuthUser { id: user_id, username: "author_upd1".into(), role: "admin".into() };
+        let result = update(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "general".into(), "p1".into())),
+            Json(UpdatePost {
+                parent_category: Some("general".into()),
+                parent_slug:     Some("missing".into()),
+                ..Default::default()
+            }),
+        ).await;
+
+        let err = result.err().expect("pointing at nonexistent parent must be rejected");
+        assert_eq!(
+            err.0, axum::http::StatusCode::NOT_FOUND,
+            "nonexistent parent must produce 404, got {}", err.0
+        );
+    }
+
+    /// Reparenting A → B when B's ancestor chain already contains A must be
+    /// rejected as a cycle.
+    ///
+    /// This is the REAL cycle scenario for `update`: walk_ancestors(B) returns
+    /// [A, B] because B's parent is A.  Setting A's parent to B would mean
+    /// walk_ancestors(B) finds (category, A) → cycle detected (409).
+    #[tokio::test]
+    async fn update_rejects_cycle_when_reparenting() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_upd2",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed A (top-level) and B (parent = A) on disk and in DB.
+        create_post_on_disk(tmp.path(), "docs", "general", "node-a");
+        create_post_on_disk(tmp.path(), "docs", "general", "node-b");
+        create_post_in_db(&state.pool, "docs", "general", "node-a", user_id).await;
+        // B already has parent = A in the DB so walk_ancestors("node-b") = ["node-a"].
+        seed_post_with_parent(
+            &state.pool, "docs", "general", "node-b",
+            Some("general"), Some("node-a"),
+        ).await;
+
+        // Try to update A so its parent points to B.
+        // walk_ancestors("node-b") reaches ["node-a"], which is the post being
+        // updated → cycle.
+        let auth_user = AuthUser { id: user_id, username: "author_upd2".into(), role: "admin".into() };
+        let result = update(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "general".into(), "node-a".into())),
+            Json(UpdatePost {
+                parent_category: Some("general".into()),
+                parent_slug:     Some("node-b".into()),
+                ..Default::default()
+            }),
+        ).await;
+
+        let err = result.err().expect("cycle reparenting must be rejected");
+        assert_eq!(
+            err.0, axum::http::StatusCode::CONFLICT,
+            "cycle must produce 409, got {}", err.0
+        );
+    }
+
+    /// Renaming a post's slug must cascade to any children whose parent_slug
+    /// pointed at the old slug.
+    ///
+    /// Setup: api (top-level) + auth (child of api).
+    /// Action: rename api → api-v2.
+    /// Expected: auth.parent_slug == "api-v2" in the DB.
+    #[tokio::test]
+    async fn update_cascades_slug_rename_to_children() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_upd3",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed api (top-level) and auth (child of api).
+        create_post_on_disk(tmp.path(), "docs", "reference", "api");
+        create_post_on_disk(tmp.path(), "docs", "reference", "auth");
+        create_post_in_db(&state.pool, "docs", "reference", "api", user_id).await;
+        seed_post_with_parent(
+            &state.pool, "docs", "reference", "auth",
+            Some("reference"), Some("api"),
+        ).await;
+
+        // Rename api → api-v2 via the update handler.
+        let auth_user = AuthUser { id: user_id, username: "author_upd3".into(), role: "admin".into() };
+        let result = update(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "reference".into(), "api".into())),
+            Json(UpdatePost {
+                slug: Some("api-v2".into()),
+                ..Default::default()
+            }),
+        ).await;
+        assert!(result.is_ok(), "slug rename must succeed: {:?}", result.err());
+
+        // Verify cascade: children_of("api-v2") must now include "auth", which
+        // means auth's parent_slug was retargeted from "api" → "api-v2".
+        let children = sakka_db::posts::children_of(
+            &state.pool, "docs", "reference", "api-v2",
+        ).await.expect("children_of must succeed");
+        assert!(
+            children.iter().any(|r| r.slug == "auth"),
+            "auth must appear as a child of api-v2 after cascade; got {:?}",
+            children.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        );
+    }
+
+    /// Attempting to set a post's parent to itself via `update` must be
+    /// rejected as a self-reference (400).
+    ///
+    /// This covers the self-reference branch of validate_parent_assignment in
+    /// the update path — the branch is identical to create but is now reached
+    /// via a PATCH on an existing post.
+    #[tokio::test]
+    async fn update_self_reference_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_upd4",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed post X (top-level, no parent).
+        create_post_on_disk(tmp.path(), "docs", "general", "post-x");
+        create_post_in_db(&state.pool, "docs", "general", "post-x", user_id).await;
+
+        // Try to set X's parent to X itself.
+        let auth_user = AuthUser { id: user_id, username: "author_upd4".into(), role: "admin".into() };
+        let result = update(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "general".into(), "post-x".into())),
+            Json(UpdatePost {
+                parent_category: Some("general".into()),
+                parent_slug:     Some("post-x".into()),
+                ..Default::default()
+            }),
+        ).await;
+
+        let err = result.err().expect("self-reference via update must be rejected");
+        assert_eq!(
+            err.0, axum::http::StatusCode::BAD_REQUEST,
+            "self-reference must produce 400, got {}", err.0
         );
     }
 }
