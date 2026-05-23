@@ -19,6 +19,7 @@ import { useEditorState } from '@/composables/useEditorState'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useEditorPreview } from '@/composables/useEditorPreview'
 import { useDraftAutosave } from '@/composables/useDraftAutosave'
+import { useLiveBackendAutosave } from '@/composables/useLiveBackendAutosave'
 import { useMediaDragDrop } from '@/composables/useMediaDragDrop'
 import { useCodemirror } from '@/composables/useCodemirror'
 import { useEditorSave } from '@/composables/useEditorSave'
@@ -91,7 +92,7 @@ function goBack() {
   router.push(backTarget.value)
 }
 
-const { isBlogMode, isNotesMode, isWikiMode } = useEditorKind()
+const { isBlogMode, isNotesMode, isWikiMode, isLiveMode } = useEditorKind()
 
 // --- Notes-mode state (cache, autocomplete, navigation, timestamps) ---
 const {
@@ -110,6 +111,11 @@ const {
 const { activeTab, setTab } = useEditorTabs(route as any, router)
 const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
 const showRightRail = ref(false)
+
+// Left rail is occupied by the NavigatorPanel whenever a live-mode space
+// has the navigator toggled on. Other left-side rails (the pinned outline /
+// meta rail) defer to it to avoid fighting for the same slot.
+const hasLeftNavigator = computed(() => isLiveMode.value && navigatorOpen.value)
 // Outline rail position (Left/Right) — settings dialog writes to STORAGE_KEYS.SIDEBAR_SIDE.
 // Key name preserved for prefs continuity with prior versions (was the old EditorSidebar setting).
 const outlineSide = ref<'left' | 'right'>(
@@ -204,22 +210,22 @@ const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
 
 // Autosave cadence: user override (set via Settings) wins. Otherwise default
-// per kind — notes and wiki feel right at 500ms (always-live), blog at 2000ms
-// (draft model gives the user a save-then-publish rhythm; no need to autosave
-// every keystroke).
+// per kind — live mode (notes, wiki) gets 500ms (the typing pause feels
+// instantaneous), blog gets 2000ms (the draft → publish rhythm doesn't
+// benefit from saving every keystroke).
 // Writable ref so syncSettings() can update it when the user changes the
 // preference in the Settings dialog (computed refs are read-only).
 const autosaveIntervalMs = ref<number>(
   resolveAutosaveInterval(
     localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL),
-    !isBlogMode.value,
+    isLiveMode.value,
   ),
 )
 // When the user navigates between live-mode and blog-mode spaces, reset
 // to the kind default — but only if they have not set an explicit override.
-watch(isBlogMode, (blog) => {
+watch(isLiveMode, (live) => {
   if (localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL) === null) {
-    autosaveIntervalMs.value = blog ? 2000 : 500
+    autosaveIntervalMs.value = live ? 500 : 2000
   }
 })
 
@@ -242,6 +248,7 @@ const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tab
   body,
   onDocChanged() {
     scheduleAutosave()
+    liveBackendAutosave.schedule()
     schedulePreview()
   },
   onSave() {
@@ -312,8 +319,23 @@ const {
   reloadHistory() {
     loadHistory()
     // Keep notes cache fresh after any save so [[ autocomplete sees the latest titles/slugs
-    if (isNotesMode.value || isWikiMode.value) notesCache.refresh(true)
+    if (isLiveMode.value) notesCache.refresh(true)
   },
+})
+
+// Live-mode backend autosave: in notes/wiki the user can't click "Save draft"
+// (the button is suppressed) so we debounce a backend save here. Uses the
+// same intervalMs as the local-draft autosave so the two cadences stay in
+// sync. Blog mode keeps the explicit Save/Publish workflow — the gate
+// inside useLiveBackendAutosave short-circuits before any fire.
+const liveBackendAutosave = useLiveBackendAutosave({
+  isLiveMode,
+  isDirty,
+  saving,
+  postStatus,
+  saveDraft,
+  updatePublished,
+  intervalMs: autosaveIntervalMs,
 })
 
 // --- Image editor ---
@@ -897,9 +919,14 @@ onBeforeUnmount(() => {
   resetState()
 })
 
-// Autosave on frontmatter changes
+// Autosave on frontmatter changes. Local draft (localStorage) plus the
+// live-mode backend autosave both ride the same debounce — typing a title
+// or editing tags should flush to the backend in live mode, not just the
+// body changes.
 watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover], () => {
-  if (ready) scheduleAutosave()
+  if (!ready) return
+  scheduleAutosave()
+  liveBackendAutosave.schedule()
 })
 
 // --- Panel switching ---
@@ -937,7 +964,7 @@ async function loadHistory() {
       :show-rail="showRightRail"
       :focus-mode-available="activeTab === 'editor'"
       :user-initial="userInitial"
-      :show-navigator="!isBlogMode"
+      :show-navigator="isLiveMode"
       :navigator-open="navigatorOpen"
       @go-back="goBack"
       @force-save="forceSave"
@@ -954,7 +981,7 @@ async function loadHistory() {
          the pinned-left slot. The outline/meta-rail will use the right side
          to avoid conflict. -->
     <EditorSidebar
-      :open="!isBlogMode && navigatorOpen && !focusMode"
+      :open="hasLeftNavigator && !focusMode"
       placement="pinned"
       side="left"
       :width="240"
@@ -971,13 +998,13 @@ async function loadHistory() {
          sections. When the left-side navigator is open, skip this rail to
          avoid fighting the NavigatorPanel for the same slot. -->
     <EditorSidebar
-      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left' && !(!isBlogMode && navigatorOpen)"
+      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left' && !hasLeftNavigator"
       placement="pinned"
       side="left"
       :width="240"
     >
       <EditorMetaRail
-        v-if="!isBlogMode"
+        v-if="isLiveMode"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
@@ -1009,7 +1036,7 @@ async function loadHistory() {
       :slug="slug"
       :saved-at="formattedLastSaved"
       @navigate="q => router.push({ path: backTarget, query: q })"
-      @navigate-space="!isBlogMode ? router.push(`/write/${selectedSpace}`) : router.push({ path: backTarget, query: { space: selectedSpace } })"
+      @navigate-space="isLiveMode ? router.push(`/write/${selectedSpace}`) : router.push({ path: backTarget, query: { space: selectedSpace } })"
     />
 
   <!-- Loading -->
@@ -1194,7 +1221,7 @@ async function loadHistory() {
         :width="240"
       >
         <EditorMetaRail
-          v-if="!isBlogMode"
+          v-if="isLiveMode"
           :body="body"
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
@@ -1345,7 +1372,7 @@ async function loadHistory() {
         :width="240"
       >
         <EditorMetaRail
-          v-if="!isBlogMode"
+          v-if="isLiveMode"
           :body="body"
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
@@ -1372,7 +1399,7 @@ async function loadHistory() {
       :width="240"
     >
       <EditorMetaRail
-        v-if="!isBlogMode"
+        v-if="isLiveMode"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
@@ -1403,7 +1430,7 @@ async function loadHistory() {
       @close="showRightRail = false"
     >
       <EditorMetaRail
-        v-if="!isBlogMode"
+        v-if="isLiveMode"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"

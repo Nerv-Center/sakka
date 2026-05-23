@@ -8,12 +8,14 @@ import PostIdentitySection from './PostIdentitySection.vue'
 import PostDangerSection from './PostDangerSection.vue'
 import { useEditorKind } from '@/composables/useEditorKind'
 
-const { isBlogMode } = useEditorKind()
+const { isBlogMode, isLiveMode } = useEditorKind()
 
 // Publish/Schedule buttons live in the tab strip — Settings holds only the
 // parameters those actions consume (visibility, schedule date, sticky, etc.).
-// The Publishing section is hidden in always-live modes (notes + wiki); only
-// blog mode surfaces it.
+// The Publishing section is hidden in live modes (notes + wiki); only blog
+// mode surfaces it. We use `isLiveMode` for predicates that read more
+// naturally as "hide because the kind is live" and `isBlogMode` where the
+// reader cares about the affirmative blog case.
 const emit = defineEmits<{
   'rename-slug': [v: string]
   'move-post': [opts: { space: string; category: string }]
@@ -37,7 +39,7 @@ const activeSection = computed<SettingsSection>(() => {
   if (!isValidSection(raw)) return fallback
   // Live modes (notes + wiki) hide Publishing; redirect to fallback if the
   // URL still points there.
-  if (raw === 'publishing' && !isBlogMode.value) return fallback
+  if (raw === 'publishing' && isLiveMode.value) return fallback
   return raw
 })
 

@@ -84,4 +84,32 @@ describe('useEditorKind', () => {
     state.selectedSpace.value = 'n'
     expect(kind.value).toBe('notes')
   })
+
+  // ── isLiveMode: notes ∪ wiki (the "always-live" predicate) ─────────────
+
+  it('isLiveMode is true for notes', () => {
+    state.allSpaces.value = [space('n', 'notes')]
+    state.selectedSpace.value = 'n'
+    const { isLiveMode } = useEditorKind()
+    expect(isLiveMode.value).toBe(true)
+  })
+
+  it('isLiveMode is true for wiki', () => {
+    state.allSpaces.value = [space('w', 'wiki')]
+    state.selectedSpace.value = 'w'
+    const { isLiveMode } = useEditorKind()
+    expect(isLiveMode.value).toBe(true)
+  })
+
+  it('isLiveMode is false for blog (draft-model kind)', () => {
+    state.allSpaces.value = [space('b', 'blog')]
+    state.selectedSpace.value = 'b'
+    const { isLiveMode } = useEditorKind()
+    expect(isLiveMode.value).toBe(false)
+  })
+
+  it('isLiveMode falls back to false when no space is selected', () => {
+    const { isLiveMode } = useEditorKind()
+    expect(isLiveMode.value).toBe(false)
+  })
 })
