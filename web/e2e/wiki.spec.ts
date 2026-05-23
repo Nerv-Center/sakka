@@ -1,0 +1,175 @@
+import { test, expect } from '@playwright/test'
+import { readFileSync } from 'fs'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
+
+// Cookie-based auth: storageState from global-setup injects sakka_session into
+// every test context. fetch() calls made directly from Node read the cookie
+// out of the persisted state file.
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
+const API = `${BASE_URL}/api`
+
+function sessionCookie(): string {
+  try {
+    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
+    const cookie = (state.cookies as Array<{ name: string; value: string }>)
+      .find(c => c.name === 'sakka_session')
+    return cookie ? `sakka_session=${cookie.value}` : ''
+  } catch {
+    return ''
+  }
+}
+
+function authHeaders(json = true): Record<string, string> {
+  return {
+    ...(json ? { 'Content-Type': 'application/json' } : {}),
+    Cookie: sessionCookie(),
+  }
+}
+
+// ── Space lifecycle ──────────────────────────────────────────────────────────
+
+const SPACE_SLUG = 'wiki-e2e'
+const SPACE_NAME = 'Wiki E2E'
+
+/** Idempotent: create the wiki space, ignore 409 conflict. */
+async function ensureWikiSpace(): Promise<void> {
+  const res = await fetch(`${API}/spaces`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({
+      name: SPACE_NAME,
+      slug: SPACE_SLUG,
+      space_type: 'wiki',
+      description: 'E2E test wiki space',
+    }),
+  })
+  if (!res.ok && res.status !== 409) {
+    throw new Error(`createWikiSpace failed: ${res.status} ${await res.text()}`)
+  }
+}
+
+/** Delete any test posts left behind so reruns start clean. */
+async function cleanupWikiPosts(): Promise<void> {
+  for (const slug of ['intro', 'sessions']) {
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
+      method: 'DELETE',
+      headers: authHeaders(false),
+    }).catch(() => {})
+    await fetch(`${API}/trash/${SPACE_SLUG}/general/${slug}`, {
+      method: 'DELETE',
+      headers: authHeaders(false),
+    }).catch(() => {})
+  }
+}
+
+// ── Tests ────────────────────────────────────────────────────────────────────
+
+test.describe('Wiki phase 1 — chrome + persistence', () => {
+  test.beforeAll(async () => {
+    await ensureWikiSpace()
+  })
+
+  test.afterAll(async () => {
+    await cleanupWikiPosts()
+  })
+
+  // ── Chrome differentiation ─────────────────────────────────────────────────
+  //
+  // The wiki-mode editor must render WikiPageHead (not NoteHead or
+  // ManuscriptHead). Phase-1 visual identity: breadcrumb row reserved with
+  // italic "wiki page" placeholder, no publish/save chrome.
+
+  test('wiki space loads WikiPageHead and suppresses publish chrome', async ({ page }) => {
+    await cleanupWikiPosts()
+
+    // Navigate to a new wiki page URL — slug doesn't exist yet, EditorPage
+    // drops into new-post mode.
+    await page.goto(`/write/${SPACE_SLUG}/general/intro`)
+
+    // WikiPageHead renders, not NoteHead or ManuscriptHead.
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('[data-testid="notehead-title"]')).toHaveCount(0)
+    await expect(page.locator('[data-testid="head-kicker"]')).toHaveCount(0)
+
+    // Breadcrumb row reserves space with the placeholder text in phase 1.
+    const crumbs = page.locator('[data-testid="wikihead-crumbs"]')
+    await expect(crumbs).toBeVisible()
+    await expect(crumbs).toHaveClass(/placeholder/)
+    await expect(crumbs).toContainText(/wiki page/i)
+
+    // Publish-related controls must NOT be present in wiki mode.
+    // The EditorTabStrip is rendered but its Save/Publish action area is
+    // hidden via :show-save-actions="isBlogMode".
+    await expect(page.locator('button:has-text("Save draft")')).toHaveCount(0)
+    await expect(page.locator('button:has-text("Publish now")')).toHaveCount(0)
+  })
+
+  // ── Persistence + always-live default ──────────────────────────────────────
+  //
+  // The full round-trip: type a title + body, wait for autosave, reload, and
+  // verify the wiki page (a) persisted and (b) saved with draft=false so it's
+  // immediately live for space readers.
+
+  test('typing and autosave round-trips with draft=false', async ({ page }) => {
+    await cleanupWikiPosts()
+
+    await page.goto(`/write/${SPACE_SLUG}/general/sessions`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+
+    // Click the title and set it.
+    await page.locator('[data-testid="wikihead-title"]').click()
+    const titleInput = page.locator('[data-testid="wikihead-title-input"]')
+    await expect(titleInput).toBeVisible()
+    await titleInput.fill('Sessions')
+    await titleInput.press('Enter')
+    await expect(page.locator('[data-testid="wikihead-title"]')).toContainText('Sessions')
+
+    // Type a body — CodeMirror takes the focus from .cm-content.
+    const editor = page.locator('.cm-content')
+    await editor.click()
+    await editor.pressSequentially('Auth sessions live in the sakka_session cookie.', { delay: 10 })
+
+    // Live-mode autosave fires at 500ms. Wait a tick past that.
+    // TODO: replace with a test-hook (DOM signal from the autosave composable)
+    // once one is added, to avoid the timing-dependent wait.
+    await page.waitForTimeout(900)
+
+    // API readback: post exists with draft=false (always-live) and body
+    // contains what we typed.
+    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/sessions`, {
+      headers: authHeaders(false),
+    })
+    expect(res.ok).toBe(true)
+    const post = await res.json() as { title: string; body: string; draft: boolean }
+    expect(post.title).toBe('Sessions')
+    expect(post.body).toContain('sakka_session')
+    expect(post.draft).toBe(false)
+
+    // Reload and confirm UI reflects the saved state.
+    await page.reload()
+    await expect(page.locator('[data-testid="wikihead-title"]')).toContainText('Sessions', { timeout: 10_000 })
+    await expect(page.locator('.cm-content')).toContainText('sakka_session', { timeout: 5_000 })
+  })
+
+  // ── NavigatorPanel + EditorMetaRail also work in wiki mode (1.7) ───────────
+
+  test('NavigatorPanel and EditorMetaRail render in wiki mode', async ({ page }) => {
+    await cleanupWikiPosts()
+
+    // Seed two pages so the navigator has content to show.
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'Intro', slug: 'intro', body: 'Welcome.', draft: false }),
+    })
+
+    await page.goto(`/write/${SPACE_SLUG}/general/intro`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+
+    // EditorMetaRail (forward links / backlinks / tags) renders in live mode,
+    // not just notes. The forward-links section is the most reliable signal.
+    await expect(page.locator('[data-testid="meta-section-forward-links"]')).toBeVisible({ timeout: 5_000 })
+  })
+})

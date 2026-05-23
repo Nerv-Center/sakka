@@ -79,4 +79,30 @@ describe('SettingsTab — nav items', () => {
     expect(w.findComponent({ name: 'PostIdentitySection' }).exists()).toBe(true)
     expect(w.findComponent({ name: 'SettingsPublishingSection' }).exists()).toBe(false)
   })
+
+  // Wiki mode parallels notes: always-live, no publish workflow.
+
+  it('hides Publishing nav item in wiki mode', () => {
+    state.allSpaces.value = [space('w', 'wiki')]
+    state.selectedSpace.value = 'w'
+    const w = mount(SettingsTab, { global: { plugins: [i18n] } })
+    expect(w.find('[data-testid="settings-nav-publishing"]').exists()).toBe(false)
+  })
+
+  it('defaults active section to Identity in wiki mode (not Publishing)', () => {
+    state.allSpaces.value = [space('w', 'wiki')]
+    state.selectedSpace.value = 'w'
+    routeMock.query = {}
+    const w = mount(SettingsTab, { global: { plugins: [i18n] } })
+    expect(w.findComponent({ name: 'PostIdentitySection' }).exists()).toBe(true)
+  })
+
+  it('redirects ?section=publishing to Identity in wiki mode', () => {
+    state.allSpaces.value = [space('w', 'wiki')]
+    state.selectedSpace.value = 'w'
+    routeMock.query = { section: 'publishing' }
+    const w = mount(SettingsTab, { global: { plugins: [i18n] } })
+    expect(w.findComponent({ name: 'PostIdentitySection' }).exists()).toBe(true)
+    expect(w.findComponent({ name: 'SettingsPublishingSection' }).exists()).toBe(false)
+  })
 })

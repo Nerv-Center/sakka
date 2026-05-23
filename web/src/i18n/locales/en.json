@@ -173,6 +173,16 @@
       "editedNever": "Never edited",
       "words": "{n} words"
     },
+    "wikihead": {
+      "editedRelative": "edited {time}",
+      "editedNever": "not saved yet",
+      "editedBy": "by {author}",
+      "words": "{n} words",
+      "placeholderCrumbs": "wiki page",
+      "untitled": "Untitled wiki page",
+      "contributorsLabel": "Contributors",
+      "moreContributors": "+{n}"
+    },
     "outlinePanel": {
       "title": "Outline",
       "empty": "Add a heading (= for H1) to see the outline.",
