@@ -439,6 +439,68 @@ async fn check_share_token(
     }
 }
 
+/// Validate the `parent_category` / `parent_slug` pair before a post is
+/// written.
+///
+/// Rules enforced:
+///   1. Both fields must be supplied together or both omitted (mixed → 400).
+///   2. Self-reference: a post cannot be its own parent (400).
+///   3. Parent exists on disk — 404 if the parent `.typ` file is absent.
+///   4. Cycle detection: walk the would-be parent's DB ancestry; if the chain
+///      reaches `(category, slug)`, the assignment would create a cycle (409).
+///      Comparison is always (category, slug) pair — not slug alone — because
+///      two posts in different categories may share the same slug.
+async fn validate_parent_assignment(
+    state: &AppState,
+    space: &str,
+    category: &str,
+    slug: &str,
+    parent_category: Option<&str>,
+    parent_slug: Option<&str>,
+) -> Result<(), ApiError> {
+    match (parent_category, parent_slug) {
+        (Some(pc), Some(ps)) => {
+            // 1. Self-reference (compare both category AND slug)
+            if pc == category && ps == slug {
+                return Err(ApiError::bad_request(
+                    "A post cannot reference itself as parent",
+                ));
+            }
+            // 2. Parent exists on disk
+            let parent_path = state
+                .project_dir
+                .join("content")
+                .join(space)
+                .join(pc)
+                .join(format!("{}.typ", ps));
+            if !parent_path.exists() {
+                return Err(ApiError::not_found(format!(
+                    "Parent post not found: {}/{}/{}",
+                    space, pc, ps
+                )));
+            }
+            // 3. Cycle detection — walk would-be parent's ancestry; if the
+            //    chain reaches (category, slug), reject. Compare BOTH fields.
+            let chain =
+                sakka_db::posts::walk_ancestors(&state.pool, space, pc, ps).await?;
+            if chain.iter().any(|(c, s)| c == category && s == slug) {
+                return Err(ApiError::conflict(format!(
+                    "Parent assignment would create a cycle through '{}/{}'",
+                    category, slug,
+                )));
+            }
+            Ok(())
+        }
+        (None, None) => {
+            // Top-level page — no parent, always valid.
+            Ok(())
+        }
+        _ => Err(ApiError::bad_request(
+            "parent_category and parent_slug must be set together (or both null)",
+        )),
+    }
+}
+
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -484,6 +546,16 @@ pub async fn create(
             slug
         )));
     }
+
+    // ── Wiki hierarchy validation ────────────────────────────────────────────
+    validate_parent_assignment(
+        &state,
+        &space,
+        &category,
+        &slug,
+        payload.parent_category.as_deref().filter(|s| !s.is_empty()),
+        payload.parent_slug.as_deref().filter(|s| !s.is_empty()),
+    ).await?;
 
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let tags = payload.tags.unwrap_or_default();
@@ -2686,5 +2758,346 @@ mod tests {
         let slugs: Vec<&str> = backlinks.iter().map(|b| b.slug.as_str()).collect();
         assert!(slugs.contains(&"shared-draft-link"),
             "user with share must see draft linker in backlinks: {slugs:?}");
+    }
+
+    // ── validate_parent_assignment ─────────────────────────────────────────
+
+    /// Seed a DB post row *with* a parent pointer so that walk_ancestors can
+    /// follow the chain during cycle-detection tests.
+    async fn seed_post_with_parent(
+        pool: &sakka_db::Pool,
+        space: &str,
+        category: &str,
+        slug: &str,
+        parent_category: Option<&str>,
+        parent_slug: Option<&str>,
+    ) {
+        sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
+            space:           space.into(),
+            category:        category.into(),
+            slug:            slug.into(),
+            title:           slug.into(),
+            date:            "2026-01-01".into(),
+            summary:         None,
+            draft:           false,
+            sticky:          false,
+            visibility:      "public".into(),
+            publish_at:      None,
+            content_type:    "post".into(),
+            parent_category: parent_category.map(str::to_owned),
+            parent_slug:     parent_slug.map(str::to_owned),
+            tags:            "[]".into(),
+            file_mtime:      0,
+            author_id:       None,
+            license:         None,
+            cover:           None,
+        }).await.unwrap();
+    }
+
+    /// Both parent fields None → no error (top-level page).
+    #[tokio::test]
+    async fn parent_none_none_is_valid() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let result = validate_parent_assignment(
+            &state, "docs", "general", "my-page", None, None,
+        ).await;
+        assert!(result.is_ok(), "top-level page should be valid");
+    }
+
+    /// Supplying only parent_category (no slug) → 400.
+    #[tokio::test]
+    async fn parent_category_only_is_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let result = validate_parent_assignment(
+            &state, "docs", "general", "my-page", Some("guides"), None,
+        ).await;
+        let err = result.err().expect("mixed parent fields should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    /// Supplying only parent_slug (no category) → 400.
+    #[tokio::test]
+    async fn parent_slug_only_is_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let result = validate_parent_assignment(
+            &state, "docs", "general", "my-page", None, Some("intro"),
+        ).await;
+        let err = result.err().expect("mixed parent fields should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    /// A post cannot list itself as its own parent → 400.
+    #[tokio::test]
+    async fn self_reference_is_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "general", "my-page",
+            Some("general"), Some("my-page"),
+        ).await;
+        let err = result.err().expect("self-reference should be rejected");
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    /// Same slug, different category → NOT a self-reference; should fail for
+    /// a different reason (parent doesn't exist on disk) — but crucially must
+    /// NOT be treated as a self-reference.
+    #[tokio::test]
+    async fn same_slug_different_category_is_not_self_ref() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // Parent is in "other" category (file absent); expect 404, not 400.
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "general", "api",
+            Some("other"), Some("api"),
+        ).await;
+        let err = result.err().expect("missing parent should produce an error");
+        assert_eq!(
+            err.0, axum::http::StatusCode::NOT_FOUND,
+            "cross-category same-slug must produce 404 (not 400 self-ref)"
+        );
+    }
+
+    /// Parent file absent on disk → 404.
+    #[tokio::test]
+    async fn missing_parent_file_is_not_found() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // No file created for (docs/guides/intro.typ)
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "general", "child",
+            Some("guides"), Some("intro"),
+        ).await;
+        let err = result.err().expect("absent parent should produce 404");
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    /// Parent exists on disk (same category) → no error.
+    #[tokio::test]
+    async fn valid_parent_same_category_is_accepted() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // Seed parent file on disk; no DB row needed for non-cycle checks.
+        create_post_on_disk(tmp.path(), "docs", "general", "parent");
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "general", "child",
+            Some("general"), Some("parent"),
+        ).await;
+        assert!(result.is_ok(), "valid same-category parent should be accepted");
+    }
+
+    /// Parent exists on disk in a different category → no error.
+    #[tokio::test]
+    async fn valid_parent_different_category_is_accepted() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_post_on_disk(tmp.path(), "docs", "guides", "intro");
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "general", "child",
+            Some("guides"), Some("intro"),
+        ).await;
+        assert!(result.is_ok(), "valid cross-category parent should be accepted");
+    }
+
+    /// Cycle detection: during CREATE the new post has no DB row yet, so it
+    /// cannot appear in any existing ancestry chain.  walk_ancestors(parent)
+    /// will walk upward through existing rows and stop at a missing node.
+    ///
+    /// This test documents the behavior: a would-be cycle that includes the
+    /// new slug is NOT detected at create time because the new post is absent
+    /// from the DB.  The check is structurally a no-op for `create` (it
+    /// matters for `update`/reparenting where the post already has a DB row).
+    ///
+    /// Setup: grandparent.parent = parent (existing chain), grandparent also
+    /// has a dangling pointer to "child" via a second path — but walk from
+    /// "parent" stops at grandparent's real parent, not through child.
+    ///
+    /// Concrete case: parent → grandparent (top-level, no further parent).
+    /// walk_ancestors("parent") = [grandparent, parent] — no child entry.
+    /// Result: Ok(()) — no cycle detected, because child doesn't exist in DB.
+    #[tokio::test]
+    async fn cycle_check_noop_on_create_same_category() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        create_post_on_disk(tmp.path(), "docs", "general", "parent");
+        create_post_on_disk(tmp.path(), "docs", "general", "grandparent");
+
+        // DB: parent → grandparent (top-level)
+        seed_post_with_parent(&state.pool, "docs", "general", "parent",
+            Some("general"), Some("grandparent")).await;
+        seed_post_with_parent(&state.pool, "docs", "general", "grandparent",
+            None, None).await;
+
+        // "child" doesn't exist in DB yet.  walk_ancestors("parent") returns
+        // [grandparent, parent] — never reaches child.
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "general", "child",
+            Some("general"), Some("parent"),
+        ).await;
+        assert!(
+            result.is_ok(),
+            "new post cannot be in any existing ancestor chain; no cycle detected"
+        );
+    }
+
+    /// Same structural observation for cross-category: a new post in
+    /// reference/api whose would-be parent lives in guides/intro cannot
+    /// be detected as a cycle at create time.
+    #[tokio::test]
+    async fn cycle_check_noop_on_create_cross_category() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        create_post_on_disk(tmp.path(), "docs", "guides", "intro");
+        create_post_on_disk(tmp.path(), "docs", "guides", "overview");
+
+        // DB: guides/intro → guides/overview (top-level)
+        seed_post_with_parent(&state.pool, "docs", "guides", "intro",
+            Some("guides"), Some("overview")).await;
+        seed_post_with_parent(&state.pool, "docs", "guides", "overview",
+            None, None).await;
+
+        // "reference/api" doesn't exist in DB.  walk_ancestors("guides/intro")
+        // = [guides/overview, guides/intro] — no reference/api entry.
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "reference", "api",
+            Some("guides"), Some("intro"),
+        ).await;
+        assert!(
+            result.is_ok(),
+            "new post cannot be in any existing ancestor chain; no cycle detected"
+        );
+    }
+
+    /// Confirm that the cycle check CAN fire when the new post's (category,
+    /// slug) already appears as a DB row (e.g. from a prior upsert or a
+    /// future update scenario).  This verifies the comparison logic is correct
+    /// and covers the update-reparenting use case.
+    ///
+    /// DB state: would-be-parent's ancestors include (general, existing-child).
+    /// Simulates reparenting an existing node rather than creating a new one.
+    #[tokio::test]
+    async fn cycle_check_fires_when_slug_exists_in_db() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        create_post_on_disk(tmp.path(), "docs", "general", "parent");
+        create_post_on_disk(tmp.path(), "docs", "general", "grandparent");
+
+        // DB: parent → grandparent → existing-child (the "new" slug already has a row)
+        seed_post_with_parent(&state.pool, "docs", "general", "parent",
+            Some("general"), Some("grandparent")).await;
+        seed_post_with_parent(&state.pool, "docs", "general", "grandparent",
+            Some("general"), Some("existing-child")).await;
+        // "existing-child" has its own DB row (already in the tree)
+        seed_post_with_parent(&state.pool, "docs", "general", "existing-child",
+            None, None).await;
+
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "general", "existing-child",
+            Some("general"), Some("parent"),
+        ).await;
+        let err = result.err().expect("cycle through existing DB row must be rejected");
+        assert_eq!(
+            err.0, axum::http::StatusCode::CONFLICT,
+            "cycle must return 409 when slug already in DB ancestry, got {}", err.0
+        );
+    }
+
+    /// Cross-category variant of the above: cycle fires when the slug already
+    /// has a DB row and appears in the ancestor chain via a different category.
+    #[tokio::test]
+    async fn cycle_check_fires_cross_category_when_slug_exists_in_db() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        create_post_on_disk(tmp.path(), "docs", "guides", "intro");
+        create_post_on_disk(tmp.path(), "docs", "guides", "overview");
+
+        // DB: guides/intro → guides/overview → reference/existing-api
+        seed_post_with_parent(&state.pool, "docs", "guides", "intro",
+            Some("guides"), Some("overview")).await;
+        seed_post_with_parent(&state.pool, "docs", "guides", "overview",
+            Some("reference"), Some("existing-api")).await;
+        seed_post_with_parent(&state.pool, "docs", "reference", "existing-api",
+            None, None).await;
+
+        let result = validate_parent_assignment(
+            &state,
+            "docs", "reference", "existing-api",
+            Some("guides"), Some("intro"),
+        ).await;
+        let err = result.err().expect("cross-category cycle must be rejected");
+        assert_eq!(
+            err.0, axum::http::StatusCode::CONFLICT,
+            "cross-category cycle must return 409, got {}", err.0
+        );
+    }
+
+    /// Regression canary: two distinct posts that share a slug across different
+    /// categories must NOT trigger a false-positive cycle error.
+    ///
+    /// The cycle check MUST compare (category, slug) PAIRS — slug-only comparison
+    /// would false-positive here and block a perfectly legal parent assignment.
+    ///
+    /// Scenario:
+    ///   - (reference, api)   — a real post
+    ///   - (guides, api)      — a separate post that happens to share the slug
+    ///   - (reference, sessions) with parent (reference, api)
+    ///     so the ancestry chain contains (reference, api)
+    ///
+    /// Assigning (guides, api)'s parent to (reference, sessions) is legal:
+    ///   walk sessions → api; chain has (reference, api).
+    ///   Slug-only: "api" found → false cycle rejection.
+    ///   Pair comparison: (reference, api) ≠ (guides, api) → correctly accepted.
+    #[tokio::test]
+    async fn cycle_check_does_not_false_positive_on_cross_category_slug_collision() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // (reference, api) — real post, root
+        seed_post_with_parent(&state.pool, "docs", "reference", "api",
+            None, None).await;
+        // (guides, api) — distinct post, same slug, different category
+        seed_post_with_parent(&state.pool, "docs", "guides", "api",
+            None, None).await;
+        // (reference, sessions) — its parent is (reference, api)
+        seed_post_with_parent(&state.pool, "docs", "reference", "sessions",
+            Some("reference"), Some("api")).await;
+
+        // The parent post (reference, sessions) must exist on disk for the
+        // parent-exists check to pass.
+        create_post_on_disk(tmp.path(), "docs", "reference", "sessions");
+
+        // Assign (guides, api)'s parent to (reference, sessions).
+        // The ancestry walk: sessions → api (both in "reference").
+        // Chain contains (reference, api). We are assigning (guides, api).
+        // Pair (reference, api) ≠ (guides, api) → no cycle → must be Ok.
+        let result = validate_parent_assignment(
+            &state,
+            "docs",
+            "guides",          // category of the post being updated
+            "api",             // slug of the post being updated
+            Some("reference"), // desired parent_category
+            Some("sessions"),  // desired parent_slug
+        ).await;
+
+        assert!(
+            result.is_ok(),
+            "slug collision across categories must NOT produce a false cycle; got: {:?}",
+            result.err()
+        );
     }
 }
