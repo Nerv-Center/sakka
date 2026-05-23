@@ -20,7 +20,10 @@ pub struct PostRow {
     pub visibility: String,
     pub publish_at: Option<String>,
     pub content_type: String,
-    pub parent: Option<String>,
+    /// Wiki hierarchy: category of the parent page (same space). NULL = top-level.
+    pub parent_category: Option<String>,
+    /// Wiki hierarchy: slug of the parent page (within parent_category). NULL = top-level.
+    pub parent_slug: Option<String>,
     /// JSON-encoded `Vec<String>`.
     pub tags: String,
     pub file_mtime: i64,
@@ -45,22 +48,23 @@ pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
     sqlx::query(
         &q("INSERT INTO posts
          (space, category, slug, title, date, summary, draft, sticky,
-          visibility, publish_at, content_type, parent, tags, file_mtime, author_id, license, cover)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+          visibility, publish_at, content_type, parent_category, parent_slug, tags, file_mtime, author_id, license, cover)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          ON CONFLICT(space, category, slug) DO UPDATE SET
-           title        = excluded.title,
-           date         = excluded.date,
-           summary      = excluded.summary,
-           draft        = excluded.draft,
-           sticky       = excluded.sticky,
-           visibility   = excluded.visibility,
-           publish_at   = excluded.publish_at,
-           content_type = excluded.content_type,
-           parent       = excluded.parent,
-           tags         = excluded.tags,
-           file_mtime   = excluded.file_mtime,
-           license      = excluded.license,
-           cover        = excluded.cover"),
+           title           = excluded.title,
+           date            = excluded.date,
+           summary         = excluded.summary,
+           draft           = excluded.draft,
+           sticky          = excluded.sticky,
+           visibility      = excluded.visibility,
+           publish_at      = excluded.publish_at,
+           content_type    = excluded.content_type,
+           parent_category = excluded.parent_category,
+           parent_slug     = excluded.parent_slug,
+           tags            = excluded.tags,
+           file_mtime      = excluded.file_mtime,
+           license         = excluded.license,
+           cover           = excluded.cover"),
     )
     .bind(&row.space)
     .bind(&row.category)
@@ -73,7 +77,8 @@ pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
     .bind(&row.visibility)
     .bind(&row.publish_at)
     .bind(&row.content_type)
-    .bind(&row.parent)
+    .bind(&row.parent_category)
+    .bind(&row.parent_slug)
     .bind({
         #[cfg(feature = "sqlite")]
         { &row.tags }
@@ -327,7 +332,8 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             visibility: fm.visibility,
             publish_at: fm.publish_at,
             content_type: fm.content_type,
-            parent: fm.parent,
+            parent_category: fm.parent_category,
+            parent_slug: fm.parent_slug,
             tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
             license: fm.license,
             cover: fm.cover,
@@ -389,7 +395,8 @@ pub fn row_from_fm(
         visibility: fm.visibility.clone(),
         publish_at: fm.publish_at.clone(),
         content_type: fm.content_type.clone(),
-        parent: fm.parent.clone(),
+        parent_category: fm.parent_category.clone(),
+        parent_slug: fm.parent_slug.clone(),
         tags: serde_json::to_string(&fm.tags).unwrap_or_else(|_| "[]".to_string()),
         license: fm.license.clone(),
         cover: fm.cover.clone(),
@@ -430,7 +437,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1000,
             author_id: None,
@@ -471,7 +479,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -544,7 +553,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: r#"["rust","wasm","rust"]"#.to_string(),
             file_mtime: 1,
             author_id: None,
@@ -584,7 +594,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post'.to_string(); DROP TABLE posts; --".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: r#"["tag'; DELETE FROM posts;--","normal"]"#.to_string(),
             file_mtime: 1,
             author_id: None,
@@ -618,7 +629,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: r#"["rust🦀","日本語","한국어"]"#.to_string(),
             file_mtime: 1,
             author_id: None,
@@ -652,7 +664,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -664,7 +677,8 @@ mod tests {
         let rows = list_all(&pool, 1000, 0).await.unwrap();
         assert!(rows[0].summary.is_none(), "summary must be None, not an empty string");
         assert!(rows[0].publish_at.is_none());
-        assert!(rows[0].parent.is_none());
+        assert!(rows[0].parent_category.is_none());
+        assert!(rows[0].parent_slug.is_none());
     }
 
     // ── Upsert / conflict behaviour ────────────────────────────────────────────
@@ -694,7 +708,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: Some(original_uid),
@@ -752,7 +767,8 @@ mod tests {
                 visibility: "public".to_string(),
                 publish_at: None,
                 content_type: "post".to_string(),
-                parent: None,
+                parent_category: None,
+                parent_slug: None,
                 tags: "[]".to_string(),
                 file_mtime: 1,
                 author_id: None,
@@ -787,7 +803,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -826,7 +843,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: serde_json::to_string(&special_tags).unwrap(),
             file_mtime: 1,
             author_id: None,
@@ -985,7 +1003,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: Some(uid),
@@ -1014,7 +1033,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -1054,7 +1074,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -1100,7 +1121,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -1148,7 +1170,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -1187,7 +1210,8 @@ mod tests {
                 visibility: "public".to_string(),
                 publish_at: None,
                 content_type: "post".to_string(),
-                parent: None,
+                parent_category: None,
+                parent_slug: None,
                 tags: "[]".to_string(),
                 file_mtime: i,
                 author_id: None,
@@ -1228,7 +1252,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -1257,7 +1282,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
@@ -1286,7 +1312,8 @@ mod tests {
             visibility: "public".to_string(),
             publish_at: None,
             content_type: "post".to_string(),
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             tags: "[]".to_string(),
             file_mtime: 1,
             author_id: None,
