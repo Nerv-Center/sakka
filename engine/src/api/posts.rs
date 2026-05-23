@@ -729,18 +729,45 @@ pub async fn update(
     if parent_changed {
         changes.push("parent");
     }
+
+    // Compute the would-be new slug BEFORE validating parent assignment, so
+    // that `validate_parent_assignment` compares the would-be final identity.
+    // Without this hoist, a request that renames `foo → bar` AND sets the
+    // parent to `bar` in the same payload would slip past the self-reference
+    // check (the check would compare new parent `bar` against the OLD slug
+    // `foo`).  The computation itself is pure — `slug::slugify` + a length /
+    // charset check — so moving it up has no FS or DB side effects.  The
+    // actual filesystem + DB rename still happens after content serialization
+    // below.
+    let new_slug = if let Some(ref req) = payload.slug {
+        let s = slug::slugify(req);
+        if s.is_empty() {
+            return Err(ApiError::bad_request(
+                "Slug resolves to empty after sanitization",
+            ));
+        }
+        validate_slug(&s)?;
+        s
+    } else {
+        slug.clone()
+    };
+
     // Validate the new parent assignment when it changed.  Uses the same
     // helper as `create` — self-reference / parent-exists / cycle / mixed.
     //
     // Cycle detection IS meaningful here (unlike create where the new post
     // has no DB row yet): the post being updated already has an existing row,
     // so walk_ancestors CAN find it if the new parent's chain reaches back.
+    //
+    // Pass `&new_slug` (not `&slug`) so the self-reference check sees the
+    // would-be final slug — this catches "rename foo → bar AND set parent to
+    // bar" as self-reference.
     if parent_changed {
         validate_parent_assignment(
             &state,
             &space,
             &category,
-            &slug,
+            &new_slug,
             fm.parent_category.as_deref(),
             fm.parent_slug.as_deref(),
         ).await?;
@@ -773,20 +800,8 @@ pub async fn update(
     // Use proper TOML serialization (prevents injection)
     let content = serialize_post(&fm, &body)?;
 
-    // Slug rename
-    let new_slug = if let Some(ref req) = payload.slug {
-        let s = slug::slugify(req);
-        if s.is_empty() {
-            return Err(ApiError::bad_request(
-                "Slug resolves to empty after sanitization",
-            ));
-        }
-        validate_slug(&s)?;
-        s
-    } else {
-        slug.clone()
-    };
-
+    // Slug rename — `new_slug` was computed above (hoisted to support the
+    // parent-validation self-reference check).
     let cat_dir = state
         .project_dir
         .join("content")
@@ -3319,6 +3334,57 @@ mod tests {
         assert_eq!(
             err.0, axum::http::StatusCode::BAD_REQUEST,
             "self-reference must produce 400, got {}", err.0
+        );
+    }
+
+    /// Renaming a post's slug AND setting its parent to the new slug in the
+    /// same request must be rejected as a self-reference (400).
+    ///
+    /// Regression test: previously `validate_parent_assignment` was called
+    /// with the OLD slug, so the self-reference check `(pc == category && ps
+    /// == slug)` compared the would-be parent ("bar") against the existing
+    /// slug ("foo") and missed the case.  With the fix, the new-slug
+    /// computation is hoisted above the validation block and the check sees
+    /// the would-be final identity ("bar" == "bar") → 400.
+    #[tokio::test]
+    async fn update_self_reference_via_simultaneous_rename_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_upd5",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed foo (top-level, no parent) in category "notes".
+        create_post_on_disk(tmp.path(), "docs", "notes", "foo");
+        create_post_in_db(&state.pool, "docs", "notes", "foo", user_id).await;
+
+        // PATCH foo: rename slug to "bar" AND set parent to (notes, bar).
+        // After the hoist this must be detected as a self-reference because
+        // the validation now sees the would-be new slug ("bar").
+        let auth_user = AuthUser { id: user_id, username: "author_upd5".into(), role: "admin".into() };
+        let result = update(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "notes".into(), "foo".into())),
+            Json(UpdatePost {
+                slug:            Some("bar".into()),
+                parent_category: Some("notes".into()),
+                parent_slug:     Some("bar".into()),
+                ..Default::default()
+            }),
+        ).await;
+
+        let err = result
+            .err()
+            .expect("rename-to-self + parent-to-new-self must be rejected");
+        assert_eq!(
+            err.0, axum::http::StatusCode::BAD_REQUEST,
+            "self-reference via simultaneous rename must produce 400, got {}", err.0
         );
     }
 }
