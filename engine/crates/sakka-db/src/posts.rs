@@ -462,6 +462,116 @@ pub async fn walk_ancestors(
     Ok(chain)
 }
 
+/// Return the direct children of (space, parent_category, parent_slug).
+///
+/// Used by the tree navigator's server-side counterpart and future federation
+/// routes. The frontend derives this client-side from the posts cache for
+/// phase 2 — this helper exists for parity and future consumers.
+pub async fn children_of(
+    pool: &Pool,
+    space: &str,
+    parent_category: &str,
+    parent_slug: &str,
+) -> Result<Vec<PostRow>> {
+    let rows = sqlx::query_as::<_, PostRow>(
+        &q("SELECT * FROM posts
+             WHERE space = $1
+               AND parent_category = $2
+               AND parent_slug = $3"),
+    )
+    .bind(space)
+    .bind(parent_category)
+    .bind(parent_slug)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// Update children's `parent_slug` after a parent's slug has been renamed.
+/// Call immediately after the parent's UPDATE statement to keep child
+/// references in sync. NOT transactional with the parent rename — the two
+/// statements run as separate auto-commits, so a process crash between them
+/// would leave children with a dangling `parent_slug` until `sync_from_dir`
+/// reconciles from on-disk frontmatter. This narrow window is acceptable
+/// for now; if data integrity becomes critical, change the signature to
+/// accept `impl sqlx::Executor<'_>` and have the caller wrap both
+/// statements in a transaction.
+pub async fn cascade_slug_rename(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    old_slug: &str,
+    new_slug: &str,
+) -> Result<()> {
+    sqlx::query(
+        &q("UPDATE posts
+              SET parent_slug = $1
+            WHERE space = $2
+              AND parent_category = $3
+              AND parent_slug = $4"),
+    )
+    .bind(new_slug)
+    .bind(space)
+    .bind(category)
+    .bind(old_slug)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Orphan all direct children of a post — set their `parent_category` and
+/// `parent_slug` to NULL so they become top-level pages.
+///
+/// Used when a parent is hard-deleted (purged from trash). Soft-trash does
+/// NOT call this: trashed parents preserve refs so a restore re-attaches the
+/// subtree automatically.
+pub async fn orphan_children(
+    pool: &Pool,
+    space: &str,
+    parent_category: &str,
+    parent_slug: &str,
+) -> Result<()> {
+    sqlx::query(
+        &q("UPDATE posts
+              SET parent_category = NULL,
+                  parent_slug     = NULL
+            WHERE space = $1
+              AND parent_category = $2
+              AND parent_slug = $3"),
+    )
+    .bind(space)
+    .bind(parent_category)
+    .bind(parent_slug)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Update `parent_category` for all posts in `space` whose parent_category
+/// matches `old_category`. Called when a category itself is renamed —
+/// without this, cross-category parent references would dangle. NOT
+/// transactional with the category rename (same caveat as
+/// cascade_slug_rename — see its docstring for details).
+pub async fn cascade_category_rename(
+    pool: &Pool,
+    space: &str,
+    old_category: &str,
+    new_category: &str,
+) -> Result<()> {
+    sqlx::query(
+        &q("UPDATE posts
+              SET parent_category = $1
+            WHERE space = $2
+              AND parent_category = $3"),
+    )
+    .bind(new_category)
+    .bind(space)
+    .bind(old_category)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1590,5 +1700,123 @@ mod tests {
         // Don't seed anything — the starting slug doesn't exist at all.
         let chain = walk_ancestors(&pool, "x", "g", "ghost").await.unwrap();
         assert_eq!(chain.len(), 0);
+    }
+
+    // ── children_of ───────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn children_of_returns_matching_posts() {
+        let pool = init_in_memory().await.unwrap();
+        seed_post(&pool, "docs", "reference", "api", None, None).await;
+        seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
+        seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
+        seed_post(&pool, "docs", "reference", "other", None, None).await;
+
+        let kids = children_of(&pool, "docs", "reference", "api").await.unwrap();
+        let mut slugs: Vec<String> = kids.into_iter().map(|r| r.slug).collect();
+        slugs.sort();
+        assert_eq!(slugs, vec!["auth".to_string(), "users".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn children_of_returns_empty_when_no_children() {
+        let pool = init_in_memory().await.unwrap();
+        seed_post(&pool, "docs", "reference", "api", None, None).await;
+        let kids = children_of(&pool, "docs", "reference", "api").await.unwrap();
+        assert!(kids.is_empty());
+    }
+
+    // ── cascade_slug_rename ───────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn cascade_slug_rename_updates_children_parent_slug() {
+        let pool = init_in_memory().await.unwrap();
+        seed_post(&pool, "docs", "reference", "api", None, None).await;
+        seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
+        seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
+
+        cascade_slug_rename(&pool, "docs", "reference", "api", "api-v2").await.unwrap();
+
+        let auth_row: (Option<String>, Option<String>) = sqlx::query_as(
+            &q("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(auth_row, (Some("reference".to_string()), Some("api-v2".to_string())));
+
+        let users_row: (Option<String>, Option<String>) = sqlx::query_as(
+            &q("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='users'"),
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(users_row, (Some("reference".to_string()), Some("api-v2".to_string())));
+    }
+
+    // ── orphan_children ───────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn orphan_children_clears_parent_refs() {
+        let pool = init_in_memory().await.unwrap();
+        seed_post(&pool, "docs", "reference", "api", None, None).await;
+        seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
+        seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
+
+        orphan_children(&pool, "docs", "reference", "api").await.unwrap();
+
+        let auth_row: (Option<String>, Option<String>) = sqlx::query_as(
+            &q("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(auth_row, (None, None));
+    }
+
+    #[tokio::test]
+    async fn orphan_children_is_noop_when_no_children() {
+        let pool = init_in_memory().await.unwrap();
+        seed_post(&pool, "docs", "reference", "api", None, None).await;
+        // No children — should silently succeed.
+        orphan_children(&pool, "docs", "reference", "api").await.unwrap();
+    }
+
+    // ── cascade_category_rename ───────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn cascade_category_rename_updates_parent_category() {
+        let pool = init_in_memory().await.unwrap();
+        // Seed posts where some have parent_category = "reference"
+        seed_post(&pool, "docs", "reference", "api", None, None).await;
+        seed_post(&pool, "docs", "guides", "auth-guide", Some("reference"), Some("api")).await;
+        seed_post(&pool, "docs", "guides", "another", Some("reference"), Some("api")).await;
+
+        cascade_category_rename(&pool, "docs", "reference", "reference-v2").await.unwrap();
+
+        // Both posts with parent_category="reference" should now have parent_category="reference-v2"
+        let row: (Option<String>,) = sqlx::query_as(
+            &q("SELECT parent_category FROM posts WHERE space='docs' AND category='guides' AND slug='auth-guide'"),
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(row.0.as_deref(), Some("reference-v2"));
+
+        let row: (Option<String>,) = sqlx::query_as(
+            &q("SELECT parent_category FROM posts WHERE space='docs' AND category='guides' AND slug='another'"),
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(row.0.as_deref(), Some("reference-v2"));
+    }
+
+    #[tokio::test]
+    async fn cascade_category_rename_scoped_to_space() {
+        let pool = init_in_memory().await.unwrap();
+        // Two different spaces with the same category name
+        seed_post(&pool, "docs", "guides", "doc-guide", Some("reference"), Some("api")).await;
+        seed_post(&pool, "blog", "guides", "blog-guide", Some("reference"), Some("api")).await;
+
+        // Rename "reference" only in docs space
+        cascade_category_rename(&pool, "docs", "reference", "reference-v2").await.unwrap();
+
+        // docs row updated
+        let docs_row: (Option<String>,) = sqlx::query_as(
+            &q("SELECT parent_category FROM posts WHERE space='docs' AND slug='doc-guide'"),
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(docs_row.0.as_deref(), Some("reference-v2"));
+
+        // blog row NOT updated (different space)
+        let blog_row: (Option<String>,) = sqlx::query_as(
+            &q("SELECT parent_category FROM posts WHERE space='blog' AND slug='blog-guide'"),
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(blog_row.0.as_deref(), Some("reference"));
     }
 }
