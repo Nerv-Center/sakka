@@ -30,7 +30,9 @@ pub struct PostInfo {
     visibility: String,
     sticky: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<String>,
+    parent_category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_slug: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     license: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -66,7 +68,8 @@ pub struct CreatePost {
     publish_at: Option<String>,
     visibility: Option<String>,
     sticky: Option<bool>,
-    parent: Option<String>,
+    parent_category: Option<String>,
+    parent_slug: Option<String>,
     license: Option<String>,
     cover: Option<String>,
 }
@@ -84,7 +87,8 @@ pub struct UpdatePost {
     publish_at: Option<String>,
     visibility: Option<String>,
     sticky: Option<bool>,
-    parent: Option<String>,
+    parent_category: Option<String>,
+    parent_slug: Option<String>,
     license: Option<String>,
     cover: Option<String>,
 }
@@ -126,7 +130,8 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         publish_at: fm.publish_at.clone(),
         visibility: fm.visibility.clone(),
         sticky: fm.sticky,
-        parent: fm.parent.clone(),
+        parent_category: fm.parent_category.clone(),
+        parent_slug:     fm.parent_slug.clone(),
         license: fm.license.clone(),
         cover: fm.cover.clone(),
         modified: None,
@@ -148,7 +153,8 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
                 publish_at: row.publish_at,
                 visibility: row.visibility,
                 sticky: row.sticky,
-                parent: row.parent,
+                parent_category: row.parent_category,
+                parent_slug:     row.parent_slug,
                 license: row.license,
                 cover: row.cover,
                 modified: if row.file_mtime > 0 { Some(row.file_mtime) } else { None },
@@ -511,7 +517,8 @@ pub async fn create(
         publish_at: payload.publish_at,
         visibility: payload.visibility.unwrap_or(default_vis),
         sticky: payload.sticky.unwrap_or(false),
-        parent: payload.parent.filter(|s| !s.is_empty()),
+        parent_category: payload.parent_category.filter(|s| !s.is_empty()),
+        parent_slug:     payload.parent_slug.filter(|s| !s.is_empty()),
         license: payload.license.filter(|s| !s.is_empty()),
         cover: payload.cover.filter(|s| !s.is_empty()),
     };
@@ -632,12 +639,23 @@ pub async fn update(
         }
         fm.sticky = sticky;
     }
-    if let Some(ref parent) = payload.parent {
-        let new_val = if parent.is_empty() { None } else { Some(parent.clone()) };
-        if new_val != fm.parent {
-            changes.push("parent");
+    let mut parent_changed = false;
+    if let Some(ref parent_category) = payload.parent_category {
+        let new_val = if parent_category.is_empty() { None } else { Some(parent_category.clone()) };
+        if new_val != fm.parent_category {
+            parent_changed = true;
         }
-        fm.parent = new_val;
+        fm.parent_category = new_val;
+    }
+    if let Some(ref parent_slug) = payload.parent_slug {
+        let new_val = if parent_slug.is_empty() { None } else { Some(parent_slug.clone()) };
+        if new_val != fm.parent_slug {
+            parent_changed = true;
+        }
+        fm.parent_slug = new_val;
+    }
+    if parent_changed {
+        changes.push("parent");
     }
     if let Some(ref license) = payload.license {
         let new_val = if license.is_empty() { None } else { Some(license.clone()) };
@@ -1349,7 +1367,7 @@ mod tests {
             title: "Test Post".into(), date: "2026-01-01".into(),
             summary: None, draft: false, sticky: false,
             visibility: "public".into(), publish_at: None,
-            content_type: "post".into(), parent: None,
+            content_type: "post".into(), parent_category: None, parent_slug: None,
             tags: "[]".into(), file_mtime: 0,
             author_id: Some(user_id), license: None, cover: None,
         }).await.unwrap();
@@ -1389,7 +1407,7 @@ mod tests {
                 title: Some("Hacked Title".into()),
                 slug: None, tags: None, summary: None, draft: None,
                 body: None, note: None, date: None, publish_at: None,
-                visibility: None, sticky: None, parent: None,
+                visibility: None, sticky: None, parent_category: None, parent_slug: None,
                 license: None, cover: None,
             }),
         ).await;
@@ -1504,7 +1522,7 @@ mod tests {
             title: "Test Post".into(), date: "2026-01-01".into(),
             summary: None, draft: false, sticky: false,
             visibility: "private".into(), publish_at: None,
-            content_type: "post".into(), parent: None,
+            content_type: "post".into(), parent_category: None, parent_slug: None,
             tags: "[]".into(), file_mtime: 0,
             author_id: None, license: None, cover: None,
         }).await.unwrap();
@@ -2283,7 +2301,7 @@ mod tests {
             title: title.into(), date: "2026-01-01".into(),
             summary: None, draft: true, sticky: false,
             visibility: "private".into(), publish_at: None,
-            content_type: "note".into(), parent: None,
+            content_type: "note".into(), parent_category: None, parent_slug: None,
             tags: "[]".into(), file_mtime: 0,
             author_id: Some(user_id), license: None, cover: None,
         }).await.unwrap();
@@ -2306,7 +2324,7 @@ mod tests {
             title: title.into(), date: "2026-01-01".into(),
             summary: None, draft: false, sticky: false,
             visibility: "public".into(), publish_at: None,
-            content_type: "note".into(), parent: None,
+            content_type: "note".into(), parent_category: None, parent_slug: None,
             tags: "[]".into(), file_mtime: 0,
             author_id: Some(user_id), license: None, cover: None,
         }).await.unwrap();
