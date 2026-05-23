@@ -451,7 +451,7 @@ fn post_view_from_content(graph: &ContentGraph, content_id: ContentId) -> PostVi
         url,
         sticky: data.frontmatter.sticky,
         visibility: data.frontmatter.visibility.clone(),
-        parent: data.frontmatter.parent.clone().unwrap_or_default(),
+        parent: data.frontmatter.parent_slug.clone().unwrap_or_default(),
         license: effective_license,
         license_name: lic_name.to_string(),
         license_badge: lic_badge.to_string(),
@@ -515,7 +515,7 @@ fn wiki_sidebar(
                 std::collections::HashMap::new();
             for (cid, d) in &public {
                 by_parent
-                    .entry(d.frontmatter.parent.as_deref())
+                    .entry(d.frontmatter.parent_slug.as_deref())
                     .or_default()
                     .push((*cid, *d));
             }
@@ -585,7 +585,7 @@ fn wiki_category_cards(
             }
             let preview_pages: Vec<PostLink> = public
                 .iter()
-                .filter(|(_, d)| d.frontmatter.parent.is_none())
+                .filter(|(_, d)| d.frontmatter.parent_slug.is_none())
                 .map(|(cid, d)| PostLink {
                     title: d.frontmatter.title.clone(),
                     url: graph.url_path(*cid, base_url),
@@ -1589,7 +1589,7 @@ fn render_wiki_page(
 
     // Clone slug and parent before any further borrows
     let content_slug = graph.content(content).slug.clone();
-    let content_parent = graph.content(content).frontmatter.parent.clone();
+    let content_parent = graph.content(content).frontmatter.parent_slug.clone();
 
     let mut ctx = Context::new();
     insert_site(&mut ctx, graph, theme);
