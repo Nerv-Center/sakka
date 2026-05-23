@@ -47,9 +47,20 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
   let draftTimer: ReturnType<typeof setTimeout> | null = null
 
   function draftKey(): string {
+    // Per-post key when the full triple is known (existing post, or a new
+    // post that's been routed via /write/space/cat/slug after enterNewNoteMode).
     if (fields.slug.value && fields.selectedSpace.value && fields.selectedCategory.value) {
       return `sakka:draft:${fields.selectedSpace.value}/${fields.selectedCategory.value}/${fields.slug.value}`
     }
+    // Per-(space, category) key for slug-less new-post sessions. Without this
+    // scoping, a user starting a new post in space A and another in space B
+    // would collide on the single STORAGE_KEYS.DRAFT_NEW key, and loadDraft
+    // would clobber whichever URL-derived selectedSpace was active. Each
+    // new-in-space session keeps its own draft.
+    if (fields.selectedSpace.value && fields.selectedCategory.value) {
+      return `sakka:draft:new:${fields.selectedSpace.value}/${fields.selectedCategory.value}`
+    }
+    // Fully anonymous fallback — no URL hint at all (bare /write).
     return STORAGE_KEYS.DRAFT_NEW
   }
 
@@ -91,8 +102,12 @@ export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOpti
         fields.tags.value = [...data.tags]
         fields.summary.value = data.summary
         fields.draft.value = data.draft
-        if (data.space) fields.selectedSpace.value = data.space
-        if (data.category) fields.selectedCategory.value = data.category
+        // Only restore space/category from the draft when the caller hasn't
+        // already supplied them via the URL. Otherwise the URL wins — a stale
+        // draft from another space must NEVER override the user's explicit
+        // navigation target.
+        if (data.space && !fields.selectedSpace.value) fields.selectedSpace.value = data.space
+        if (data.category && !fields.selectedCategory.value) fields.selectedCategory.value = data.category
         return
       }
 

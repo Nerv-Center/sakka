@@ -77,6 +77,18 @@ describe('useDraftAutosave', () => {
       const { draftKey } = useDraftAutosave(fields)
       expect(draftKey()).toBe('sakka:draft:new')
     })
+
+    it('returns per-(space, category) key when slug is empty but space+cat are set', () => {
+      // Regression: this is the new-in-space session key. Without this scoping,
+      // concurrent new-post drafts in different spaces collide on a single
+      // shared key and cross-contaminate each other.
+      const fields = makeFields({
+        selectedSpace: ref('wiki'),
+        selectedCategory: ref('guides'),
+      })
+      const { draftKey } = useDraftAutosave(fields)
+      expect(draftKey()).toBe('sakka:draft:new:wiki/guides')
+    })
   })
 
   // ── persistDraft + loadDraft round-trip ───────────────────────────
@@ -111,7 +123,7 @@ describe('useDraftAutosave', () => {
       expect(fields.draft.value).toBe(false)
     })
 
-    it('persists space/category for new posts (no slug)', () => {
+    it('persists space/category for new posts (no slug) under per-space key', () => {
       const fields = makeFields({
         selectedSpace: ref('wiki'),
         selectedCategory: ref('guides'),
@@ -122,7 +134,9 @@ describe('useDraftAutosave', () => {
       autosave.scheduleAutosave()
       vi.advanceTimersByTime(2000)
 
-      const stored = JSON.parse(localStorage.getItem('sakka:draft:new')!)
+      // New-post drafts now key on (space, category) so concurrent new-post
+      // sessions in different spaces don't collide on a single shared key.
+      const stored = JSON.parse(localStorage.getItem('sakka:draft:new:wiki/guides')!)
       expect(stored.space).toBe('wiki')
       expect(stored.category).toBe('guides')
     })
@@ -184,6 +198,42 @@ describe('useDraftAutosave', () => {
       expect(fields.draft.value).toBe(false)
       expect(fields.selectedSpace.value).toBe('wiki')
       expect(fields.selectedCategory.value).toBe('tutorials')
+    })
+
+    it('does not overwrite URL-derived space/category when loading a draft', () => {
+      // Regression: defensive guard against a draft whose stored
+      // space/category disagrees with the URL-derived values the caller has
+      // already supplied. URL params win — the draft restore is purely
+      // additive for fields the caller hasn't already filled in.
+      const draftData = {
+        title: 'Some Draft',
+        body: 'body',
+        tags: [],
+        summary: '',
+        draft: true,
+        space: 'OLD-SPACE',  // Stale data from a previous session
+        category: 'OLD-CAT',
+        serverHash: '',
+        timestamp: 1000,
+      }
+      // Place the draft under the key the new logic will read for this
+      // (URL-set) (space-b, cat-b) session — `sakka:draft:new:space-b/cat-b`.
+      localStorage.setItem('sakka:draft:new:space-b/cat-b', JSON.stringify(draftData))
+
+      const fields = makeFields({
+        selectedSpace: ref('space-b'),
+        selectedCategory: ref('cat-b'),
+      })
+      const autosave = useDraftAutosave(fields)
+      autosave.loadDraft()
+
+      // Title still restores (the body of the in-progress work is preserved).
+      expect(fields.title.value).toBe('Some Draft')
+
+      // But the URL-set space/category must NOT be clobbered by the draft's
+      // stored values — the URL is authoritative.
+      expect(fields.selectedSpace.value).toBe('space-b')
+      expect(fields.selectedCategory.value).toBe('cat-b')
     })
 
     it('removes draft when existing post has matching hash and same content', () => {
