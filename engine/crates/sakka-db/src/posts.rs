@@ -405,6 +405,63 @@ pub fn row_from_fm(
     }
 }
 
+/// Walk the parent chain for a post, root → self, returning each (category, slug).
+///
+/// Hard-capped at 32 hops to defend against cycles or malformed data. If a
+/// parent reference points at a post that doesn't exist, the walk terminates
+/// (no error — the caller is responsible for whatever that means in context).
+/// Non-existent nodes are NOT included in the chain.
+///
+/// Used for breadcrumb derivation (server-side, e.g. for the future static-
+/// renderer) and cycle detection during POST/PUT validation.
+///
+/// If the starting post itself doesn't exist, returns an empty vec.
+pub async fn walk_ancestors(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Vec<(String, String)>> {
+    const MAX_HOPS: usize = 32;
+    let mut chain: Vec<(String, String)> = Vec::new();
+    let mut current = Some((category.to_string(), slug.to_string()));
+
+    while let Some((cat, sl)) = current.take() {
+        // Fetch this node's row. If the row doesn't exist (dangling pointer),
+        // terminate — don't include the missing node in the chain.
+        let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+            &q("SELECT parent_category, parent_slug
+                  FROM posts
+                 WHERE space = $1 AND category = $2 AND slug = $3"),
+        )
+        .bind(space)
+        .bind(&cat)
+        .bind(&sl)
+        .fetch_optional(pool)
+        .await?;
+
+        match row {
+            None => break, // node doesn't exist → stop without pushing it
+            Some((parent_cat, parent_sl)) => {
+                chain.push((cat, sl));
+                if chain.len() >= MAX_HOPS {
+                    break;
+                }
+                current = match (parent_cat, parent_sl) {
+                    (Some(pc), Some(ps)) => Some((pc, ps)),
+                    _ => None, // top-level post → end of walk
+                };
+            }
+        }
+    }
+
+    // chain is currently self → root; flip to root → self for callers that
+    // want breadcrumb order. (Cycle case may include up to MAX_HOPS entries
+    // before the cap fires, but we never loop infinitely.)
+    chain.reverse();
+    Ok(chain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -955,7 +1012,8 @@ mod tests {
             publish_at: None,
             visibility: "public".to_string(),
             sticky: false,
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             license: None,
             cover: None,
         };
@@ -1451,5 +1509,86 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].space, "blog");
         assert_eq!(rows[0].category, "general");
+    }
+
+    // ── walk_ancestors ────────────────────────────────────────────────────────
+
+    async fn seed_post(
+        pool: &Pool,
+        space: &str,
+        category: &str,
+        slug: &str,
+        pcat: Option<&str>,
+        pslug: Option<&str>,
+    ) {
+        let row = PostRow {
+            space: space.into(),
+            category: category.into(),
+            slug: slug.into(),
+            title: slug.into(),
+            date: "2026-05-23".into(),
+            summary: None,
+            draft: false,
+            sticky: false,
+            visibility: "public".into(),
+            publish_at: None,
+            content_type: "post".into(),
+            parent_category: pcat.map(String::from),
+            parent_slug:     pslug.map(String::from),
+            tags: "[]".into(),
+            file_mtime: 0,
+            author_id: None,
+            license: None,
+            cover: None,
+        };
+        upsert(pool, &row).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn walk_ancestors_returns_chain_root_to_self() {
+        let pool = init_in_memory().await.unwrap();
+        // Seed three posts: docs/reference/api → docs/reference/overview → docs (root)
+        seed_post(&pool, "docs", "reference", "overview", None, None).await;
+        seed_post(&pool, "docs", "reference", "api", Some("reference"), Some("overview")).await;
+        seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
+
+        let chain = walk_ancestors(&pool, "docs", "reference", "auth").await.unwrap();
+        // chain returned root → current. Each entry is (category, slug).
+        assert_eq!(chain.len(), 3);
+        assert_eq!(chain[0], ("reference".to_string(), "overview".to_string()));
+        assert_eq!(chain[1], ("reference".to_string(), "api".to_string()));
+        assert_eq!(chain[2], ("reference".to_string(), "auth".to_string()));
+    }
+
+    #[tokio::test]
+    async fn walk_ancestors_caps_at_32_hops_for_cycles() {
+        let pool = init_in_memory().await.unwrap();
+        // Cycle: a → b → a (b's parent is a; a's parent is b — illegal, but defend).
+        seed_post(&pool, "x", "g", "a", Some("g"), Some("b")).await;
+        seed_post(&pool, "x", "g", "b", Some("g"), Some("a")).await;
+
+        let chain = walk_ancestors(&pool, "x", "g", "a").await.unwrap();
+        // Cap kicks in — returns at most 32 entries without infinite-looping.
+        assert_eq!(chain.len(), 32, "cap should produce exactly MAX_HOPS entries for a tight cycle");
+    }
+
+    #[tokio::test]
+    async fn walk_ancestors_stops_at_missing_parent() {
+        let pool = init_in_memory().await.unwrap();
+        // Child references a nonexistent parent slug.
+        seed_post(&pool, "x", "g", "orphan", Some("g"), Some("ghost")).await;
+
+        let chain = walk_ancestors(&pool, "x", "g", "orphan").await.unwrap();
+        // Chain returns just the self post (the missing parent terminates the walk).
+        assert_eq!(chain.len(), 1);
+        assert_eq!(chain[0], ("g".to_string(), "orphan".to_string()));
+    }
+
+    #[tokio::test]
+    async fn walk_ancestors_returns_empty_for_nonexistent_self() {
+        let pool = init_in_memory().await.unwrap();
+        // Don't seed anything — the starting slug doesn't exist at all.
+        let chain = walk_ancestors(&pool, "x", "g", "ghost").await.unwrap();
+        assert_eq!(chain.len(), 0);
     }
 }
