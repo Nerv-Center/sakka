@@ -91,7 +91,7 @@ function goBack() {
   router.push(backTarget.value)
 }
 
-const { isNotesMode, isWikiMode } = useEditorKind()
+const { isBlogMode, isNotesMode, isWikiMode } = useEditorKind()
 
 // --- Notes-mode state (cache, autocomplete, navigation, timestamps) ---
 const {
@@ -204,22 +204,32 @@ const historyEntries = ref<VersionEntry[]>([])
 const historyLoading = ref(false)
 
 // Autosave cadence: user override (set via Settings) wins. Otherwise default
-// per kind — notes feel right at 500ms (live-feel), blog/wiki at 2000ms.
+// per kind — notes and wiki feel right at 500ms (always-live), blog at 2000ms
+// (draft model gives the user a save-then-publish rhythm; no need to autosave
+// every keystroke).
 // Writable ref so syncSettings() can update it when the user changes the
 // preference in the Settings dialog (computed refs are read-only).
 const autosaveIntervalMs = ref<number>(
   resolveAutosaveInterval(
     localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL),
-    isNotesMode.value,
+    !isBlogMode.value,
   ),
 )
-// When the user navigates between a notes space and a blog/wiki space, reset
+// When the user navigates between live-mode and blog-mode spaces, reset
 // to the kind default — but only if they have not set an explicit override.
-watch(isNotesMode, (notes) => {
+watch(isBlogMode, (blog) => {
   if (localStorage.getItem(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL) === null) {
-    autosaveIntervalMs.value = notes ? 500 : 2000
+    autosaveIntervalMs.value = blog ? 2000 : 500
   }
 })
+
+// Wiki pages are always-live: new wiki posts default to draft=false so the
+// first save publishes immediately. For loaded posts the draft flag comes
+// from the server. Blog mode keeps the existing draft-first behavior; notes
+// hide the publish workflow entirely so the value is moot for them.
+watch([isWikiMode, isNew], ([wiki, newPost]) => {
+  if (wiki && newPost) draft.value = false
+}, { immediate: true })
 const draftAutosave = useDraftAutosave({
   title, body, tags, summary, draft, slug,
   selectedSpace, selectedCategory, isNew,
@@ -927,7 +937,7 @@ async function loadHistory() {
       :show-rail="showRightRail"
       :focus-mode-available="activeTab === 'editor'"
       :user-initial="userInitial"
-      :show-navigator="isNotesMode"
+      :show-navigator="!isBlogMode"
       :navigator-open="navigatorOpen"
       @go-back="goBack"
       @force-save="forceSave"
@@ -939,11 +949,12 @@ async function loadHistory() {
       @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
     />
 
-    <!-- NavigatorPanel (notes mode, left side, pinned).
-         In notes mode with navigator open, the navigator takes the pinned-left
-         slot. The outline/meta-rail will use the right side to avoid conflict. -->
+    <!-- NavigatorPanel (notes/wiki mode, left side, pinned).
+         In live-mode (notes or wiki) with navigator open, the navigator takes
+         the pinned-left slot. The outline/meta-rail will use the right side
+         to avoid conflict. -->
     <EditorSidebar
-      :open="isNotesMode && navigatorOpen && !focusMode"
+      :open="!isBlogMode && navigatorOpen && !focusMode"
       placement="pinned"
       side="left"
       :width="240"
@@ -956,17 +967,17 @@ async function loadHistory() {
     </EditorSidebar>
 
     <!-- Pinned outline / meta rail (left side, window chrome).
-         Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections.
-         When notes mode + navigator open, skip the left side to avoid fighting
-         the NavigatorPanel for the same slot. -->
+         Live mode (notes/wiki) swaps OutlinePanel for EditorMetaRail's stacked
+         sections. When the left-side navigator is open, skip this rail to
+         avoid fighting the NavigatorPanel for the same slot. -->
     <EditorSidebar
-      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left' && !(isNotesMode && navigatorOpen)"
+      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'left' && !(!isBlogMode && navigatorOpen)"
       placement="pinned"
       side="left"
       :width="240"
     >
       <EditorMetaRail
-        v-if="isNotesMode"
+        v-if="!isBlogMode"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
@@ -998,7 +1009,7 @@ async function loadHistory() {
       :slug="slug"
       :saved-at="formattedLastSaved"
       @navigate="q => router.push({ path: backTarget, query: q })"
-      @navigate-space="isNotesMode ? router.push(`/write/${selectedSpace}`) : router.push({ path: backTarget, query: { space: selectedSpace } })"
+      @navigate-space="!isBlogMode ? router.push(`/write/${selectedSpace}`) : router.push({ path: backTarget, query: { space: selectedSpace } })"
     />
 
   <!-- Loading -->
@@ -1053,7 +1064,9 @@ async function loadHistory() {
       @delete="confirmDelete"
     />
 
-    <!-- Tab strip — Save/Publish actions hidden in notes mode (autosave handles it) -->
+    <!-- Tab strip — Save/Publish actions hidden in live mode (notes + wiki are
+         always-live; autosave handles persistence). Blog keeps the explicit
+         Save draft / Publish controls. -->
     <EditorTabStrip
       :active-tab="activeTab"
       :attachments-count="attachmentsCount"
@@ -1063,7 +1076,7 @@ async function loadHistory() {
       :saving="saving"
       :post-status="postStatus"
       :has-scheduled-date="hasScheduledDate"
-      :show-save-actions="!isNotesMode"
+      :show-save-actions="isBlogMode"
       @change-tab="setTab"
       @save-draft="saveDraft"
       @update="updatePublished"
@@ -1181,7 +1194,7 @@ async function loadHistory() {
         :width="240"
       >
         <EditorMetaRail
-          v-if="isNotesMode"
+          v-if="!isBlogMode"
           :body="body"
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
@@ -1332,7 +1345,7 @@ async function loadHistory() {
         :width="240"
       >
         <EditorMetaRail
-          v-if="isNotesMode"
+          v-if="!isBlogMode"
           :body="body"
           :space-slug="selectedSpace"
           :post-slug="effectiveSlug"
@@ -1359,7 +1372,7 @@ async function loadHistory() {
       :width="240"
     >
       <EditorMetaRail
-        v-if="isNotesMode"
+        v-if="!isBlogMode"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
@@ -1390,7 +1403,7 @@ async function loadHistory() {
       @close="showRightRail = false"
     >
       <EditorMetaRail
-        v-if="isNotesMode"
+        v-if="!isBlogMode"
         :body="body"
         :space-slug="selectedSpace"
         :post-slug="effectiveSlug"
@@ -1457,7 +1470,7 @@ async function loadHistory() {
     <!-- Publish/Schedule confirmation modal — available from any tab.
          Notes-mode bypasses the publish flow entirely. -->
     <PublishConfirmModal
-      v-if="publishConfirmMode && !isNotesMode"
+      v-if="publishConfirmMode && isBlogMode"
       :mode="publishConfirmMode"
       :title="title"
       :space="selectedSpace"

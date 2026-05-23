@@ -8,10 +8,12 @@ import PostIdentitySection from './PostIdentitySection.vue'
 import PostDangerSection from './PostDangerSection.vue'
 import { useEditorKind } from '@/composables/useEditorKind'
 
-const { isNotesMode } = useEditorKind()
+const { isBlogMode } = useEditorKind()
 
 // Publish/Schedule buttons live in the tab strip — Settings holds only the
 // parameters those actions consume (visibility, schedule date, sticky, etc.).
+// The Publishing section is hidden in always-live modes (notes + wiki); only
+// blog mode surfaces it.
 const emit = defineEmits<{
   'rename-slug': [v: string]
   'move-post': [opts: { space: string; category: string }]
@@ -31,10 +33,11 @@ function isValidSection(v: unknown): v is SettingsSection {
 
 const activeSection = computed<SettingsSection>(() => {
   const raw = route.query.section
-  const fallback: SettingsSection = isNotesMode.value ? 'identity' : 'publishing'
+  const fallback: SettingsSection = isBlogMode.value ? 'publishing' : 'identity'
   if (!isValidSection(raw)) return fallback
-  // Notes mode hides Publishing; redirect to fallback if the URL still points there.
-  if (raw === 'publishing' && isNotesMode.value) return fallback
+  // Live modes (notes + wiki) hide Publishing; redirect to fallback if the
+  // URL still points there.
+  if (raw === 'publishing' && !isBlogMode.value) return fallback
   return raw
 })
 
@@ -46,7 +49,7 @@ function setSection(s: SettingsSection) {
 
 const navItems = computed<{ key: SettingsSection; label: string; danger?: boolean }[]>(() => {
   const items: { key: SettingsSection; label: string; danger?: boolean }[] = []
-  if (!isNotesMode.value) {
+  if (isBlogMode.value) {
     items.push({ key: 'publishing', label: 'editor.settingsTab.publishing.label' })
   }
   items.push(
