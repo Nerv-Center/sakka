@@ -37,6 +37,7 @@ import LeftAppRail from '@/components/editor/LeftAppRail.vue'
 import TopBar from '@/components/editor/TopBar.vue'
 import ManuscriptHead from '@/components/editor/ManuscriptHead.vue'
 import NoteHead from '@/components/editor/NoteHead.vue'
+import WikiPageHead from '@/components/editor/WikiPageHead.vue'
 import EditorTabStrip from '@/components/editor/EditorTabStrip.vue'
 import EditorTab from '@/components/editor/EditorTab.vue'
 import OutlinePanel from '@/components/editor/OutlinePanel.vue'
@@ -1012,9 +1013,19 @@ async function loadHistory() {
 
   <!-- Editor -->
   <div v-else class="flex-1 flex flex-col overflow-hidden relative">
-    <!-- Manuscript / Note head — switches on space.space_type -->
+    <!-- Manuscript / Note / Wiki head — switches on space.space_type -->
     <NoteHead
       v-if="isNotesMode"
+      :title="title"
+      :tags="tags"
+      :body="body"
+      :updated-at="noteUpdatedAt"
+      @update:title="title = $event"
+      @update:tags="tags = $event"
+      @navigate-to-tag="onNavigateToTag"
+    />
+    <WikiPageHead
+      v-else-if="isWikiMode"
       :title="title"
       :tags="tags"
       :body="body"
