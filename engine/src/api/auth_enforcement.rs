@@ -156,6 +156,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: user preferences & session ────────────────────────
     RoutePolicy { method: Method::GET,    path: "/user/preferences",                 auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/user/preferences",                 auth: Auth },
+    RoutePolicy { method: Method::PATCH,  path: "/profile",                          auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/auth/logout",                      auth: Auth },
     RoutePolicy { method: Method::GET,    path: "/auth/me",                          auth: Auth },
 

@@ -20,6 +20,7 @@ pub mod invitations_handler;
 pub mod oidc;
 pub mod permissions_handler;
 pub mod preferences_handler;
+pub mod profile_handler;
 pub mod totp_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
@@ -594,6 +595,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/theme-assignments/{scope}", axum::routing::delete(theme_assignments_handler::delete_assignment))
         .route("/theme-configs/{scope}/{key}", axum::routing::put(theme_configs_handler::set_config))
         .route("/user/preferences", get(preferences_handler::get_preferences).put(preferences_handler::update_preferences))
+        .route("/profile", axum::routing::patch(profile_handler::update_profile))
         .route("/admin/settings/export",        get(settings::export_settings))
         .route("/admin/settings/import",        post(settings::import_settings))
         .route("/admin/audit",                  get(audit_handler::list))
