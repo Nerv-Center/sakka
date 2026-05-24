@@ -57,7 +57,7 @@ pub struct PostEntry {
     pub category: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct CreatePost {
     title: String,
     slug: Option<String>,
@@ -606,6 +606,20 @@ pub async fn create(
         eprintln!("DB upsert after create failed: {}", e);
     }
 
+    // Record this user as a contributor for the newly-created post.
+    if auth_user.id != 0 {
+        let host = state.instance_host.as_deref().unwrap_or("");
+        let identity = super::local_identity(&auth_user.username, host);
+        if let Err(e) = sakka_db::post_contributors::record_edit(
+            &state.pool, &space, &category, &slug,
+            &identity, Some(auth_user.id),
+            Some(&auth_user.username),
+            chrono::Utc::now().timestamp(),
+        ).await {
+            eprintln!("post_contributors write failed (create): {}", e);
+        }
+    }
+
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::POST_CREATE,
@@ -850,6 +864,22 @@ pub async fn update(
             &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
         ).await {
             eprintln!("DB upsert after update failed: {}", e);
+        }
+    }
+
+    // Record this user as a contributor for the updated post.
+    // Use new_slug (post-rename) so the contributor row tracks where
+    // the post lives now, not where it lived before.
+    if auth_user.id != 0 {
+        let host = state.instance_host.as_deref().unwrap_or("");
+        let identity = super::local_identity(&auth_user.username, host);
+        if let Err(e) = sakka_db::post_contributors::record_edit(
+            &state.pool, &space, &category, &new_slug,
+            &identity, Some(auth_user.id),
+            Some(&auth_user.username),
+            chrono::Utc::now().timestamp(),
+        ).await {
+            eprintln!("post_contributors write failed (update): {}", e);
         }
     }
 
@@ -1432,6 +1462,7 @@ mod tests {
             project_dir:       tmp.to_path_buf(),
             output_dir:        tmp.join("public"),
             api_token_hash:    None,
+            instance_host:     None,
             share_secret:      "test-share-secret".into(),
             is_https:          false,
             media_backends,
@@ -3637,5 +3668,127 @@ mod tests {
             "restoring the parent must re-attach the child subtree; got children: {:?}",
             children_after_restore.iter().map(|r| &r.slug).collect::<Vec<_>>()
         );
+    }
+
+    #[tokio::test]
+    async fn create_records_creator_as_contributor() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_c1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed the category directory so the create handler can write into it.
+        std::fs::create_dir_all(tmp.path().join("content").join("docs").join("general")).unwrap();
+
+        let auth_user = AuthUser { id: user_id, username: "author_c1".into(), role: "admin".into() };
+        create(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "general".into())),
+            Json(CreatePost {
+                title: "Hello".into(),
+                slug: Some("hello".into()),
+                body: "body".into(),
+                ..Default::default()
+            }),
+        ).await.expect("create should succeed");
+
+        let rows = sakka_db::post_contributors::list_for_post(
+            &state.pool, "docs", "general", "hello",
+        ).await.unwrap();
+        assert_eq!(rows.len(), 1, "exactly one contributor after create");
+        assert!(rows[0].identity.starts_with("author_c1@"),
+                "identity should be 'author_c1@<host>': got {}", rows[0].identity);
+        assert_eq!(rows[0].user_id, Some(user_id));
+        assert_eq!(rows[0].edit_count, 1);
+    }
+
+    #[tokio::test]
+    async fn update_increments_contributor_edit_count() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_u1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        create_post_on_disk(tmp.path(), "docs", "general", "hello");
+        create_post_in_db(&state.pool, "docs", "general", "hello", user_id).await;
+        // Seed an initial contributor row at edit_count=1 by calling the helper
+        // directly — we're testing the update increment, not the create flow.
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "hello",
+            "author_u1@localhost", Some(user_id), Some("author_u1"), 1000,
+        ).await.unwrap();
+
+        let auth_user = AuthUser { id: user_id, username: "author_u1".into(), role: "admin".into() };
+        update(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "general".into(), "hello".into())),
+            Json(UpdatePost {
+                title: Some("Hello Updated".into()),
+                ..Default::default()
+            }),
+        ).await.expect("update should succeed");
+
+        let rows = sakka_db::post_contributors::list_for_post(
+            &state.pool, "docs", "general", "hello",
+        ).await.unwrap();
+        assert_eq!(rows.len(), 1, "still one contributor after update");
+        assert_eq!(rows[0].edit_count, 2, "edit_count must increment from 1 to 2");
+    }
+
+    #[tokio::test]
+    async fn update_by_different_user_adds_second_contributor_row() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let creator_id = sakka_db::users::create(
+            &state.pool, "creator",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        let editor_id = sakka_db::users::create(
+            &state.pool, "editor",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, creator_id, "docs", "author").await.unwrap();
+        sakka_db::permissions::set(&state.pool, editor_id,  "docs", "editor").await.unwrap();
+
+        create_post_on_disk(tmp.path(), "docs", "general", "hello");
+        create_post_in_db(&state.pool, "docs", "general", "hello", creator_id).await;
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "hello",
+            "creator@localhost", Some(creator_id), Some("creator"), 1000,
+        ).await.unwrap();
+
+        let editor_auth = AuthUser { id: editor_id, username: "editor".into(), role: "admin".into() };
+        update(
+            State(state.clone()),
+            Extension(editor_auth),
+            Path(("docs".into(), "general".into(), "hello".into())),
+            Json(UpdatePost {
+                title: Some("Edited".into()),
+                ..Default::default()
+            }),
+        ).await.expect("update should succeed");
+
+        let rows = sakka_db::post_contributors::list_for_post(
+            &state.pool, "docs", "general", "hello",
+        ).await.unwrap();
+        assert_eq!(rows.len(), 2, "two contributors: creator + editor");
+        let identities: Vec<&str> = rows.iter().map(|r| r.identity.as_str()).collect();
+        assert!(identities.contains(&"creator@localhost"));
+        assert!(identities.contains(&"editor@localhost"));
     }
 }

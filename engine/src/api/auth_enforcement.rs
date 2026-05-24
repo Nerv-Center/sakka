@@ -281,6 +281,7 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         project_dir:          tmp.to_path_buf(),
         output_dir:           tmp.join("public"),
         api_token_hash:       Some(token_hash),
+        instance_host:        None,
         share_secret:         "test-share-secret".into(),
         is_https:             false,
         media_backends,
