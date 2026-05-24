@@ -117,4 +117,76 @@ describe('ParentPicker', () => {
       { category: 'reference', slug: 'api' },
     ])
   })
+
+  it('closes the dropdown on Escape key in the search input', async () => {
+    mockNotes.value = [p('api', 'reference')]
+    const w = mount(ParentPicker, {
+      props: {
+        spaceSlug: 'docs', currentSlug: 'auth', currentCategory: 'reference',
+        parentCategory: null, parentSlug: null,
+      },
+      global: { plugins: [i18n] },
+    })
+    await w.find('[data-testid="parent-picker-trigger"]').trigger('click')
+    expect(w.find('[data-testid="parent-picker-dropdown"]').exists()).toBe(true)
+    // Escape closes the dropdown
+    await w.find('input').trigger('keydown', { key: 'Escape' })
+    expect(w.find('[data-testid="parent-picker-dropdown"]').exists()).toBe(false)
+  })
+
+  it('clicking the trigger again while open closes the dropdown', async () => {
+    mockNotes.value = [p('api', 'reference')]
+    const w = mount(ParentPicker, {
+      props: {
+        spaceSlug: 'docs', currentSlug: 'auth', currentCategory: 'reference',
+        parentCategory: null, parentSlug: null,
+      },
+      global: { plugins: [i18n] },
+    })
+    const trigger = w.find('[data-testid="parent-picker-trigger"]')
+    await trigger.trigger('click')
+    expect(w.find('[data-testid="parent-picker-dropdown"]').exists()).toBe(true)
+    await trigger.trigger('click')
+    expect(w.find('[data-testid="parent-picker-dropdown"]').exists()).toBe(false)
+  })
+
+  it('search input narrows candidates by title and slug', async () => {
+    mockNotes.value = [
+      p('api',         'reference'),
+      p('auth-config', 'reference'),
+      p('users',       'reference'),
+    ]
+    const w = mount(ParentPicker, {
+      props: {
+        spaceSlug: 'docs', currentSlug: 'foo', currentCategory: 'reference',
+        parentCategory: null, parentSlug: null,
+      },
+      global: { plugins: [i18n] },
+    })
+    await w.find('[data-testid="parent-picker-trigger"]').trigger('click')
+    // All 3 candidates initially
+    expect(w.find('[data-testid="parent-picker-option-api"]').exists()).toBe(true)
+    expect(w.find('[data-testid="parent-picker-option-auth-config"]').exists()).toBe(true)
+    expect(w.find('[data-testid="parent-picker-option-users"]').exists()).toBe(true)
+    // Type "auth" — only auth-config matches
+    await w.find('input').setValue('auth')
+    expect(w.find('[data-testid="parent-picker-option-api"]').exists()).toBe(false)
+    expect(w.find('[data-testid="parent-picker-option-auth-config"]').exists()).toBe(true)
+    expect(w.find('[data-testid="parent-picker-option-users"]').exists()).toBe(false)
+  })
+
+  it('shows no-candidates placeholder when search filters everything', async () => {
+    mockNotes.value = [p('api', 'reference')]
+    const w = mount(ParentPicker, {
+      props: {
+        spaceSlug: 'docs', currentSlug: 'foo', currentCategory: 'reference',
+        parentCategory: null, parentSlug: null,
+      },
+      global: { plugins: [i18n] },
+    })
+    await w.find('[data-testid="parent-picker-trigger"]').trigger('click')
+    await w.find('input').setValue('nothing matches this')
+    expect(w.find('[data-testid="parent-picker-option-api"]').exists()).toBe(false)
+    expect(w.find('.option-empty').exists()).toBe(true)
+  })
 })

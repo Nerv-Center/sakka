@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, toRef } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 
@@ -21,6 +21,8 @@ const cache = useSpaceNotesCache(spaceSlugRef)
 
 const dropdownOpen = ref(false)
 const search = ref('')
+const rootEl = ref<HTMLElement | null>(null)
+const searchEl = ref<HTMLInputElement | null>(null)
 
 /** Collect this post's descendants to exclude from the picker — selecting a
  *  descendant as parent would create a cycle. */
@@ -61,9 +63,15 @@ const currentParentPost = computed(() => {
   ) ?? null
 })
 
-function openDropdown() {
+async function toggleDropdown() {
+  if (dropdownOpen.value) {
+    dropdownOpen.value = false
+    return
+  }
   dropdownOpen.value = true
   search.value = ''
+  await nextTick()
+  searchEl.value?.focus()
 }
 
 function selectParent(category: string, slug: string) {
@@ -74,10 +82,25 @@ function selectParent(category: string, slug: string) {
 function clearParent() {
   emit('update:parent', { category: null, slug: null })
 }
+
+function handleClickOutside(e: MouseEvent) {
+  if (!dropdownOpen.value) return
+  if (rootEl.value && !rootEl.value.contains(e.target as Node)) {
+    dropdownOpen.value = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('mousedown', handleClickOutside)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', handleClickOutside)
+})
 </script>
 
 <template>
-  <div class="parent-picker">
+  <div ref="rootEl" class="parent-picker">
     <template v-if="parentSlug && currentParentPost">
       <span data-testid="parent-picker-chip" class="chip">
         {{ currentParentPost.title }}
@@ -91,7 +114,7 @@ function clearParent() {
       <button
         data-testid="parent-picker-trigger"
         class="change-link"
-        @click="openDropdown"
+        @click="toggleDropdown"
       >{{ t('editor.settingsTab.identity.changeParent') }}</button>
     </template>
     <template v-else>
@@ -101,16 +124,17 @@ function clearParent() {
       <button
         data-testid="parent-picker-trigger"
         class="empty-trigger"
-        @click="openDropdown"
+        @click="toggleDropdown"
       >{{ t('editor.settingsTab.identity.changeParent') }}</button>
     </template>
 
     <div v-if="dropdownOpen" data-testid="parent-picker-dropdown" class="dropdown">
       <input
+        ref="searchEl"
         v-model="search"
         :placeholder="t('editor.settingsTab.identity.searchParents')"
         class="search-input"
-        autofocus
+        @keydown.escape="dropdownOpen = false"
       />
       <ul class="options">
         <li
