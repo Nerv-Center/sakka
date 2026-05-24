@@ -3387,4 +3387,83 @@ mod tests {
             "self-reference via simultaneous rename must produce 400, got {}", err.0
         );
     }
+
+    /// Hard-deleting a parent from .trash/ must orphan its children — clear
+    /// their `parent_category` + `parent_slug` so they render as top-level.
+    /// Soft-trash (the first delete call) must NOT touch the children's refs
+    /// so that a restore could re-attach the subtree.
+    ///
+    /// Flow:
+    /// 1. Seed parent + child (child.parent_slug = "parent_post").
+    /// 2. Soft-delete parent via posts::delete — moves file to .trash/,
+    ///    removes parent's DB row, BUT child's parent_slug must stay set.
+    /// 3. Hard-delete parent via trash::destroy — purges the file and calls
+    ///    orphan_children, child's parent_* must now be NULL.
+    #[tokio::test]
+    async fn trash_destroy_orphans_children() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "trash_orphan_admin",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed parent (top-level) + child (parent = parent_post).
+        create_post_on_disk(tmp.path(), "docs", "general", "parent_post");
+        create_post_on_disk(tmp.path(), "docs", "general", "child_post");
+        create_post_in_db(&state.pool, "docs", "general", "parent_post", user_id).await;
+        seed_post_with_parent(
+            &state.pool, "docs", "general", "child_post",
+            Some("general"), Some("parent_post"),
+        ).await;
+
+        let auth_user = AuthUser {
+            id: user_id,
+            username: "trash_orphan_admin".into(),
+            role: "admin".into(),
+        };
+
+        // Step 1: soft-delete parent. This moves the file to .trash/ and
+        // removes parent's DB row, but must NOT touch the child's refs.
+        let _ = delete(
+            State(state.clone()),
+            Extension(auth_user.clone()),
+            Path(("docs".into(), "general".into(), "parent_post".into())),
+        ).await.expect("soft delete must succeed");
+
+        // Verify child still points at the (now trashed) parent — children_of
+        // still returns it because child.parent_slug is unchanged.
+        let children_after_soft = sakka_db::posts::children_of(
+            &state.pool, "docs", "general", "parent_post",
+        ).await.expect("children_of must succeed");
+        assert!(
+            children_after_soft.iter().any(|r| r.slug == "child_post"),
+            "soft-trash must leave child's parent refs intact so restore can re-attach; got {:?}",
+            children_after_soft.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        );
+
+        // Step 2: hard-delete parent from trash. This must orphan the child.
+        let _ = super::super::trash::destroy(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "general".into(), "parent_post".into())),
+        ).await.expect("hard purge must succeed");
+
+        // Verify child is now orphaned: children_of("parent_post") must be
+        // empty because the child's parent_category + parent_slug were
+        // cleared by orphan_children.
+        let children_after_purge = sakka_db::posts::children_of(
+            &state.pool, "docs", "general", "parent_post",
+        ).await.expect("children_of must succeed");
+        assert!(
+            children_after_purge.is_empty(),
+            "hard-purging the parent must orphan children (parent_* both NULL); \
+             got children still pointing at parent: {:?}",
+            children_after_purge.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        );
+    }
 }
