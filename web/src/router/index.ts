@@ -36,6 +36,12 @@ const publicRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/InviteLandingPage.vue'),
     meta: { public: true },
   },
+  {
+    path: '/u/:identity',
+    name: 'user-profile',
+    component: () => import('../pages/UserProfilePage.vue'),
+    meta: { public: true },
+  },
 ]
 
 // Bundle-agnostic authenticated routes — accessible from any bundle

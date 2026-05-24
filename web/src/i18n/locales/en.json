@@ -361,7 +361,17 @@
     "publicContributionsToggle": "Show me as a contributor on public posts",
     "publicContributionsHelp": "When off, your edits go to the audit log but your name doesn't appear in contributor stacks on public posts. Default: off.",
     "publicContributionsNote": "This only affects public posts. Private spaces already restrict contributor visibility to space members.",
-    "publicContributionsSaved": "Saved"
+    "publicContributionsSaved": "Saved",
+    "userProfile": {
+      "localUser": "Local user",
+      "externalContributor": "External contributor",
+      "notLocalAccount": "not a local account",
+      "memberSince": "Member since",
+      "contributionsHeading": "Contributions on this instance",
+      "notFound": "User not found",
+      "edits": "edits",
+      "edited": "edited"
+    }
   },
   "roles": {
     "admin": "Admin",
