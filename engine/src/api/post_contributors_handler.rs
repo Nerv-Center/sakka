@@ -1,0 +1,299 @@
+//! Handler for `GET /api/spaces/:space/:category/posts/:slug/contributors`.
+//!
+//! Returns the contributor list for one post, filtered by:
+//!   1. Post RBAC (viewer must be able to read the post).
+//!   2. Per-user opt-in (local users with `public_contributions = false` are
+//!      hidden).
+//!
+//! The response is the full filtered list plus a `last_editor` head that
+//! matches the same value `PostInfo.last_editor` exposes — clients that fetch
+//! the contributors list separately from the post body can rely on the head
+//! field instead of re-deriving it.
+//!
+//! RBAC mirrors `posts::get_one`:
+//! - Anonymous callers can read contributors for posts in public/unlisted
+//!   spaces, provided the post itself is public/unlisted and not a draft.
+//! - Draft posts are author-only (no admin bypass — matches the locked model).
+//! - Published private posts require the post-access bitfield OR a
+//!   `post_shares` row.
+//!
+//! Note: the share-token (`?token=`) flow that `get_one` accepts for
+//! published-private posts is intentionally NOT supported here.  Recipients
+//! of a share link can already see the body; the contributors list is a
+//! secondary surface and out of scope for this task.  Flagged in the task
+//! report for the user to revisit if needed.
+
+use axum::{Json, extract::{Path, State}, http::HeaderMap};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::serve::AppState;
+use crate::api::access::{can_read_post, require_space_read, PostMeta};
+use crate::api::posts::{try_extract_auth, Contributor};
+use super::{validate_slug, ApiError};
+
+#[derive(Debug, Serialize)]
+pub struct ContributorsResponse {
+    pub contributors: Vec<Contributor>,
+    pub last_editor:  Option<Contributor>,
+}
+
+pub async fn list_for_post(
+    State(state): State<Arc<AppState>>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<ContributorsResponse>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
+    // Optional auth — anonymous callers can read public posts' contributors.
+    let auth_user = try_extract_auth(&state, &headers).await;
+
+    // Space visibility gate (404 for private+unprivileged, mirrors get_one).
+    require_space_read(&state, auth_user.as_ref(), &space).await?;
+
+    let path = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&category)
+        .join(format!("{}.typ", slug));
+
+    if !path.exists() {
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    let raw = std::fs::read_to_string(&path)?;
+    let (fm, _body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
+
+    // Post-level RBAC: same draft + private-post bitfield gate as `get_one`.
+    if fm.draft {
+        // Draft: author-only (no admin bypass — matches model).
+        let author_id = sakka_db::posts::find_author_id(
+            &state.pool, &space, &category, &slug,
+        ).await.ok().flatten();
+        let meta = PostMeta {
+            space_slug:    &space,
+            category_slug: &category,
+            slug:          &slug,
+            author_id,
+            visibility:    &fm.visibility,
+            draft:         true,
+        };
+        if !can_read_post(&state, auth_user.as_ref(), &meta).await? {
+            return Err(ApiError::not_found(format!(
+                "Post not found: {}/{}/{}",
+                space, category, slug
+            )));
+        }
+    } else if fm.visibility == "private" {
+        // Published private: check bitfield + post_shares (no admin bypass,
+        // and no share-token support — see module docs).
+        let mut allowed = false;
+        if let Some(ref u) = auth_user {
+            if let Some(bit_idx) = sakka_db::post_access::get_bit_index(
+                &state.pool, &space, &category, &slug,
+            ).await? {
+                allowed = sakka_db::post_access::has_access(
+                    &state.pool, u.id, bit_idx,
+                ).await?;
+            }
+            if !allowed {
+                allowed = sakka_db::post_shares::is_shared_with(
+                    &state.pool, &space, &category, &slug, u.id,
+                ).await.unwrap_or(false);
+            }
+        }
+        if !allowed {
+            return Err(ApiError::forbidden(
+                "This post requires access — sign in or use a share link"
+            ));
+        }
+    }
+
+    // Fetch all contributor rows.
+    let rows = sakka_db::post_contributors::list_for_post(
+        &state.pool, &space, &category, &slug,
+    ).await
+    .map_err(|e| ApiError::internal(format!("contributors fetch failed: {}", e)))?;
+
+    // Per-request opt-in cache: the same user_id may appear at most once per
+    // post (composite PK), so the cache is mostly defensive — it prevents
+    // quadratic blow-up if this helper is ever called inside another
+    // iteration.
+    let mut opt_in_cache: HashMap<i64, bool> = HashMap::new();
+
+    let mut visible: Vec<Contributor> = Vec::new();
+    for r in rows {
+        let public = match r.user_id {
+            Some(uid) => match opt_in_cache.get(&uid) {
+                Some(&v) => v,
+                None => {
+                    let v = sakka_db::users::is_public_contributor(&state.pool, uid)
+                        .await.unwrap_or(false);
+                    opt_in_cache.insert(uid, v);
+                    v
+                }
+            },
+            None => true,  // git-only — visible by default
+        };
+        if !public { continue; }
+        visible.push(Contributor::from_row(r));
+    }
+
+    let last_editor = visible.first().cloned();
+    Ok(Json(ContributorsResponse { contributors: visible, last_editor }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::posts::tests::{
+        create_post_in_db, create_post_on_disk, create_public_space_in_db,
+        make_state,
+    };
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn returns_visible_contributors_for_public_post() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, user_id, true).await.unwrap();
+
+        create_post_on_disk(tmp.path(), "docs", "general", "p");
+        create_post_in_db(&state.pool, "docs", "general", "p", user_id).await;
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "p",
+            "alice@localhost", Some(user_id), Some("alice"), 1000,
+        ).await.unwrap();
+
+        // anon viewer (no headers) is fine for a public post in a public space
+        let headers = axum::http::HeaderMap::new();
+        let res = list_for_post(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "p".into())),
+            headers,
+        ).await.expect("public-post contributors should succeed for anonymous viewer");
+
+        assert_eq!(res.0.contributors.len(), 1);
+        assert_eq!(res.0.contributors[0].identity, "alice@localhost");
+        assert!(res.0.last_editor.is_some());
+        assert_eq!(res.0.last_editor.as_ref().unwrap().identity, "alice@localhost");
+    }
+
+    #[tokio::test]
+    async fn filters_out_opted_out_local_users() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+        // No set_public_contributions — defaults to false.
+
+        create_post_on_disk(tmp.path(), "docs", "general", "p");
+        create_post_in_db(&state.pool, "docs", "general", "p", user_id).await;
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "p",
+            "alice@localhost", Some(user_id), Some("alice"), 1000,
+        ).await.unwrap();
+
+        let headers = axum::http::HeaderMap::new();
+        let res = list_for_post(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "p".into())),
+            headers,
+        ).await.expect("call should succeed");
+
+        assert!(res.0.contributors.is_empty(),
+                "opted-out user must not appear");
+        assert!(res.0.last_editor.is_none());
+    }
+
+    #[tokio::test]
+    async fn git_only_contributor_is_visible_by_default() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let viewer_id = sakka_db::users::create(
+            &state.pool, "viewer",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, viewer_id, "docs", "author").await.unwrap();
+
+        create_post_on_disk(tmp.path(), "docs", "general", "p");
+        create_post_in_db(&state.pool, "docs", "general", "p", viewer_id).await;
+        sakka_db::post_contributors::record_edit_from_git(
+            &state.pool, "docs", "general", "p",
+            "bob@external.com", Some("Bob"),
+            1000, 2000, 3,
+        ).await.unwrap();
+
+        let headers = axum::http::HeaderMap::new();
+        let res = list_for_post(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "p".into())),
+            headers,
+        ).await.expect("call should succeed");
+
+        assert_eq!(res.0.contributors.len(), 1);
+        assert_eq!(res.0.contributors[0].identity, "bob@external.com");
+        assert!(!res.0.contributors[0].is_local);
+        assert_eq!(res.0.contributors[0].edit_count, 3);
+    }
+
+    #[tokio::test]
+    async fn draft_post_404s_for_non_author() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let author_id = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, author_id, "docs", "author").await.unwrap();
+
+        // Create a DRAFT post on disk.
+        let post_dir = tmp.path().join("content").join("docs").join("general");
+        std::fs::create_dir_all(&post_dir).unwrap();
+        std::fs::write(
+            post_dir.join("draft-p.typ"),
+            "---\ntitle = \"Draft\"\ndate = \"2026-01-01\"\ndraft = true\n---\nbody\n",
+        ).unwrap();
+        create_post_in_db(&state.pool, "docs", "general", "draft-p", author_id).await;
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "draft-p",
+            "alice@localhost", Some(author_id), Some("alice"), 1000,
+        ).await.unwrap();
+
+        // Anonymous viewer (no headers) should get 404 on a draft.
+        let headers = axum::http::HeaderMap::new();
+        let err = list_for_post(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "draft-p".into())),
+            headers,
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+}

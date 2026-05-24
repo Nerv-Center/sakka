@@ -29,6 +29,23 @@ pub struct Contributor {
     pub is_local:     bool,
 }
 
+impl Contributor {
+    /// Project a DB-layer `ContributorRow` into the public-facing
+    /// `Contributor` shape used by API responses.  Shared by both
+    /// `populate_last_editor` (which picks the head) and the
+    /// `post_contributors_handler` (which returns the full filtered list).
+    pub fn from_row(row: sakka_db::post_contributors::ContributorRow) -> Self {
+        Self {
+            identity:     row.identity,
+            user_id:      row.user_id,
+            display_name: row.display_name.unwrap_or_default(),
+            edit_count:   row.edit_count,
+            last_seen:    row.last_seen,
+            is_local:     row.user_id.is_some(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct PostInfo {
     slug: String,
@@ -285,14 +302,7 @@ async fn populate_last_editor(
             None => true,
         };
         if !visible { continue; }
-        info.last_editor = Some(Contributor {
-            identity:     r.identity,
-            user_id:      r.user_id,
-            display_name: r.display_name.unwrap_or_default(),
-            edit_count:   r.edit_count,
-            last_seen:    r.last_seen,
-            is_local:     r.user_id.is_some(),
-        });
+        info.last_editor = Some(Contributor::from_row(r));
         return;
     }
 }
@@ -1505,7 +1515,7 @@ fn parse_wikilink_slugs(source: &str) -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::api::auth::AuthUser;
     use sakka_media as media;
@@ -1513,7 +1523,7 @@ mod tests {
     use std::time::Duration;
     use tempfile::TempDir;
 
-    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+    pub(crate) async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::init_in_memory().await.unwrap();
         let media_backends = media::create_backends(
             &sakka_content::config::MediaConfig::default(), tmp,
@@ -1565,7 +1575,7 @@ mod tests {
     }
 
     /// Create a .typ file on disk and a matching DB record owned by `user_id`.
-    fn create_post_on_disk(
+    pub(crate) fn create_post_on_disk(
         project_dir: &std::path::Path,
         space: &str, category: &str, slug: &str,
     ) {
@@ -1577,7 +1587,7 @@ mod tests {
         ).unwrap();
     }
 
-    async fn create_post_in_db(pool: &sakka_db::Pool, space: &str, category: &str, slug: &str, user_id: i64) {
+    pub(crate) async fn create_post_in_db(pool: &sakka_db::Pool, space: &str, category: &str, slug: &str, user_id: i64) {
         sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
             space: space.into(), category: category.into(), slug: slug.into(),
             title: "Test Post".into(), date: "2026-01-01".into(),
@@ -1719,7 +1729,7 @@ mod tests {
 
     /// Insert a space row into the DB so that `require_space_read` can resolve it.
     /// Tests that call `get_one` on a space MUST call this first (or `create_private_space_in_db`).
-    async fn create_public_space_in_db(pool: &sakka_db::Pool, slug: &str) {
+    pub(crate) async fn create_public_space_in_db(pool: &sakka_db::Pool, slug: &str) {
         let _ = sakka_db::spaces::insert(pool, &sakka_db::spaces::SpaceRow {
             slug: slug.into(), name: slug.into(), description: None, theme: None,
             space_type: "blog".into(), layout: None, sections_json: None,
@@ -3856,7 +3866,7 @@ mod tests {
     /// recognises the given user as the caller.  Mirrors the pattern used by
     /// the bitfield / share-token tests above (cache the AuthUser under the
     /// SHA-256 of the bearer token, then send `Authorization: Bearer …`).
-    async fn bearer_headers_for(
+    pub(crate) async fn bearer_headers_for(
         state: &Arc<AppState>, user: &AuthUser, raw_token: &str,
     ) -> axum::http::HeaderMap {
         let token_hash = auth::sha256_hex(raw_token);

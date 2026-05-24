@@ -48,6 +48,7 @@ pub mod trash;
 pub mod preview_handler;
 pub mod firewall_handler;
 pub mod post_access_handler;
+pub mod post_contributors_handler;
 pub mod space_role_handler;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
@@ -472,6 +473,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/spaces/{space}/{category}/posts/{slug}",
             get(posts::get_one),
+        )
+        .route(
+            "/spaces/{space}/{category}/posts/{slug}/contributors",
+            get(post_contributors_handler::list_for_post),
         )
         .route("/media", get(media::list))
         .route("/media/backends", get(media::list_backends))
