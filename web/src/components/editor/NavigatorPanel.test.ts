@@ -769,4 +769,66 @@ describe('NavigatorPanel — tree mode', () => {
     expect(w.find('[data-testid="nav-section-tree"]').exists()).toBe(false)
     expect(w.find('[data-testid="nav-section-categories"]').exists()).toBe(true)
   })
+
+  it('reloads tree-open state when space changes (no cross-space leak)', async () => {
+    // Regression for: `treeOpen` was initialised once at setup time, so a
+    // space switch left the previous space's open-state in place and the
+    // next toggle would persist polluted keys into the new space's storage.
+    const ls = createLocalStorageMock()
+    // docs: api collapsed
+    ls.setItem('sakka-nav-tree-open:docs',  JSON.stringify({ api: false }))
+    // other: api open (default; empty object is fine)
+    ls.setItem('sakka-nav-tree-open:other', JSON.stringify({}))
+    vi.stubGlobal('localStorage', ls)
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'docs', mode: 'tree' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // In docs: api is collapsed, so its children should NOT be rendered.
+    expect(w.find('[data-testid="nav-tree-node-api"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-auth"]').exists()).toBe(false)
+    expect(w.find('[data-testid="nav-tree-node-users"]').exists()).toBe(false)
+
+    // Switch to other — watch on spaceSlugRef should reload treeOpen.
+    await w.setProps({ spaceSlug: 'other' })
+    await flushPromises()
+
+    // In other: api defaults to open (no entry in storage), so children are visible.
+    expect(w.find('[data-testid="nav-tree-node-api"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-auth"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-users"]').exists()).toBe(true)
+
+    // Toggle api in other (collapse it). Persisted state for `other` must
+    // contain only api=false — never a leaked key from docs.
+    await w.find('[data-testid="nav-tree-toggle-api"]').trigger('click')
+    await flushPromises()
+
+    const stored = ls.getItem('sakka-nav-tree-open:other')
+    expect(stored).toBeTruthy()
+    const parsed = JSON.parse(stored!)
+    expect(parsed).toEqual({ api: false })
+
+    // docs' storage was never re-written by the other-space toggle.
+    expect(ls.getItem('sakka-nav-tree-open:docs')).toBe(JSON.stringify({ api: false }))
+  })
+
+  it('refuses to apply __proto__ pollution from tree-open storage', async () => {
+    const ls = createLocalStorageMock()
+    ls.setItem('sakka-nav-tree-open:docs', JSON.stringify({
+      __proto__: { polluted: true },
+      foo: false,
+    }))
+    vi.stubGlobal('localStorage', ls)
+
+    mount(NavigatorPanel, {
+      props: { spaceSlug: 'docs', mode: 'tree' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
 })

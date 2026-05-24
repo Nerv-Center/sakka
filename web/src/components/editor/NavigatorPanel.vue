@@ -236,6 +236,18 @@ function loadTreeOpen(): Record<string, boolean> {
 
 const treeOpen = reactive<Record<string, boolean>>(loadTreeOpen())
 
+// Reset treeOpen when the space changes. Without this, the reactive map
+// initialised at setup time would persist the previous space's open-state
+// into the new space — the next toggle would then write polluted keys into
+// the new space's localStorage entry. Matches the pattern used for
+// cache.refresh / refreshTemplates / loadCategories above.
+watch(spaceSlugRef, () => {
+  // delete-and-reassign preserves the reactive object identity so any
+  // bindings (e.g. TreeNode props) keep tracking the same object.
+  for (const k of Object.keys(treeOpen)) delete treeOpen[k]
+  Object.assign(treeOpen, loadTreeOpen())
+})
+
 function toggleTreeNode(slug: string) {
   treeOpen[slug] = !isTreeNodeOpen(slug)
   try { localStorage.setItem(TREE_OPEN_KEY.value, JSON.stringify(treeOpen)) } catch {}
