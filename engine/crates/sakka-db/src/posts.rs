@@ -342,6 +342,41 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         };
 
         upsert(pool, &row).await?;
+
+        // Reconcile wiki contributors from git log.  The git repo lives at
+        // content_dir's parent (the project_dir).  Sakka-mediated commits all
+        // carry the `sakka@localhost` author email — skip those because the
+        // web handler writes the correct rows directly.  Aggregate per
+        // identity so `record_edit_from_git` (MIN/MAX/MAX semantics) gets
+        // one call per (post, identity), not one per commit.
+        if let Some(project_dir) = content_dir.parent() {
+            let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+            if let Ok(commits) = sakka_git::log_for_path(project_dir, &rel) {
+                use std::collections::HashMap;
+                let mut by_identity: HashMap<String, (i64, i64, i64, Option<String>)> = HashMap::new();
+                for c in commits {
+                    if c.email == "sakka@localhost" { continue; }
+                    let entry = by_identity.entry(c.email.clone())
+                        .or_insert((c.timestamp, c.timestamp, 0, None));
+                    if c.timestamp < entry.0 { entry.0 = c.timestamp; }
+                    if c.timestamp > entry.1 { entry.1 = c.timestamp; }
+                    entry.2 += 1;
+                    if entry.3.is_none() && !c.author_name.is_empty() {
+                        entry.3 = Some(c.author_name.clone());
+                    }
+                }
+                for (identity, (first, last, count, name)) in by_identity {
+                    if let Err(e) = crate::post_contributors::record_edit_from_git(
+                        pool, space, category, slug,
+                        &identity, name.as_deref(),
+                        first, last, count,
+                    ).await {
+                        eprintln!("post_contributors sync failed for {}/{}/{} identity={}: {}",
+                                  space, category, slug, identity, e);
+                    }
+                }
+            }
+        }
     }
 
     // Delete DB rows for slugs no longer on disk.
@@ -1818,5 +1853,61 @@ mod tests {
             &q("SELECT parent_category FROM posts WHERE space='blog' AND slug='blog-guide'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(blog_row.0.as_deref(), Some("reference"));
+    }
+
+    #[tokio::test]
+    async fn sync_from_dir_writes_contributors_from_git_log() {
+        use std::process::Command;
+
+        let pool = crate::init_in_memory().await.unwrap();
+        let td = tempfile::tempdir().unwrap();
+        let project = td.path();
+
+        // Init a git repo in the project dir.
+        Command::new("git").args(["init", "-q"]).current_dir(project).status().unwrap();
+        Command::new("git").args(["config", "user.name",  "Sakka CMS"]).current_dir(project).status().unwrap();
+        Command::new("git").args(["config", "user.email", "sakka@localhost"]).current_dir(project).status().unwrap();
+        // Also set commit signing off in case the host has it on by default.
+        Command::new("git").args(["config", "commit.gpgsign", "false"]).current_dir(project).status().unwrap();
+
+        // Create a post on disk.
+        let post_dir = project.join("content").join("docs").join("general");
+        std::fs::create_dir_all(&post_dir).unwrap();
+        let post_path = post_dir.join("hello.typ");
+        std::fs::write(&post_path, "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\nbody\n").unwrap();
+
+        // First commit by Alice (an external git author).
+        Command::new("git").args(["add", "."]).current_dir(project).status().unwrap();
+        Command::new("git").args(["-c", "user.name=Alice", "-c", "user.email=alice@external.com",
+                                  "commit", "-q", "-m", "initial"])
+            .current_dir(project).status().unwrap();
+
+        // Second commit by the Sakka CMS marker.
+        std::fs::write(&post_path, "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\nupdated\n").unwrap();
+        Command::new("git").args(["add", "."]).current_dir(project).status().unwrap();
+        Command::new("git").args(["commit", "-q", "-m", "sakka edit"])
+            .current_dir(project).status().unwrap();
+
+        // Third commit by Bob (another external author).
+        std::fs::write(&post_path, "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\nupdated again\n").unwrap();
+        Command::new("git").args(["add", "."]).current_dir(project).status().unwrap();
+        Command::new("git").args(["-c", "user.name=Bob", "-c", "user.email=bob@external.com",
+                                  "commit", "-q", "-m", "follow-up"])
+            .current_dir(project).status().unwrap();
+
+        // Run sync — IMPORTANT: production callers pass `project.join("content")`,
+        // not `project` itself.  Match that.
+        let content_dir = project.join("content");
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        // Two non-Sakka contributors should be present; the Sakka commit must be skipped.
+        let rows = crate::post_contributors::list_for_post(&pool, "docs", "general", "hello").await.unwrap();
+        let identities: Vec<&str> = rows.iter().map(|r| r.identity.as_str()).collect();
+        assert!(identities.contains(&"alice@external.com"),
+                "alice should be tracked: got {:?}", identities);
+        assert!(identities.contains(&"bob@external.com"),
+                "bob should be tracked: got {:?}", identities);
+        assert!(!identities.contains(&"sakka@localhost"),
+                "Sakka CMS marker must be skipped: got {:?}", identities);
     }
 }
