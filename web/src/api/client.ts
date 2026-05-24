@@ -2,6 +2,7 @@ import type {
   SpaceInfo, CreateSpace, UpdateSpace,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost, BacklinkRef, PostLight,
+  ContributorsResponse, UserProfileResponse,
   TrashedPost,
   MediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
@@ -192,6 +193,42 @@ export function createPost(
     method: 'POST',
     body: JSON.stringify(data),
   })
+}
+
+/** Visible contributors for a single post, sorted by edit_count DESC. */
+export async function fetchContributors(
+  space:    string,
+  category: string,
+  slug:     string,
+): Promise<ContributorsResponse> {
+  const res = await fetch(
+    `${API_BASE}/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`,
+    { credentials: 'include' },
+  )
+  if (!res.ok) throw new Error(`fetchContributors failed: ${res.status}`)
+  return res.json()
+}
+
+/** Public profile for a federation identity. Throws `'not-found'` on 404. */
+export async function fetchUserProfile(identity: string): Promise<UserProfileResponse> {
+  const res = await fetch(
+    `${API_BASE}/users/${e(identity)}`,
+    { credentials: 'include' },
+  )
+  if (res.status === 404) throw new Error('not-found')
+  if (!res.ok) throw new Error(`fetchUserProfile failed: ${res.status}`)
+  return res.json()
+}
+
+/** Toggle the caller's public_contributions flag on their own profile. */
+export async function patchProfilePublicContributions(value: boolean): Promise<void> {
+  const res = await fetch(`${API_BASE}/profile`, {
+    method:      'PATCH',
+    credentials: 'include',
+    headers:     { 'Content-Type': 'application/json' },
+    body:        JSON.stringify({ public_contributions: value }),
+  })
+  if (!res.ok) throw new Error(`patchProfilePublicContributions failed: ${res.status}`)
 }
 
 export function updatePost(

@@ -93,6 +93,42 @@ export interface PostInfo {
   license?: string | null
   cover?: string | null
   modified?: number | null
+  /** Most recent visible contributor; null when no contributors or all opted out. */
+  last_editor?: Contributor | null
+}
+
+// --- Contributors / User profiles ---
+
+export interface Contributor {
+  identity:     string
+  user_id:      number | null
+  display_name: string
+  edit_count:   number
+  last_seen:    number   // unix seconds
+  is_local:     boolean
+}
+
+export interface ContributorsResponse {
+  contributors: Contributor[]
+  last_editor:  Contributor | null
+}
+
+export interface PostContribRef {
+  space:      string
+  category:   string
+  slug:       string
+  title:      string
+  last_seen:  number
+  edit_count: number
+}
+
+export interface UserProfileResponse {
+  identity:          string
+  user_id:           number | null
+  display_name:      string
+  is_local:          boolean
+  member_since:      number | null   // unix seconds, null for non-local
+  posts_contributed: PostContribRef[]
 }
 
 export interface PostEntry extends PostInfo {
