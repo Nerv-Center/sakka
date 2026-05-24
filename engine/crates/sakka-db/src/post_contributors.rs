@@ -160,15 +160,25 @@ mod tests {
     use super::*;
     use crate::init_in_memory;
 
+    /// Insert a user and return its auto-assigned id.  Tests bind real user
+    /// ids because `post_contributors.user_id REFERENCES users(id)` is enforced
+    /// by `PRAGMA foreign_keys=ON` in `init_in_memory`.
+    async fn make_user(pool: &Pool, username: &str) -> i64 {
+        crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
+            .await
+            .unwrap()
+    }
+
     #[tokio::test]
     async fn record_edit_inserts_new_row() {
         let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(1), Some("Alice"), 1000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
         let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].identity, "alice@example.com");
-        assert_eq!(rows[0].user_id, Some(1));
+        assert_eq!(rows[0].user_id, Some(uid));
         assert_eq!(rows[0].first_seen, 1000);
         assert_eq!(rows[0].last_seen, 1000);
         assert_eq!(rows[0].edit_count, 1);
@@ -177,10 +187,11 @@ mod tests {
     #[tokio::test]
     async fn record_edit_increments_count_on_repeat() {
         let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(1), Some("Alice"), 1000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(1), Some("Alice"), 2000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice"), 2000).await.unwrap();
         let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].first_seen, 1000, "first_seen should never move forward");
@@ -191,10 +202,11 @@ mod tests {
     #[tokio::test]
     async fn record_edit_keeps_existing_display_name_when_new_is_null() {
         let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(1), Some("Alice Smith"), 1000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice Smith"), 1000).await.unwrap();
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(1), None, 2000).await.unwrap();
+                    "alice@example.com", Some(uid), None, 2000).await.unwrap();
         let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
         assert_eq!(rows[0].display_name.as_deref(), Some("Alice Smith"));
     }
@@ -202,12 +214,13 @@ mod tests {
     #[tokio::test]
     async fn record_edit_never_demotes_user_id_to_null() {
         let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(7), Some("Alice"), 1000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
         record_edit(&pool, "docs", "general", "intro",
                     "alice@example.com", None, Some("Alice"), 2000).await.unwrap();
         let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
-        assert_eq!(rows[0].user_id, Some(7), "user_id must never be demoted to NULL");
+        assert_eq!(rows[0].user_id, Some(uid), "user_id must never be demoted to NULL");
     }
 
     #[tokio::test]
@@ -228,12 +241,15 @@ mod tests {
     #[tokio::test]
     async fn list_for_post_returns_ordered_by_last_seen_desc() {
         let pool = init_in_memory().await.unwrap();
+        let alice = make_user(&pool, "alice").await;
+        let bob   = make_user(&pool, "bob").await;
+        let carol = make_user(&pool, "carol").await;
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(1), Some("Alice"), 1000).await.unwrap();
+                    "alice@example.com", Some(alice), Some("Alice"), 1000).await.unwrap();
         record_edit(&pool, "docs", "general", "intro",
-                    "bob@example.com", Some(2), Some("Bob"), 3000).await.unwrap();
+                    "bob@example.com", Some(bob), Some("Bob"), 3000).await.unwrap();
         record_edit(&pool, "docs", "general", "intro",
-                    "carol@example.com", Some(3), Some("Carol"), 2000).await.unwrap();
+                    "carol@example.com", Some(carol), Some("Carol"), 2000).await.unwrap();
         let rows = list_for_post(&pool, "docs", "general", "intro").await.unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].identity, "bob@example.com",   "most recent first");
@@ -244,12 +260,13 @@ mod tests {
     #[tokio::test]
     async fn list_for_identity_returns_all_posts_a_user_has_edited() {
         let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
-                    "alice@example.com", Some(1), Some("Alice"), 1000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
         record_edit(&pool, "docs", "general", "deep-dive",
-                    "alice@example.com", Some(1), Some("Alice"), 2000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice"), 2000).await.unwrap();
         record_edit(&pool, "blog", "tech",    "post1",
-                    "alice@example.com", Some(1), Some("Alice"), 3000).await.unwrap();
+                    "alice@example.com", Some(uid), Some("Alice"), 3000).await.unwrap();
         let rows = list_for_identity(&pool, "alice@example.com").await.unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].slug, "post1");
