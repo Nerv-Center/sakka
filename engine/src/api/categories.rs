@@ -214,6 +214,18 @@ pub async fn update(
             eprintln!("DB rename_category failed: {}", e);
         }
 
+        // Phase-2 wiki: retarget any cross-category wiki children whose
+        // parent_category points at the old slug.  NOT in the same
+        // transaction as the rename itself — a crash between the two
+        // would leave children with a dangling parent_category until
+        // sync_from_dir reconciles.  Acceptable narrow window; matches
+        // the cascade_slug_rename pattern in posts.rs.
+        if let Err(e) = sakka_db::posts::cascade_category_rename(
+            &state.pool, &space, &slug, &new_slug,
+        ).await {
+            eprintln!("cascade_category_rename failed: {}", e);
+        }
+
         new_slug
     } else {
         slug.clone()
@@ -733,5 +745,203 @@ mod tests {
         let err = result.err().expect("should be rejected");
         assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
             "category create must return 403 for restricted space, got {}", err.0);
+    }
+
+    // ── cascade_category_rename wiring ────────────────────────────────
+
+    /// Renaming a category must retarget any cross-category wiki children
+    /// whose `parent_category` pointed at the old slug.  Without the
+    /// `cascade_category_rename` call in `update`, the child's
+    /// `parent_category` would dangle at "cat-a" until `sync_from_dir`
+    /// reconciles from frontmatter.
+    ///
+    /// Flow:
+    /// 1. Seed cat-a and cat-b in space "test".
+    /// 2. Seed `parent` in cat-a (top-level).
+    /// 3. Seed `child` in cat-b with parent_category="cat-a", parent_slug="parent".
+    /// 4. PATCH cat-a → rename to cat-a-v2.
+    /// 5. Verify child's parent_category is now "cat-a-v2".
+    #[tokio::test]
+    async fn category_rename_cascades_parent_category() {
+        use crate::api::auth::AuthUser;
+        use sakka_media as media;
+        use sakka_security::rate_limit::RateLimiter;
+        use std::time::Duration;
+
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let media_backends = media::create_backends(
+            &sakka_content::config::MediaConfig::default(), tmp.path(),
+        ).unwrap();
+        let state = Arc::new(crate::serve::AppState {
+            project_dir:       tmp.path().to_path_buf(),
+            output_dir:        tmp.path().join("public"),
+            api_token_hash:    None,
+            share_secret:      "test-share-secret".into(),
+            is_https:          false,
+            media_backends,
+            default_backend:   "local".into(),
+            rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
+            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
+            write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
+            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
+            session_cache:     Arc::new(crate::serve::SessionCache::new()),
+            pool: pool.clone(),
+            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(1)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
+            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn: {
+                let origin = url::Url::parse("http://localhost:8080").unwrap();
+                Arc::new(
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap().rp_name("Test").build().unwrap(),
+                )
+            },
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers:      Vec::new(),
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       None,
+            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
+            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
+                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
+                honeypot_ips: Default::default(),
+            })),
+            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
+            commit_queue: sakka_git::CommitQueue::spawn(tmp.path().to_path_buf(), std::time::Duration::from_millis(10)),
+            build_queue: crate::builder::BuildQueue::new(tmp.path().to_path_buf(), tmp.path().to_path_buf(), pool.clone()),
+        });
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "cascade_admin",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "test", "space-admin").await.unwrap();
+
+        // Seed the space
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "test".into(),
+            name: "Test".into(),
+            description: None,
+            theme: None,
+            space_type: "wiki".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_display: None,
+            cover_remix_id: None,
+            visibility: "public".into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+        }).await.unwrap();
+
+        // Seed cat-a and cat-b
+        for cat_slug in ["cat-a", "cat-b"] {
+            sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
+                space: "test".into(),
+                slug: cat_slug.into(),
+                name: cat_slug.into(),
+                description: None,
+                icon: None,
+                color: None,
+                sort_order: 0,
+            }).await.unwrap();
+
+            std::fs::create_dir_all(
+                tmp.path().join("content").join("test").join(cat_slug),
+            ).unwrap();
+        }
+
+        // Seed `parent` in cat-a (top-level, no parent)
+        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
+            space:           "test".into(),
+            category:        "cat-a".into(),
+            slug:            "parent".into(),
+            title:           "Parent".into(),
+            date:            "2026-01-01".into(),
+            summary:         None,
+            draft:           false,
+            sticky:          false,
+            visibility:      "public".into(),
+            publish_at:      None,
+            content_type:    "post".into(),
+            parent_category: None,
+            parent_slug:     None,
+            tags:            "[]".into(),
+            file_mtime:      0,
+            author_id:       None,
+            license:         None,
+            cover:           None,
+        }).await.unwrap();
+
+        // Seed `child` in cat-b with parent pointing at cat-a/parent
+        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
+            space:           "test".into(),
+            category:        "cat-b".into(),
+            slug:            "child".into(),
+            title:           "Child".into(),
+            date:            "2026-01-01".into(),
+            summary:         None,
+            draft:           false,
+            sticky:          false,
+            visibility:      "public".into(),
+            publish_at:      None,
+            content_type:    "post".into(),
+            parent_category: Some("cat-a".into()),
+            parent_slug:     Some("parent".into()),
+            tags:            "[]".into(),
+            file_mtime:      0,
+            author_id:       None,
+            license:         None,
+            cover:           None,
+        }).await.unwrap();
+
+        // PATCH cat-a → rename to "cat-a-v2" (driven by the name change).
+        let user = AuthUser { id: user_id, username: "cascade_admin".into(), role: "admin".into() };
+        let result = update(
+            State(state.clone()),
+            Extension(user),
+            Path(("test".into(), "cat-a".into())),
+            Json(UpdateCategory {
+                name: Some("cat-a-v2".into()),
+                description: None,
+                icon: None,
+                color: None,
+            }),
+        ).await;
+        assert!(result.is_ok(), "category rename must succeed: {:?}", result.err().map(|e| e.0));
+
+        // Verify the child's parent_category was retargeted to "cat-a-v2".
+        // children_of looks up by parent_category + parent_slug — if cascade
+        // ran, the child must now resolve under (cat-a-v2, parent), NOT
+        // (cat-a, parent).
+        let children = sakka_db::posts::children_of(
+            &state.pool, "test", "cat-a-v2", "parent",
+        ).await.expect("children_of must succeed");
+        assert!(
+            children.iter().any(|r| r.slug == "child"),
+            "cascade_category_rename must retarget child's parent_category to \
+             cat-a-v2; got children: {:?}",
+            children.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        );
+
+        // And the child must NOT appear under the old name anymore.
+        let stale = sakka_db::posts::children_of(
+            &state.pool, "test", "cat-a", "parent",
+        ).await.expect("children_of (old) must succeed");
+        assert!(
+            stale.is_empty(),
+            "no child must remain under the pre-rename parent_category; got: {:?}",
+            stale.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        );
     }
 }

@@ -239,6 +239,28 @@ pub async fn destroy(
     std::fs::remove_file(&trash_path)?;
     clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
 
+    // Phase-2 wiki: orphan any direct children that pointed at this post as
+    // parent. The DB row was removed at soft-delete time, but children's
+    // parent_slug column still holds the dangling reference — clear it now
+    // that the parent is gone for good, so children render as top-level.
+    // Soft-delete (trashing) deliberately does NOT call this, so restore
+    // can re-attach the subtree.
+    //
+    // Log-and-swallow (not `?`) to match the sibling pattern in
+    // `cascade_slug_rename` and `posts::delete` — by this point the file has
+    // already been purged from `.trash/`, so failing the response would leave
+    // the filesystem changed but the git commit unrun and the client unable
+    // to retry (404 on the next attempt). A `sync_from_dir` will reconcile
+    // dangling children later if the SQL fails.
+    if let Err(e) = sakka_db::posts::orphan_children(
+        &state.pool,
+        &space,
+        &category,
+        &slug,
+    ).await {
+        eprintln!("orphan_children after destroy failed: {}", e);
+    }
+
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
     super::commit_for_space(&state, &space, vec![rel], format!("Permanently delete {}/{}/{}", space, category, slug)).await;
 

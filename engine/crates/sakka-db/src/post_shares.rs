@@ -124,7 +124,7 @@ mod tests {
             title: "Test".into(), date: "2026-01-01".into(),
             summary: None, draft: true, sticky: false,
             visibility: "private".into(), publish_at: None,
-            content_type: "note".into(), parent: None,
+            content_type: "note".into(), parent_category: None, parent_slug: None,
             tags: "[]".into(), file_mtime: 0,
             author_id: Some(user_id), license: None, cover: None,
         }).await.unwrap();

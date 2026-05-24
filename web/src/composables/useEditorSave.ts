@@ -14,7 +14,8 @@ interface UseEditorSaveOptions {
   publishAt: Ref<string | null>
   visibility: Ref<string>
   sticky: Ref<boolean>
-  parent: Ref<string | null>
+  parentCategory: Ref<string | null>
+  parentSlug: Ref<string | null>
   license: Ref<string | null>
   cover: Ref<string | null>
   slug: Ref<string>
@@ -86,7 +87,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           publish_at: opts.publishAt.value ?? '',
           visibility: opts.visibility.value,
           sticky: opts.sticky.value,
-          parent: opts.parent.value ?? undefined,
+          parent_category: opts.parentCategory.value ?? undefined,
+          parent_slug: opts.parentSlug.value ?? undefined,
           license: opts.license.value ?? undefined,
           cover: opts.cover.value ?? undefined,
         })
@@ -108,7 +110,8 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           publish_at: opts.publishAt.value ?? undefined,
           visibility: opts.visibility.value,
           sticky: opts.sticky.value,
-          parent: opts.parent.value ?? undefined,
+          parent_category: opts.parentCategory.value ?? undefined,
+          parent_slug: opts.parentSlug.value ?? undefined,
           license: opts.license.value ?? undefined,
           cover: opts.cover.value ?? undefined,
         })

@@ -87,6 +87,8 @@ function makeNotes(count = 3): PostLight[] {
     category_slug: `cat-${i % 2}`,
     updated_at: Date.now() - i * 1000,
     tags: [],
+    parent_category: null,
+    parent_slug: null,
   }))
 }
 
@@ -710,5 +712,123 @@ describe('NavigatorPanel — Today\'s note button', () => {
 
     // Still navigates
     expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/\/daily\/\d{4}-\d{2}-\d{2}$/))
+  })
+})
+
+describe('NavigatorPanel — tree mode', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createLocalStorageMock())
+    mockNotes.value = [
+      // root: api  →  auth, users  →  auth's child: login
+      { slug: 'api',   title: 'API',   category_slug: 'reference', updated_at: 0, tags: [], parent_category: null,         parent_slug: null },
+      { slug: 'auth',  title: 'Auth',  category_slug: 'reference', updated_at: 0, tags: [], parent_category: 'reference',  parent_slug: 'api' },
+      { slug: 'users', title: 'Users', category_slug: 'reference', updated_at: 0, tags: [], parent_category: 'reference',  parent_slug: 'api' },
+      { slug: 'login', title: 'Login', category_slug: 'reference', updated_at: 0, tags: [], parent_category: 'reference',  parent_slug: 'auth' },
+    ]
+    mockListCategories.mockResolvedValue([])
+    mockListPostsLight.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders tree section in mode="tree" (replacing Categories)', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'docs', mode: 'tree' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-section-tree"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-section-categories"]').exists()).toBe(false)
+  })
+
+  it('renders nested children under their parent in tree mode', async () => {
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'docs', mode: 'tree' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-tree-node-api"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-auth"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-users"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-login"]').exists()).toBe(true)
+  })
+
+  it('defaults to flat mode (current behavior unchanged for notes)', async () => {
+    mockListCategories.mockResolvedValue([{ slug: 'reference', name: 'Reference' }])
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'docs' /* no mode prop = flat */ },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(w.find('[data-testid="nav-section-tree"]').exists()).toBe(false)
+    expect(w.find('[data-testid="nav-section-categories"]').exists()).toBe(true)
+  })
+
+  it('reloads tree-open state when space changes (no cross-space leak)', async () => {
+    // Regression for: `treeOpen` was initialised once at setup time, so a
+    // space switch left the previous space's open-state in place and the
+    // next toggle would persist polluted keys into the new space's storage.
+    const ls = createLocalStorageMock()
+    // docs: api collapsed
+    ls.setItem('sakka-nav-tree-open:docs',  JSON.stringify({ api: false }))
+    // other: api open (default; empty object is fine)
+    ls.setItem('sakka-nav-tree-open:other', JSON.stringify({}))
+    vi.stubGlobal('localStorage', ls)
+
+    const w = mount(NavigatorPanel, {
+      props: { spaceSlug: 'docs', mode: 'tree' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    // In docs: api is collapsed, so its children should NOT be rendered.
+    expect(w.find('[data-testid="nav-tree-node-api"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-auth"]').exists()).toBe(false)
+    expect(w.find('[data-testid="nav-tree-node-users"]').exists()).toBe(false)
+
+    // Switch to other — watch on spaceSlugRef should reload treeOpen.
+    await w.setProps({ spaceSlug: 'other' })
+    await flushPromises()
+
+    // In other: api defaults to open (no entry in storage), so children are visible.
+    expect(w.find('[data-testid="nav-tree-node-api"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-auth"]').exists()).toBe(true)
+    expect(w.find('[data-testid="nav-tree-node-users"]').exists()).toBe(true)
+
+    // Toggle api in other (collapse it). Persisted state for `other` must
+    // contain only api=false — never a leaked key from docs.
+    await w.find('[data-testid="nav-tree-toggle-api"]').trigger('click')
+    await flushPromises()
+
+    const stored = ls.getItem('sakka-nav-tree-open:other')
+    expect(stored).toBeTruthy()
+    const parsed = JSON.parse(stored!)
+    expect(parsed).toEqual({ api: false })
+
+    // docs' storage was never re-written by the other-space toggle.
+    expect(ls.getItem('sakka-nav-tree-open:docs')).toBe(JSON.stringify({ api: false }))
+  })
+
+  it('refuses to apply __proto__ pollution from tree-open storage', async () => {
+    const ls = createLocalStorageMock()
+    ls.setItem('sakka-nav-tree-open:docs', JSON.stringify({
+      __proto__: { polluted: true },
+      foo: false,
+    }))
+    vi.stubGlobal('localStorage', ls)
+
+    mount(NavigatorPanel, {
+      props: { spaceSlug: 'docs', mode: 'tree' },
+      global: globalPlugins,
+    })
+    await flushPromises()
+
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
   })
 })

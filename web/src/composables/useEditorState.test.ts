@@ -170,7 +170,8 @@ describe('loadPost', () => {
     publish_at: '2026-06-01T00:00:00Z',
     visibility: 'private',
     sticky: true,
-    parent: 'parent-post',
+    parent_category: 'guides',
+    parent_slug: 'parent-post',
     license: 'MIT',
     cover: '/media/cover.webp',
     body: '# Hello\n\nBody text',
@@ -188,7 +189,8 @@ describe('loadPost', () => {
     expect(state.publishAt.value).toBe('2026-06-01T00:00:00Z')
     expect(state.visibility.value).toBe('private')
     expect(state.sticky.value).toBe(true)
-    expect(state.parent.value).toBe('parent-post')
+    expect(state.parentCategory.value).toBe('guides')
+    expect(state.parentSlug.value).toBe('parent-post')
     expect(state.license.value).toBe('MIT')
     expect(state.cover.value).toBe('/media/cover.webp')
   })
@@ -217,7 +219,8 @@ describe('loadPost', () => {
     expect(state.publishAt.value).toBeNull()
     expect(state.visibility.value).toBe('public')
     expect(state.sticky.value).toBe(false)
-    expect(state.parent.value).toBeNull()
+    expect(state.parentCategory.value).toBeNull()
+    expect(state.parentSlug.value).toBeNull()
     expect(state.license.value).toBeNull()
     expect(state.cover.value).toBeNull()
   })
@@ -244,7 +247,8 @@ describe('reset', () => {
     state.publishAt.value = '2026-06-01T00:00:00Z'
     state.visibility.value = 'private'
     state.sticky.value = true
-    state.parent.value = 'parent'
+    state.parentCategory.value = 'guides'
+    state.parentSlug.value = 'parent'
     state.license.value = 'MIT'
     state.cover.value = '/cover.webp'
     state.allSpaces.value = [{ slug: 's', name: 'S', description: null, theme: null, space_type: 'blog', layout: null, cover: null, cover_display: null, visibility: 'public', default_visibility: null, default_license: null }]
@@ -270,7 +274,8 @@ describe('reset', () => {
     expect(state.publishAt.value).toBeNull()
     expect(state.visibility.value).toBe('public')
     expect(state.sticky.value).toBe(false)
-    expect(state.parent.value).toBeNull()
+    expect(state.parentCategory.value).toBeNull()
+    expect(state.parentSlug.value).toBeNull()
     expect(state.license.value).toBeNull()
     expect(state.cover.value).toBeNull()
     expect(state.allSpaces.value).toEqual([])

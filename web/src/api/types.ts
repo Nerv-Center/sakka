@@ -88,7 +88,8 @@ export interface PostInfo {
   publish_at: string | null
   visibility: string
   sticky: boolean
-  parent?: string | null
+  parent_category?: string | null
+  parent_slug?: string | null
   license?: string | null
   cover?: string | null
   modified?: number | null
@@ -121,6 +122,10 @@ export interface PostLight {
   category_slug: string
   updated_at: number
   tags: string[]
+  /** Wiki hierarchy: parent's category within this space. null = top-level. */
+  parent_category: string | null
+  /** Wiki hierarchy: parent's slug. null = top-level. */
+  parent_slug: string | null
 }
 
 export interface CreatePost {
@@ -133,7 +138,8 @@ export interface CreatePost {
   publish_at?: string
   visibility?: string
   sticky?: boolean
-  parent?: string
+  parent_category?: string | null
+  parent_slug?: string | null
   license?: string
   cover?: string
 }
@@ -150,7 +156,8 @@ export interface UpdatePost {
   publish_at?: string
   visibility?: string
   sticky?: boolean
-  parent?: string
+  parent_category?: string | null
+  parent_slug?: string | null
   license?: string
   cover?: string
 }

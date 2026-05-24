@@ -508,7 +508,7 @@ impl ContentGraph {
         result
     }
 
-    /// Returns all content in a space whose `parent` field matches `parent_slug`.
+    /// Returns all content in a space whose `parent_slug` field matches the given slug.
     /// Pass `None` to get root-level pages (no parent set).
     /// Results are sorted alphabetically by title.
     pub fn children_of(
@@ -523,7 +523,7 @@ impl ContentGraph {
                     continue;
                 }
                 if let NodeKind::Content(data) = &self.graph[e.target()]
-                    && data.frontmatter.parent.as_deref() == parent_slug {
+                    && data.frontmatter.parent_slug.as_deref() == parent_slug {
                         result.push((ContentId(e.target()), data));
                     }
             }
@@ -717,7 +717,8 @@ mod tests {
             publish_at: None,
             visibility: "public".to_string(),
             sticky: false,
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             license: None,
             cover: None,
         }
@@ -839,7 +840,8 @@ mod tests {
             publish_at: None,
             visibility: "public".to_string(),
             sticky: false,
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             license: None,
             cover: None,
         };
@@ -979,7 +981,7 @@ mod tests {
 
         // Add a "zebra" root page and a child page that references goku as parent
         let mut fm_zebra = make_frontmatter("Zebra", "2026-01-10");
-        fm_zebra.parent = None; // root
+        fm_zebra.parent_slug = None; // root
 
         let zebra = g.graph.add_node(NodeKind::Content(ContentData {
             slug: "zebra".to_string(),
@@ -990,7 +992,7 @@ mod tests {
         g.graph.add_edge(cat_id.0, zebra, EdgeKind::Contains);
 
         let mut fm_child = make_frontmatter("Child of Goku", "2026-01-11");
-        fm_child.parent = Some("goku".to_string());
+        fm_child.parent_slug = Some("goku".to_string());
 
         let child = g.graph.add_node(NodeKind::Content(ContentData {
             slug: "goku-child".to_string(),
@@ -1013,7 +1015,7 @@ mod tests {
         // Alphabetical by title within children
         let a_child: String = {
             let mut fm = make_frontmatter("Alpha", "2026-01-12");
-            fm.parent = Some("goku".to_string());
+            fm.parent_slug = Some("goku".to_string());
             let idx = g.graph.add_node(NodeKind::Content(ContentData {
                 slug: "alpha".to_string(),
                 frontmatter: fm,

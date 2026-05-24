@@ -54,9 +54,16 @@ pub struct Frontmatter {
     pub visibility: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub sticky: bool,
-    /// Wiki hierarchy: slug of the parent page within this space.
+    /// Wiki hierarchy: category of the parent page (within this space).
+    /// NULL = top-level OR legacy frontmatter that predates the cross-category
+    /// extension (in which case `parent_slug` is interpreted as same-category).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub parent: Option<String>,
+    pub parent_category: Option<String>,
+    /// Wiki hierarchy: slug of the parent page within parent_category (or the
+    /// current row's category when parent_category is NULL — legacy compat).
+    /// Reads from either `parent_slug =` or the legacy `parent =` key.
+    #[serde(skip_serializing_if = "Option::is_none", alias = "parent")]
+    pub parent_slug: Option<String>,
     /// Content license (e.g. "CC-BY-4.0"). None = use site default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
@@ -268,7 +275,8 @@ Content"#;
             publish_at: None,
             visibility: "public".to_string(),
             sticky: false,
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             license: None,
             cover: None,
         };
@@ -276,13 +284,16 @@ Content"#;
         assert!(!serialized.contains("publish_at"), "publish_at=None should not appear");
         assert!(!serialized.contains("visibility"), "visibility=public should not appear");
         assert!(!serialized.contains("sticky"), "sticky=false should not appear");
-        assert!(!serialized.contains("parent"), "parent=None should not appear");
+        assert!(!serialized.contains("parent_slug"), "parent_slug=None should not appear");
+        assert!(!serialized.contains("parent_category"), "parent_category=None should not appear");
         assert!(!serialized.contains("license"), "license=None should not appear");
         assert!(!serialized.contains("cover"), "cover=None should not appear");
     }
 
     #[test]
     fn test_parent_round_trip() {
+        // Legacy `parent =` key is read via serde alias into parent_slug.
+        // On serialization it is written as `parent_slug =` (canonical key).
         let raw = r#"---
 title = "Child Page"
 date = "2026-01-01"
@@ -291,12 +302,12 @@ parent = "overview"
 
 Content"#;
         let (fm, _) = parse_frontmatter(raw).unwrap();
-        assert_eq!(fm.parent.as_deref(), Some("overview"));
+        assert_eq!(fm.parent_slug.as_deref(), Some("overview"));
 
         let serialized = fm.serialize_with_body("Content").unwrap();
-        assert!(serialized.contains("parent"), "parent should appear in TOML");
+        assert!(serialized.contains("parent_slug"), "parent_slug should appear in TOML after rename");
         let (fm2, _) = parse_frontmatter(&serialized).unwrap();
-        assert_eq!(fm2.parent, fm.parent);
+        assert_eq!(fm2.parent_slug, fm.parent_slug);
     }
 
     #[test]
@@ -315,7 +326,8 @@ Content"#;
             publish_at: Some("2026-06-01T12:00:00Z".to_string()),
             visibility: "unlisted".to_string(),
             sticky: true,
-            parent: None,
+            parent_category: None,
+            parent_slug: None,
             license: None,
             cover: None,
         };
@@ -348,6 +360,44 @@ Content"#;
         let raw = "---\ntitle = \"Basic\"\ndate = \"2026-01-01\"\n---\nContent";
         let (fm, _) = parse_frontmatter(raw).unwrap();
         assert!(fm.cover.is_none());
+    }
+
+    #[test]
+    fn test_parent_category_and_slug_round_trip() {
+        let raw = r#"---
+title = "Sessions"
+date = "2026-05-23"
+parent_category = "reference"
+parent_slug = "api"
+---
+
+Body here.
+"#;
+        let (fm, _body) = parse_frontmatter(raw).expect("parse");
+        assert_eq!(fm.parent_category.as_deref(), Some("reference"));
+        assert_eq!(fm.parent_slug.as_deref(), Some("api"));
+
+        let serialized = fm.serialize_with_body("Body here.").expect("serialize");
+        assert!(serialized.contains("parent_category = \"reference\""));
+        assert!(serialized.contains("parent_slug = \"api\""));
+    }
+
+    #[test]
+    fn test_legacy_parent_alias() {
+        // Backward compat: files written before phase 2 used `parent = "..."` for
+        // the slug, with no category (parent assumed same category). Serde alias
+        // lets us still read those.
+        let raw = r#"---
+title = "Old Style"
+date = "2026-04-01"
+parent = "overview"
+---
+
+Body.
+"#;
+        let (fm, _body) = parse_frontmatter(raw).expect("parse");
+        assert_eq!(fm.parent_slug.as_deref(), Some("overview"));
+        assert_eq!(fm.parent_category, None);  // legacy didn't carry category
     }
 
     mod proptests {

@@ -26,7 +26,7 @@ function fakeContext(text: string, pos: number): CompletionContext {
 // ---------------------------------------------------------------------------
 
 function note(slug: string, title: string, updatedAt = 1000): PostLight {
-  return { slug, title, category_slug: 'general', updated_at: updatedAt }
+  return { slug, title, category_slug: 'general', updated_at: updatedAt, tags: [], parent_category: null, parent_slug: null }
 }
 
 function makeSource(notes: PostLight[], onCreateNew?: (q: string) => Promise<{ slug: string } | null>) {

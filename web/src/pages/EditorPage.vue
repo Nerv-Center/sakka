@@ -47,6 +47,7 @@ import EditorSidebar from '@/components/editor/EditorSidebar.vue'
 import { useEditorTabs } from '@/composables/useEditorTabs'
 import { useEditorKind } from '@/composables/useEditorKind'
 import { useNotesEditor } from '@/composables/useNotesEditor'
+import { useWikiHierarchy } from '@/composables/useWikiHierarchy'
 import NavigatorPanel from '@/components/editor/NavigatorPanel.vue'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
@@ -62,7 +63,7 @@ const {
   postId,
   title, summary, tags, selectedSpace, selectedCategory,
   customSlug, slugManuallyEdited, slugEditing, slug, date,
-  draft, body, versionNote, publishAt, visibility, sticky, parent, license, cover,
+  draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
   allSpaces, categories, allTags,
   isNew, isEditing, effectiveSlug, postStatus, init: initState, loadPost, reset: resetState,
 } = es
@@ -71,7 +72,7 @@ const {
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   title.value, body.value, tags.value, summary.value,
   draft.value, date.value, publishAt.value, visibility.value,
-  sticky.value, parent.value, customSlug.value, license.value, cover.value,
+  sticky.value, parentCategory.value, parentSlug.value, customSlug.value, license.value, cover.value,
   selectedSpace.value, selectedCategory.value,
 ])
 
@@ -107,6 +108,30 @@ const {
   navigatorOpen,
   navigatorSearch,
 } = useNotesEditor({ selectedSpace, selectedCategory })
+
+// --- Wiki-mode hierarchy (breadcrumbs + tree navigation source) ---
+// Derived entirely from the existing useSpaceNotesCache — no extra fetches.
+// Effective chain depth is hard-capped at 32 hops inside the composable as
+// a cycle defense; the engine also rejects cycle-creating saves server-side.
+const { ancestors: wikiAncestors } = useWikiHierarchy(selectedSpace)
+
+const breadcrumbsForCurrent = computed(() => {
+  if (!isWikiMode.value || !selectedCategory.value || !effectiveSlug.value) return []
+  const chain = wikiAncestors(selectedCategory.value, effectiveSlug.value).value
+  return chain.map((post, i) => ({
+    slug: post.slug,
+    label: post.title || post.slug,
+    current: i === chain.length - 1,
+  }))
+})
+
+function onNavigateToCrumb(slug: string) {
+  const chain = wikiAncestors(selectedCategory.value, effectiveSlug.value).value
+  const target = chain.find(p => p.slug === slug)
+  if (target) {
+    router.push(`/write/${selectedSpace.value}/${target.category_slug}/${target.slug}`)
+  }
+}
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
 const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
@@ -305,7 +330,7 @@ const {
   saveDraft, publish, schedule, updatePublished, handleDelete,
 } = useEditorSave({
   title, summary, tags, body, draft, date, versionNote,
-  publishAt, visibility, sticky, parent, license, cover,
+  publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
   slug, customSlug, slugEditing, slugManuallyEdited,
   selectedSpace, selectedCategory, effectiveSlug,
   isEditing, postStatus, error,
@@ -923,7 +948,7 @@ onBeforeUnmount(() => {
 // live-mode backend autosave both ride the same debounce — typing a title
 // or editing tags should flush to the backend in live mode, not just the
 // body changes.
-watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover], () => {
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
   if (!ready) return
   scheduleAutosave()
   liveBackendAutosave.schedule()
@@ -990,6 +1015,7 @@ async function loadHistory() {
         :space-slug="selectedSpace"
         :current-slug="effectiveSlug"
         :search-query="navigatorSearch"
+        :mode="isWikiMode ? 'tree' : 'flat'"
       />
     </EditorSidebar>
 
@@ -1068,9 +1094,11 @@ async function loadHistory() {
       :tags="tags"
       :body="body"
       :updated-at="noteUpdatedAt"
+      :breadcrumbs="breadcrumbsForCurrent"
       @update:title="title = $event"
       @update:tags="tags = $event"
       @navigate-to-tag="onNavigateToTag"
+      @navigate-to-crumb="onNavigateToCrumb"
     />
     <ManuscriptHead
       v-else

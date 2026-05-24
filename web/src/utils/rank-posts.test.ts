@@ -3,7 +3,7 @@ import { scorePost, rankPosts, rankPostsByTag } from './rank-posts'
 import type { PostLight } from '@/api/types'
 
 function note(slug: string, title: string, tags: string[] = []): PostLight {
-  return { slug, title, category_slug: 'general', updated_at: 1000, tags }
+  return { slug, title, category_slug: 'general', updated_at: 1000, tags, parent_category: null, parent_slug: null }
 }
 
 describe('scorePost', () => {
@@ -119,7 +119,7 @@ describe('rankPostsByTag', () => {
   })
 
   it('tolerates a post with undefined tags (defensive)', () => {
-    const wonky = [{ slug: 'x', title: 'X', category_slug: 'g', updated_at: 1, tags: undefined as unknown as string[] }]
+    const wonky = [{ slug: 'x', title: 'X', category_slug: 'g', updated_at: 1, tags: undefined as unknown as string[], parent_category: null, parent_slug: null }]
     expect(() => rankPostsByTag(wonky, 'rust')).not.toThrow()
     expect(rankPostsByTag(wonky, 'rust')).toEqual([])
   })
