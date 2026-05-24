@@ -16,6 +16,9 @@ function makeNotes(overrides: Partial<PostLight>[] = []): PostLight[] {
     title: o.title ?? `Note ${i}`,
     category_slug: o.category_slug ?? 'general',
     updated_at: o.updated_at ?? 1000 - i,
+    tags: o.tags ?? [],
+    parent_category: o.parent_category ?? null,
+    parent_slug: o.parent_slug ?? null,
   }))
 }
 

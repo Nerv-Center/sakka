@@ -99,7 +99,7 @@ function buildTree(posts: PostEntry[]): TreeNode[] {
   const childrenOf = new Map<string | null, PostEntry[]>()
 
   for (const post of posts) {
-    const parentKey = post.parent && slugSet.has(post.parent) ? post.parent : null
+    const parentKey = post.parent_slug && slugSet.has(post.parent_slug) ? post.parent_slug : null
     if (!childrenOf.has(parentKey)) childrenOf.set(parentKey, [])
     childrenOf.get(parentKey)!.push(post)
   }

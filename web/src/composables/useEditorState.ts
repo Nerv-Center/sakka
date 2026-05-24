@@ -20,7 +20,8 @@ const versionNote = ref('')
 const publishAt = ref<string | null>(null)
 const visibility = ref('public')
 const sticky = ref(false)
-const parent = ref<string | null>(null)
+const parentCategory = ref<string | null>(null)
+const parentSlug = ref<string | null>(null)
 const license = ref<string | null>(null)
 const cover = ref<string | null>(null)
 
@@ -84,7 +85,8 @@ export function useEditorState() {
     publishAt.value = post.publish_at ?? null
     visibility.value = post.visibility ?? 'public'
     sticky.value = post.sticky ?? false
-    parent.value = post.parent ?? null
+    parentCategory.value = post.parent_category ?? null
+    parentSlug.value = post.parent_slug ?? null
     license.value = post.license ?? null
     cover.value = post.cover ?? null
   }
@@ -108,7 +110,8 @@ export function useEditorState() {
     publishAt.value = null
     visibility.value = 'public'
     sticky.value = false
-    parent.value = null
+    parentCategory.value = null
+    parentSlug.value = null
     license.value = null
     cover.value = null
     allSpaces.value = []
@@ -123,7 +126,7 @@ export function useEditorState() {
     // Form state
     title, summary, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
-    draft, body, versionNote, publishAt, visibility, sticky, parent, license, cover,
+    draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     // Reference data
     allSpaces, categories, allTags, siteConfig,
     // Editor instance (for blocks that need to manipulate the document)

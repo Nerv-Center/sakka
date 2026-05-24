@@ -87,6 +87,8 @@ function makeNotes(count = 3): PostLight[] {
     category_slug: `cat-${i % 2}`,
     updated_at: Date.now() - i * 1000,
     tags: [],
+    parent_category: null,
+    parent_slug: null,
   }))
 }
 

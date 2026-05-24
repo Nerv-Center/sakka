@@ -57,7 +57,7 @@ function mkSpace(slug: string, space_type: string): SpaceInfo {
 }
 
 function mkNote(slug: string, title = slug, category_slug = 'notes'): PostLight {
-  return { slug, title, category_slug, updated_at: 0 }
+  return { slug, title, category_slug, updated_at: 0, tags: [], parent_category: null, parent_slug: null }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

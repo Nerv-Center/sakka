@@ -23,7 +23,8 @@ interface UseEditorSaveOptions {
   publishAt: Ref<string | null>
   visibility: Ref<string>
   sticky: Ref<boolean>
-  parent: Ref<string | null>
+  parentCategory: Ref<string | null>
+  parentSlug: Ref<string | null>
   license: Ref<string | null>
   cover: Ref<string | null>
   slug: Ref<string>
@@ -59,7 +60,8 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     publishAt: ref(null),
     visibility: ref('public'),
     sticky: ref(false),
-    parent: ref(null),
+    parentCategory: ref(null),
+    parentSlug: ref(null),
     license: ref(null),
     cover: ref(null),
     slug: ref(''),

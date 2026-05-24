@@ -10,7 +10,7 @@ const {
   selectedSpace, selectedCategory, customSlug, slug,
   slugManuallyEdited, slugEditing, isEditing, isNew,
   allSpaces, categories, effectiveSlug, clientSlugify, title,
-  parent,
+  parentCategory, parentSlug,
 } = useEditorState()
 
 const showNewCategory = ref(false)
@@ -62,9 +62,20 @@ watch([() => selectedSpace.value, () => selectedCategory.value], () => {
   else spacePages.value = []
 }, { immediate: true })
 
+// The picker only lists pages in the current space+category, so the picked
+// parent's category equals the post's category. Storing both fields keeps the
+// payload aligned with the engine's parent_category + parent_slug pair.
 const parentModel = computed({
-  get: () => parent.value ?? '',
-  set: (v: string) => { parent.value = v || null },
+  get: () => parentSlug.value ?? '',
+  set: (v: string) => {
+    if (v) {
+      parentCategory.value = selectedCategory.value || null
+      parentSlug.value = v
+    } else {
+      parentCategory.value = null
+      parentSlug.value = null
+    }
+  },
 })
 
 // --- Category creation ---

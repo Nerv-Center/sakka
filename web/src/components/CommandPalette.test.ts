@@ -65,7 +65,7 @@ function makeSpace(slug: string, name: string, type: string): SpaceInfo {
 }
 
 function makeNote(slug: string, title: string, category = 'general', updated_at = 1000): PostLight {
-  return { slug, title, category_slug: category, updated_at, tags: [] }
+  return { slug, title, category_slug: category, updated_at, tags: [], parent_category: null, parent_slug: null }
 }
 
 const blogSpace   = makeSpace('blog',    'My Blog', 'blog')
