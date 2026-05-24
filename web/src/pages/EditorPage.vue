@@ -48,6 +48,7 @@ import { useEditorTabs } from '@/composables/useEditorTabs'
 import { useEditorKind } from '@/composables/useEditorKind'
 import { useNotesEditor } from '@/composables/useNotesEditor'
 import { useWikiHierarchy } from '@/composables/useWikiHierarchy'
+import { useContributors } from '@/composables/useContributors'
 import NavigatorPanel from '@/components/editor/NavigatorPanel.vue'
 import AttachmentsTab from '@/components/editor/AttachmentsTab.vue'
 import VersionsTab from '@/components/editor/VersionsTab.vue'
@@ -131,6 +132,27 @@ function onNavigateToCrumb(slug: string) {
   if (target) {
     router.push(`/write/${selectedSpace.value}/${target.category_slug}/${target.slug}`)
   }
+}
+
+// --- Wiki-mode contributors (avatar stack + "edited by" line) ---
+// Visibility is gated server-side by each contributor's opt-in flag; the
+// frontend just renders whatever the API hands back.
+const {
+  contributors: wikiContributors,
+  lastEditor:   wikiLastEditor,
+  refresh:      refreshContributors,
+} = useContributors(selectedSpace, selectedCategory, effectiveSlug)
+
+// Re-fetch on space / category / slug change AND on every save (live mode
+// autosave can write a new contributor row).
+watch([selectedSpace, selectedCategory, effectiveSlug, isWikiMode], () => {
+  if (isWikiMode.value && effectiveSlug.value) {
+    refreshContributors()
+  }
+})
+
+function onNavigateToAuthor(identity: string) {
+  router.push(`/u/${encodeURIComponent(identity)}`)
 }
 
 const { activeTab, setTab } = useEditorTabs(route as any, router)
@@ -345,6 +367,9 @@ const {
     loadHistory()
     // Keep notes cache fresh after any save so [[ autocomplete sees the latest titles/slugs
     if (isLiveMode.value) notesCache.refresh(true)
+    // Re-pull contributors — a save may have added the current user as a
+    // new row (or refreshed last_seen / edit_count).
+    if (isWikiMode.value && effectiveSlug.value) refreshContributors()
   },
 })
 
@@ -1095,10 +1120,13 @@ async function loadHistory() {
       :body="body"
       :updated-at="noteUpdatedAt"
       :breadcrumbs="breadcrumbsForCurrent"
+      :edited-by="wikiLastEditor?.display_name ?? null"
+      :contributors="wikiContributors.map(c => ({ username: c.identity, displayName: c.display_name }))"
       @update:title="title = $event"
       @update:tags="tags = $event"
       @navigate-to-tag="onNavigateToTag"
       @navigate-to-crumb="onNavigateToCrumb"
+      @navigate-to-author="onNavigateToAuthor"
     />
     <ManuscriptHead
       v-else

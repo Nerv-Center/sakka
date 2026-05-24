@@ -173,6 +173,20 @@ describe('WikiPageHead — contributors', () => {
     expect(more.exists()).toBe(true)
     expect(more.text()).toBe('+3')
   })
+
+  it('emits navigate-to-author with the username when an avatar is clicked', async () => {
+    const w = mount(WikiPageHead, {
+      props: makeProps({
+        contributors: [
+          { username: 'alice', displayName: 'Alice Liu' },
+        ],
+      }),
+      global: { plugins: [i18n] },
+    })
+    await w.find('[data-testid="wikihead-contrib-alice"]').trigger('click')
+    expect(w.emitted()['navigate-to-author']).toBeTruthy()
+    expect(w.emitted()['navigate-to-author']![0]).toEqual(['alice'])
+  })
 })
 
 describe('WikiPageHead — edited-by link', () => {

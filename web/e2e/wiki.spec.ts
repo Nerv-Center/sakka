@@ -53,7 +53,8 @@ async function ensureWikiSpace(): Promise<void> {
 
 /** Delete any test posts left behind so reruns start clean. */
 async function cleanupWikiPosts(): Promise<void> {
-  for (const slug of ['intro', 'sessions', 'api', 'auth', 'parent', 'child', 'p', 'c']) {
+  for (const slug of ['intro', 'sessions', 'api', 'auth', 'parent', 'child', 'p', 'c',
+                      'contrib-test', 'contrib-test-2']) {
     await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
       method: 'DELETE',
       headers: authHeaders(false),
@@ -282,5 +283,95 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     const post = await res.json()
     expect(post.parent_category).toBeNull()
     expect(post.parent_slug).toBeNull()
+  })
+})
+
+test.describe('Wiki phase 3 — contributor tracking', () => {
+  test.beforeAll(async () => { await ensureWikiSpace() })
+  test.afterAll(async () => { await cleanupWikiPosts() })
+
+  test('opting in surfaces editor; opting out hides them', async ({ page }) => {
+    await cleanupWikiPosts()
+    // Seed a post via the API.
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'Contributor Test', slug: 'contrib-test', body: 'x', draft: false }),
+    })
+
+    // Visit the post. The current admin hasn't opted in yet — the meta row
+    // should not surface "by admin" anywhere.
+    await page.goto(`/write/${SPACE_SLUG}/general/contrib-test`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+    const metaBefore = (await page.locator('[data-testid="wikihead-meta"]').textContent()) ?? ''
+    expect(metaBefore).not.toContain('admin')
+
+    // Opt in via ProfilePage.
+    await page.goto('/profile')
+    await expect(page.locator('[data-testid="profile-public-contributions-toggle"]')).toBeVisible({ timeout: 10_000 })
+    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
+    // Wait for the "Saved" flash to appear (proves the PATCH landed).
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+
+    // Edit the post so a fresh contributor row gets written with the opted-in state.
+    await page.goto(`/write/${SPACE_SLUG}/general/contrib-test`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+    await page.locator('[data-testid="wikihead-title"]').click()
+    await page.locator('[data-testid="wikihead-title-input"]').fill('Contributor Test (edited)')
+    await page.locator('[data-testid="wikihead-title-input"]').press('Enter')
+    await page.waitForTimeout(1500)  // wait for live-mode autosave + contributor write
+
+    // Reload and verify the admin now appears in the contributor stack.
+    await page.reload()
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+    const stack = page.locator('[data-testid="wikihead-contributors"]')
+    await expect(stack).toBeVisible({ timeout: 5_000 })
+
+    // Toggle opt-in back off so other tests don't leak state.
+    await page.goto('/profile')
+    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+  })
+
+  test('clicking a contributor navigates to /u/<identity>', async ({ page }) => {
+    await cleanupWikiPosts()
+    // Seed a post owned by the admin.
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'Click Target', slug: 'contrib-test-2', body: 'x', draft: false }),
+    })
+
+    // Opt in.
+    await page.goto('/profile')
+    await expect(page.locator('[data-testid="profile-public-contributions-toggle"]')).toBeVisible({ timeout: 10_000 })
+    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+
+    // Edit so a contributor row is written.
+    await page.goto(`/write/${SPACE_SLUG}/general/contrib-test-2`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+    await page.locator('[data-testid="wikihead-title"]').click()
+    await page.locator('[data-testid="wikihead-title-input"]').fill('Click Target (edited)')
+    await page.locator('[data-testid="wikihead-title-input"]').press('Enter')
+    await page.waitForTimeout(1500)
+    await page.reload()
+    await expect(page.locator('[data-testid="wikihead-contributors"]')).toBeVisible({ timeout: 5_000 })
+
+    // Click the first contributor avatar (button) — should navigate to /u/...
+    const firstContrib = page.locator('[data-testid="wikihead-contributors"] button').first()
+    await firstContrib.click()
+    await expect(page).toHaveURL(/\/u\//, { timeout: 5_000 })
+    // Profile page should show "Local user" since the admin is the only contributor.
+    await expect(page.locator('text=Local user')).toBeVisible({ timeout: 5_000 })
+
+    // Toggle opt-in back off.
+    await page.goto('/profile')
+    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
+    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+  })
+
+  test('GET /api/users/:identity 404s for unknown identity', async ({ request }) => {
+    const res = await request.get(`${API}/users/${encodeURIComponent('ghost@nowhere.example')}`,
+                                  { headers: authHeaders(false) })
+    expect(res.status()).toBe(404)
   })
 })

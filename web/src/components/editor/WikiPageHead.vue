@@ -185,13 +185,14 @@ function onAuthorClick() {
         class="contributors"
         :aria-label="t('editor.wikihead.contributorsLabel')"
       >
-        <span
+        <button
           v-for="c in visibleContributors"
           :key="c.username"
           :data-testid="`wikihead-contrib-${c.username}`"
           class="contrib"
           :title="c.displayName || c.username"
-        >{{ initials(c) }}</span>
+          @click="emit('navigate-to-author', c.username)"
+        >{{ initials(c) }}</button>
         <span
           v-if="overflowCount > 0"
           data-testid="wikihead-contrib-more"
@@ -366,13 +367,22 @@ function onAuthorClick() {
   align-items: center;
   justify-content: center;
   margin-left: -6px;
-  cursor: default;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.12s, filter 0.12s;
+}
+button.contrib:hover, button.contrib:focus-visible {
+  transform: scale(1.08);
+  filter: brightness(1.05);
+  outline: none;
 }
 .contrib:first-child { margin-left: 0; }
 .contrib.more {
   background: var(--admin-border);
   color: var(--admin-muted);
   font-size: 9.5px;
+  cursor: default;
 }
 
 /* Meta row — identical visual to NoteHead */
