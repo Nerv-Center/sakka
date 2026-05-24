@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, defineComponent, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 import { useEditorState } from '@/composables/useEditorState'
 import { useTemplates } from '@/composables/useTemplates'
+import { useWikiHierarchy, type WikiTreeNode } from '@/composables/useWikiHierarchy'
 import { listCategories, createCategory } from '@/api/client'
 import type { CategoryInfo, PostLight } from '@/api/types'
 import { noteRoute } from '@/utils/note-paths'
@@ -22,6 +23,14 @@ const props = defineProps<{
    * the user can continue typing freely after it is applied.
    */
   searchQuery?: string
+  /**
+   * Display mode. `'flat'` (default) shows the Categories section — the
+   * traditional notes-app navigation. `'tree'` hides Categories and renders
+   * a recursive hierarchical tree built from useWikiHierarchy, which is the
+   * primary nav axis for wiki spaces where pages naturally form a hierarchy.
+   * Recent + Tags render in both modes — they are orthogonal to hierarchy.
+   */
+  mode?: 'flat' | 'tree'
 }>()
 
 const router = useRouter()
@@ -206,6 +215,91 @@ function toggleCategory(slug: string) {
 function gotoNote(n: PostLight) {
   router.push(noteRoute(props.spaceSlug, n.category_slug, n.slug))
 }
+
+// ── Tree mode (wiki spaces) ───────────────────────────────────────────────────
+// Hierarchical view derived from useWikiHierarchy. Per-node open/closed state
+// is keyed by slug and persisted per space so collapses survive navigation.
+const { tree: wikiTree } = useWikiHierarchy(spaceSlugRef)
+
+const TREE_OPEN_KEY = computed(() => `sakka-nav-tree-open:${props.spaceSlug}`)
+
+function loadTreeOpen(): Record<string, boolean> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TREE_OPEN_KEY.value) || '{}') as Record<string, unknown>
+    const out: Record<string, boolean> = {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'boolean') out[k] = v
+    }
+    return out
+  } catch { return {} }
+}
+
+const treeOpen = reactive<Record<string, boolean>>(loadTreeOpen())
+
+function toggleTreeNode(slug: string) {
+  treeOpen[slug] = !isTreeNodeOpen(slug)
+  try { localStorage.setItem(TREE_OPEN_KEY.value, JSON.stringify(treeOpen)) } catch {}
+}
+
+function isTreeNodeOpen(slug: string): boolean {
+  // Default: open. User toggle persists either direction.
+  return treeOpen[slug] !== false
+}
+
+function onTreeNodeSelect(node: WikiTreeNode) {
+  // Re-use the existing navigation flow rather than emitting; matches every
+  // other click handler in this panel and keeps router state ownership local.
+  gotoNote(node.post)
+}
+
+// Local recursive component for tree rendering. Defined via h() so it can
+// reference itself recursively without a SFC file or registration boilerplate.
+const TreeNode = defineComponent({
+  name: 'TreeNode',
+  props: {
+    node:        { type: Object as () => WikiTreeNode, required: true },
+    currentSlug: { type: String, default: '' },
+    isOpen:      { type: Function as unknown as () => (slug: string) => boolean, required: true },
+    toggle:      { type: Function as unknown as () => (slug: string) => void, required: true },
+    onSelect:    { type: Function as unknown as () => (n: WikiTreeNode) => void, required: true },
+  },
+  setup(p) {
+    return () => {
+      const hasChildren = p.node.children.length > 0
+      const open = p.isOpen(p.node.post.slug)
+      const isCurrent = p.node.post.slug === p.currentSlug
+      return h('li', { 'data-testid': `nav-tree-node-${p.node.post.slug}`, class: 'nav-tree-li' }, [
+        h('div', { class: ['nav-tree-row', isCurrent && 'is-current'] }, [
+          hasChildren
+            ? h('button', {
+                class: 'nav-tree-toggle',
+                'data-testid': `nav-tree-toggle-${p.node.post.slug}`,
+                onClick: () => p.toggle(p.node.post.slug),
+              }, open ? '▼' : '►')
+            : h('span', { class: 'nav-tree-leaf-dot' }),
+          h('button', {
+            class: 'nav-tree-label',
+            onClick: () => p.onSelect(p.node),
+          }, p.node.post.title || p.node.post.slug),
+        ]),
+        hasChildren && open
+          ? h('ul', { class: 'nav-tree-children' },
+              p.node.children.map(child =>
+                h(TreeNode as unknown as object, {
+                  key: `${child.post.category_slug}/${child.post.slug}`,
+                  node: child,
+                  currentSlug: p.currentSlug,
+                  isOpen: p.isOpen,
+                  toggle: p.toggle,
+                  onSelect: p.onSelect,
+                }),
+              ),
+            )
+          : null,
+      ])
+    }
+  },
+})
 </script>
 
 <template>
@@ -285,8 +379,26 @@ function gotoNote(n: PostLight) {
         </template>
       </section>
 
-      <!-- Categories -->
-      <section class="nav-section">
+      <!-- Tree (wiki spaces only — replaces Categories as the primary nav axis) -->
+      <section v-if="props.mode === 'tree'" class="nav-section" data-testid="nav-section-tree">
+        <div class="nav-section-header nav-section-header-static">
+          <span>{{ t('navigator.pages') }}</span>
+        </div>
+        <ul class="nav-tree">
+          <TreeNode
+            v-for="node in wikiTree"
+            :key="`${node.post.category_slug}/${node.post.slug}`"
+            :node="node"
+            :current-slug="props.currentSlug ?? ''"
+            :is-open="isTreeNodeOpen"
+            :toggle="toggleTreeNode"
+            :on-select="onTreeNodeSelect"
+          />
+        </ul>
+      </section>
+
+      <!-- Categories (hidden in tree mode — hierarchy supersedes categorisation) -->
+      <section v-if="props.mode !== 'tree'" class="nav-section">
         <button class="nav-section-header" @click="toggleSection('categories')" data-testid="nav-section-categories">
           <span class="chevron" :class="{ open: sectionOpen.categories }">&#9658;</span>
           <span>{{ t('navigator.categories') }}</span>
@@ -511,4 +623,78 @@ function gotoNote(n: PostLight) {
 }
 .nav-tag-row:hover { background: var(--admin-accent-soft); color: var(--admin-fg); }
 .nav-tag-name { flex: 1; }
+
+/* Tree mode (wiki spaces) — recursive nested list. Mirrors the visual
+   language of nav-item / nav-section but uses <ul> for tree semantics. */
+.nav-section-header-static {
+  /* Header cell for the tree section: same look as nav-section-header but
+     not a button — the tree itself is always shown, so no collapse toggle. */
+  display: flex; align-items: center;
+  padding: 10px 14px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--admin-muted);
+}
+.nav-tree {
+  list-style: none;
+  padding: 0 0 8px 0;
+  margin: 0;
+}
+.nav-tree-li { padding: 0; }
+.nav-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px 2px 8px;
+  line-height: 1.45;
+}
+.nav-tree-row.is-current {
+  background: var(--admin-accent-soft);
+  border-left: 2px solid var(--admin-accent);
+}
+.nav-tree-row:hover { background: var(--admin-accent-soft); }
+.nav-tree-toggle {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0 2px;
+  font: inherit;
+  font-size: 9px;
+  width: 14px;
+  color: var(--admin-muted);
+  text-align: center;
+  flex-shrink: 0;
+}
+.nav-tree-toggle:hover { color: var(--admin-fg); }
+.nav-tree-label {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 1px 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--admin-muted);
+  text-align: left;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-tree-label:hover { color: var(--admin-fg); }
+.nav-tree-row.is-current .nav-tree-label {
+  color: var(--admin-accent);
+  font-weight: 500;
+}
+.nav-tree-leaf-dot {
+  display: inline-block;
+  width: 14px;
+  flex-shrink: 0;
+}
+.nav-tree-children {
+  list-style: none;
+  padding-left: 14px;
+  margin: 0;
+}
 </style>
