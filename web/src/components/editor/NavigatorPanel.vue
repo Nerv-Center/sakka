@@ -6,7 +6,8 @@ import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 import { useEditorState } from '@/composables/useEditorState'
 import { useTemplates } from '@/composables/useTemplates'
 import { useWikiHierarchy, type WikiTreeNode } from '@/composables/useWikiHierarchy'
-import { listCategories, createCategory } from '@/api/client'
+import { useTreeDragDrop, type DragKey } from '@/composables/useTreeDragDrop'
+import { listCategories, createCategory, updatePost } from '@/api/client'
 import type { CategoryInfo, PostLight } from '@/api/types'
 import { noteRoute } from '@/utils/note-paths'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
@@ -221,6 +222,57 @@ function gotoNote(n: PostLight) {
 // is keyed by slug and persisted per space so collapses survive navigation.
 const { tree: wikiTree } = useWikiHierarchy(spaceSlugRef)
 
+// Reparent flow: optimistic in-place mutation + PATCH + revert on error.
+const reparentError = ref<string | null>(null)
+
+async function applyReparent(
+  target: DragKey | null,
+  dragged: DragKey,
+): Promise<void> {
+  // Requires: cache.notes items are reactive proxies (see useSpaceNotesCache).
+  // Mutating `node.parent_*` below triggers useWikiHierarchy.tree to recompute.
+  const node = cache.notes.value.find(n =>
+    n.category_slug === dragged.category && n.slug === dragged.slug)
+  if (!node) return
+
+  const prev = {
+    parent_category: node.parent_category,
+    parent_slug:     node.parent_slug,
+  }
+  const next = {
+    parent_category: target?.category ?? null,
+    parent_slug:     target?.slug ?? null,
+  }
+
+  // Drop onto current parent is a no-op — skip the PATCH entirely.
+  if (prev.parent_category === next.parent_category &&
+      prev.parent_slug === next.parent_slug) {
+    return
+  }
+
+  // Optimistic in-place mutation — useWikiHierarchy.tree recomputes via Vue's
+  // reactivity since `node` is the same PostLight object inside cache.notes.value.
+  node.parent_category = next.parent_category
+  node.parent_slug     = next.parent_slug
+  reparentError.value = null
+
+  try {
+    await updatePost(props.spaceSlug, dragged.category, dragged.slug, {
+      parent_category: next.parent_category,
+      parent_slug:     next.parent_slug,
+    })
+    await cache.refresh(true)
+  } catch (e) {
+    // Revert.
+    node.parent_category = prev.parent_category
+    node.parent_slug     = prev.parent_slug
+    const msg = e instanceof Error ? e.message : String(e)
+    reparentError.value = t('navigator.tree.reparentFailed', { reason: msg })
+  }
+}
+
+const dragDrop = useTreeDragDrop(cache.notes, applyReparent)
+
 const TREE_OPEN_KEY = computed(() => `sakka-nav-tree-open:${props.spaceSlug}`)
 
 function loadTreeOpen(): Record<string, boolean> {
@@ -274,13 +326,46 @@ const TreeNode = defineComponent({
     isOpen:      { type: Function as unknown as () => (slug: string) => boolean, required: true },
     toggle:      { type: Function as unknown as () => (slug: string) => void, required: true },
     onSelect:    { type: Function as unknown as () => (n: WikiTreeNode) => void, required: true },
+
+    // Drag-and-drop props (new — Task 2).
+    dragSource:  { type: Object as () => DragKey | null, default: null },
+    hoverTarget: { type: [Object, String] as unknown as () => DragKey | 'top-level' | null, default: null },
+    onDragStart: { type: Function as unknown as () => (e: DragEvent, post: PostLight) => void, required: true },
+    onDragOver:  { type: Function as unknown as () => (e: DragEvent, target: DragKey | 'top-level') => void, required: true },
+    onDragLeave: { type: Function as unknown as () => (target: DragKey | 'top-level') => void, required: true },
+    onDrop:      { type: Function as unknown as () => (e: DragEvent, target: DragKey | 'top-level') => Promise<void>, required: true },
+    onDragEnd:   { type: Function as unknown as () => () => void, required: true },
   },
   setup(p) {
     return () => {
       const hasChildren = p.node.children.length > 0
       const open = p.isOpen(p.node.post.slug)
       const isCurrent = p.node.post.slug === p.currentSlug
-      return h('li', { 'data-testid': `nav-tree-node-${p.node.post.slug}`, class: 'nav-tree-li' }, [
+
+      // Drag-state derived classes.
+      const isDragSource = p.dragSource &&
+        p.dragSource.slug === p.node.post.slug &&
+        p.dragSource.category === p.node.post.category_slug
+      const isDropTarget = p.hoverTarget &&
+        typeof p.hoverTarget === 'object' &&
+        p.hoverTarget.slug === p.node.post.slug &&
+        p.hoverTarget.category === p.node.post.category_slug
+
+      const liKey: DragKey = { category: p.node.post.category_slug, slug: p.node.post.slug }
+
+      return h('li', {
+        'data-testid': `nav-tree-node-${p.node.post.slug}`,
+        class: ['nav-tree-li', {
+          'is-drag-source': isDragSource,
+          'is-drop-target': isDropTarget,
+        }],
+        draggable: true,
+        onDragstart: (e: DragEvent) => p.onDragStart(e, p.node.post),
+        onDragover:  (e: DragEvent) => p.onDragOver(e, liKey),
+        onDragleave: () => p.onDragLeave(liKey),
+        onDrop:      (e: DragEvent) => p.onDrop(e, liKey),
+        onDragend:   () => p.onDragEnd(),
+      }, [
         h('div', { class: ['nav-tree-row', isCurrent && 'is-current'] }, [
           hasChildren
             ? h('button', {
@@ -304,6 +389,14 @@ const TreeNode = defineComponent({
                   isOpen: p.isOpen,
                   toggle: p.toggle,
                   onSelect: p.onSelect,
+                  // Pass drag props through to recursive children.
+                  dragSource: p.dragSource,
+                  hoverTarget: p.hoverTarget,
+                  onDragStart: p.onDragStart,
+                  onDragOver: p.onDragOver,
+                  onDragLeave: p.onDragLeave,
+                  onDrop: p.onDrop,
+                  onDragEnd: p.onDragEnd,
                 }),
               ),
             )
@@ -396,7 +489,26 @@ const TreeNode = defineComponent({
         <div class="nav-section-header nav-section-header-static">
           <span>{{ t('navigator.pages') }}</span>
         </div>
+        <div
+          v-if="reparentError"
+          class="nav-tree-error"
+          data-testid="nav-tree-reparent-error"
+          @click="reparentError = null"
+        >
+          {{ reparentError }}
+        </div>
         <ul class="nav-tree">
+          <li
+            v-if="dragDrop.dragSource.value"
+            class="nav-tree-toplevel-zone"
+            :class="{ 'is-drop-target': dragDrop.hoverTarget.value === 'top-level' }"
+            data-testid="nav-tree-toplevel-zone"
+            @dragover.prevent="dragDrop.onDragOver($event, 'top-level')"
+            @dragleave="dragDrop.onDragLeave('top-level')"
+            @drop="dragDrop.onDrop($event, 'top-level')"
+          >
+            <span class="toplevel-label">{{ t('navigator.tree.dropToTopLevel') }}</span>
+          </li>
           <TreeNode
             v-for="node in wikiTree"
             :key="`${node.post.category_slug}/${node.post.slug}`"
@@ -405,6 +517,13 @@ const TreeNode = defineComponent({
             :is-open="isTreeNodeOpen"
             :toggle="toggleTreeNode"
             :on-select="onTreeNodeSelect"
+            :drag-source="dragDrop.dragSource.value"
+            :hover-target="dragDrop.hoverTarget.value"
+            :on-drag-start="dragDrop.onDragStart"
+            :on-drag-over="dragDrop.onDragOver"
+            :on-drag-leave="dragDrop.onDragLeave"
+            :on-drop="dragDrop.onDrop"
+            :on-drag-end="dragDrop.onDragEnd"
           />
         </ul>
       </section>
@@ -654,7 +773,23 @@ const TreeNode = defineComponent({
   padding: 0 0 8px 0;
   margin: 0;
 }
-.nav-tree-li { padding: 0; }
+.nav-tree-li {
+  padding: 0;
+  cursor: grab;
+}
+.nav-tree-li.is-drag-source {
+  opacity: 0.4;
+}
+.nav-tree-li.is-drag-source,
+.nav-tree-li.is-drop-target {
+  cursor: grabbing;
+}
+.nav-tree-li.is-drop-target > .nav-tree-row {
+  background: var(--admin-accent-soft);
+  outline: 2px solid var(--admin-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
 .nav-tree-row {
   display: flex;
   align-items: center;
@@ -708,5 +843,32 @@ const TreeNode = defineComponent({
   list-style: none;
   padding-left: 14px;
   margin: 0;
+}
+.nav-tree-error {
+  padding: 8px 12px;
+  margin: 8px 0;
+  background: var(--admin-danger-soft, rgba(220, 38, 38, 0.1));
+  color: var(--admin-danger, rgb(220, 38, 38));
+  border-radius: 4px;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+.nav-tree-toplevel-zone {
+  padding: 6px 12px;
+  margin-bottom: 4px;
+  border: 1px dashed var(--admin-muted);
+  border-radius: 4px;
+  text-align: center;
+  font-size: 0.85em;
+  color: var(--admin-muted);
+  list-style: none;
+}
+.nav-tree-toplevel-zone.is-drop-target {
+  background: var(--admin-accent-soft);
+  border-color: var(--admin-accent);
+  color: var(--admin-accent);
+}
+.toplevel-label {
+  pointer-events: none;  /* let drops register on the parent <li> */
 }
 </style>

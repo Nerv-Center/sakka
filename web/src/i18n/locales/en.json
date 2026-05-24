@@ -310,7 +310,11 @@
     "pages": "Pages",
     "tags": "Tags",
     "empty": "No notes yet",
-    "todaysNote": "Today's note"
+    "todaysNote": "Today's note",
+    "tree": {
+      "dropToTopLevel": "Drop here to make top-level",
+      "reparentFailed": "Couldn't move page: {reason}"
+    }
   },
   "templates": {
     "picker": {
