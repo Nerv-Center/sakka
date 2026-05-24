@@ -21,14 +21,14 @@ const props = withDefaults(defineProps<{
   body: string
   /** ISO-8601 string; null/empty when never saved. */
   updatedAt: string | null
-  /** Username/display-name of the last editor; null when not yet tracked. */
-  editedBy?: string | null
+  /** Last editor (identity + display name); null when not yet tracked. */
+  editedBy?: Contributor | null
   /** Hierarchy crumbs ordered root → current. Phase-1 ships empty; phase-2 fills. */
   breadcrumbs?: Crumb[]
   /** Avatar stack data; phase-1 ships empty until backend exposes per-post contributors. */
   contributors?: Contributor[]
 }>(), {
-  editedBy: null,
+  editedBy: () => null,
   breadcrumbs: () => [],
   contributors: () => [],
 })
@@ -124,8 +124,13 @@ function onCrumbClick(c: Crumb) {
   emit('navigate-to-crumb', c.slug)
 }
 
+const editedByLabel = computed(() => {
+  if (!props.editedBy) return ''
+  return props.editedBy.displayName ?? props.editedBy.username
+})
+
 function onAuthorClick() {
-  if (props.editedBy) emit('navigate-to-author', props.editedBy)
+  if (props.editedBy) emit('navigate-to-author', props.editedBy.username)
 }
 </script>
 
@@ -213,7 +218,7 @@ function onAuthorClick() {
             class="edited-by"
             href="#"
             @click.prevent="onAuthorClick"
-          >{{ t('editor.wikihead.editedBy', { author: editedBy }) }}</a>
+          >{{ t('editor.wikihead.editedBy', { author: editedByLabel }) }}</a>
         </span>
       </template>
       <span class="sep">·</span>

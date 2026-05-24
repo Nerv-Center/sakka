@@ -1120,7 +1120,7 @@ async function loadHistory() {
       :body="body"
       :updated-at="noteUpdatedAt"
       :breadcrumbs="breadcrumbsForCurrent"
-      :edited-by="wikiLastEditor?.display_name ?? null"
+      :edited-by="wikiLastEditor ? { username: wikiLastEditor.identity, displayName: wikiLastEditor.display_name } : null"
       :contributors="wikiContributors.map(c => ({ username: c.identity, displayName: c.display_name }))"
       @update:title="title = $event"
       @update:tags="tags = $event"
