@@ -41,6 +41,12 @@ pub struct UserInfo {
     /// `None` when the user has no admin access (viewer role).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_bundle: Option<String>,
+    /// Opt-in to surface the user's name in public contributor stacks.
+    /// Defaults to `false` (privacy-by-default). Toggled via
+    /// `PATCH /api/profile`. `#[serde(default)]` ensures backwards
+    /// compatibility with older clients/serialized payloads.
+    #[serde(default)]
+    pub public_contributions: bool,
 }
 
 /// Map a user role to their default persona bundle.

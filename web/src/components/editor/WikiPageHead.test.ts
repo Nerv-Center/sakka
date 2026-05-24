@@ -20,7 +20,7 @@ function makeProps(overrides: Record<string, unknown> = {}) {
     tags: ['guide', 'onboarding'],
     body: '= Introduction\nThis is a wiki page.',
     updatedAt: new Date(Date.now() - 2 * 60_000).toISOString(),  // 2 min ago
-    editedBy: null as string | null,
+    editedBy: null as Contributor | null,
     contributors: [] as Contributor[],
     breadcrumbs: [] as Crumb[],
     ...overrides,
@@ -173,6 +173,20 @@ describe('WikiPageHead — contributors', () => {
     expect(more.exists()).toBe(true)
     expect(more.text()).toBe('+3')
   })
+
+  it('emits navigate-to-author with the username when an avatar is clicked', async () => {
+    const w = mount(WikiPageHead, {
+      props: makeProps({
+        contributors: [
+          { username: 'alice', displayName: 'Alice Liu' },
+        ],
+      }),
+      global: { plugins: [i18n] },
+    })
+    await w.find('[data-testid="wikihead-contrib-alice"]').trigger('click')
+    expect(w.emitted()['navigate-to-author']).toBeTruthy()
+    expect(w.emitted()['navigate-to-author']![0]).toEqual(['alice'])
+  })
 })
 
 describe('WikiPageHead — edited-by link', () => {
@@ -183,22 +197,53 @@ describe('WikiPageHead — edited-by link', () => {
 
   it('renders the "by author" link when editedBy is provided', () => {
     const w = mount(WikiPageHead, {
-      props: makeProps({ editedBy: 'alice' }),
+      props: makeProps({ editedBy: { username: 'alice', displayName: 'Alice Liu' } }),
       global: { plugins: [i18n] },
     })
     const link = w.find('[data-testid="wikihead-edited-by"]')
     expect(link.exists()).toBe(true)
-    expect(link.text()).toContain('alice')
+    expect(link.text()).toContain('Alice Liu')
+  })
+
+  it('falls back to username when the editor has no displayName', () => {
+    const w = mount(WikiPageHead, {
+      props: makeProps({ editedBy: { username: 'alice', displayName: null } }),
+      global: { plugins: [i18n] },
+    })
+    expect(w.find('[data-testid="wikihead-edited-by"]').text()).toContain('alice')
+  })
+
+  it('falls back to username when displayName is empty string', () => {
+    const w = mount(WikiPageHead, {
+      props: makeProps({
+        editedBy: { username: 'alice@my-sakka.example.com', displayName: '' },
+      }),
+      global: { plugins: [i18n] },
+    })
+    // The label should be the username, NOT an empty string.
+    expect(w.find('[data-testid="wikihead-edited-by"]').text()).toContain('alice@my-sakka.example.com')
   })
 
   it('emits navigate-to-author when the editor link is clicked', async () => {
     const w = mount(WikiPageHead, {
-      props: makeProps({ editedBy: 'alice' }),
+      props: makeProps({ editedBy: { username: 'alice', displayName: 'Alice Liu' } }),
       global: { plugins: [i18n] },
     })
     await w.find('[data-testid="wikihead-edited-by"]').trigger('click')
     expect(w.emitted()['navigate-to-author']).toBeTruthy()
     expect(w.emitted()['navigate-to-author']![0]).toEqual(['alice'])
+  })
+
+  it('emits navigate-to-author with the identity (not display name) when edited-by link is clicked', async () => {
+    const w = mount(WikiPageHead, {
+      props: makeProps({
+        editedBy: { username: 'alice@my-sakka.example.com', displayName: 'Alice Liu' },
+      }),
+      global: { plugins: [i18n] },
+    })
+    await w.find('[data-testid="wikihead-edited-by"]').trigger('click')
+    // The emit should carry the identity (username), not the display name.
+    expect(w.emitted('navigate-to-author')?.[0]).toEqual(['alice@my-sakka.example.com'])
   })
 })
 

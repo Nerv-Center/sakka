@@ -53,6 +53,7 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
         project_dir:          tmp.to_path_buf(),
         output_dir:           tmp.join("public"),
         api_token_hash:       Some(token_hash),
+        instance_host:        None,
         share_secret:         "rbac-test-share-secret".to_string(),
         is_https:             false,
         media_backends,

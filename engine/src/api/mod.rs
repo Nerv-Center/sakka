@@ -20,6 +20,7 @@ pub mod invitations_handler;
 pub mod oidc;
 pub mod permissions_handler;
 pub mod preferences_handler;
+pub mod profile_handler;
 pub mod totp_handler;
 pub mod users_handler;
 pub mod webauthn_handler;
@@ -48,9 +49,11 @@ pub mod trash;
 pub mod preview_handler;
 pub mod firewall_handler;
 pub mod post_access_handler;
+pub mod post_contributors_handler;
 pub mod space_role_handler;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
+pub mod user_profile_handler;
 
 type ApiState = Arc<AppState>;
 
@@ -81,6 +84,19 @@ pub(crate) async fn commit_for_space(
     if let Some(cn) = codename {
         state.commit_queue.commit_to_codename(cn, changed_files, message).await;
     }
+}
+
+/// Build the federation-style identity for a local user.  The host part is
+/// lowercased per RFC-ish normalization; the local part (username) is kept
+/// case-sensitive.  An empty/whitespace-only host falls back to "localhost".
+pub(crate) fn local_identity(username: &str, host: &str) -> String {
+    let trimmed = host.trim();
+    let h = if trimmed.is_empty() {
+        "localhost".to_string()
+    } else {
+        trimmed.to_lowercase()
+    };
+    format!("{}@{}", username, h)
 }
 
 async fn rate_limit_middleware(
@@ -460,6 +476,14 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/{category}/posts/{slug}",
             get(posts::get_one),
         )
+        .route(
+            "/spaces/{space}/{category}/posts/{slug}/contributors",
+            get(post_contributors_handler::list_for_post),
+        )
+        .route(
+            "/users/{identity}",
+            get(user_profile_handler::get_profile),
+        )
         .route("/media", get(media::list))
         .route("/media/backends", get(media::list_backends))
         .route("/tags", get(tags::list))
@@ -571,6 +595,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/theme-assignments/{scope}", axum::routing::delete(theme_assignments_handler::delete_assignment))
         .route("/theme-configs/{scope}/{key}", axum::routing::put(theme_configs_handler::set_config))
         .route("/user/preferences", get(preferences_handler::get_preferences).put(preferences_handler::update_preferences))
+        .route("/profile", axum::routing::patch(profile_handler::update_profile))
         .route("/admin/settings/export",        get(settings::export_settings))
         .route("/admin/settings/import",        post(settings::import_settings))
         .route("/admin/audit",                  get(audit_handler::list))
@@ -1129,6 +1154,7 @@ mod tests {
                 project_dir:       tmp.to_path_buf(),
                 output_dir:        tmp.join("public"),
                 api_token_hash:    Some(hash),
+                instance_host:     None,
                 share_secret:      "test-share-secret".into(),
             is_https:          false,
                 media_backends,
@@ -1569,3 +1595,28 @@ mod tests {
 mod auth_enforcement;
 #[cfg(test)]
 mod rbac_http_test;
+
+#[cfg(test)]
+mod local_identity_tests {
+    use super::*;
+
+    #[test]
+    fn local_identity_combines_username_and_host() {
+        assert_eq!(local_identity("alice", "my-sakka.example.com"),
+                   "alice@my-sakka.example.com");
+    }
+
+    #[test]
+    fn local_identity_lowercases_host_only() {
+        // Local part is case-sensitive (some email systems care);
+        // host part normalized to lowercase per RFC-ish convention.
+        assert_eq!(local_identity("Alice", "MyInstance.Example.COM"),
+                   "Alice@myinstance.example.com");
+    }
+
+    #[test]
+    fn local_identity_uses_localhost_when_host_empty() {
+        // Empty / unset config should not silently produce "alice@".
+        assert_eq!(local_identity("alice", ""), "alice@localhost");
+    }
+}

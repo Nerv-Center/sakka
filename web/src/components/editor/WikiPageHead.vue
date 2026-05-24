@@ -21,14 +21,14 @@ const props = withDefaults(defineProps<{
   body: string
   /** ISO-8601 string; null/empty when never saved. */
   updatedAt: string | null
-  /** Username/display-name of the last editor; null when not yet tracked. */
-  editedBy?: string | null
+  /** Last editor (identity + display name); null when not yet tracked. */
+  editedBy?: Contributor | null
   /** Hierarchy crumbs ordered root → current. Phase-1 ships empty; phase-2 fills. */
   breadcrumbs?: Crumb[]
   /** Avatar stack data; phase-1 ships empty until backend exposes per-post contributors. */
   contributors?: Contributor[]
 }>(), {
-  editedBy: null,
+  editedBy: () => null,
   breadcrumbs: () => [],
   contributors: () => [],
 })
@@ -124,8 +124,13 @@ function onCrumbClick(c: Crumb) {
   emit('navigate-to-crumb', c.slug)
 }
 
+const editedByLabel = computed(() => {
+  if (!props.editedBy) return ''
+  return props.editedBy.displayName || props.editedBy.username
+})
+
 function onAuthorClick() {
-  if (props.editedBy) emit('navigate-to-author', props.editedBy)
+  if (props.editedBy) emit('navigate-to-author', props.editedBy.username)
 }
 </script>
 
@@ -185,13 +190,14 @@ function onAuthorClick() {
         class="contributors"
         :aria-label="t('editor.wikihead.contributorsLabel')"
       >
-        <span
+        <button
           v-for="c in visibleContributors"
           :key="c.username"
           :data-testid="`wikihead-contrib-${c.username}`"
           class="contrib"
           :title="c.displayName || c.username"
-        >{{ initials(c) }}</span>
+          @click="emit('navigate-to-author', c.username)"
+        >{{ initials(c) }}</button>
         <span
           v-if="overflowCount > 0"
           data-testid="wikihead-contrib-more"
@@ -212,7 +218,7 @@ function onAuthorClick() {
             class="edited-by"
             href="#"
             @click.prevent="onAuthorClick"
-          >{{ t('editor.wikihead.editedBy', { author: editedBy }) }}</a>
+          >{{ t('editor.wikihead.editedBy', { author: editedByLabel }) }}</a>
         </span>
       </template>
       <span class="sep">·</span>
@@ -366,13 +372,22 @@ function onAuthorClick() {
   align-items: center;
   justify-content: center;
   margin-left: -6px;
-  cursor: default;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.12s, filter 0.12s;
+}
+button.contrib:hover, button.contrib:focus-visible {
+  transform: scale(1.08);
+  filter: brightness(1.05);
+  outline: none;
 }
 .contrib:first-child { margin-left: 0; }
 .contrib.more {
   background: var(--admin-border);
   color: var(--admin-muted);
   font-size: 9.5px;
+  cursor: default;
 }
 
 /* Meta row — identical visual to NoteHead */

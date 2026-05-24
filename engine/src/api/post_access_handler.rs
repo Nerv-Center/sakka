@@ -188,6 +188,7 @@ mod tests {
             project_dir:       tmp.to_path_buf(),
             output_dir:        tmp.join("public"),
             api_token_hash:    Some("test-share-secret".to_string()),
+            instance_host:     None,
             share_secret:      "test-share-secret".into(),
             is_https:          false,
             media_backends,

@@ -186,6 +186,65 @@ pub async fn find_author_id(
     Ok(row.and_then(|(id,)| id))
 }
 
+/// Look up a post's title by `(space, category, slug)`.  Returns `Ok(None)`
+/// when no row matches (e.g. post was deleted between contributor list
+/// build and title lookup).
+pub async fn find_title(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<String>> {
+    let row: Option<(String,)> = sqlx::query_as(
+        &q("SELECT title FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
+    )
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| r.0))
+}
+
+/// Slim post-row projection containing only the fields the API layer needs
+/// for RBAC decisions (visibility + draft + author_id).
+#[derive(Debug, Clone)]
+pub struct PostMetaRow {
+    pub visibility: String,
+    pub draft:      bool,
+    pub author_id:  Option<i64>,
+}
+
+/// Look up the RBAC-relevant metadata for a post.  Returns `Ok(None)` when
+/// no row matches.  Used by handlers (e.g. the user-profile endpoint) that
+/// need to project a contributor row onto `access::PostMeta` without paying
+/// the cost of fetching the full `PostRow`.
+pub async fn find_post_metadata(
+    pool:     &Pool,
+    space:    &str,
+    category: &str,
+    slug:     &str,
+) -> Result<Option<PostMetaRow>> {
+    // draft is stored as INTEGER (0/1) in both SQLite and PostgreSQL — see
+    // 0001_posts.sql in both migration trees.  Decode as i64 and convert
+    // to bool here for a portable tuple-style read.
+    let row: Option<(String, i64, Option<i64>)> = sqlx::query_as(
+        &q("SELECT visibility, draft, author_id FROM posts
+             WHERE space = $1 AND category = $2 AND slug = $3"),
+    )
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|(v, d, a)| PostMetaRow {
+        visibility: v,
+        draft:      d != 0,
+        author_id:  a,
+    }))
+}
+
 /// Returns `(tag, count)` pairs sorted alphabetically by tag name.
 pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
     #[cfg(feature = "sqlite")]
@@ -239,6 +298,70 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
         .fetch_all(pool)
         .await?;
     Ok(rows)
+}
+
+/// Read the codename mirror repo's history for one post's `.typ` file and
+/// upsert one `post_contributors` row per non-Sakka identity that appears.
+/// Errors are logged and swallowed — contributor reconciliation must not
+/// abort the broader sync.
+async fn reconcile_contributors_from_git(
+    pool:         &Pool,
+    project_dir:  &Path,
+    codename:     &str,
+    space:        &str,
+    category:     &str,
+    slug:         &str,
+) {
+    let repo_path = project_dir.join(".repos").join(codename);
+    let rel = format!("{}/{}/{}.typ", space, category, slug);
+    let commits = match sakka_git::log_for_path(&repo_path, &rel) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("log_for_path failed for {}/{}/{} in repo {}: {}",
+                      space, category, slug, codename, e);
+            return;
+        }
+    };
+    if commits.is_empty() {
+        return;
+    }
+
+    // Aggregate per identity.  Sakka-mediated commits all carry the
+    // `sakka@localhost` author email — skip them; the web handler writes
+    // those rows directly with the correct local user_id.
+    struct ContribAgg {
+        first_seen:   i64,
+        last_seen:    i64,
+        count:        i64,
+        display_name: Option<String>,
+    }
+    let mut by_identity: HashMap<String, ContribAgg> = HashMap::new();
+    for c in commits {
+        if c.email == "sakka@localhost" { continue; }
+        let entry = by_identity.entry(c.email.clone()).or_insert(ContribAgg {
+            first_seen:   c.timestamp,
+            last_seen:    c.timestamp,
+            count:        0,
+            display_name: None,
+        });
+        if c.timestamp < entry.first_seen { entry.first_seen = c.timestamp; }
+        if c.timestamp > entry.last_seen  { entry.last_seen  = c.timestamp; }
+        entry.count += 1;
+        if entry.display_name.is_none() && !c.author_name.is_empty() {
+            entry.display_name = Some(c.author_name.clone());
+        }
+    }
+
+    for (identity, agg) in by_identity {
+        if let Err(e) = crate::post_contributors::record_edit_from_git(
+            pool, space, category, slug,
+            &identity, agg.display_name.as_deref(),
+            agg.first_seen, agg.last_seen, agg.count,
+        ).await {
+            eprintln!("post_contributors write failed for {}/{}/{} identity={}: {}",
+                      space, category, slug, identity, e);
+        }
+    }
 }
 
 /// Walk `content_dir`, upsert changed posts, delete removed posts.
@@ -302,6 +425,17 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             .collect()
     };
 
+    // Precompute space → codename lookup so we can find each post's git mirror
+    // without an N+1 query inside the loop.
+    let space_codenames: HashMap<String, Option<String>> = {
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            &q("SELECT slug, git_remote FROM spaces"),
+        )
+        .fetch_all(pool)
+        .await?;
+        rows.into_iter().collect()
+    };
+
     // Upsert any file whose mtime differs from the DB.
     for (space, category, slug, path) in &on_disk {
         let mtime = file_mtime_ms(path)?;
@@ -342,6 +476,17 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         };
 
         upsert(pool, &row).await?;
+
+        // Reconcile wiki contributors from git history.  Local-only spaces
+        // (no codename) have no git mirror, so they skip this step — web
+        // edits write rows directly via the API handler.
+        if let Some(project_dir) = content_dir.parent()
+            && let Some(Some(codename)) = space_codenames.get(space)
+        {
+            reconcile_contributors_from_git(
+                pool, project_dir, codename, space, category, slug,
+            ).await;
+        }
     }
 
     // Delete DB rows for slugs no longer on disk.
@@ -1818,5 +1963,139 @@ mod tests {
             &q("SELECT parent_category FROM posts WHERE space='blog' AND slug='blog-guide'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(blog_row.0.as_deref(), Some("reference"));
+    }
+
+    #[tokio::test]
+    async fn sync_from_dir_writes_contributors_from_codename_repo() {
+        use std::process::Command;
+
+        let pool = crate::init_in_memory().await.unwrap();
+        let td = tempfile::tempdir().unwrap();
+        let project = td.path();
+
+        // Create the space row WITH a codename so the lookup finds it.
+        let space_row = crate::spaces::SpaceRow {
+            slug:                "docs".into(),
+            name:                "Docs".into(),
+            description:         None,
+            theme:               None,
+            space_type:          "wiki".into(),
+            layout:              None,
+            sections_json:       None,
+            cover:               None,
+            cover_display:       None,
+            cover_remix_id:      None,
+            visibility:          "public".into(),
+            default_visibility:  None,
+            default_license:     None,
+            sort_order:          0,
+            backend_name:        None,
+            git_remote:          Some("test-codename".into()),
+        };
+        crate::spaces::insert(&pool, &space_row).await.unwrap();
+
+        // Create the post on disk so sync's filesystem walk picks it up.
+        let content_dir = project.join("content");
+        let post_dir = content_dir.join("docs").join("general");
+        std::fs::create_dir_all(&post_dir).unwrap();
+        let post_path = post_dir.join("hello.typ");
+        std::fs::write(&post_path, "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\nbody\n").unwrap();
+
+        // Set up the codename repo at .repos/test-codename/ with the same post,
+        // committed by three different authors.
+        let repo_path = project.join(".repos").join("test-codename");
+        std::fs::create_dir_all(&repo_path).unwrap();
+        let inner_post_dir = repo_path.join("docs").join("general");
+        std::fs::create_dir_all(&inner_post_dir).unwrap();
+        let inner_post_path = inner_post_dir.join("hello.typ");
+
+        let git = |args: &[&str]| {
+            let status = Command::new("git").args(args).current_dir(&repo_path).status()
+                .expect("git command should run");
+            assert!(status.success(), "git {:?} failed", args);
+        };
+
+        git(&["init", "-q"]);
+        git(&["config", "user.name",  "Sakka CMS"]);
+        git(&["config", "user.email", "sakka@localhost"]);
+        git(&["config", "commit.gpgsign", "false"]);
+
+        // Commit 1: Alice (external).
+        std::fs::write(&inner_post_path, "---\ntitle = \"Hello\"\n---\nfirst\n").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=Alice", "-c", "user.email=alice@external.com",
+              "commit", "-q", "-m", "initial"]);
+
+        // Commit 2: Sakka CMS (must be filtered out).
+        std::fs::write(&inner_post_path, "---\ntitle = \"Hello\"\n---\nsecond\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "sakka edit"]);
+
+        // Commit 3: Bob (external).
+        std::fs::write(&inner_post_path, "---\ntitle = \"Hello\"\n---\nthird\n").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=Bob", "-c", "user.email=bob@external.com",
+              "commit", "-q", "-m", "follow-up"]);
+
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = crate::post_contributors::list_for_post(&pool, "docs", "general", "hello").await.unwrap();
+        let identities: Vec<&str> = rows.iter().map(|r| r.identity.as_str()).collect();
+
+        assert!(identities.contains(&"alice@external.com"),
+                "alice should be tracked: got {:?}", identities);
+        assert!(identities.contains(&"bob@external.com"),
+                "bob should be tracked: got {:?}", identities);
+        assert!(!identities.contains(&"sakka@localhost"),
+                "Sakka CMS marker must be skipped: got {:?}", identities);
+
+        // Also verify edit_count and timestamps survive the aggregation.
+        let alice = rows.iter().find(|r| r.identity == "alice@external.com").unwrap();
+        assert_eq!(alice.edit_count, 1, "alice committed once");
+        let bob = rows.iter().find(|r| r.identity == "bob@external.com").unwrap();
+        assert_eq!(bob.edit_count, 1, "bob committed once");
+        assert!(bob.last_seen >= alice.last_seen,
+                "bob's commit is newer than alice's: alice.last_seen={}, bob.last_seen={}",
+                alice.last_seen, bob.last_seen);
+    }
+
+    #[tokio::test]
+    async fn sync_from_dir_skips_contributor_reconciliation_for_local_only_spaces() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let td = tempfile::tempdir().unwrap();
+        let project = td.path();
+
+        // Space with NO codename (git_remote = None).
+        let space_row = crate::spaces::SpaceRow {
+            slug:                "personal".into(),
+            name:                "Personal".into(),
+            description:         None,
+            theme:               None,
+            space_type:          "wiki".into(),
+            layout:              None,
+            sections_json:       None,
+            cover:               None,
+            cover_display:       None,
+            cover_remix_id:      None,
+            visibility:          "private".into(),
+            default_visibility:  None,
+            default_license:     None,
+            sort_order:          0,
+            backend_name:        None,
+            git_remote:          None,  // <-- no codename
+        };
+        crate::spaces::insert(&pool, &space_row).await.unwrap();
+
+        let content_dir = project.join("content");
+        let post_dir = content_dir.join("personal").join("general");
+        std::fs::create_dir_all(&post_dir).unwrap();
+        std::fs::write(post_dir.join("note.typ"),
+                       "---\ntitle = \"Note\"\ndate = \"2026-01-01\"\n---\nbody\n").unwrap();
+
+        sync_from_dir(&pool, &content_dir).await.unwrap();
+
+        let rows = crate::post_contributors::list_for_post(&pool, "personal", "general", "note").await.unwrap();
+        assert_eq!(rows.len(), 0,
+                   "local-only spaces should have no contributor rows from sync; got {:?}", rows);
     }
 }

@@ -161,6 +161,9 @@ pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
+    /// Federation-style host for identity strings ("user@<instance_host>").
+    /// Falls back to "localhost" at consumer sites when None.
+    pub instance_host: Option<String>,
     /// HMAC secret for signing share tokens (per-post access links).
     /// Derived from `api_token_hash` when configured, otherwise
     /// auto-generated at startup (unique per process, lost on restart).
@@ -614,6 +617,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
+            instance_host: config.instance_host.clone(),
             share_secret,
             is_https: config.base_url.starts_with("https://"),
             media_backends,

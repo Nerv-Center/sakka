@@ -12,6 +12,10 @@ pub struct UserRow {
     // Added by migration 0006
     pub display_name:  Option<String>,
     pub email:         Option<String>,
+    /// When true, this user's edits surface in public contributor stacks.
+    /// Defaults to `false` (opt-out / privacy-by-default). Added by
+    /// migration 0054.
+    pub public_contributions: bool,
 }
 
 /// Valid role values for the `role` column (2-tier: admin | user).
@@ -159,6 +163,33 @@ pub async fn update_password(
     .execute(pool)
     .await?;
     Ok(rows.rows_affected() > 0)
+}
+
+/// Set the public-contributions opt-in flag for the given user.
+///
+/// Defaults to `false` (privacy-by-default). When `true`, this user's edits
+/// surface in public contributor stacks; when `false`, they remain hidden.
+pub async fn set_public_contributions(pool: &Pool, id: i64, opted_in: bool) -> Result<()> {
+    sqlx::query(&q("UPDATE users SET public_contributions = $1 WHERE id = $2"))
+        .bind(opted_in as i64)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Returns true iff the user exists AND has opted in to public contributions.
+///
+/// Missing users return `false` (deny by default — callers must never reveal
+/// nonexistent ids by treating "missing" differently from "opted out").
+pub async fn is_public_contributor(pool: &Pool, id: i64) -> Result<bool> {
+    let row: Option<(i64,)> = sqlx::query_as(
+        &q("SELECT public_contributions FROM users WHERE id = $1"),
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| r.0 != 0).unwrap_or(false))
 }
 
 #[cfg(test)]
@@ -390,5 +421,51 @@ mod tests {
         // Demoting an admin reduces the count
         update_role(&pool, id1, Role::User).await.unwrap();
         assert_eq!(count_admins(&pool).await.unwrap(), 1);
+    }
+
+    // ── Public contributions opt-in flag (migration 0054) ───────────────
+
+    #[tokio::test]
+    async fn public_contributions_defaults_to_false() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let uid = create(&pool, "alice",
+                         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+                         Role::Admin).await.unwrap();
+        let row = find_by_id(&pool, uid).await.unwrap().expect("user exists");
+        assert!(!row.public_contributions, "default must be opt-out");
+    }
+
+    #[tokio::test]
+    async fn set_public_contributions_toggles_value() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let uid = create(&pool, "alice",
+                         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+                         Role::Admin).await.unwrap();
+
+        set_public_contributions(&pool, uid, true).await.unwrap();
+        let row1 = find_by_id(&pool, uid).await.unwrap().unwrap();
+        assert!(row1.public_contributions, "should be opted in after toggle on");
+
+        set_public_contributions(&pool, uid, false).await.unwrap();
+        let row2 = find_by_id(&pool, uid).await.unwrap().unwrap();
+        assert!(!row2.public_contributions, "should be opted out after toggle off");
+    }
+
+    #[tokio::test]
+    async fn is_public_contributor_returns_false_for_missing_user() {
+        let pool = crate::init_in_memory().await.unwrap();
+        assert!(!is_public_contributor(&pool, 9999).await.unwrap(),
+                "missing user should return false (deny by default)");
+    }
+
+    #[tokio::test]
+    async fn is_public_contributor_returns_true_after_opt_in() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let uid = create(&pool, "alice",
+                         "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+                         Role::Admin).await.unwrap();
+        assert!(!is_public_contributor(&pool, uid).await.unwrap(), "default false");
+        set_public_contributions(&pool, uid, true).await.unwrap();
+        assert!(is_public_contributor(&pool, uid).await.unwrap(), "true after opt-in");
     }
 }

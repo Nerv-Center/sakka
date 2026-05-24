@@ -23,6 +23,11 @@ pub struct SiteConfig {
     pub homepage_theme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_token_hash: Option<String>,
+    /// Federation-style host for identity strings ("user@<instance_host>").
+    /// Falls back to "localhost" when unset.  Used by wiki contributor
+    /// tracking; does not affect anything else today.
+    #[serde(default)]
+    pub instance_host: Option<String>,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
@@ -860,6 +865,7 @@ backend = "local"
             default_theme: None,
             homepage_theme: None,
             api_token_hash: None,
+            instance_host: None,
             posts_per_page: None,
             locale: None,
             date_format: None,

@@ -70,6 +70,8 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/categories",          auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts",    auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}", auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}/contributors", auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/users/{identity}",                       auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/media",                              auth: Public },
@@ -154,6 +156,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: user preferences & session ────────────────────────
     RoutePolicy { method: Method::GET,    path: "/user/preferences",                 auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/user/preferences",                 auth: Auth },
+    RoutePolicy { method: Method::PATCH,  path: "/profile",                          auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/auth/logout",                      auth: Auth },
     RoutePolicy { method: Method::GET,    path: "/auth/me",                          auth: Auth },
 
@@ -281,6 +284,7 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         project_dir:          tmp.to_path_buf(),
         output_dir:           tmp.join("public"),
         api_token_hash:       Some(token_hash),
+        instance_host:        None,
         share_secret:         "test-share-secret".into(),
         is_https:             false,
         media_backends,
@@ -378,6 +382,7 @@ fn test_uri(pattern: &str) -> String {
         .replace("{filename}", "f.jpg")
         .replace("{commit_id}", "abc")
         .replace("{user_id}", "1")
+        .replace("{identity}", "alice%40localhost")
         .replace("{scope}", "default")
         .replace("{key}", "k")
         .replace("{*path}", "a/b.txt")
