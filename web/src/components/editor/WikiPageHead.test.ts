@@ -213,6 +213,17 @@ describe('WikiPageHead — edited-by link', () => {
     expect(w.find('[data-testid="wikihead-edited-by"]').text()).toContain('alice')
   })
 
+  it('falls back to username when displayName is empty string', () => {
+    const w = mount(WikiPageHead, {
+      props: makeProps({
+        editedBy: { username: 'alice@my-sakka.example.com', displayName: '' },
+      }),
+      global: { plugins: [i18n] },
+    })
+    // The label should be the username, NOT an empty string.
+    expect(w.find('[data-testid="wikihead-edited-by"]').text()).toContain('alice@my-sakka.example.com')
+  })
+
   it('emits navigate-to-author when the editor link is clicked', async () => {
     const w = mount(WikiPageHead, {
       props: makeProps({ editedBy: { username: 'alice', displayName: 'Alice Liu' } }),

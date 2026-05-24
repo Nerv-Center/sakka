@@ -126,7 +126,7 @@ function onCrumbClick(c: Crumb) {
 
 const editedByLabel = computed(() => {
   if (!props.editedBy) return ''
-  return props.editedBy.displayName ?? props.editedBy.username
+  return props.editedBy.displayName || props.editedBy.username
 })
 
 function onAuthorClick() {
