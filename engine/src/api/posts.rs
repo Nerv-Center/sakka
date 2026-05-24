@@ -16,6 +16,19 @@ use crate::serve::AppState;
 
 use super::{require_content_creator, require_owner_or_editor, require_space_write, validate_slug, ApiError};
 
+/// Public-facing contributor projection used by `PostInfo.last_editor`
+/// and the contributors endpoint.  Mirrors the TypeScript `Contributor`
+/// interface in `web/src/api/types.ts`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Contributor {
+    pub identity:     String,
+    pub user_id:      Option<i64>,
+    pub display_name: String,
+    pub edit_count:   i64,
+    pub last_seen:    i64,
+    pub is_local:     bool,
+}
+
 #[derive(Serialize)]
 pub struct PostInfo {
     slug: String,
@@ -40,6 +53,12 @@ pub struct PostInfo {
     /// Unix timestamp (seconds) of the last file modification. 0 = unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     modified: Option<i64>,
+    /// Most recent contributor whose `public_contributions` is true (or a
+    /// git-only contributor).  `None` when the post has no visible editors
+    /// (no contributors yet, or all opted out).  Populated by `get_one`
+    /// via `populate_last_editor`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_editor: Option<Contributor>,
 }
 
 #[derive(Serialize)]
@@ -93,7 +112,7 @@ pub struct UpdatePost {
     cover: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct PostAccessQuery {
     /// Share token for anonymous access to private posts.
     pub token: Option<String>,
@@ -135,6 +154,7 @@ fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
         license: fm.license.clone(),
         cover: fm.cover.clone(),
         modified: None,
+        last_editor: None,
     }
 }
 
@@ -158,6 +178,7 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
                 license: row.license,
                 cover: row.cover,
                 modified: if row.file_mtime > 0 { Some(row.file_mtime) } else { None },
+                last_editor: None,
             },
             space: row.space,
             category: row.category,
@@ -236,6 +257,44 @@ pub async fn list(
 
     posts.sort_by(|a, b| b.date.cmp(&a.date));
     Ok(Json(posts))
+}
+
+/// Populate `info.last_editor` from `post_contributors`, filtering opted-out
+/// local users.  Walks the contributor list in `last_seen DESC, edit_count
+/// DESC` order; the first row that's either (a) a git-only contributor
+/// (user_id IS NULL — visible by default) or (b) a local user with
+/// `public_contributions = true` becomes `last_editor`.  When the chain is
+/// exhausted with no visible entry, `last_editor` is left as `None`.
+async fn populate_last_editor(
+    state:    &AppState,
+    space:    &str,
+    category: &str,
+    slug:     &str,
+    info:     &mut PostInfo,
+) {
+    let rows = match sakka_db::post_contributors::list_for_post(
+        &state.pool, space, category, slug,
+    ).await {
+        Ok(r)  => r,
+        Err(_) => return,
+    };
+    for r in rows {
+        let visible = match r.user_id {
+            Some(uid) => sakka_db::users::is_public_contributor(&state.pool, uid)
+                .await.unwrap_or(false),
+            None => true,
+        };
+        if !visible { continue; }
+        info.last_editor = Some(Contributor {
+            identity:     r.identity,
+            user_id:      r.user_id,
+            display_name: r.display_name.unwrap_or_default(),
+            edit_count:   r.edit_count,
+            last_seen:    r.last_seen,
+            is_local:     r.user_id.is_some(),
+        });
+        return;
+    }
 }
 
 pub async fn get_one(
@@ -346,8 +405,9 @@ pub async fn get_one(
         }
     }
 
-    let mut info = post_info(slug, &fm);
+    let mut info = post_info(slug.clone(), &fm);
     info.modified = read_post_mtime(&path);
+    populate_last_editor(&state, &space, &category, &slug, &mut info).await;
     Ok(Json(PostFull { info, body }))
 }
 
@@ -3790,5 +3850,152 @@ mod tests {
         let identities: Vec<&str> = rows.iter().map(|r| r.identity.as_str()).collect();
         assert!(identities.contains(&"creator@localhost"));
         assert!(identities.contains(&"editor@localhost"));
+    }
+
+    /// Helper: inject a session token into the request headers so `get_one`
+    /// recognises the given user as the caller.  Mirrors the pattern used by
+    /// the bitfield / share-token tests above (cache the AuthUser under the
+    /// SHA-256 of the bearer token, then send `Authorization: Bearer …`).
+    async fn bearer_headers_for(
+        state: &Arc<AppState>, user: &AuthUser, raw_token: &str,
+    ) -> axum::http::HeaderMap {
+        let token_hash = auth::sha256_hex(raw_token);
+        state.session_cache.insert(token_hash, user.clone()).await;
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {raw_token}").parse().unwrap());
+        headers
+    }
+
+    #[tokio::test]
+    async fn post_info_includes_last_editor_after_edit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        std::fs::create_dir_all(tmp.path().join("content").join("docs").join("general")).unwrap();
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_le1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, user_id, true).await.unwrap();
+
+        let auth_user = AuthUser { id: user_id, username: "author_le1".into(), role: "admin".into() };
+        let _ = create(
+            State(state.clone()),
+            Extension(auth_user.clone()),
+            Path(("docs".into(), "general".into())),
+            Json(CreatePost {
+                title: "Hello".into(),
+                slug: Some("le-post".into()),
+                body: "body".into(),
+                ..Default::default()
+            }),
+        ).await.expect("create should succeed");
+
+        // The post is a draft by default; inject a session so `get_one`
+        // recognises the caller as the author.
+        let headers = bearer_headers_for(&state, &auth_user, "le1-session-token").await;
+        let res = get_one(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "le-post".into())),
+            headers,
+            axum::extract::Query(PostAccessQuery::default()),
+        ).await.expect("get_one should succeed for own post");
+
+        let last_editor = res.0.info.last_editor
+            .as_ref()
+            .expect("last_editor should be populated for an opted-in contributor");
+        assert!(last_editor.identity.starts_with("author_le1@"));
+        assert_eq!(last_editor.user_id, Some(user_id));
+        assert!(last_editor.is_local, "local user should have is_local=true");
+    }
+
+    #[tokio::test]
+    async fn post_info_last_editor_is_null_when_only_editor_opted_out() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        std::fs::create_dir_all(tmp.path().join("content").join("docs").join("general")).unwrap();
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_le2",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+        // public_contributions defaults to false — do NOT opt in.
+
+        let auth_user = AuthUser { id: user_id, username: "author_le2".into(), role: "admin".into() };
+        let _ = create(
+            State(state.clone()),
+            Extension(auth_user.clone()),
+            Path(("docs".into(), "general".into())),
+            Json(CreatePost {
+                title: "Hello".into(),
+                slug: Some("le2-post".into()),
+                body: "body".into(),
+                ..Default::default()
+            }),
+        ).await.expect("create should succeed");
+
+        let headers = bearer_headers_for(&state, &auth_user, "le2-session-token").await;
+        let res = get_one(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "le2-post".into())),
+            headers,
+            axum::extract::Query(PostAccessQuery::default()),
+        ).await.expect("get_one should succeed for own post");
+
+        assert!(res.0.info.last_editor.is_none(),
+                "opt-out editor must not surface on PostInfo");
+    }
+
+    #[tokio::test]
+    async fn post_info_last_editor_picks_git_only_when_top_is_opted_out() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_le3",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+        // Opt OUT — user's edits should be filtered.
+
+        create_post_on_disk(tmp.path(), "docs", "general", "le3");
+        create_post_in_db(&state.pool, "docs", "general", "le3", user_id).await;
+
+        // The opted-out local user is the MOST recent (last_seen=2000).
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "le3",
+            "author_le3@localhost", Some(user_id), Some("author_le3"), 2000,
+        ).await.unwrap();
+        // A git-only contributor is OLDER (last_seen=1000) but visible by default.
+        sakka_db::post_contributors::record_edit_from_git(
+            &state.pool, "docs", "general", "le3",
+            "bob@external.com", Some("Bob"),
+            1000, 1000, 1,
+        ).await.unwrap();
+
+        let auth_user = AuthUser { id: user_id, username: "author_le3".into(), role: "admin".into() };
+        let _ = auth_user;  // silence unused warning — get_one reads the public post anonymously.
+        let headers = axum::http::HeaderMap::new();
+        let res = get_one(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "le3".into())),
+            headers,
+            axum::extract::Query(PostAccessQuery::default()),
+        ).await.expect("get_one should succeed");
+
+        // The most recent contributor (opted-out local user) is filtered;
+        // the next one (git-only bob) is visible.
+        let last_editor = res.0.info.last_editor.as_ref()
+            .expect("git-only contributor should surface as fallback");
+        assert_eq!(last_editor.identity, "bob@external.com");
+        assert!(!last_editor.is_local);
     }
 }
