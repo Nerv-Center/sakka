@@ -3540,4 +3540,102 @@ mod tests {
             children_after_purge.iter().map(|r| &r.slug).collect::<Vec<_>>()
         );
     }
+
+    /// Soft-trashing a parent and then restoring it must leave the wiki
+    /// subtree intact — the child's `parent_category`/`parent_slug` refs
+    /// are never cleared during soft-delete (only during hard-purge), so
+    /// once the parent's row is re-`upsert`ed by `trash::restore`,
+    /// `children_of` resolves the child to the restored parent again.
+    ///
+    /// This is the symmetric counterpart to `trash_destroy_orphans_children`:
+    /// hard-delete orphans, soft-delete + restore re-attaches.
+    ///
+    /// Flow:
+    /// 1. Seed parent + child (child.parent_slug = "parent_post").
+    /// 2. Soft-delete parent via posts::delete.
+    /// 3. Verify child still points at the trashed parent (refs intact).
+    /// 4. Restore parent via trash::restore.
+    /// 5. Verify parent's DB row is back AND children_of still returns child
+    ///    — proving the subtree re-attached after the round trip.
+    #[tokio::test]
+    async fn soft_trash_then_restore_preserves_child_subtree() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "restore_admin",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+
+        sakka_db::permissions::set(&state.pool, user_id, "docs", "author").await.unwrap();
+
+        // Seed parent (top-level) + child (parent = parent_post).
+        create_post_on_disk(tmp.path(), "docs", "general", "parent_post");
+        create_post_on_disk(tmp.path(), "docs", "general", "child_post");
+        create_post_in_db(&state.pool, "docs", "general", "parent_post", user_id).await;
+        seed_post_with_parent(
+            &state.pool, "docs", "general", "child_post",
+            Some("general"), Some("parent_post"),
+        ).await;
+
+        let auth_user = AuthUser {
+            id: user_id,
+            username: "restore_admin".into(),
+            role: "admin".into(),
+        };
+
+        // Step 1: soft-delete parent. File moves to .trash/, parent's DB
+        // row is removed, but child.parent_slug must stay set.
+        let _ = delete(
+            State(state.clone()),
+            Extension(auth_user.clone()),
+            Path(("docs".into(), "general".into(), "parent_post".into())),
+        ).await.expect("soft delete must succeed");
+
+        // Confirm soft-trash leaves the child's parent refs intact.
+        let children_after_soft = sakka_db::posts::children_of(
+            &state.pool, "docs", "general", "parent_post",
+        ).await.expect("children_of must succeed");
+        assert!(
+            children_after_soft.iter().any(|r| r.slug == "child_post"),
+            "soft-trash must leave child's parent refs intact so restore can re-attach; got {:?}",
+            children_after_soft.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        );
+
+        // Step 2: restore parent from .trash/. This re-`upsert`s the parent's
+        // DB row from the on-disk frontmatter, bringing the subtree back.
+        let _ = super::super::trash::restore(
+            State(state.clone()),
+            Extension(auth_user),
+            Path(("docs".into(), "general".into(), "parent_post".into())),
+        ).await.expect("restore must succeed");
+
+        // The parent's DB row must exist again — list_all and scan for it.
+        // (find_author_id returns None both for "no row" and "row with
+        // NULL author_id", and restore deliberately clears author_id, so
+        // it can't distinguish the two cases here.)
+        let all_rows = sakka_db::posts::list_all(&state.pool, 1000, 0)
+            .await
+            .expect("list_all must succeed");
+        assert!(
+            all_rows.iter().any(|r|
+                r.space == "docs" && r.category == "general" && r.slug == "parent_post"
+            ),
+            "restore must re-`upsert` the parent's DB row; got rows: {:?}",
+            all_rows.iter().map(|r| (&r.space, &r.category, &r.slug)).collect::<Vec<_>>()
+        );
+
+        // And the child's parent refs still resolve to the restored parent
+        // — proving the subtree re-attached because the refs were never
+        // cleared by the soft-delete path.
+        let children_after_restore = sakka_db::posts::children_of(
+            &state.pool, "docs", "general", "parent_post",
+        ).await.expect("children_of must succeed");
+        assert!(
+            children_after_restore.iter().any(|r| r.slug == "child_post"),
+            "restoring the parent must re-attach the child subtree; got children: {:?}",
+            children_after_restore.iter().map(|r| &r.slug).collect::<Vec<_>>()
+        );
+    }
 }
