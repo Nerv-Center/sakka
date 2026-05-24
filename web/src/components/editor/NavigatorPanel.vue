@@ -229,6 +229,8 @@ async function applyReparent(
   target: DragKey | null,
   dragged: DragKey,
 ): Promise<void> {
+  // Requires: cache.notes items are reactive proxies (see useSpaceNotesCache).
+  // Mutating `node.parent_*` below triggers useWikiHierarchy.tree to recompute.
   const node = cache.notes.value.find(n =>
     n.category_slug === dragged.category && n.slug === dragged.slug)
   if (!node) return
@@ -240,6 +242,12 @@ async function applyReparent(
   const next = {
     parent_category: target?.category ?? null,
     parent_slug:     target?.slug ?? null,
+  }
+
+  // Drop onto current parent is a no-op — skip the PATCH entirely.
+  if (prev.parent_category === next.parent_category &&
+      prev.parent_slug === next.parent_slug) {
+    return
   }
 
   // Optimistic in-place mutation — useWikiHierarchy.tree recomputes via Vue's
