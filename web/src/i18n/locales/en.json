@@ -130,7 +130,13 @@
         "location": "Space / Category",
         "move": "move…",
         "moveTitle": "Move post",
-        "movePlaceholder": "Move modal full implementation in follow-up task — pickers + confirm warning."
+        "movePlaceholder": "Move modal full implementation in follow-up task — pickers + confirm warning.",
+        "parentLabel": "Parent page",
+        "noParent": "Top-level page (no parent)",
+        "changeParent": "Change parent…",
+        "clearParent": "Clear parent",
+        "searchParents": "Search to set a parent…",
+        "noParentCandidates": "No matching pages"
       },
       "presentation": {
         "label": "Presentation"

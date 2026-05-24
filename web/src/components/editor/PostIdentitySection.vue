@@ -2,7 +2,9 @@
 import { ref, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseModal from '@/components/ui/BaseModal.vue'
+import ParentPicker from './ParentPicker.vue'
 import { useEditorState } from '@/composables/useEditorState'
+import { useEditorKind } from '@/composables/useEditorKind'
 
 const emit = defineEmits<{
   'rename-slug': [newSlug: string]
@@ -10,7 +12,16 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { slug, customSlug, slugEditing, selectedSpace, selectedCategory, clientSlugify } = useEditorState()
+const {
+  slug, customSlug, slugEditing, selectedSpace, selectedCategory, clientSlugify,
+  parentCategory, parentSlug,
+} = useEditorState()
+const { isWikiMode } = useEditorKind()
+
+function handleParentUpdate(v: { category: string | null; slug: string | null }) {
+  parentCategory.value = v.category
+  parentSlug.value = v.slug
+}
 
 const slugInputEl = ref<HTMLInputElement | null>(null)
 const renameModalOpen = ref(false)
@@ -69,6 +80,20 @@ function cancelRename() {
       <div class="row-body">
         <code class="row-value">{{ selectedSpace }} / {{ selectedCategory }}</code>
         <button class="row-action" @click="moveModalOpen = true">{{ t('editor.settingsTab.identity.move') }}</button>
+      </div>
+    </div>
+
+    <div v-if="isWikiMode" class="row">
+      <span class="row-label">{{ t('editor.settingsTab.identity.parentLabel') }}</span>
+      <div class="row-body">
+        <ParentPicker
+          :space-slug="selectedSpace"
+          :current-slug="slug"
+          :current-category="selectedCategory"
+          :parent-category="parentCategory"
+          :parent-slug="parentSlug"
+          @update:parent="handleParentUpdate"
+        />
       </div>
     </div>
 
