@@ -490,6 +490,17 @@ const TreeNode = defineComponent({
           {{ reparentError }}
         </div>
         <ul class="nav-tree">
+          <li
+            v-if="dragDrop.dragSource.value"
+            class="nav-tree-toplevel-zone"
+            :class="{ 'is-drop-target': dragDrop.hoverTarget.value === 'top-level' }"
+            data-testid="nav-tree-toplevel-zone"
+            @dragover.prevent="dragDrop.onDragOver($event, 'top-level')"
+            @dragleave="dragDrop.onDragLeave('top-level')"
+            @drop="dragDrop.onDrop($event, 'top-level')"
+          >
+            <span class="toplevel-label">{{ t('navigator.tree.dropToTopLevel') }}</span>
+          </li>
           <TreeNode
             v-for="node in wikiTree"
             :key="`${node.post.category_slug}/${node.post.slug}`"
@@ -817,5 +828,23 @@ const TreeNode = defineComponent({
   border-radius: 4px;
   font-size: 0.85em;
   cursor: pointer;
+}
+.nav-tree-toplevel-zone {
+  padding: 6px 12px;
+  margin-bottom: 4px;
+  border: 1px dashed var(--admin-muted);
+  border-radius: 4px;
+  text-align: center;
+  font-size: 0.85em;
+  color: var(--admin-muted);
+  list-style: none;
+}
+.nav-tree-toplevel-zone.is-drop-target {
+  background: var(--admin-accent-soft);
+  border-color: var(--admin-accent);
+  color: var(--admin-accent);
+}
+.toplevel-label {
+  pointer-events: none;  /* let drops register on the parent <li> */
 }
 </style>
