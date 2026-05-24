@@ -52,6 +52,7 @@ pub mod post_contributors_handler;
 pub mod space_role_handler;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
+pub mod user_profile_handler;
 
 type ApiState = Arc<AppState>;
 
@@ -477,6 +478,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/spaces/{space}/{category}/posts/{slug}/contributors",
             get(post_contributors_handler::list_for_post),
+        )
+        .route(
+            "/users/{identity}",
+            get(user_profile_handler::get_profile),
         )
         .route("/media", get(media::list))
         .route("/media/backends", get(media::list_backends))

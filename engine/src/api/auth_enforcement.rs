@@ -71,6 +71,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts",    auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}", auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}/contributors", auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/users/{identity}",                       auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/media",                              auth: Public },
@@ -380,6 +381,7 @@ fn test_uri(pattern: &str) -> String {
         .replace("{filename}", "f.jpg")
         .replace("{commit_id}", "abc")
         .replace("{user_id}", "1")
+        .replace("{identity}", "alice%40localhost")
         .replace("{scope}", "default")
         .replace("{key}", "k")
         .replace("{*path}", "a/b.txt")

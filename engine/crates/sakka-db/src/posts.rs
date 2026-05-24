@@ -186,6 +186,65 @@ pub async fn find_author_id(
     Ok(row.and_then(|(id,)| id))
 }
 
+/// Look up a post's title by `(space, category, slug)`.  Returns `Ok(None)`
+/// when no row matches (e.g. post was deleted between contributor list
+/// build and title lookup).
+pub async fn find_title(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<Option<String>> {
+    let row: Option<(String,)> = sqlx::query_as(
+        &q("SELECT title FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
+    )
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| r.0))
+}
+
+/// Slim post-row projection containing only the fields the API layer needs
+/// for RBAC decisions (visibility + draft + author_id).
+#[derive(Debug, Clone)]
+pub struct PostMetaRow {
+    pub visibility: String,
+    pub draft:      bool,
+    pub author_id:  Option<i64>,
+}
+
+/// Look up the RBAC-relevant metadata for a post.  Returns `Ok(None)` when
+/// no row matches.  Used by handlers (e.g. the user-profile endpoint) that
+/// need to project a contributor row onto `access::PostMeta` without paying
+/// the cost of fetching the full `PostRow`.
+pub async fn find_post_metadata(
+    pool:     &Pool,
+    space:    &str,
+    category: &str,
+    slug:     &str,
+) -> Result<Option<PostMetaRow>> {
+    // draft is stored as INTEGER (0/1) in both SQLite and PostgreSQL — see
+    // 0001_posts.sql in both migration trees.  Decode as i64 and convert
+    // to bool here for a portable tuple-style read.
+    let row: Option<(String, i64, Option<i64>)> = sqlx::query_as(
+        &q("SELECT visibility, draft, author_id FROM posts
+             WHERE space = $1 AND category = $2 AND slug = $3"),
+    )
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|(v, d, a)| PostMetaRow {
+        visibility: v,
+        draft:      d != 0,
+        author_id:  a,
+    }))
+}
+
 /// Returns `(tag, count)` pairs sorted alphabetically by tag name.
 pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
     #[cfg(feature = "sqlite")]
