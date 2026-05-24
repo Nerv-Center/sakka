@@ -471,7 +471,7 @@ pub(crate) async fn try_extract_auth(state: &AppState, headers: &HeaderMap) -> O
 /// bypass that violated the locked RBAC model ("even system admins cannot see other
 /// users' drafts"). That bypass has been removed. Draft and private-post access is
 /// now enforced exclusively via `can_read_post` (author-id check + post_shares).
-async fn check_share_token(
+pub(super) async fn check_share_token(
     state: &AppState,
     share_token: &str,
     post_path: &str,

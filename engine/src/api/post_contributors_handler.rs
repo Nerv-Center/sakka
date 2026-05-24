@@ -1,7 +1,9 @@
 //! Handler for `GET /api/spaces/:space/:category/posts/:slug/contributors`.
 //!
 //! Returns the contributor list for one post, filtered by:
-//!   1. Post RBAC (viewer must be able to read the post).
+//!   1. Post RBAC (viewer must be able to read the post — same gate as
+//!      `get_one`, including share-token support for published-private
+//!      posts).
 //!   2. Per-user opt-in (local users with `public_contributions = false` are
 //!      hidden).
 //!
@@ -9,28 +11,15 @@
 //! matches the same value `PostInfo.last_editor` exposes — clients that fetch
 //! the contributors list separately from the post body can rely on the head
 //! field instead of re-deriving it.
-//!
-//! RBAC mirrors `posts::get_one`:
-//! - Anonymous callers can read contributors for posts in public/unlisted
-//!   spaces, provided the post itself is public/unlisted and not a draft.
-//! - Draft posts are author-only (no admin bypass — matches the locked model).
-//! - Published private posts require the post-access bitfield OR a
-//!   `post_shares` row.
-//!
-//! Note: the share-token (`?token=`) flow that `get_one` accepts for
-//! published-private posts is intentionally NOT supported here.  Recipients
-//! of a share link can already see the body; the contributors list is a
-//! secondary surface and out of scope for this task.  Flagged in the task
-//! report for the user to revisit if needed.
 
-use axum::{Json, extract::{Path, State}, http::HeaderMap};
+use axum::{Json, extract::{Path, Query, State}, http::HeaderMap};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::serve::AppState;
 use crate::api::access::{can_read_post, require_space_read, PostMeta};
-use crate::api::posts::{try_extract_auth, Contributor};
+use crate::api::posts::{try_extract_auth, Contributor, PostAccessQuery};
 use super::{validate_slug, ApiError};
 
 #[derive(Debug, Serialize)]
@@ -43,6 +32,7 @@ pub async fn list_for_post(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
     headers: HeaderMap,
+    Query(query): Query<PostAccessQuery>,
 ) -> Result<Json<ContributorsResponse>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
@@ -92,27 +82,42 @@ pub async fn list_for_post(
             )));
         }
     } else if fm.visibility == "private" {
-        // Published private: check bitfield + post_shares (no admin bypass,
-        // and no share-token support — see module docs).
-        let mut allowed = false;
-        if let Some(ref u) = auth_user {
-            if let Some(bit_idx) = sakka_db::post_access::get_bit_index(
-                &state.pool, &space, &category, &slug,
-            ).await? {
-                allowed = sakka_db::post_access::has_access(
-                    &state.pool, u.id, bit_idx,
-                ).await?;
+        // Try share token first (matches get_one's flow).
+        let share_handled = if let Some(token) = query.token.as_deref() {
+            let post_path = format!("{}/{}/{}", space, category, slug);
+            super::posts::check_share_token(
+                &state, token, &post_path, &space, &category, &slug,
+            ).await
+        } else {
+            None
+        };
+
+        match share_handled {
+            Some(Ok(())) => {} // valid token — allow
+            Some(Err(e)) => return Err(e),
+            None => {
+                // No share token: check bitfield + post_shares.
+                let mut allowed = false;
+                if let Some(ref u) = auth_user {
+                    if let Some(bit_idx) = sakka_db::post_access::get_bit_index(
+                        &state.pool, &space, &category, &slug,
+                    ).await? {
+                        allowed = sakka_db::post_access::has_access(
+                            &state.pool, u.id, bit_idx,
+                        ).await?;
+                    }
+                    if !allowed {
+                        allowed = sakka_db::post_shares::is_shared_with(
+                            &state.pool, &space, &category, &slug, u.id,
+                        ).await.unwrap_or(false);
+                    }
+                }
+                if !allowed {
+                    return Err(ApiError::forbidden(
+                        "This post requires access — sign in or use a share link"
+                    ));
+                }
             }
-            if !allowed {
-                allowed = sakka_db::post_shares::is_shared_with(
-                    &state.pool, &space, &category, &slug, u.id,
-                ).await.unwrap_or(false);
-            }
-        }
-        if !allowed {
-            return Err(ApiError::forbidden(
-                "This post requires access — sign in or use a share link"
-            ));
         }
     }
 
@@ -122,10 +127,8 @@ pub async fn list_for_post(
     ).await
     .map_err(|e| ApiError::internal(format!("contributors fetch failed: {}", e)))?;
 
-    // Per-request opt-in cache: the same user_id may appear at most once per
-    // post (composite PK), so the cache is mostly defensive — it prevents
-    // quadratic blow-up if this helper is ever called inside another
-    // iteration.
+    // Defensive against duplicate user_id rows (unreachable today due to
+    // composite PK, but cheap insurance).
     let mut opt_in_cache: HashMap<i64, bool> = HashMap::new();
 
     let mut visible: Vec<Contributor> = Vec::new();
@@ -186,6 +189,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
+            Query(PostAccessQuery::default()),
         ).await.expect("public-post contributors should succeed for anonymous viewer");
 
         assert_eq!(res.0.contributors.len(), 1);
@@ -220,6 +224,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
+            Query(PostAccessQuery::default()),
         ).await.expect("call should succeed");
 
         assert!(res.0.contributors.is_empty(),
@@ -253,6 +258,7 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "p".into())),
             headers,
+            Query(PostAccessQuery::default()),
         ).await.expect("call should succeed");
 
         assert_eq!(res.0.contributors.len(), 1);
@@ -293,7 +299,99 @@ mod tests {
             State(state.clone()),
             Path(("docs".into(), "general".into(), "draft-p".into())),
             headers,
+            Query(PostAccessQuery::default()),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn private_post_visible_via_share_token() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let author_id = sakka_db::users::create(
+            &state.pool, "author",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, author_id, "docs", "author").await.unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, author_id, true).await.unwrap();
+
+        // Create a published-private post.
+        let post_dir = tmp.path().join("content").join("docs").join("general");
+        std::fs::create_dir_all(&post_dir).unwrap();
+        std::fs::write(
+            post_dir.join("priv.typ"),
+            "---\ntitle = \"Private\"\ndate = \"2026-01-01\"\nvisibility = \"private\"\n---\nbody\n",
+        ).unwrap();
+        create_post_in_db(&state.pool, "docs", "general", "priv", author_id).await;
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "priv",
+            "author@localhost", Some(author_id), Some("author"), 1000,
+        ).await.unwrap();
+
+        // Mint a share token using the same pattern as `posts.rs` tests
+        // (see e.g. `valid_share_token_allows_private_access`):
+        //   1. Ensure the post has a share nonce in `post_access`.
+        //   2. Call `sakka_auth::share_token::create_share_token` with the
+        //      AppState's share_secret (here: "test-share-secret"), the
+        //      post path, the nonce, and an expiry.
+        let nonce = sakka_db::post_access::ensure_share_nonce(
+            &state.pool, "docs", "general", "priv",
+        ).await.unwrap();
+        let token = sakka_auth::share_token::create_share_token(
+            state.share_secret.as_bytes(),
+            "docs/general/priv",
+            &nonce,
+            u64::MAX,
+        );
+
+        // Share-link recipient is anonymous (no auth headers).
+        let res = list_for_post(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "priv".into())),
+            axum::http::HeaderMap::new(),
+            Query(PostAccessQuery { token: Some(token) }),
+        ).await.expect("share-token recipient should see contributors");
+
+        assert_eq!(res.0.contributors.len(), 1);
+        assert_eq!(res.0.contributors[0].identity, "author@localhost");
+    }
+
+    #[tokio::test]
+    async fn private_post_403s_without_token_or_grant() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let author_id = sakka_db::users::create(
+            &state.pool, "author",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, author_id, "docs", "author").await.unwrap();
+
+        // Create a published-private post.
+        let post_dir = tmp.path().join("content").join("docs").join("general");
+        std::fs::create_dir_all(&post_dir).unwrap();
+        std::fs::write(
+            post_dir.join("priv2.typ"),
+            "---\ntitle = \"Private\"\ndate = \"2026-01-01\"\nvisibility = \"private\"\n---\nbody\n",
+        ).unwrap();
+        create_post_in_db(&state.pool, "docs", "general", "priv2", author_id).await;
+        sakka_db::post_contributors::record_edit(
+            &state.pool, "docs", "general", "priv2",
+            "author@localhost", Some(author_id), Some("author"), 1000,
+        ).await.unwrap();
+
+        // Anonymous viewer, no token, no bitfield grant → 403.
+        let err = list_for_post(
+            State(state.clone()),
+            Path(("docs".into(), "general".into(), "priv2".into())),
+            axum::http::HeaderMap::new(),
+            Query(PostAccessQuery::default()),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
     }
 }
