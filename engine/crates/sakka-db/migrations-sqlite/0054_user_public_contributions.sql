@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN public_contributions INTEGER NOT NULL DEFAULT 0;
