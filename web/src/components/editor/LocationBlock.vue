@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
-import { createCategory, listPosts } from '@/api/client'
+import { createCategory } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 defineProps<{ zone: 'header' | 'panel' }>()
@@ -10,7 +10,6 @@ const {
   selectedSpace, selectedCategory, customSlug, slug,
   slugManuallyEdited, slugEditing, isEditing, isNew,
   allSpaces, categories, effectiveSlug, clientSlugify, title,
-  parentCategory, parentSlug,
 } = useEditorState()
 
 const showNewCategory = ref(false)
@@ -25,57 +24,6 @@ const spaceName = computed(() => {
 const categoryName = computed(() => {
   const cat = categories.value.find(c => c.slug === selectedCategory.value)
   return cat?.name ?? selectedCategory.value
-})
-
-/** Whether the current space is a wiki */
-const isWiki = computed(() => {
-  const sp = allSpaces.value.find(s => s.slug === selectedSpace.value)
-  return sp?.space_type === 'wiki'
-})
-
-// --- Parent page picker (wiki only) ---
-
-const spacePages = ref<{ name: string; slug: string }[]>([])
-const loadingPages = ref(false)
-
-/** Load pages in the current space+category for the parent picker */
-async function loadSpacePages() {
-  if (!selectedSpace.value || !selectedCategory.value) {
-    spacePages.value = []
-    return
-  }
-  loadingPages.value = true
-  try {
-    const posts = await listPosts(selectedSpace.value, selectedCategory.value)
-    // Exclude the current page (can't be its own parent)
-    spacePages.value = posts
-      .filter(p => p.slug !== slug.value)
-      .map(p => ({ name: p.title, slug: p.slug }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-  } catch { /* ignore */ }
-  loadingPages.value = false
-}
-
-// Reload pages when space or category changes
-watch([() => selectedSpace.value, () => selectedCategory.value], () => {
-  if (isWiki.value) loadSpacePages()
-  else spacePages.value = []
-}, { immediate: true })
-
-// The picker only lists pages in the current space+category, so the picked
-// parent's category equals the post's category. Storing both fields keeps the
-// payload aligned with the engine's parent_category + parent_slug pair.
-const parentModel = computed({
-  get: () => parentSlug.value ?? '',
-  set: (v: string) => {
-    if (v) {
-      parentCategory.value = selectedCategory.value || null
-      parentSlug.value = v
-    } else {
-      parentCategory.value = null
-      parentSlug.value = null
-    }
-  },
 })
 
 // --- Category creation ---
@@ -194,17 +142,6 @@ async function handleCreateCategory() {
         title="Cancel rename"
         @click="slugEditing = false; customSlug = ''"
       ><div class="i-carbon-close text-xs"></div></button>
-    </template>
-
-    <!-- Parent page (wiki only) -->
-    <template v-if="isWiki && selectedCategory">
-      <span class="text-gray-300 text-sm select-none ml-1">⊳</span>
-      <SearchSelect
-        v-model="parentModel"
-        :options="spacePages"
-        placeholder="Parent page..."
-        icon="i-carbon-tree-view"
-      />
     </template>
   </div>
 </template>
