@@ -1152,6 +1152,71 @@ fn count_unpushed(repo: &Repository) -> u32 {
     revwalk.count() as u32
 }
 
+/// Per-commit metadata extracted from a git repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitCommitMeta {
+    /// Unix timestamp (seconds) of the commit.
+    pub timestamp:   i64,
+    /// Author email (e.g. `alice@example.com`).
+    pub email:       String,
+    /// Author display name (e.g. "Alice Smith").
+    pub author_name: String,
+}
+
+/// Return the per-commit metadata for every commit that touched `rel_path`,
+/// newest first.  Returns an empty `Vec` if the path was never tracked.
+///
+/// Uses `git log -- <path>` semantics: traverses HEAD's history and emits
+/// one entry per commit where the path's tree entry differs from its
+/// parent.  Renames are NOT followed (limitation; revisit if slug-rename
+/// continuity becomes important).
+pub fn log_for_path(repo_dir: &Path, rel_path: &str) -> Result<Vec<GitCommitMeta>> {
+    let repo = match Repository::open(repo_dir) {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()), // no repo, no history
+    };
+    let head = match repo.head() {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let head_oid = match head.target() {
+        Some(o) => o,
+        None => return Ok(Vec::new()),
+    };
+
+    let mut revwalk = repo.revwalk()?;
+    revwalk.set_sorting(git2::Sort::TIME)?;
+    revwalk.push(head_oid)?;
+
+    let path = Path::new(rel_path);
+    let mut out = Vec::new();
+    for oid_res in revwalk {
+        let oid = oid_res?;
+        let commit = repo.find_commit(oid)?;
+        let tree = commit.tree()?;
+        let cur_entry = tree.get_path(path).ok().map(|e| e.id());
+
+        let parent_entry = if commit.parent_count() == 0 {
+            None
+        } else {
+            let parent = commit.parent(0)?;
+            let parent_tree = parent.tree()?;
+            parent_tree.get_path(path).ok().map(|e| e.id())
+        };
+
+        // Emit when the path's blob changed (or appeared / disappeared) at this commit.
+        if cur_entry != parent_entry {
+            let author = commit.author();
+            out.push(GitCommitMeta {
+                timestamp:   author.when().seconds(),
+                email:       author.email().unwrap_or("").to_string(),
+                author_name: author.name().unwrap_or("").to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1698,6 +1763,68 @@ mod tests {
             "codename repo squash should collapse drafts: initial + squashed publish = 2"
         );
         assert_eq!(final_history[0].message, "Publish hello");
+    }
+
+    #[test]
+    fn log_for_path_returns_per_commit_metadata() {
+        let td = tempfile::tempdir().unwrap();
+        let repo = Repository::init(td.path()).unwrap();
+
+        // Initial commit with file A.
+        let file_a = td.path().join("a.txt");
+        std::fs::write(&file_a, "first").unwrap();
+        {
+            let mut idx = repo.index().unwrap();
+            idx.add_path(Path::new("a.txt")).unwrap();
+            idx.write().unwrap();
+            let tree_oid = idx.write_tree().unwrap();
+            let tree = repo.find_tree(tree_oid).unwrap();
+            let sig = git2::Signature::new("Alice", "alice@example.com", &git2::Time::new(1000, 0)).unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+        }
+
+        // Second commit modifying A.
+        std::fs::write(&file_a, "second").unwrap();
+        {
+            let mut idx = repo.index().unwrap();
+            idx.add_path(Path::new("a.txt")).unwrap();
+            idx.write().unwrap();
+            let tree_oid = idx.write_tree().unwrap();
+            let tree = repo.find_tree(tree_oid).unwrap();
+            let parent_oid = repo.head().unwrap().target().unwrap();
+            let parent = repo.find_commit(parent_oid).unwrap();
+            let sig = git2::Signature::new("Bob", "bob@example.com", &git2::Time::new(2000, 0)).unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "update", &tree, &[&parent]).unwrap();
+        }
+
+        let commits = log_for_path(td.path(), "a.txt").unwrap();
+        assert_eq!(commits.len(), 2, "two commits touched a.txt");
+        // Newest first (matches `git log` default).
+        assert_eq!(commits[0].email, "bob@example.com");
+        assert_eq!(commits[0].author_name, "Bob");
+        assert_eq!(commits[0].timestamp, 2000);
+        assert_eq!(commits[1].email, "alice@example.com");
+        assert_eq!(commits[1].author_name, "Alice");
+        assert_eq!(commits[1].timestamp, 1000);
+    }
+
+    #[test]
+    fn log_for_path_returns_empty_for_untracked_file() {
+        let td = tempfile::tempdir().unwrap();
+        let repo = Repository::init(td.path()).unwrap();
+        // Make at least one commit so HEAD exists.
+        let file_a = td.path().join("a.txt");
+        std::fs::write(&file_a, "x").unwrap();
+        let mut idx = repo.index().unwrap();
+        idx.add_path(Path::new("a.txt")).unwrap();
+        idx.write().unwrap();
+        let tree_oid = idx.write_tree().unwrap();
+        let tree = repo.find_tree(tree_oid).unwrap();
+        let sig = git2::Signature::new("X", "x@x", &git2::Time::new(1, 0)).unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+
+        let commits = log_for_path(td.path(), "never-existed.txt").unwrap();
+        assert_eq!(commits.len(), 0);
     }
 
     /// BUG: root repo's commit_content_impl still stages content/* alongside
