@@ -54,7 +54,8 @@ async function ensureWikiSpace(): Promise<void> {
 /** Delete any test posts left behind so reruns start clean. */
 async function cleanupWikiPosts(): Promise<void> {
   for (const slug of ['intro', 'sessions', 'api', 'auth', 'parent', 'child', 'p', 'c',
-                      'contrib-test', 'contrib-test-2']) {
+                      'contrib-test', 'contrib-test-2',
+                      'dnd-parent', 'dnd-child']) {
     await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
       method: 'DELETE',
       headers: authHeaders(false),
@@ -373,5 +374,120 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     const res = await request.get(`${API}/users/${encodeURIComponent('ghost@nowhere.example')}`,
                                   { headers: authHeaders(false) })
     expect(res.status()).toBe(404)
+  })
+})
+
+test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
+  test.beforeAll(async () => { await ensureWikiSpace() })
+  test.afterAll(async () => { await cleanupWikiPosts() })
+
+  test('drag a child onto another node reparents via the API', async ({ page }) => {
+    await cleanupWikiPosts()
+    // Seed two top-level posts.
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'DnD Parent', slug: 'dnd-parent', body: 'p', draft: false }),
+    })
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'DnD Child', slug: 'dnd-child', body: 'c', draft: false }),
+    })
+
+    // Open the parent in the editor so the navigator tree is visible.
+    await page.goto(`/write/${SPACE_SLUG}/general/dnd-parent`)
+    await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('[data-testid="nav-tree-node-dnd-child"]')).toBeVisible()
+    await expect(page.locator('[data-testid="nav-tree-node-dnd-parent"]')).toBeVisible()
+
+    // Drag dnd-child onto dnd-parent.
+    const child = page.locator('[data-testid="nav-tree-node-dnd-child"]')
+    const parent = page.locator('[data-testid="nav-tree-node-dnd-parent"]')
+    await child.dragTo(parent)
+    await page.waitForTimeout(1000)  // optimistic mutation + PATCH round-trip
+
+    // Verify via API that dnd-child now has dnd-parent as its parent.
+    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-child`, {
+      headers: authHeaders(false),
+    })
+    const post = await res.json()
+    expect(post.parent_category).toBe('general')
+    expect(post.parent_slug).toBe('dnd-parent')
+  })
+
+  test('drag a child onto the top-level zone promotes it to root', async ({ page }) => {
+    await cleanupWikiPosts()
+    // Seed parent with a child.
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'DnD Parent', slug: 'dnd-parent', body: 'p', draft: false }),
+    })
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({
+        title: 'DnD Child', slug: 'dnd-child', body: 'c', draft: false,
+        parent_category: 'general', parent_slug: 'dnd-parent',
+      }),
+    })
+
+    await page.goto(`/write/${SPACE_SLUG}/general/dnd-parent`)
+    await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
+
+    // The top-level drop zone is v-if-gated on dragSource being set.
+    // Use a manual mouse-down/hover/up sequence so the zone is visible when we target it.
+    const child = page.locator('[data-testid="nav-tree-node-dnd-child"]')
+    const zone = page.locator('[data-testid="nav-tree-toplevel-zone"]')
+
+    await child.hover()
+    await page.mouse.down()
+    await page.waitForTimeout(50)
+    // Now the drag is active; the zone should be visible.
+    await zone.hover()
+    await expect(zone).toBeVisible()
+    await page.mouse.up()
+    await page.waitForTimeout(1000)
+
+    // Verify via API.
+    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-child`, {
+      headers: authHeaders(false),
+    })
+    const post = await res.json()
+    expect(post.parent_category).toBeNull()
+    expect(post.parent_slug).toBeNull()
+  })
+
+  test('cycle attempt is rejected and the tree reverts', async ({ page }) => {
+    await cleanupWikiPosts()
+    // Seed parent → child.
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'P', slug: 'dnd-parent', body: 'p', draft: false }),
+    })
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({
+        title: 'C', slug: 'dnd-child', body: 'c', draft: false,
+        parent_category: 'general', parent_slug: 'dnd-parent',
+      }),
+    })
+
+    await page.goto(`/write/${SPACE_SLUG}/general/dnd-parent`)
+    await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
+
+    // Drag dnd-parent onto dnd-child — cycle (parent becomes its own descendant's child).
+    const parent = page.locator('[data-testid="nav-tree-node-dnd-parent"]')
+    const child = page.locator('[data-testid="nav-tree-node-dnd-child"]')
+    await parent.dragTo(child)
+    await page.waitForTimeout(1500)  // optimistic, then 409 from backend, then revert
+
+    // Verify the cycle was NOT persisted — dnd-parent stays at root.
+    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-parent`, {
+      headers: authHeaders(false),
+    })
+    const post = await res.json()
+    expect(post.parent_category).toBeNull()
+    expect(post.parent_slug).toBeNull()
+
+    // Verify the error banner appeared.
+    await expect(page.locator('[data-testid="nav-tree-reparent-error"]')).toBeVisible()
   })
 })
