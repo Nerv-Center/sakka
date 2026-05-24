@@ -948,7 +948,7 @@ onBeforeUnmount(() => {
 // live-mode backend autosave both ride the same debounce — typing a title
 // or editing tags should flush to the backend in live mode, not just the
 // body changes.
-watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover], () => {
+watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
   if (!ready) return
   scheduleAutosave()
   liveBackendAutosave.schedule()

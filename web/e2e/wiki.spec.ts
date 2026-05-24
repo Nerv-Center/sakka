@@ -185,32 +185,37 @@ test.describe('Wiki phase 2 — hierarchy', () => {
 
   test('setting a parent persists + breadcrumb chain renders after reload', async ({ page }) => {
     await cleanupWikiPosts()
-    // Seed parent first (via API for speed)
+    // Seed both posts via API so 'auth' loads as an existing edit (not
+    // new-note mode). The test must prove autosave fires on a parent
+    // change ALONE — without touching any other watched field that
+    // would otherwise drag the parent assignment along in its payload.
     await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
       method: 'POST', headers: authHeaders(),
       body: JSON.stringify({ title: 'API', slug: 'api', body: 'Top.', draft: false }),
     })
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'Auth', slug: 'auth', body: 'Some text', draft: false }),
+    })
 
-    // Navigate to a fresh child page (slug doesn't exist yet — enters new-note mode)
+    // Navigate to the existing 'auth' page (loads existing content)
     await page.goto(`/write/${SPACE_SLUG}/general/auth`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('[data-testid="wikihead-title"]')).toContainText('Auth', { timeout: 10_000 })
 
-    // Type a title (auto-saves)
-    await page.locator('[data-testid="wikihead-title"]').click()
-    await page.locator('[data-testid="wikihead-title-input"]').fill('Auth')
-    await page.locator('[data-testid="wikihead-title-input"]').press('Enter')
-
-    // Open settings → identity → set parent via picker
+    // Open settings → identity → set parent via picker (no other field touched)
     await page.locator('button[role="tab"]:has-text("SETTINGS")').click()
     // Picker default state shows the "no parent" trigger
     await page.locator('[data-testid="parent-picker-empty"]').click()
     await expect(page.locator('[data-testid="parent-picker-dropdown"]')).toBeVisible()
     await page.locator('[data-testid="parent-picker-option-api"]').click()
 
-    // Wait for live-mode backend autosave
+    // Wait for live-mode backend autosave (500ms debounce + safety margin).
+    // Without the autosave watching parentCategory/parentSlug, this
+    // assertion fails — that's the regression contract this test locks in.
     await page.waitForTimeout(1200)
 
-    // API readback
+    // API readback — proves parent change alone triggered the save
     const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/auth`, { headers: authHeaders(false) })
     const post = await res.json()
     expect(post.parent_category).toBe('general')
