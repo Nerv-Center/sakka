@@ -1211,6 +1211,12 @@ pub struct PostLight {
     /// per-space tag counts client-side without a separate endpoint. Tag
     /// namespace itself is global; this is just the per-post projection.
     pub tags: Vec<String>,
+    /// Phase-2 wiki hierarchy: parent's category within this space.
+    /// `None` = top-level page.
+    pub parent_category: Option<String>,
+    /// Phase-2 wiki hierarchy: parent's slug.
+    /// `None` = top-level page.
+    pub parent_slug: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1321,6 +1327,8 @@ pub async fn list_lightweight(
                 category_slug: cat_slug,
                 updated_at,
                 tags:         content_data.frontmatter.tags.clone(),
+                parent_category: content_data.frontmatter.parent_category.clone(),
+                parent_slug:     content_data.frontmatter.parent_slug.clone(),
             });
         }
     }
@@ -2394,6 +2402,72 @@ mod tests {
             posts.len());
         assert!(!slugs.contains(&"draft-note"),
             "draft-note must not appear in light listing: {slugs:?}");
+    }
+
+    /// Wire-format regression: the lightweight list MUST emit `parent_category`
+    /// and `parent_slug` from frontmatter so the frontend wiki hierarchy
+    /// (`useSpaceNotesCache` → `useWikiHierarchy`) can derive the tree.
+    /// Closes the silent-drift gap where the TS PostLight type had the fields
+    /// but the engine still emitted the old shape.
+    ///
+    /// The handler sources these fields from `content_data.frontmatter` (disk),
+    /// not from the DB row, so the test writes real .typ files with the
+    /// frontmatter keys present.
+    #[tokio::test]
+    async fn list_lightweight_emits_parent_fields() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "docs", "public").await;
+
+        // Parent: top-level page (no parent_* in frontmatter).
+        let parent_dir = tmp.path().join("content").join("docs").join("reference");
+        std::fs::create_dir_all(&parent_dir).unwrap();
+        std::fs::write(
+            parent_dir.join("api.typ"),
+            "---\ntitle = \"API\"\ndate = \"2026-01-01\"\n---\n= API",
+        ).unwrap();
+
+        // Child: lives in a different category, points back at the parent.
+        let child_dir = tmp.path().join("content").join("docs").join("guides");
+        std::fs::create_dir_all(&child_dir).unwrap();
+        std::fs::write(
+            child_dir.join("sessions.typ"),
+            "---\ntitle = \"Sessions\"\ndate = \"2026-02-01\"\n\
+             parent_category = \"reference\"\nparent_slug = \"api\"\n\
+             ---\n= Sessions",
+        ).unwrap();
+
+        // Mirror the DB rows so the rebuild path is happy (the handler doesn't
+        // read these for parent fields, but other code paths inspect DB rows).
+        seed_post_with_parent(&state.pool, "docs", "reference", "api", None, None).await;
+        seed_post_with_parent(&state.pool, "docs", "guides", "sessions",
+            Some("reference"), Some("api")).await;
+
+        let auth = AuthUser { id: 1, username: "editor".into(), role: "editor".into() };
+        let Json(posts) = list_lightweight(
+            State(state),
+            Extension(auth),
+            Path("docs".into()),
+            Query(ListLightParams { limit: None }),
+        ).await.expect("list should succeed");
+
+        let parent = posts.iter().find(|p| p.slug == "api")
+            .expect("parent post 'api' must be in response");
+        let child  = posts.iter().find(|p| p.slug == "sessions")
+            .expect("child post 'sessions' must be in response");
+
+        // Child carries its frontmatter parent pointers verbatim.
+        assert_eq!(child.parent_category.as_deref(), Some("reference"),
+            "child.parent_category must round-trip from frontmatter");
+        assert_eq!(child.parent_slug.as_deref(), Some("api"),
+            "child.parent_slug must round-trip from frontmatter");
+
+        // Top-level parent reports both fields as None.
+        assert_eq!(parent.parent_category, None,
+            "top-level parent must have parent_category = None");
+        assert_eq!(parent.parent_slug, None,
+            "top-level parent must have parent_slug = None");
     }
 
     // -----------------------------------------------------------------------
