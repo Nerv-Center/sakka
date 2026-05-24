@@ -52,6 +52,18 @@ pub async fn get_profile(
     // axum's Path<String> extractor decodes percent-encoding automatically,
     // so the caller can use either `alice@host` or `alice%40host`.
 
+    // Reject pathological inputs early.  Real identities are bounded: a
+    // federation `user@host` rarely exceeds 256 chars (RFC 5321 caps email
+    // local-part at 64 + domain at 255). Newlines / null bytes have no
+    // legitimate place in an identity and pollute log lines if embedded
+    // in the error message below.
+    if identity.len() > 256 {
+        return Err(ApiError::bad_request("Identity too long"));
+    }
+    if identity.contains('\n') || identity.contains('\0') {
+        return Err(ApiError::bad_request("Identity contains invalid characters"));
+    }
+
     // Optional auth — anonymous viewers can read public profiles.
     let auth_user = try_extract_auth(&state, &headers).await;
 
@@ -258,6 +270,31 @@ mod tests {
             headers,
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn rejects_identity_longer_than_256_chars() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let long = "a".repeat(257) + "@example.com";  // > 256 chars total
+        let err = get_profile(
+            State(state.clone()),
+            Path(long),
+            HeaderMap::new(),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn rejects_identity_with_newline() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let err = get_profile(
+            State(state.clone()),
+            Path("alice@evil.com\nLog Injection Attempt".to_string()),
+            HeaderMap::new(),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
