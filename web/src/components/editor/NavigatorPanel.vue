@@ -765,7 +765,23 @@ const TreeNode = defineComponent({
   padding: 0 0 8px 0;
   margin: 0;
 }
-.nav-tree-li { padding: 0; }
+.nav-tree-li {
+  padding: 0;
+  cursor: grab;
+}
+.nav-tree-li.is-drag-source {
+  opacity: 0.4;
+}
+.nav-tree-li.is-drag-source,
+.nav-tree-li.is-drop-target {
+  cursor: grabbing;
+}
+.nav-tree-li.is-drop-target > .nav-tree-row {
+  background: var(--admin-accent-soft);
+  outline: 2px solid var(--admin-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
 .nav-tree-row {
   display: flex;
   align-items: center;
