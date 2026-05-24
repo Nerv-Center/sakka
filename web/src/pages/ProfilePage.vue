@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { toErrorMessage } from '@/utils/error'
 import {
   listPasskeys,
@@ -12,6 +13,7 @@ import {
   deleteTotp,
   getUserPreferences,
   updateUserPreferences,
+  patchProfilePublicContributions,
 } from '@/api/client'
 import { startRegistration } from '@simplewebauthn/browser'
 import { extractPublicKey } from '@/utils/webauthn'
@@ -20,7 +22,42 @@ import type { PasskeyInfo } from '@/api/types'
 import ItemRow from '@/components/ui/ItemRow.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
+const { t } = useI18n()
 const { user } = useAuth()
+
+// --- Public contributions opt-in ---
+// Mirrors `user.public_contributions` from `useAuth()`. The `useAuth`
+// payload is loaded once on login, so we seed from it and keep in sync
+// in case the cached user ref refreshes later (e.g. on remount).
+const publicContributions = ref(user.value?.public_contributions ?? false)
+const publicContributionsSaved = ref(false)
+let publicContributionsSavedTimer: number | null = null
+
+watch(() => user.value?.public_contributions, (v) => {
+  if (typeof v === 'boolean') publicContributions.value = v
+})
+
+async function setPublicContributions(v: boolean) {
+  // Optimistic update — flip immediately, revert on error.
+  publicContributions.value = v
+  try {
+    await patchProfilePublicContributions(v)
+    // Reflect back into the cached user so other views see the change
+    // without needing a refetch.
+    if (user.value) user.value.public_contributions = v
+    publicContributionsSaved.value = true
+    if (publicContributionsSavedTimer !== null) {
+      window.clearTimeout(publicContributionsSavedTimer)
+    }
+    publicContributionsSavedTimer = window.setTimeout(() => {
+      publicContributionsSaved.value = false
+      publicContributionsSavedTimer = null
+    }, 2000)
+  } catch (e: unknown) {
+    publicContributions.value = !v
+    console.error('Failed to update public_contributions', toErrorMessage(e))
+  }
+}
 
 const passkeys     = ref<PasskeyInfo[]>([])
 const loadError    = ref('')
@@ -201,6 +238,40 @@ async function onDelete(id: number) {
           <span>{{ user.display_name }}</span>
         </div>
       </div>
+    </section>
+
+    <!-- Public contributions opt-in -->
+    <section
+      class="bg-white rounded-xl border border-gray-200 p-5 mb-6"
+      data-testid="profile-public-contributions"
+    >
+      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">
+        {{ t('profile.publicContributionsSection') }}
+      </h2>
+      <div class="flex items-center justify-between py-2">
+        <div class="pr-4">
+          <div class="text-sm text-gray-800">
+            {{ t('profile.publicContributionsToggle') }}
+          </div>
+          <p class="text-xs text-gray-500 mt-0.5">
+            {{ t('profile.publicContributionsHelp') }}
+          </p>
+        </div>
+        <ToggleSwitch
+          :model-value="publicContributions"
+          data-testid="profile-public-contributions-toggle"
+          @update:model-value="setPublicContributions"
+        />
+      </div>
+      <p class="text-xs text-gray-400 mt-2">
+        {{ t('profile.publicContributionsNote') }}
+      </p>
+      <p
+        v-if="publicContributionsSaved"
+        class="text-xs text-emerald-600 mt-2"
+      >
+        {{ t('profile.publicContributionsSaved') }}
+      </p>
     </section>
 
     <!-- Passkeys -->

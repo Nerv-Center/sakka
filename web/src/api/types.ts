@@ -684,6 +684,8 @@ export interface UserInfo {
   display_name: string | null
   /** Persona bundle the user lands in after login. Null when no admin access. */
   default_bundle: string | null
+  /** When true, the user's name appears in public contributor stacks. */
+  public_contributions: boolean
 }
 
 export interface AuthResponse {

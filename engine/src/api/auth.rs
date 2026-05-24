@@ -457,11 +457,13 @@ pub async fn register(
         Json(AuthResponse {
             token,
             user: UserInfo {
-                id:             user_id,
-                username:       username.to_string(),
-                role:           role.clone(),
-                display_name:   None,
-                default_bundle: sakka_auth::default_bundle_for_role(&role),
+                id:                   user_id,
+                username:             username.to_string(),
+                role:                 role.clone(),
+                display_name:         None,
+                default_bundle:       sakka_auth::default_bundle_for_role(&role),
+                // Newly-registered users start opted out per privacy default.
+                public_contributions: false,
             },
         }),
     ).into_response())
@@ -579,11 +581,12 @@ pub async fn me(
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "session user not found".to_string()))?;
 
     Ok(Json(UserInfo {
-        id:             user.id,
-        username:       user.username,
-        role:           user.role.clone(),
-        display_name:   user.display_name,
-        default_bundle: sakka_auth::default_bundle_for_role(&user.role),
+        id:                   user.id,
+        username:             user.username,
+        role:                 user.role.clone(),
+        display_name:         user.display_name,
+        default_bundle:       sakka_auth::default_bundle_for_role(&user.role),
+        public_contributions: user.public_contributions,
     }))
 }
 

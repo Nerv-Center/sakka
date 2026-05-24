@@ -559,11 +559,12 @@ pub async fn exchange(
         Json(AuthResponse {
             token: token_str,
             user: UserInfo {
-                id:             user.id,
-                username:       user.username,
-                role:           user.role.clone(),
-                display_name:   user.display_name,
-                default_bundle: sakka_auth::default_bundle_for_role(&user.role),
+                id:                   user.id,
+                username:             user.username,
+                role:                 user.role.clone(),
+                display_name:         user.display_name,
+                default_bundle:       sakka_auth::default_bundle_for_role(&user.role),
+                public_contributions: user.public_contributions,
             },
         }),
     ).into_response())
