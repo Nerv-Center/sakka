@@ -53,7 +53,7 @@ async function ensureWikiSpace(): Promise<void> {
 
 /** Delete any test posts left behind so reruns start clean. */
 async function cleanupWikiPosts(): Promise<void> {
-  for (const slug of ['intro', 'sessions']) {
+  for (const slug of ['intro', 'sessions', 'api', 'auth', 'parent', 'child', 'p', 'c']) {
     await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
       method: 'DELETE',
       headers: authHeaders(false),
@@ -171,5 +171,111 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
     // EditorMetaRail (forward links / backlinks / tags) renders in live mode,
     // not just notes. The forward-links section is the most reliable signal.
     await expect(page.locator('[data-testid="meta-section-forward-links"]')).toBeVisible({ timeout: 5_000 })
+  })
+})
+
+test.describe('Wiki phase 2 — hierarchy', () => {
+  test.beforeAll(async () => {
+    await ensureWikiSpace()
+  })
+
+  test.afterAll(async () => {
+    await cleanupWikiPosts()
+  })
+
+  test('setting a parent persists + breadcrumb chain renders after reload', async ({ page }) => {
+    await cleanupWikiPosts()
+    // Seed parent first (via API for speed)
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'API', slug: 'api', body: 'Top.', draft: false }),
+    })
+
+    // Navigate to a fresh child page (slug doesn't exist yet — enters new-note mode)
+    await page.goto(`/write/${SPACE_SLUG}/general/auth`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+
+    // Type a title (auto-saves)
+    await page.locator('[data-testid="wikihead-title"]').click()
+    await page.locator('[data-testid="wikihead-title-input"]').fill('Auth')
+    await page.locator('[data-testid="wikihead-title-input"]').press('Enter')
+
+    // Open settings → identity → set parent via picker
+    await page.locator('button[role="tab"]:has-text("SETTINGS")').click()
+    // Picker default state shows the "no parent" trigger
+    await page.locator('[data-testid="parent-picker-empty"]').click()
+    await expect(page.locator('[data-testid="parent-picker-dropdown"]')).toBeVisible()
+    await page.locator('[data-testid="parent-picker-option-api"]').click()
+
+    // Wait for live-mode backend autosave
+    await page.waitForTimeout(1200)
+
+    // API readback
+    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/auth`, { headers: authHeaders(false) })
+    const post = await res.json()
+    expect(post.parent_category).toBe('general')
+    expect(post.parent_slug).toBe('api')
+
+    // Reload + verify breadcrumb chain in head
+    await page.reload()
+    await expect(page.locator('[data-testid="wikihead-title"]')).toContainText('Auth', { timeout: 10_000 })
+    const crumbs = page.locator('[data-testid="wikihead-crumbs"]')
+    await expect(crumbs).not.toHaveClass(/placeholder/)
+    await expect(crumbs).toContainText('API')
+    await expect(crumbs).toContainText('Auth')
+  })
+
+  test('NavigatorPanel tree mode shows nested children', async ({ page }) => {
+    await cleanupWikiPosts()
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'Parent', slug: 'parent', body: '', draft: false }),
+    })
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({
+        title: 'Child', slug: 'child', body: '', draft: false,
+        parent_category: 'general', parent_slug: 'parent',
+      }),
+    })
+
+    await page.goto(`/write/${SPACE_SLUG}/general/parent`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+
+    // Tree section visible (categories section hidden)
+    await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible()
+    await expect(page.locator('[data-testid="nav-section-categories"]')).toHaveCount(0)
+    // Parent + child nodes visible
+    await expect(page.locator('[data-testid="nav-tree-node-parent"]')).toBeVisible()
+    await expect(page.locator('[data-testid="nav-tree-node-child"]')).toBeVisible()
+  })
+
+  test('clearing a parent emits null and persists', async ({ page }) => {
+    await cleanupWikiPosts()
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ title: 'P', slug: 'p', body: '', draft: false }),
+    })
+    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({
+        title: 'C', slug: 'c', body: '', draft: false,
+        parent_category: 'general', parent_slug: 'p',
+      }),
+    })
+
+    await page.goto(`/write/${SPACE_SLUG}/general/c`)
+    await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
+
+    await page.locator('button[role="tab"]:has-text("SETTINGS")').click()
+    // Clear the parent
+    await page.locator('[data-testid="parent-picker-clear"]').click()
+
+    await page.waitForTimeout(1200)
+
+    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/c`, { headers: authHeaders(false) })
+    const post = await res.json()
+    expect(post.parent_category).toBeNull()
+    expect(post.parent_slug).toBeNull()
   })
 })
