@@ -115,6 +115,34 @@ pub fn can_write_to_space(
     })
 }
 
+/// Returns true iff the user has any per-space role (reader, author, editor,
+/// space-admin) in the given space.  Used by RBAC checks where read-level
+/// access is sufficient (e.g. reading private media in a private space).
+pub async fn has_any_role_in_space(
+    pool: &Pool,
+    user_id: i64,
+    space_slug: &str,
+) -> Result<bool> {
+    Ok(get(pool, user_id, space_slug).await?.is_some())
+}
+
+/// Returns true iff the user has author/editor/space-admin role in the
+/// given space.  Used by RBAC checks where write-level access is required
+/// (e.g. changing media visibility, reading private media in a public space).
+pub async fn has_write_role_in_space(
+    pool: &Pool,
+    user_id: i64,
+    space_slug: &str,
+) -> Result<bool> {
+    match get(pool, user_id, space_slug).await? {
+        Some(perm) => Ok(matches!(
+            perm.role.as_str(),
+            "author" | "editor" | "space-admin"
+        )),
+        None => Ok(false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +325,50 @@ mod tests {
         let perm = get(&pool, uid, injection).await.unwrap().expect("must survive");
         assert_eq!(perm.space_slug, injection);
         assert!(get(&pool, uid, "legit").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn has_any_role_in_space_true_for_member() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        set(&pool, uid, "docs", "reader").await.unwrap();
+        assert!(has_any_role_in_space(&pool, uid, "docs").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn has_any_role_in_space_false_for_non_member() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        assert!(!has_any_role_in_space(&pool, uid, "docs").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn has_write_role_in_space_true_for_author_editor_admin() {
+        let pool = init_in_memory().await.unwrap();
+        let author_id = make_user(&pool, "author_w1").await;
+        let editor_id = make_user(&pool, "editor_w1").await;
+        let admin_id = make_user(&pool, "admin_w1").await;
+        set(&pool, author_id, "docs", "author").await.unwrap();
+        set(&pool, editor_id, "docs", "editor").await.unwrap();
+        set(&pool, admin_id, "docs", "space-admin").await.unwrap();
+
+        assert!(has_write_role_in_space(&pool, author_id, "docs").await.unwrap());
+        assert!(has_write_role_in_space(&pool, editor_id, "docs").await.unwrap());
+        assert!(has_write_role_in_space(&pool, admin_id, "docs").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn has_write_role_in_space_false_for_reader() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        set(&pool, uid, "docs", "reader").await.unwrap();
+        assert!(!has_write_role_in_space(&pool, uid, "docs").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn has_write_role_in_space_false_for_non_member() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        assert!(!has_write_role_in_space(&pool, uid, "docs").await.unwrap());
     }
 }

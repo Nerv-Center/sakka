@@ -13,12 +13,13 @@ pub struct MediaRow {
     pub uploaded_at:  i64,
     pub uploaded_by:  Option<i64>,
     pub backend:      String,
+    pub is_private:   bool,
 }
 
 pub async fn upsert(pool: &Pool, row: &MediaRow) -> Result<()> {
     sqlx::query(
-        &q("INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        &q("INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT(filename) DO UPDATE SET
              content_type = excluded.content_type,
              size         = excluded.size,
@@ -34,6 +35,7 @@ pub async fn upsert(pool: &Pool, row: &MediaRow) -> Result<()> {
     .bind(row.uploaded_at)
     .bind(row.uploaded_by)
     .bind(&row.backend)
+    .bind(row.is_private as i64)
     .execute(pool)
     .await?;
     Ok(())
@@ -45,6 +47,17 @@ pub async fn find(pool: &Pool, filename: &str) -> Result<Option<MediaRow>> {
         .fetch_optional(pool)
         .await?;
     Ok(row)
+}
+
+/// Toggle the `is_private` flag for a media file by canonical filename.
+/// Affects zero rows if the file doesn't exist (no error).
+pub async fn set_visibility(pool: &Pool, filename: &str, is_private: bool) -> Result<()> {
+    sqlx::query(&q("UPDATE media SET is_private = $1 WHERE filename = $2"))
+        .bind(is_private as i64)
+        .bind(filename)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<MediaRow>> {
@@ -87,9 +100,9 @@ pub async fn list_with_usernames(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<MediaRowWithUser>> {
-    let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, String, Option<String>)>(
+    let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, String, bool, Option<String>)>(
         &q("SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
-                m.backend, COALESCE(u.display_name, u.username) AS uploader_name
+                m.backend, m.is_private, COALESCE(u.display_name, u.username) AS uploader_name
          FROM media m
          LEFT JOIN users u ON u.id = m.uploaded_by
          ORDER BY m.uploaded_at DESC
@@ -102,9 +115,9 @@ pub async fn list_with_usernames(
 
     Ok(rows
         .into_iter()
-        .map(|(filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, uploader_name)| {
+        .map(|(filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private, uploader_name)| {
             MediaRowWithUser {
-                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by, backend },
+                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private },
                 uploaded_by_name: uploader_name,
             }
         })
@@ -186,6 +199,7 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
             uploaded_at:  now,
             uploaded_by:  None,
             backend:      "local".into(),
+            is_private:   false,
         };
 
         upsert(pool, &row).await?;
@@ -215,6 +229,7 @@ mod tests {
             uploaded_at:  chrono::Utc::now().timestamp(),
             uploaded_by:  None,
             backend:      "local".into(),
+            is_private:   false,
         }
     }
 
@@ -253,6 +268,7 @@ mod tests {
             uploaded_at:  row.uploaded_at + 1,
             uploaded_by:  None,
             backend:      "local".into(),
+            is_private:   false,
         };
         upsert(&pool, &updated).await.unwrap();
 
@@ -290,6 +306,7 @@ mod tests {
                 uploaded_at:  now + i as i64,
                 uploaded_by:  None,
                 backend:      "local".into(),
+                is_private:   false,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -406,6 +423,7 @@ mod tests {
             uploaded_at:  0,
             uploaded_by:  None,
             backend:      "local".into(),
+            is_private:   false,
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, injection).await.unwrap().expect("must survive");
@@ -425,6 +443,7 @@ mod tests {
             uploaded_at:  0,
             uploaded_by:  None,
             backend:      "local".into(),
+            is_private:   false,
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, filename).await.unwrap().unwrap();
@@ -445,6 +464,7 @@ mod tests {
                 uploaded_at:  now + i as i64,
                 uploaded_by:  None,
                 backend:      "local".into(),
+                is_private:   false,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -526,5 +546,66 @@ mod tests {
         let results = list_with_usernames(&pool, 100, 0).await.unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].uploaded_by_name.as_deref(), Some("bob"));
+    }
+
+    fn make_row_with_privacy(filename: &str, is_private: bool) -> MediaRow {
+        MediaRow {
+            filename:     filename.to_string(),
+            content_type: "image/png".to_string(),
+            size:         100,
+            sha256:       "deadbeef".to_string(),
+            uploaded_at:  1000,
+            uploaded_by:  None,
+            backend:      "local".to_string(),
+            is_private,
+        }
+    }
+
+    #[tokio::test]
+    async fn upsert_persists_is_private() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/private.png", true)).await.unwrap();
+        let row = find(&pool, "test/private.png").await.unwrap().unwrap();
+        assert!(row.is_private);
+    }
+
+    #[tokio::test]
+    async fn upsert_persists_public_default() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/public.png", false)).await.unwrap();
+        let row = find(&pool, "test/public.png").await.unwrap().unwrap();
+        assert!(!row.is_private);
+    }
+
+    #[tokio::test]
+    async fn set_visibility_flips_the_column() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/file.png", false)).await.unwrap();
+
+        set_visibility(&pool, "test/file.png", true).await.unwrap();
+        let row1 = find(&pool, "test/file.png").await.unwrap().unwrap();
+        assert!(row1.is_private);
+
+        set_visibility(&pool, "test/file.png", false).await.unwrap();
+        let row2 = find(&pool, "test/file.png").await.unwrap().unwrap();
+        assert!(!row2.is_private);
+    }
+
+    #[tokio::test]
+    async fn set_visibility_on_missing_file_is_noop() {
+        let pool = init_in_memory().await.unwrap();
+        // Should not error, just affect zero rows.
+        set_visibility(&pool, "nonexistent.png", true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn upsert_preserves_is_private_on_conflict() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row_with_privacy("doc.pdf", true)).await.unwrap();
+        // Simulates a re-upload: same filename, but caller mistakenly passes
+        // is_private=false. The ON CONFLICT clause must preserve the original.
+        upsert(&pool, &make_row_with_privacy("doc.pdf", false)).await.unwrap();
+        let found = find(&pool, "doc.pdf").await.unwrap().unwrap();
+        assert!(found.is_private, "ON CONFLICT must NOT clobber is_private");
     }
 }

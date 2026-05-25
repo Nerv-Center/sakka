@@ -377,6 +377,16 @@
       "edited": "edited"
     }
   },
+  "media": {
+    "private": {
+      "lockTitle": "Private — only space members can see this",
+      "makePrivate": "Make private",
+      "makePublic": "Make public",
+      "saveSucceeded": "Visibility updated",
+      "saveFailed": "Couldn't update visibility: {reason}",
+      "s3LimitationWarning": "Private media is not enforced on S3 backends. This file remains publicly reachable via its S3 URL."
+    }
+  },
   "roles": {
     "admin": "Admin",
     "user": "User"

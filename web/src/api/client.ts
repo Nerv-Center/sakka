@@ -413,6 +413,18 @@ export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise
   })
 }
 
+export function setMediaVisibility(
+  path: string,
+  isPrivate: boolean,
+): Promise<{ is_private: boolean }> {
+  // Encode each segment individually so slash separators are preserved.
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/')
+  return request(`/media/visibility/${encodedPath}`, {
+    method: 'PUT',
+    body: JSON.stringify({ is_private: isPrivate }),
+  })
+}
+
 export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[]; total_bytes?: number }> {
   return request('/admin/media/migrate', {
     method: 'POST',

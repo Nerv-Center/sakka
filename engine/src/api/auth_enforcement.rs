@@ -109,6 +109,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/media",                                        auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: Auth },
 
     // ── Protected: settings & themes ─────────────────────────────────
     RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Auth },

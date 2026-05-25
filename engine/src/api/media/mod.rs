@@ -56,6 +56,41 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
     }
 }
 
+/// Derive the default `is_private` flag for a newly-uploaded file from the
+/// home space's `visibility`.
+///
+/// - Scoped path `"{space}/file.png"` → `true` iff the space's visibility is
+///   `"private"`. Spaces that don't exist or fail to load default to public
+///   (matches the rest of the visibility model — unknown spaces are public).
+/// - Unscoped (`"logo.png"`) or `_meta/` paths → always `false` (public).
+///
+/// Returns the derived flag synchronously; never errors. This is the default
+/// applied at upload time; admins can later flip the flag via `set_visibility`.
+async fn derive_is_private_from_space(pool: &sakka_db::Pool, filename: &str) -> bool {
+    match media::scoped_prefix(filename) {
+        Some(space_slug) => sakka_db::spaces::get(pool, space_slug)
+            .await
+            .ok()
+            .flatten()
+            .map(|s| s.visibility == "private")
+            .unwrap_or(false),
+        None => false,
+    }
+}
+
+/// Persist a freshly-uploaded media row to the DB.
+///
+/// Wraps `sakka_db::media::upsert` so production and tests share the same
+/// row-insertion path. Tests can construct a `MediaRow` (with `is_private`
+/// already derived) and feed it through here; the upload handler does the
+/// same after sanitization + backend upload.
+async fn insert_uploaded_media_row(
+    pool: &sakka_db::Pool,
+    row:  sakka_db::media::MediaRow,
+) -> anyhow::Result<()> {
+    sakka_db::media::upsert(pool, &row).await
+}
+
 pub use move_ops::{move_file, bulk_move, migrate};
 use validation::{
     has_allowed_extension, validate_magic_bytes, validate_svg_safe, sanitize_filename,
@@ -80,6 +115,8 @@ pub struct AdminMediaEntry {
     pub uploaded_by_name: Option<String>,
     pub url:              String,
     pub backend:          String,
+    pub backend_kind:     sakka_media::BackendKind,
+    pub is_private:       bool,
 }
 
 /// Default page size for paginated list endpoints.
@@ -120,6 +157,7 @@ pub async fn list_admin(
                     let url = format!("{}/{}", config.media.backend_base_url(&r.backend), r.filename);
                     AdminMediaEntry {
                         url,
+                        backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.backend),
                         backend:          r.backend,
                         filename:         r.filename,
                         content_type:     r.content_type,
@@ -128,6 +166,7 @@ pub async fn list_admin(
                         uploaded_at:      r.uploaded_at,
                         uploaded_by:      r.uploaded_by,
                         uploaded_by_name: None,
+                        is_private:       r.is_private,
                     }
                 })
                 .collect()
@@ -139,6 +178,7 @@ pub async fn list_admin(
                     let url = format!("{}/{}", config.media.backend_base_url(&r.row.backend), r.row.filename);
                     AdminMediaEntry {
                         url,
+                        backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.row.backend),
                         backend:          r.row.backend,
                         filename:         r.row.filename,
                         content_type:     r.row.content_type,
@@ -147,6 +187,7 @@ pub async fn list_admin(
                         uploaded_at:      r.row.uploaded_at,
                         uploaded_by:      r.row.uploaded_by,
                         uploaded_by_name: r.uploaded_by_name,
+                        is_private:       r.row.is_private,
                     }
                 })
                 .collect()
@@ -297,16 +338,23 @@ pub async fn upload(
             .await?;
 
         // Record in the media DB so ownership and metadata are queryable.
+        // Default the file's privacy from the home space's visibility:
+        // scoped uploads to a private space → private; otherwise → public.
+        let is_private = derive_is_private_from_space(&state.pool, &scoped_name).await;
         let now = chrono::Utc::now().timestamp();
-        if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
-            filename:     scoped_name.clone(),
-            content_type: content_type.clone(),
-            size,
-            sha256,
-            uploaded_at:  now,
-            uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
-            backend:      target_backend.to_string(),
-        }).await {
+        if let Err(e) = insert_uploaded_media_row(
+            &state.pool,
+            sakka_db::media::MediaRow {
+                filename:     scoped_name.clone(),
+                content_type: content_type.clone(),
+                size,
+                sha256,
+                uploaded_at:  now,
+                uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
+                backend:      target_backend.to_string(),
+                is_private,
+            },
+        ).await {
             eprintln!("DB media upsert failed: {}", e);
         }
 
@@ -644,6 +692,61 @@ pub async fn usage(
     Ok(Json(results))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SetVisibilityRequest {
+    pub is_private: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetVisibilityResponse {
+    pub is_private: bool,
+}
+
+/// `PUT /api/media/visibility/{*path}`
+///
+/// Toggles a media file's `is_private` flag. Authorization:
+///   - File in a scoped path (`{space}/foo.png`): caller needs WRITE role
+///     in that space (author/editor/space-admin).
+///   - File unscoped: caller must be the uploader.
+///   - Unauthenticated caller → 401.
+///   - File not found → 404.
+pub async fn set_visibility(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(path): Path<String>,
+    Json(payload): Json<SetVisibilityRequest>,
+) -> Result<Json<SetVisibilityResponse>, ApiError> {
+    if auth_user.id == 0 {
+        return Err(ApiError(
+            axum::http::StatusCode::UNAUTHORIZED,
+            "authentication required".to_string(),
+        ));
+    }
+
+    let row = sakka_db::media::find(&state.pool, &path)
+        .await
+        .map_err(|e| ApiError::internal(format!("DB error: {e}")))?
+        .ok_or_else(|| ApiError::not_found(format!("media file '{}' not found", path)))?;
+
+    let authorized = match media::scoped_prefix(&path) {
+        Some(space_slug) => {
+            sakka_db::permissions::has_write_role_in_space(
+                &state.pool, auth_user.id, space_slug,
+            ).await.unwrap_or(false)
+        }
+        None => row.uploaded_by == Some(auth_user.id),
+    };
+    if !authorized {
+        return Err(ApiError::forbidden("insufficient permission to change visibility of this file"));
+    }
+
+    sakka_db::media::set_visibility(&state.pool, &path, payload.is_private)
+        .await
+        .map_err(|e| ApiError::internal(format!("DB error: {e}")))?;
+
+    Ok(Json(SetVisibilityResponse { is_private: payload.is_private }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,5 +861,258 @@ mod tests {
         let results = scan_usage(content, "banner.png");
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].title, "untitled");
+    }
+
+    // --- Upload `is_private` default-from-space-visibility ---
+
+    /// Build a minimal `SpaceRow` with the given slug and visibility.
+    fn space_row(slug: &str, visibility: &str) -> sakka_db::spaces::SpaceRow {
+        sakka_db::spaces::SpaceRow {
+            slug: slug.into(),
+            name: slug.into(),
+            description: None,
+            theme: None,
+            space_type: "wiki".into(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_display: None,
+            cover_remix_id: None,
+            visibility: visibility.into(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+        }
+    }
+
+    /// Mimic the upload handler's row-write path for a single file: derive
+    /// `is_private` from the home space and insert via the shared helper.
+    /// Bypasses multipart parsing and backend upload so the test can focus
+    /// on the visibility-derivation contract.
+    async fn upload_for_test(
+        pool:      &sakka_db::Pool,
+        auth_user: &AuthUser,
+        filename:  &str,
+        bytes:     &[u8],
+    ) -> anyhow::Result<()> {
+        use sha2::{Digest, Sha256};
+        let sha = Sha256::digest(bytes).iter().map(|b| format!("{:02x}", b)).collect::<String>();
+        let is_private = derive_is_private_from_space(pool, filename).await;
+        insert_uploaded_media_row(pool, sakka_db::media::MediaRow {
+            filename:     filename.to_string(),
+            content_type: "image/png".into(),
+            size:         bytes.len() as i64,
+            sha256:       sha,
+            uploaded_at:  chrono::Utc::now().timestamp(),
+            uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
+            backend:      "local".into(),
+            is_private,
+        }).await
+    }
+
+    #[tokio::test]
+    async fn upload_to_private_space_defaults_is_private_true() {
+        use crate::api::posts::tests::make_state;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        sakka_db::spaces::insert(&state.pool, &space_row("private-notes", "private")).await.unwrap();
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "alice_priv",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "private-notes", "author").await.unwrap();
+
+        let auth_user = AuthUser {
+            id: user_id, username: "alice_priv".into(), role: "admin".into(),
+        };
+
+        upload_for_test(&state.pool, &auth_user, "private-notes/cover.png", b"png-bytes").await.unwrap();
+
+        let row = sakka_db::media::find(&state.pool, "private-notes/cover.png").await.unwrap().unwrap();
+        assert!(row.is_private, "file uploaded to private space should default to is_private=true");
+    }
+
+    #[tokio::test]
+    async fn upload_to_public_space_defaults_is_private_false() {
+        use crate::api::posts::tests::make_state;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        sakka_db::spaces::insert(&state.pool, &space_row("public-blog", "public")).await.unwrap();
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "alice_pub",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "public-blog", "author").await.unwrap();
+
+        let auth_user = AuthUser {
+            id: user_id, username: "alice_pub".into(), role: "admin".into(),
+        };
+
+        upload_for_test(&state.pool, &auth_user, "public-blog/cover.png", b"png-bytes").await.unwrap();
+
+        let row = sakka_db::media::find(&state.pool, "public-blog/cover.png").await.unwrap().unwrap();
+        assert!(!row.is_private, "file uploaded to public space should default to is_private=false");
+    }
+
+    #[tokio::test]
+    async fn upload_unscoped_defaults_is_private_false() {
+        use crate::api::posts::tests::make_state;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "carol_un",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        let auth_user = AuthUser {
+            id: user_id, username: "carol_un".into(), role: "admin".into(),
+        };
+
+        upload_for_test(&state.pool, &auth_user, "global-logo.png", b"png-bytes").await.unwrap();
+
+        let row = sakka_db::media::find(&state.pool, "global-logo.png").await.unwrap().unwrap();
+        assert!(!row.is_private, "unscoped file should default to is_private=false (public)");
+    }
+
+    // ── set_visibility endpoint ────────────────────────────────────────
+
+    #[tokio::test]
+    async fn set_visibility_endpoint_toggles_to_private() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let space_row = sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
+            space_type: "blog".into(), layout: None, cover: None, cover_display: None,
+            cover_remix_id: None, visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            sections_json: None,
+        };
+        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+        let user_id = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "blog", "author").await.unwrap();
+
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename: "blog/photo.png".into(), content_type: "image/png".into(),
+            size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
+            uploaded_by: Some(user_id), backend: "local".into(), is_private: false,
+        }).await.unwrap();
+
+        let auth = crate::api::auth::AuthUser {
+            id: user_id, username: "alice".into(), role: "admin".into(),
+        };
+        let res = set_visibility(
+            axum::extract::State(state.clone()),
+            axum::Extension(auth),
+            axum::extract::Path("blog/photo.png".into()),
+            axum::Json(SetVisibilityRequest { is_private: true }),
+        ).await.expect("set_visibility should succeed");
+        assert!(res.0.is_private);
+
+        let row = sakka_db::media::find(&state.pool, "blog/photo.png").await.unwrap().unwrap();
+        assert!(row.is_private);
+    }
+
+    #[tokio::test]
+    async fn set_visibility_endpoint_rejects_unauthenticated() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename: "test.png".into(), content_type: "image/png".into(),
+            size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
+            uploaded_by: None, backend: "local".into(), is_private: false,
+        }).await.unwrap();
+
+        let anon = crate::api::auth::AuthUser {
+            id: 0, username: "".into(), role: "".into(),
+        };
+        let err = set_visibility(
+            axum::extract::State(state.clone()),
+            axum::Extension(anon),
+            axum::extract::Path("test.png".into()),
+            axum::Json(SetVisibilityRequest { is_private: true }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn set_visibility_endpoint_rejects_non_space_writer() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let space_row = sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
+            space_type: "blog".into(), layout: None, cover: None, cover_display: None,
+            cover_remix_id: None, visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            sections_json: None,
+        };
+        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+        let alice_id = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, alice_id, "blog", "author").await.unwrap();
+
+        let bob_id = sakka_db::users::create(
+            &state.pool, "bob",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        // Bob has NO role in "blog".
+
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename: "blog/photo.png".into(), content_type: "image/png".into(),
+            size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
+            uploaded_by: Some(alice_id), backend: "local".into(), is_private: false,
+        }).await.unwrap();
+
+        let bob_auth = crate::api::auth::AuthUser {
+            id: bob_id, username: "bob".into(), role: "admin".into(),
+        };
+        let err = set_visibility(
+            axum::extract::State(state.clone()),
+            axum::Extension(bob_auth),
+            axum::extract::Path("blog/photo.png".into()),
+            axum::Json(SetVisibilityRequest { is_private: true }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn set_visibility_endpoint_returns_404_for_missing_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let user_id = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        let auth = crate::api::auth::AuthUser {
+            id: user_id, username: "alice".into(), role: "admin".into(),
+        };
+
+        let err = set_visibility(
+            axum::extract::State(state.clone()),
+            axum::Extension(auth),
+            axum::extract::Path("nonexistent.png".into()),
+            axum::Json(SetVisibilityRequest { is_private: true }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
     }
 }
