@@ -88,7 +88,11 @@ import { bundleLandingPath as _bundleLandingPath } from '@/bundles'
 const _auth = _useAuthForBack()
 const backTarget = computed(() => {
   const b = _auth.user.value?.default_bundle
-  return b ? _bundleLandingPath(b) : '/admin/posts'
+  const landing = b ? _bundleLandingPath(b) : '/admin/posts'
+  // Defensive: if a bundle's landing somehow resolves to the editor
+  // route we're already on, Back would no-op. Fall back to the posts
+  // list of the bundle (or /admin/posts) so Back always navigates.
+  return landing === '/write' ? '/admin/posts' : landing
 })
 function goBack() {
   router.push(backTarget.value)
@@ -192,7 +196,6 @@ watch([showRightRail, outlinePlacement], ([show, placement]) => {
   if (shouldListen) document.addEventListener('keydown', onFloatingOutlineEscape)
 })
 onBeforeUnmount(() => document.removeEventListener('keydown', onFloatingOutlineEscape))
-const avatarMenuOpen = ref(false)
 
 const userInitial = computed(() => {
   const u = (_auth.user.value?.username ?? 'U') as string
@@ -1004,8 +1007,24 @@ async function loadHistory() {
 </script>
 
 <template>
-  <!-- Full-viewport wrapper — EditorPage owns its own chrome (no bundle sidebar) -->
-  <div class="h-screen flex overflow-hidden bg-[#fbfaf6]">
+  <!-- Full-viewport wrapper — EditorPage owns its own chrome (no bundle sidebar).
+       Layout: TopBar (full width) + middle row (rails + main col + right outline) +
+       StatusBar (full width). TopBar and StatusBar are root-level siblings so they
+       span the full viewport, with the outline side rails confined to the middle row. -->
+  <div class="h-screen flex flex-col overflow-hidden bg-[#fbfaf6]">
+
+    <!-- Top bar (full viewport width — sits above the side rails) -->
+    <TopBar
+      :space="selectedSpace"
+      :category="selectedCategory"
+      :slug="slug"
+      :saved-at="formattedLastSaved"
+      @navigate="q => router.push({ path: backTarget, query: q })"
+      @navigate-space="isLiveMode ? router.push(`/write/${selectedSpace}`) : router.push({ path: backTarget, query: { space: selectedSpace } })"
+    />
+
+    <!-- Middle row: side rails + main column. -->
+    <div class="flex-1 flex overflow-hidden min-h-0">
 
     <!-- Left app rail -->
     <LeftAppRail
@@ -1023,7 +1042,7 @@ async function loadHistory() {
       @toggle-navigator="navigatorOpen = !navigatorOpen"
       @enter-focus="enterFocus('editor')"
       @open-prefs="openDialog = 'editor-settings'"
-      @open-avatar-menu="avatarMenuOpen = !avatarMenuOpen"
+      @open-avatar-menu="router.push('/profile')"
     />
 
     <!-- NavigatorPanel (notes/wiki mode, left side, pinned).
@@ -1077,18 +1096,9 @@ async function loadHistory() {
       />
     </EditorSidebar>
 
-    <!-- Main column: everything that was previously root content -->
-    <div class="flex-1 flex flex-col overflow-hidden">
-
-    <!-- Top bar -->
-    <TopBar
-      :space="selectedSpace"
-      :category="selectedCategory"
-      :slug="slug"
-      :saved-at="formattedLastSaved"
-      @navigate="q => router.push({ path: backTarget, query: q })"
-      @navigate-space="isLiveMode ? router.push(`/write/${selectedSpace}`) : router.push({ path: backTarget, query: { space: selectedSpace } })"
-    />
+    <!-- Main column: just the editor body. TopBar/StatusBar moved out to
+         root level so they extend full viewport width. -->
+    <div class="flex-1 flex flex-col overflow-hidden min-w-0">
 
   <!-- Loading -->
   <template v-if="loading">
@@ -1446,71 +1456,6 @@ async function loadHistory() {
       </EditorSidebar>
     </div>
 
-    <!-- Pinned outline / meta rail (right side, window chrome).
-         Notes mode swaps OutlinePanel for EditorMetaRail's stacked sections. -->
-    <EditorSidebar
-      :open="showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'"
-      placement="pinned"
-      side="right"
-      :width="240"
-    >
-      <EditorMetaRail
-        v-if="isLiveMode"
-        :body="body"
-        :space-slug="selectedSpace"
-        :post-slug="effectiveSlug"
-        :cursor-line="cursorLine"
-        :license="license"
-        :default-license="es.siteConfig.value?.default_license ?? null"
-        :slug-map="slugInfoMap"
-        @navigate="onMetaRailNavigate"
-        @rename-slug="handleRenameSlugFromRail"
-        @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
-      />
-      <OutlinePanel
-        v-else
-        side="right"
-        :body="body"
-        :cursor-line="cursorLine"
-        @jump-to-line="handleJumpToLine"
-      />
-    </EditorSidebar>
-
-    <!-- Floating outline (overlays content, VS Code-style) -->
-    <EditorSidebar
-      :open="showRightRail && !focusMode && outlinePlacement === 'floating'"
-      placement="floating"
-      :side="outlineSide"
-      :width="240"
-      @close="showRightRail = false"
-    >
-      <EditorMetaRail
-        v-if="isLiveMode"
-        :body="body"
-        :space-slug="selectedSpace"
-        :post-slug="effectiveSlug"
-        :cursor-line="cursorLine"
-        :license="license"
-        :default-license="es.siteConfig.value?.default_license ?? null"
-        :slug-map="slugInfoMap"
-        @navigate="onMetaRailNavigate"
-        @rename-slug="handleRenameSlugFromRail"
-        @change-license="openDialog = 'license'"
-        @delete="confirmDelete"
-      />
-      <OutlinePanel
-        v-else
-        :side="outlineSide"
-        :body="body"
-        :cursor-line="cursorLine"
-        @jump-to-line="handleJumpToLine"
-      />
-    </EditorSidebar>
-
-    <!-- Status bar -->
-    <EditorStatusBar :save-status="saveStatus" :is-dirty="isDirty" :cursor="cursorPos" :last-saved-at="lastSavedAt" />
-
     <!-- Settings dialogs (from ··· menu) -->
     <EditorDialog v-if="openDialog === 'publish'" title="Publish Settings" @close="openDialog = null">
       <PublishingBlock zone="panel" />
@@ -1572,7 +1517,85 @@ async function loadHistory() {
 
   </div><!-- end v-else editor outer -->
     </div><!-- end main column -->
-  </div><!-- end root flex-row -->
+
+    <!-- Pinned outline / meta rail (right side, window chrome).
+         A true side rail in the middle row, symmetric with pinned-LEFT.
+         Live mode swaps OutlinePanel for EditorMetaRail's stacked sections.
+         Gated on activeTab === 'editor' and !loading so it only renders
+         alongside the editor body — same scope as the old in-content placement. -->
+    <EditorSidebar
+      :open="!loading && activeTab === 'editor' && showRightRail && !focusMode && outlinePlacement === 'pinned' && outlineSide === 'right'"
+      placement="pinned"
+      side="right"
+      :width="240"
+    >
+      <EditorMetaRail
+        v-if="isLiveMode"
+        :body="body"
+        :space-slug="selectedSpace"
+        :post-slug="effectiveSlug"
+        :cursor-line="cursorLine"
+        :license="license"
+        :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
+        @navigate="onMetaRailNavigate"
+        @rename-slug="handleRenameSlugFromRail"
+        @change-license="openDialog = 'license'"
+        @delete="confirmDelete"
+      />
+      <OutlinePanel
+        v-else
+        side="right"
+        :body="body"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
+      />
+    </EditorSidebar>
+
+    <!-- Floating outline (overlays content, VS Code-style). Teleported to body
+         so tree placement doesn't affect rendering; still gated to editor tab. -->
+    <EditorSidebar
+      :open="!loading && activeTab === 'editor' && showRightRail && !focusMode && outlinePlacement === 'floating'"
+      placement="floating"
+      :side="outlineSide"
+      :width="240"
+      @close="showRightRail = false"
+    >
+      <EditorMetaRail
+        v-if="isLiveMode"
+        :body="body"
+        :space-slug="selectedSpace"
+        :post-slug="effectiveSlug"
+        :cursor-line="cursorLine"
+        :license="license"
+        :default-license="es.siteConfig.value?.default_license ?? null"
+        :slug-map="slugInfoMap"
+        @navigate="onMetaRailNavigate"
+        @rename-slug="handleRenameSlugFromRail"
+        @change-license="openDialog = 'license'"
+        @delete="confirmDelete"
+      />
+      <OutlinePanel
+        v-else
+        :side="outlineSide"
+        :body="body"
+        :cursor-line="cursorLine"
+        @jump-to-line="handleJumpToLine"
+      />
+    </EditorSidebar>
+
+    </div><!-- end middle row -->
+
+    <!-- Status bar (full viewport width — sits below the side rails).
+         Same gating as before (editor tab, not loading). -->
+    <EditorStatusBar
+      v-if="!loading && activeTab === 'editor'"
+      :save-status="saveStatus"
+      :is-dirty="isDirty"
+      :cursor="cursorPos"
+      :last-saved-at="lastSavedAt"
+    />
+  </div><!-- end root flex-col -->
 </template>
 
 <style>

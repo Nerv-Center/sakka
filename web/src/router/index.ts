@@ -44,11 +44,23 @@ const publicRoutes: RouteRecordRaw[] = [
   },
 ]
 
+// Compute the role-aware landing path. Authenticated users go to their
+// own bundle's landing (admin -> /admin/dashboard, non-admin -> their
+// bundle's first atom — typically /editor/posts). Unauthenticated users
+// get /admin/dashboard, which the global auth guard will then redirect
+// to /login. This avoids non-admin users hitting an admin-only path on
+// `/` and getting bounced to login as if their session were invalid.
+function landingForCurrentUser(): string {
+  const { user } = useAuth()
+  const bundle = user.value?.default_bundle
+  return bundle ? bundleLandingPath(bundle) : '/admin/dashboard'
+}
+
 // Bundle-agnostic authenticated routes — accessible from any bundle
 const generalRoutes: RouteRecordRaw[] = [
   {
     path: '/',
-    redirect: '/admin/dashboard',
+    redirect: () => landingForCurrentUser(),
   },
   {
     path: '/profile',

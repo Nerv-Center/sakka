@@ -23,16 +23,18 @@ export const bundles: Record<string, Bundle> = {
   // Renaming this bundle ID (to e.g. 'contributor') would require updating
   // BundleId in atom-types.ts, routing, and tests — deferred as a cosmetic
   // rename separate from the security-critical 2-tier migration.
+  //
+  // Lands on the first atom (/editor/posts) — the posts list, not directly
+  // into the editor. Landing inside the editor (/write) broke navigation:
+  // the Back button on /write computes its target from the user's landing
+  // bundle, so editor-bundle users got Back -> /write -> no-op (the current
+  // page). A posts list is also a more useful starting point than a blank
+  // editor draft on every login.
   editor: {
     id: 'editor',
     label: 'Editor',
     preferredView: 'editor',
     atoms: ['posts', 'media', 'trash'],
-    // Primary landing: take the user directly to the focused writing surface.
-    // The atoms array is kept as an admin escape hatch — direct URL navigation
-    // (e.g. /editor/posts) still works. The sidebar is bypassed for typical
-    // writers who want to land in the editor immediately.
-    directRoute: '/write',
   },
 }
 
