@@ -6,7 +6,11 @@
 
 when:
   - event: push
-    evaluate: 'not (CI_COMMIT_MESSAGE matches "^docs:")'
+    # Skip docs-only commits (no code change to test) and chore(version)
+    # commits (cog's pre_bump_hooks already ran the full audit + test +
+    # build suite locally; CI re-runs them on the tag, so the push event
+    # for the bump commit is redundant).
+    evaluate: 'not (CI_COMMIT_MESSAGE matches "^(docs:|chore\(version\):)")'
   - event: tag
     # Single-version monorepo: tags are X.Y.Z (no engine-/web- prefix).
     # The split-package cog config was collapsed; old engine-/web- tags
@@ -151,8 +155,12 @@ steps:
     settings:
       repo: codeberg.org/0xdev/sakka
       registry: codeberg.org
-      platforms: linux/amd64,linux/arm64
-      tags: ${CI_COMMIT_TAG},latest
+      platforms:
+        - linux/amd64
+        - linux/arm64
+      tags:
+        - ${CI_COMMIT_TAG}
+        - latest
       dockerfile: Containerfile
       build_args:
         - MEDIA_TOOLS=true
