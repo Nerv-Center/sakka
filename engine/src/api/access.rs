@@ -50,6 +50,11 @@ impl SpaceRole {
     }
 
     /// Returns true when this role is at least as privileged as `required`.
+    ///
+    /// Awaiting consumers from the broader RBAC audit pass — the hierarchy
+    /// encoded by `SpaceRole`'s ordering is the canonical "do I have enough
+    /// privilege?" check that role-blind sites should converge on.
+    #[allow(dead_code)]
     pub fn at_least(self, required: SpaceRole) -> bool {
         self >= required
     }
@@ -64,6 +69,11 @@ impl SpaceRole {
 /// Treats legacy 5-tier roles conservatively: only `"admin"` returns true.
 /// The system admin role grants user/settings management capabilities but
 /// does NOT auto-grant per-space access or draft visibility.
+///
+/// Awaiting consumers from the broader RBAC audit pass — call sites that
+/// currently inline `auth_user.role == "admin"` should converge on this
+/// helper so the system-admin definition lives in one place.
+#[allow(dead_code)]
 pub fn is_system_admin(auth_user: &AuthUser) -> bool {
     auth_user.role == "admin"
 }

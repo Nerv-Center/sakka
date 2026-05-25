@@ -3756,7 +3756,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(tmp.path().join("content").join("docs").join("general")).unwrap();
 
         let auth_user = AuthUser { id: user_id, username: "author_c1".into(), role: "admin".into() };
-        create(
+        let _ = create(
             State(state.clone()),
             Extension(auth_user),
             Path(("docs".into(), "general".into())),
@@ -3800,7 +3800,7 @@ pub(crate) mod tests {
         ).await.unwrap();
 
         let auth_user = AuthUser { id: user_id, username: "author_u1".into(), role: "admin".into() };
-        update(
+        let _ = update(
             State(state.clone()),
             Extension(auth_user),
             Path(("docs".into(), "general".into(), "hello".into())),
@@ -3843,7 +3843,7 @@ pub(crate) mod tests {
         ).await.unwrap();
 
         let editor_auth = AuthUser { id: editor_id, username: "editor".into(), role: "admin".into() };
-        update(
+        let _ = update(
             State(state.clone()),
             Extension(editor_auth),
             Path(("docs".into(), "general".into(), "hello".into())),
