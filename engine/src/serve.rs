@@ -1298,6 +1298,14 @@ async fn serve_media(
         return StatusCode::BAD_REQUEST.into_response();
     }
 
+    // Direct access to the variants subdirectory is never needed by clients —
+    // content negotiation serves variants via the canonical path. Blocking
+    // direct .variants/ access closes a gate bypass: variant files have no
+    // media row, so without this check the privacy gate would fall through.
+    if path.split('/').any(|component| component == ".variants") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
     let file_path = media_dir.join(&path);
 
     // Resolve symlinks and verify the result stays inside media_dir.
@@ -1752,6 +1760,59 @@ mod serve_media_gate_tests {
         let res = serve_media(
             axum::extract::State(state),
             axum::extract::Path("secret/hidden.png".to_string()),
+            anon_request(),
+        ).await.into_response();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn private_variant_direct_access_404s_for_anon() {
+        let tmp = TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let space_row = sakka_db::spaces::SpaceRow {
+            slug:             "secret".into(),
+            name:             "Secret".into(),
+            description:      None,
+            theme:            None,
+            space_type:       "wiki".into(),
+            layout:           None,
+            cover:            None,
+            cover_display:    None,
+            cover_remix_id:   None,
+            visibility:       "private".into(),
+            default_visibility: None,
+            default_license:  None,
+            sort_order:       0,
+            backend_name:     None,
+            git_remote:       None,
+            sections_json:    None,
+        };
+        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+
+        // Original is_private file in a private space.
+        let media_dir = tmp.path().join("media").join("secret");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        std::fs::write(media_dir.join("hidden.png"), b"png-bytes").unwrap();
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "secret/hidden.png".into(),
+            content_type: "image/png".into(),
+            size:         9,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   true,
+        }).await.unwrap();
+
+        // Variant file written to disk (simulating the convert pipeline output).
+        let variants_dir = media_dir.join(".variants");
+        std::fs::create_dir_all(&variants_dir).unwrap();
+        std::fs::write(variants_dir.join("hidden.png.webp"), b"webp-bytes").unwrap();
+
+        // Anonymous direct request for the variant must 404 — closes the bypass.
+        let res = serve_media(
+            axum::extract::State(state),
+            axum::extract::Path("secret/.variants/hidden.png.webp".to_string()),
             anon_request(),
         ).await.into_response();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
