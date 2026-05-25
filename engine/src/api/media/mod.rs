@@ -115,6 +115,7 @@ pub struct AdminMediaEntry {
     pub uploaded_by_name: Option<String>,
     pub url:              String,
     pub backend:          String,
+    pub is_private:       bool,
 }
 
 /// Default page size for paginated list endpoints.
@@ -163,6 +164,7 @@ pub async fn list_admin(
                         uploaded_at:      r.uploaded_at,
                         uploaded_by:      r.uploaded_by,
                         uploaded_by_name: None,
+                        is_private:       r.is_private,
                     }
                 })
                 .collect()
@@ -182,6 +184,7 @@ pub async fn list_admin(
                         uploaded_at:      r.row.uploaded_at,
                         uploaded_by:      r.row.uploaded_by,
                         uploaded_by_name: r.uploaded_by_name,
+                        is_private:       r.row.is_private,
                     }
                 })
                 .collect()

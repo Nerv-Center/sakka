@@ -237,6 +237,7 @@ export interface AdminMediaEntry {
   uploaded_by_name: string | null
   url: string
   backend: string
+  is_private: boolean
 }
 
 export interface MediaUsage {
