@@ -1,8 +1,13 @@
-# Global pre-bump: verify both builds pass before any version bump.
-# If either fails, cog aborts — no broken version tags.
+# Global pre-bump: verify both builds pass AND security audits are clean
+# before any version bump. Mirrors the audit-deps + test-engine + test-web
+# steps in .woodpecker.yml so a broken-CI release tag never gets created.
+# If any hook fails, cog aborts — no broken version tag.
 pre_bump_hooks = [
     "cargo test --workspace --no-run",
     "cd web && pnpm run build",
+    "cargo audit",
+    "cargo deny check",
+    "cd web && pnpm audit --audit-level moderate",
 ]
 
 [changelog]
