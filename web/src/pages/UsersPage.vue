@@ -241,7 +241,7 @@ function formatDate(ts: number): string {
               </OptionSelect>
             </template>
             <template #actions>
-              <router-link :to="{ name: 'invitations' }" class="btn-primary text-xs">
+              <router-link :to="{ name: 'admin-invitations' }" class="btn-primary text-xs">
                 <i class="i-carbon-send-alt mr-1" />Invite User
               </router-link>
             </template>
