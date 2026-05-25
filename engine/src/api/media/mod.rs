@@ -115,6 +115,7 @@ pub struct AdminMediaEntry {
     pub uploaded_by_name: Option<String>,
     pub url:              String,
     pub backend:          String,
+    pub backend_kind:     sakka_media::BackendKind,
     pub is_private:       bool,
 }
 
@@ -156,6 +157,7 @@ pub async fn list_admin(
                     let url = format!("{}/{}", config.media.backend_base_url(&r.backend), r.filename);
                     AdminMediaEntry {
                         url,
+                        backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.backend),
                         backend:          r.backend,
                         filename:         r.filename,
                         content_type:     r.content_type,
@@ -176,6 +178,7 @@ pub async fn list_admin(
                     let url = format!("{}/{}", config.media.backend_base_url(&r.row.backend), r.row.filename);
                     AdminMediaEntry {
                         url,
+                        backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.row.backend),
                         backend:          r.row.backend,
                         filename:         r.row.filename,
                         content_type:     r.row.content_type,

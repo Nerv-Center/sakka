@@ -13,6 +13,40 @@ use serde::Serialize;
 
 use sakka_content::config::{BackendConfig, MediaConfig};
 
+/// Discriminator for the underlying backend type. The wire format
+/// (Serialize) maps to lowercase strings `"local"` / `"s3"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackendKind {
+    Local,
+    S3,
+}
+
+impl BackendKind {
+    /// Parse from the string used in `BackendConfig::backend_type`.
+    /// Unknown values default to Local (matches existing dispatch
+    /// behavior in `create_single_backend` which errors loudly on
+    /// unknown types — by that point this conversion is unreachable).
+    pub fn from_config_type(s: &str) -> Self {
+        match s {
+            "s3" => Self::S3,
+            _ => Self::Local,
+        }
+    }
+}
+
+/// Look up the BackendKind for a configured backend by name.
+/// Returns `BackendKind::Local` if the name isn't found (defensive default
+/// for legacy media rows whose backend config was removed).
+pub fn backend_kind_for_name(config: &MediaConfig, name: &str) -> BackendKind {
+    config
+        .resolved_backends()
+        .iter()
+        .find(|(n, _)| n.as_str() == name)
+        .map(|(_, bc)| BackendKind::from_config_type(&bc.backend_type))
+        .unwrap_or(BackendKind::Local)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MediaEntry {
     pub name: String,
@@ -163,6 +197,29 @@ pub fn create_backend(
             "S3 support not compiled in. Rebuild with `--features s3` to enable it."
         ),
         other => anyhow::bail!("Unknown media backend: '{}'. Use 'local' or 's3'.", other),
+    }
+}
+
+#[cfg(test)]
+mod backend_kind_tests {
+    use super::*;
+
+    #[test]
+    fn backend_kind_serialization() {
+        assert_eq!(serde_json::to_string(&BackendKind::Local).unwrap(), "\"local\"");
+        assert_eq!(serde_json::to_string(&BackendKind::S3).unwrap(), "\"s3\"");
+    }
+
+    #[test]
+    fn backend_kind_from_config_type_known_values() {
+        assert_eq!(BackendKind::from_config_type("local"), BackendKind::Local);
+        assert_eq!(BackendKind::from_config_type("s3"), BackendKind::S3);
+    }
+
+    #[test]
+    fn backend_kind_from_config_type_unknown_defaults_to_local() {
+        assert_eq!(BackendKind::from_config_type("nope"), BackendKind::Local);
+        assert_eq!(BackendKind::from_config_type(""), BackendKind::Local);
     }
 }
 
