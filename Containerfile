@@ -1,18 +1,25 @@
 # Sakka — runtime container assembly
-# Works with Podman and Docker. The binary is pre-built by CI (the
-# build-x86_64 / build-aarch64 woodpecker steps) and placed in dist/.
-# This Containerfile assembles a slim runtime image around it.
+# Works with Podman, Docker, and Docker Buildx (multi-arch). The binary is
+# pre-built by CI (the build-x86_64 / build-aarch64 woodpecker steps) and
+# placed in dist/. This Containerfile assembles a slim runtime image around
+# it. Multi-arch is handled by buildx setting TARGETARCH automatically per
+# platform; both per-arch binaries live in dist/ and a RUN step picks the
+# matching one.
 #
-# Build args:
-#   BIN_ARCH     — x86_64 or aarch64 (selects which dist/ binary to use)
-#   TARGETARCH   — amd64 or arm64 (auto-set by buildx/kaniko, used for tinymist)
-#   MEDIA_TOOLS  — true to install avifenc + ffmpeg for image/video conversion
+# Build args (mostly auto-set by buildx — only MEDIA_TOOLS is user-controlled):
+#   TARGETARCH   — amd64 or arm64 (auto-set by buildx per platform)
+#   MEDIA_TOOLS  — true to install libjxl-utils + ffmpeg-free for image/video
 #
-# Local build (after `cargo build --release` produces target/release/sakka):
+# Local single-arch build (after `cargo build --release` makes target/release/sakka):
 #
 #   mkdir -p dist && cp target/release/sakka dist/sakka-linux-x86_64
-#   podman build --build-arg BIN_ARCH=x86_64 --build-arg MEDIA_TOOLS=true -t sakka .
+#   podman build --build-arg MEDIA_TOOLS=true -t sakka .
 #   podman run -v ./mysite:/site:Z -p 4444:4444 sakka
+#
+# Local multi-arch build (requires buildx + QEMU emulation set up):
+#
+#   docker buildx build --platform linux/amd64,linux/arm64 \
+#       --build-arg MEDIA_TOOLS=true -t sakka:multi .
 #
 # All Cargo features (s3, analytics, monitor) are compiled into the binary
 # at CI build time. Features are activated at runtime via sakka.toml.
@@ -59,7 +66,7 @@ RUN microdnf install -y curl tar gzip && \
 FROM docker.io/library/almalinux:10-minimal AS runtime
 
 ARG MEDIA_TOOLS=false
-ARG BIN_ARCH
+ARG TARGETARCH
 
 # Core runtime deps
 RUN microdnf install -y \
@@ -80,8 +87,21 @@ RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
 
 # The binary is pre-built by CI (web/dist + scaffold are already embedded via
 # RustEmbed + include_dir at compile time, so no separate COPYs needed).
-COPY dist/sakka-linux-${BIN_ARCH} /usr/local/bin/sakka
-RUN chmod 0755 /usr/local/bin/sakka
+# Both arch binaries get COPYd into staging; the RUN below selects the one
+# matching the buildx-set TARGETARCH and discards the other. For single-arch
+# builds (local podman build), only one of the dist/sakka-linux-* paths needs
+# to exist — the missing one becomes a COPY of an empty glob, which Docker/
+# Podman tolerates with the wildcard form.
+COPY dist/sakka-linux-* /tmp/bins/
+RUN ARCH="${TARGETARCH:-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')}" && \
+    case "$ARCH" in \
+      amd64) BIN_NAME=sakka-linux-x86_64 ;; \
+      arm64) BIN_NAME=sakka-linux-aarch64 ;; \
+      *) echo "unsupported arch: $ARCH (TARGETARCH=${TARGETARCH:-unset})" >&2; exit 1 ;; \
+    esac && \
+    cp "/tmp/bins/${BIN_NAME}" /usr/local/bin/sakka && \
+    chmod 0755 /usr/local/bin/sakka && \
+    rm -rf /tmp/bins
 
 # Tinymist LSP for the kanri editor (syntax/hover/completion/diagnostics).
 # Coupled with `engine/src/api/auth.rs::lsp_ticket` role gate (commit c3a44e4):
