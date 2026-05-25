@@ -89,6 +89,18 @@ const emit = defineEmits<{ close: [] }>()
 .editor-sidebar-floating.side-left  { left: 52px; }
 .editor-sidebar-floating.side-right { right: 0; }
 
+/* Pinned aside is a flex child of EditorPage's row-flex root, so it
+   stretches to full viewport height automatically. Make it an inner
+   flex column so its slotted content (OutlinePanel, EditorMetaRail,
+   NavigatorPanel) can fill the height instead of collapsing to
+   content size and exposing the page background below. */
+.editor-sidebar-pinned {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  background: var(--admin-surface);
+}
+
 /* OutlinePanel ships with its own fixed width + side borders for the
    inline (docked) mode. Inside the floating shell we want it to fill
    the shell, and the shell's elevation already provides the boundary. */

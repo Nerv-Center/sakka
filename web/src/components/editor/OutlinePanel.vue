@@ -264,6 +264,7 @@ watch(activeIdx, async () => {
 <style scoped>
 .outline-panel {
   width: 220px;
+  height: 100%;
   background: var(--admin-surface);
   display: flex;
   flex-direction: column;
