@@ -10,7 +10,7 @@ when:
     # commits (cog's pre_bump_hooks already ran the full audit + test +
     # build suite locally; CI re-runs them on the tag, so the push event
     # for the bump commit is redundant).
-    evaluate: 'not (CI_COMMIT_MESSAGE matches "^(docs:|chore\(version\):)")'
+    evaluate: 'not (CI_COMMIT_MESSAGE matches "^(docs:|chore\\(version\\):)")'
   - event: tag
     # Single-version monorepo: tags are X.Y.Z (no engine-/web- prefix).
     # The split-package cog config was collapsed; old engine-/web- tags
