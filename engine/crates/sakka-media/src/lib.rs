@@ -89,6 +89,26 @@ pub fn scoped_prefix(name: &str) -> Option<&str> {
     }
 }
 
+/// Map a media path to its canonical (original) filename candidates when the
+/// path refers to a variant produced by the convert pipeline.
+///
+/// Variants (`.avif`, `.webp`, `.jxl`) are derived from `.png` or `.jpg`
+/// originals; the source extension isn't recoverable from the variant alone,
+/// so this returns both candidates. Callers (e.g. the `serve_media` privacy
+/// gate) try each in turn.
+///
+/// For non-variant paths, returns a single-element vec with the path itself.
+pub fn canonical_filename_for_variant(path: &str) -> Vec<String> {
+    let lower = path.to_ascii_lowercase();
+    for variant_ext in &[".avif", ".webp", ".jxl"] {
+        if lower.ends_with(variant_ext) {
+            let stem = &path[..path.len() - variant_ext.len()];
+            return vec![format!("{}.png", stem), format!("{}.jpg", stem)];
+        }
+    }
+    vec![path.to_string()]
+}
+
 /// Create a single backend from a named `BackendConfig`.
 fn create_single_backend(
     name: &str,
@@ -274,5 +294,66 @@ mod tests {
                 prop_assert!(!is_scoped_path(&path));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod canonical_variant_tests {
+    use super::canonical_filename_for_variant;
+
+    #[test]
+    fn original_returned_as_is_for_png() {
+        assert_eq!(
+            canonical_filename_for_variant("notes/cover.png"),
+            vec!["notes/cover.png".to_string()]
+        );
+    }
+
+    #[test]
+    fn original_returned_as_is_for_jpg() {
+        assert_eq!(
+            canonical_filename_for_variant("blog/photo.jpg"),
+            vec!["blog/photo.jpg".to_string()]
+        );
+    }
+
+    #[test]
+    fn avif_variant_returns_png_and_jpg_candidates() {
+        assert_eq!(
+            canonical_filename_for_variant("notes/cover.avif"),
+            vec!["notes/cover.png".to_string(), "notes/cover.jpg".to_string()]
+        );
+    }
+
+    #[test]
+    fn webp_variant_returns_png_and_jpg_candidates() {
+        assert_eq!(
+            canonical_filename_for_variant("blog/photo.webp"),
+            vec!["blog/photo.png".to_string(), "blog/photo.jpg".to_string()]
+        );
+    }
+
+    #[test]
+    fn jxl_variant_returns_png_and_jpg_candidates() {
+        assert_eq!(
+            canonical_filename_for_variant("notes/cover.jxl"),
+            vec!["notes/cover.png".to_string(), "notes/cover.jpg".to_string()]
+        );
+    }
+
+    #[test]
+    fn unscoped_variant_resolves() {
+        assert_eq!(
+            canonical_filename_for_variant("photo.avif"),
+            vec!["photo.png".to_string(), "photo.jpg".to_string()]
+        );
+    }
+
+    #[test]
+    fn unknown_extension_returned_as_is() {
+        assert_eq!(
+            canonical_filename_for_variant("notes/doc.pdf"),
+            vec!["notes/doc.pdf".to_string()]
+        );
     }
 }
