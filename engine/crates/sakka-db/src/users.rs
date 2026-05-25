@@ -165,6 +165,26 @@ pub async fn update_password(
     Ok(rows.rows_affected() > 0)
 }
 
+/// Update the password hash for a user by id.
+/// Returns `true` if the user was found and updated, `false` if no such user exists.
+/// `new_hash` must be an argon2id hash — never pass plaintext.
+pub async fn update_password_by_id(
+    pool:     &Pool,
+    id:       i64,
+    new_hash: &str,
+) -> Result<bool> {
+    let now = chrono::Utc::now().timestamp();
+    let rows = sqlx::query(
+        &q("UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3"),
+    )
+    .bind(new_hash)
+    .bind(now)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(rows.rows_affected() > 0)
+}
+
 /// Set the public-contributions opt-in flag for the given user.
 ///
 /// Defaults to `false` (privacy-by-default). When `true`, this user's edits

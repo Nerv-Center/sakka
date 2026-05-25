@@ -160,6 +160,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PATCH,  path: "/profile",                          auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/auth/logout",                      auth: Auth },
     RoutePolicy { method: Method::GET,    path: "/auth/me",                          auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/auth/password",                    auth: Auth },
 
     // ── Protected: passkey management ────────────────────────────────
     RoutePolicy { method: Method::POST,   path: "/auth/passkey/register/start",      auth: Auth },
@@ -229,10 +230,11 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/admin/crawlers/canary/verify",     auth: Admin },
 
     // ── Admin: user management ───────────────────────────────────────
-    RoutePolicy { method: Method::GET,    path: "/admin/users",                      auth: Admin },
-    RoutePolicy { method: Method::PATCH,  path: "/admin/users/{id}/role",            auth: Admin },
-    RoutePolicy { method: Method::GET,    path: "/admin/users/{id}/permissions",     auth: Admin },
-    RoutePolicy { method: Method::DELETE, path: "/admin/users/{id}",                 auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/users",                              auth: Admin },
+    RoutePolicy { method: Method::PATCH,  path: "/admin/users/{id}/role",                    auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/users/{id}/permissions",             auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/admin/users/{id}/reset_password",          auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/users/{id}",                         auth: Admin },
 
     // ── Protected: caller's own per-space role ───────────────────────
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/permissions/me",                auth: Auth  },

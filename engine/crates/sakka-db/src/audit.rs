@@ -42,7 +42,9 @@ pub mod actions {
     pub const THEME_UPDATE:    &str = "theme.update";
     pub const GIT_SYNC:        &str = "git.sync";
     pub const GIT_CONFIG:      &str = "git.config";
-    pub const ROLE_CHANGE:     &str = "user.role_change";
+    pub const ROLE_CHANGE:          &str = "user.role_change";
+    pub const PASSWORD_CHANGE:      &str = "user.password_change";
+    pub const PASSWORD_RESET_ADMIN: &str = "user.password_reset_by_admin";
 }
 
 #[allow(clippy::too_many_arguments)]
