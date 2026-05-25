@@ -1066,16 +1066,22 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     // - Static assets + media: immutable, 1-year max-age (rebuilt on `sakka build`)
                     // - Reader HTML pages: short cache with revalidation (changes on rebuild)
                     // - API / CMS: no caching (handled by auth middleware)
+                    // Only apply the default when the handler hasn't already set its own
+                    // Cache-Control (e.g. serve_media sets private,no-store for private files).
                     if path.starts_with("/static/") || path.starts_with("/media/") {
-                        res.headers_mut().insert(
-                            header::CACHE_CONTROL,
-                            HeaderValue::from_static("public, max-age=31536000, immutable"),
-                        );
+                        if !res.headers().contains_key(header::CACHE_CONTROL) {
+                            res.headers_mut().insert(
+                                header::CACHE_CONTROL,
+                                HeaderValue::from_static("public, max-age=31536000, immutable"),
+                            );
+                        }
                     } else if !path.starts_with("/api/") && !path.starts_with("/_kanri") && !is_preview {
-                        res.headers_mut().insert(
-                            header::CACHE_CONTROL,
-                            HeaderValue::from_static("public, max-age=3600, must-revalidate"),
-                        );
+                        if !res.headers().contains_key(header::CACHE_CONTROL) {
+                            res.headers_mut().insert(
+                                header::CACHE_CONTROL,
+                                HeaderValue::from_static("public, max-age=3600, must-revalidate"),
+                            );
+                        }
                     }
                     res
                 }
@@ -1284,6 +1290,12 @@ async fn resolve_crawler_flags(pool: &db::Pool) -> CrawlerFlags {
 /// it exists.  Fall back to WebP if `Accept: image/webp`, then to the original.
 /// Non-image files are served directly.  All image responses include
 /// `Vary: Accept` so caches store each variant separately.
+///
+/// Cache-Control invariant: private files that pass the auth gate receive
+/// `Cache-Control: private, no-store` so CDNs and reverse proxies cannot
+/// cache the bytes and serve them to subsequent anonymous requesters.
+/// Public-file responses carry no Cache-Control header here — the outer
+/// middleware applies its `public, max-age=31536000, immutable` default.
 async fn serve_media(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
     axum::extract::Path(path): axum::extract::Path<String>,
@@ -1319,6 +1331,9 @@ async fn serve_media(
     // Privacy gate: resolve variant paths back to their canonical original,
     // look up the media row, and block unauthorized access to private files.
     // Runs before any file I/O so no content leaks on a gate hit.
+    // is_private_response is set when the gate passes for a private file so
+    // that the response carries Cache-Control: private, no-store.
+    let mut is_private_response = false;
     let candidates = media::canonical_filename_for_variant(&path);
     for candidate in &candidates {
         if let Ok(Some(row)) = sakka_db::media::find(&state.pool, candidate).await {
@@ -1328,6 +1343,7 @@ async fn serve_media(
                     // 404, not 403 — no existence oracle.
                     return StatusCode::NOT_FOUND.into_response();
                 }
+                is_private_response = true;
             }
             break; // found the canonical row; gate passed
         }
@@ -1358,6 +1374,12 @@ async fn serve_media(
                     let mut res = data.into_response();
                     res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
                     res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+                    if is_private_response {
+                        res.headers_mut().insert(
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static("private, no-store"),
+                        );
+                    }
                     return res;
                 }
             }
@@ -1376,6 +1398,12 @@ async fn serve_media(
             res.headers_mut().insert(header::CONTENT_TYPE, ct);
             if media::convert::is_image_convertible(&path) {
                 res.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept"));
+            }
+            if is_private_response {
+                res.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("private, no-store"),
+                );
             }
             res
         }
@@ -1816,6 +1844,120 @@ mod serve_media_gate_tests {
             anon_request(),
         ).await.into_response();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// Build a GET request carrying a `sakka_session` cookie for `user_id`.
+    ///
+    /// Creates a real DB session so `try_extract_auth` resolves the user.
+    async fn authed_request(state: &Arc<AppState>, user_id: i64) -> axum::http::Request<axum::body::Body> {
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &token, user_id, 604_800)
+            .await
+            .expect("create session");
+        axum::http::Request::builder()
+            .uri("/")
+            .header("cookie", format!("sakka_session={token}"))
+            .body(axum::body::Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn private_media_response_has_no_store_cache_control() {
+        let tmp = TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+
+        // Space with visibility=private so has_any_role_in_space suffices.
+        let space_row = sakka_db::spaces::SpaceRow {
+            slug:               "vault".into(),
+            name:               "Vault".into(),
+            description:        None,
+            theme:              None,
+            space_type:         "wiki".into(),
+            layout:             None,
+            cover:              None,
+            cover_display:      None,
+            cover_remix_id:     None,
+            visibility:         "private".into(),
+            default_visibility: None,
+            default_license:    None,
+            sort_order:         0,
+            backend_name:       None,
+            git_remote:         None,
+            sections_json:      None,
+        };
+        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+
+        let hash = sakka_auth::hash_password("pw").expect("hash");
+        let user_id = sakka_db::users::create(&state.pool, "alice", &hash, sakka_db::users::Role::User)
+            .await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "vault", "author").await.unwrap();
+
+        // File on disk + private media row.
+        let media_dir = tmp.path().join("media").join("vault");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        std::fs::write(media_dir.join("secret.bin"), b"bytes").unwrap();
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "vault/secret.bin".into(),
+            content_type: "application/octet-stream".into(),
+            size:         5,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1000,
+            uploaded_by:  Some(user_id),
+            backend:      "local".into(),
+            is_private:   true,
+        }).await.unwrap();
+
+        let req = authed_request(&state, user_id).await;
+        let res = serve_media(
+            axum::extract::State(state),
+            axum::extract::Path("vault/secret.bin".to_string()),
+            req,
+        ).await.into_response();
+
+        assert_eq!(res.status(), StatusCode::OK);
+        let cc = res.headers()
+            .get(axum::http::header::CACHE_CONTROL)
+            .expect("Cache-Control must be present for a private-file response")
+            .to_str().unwrap();
+        assert!(
+            cc.contains("private") && cc.contains("no-store"),
+            "expected 'private, no-store' for private-file response; got {cc:?}",
+        );
+    }
+
+    #[tokio::test]
+    async fn public_media_response_has_no_cache_control_header() {
+        // Public files must NOT receive Cache-Control inside serve_media so that
+        // the outer middleware can apply its public, immutable default.
+        let tmp = TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let media_dir = tmp.path().join("media");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        std::fs::write(media_dir.join("public.bin"), b"bytes").unwrap();
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "public.bin".into(),
+            content_type: "application/octet-stream".into(),
+            size:         5,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+        }).await.unwrap();
+
+        let res = serve_media(
+            axum::extract::State(state),
+            axum::extract::Path("public.bin".to_string()),
+            anon_request(),
+        ).await.into_response();
+
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(
+            res.headers().get(axum::http::header::CACHE_CONTROL).is_none(),
+            "serve_media must not set Cache-Control on public-file responses; \
+             the outer middleware applies its immutable default. got {:?}",
+            res.headers().get(axum::http::header::CACHE_CONTROL),
+        );
     }
 }
 
