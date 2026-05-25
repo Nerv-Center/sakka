@@ -322,21 +322,6 @@
       "blank": "Blank note"
     }
   },
-  "settings": {
-    "account": {
-      "password": {
-        "heading": "Change password",
-        "currentLabel": "Current password",
-        "newLabel": "New password",
-        "confirmLabel": "Confirm new password",
-        "submit": "Update password",
-        "submitting": "Updating...",
-        "success": "Password updated",
-        "errorMismatch": "New passwords do not match",
-        "errorTooShort": "Password must be at least 8 characters"
-      }
-    }
-  },
   "admin": {
     "users": {
       "resetPassword": {
@@ -389,6 +374,16 @@
     }
   },
   "profile": {
+    "passwordSection": "Password",
+    "passwordCurrentLabel": "Current password",
+    "passwordNewLabel": "New password",
+    "passwordConfirmLabel": "Confirm new password",
+    "passwordSubmit": "Update password",
+    "passwordSubmitting": "Updating...",
+    "passwordSuccess": "Password updated",
+    "passwordErrorMismatch": "New passwords do not match",
+    "passwordErrorTooShort": "Password must be at least 8 characters",
+    "passwordErrorGeneric": "Failed to update password",
     "publicContributionsSection": "Public contributions",
     "publicContributionsToggle": "Show me as a contributor on public posts",
     "publicContributionsHelp": "When off, your edits go to the audit log but your name doesn't appear in contributor stacks on public posts. Default: off.",

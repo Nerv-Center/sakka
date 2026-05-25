@@ -14,6 +14,7 @@ import {
   getUserPreferences,
   updateUserPreferences,
   patchProfilePublicContributions,
+  changePassword,
 } from '@/api/client'
 import { startRegistration } from '@simplewebauthn/browser'
 import { extractPublicKey } from '@/utils/webauthn'
@@ -56,6 +57,51 @@ async function setPublicContributions(v: boolean) {
   } catch (e: unknown) {
     publicContributions.value = !v
     console.error('Failed to update public_contributions', toErrorMessage(e))
+  }
+}
+
+// --- Change password state ---
+const pwCurrent     = ref('')
+const pwNew         = ref('')
+const pwConfirm     = ref('')
+const pwSubmitting  = ref(false)
+const pwError       = ref('')
+const pwSuccess     = ref(false)
+let pwSuccessTimer: number | null = null
+
+function validatePassword(): boolean {
+  if (pwNew.value.length < 8) {
+    pwError.value = t('profile.passwordErrorTooShort')
+    return false
+  }
+  if (pwNew.value !== pwConfirm.value) {
+    pwError.value = t('profile.passwordErrorMismatch')
+    return false
+  }
+  return true
+}
+
+async function submitPassword() {
+  pwError.value = ''
+  pwSuccess.value = false
+  if (!validatePassword()) return
+
+  pwSubmitting.value = true
+  try {
+    await changePassword(pwCurrent.value, pwNew.value)
+    pwCurrent.value = ''
+    pwNew.value = ''
+    pwConfirm.value = ''
+    pwSuccess.value = true
+    if (pwSuccessTimer !== null) window.clearTimeout(pwSuccessTimer)
+    pwSuccessTimer = window.setTimeout(() => {
+      pwSuccess.value = false
+      pwSuccessTimer = null
+    }, 4000)
+  } catch (e: unknown) {
+    pwError.value = toErrorMessage(e, t('profile.passwordErrorGeneric'))
+  } finally {
+    pwSubmitting.value = false
   }
 }
 
@@ -238,6 +284,79 @@ async function onDelete(id: number) {
           <span>{{ user.display_name }}</span>
         </div>
       </div>
+    </section>
+
+    <!-- Change password -->
+    <section
+      class="bg-white rounded-xl border border-gray-200 p-5 mb-6"
+      data-testid="profile-password"
+    >
+      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">
+        {{ t('profile.passwordSection') }}
+      </h2>
+
+      <div
+        v-if="pwError"
+        class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
+      >
+        {{ pwError }}
+      </div>
+      <div
+        v-if="pwSuccess"
+        class="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-3 flex items-center gap-2"
+      >
+        <div class="i-carbon-checkmark-filled text-emerald-600 shrink-0"></div>
+        {{ t('profile.passwordSuccess') }}
+      </div>
+
+      <form class="space-y-3" @submit.prevent="submitPassword">
+        <div>
+          <label class="block text-xs text-gray-500 mb-1">{{ t('profile.passwordCurrentLabel') }}</label>
+          <input
+            v-model="pwCurrent"
+            type="password"
+            autocomplete="current-password"
+            required
+            data-testid="profile-password-current"
+            class="input-base w-full"
+            :disabled="pwSubmitting"
+          />
+        </div>
+        <div>
+          <label class="block text-xs text-gray-500 mb-1">{{ t('profile.passwordNewLabel') }}</label>
+          <input
+            v-model="pwNew"
+            type="password"
+            autocomplete="new-password"
+            required
+            data-testid="profile-password-new"
+            class="input-base w-full"
+            :disabled="pwSubmitting"
+          />
+        </div>
+        <div>
+          <label class="block text-xs text-gray-500 mb-1">{{ t('profile.passwordConfirmLabel') }}</label>
+          <input
+            v-model="pwConfirm"
+            type="password"
+            autocomplete="new-password"
+            required
+            data-testid="profile-password-confirm"
+            class="input-base w-full"
+            :disabled="pwSubmitting"
+          />
+        </div>
+        <div class="flex justify-end pt-1">
+          <button
+            type="submit"
+            class="btn-primary"
+            data-testid="profile-password-submit"
+            :disabled="pwSubmitting || !pwCurrent || !pwNew || !pwConfirm"
+          >
+            {{ pwSubmitting ? t('profile.passwordSubmitting') : t('profile.passwordSubmit') }}
+          </button>
+        </div>
+      </form>
     </section>
 
     <!-- Public contributions opt-in -->
