@@ -2,6 +2,85 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## engine-1.0.0-rc.5 - 2026-05-25
+#### Features
+- (**api+web**) expose backend_kind enum on AdminMediaEntry - (2b71ba3) - 0xdev
+- (**api+web**) expose is_private in media list responses - (b0b6306) - 0xdev
+- (**auth**) add default_bundle field to UserInfo - (cb5d6e2) - 0xdev
+- (**engine**) serve_media gates private files with space-RBAC, 404 for unauthorized - (0d6ef22) - 0xdev
+- (**engine**) PUT /api/media/visibility/:path toggles is_private - (55b3152) - 0xdev
+- (**engine**) default media.is_private from space visibility on upload - (d3b2e2e) - 0xdev
+- (**engine**) canonical_filename_for_variant helper for media variant resolution - (ab448ee) - 0xdev
+- (**engine**) media.is_private column + set_visibility + space-role helpers - (b9c9990) - 0xdev
+- (**engine**) PATCH /api/profile toggles public_contributions - (dd10488) - 0xdev
+- (**engine**) GET /api/users/:identity public profile endpoint - (d9c3d1a) - 0xdev
+- (**engine**) GET contributors endpoint with RBAC + opt-in filter - (bc2a6a3) - 0xdev
+- (**engine**) PostInfo.last_editor populated from post_contributors - (b7f9385) - 0xdev
+- (**engine**) posts::create and posts::update record contributors - (fa6e796) - 0xdev
+- (**engine**) instance_host config + local_identity helper - (0568019) - 0xdev
+- (**engine**) users.public_contributions opt-in flag + helpers - (63ba5e0) - 0xdev
+- (**engine**) sync_from_dir reconciles wiki contributors from git log - (2fd2870) - 0xdev
+- (**engine**) sakka-git log_for_path helper returns per-commit metadata - (122aac9) - 0xdev
+- (**engine**) post_contributors table + record_edit / record_edit_from_git helpers - (d9a3e83) - 0xdev
+- (**engine**) cascade parent_category on category rename - (2426dc7) - 0xdev
+- (**engine**) expose parent_category + parent_slug in PostLight - (058bd3c) - 0xdev
+- (**engine**) orphan wiki children when parent is purged from trash - (239e25b) - 0xdev
+- (**engine**) validate parent on update + slug-rename cascades to children - (ba9bf44) - 0xdev
+- (**engine**) validate parent_category + parent_slug on post create - (c3f8da1) - 0xdev
+- (**engine**) DB hierarchy helpers — children_of, cascade_slug_rename, orphan_children, cascade_category_rename - (7227da3) - 0xdev
+- (**engine**) walk_ancestors helper with 32-hop cycle cap - (a367587) - 0xdev
+- (**engine**) PostInfo + CreatePost + UpdatePost expose parent_category + parent_slug - (00a9573) - 0xdev
+- (**engine**) Frontmatter.parent_slug + parent_category (parent → parent_slug rename with serde alias) - (d5a3120) - 0xdev
+- (**engine**) rename posts.parent -> parent_slug; add parent_category column - (6033a2a) - 0xdev
+- (**engine**) add [server].dev_mode field to SiteConfig - (57c9d02) - 0xdev
+- (**engine**) GET /spaces/:slug/permissions/me endpoint - (1715304) - 0xdev
+- (**engine**) write-path RBAC: auto-grant space-admin on space creation; close open-access shortcut - (fdefa89) - 0xdev
+- (**engine**) users.role: collapse 5-tier hierarchy to admin/user (matches locked RBAC model) - (548785a) - 0xdev
+- (**engine**) permission API accepts locked-model roles (reader/author/editor/space-admin) - (513ea6c) - 0xdev
+- (**engine**) add list_public and list_tags_public DB queries - (9351582) - 0xdev
+- (**engine**) apply RBAC pattern to list_lightweight and list_backlinks - (7142b2b) - 0xdev
+- (**engine**) RBAC access helpers — require_space_read, can_read_post - (b2a2754) - 0xdev
+- (**engine**) post_shares table + space_permissions default role update - (5125ac9) - 0xdev
+- (**engine**) admin-bar FAB shows 'Add note' on notes-space index pages - (6872d55) - 0xdev
+- (**engine**) lightweight posts list endpoint for autocomplete + navigator - (e35df8d) - 0xdev
+- (**engine**) backlinks endpoint + context_snippet utility - (66432a4) - 0xdev
+- (**themes**) inject FAB script tag in base layout - (29054d7) - 0xdev
+- (**web**) PostLight carries tags; navigator scopes tag view to current space - (3ed8080) - 0xdev
+- (**web**) persona bundles + editor-as-own-room - (1b709d7) - 0xdev
+- (**web+engine**) public contributions opt-in toggle on profile page - (8cd5a3f) - 0xdev
+#### Bug Fixes
+- (**engine**) set private cache-control on private media responses - (44eff80) - 0xdev
+- (**engine**) block direct .variants/ access in serve_media - (3a0f083) - 0xdev
+- (**engine**) validate /api/users/:identity input length + chars - (9e49cf1) - 0xdev
+- (**engine**) contributors endpoint accepts share token like get_one - (decc35a) - 0xdev
+- (**engine**) sync_from_dir walks per-codename repo for contributors - (fca21af) - 0xdev
+- (**engine**) post_contributors.user_id references users(id) ON DELETE SET NULL - (62fb2f6) - 0xdev
+- (**engine**) validate parent against new slug when both change - (efcc575) - 0xdev
+- (**engine**) include file mtime as `modified` on single-post API responses - (67af9c0) - 0xdev
+- (**engine**) refuse to start without api_token_hash unless [server].dev_mode is enabled - (6b889a7) - 0xdev
+- (**engine**) refuse non-loopback bind when api_token_hash is None - (10fc835) - 0xdev
+- (**engine**) RBAC sweep — important/minor backend findings - (63fa492) - 0xdev
+- (**engine**) RBAC sweep — critical leaks in post read endpoints - (9afb35e) - 0xdev
+- (**engine**) require auth + filter drafts on backlinks and lightweight endpoints - (278d0b6) - 0xdev
+- (**engine**) hide /git/status remote_url from non-admins - (73d5188) - 0xdev
+- (**engine**) close 401-vs-404 router-partition oracle - (0ecde1d) - 0xdev
+- (**engine**) hide auth-policy keys from public /api/settings - (e50afa8) - 0xdev
+- (**engine**) bail on non-empty-but-invalid base_url for WebAuthn - (b0d1f8f) - 0xdev
+- (**engine**) role-gate lsp_ticket and preview to editor-or-admin - (c3a44e4) - 0xdev
+#### Tests
+- (**engine**) regression for upsert preserving is_private on conflict - (cf08422) - 0xdev
+- (**engine**) soft-trash + restore preserves wiki child subtree - (93eb7f4) - 0xdev
+- (**engine**) HTTP-layer RBAC tests for sweep endpoints - (72ad60e) - 0xdev
+- (**engine**) HTTP-layer integration tests for RBAC on list_lightweight + list_backlinks - (e27d5d8) - 0xdev
+#### Refactoring
+- (**engine**) match log-and-swallow pattern for trash orphan call - (2338c61) - 0xdev
+#### Miscellaneous Chores
+- (**engine**) silence rustc dead-code + unused-must-use warnings - (81ca3cd) - 0xdev
+- (**engine**) stage leftover Role::User test updates + bytes dep + proptest seed from RBAC role migration - (21da7ea) - 0xdev
+- (**engine**) fix html_sanitize fuzz assertion and add LSan suppressions - (c305c5b) - 0xdev
+
+- - -
+
 ## web-1.0.0-rc.3 - 2026-05-22
 #### Features
 - (**web**) CommandPalette: universal index + kind-first ranking + scope-lock - (501f958) - 0xdev
