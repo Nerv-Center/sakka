@@ -551,6 +551,10 @@ pub fn router(state: ApiState) -> Router {
             "/media/{*filename}",
             axum::routing::delete(media::delete),
         )
+        .route(
+            "/media/visibility/{*path}",
+            axum::routing::put(media::set_visibility),
+        )
         .route("/settings", axum::routing::put(settings::update_settings))
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
