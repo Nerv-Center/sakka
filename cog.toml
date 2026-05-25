@@ -1,10 +1,31 @@
-# Global pre-bump: verify both builds pass AND security audits are clean
-# before any version bump. Mirrors the audit-deps + test-engine + test-web
-# steps in .woodpecker.yml so a broken-CI release tag never gets created.
-# If any hook fails, cog aborts — no broken version tag.
+# ─── VERSIONING ─────────────────────────────────────────────────────────────
+# Single workspace version. The engine binary embeds the web bundle via
+# rust_embed (engine/src/serve.rs), so the deployable is one artifact —
+# there's no separately-versioned web release. Cargo.toml workspace version
+# and web/package.json track the same value; both get rewritten by the
+# pre_bump_hooks below.
+#
+# Use: cog bump --auto -A "v{{version}}"
+#
+# Tag format is plain X.Y.Z (cog default for a single-package repo).
+# Old engine-X.Y.Z and web-X.Y.Z tags remain in history for the period
+# the repo had a split-version cog config — they predate this commit.
+# ────────────────────────────────────────────────────────────────────────────
+
+# Global pre-bump: sync both version sources, verify builds, run audits.
+# Mirrors the audit-deps + test-engine + test-web steps in .woodpecker.yml
+# so a broken-CI release tag never gets created. If any hook fails, cog
+# aborts — no broken version tag.
 pre_bump_hooks = [
+    # Sync the workspace + web/package.json versions so the artifacts
+    # CI rebuilds against the new version.
+    "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' Cargo.toml",
+    "cargo update --workspace",
+    """cd web && pnpm version "{{version}}" --no-git-tag-version""",
+    # Build + test (catches breakage from the version sync if any).
     "cargo test --workspace --no-run",
     "cd web && pnpm run build",
+    # Security audits — mirror CI audit-deps step.
     "cargo audit",
     "cargo deny check",
     "cd web && pnpm audit --audit-level moderate",
@@ -13,39 +34,3 @@ pre_bump_hooks = [
 [changelog]
 path = "CHANGELOG.md"
 authors = []
-
-# ─── VERSIONING RULES ────────────────────────────────────────────────────────
-# Use: cog bump --auto
-#
-# This bumps all packages that have relevant commits since their last tag
-# (engine if there are engine-scoped commits, web if there are web-scoped
-# commits) and also creates a global monorepo snapshot tag — that is
-# intentional and harmless.
-#
-# Commit scopes for engine changes (binary OR any workspace crate):
-#   feat(engine): ...   fix(engine): ...   refactor(engine): ...
-#
-# The engine package version is the Cargo workspace version.
-# engine/Cargo.toml [workspace.package].version is the single source of truth.
-# All workspace crates inherit it via `version.workspace = true`:
-#   sakka-db, sakka-content, sakka-git, sakka-media
-# These crates have NO independent cog packages — they version in lockstep
-# with the binary.
-# ─────────────────────────────────────────────────────────────────────────────
-
-[monorepo.packages.engine]
-path = "engine"
-changelog_path = "CHANGELOG.md"
-pre_bump_hooks = [
-    "sed -i 's/^version = \".*\"/version = \"{{version}}\"/' ../Cargo.toml",
-    "cd .. && cargo update --workspace",
-]
-post_bump_hooks = []
-
-[monorepo.packages.web]
-path = "web"
-changelog_path = "CHANGELOG.md"
-pre_bump_hooks = [
-    """pnpm version "{{version}}" --no-git-tag-version""",
-]
-post_bump_hooks = []

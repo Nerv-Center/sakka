@@ -8,11 +8,10 @@ when:
   - event: push
     evaluate: 'not (CI_COMMIT_MESSAGE matches "^docs:")'
   - event: tag
-    # Match digit-prefixed monorepo snapshots (e.g. 0.101.1) AND
-    # package-prefixed tags (e.g. engine-1.0.0-rc.3, web-0.87.0). The old
-    # `^[0-9]` regex only caught the snapshots, so cog's package bumps
-    # silently never fired CI — including the publish-image step.
-    evaluate: 'CI_COMMIT_TAG matches "^(engine-|web-)?[0-9]"'
+    # Single-version monorepo: tags are X.Y.Z (no engine-/web- prefix).
+    # The split-package cog config was collapsed; old engine-/web- tags
+    # remain in history but no new ones get created.
+    evaluate: 'CI_COMMIT_TAG matches "^[0-9]"'
 
 steps:
   # ── Fast checks (every push + tag) ─────────────────────────────────────
