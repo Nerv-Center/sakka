@@ -597,4 +597,15 @@ mod tests {
         // Should not error, just affect zero rows.
         set_visibility(&pool, "nonexistent.png", true).await.unwrap();
     }
+
+    #[tokio::test]
+    async fn upsert_preserves_is_private_on_conflict() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row_with_privacy("doc.pdf", true)).await.unwrap();
+        // Simulates a re-upload: same filename, but caller mistakenly passes
+        // is_private=false. The ON CONFLICT clause must preserve the original.
+        upsert(&pool, &make_row_with_privacy("doc.pdf", false)).await.unwrap();
+        let found = find(&pool, "doc.pdf").await.unwrap().unwrap();
+        assert!(found.is_private, "ON CONFLICT must NOT clobber is_private");
+    }
 }
