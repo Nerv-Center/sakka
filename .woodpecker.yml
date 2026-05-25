@@ -44,6 +44,9 @@ steps:
       - pnpm install --frozen-lockfile
       - pnpm audit --audit-level moderate
       - pnpm test
+      # Build web/dist for downstream cargo build steps (RustEmbed picks it up).
+      # Building on every push catches frontend-side breakage before tag time.
+      - pnpm run build
 
   build-x86_64:
     image: rust:1.94
@@ -130,21 +133,71 @@ steps:
       title: ${CI_COMMIT_TAG}
     depends_on: [sign]
 
-  # ── Publish container image ────────────────────────────────────────────
+  # ── Publish container images (multi-arch) ─────────────────────────────────
+  # Build once per arch (build-x86_64 / build-aarch64) — those binaries are
+  # COPYd directly into a slim runtime container. No re-compile happens here.
+  # Each per-arch image is published under a -amd64 / -arm64 suffix; the
+  # manifest step assembles the canonical multi-arch tag pointing at both.
 
-  publish-image:
+  publish-image-amd64:
     image: plugins/kaniko
     when:
       - event: tag
     settings:
       repo: codeberg.org/0xdev/sakka
       registry: codeberg.org
-      tags: latest,${CI_COMMIT_TAG}
+      tags: ${CI_COMMIT_TAG}-amd64,latest-amd64
       dockerfile: Containerfile
       build_args:
+        - BIN_ARCH=x86_64
         - MEDIA_TOOLS=true
       username:
         from_secret: codeberg_user
       password:
         from_secret: codeberg_token
-    depends_on: [test-engine, test-web]
+    depends_on: [build-x86_64]
+
+  publish-image-arm64:
+    image: plugins/kaniko
+    when:
+      - event: tag
+    settings:
+      repo: codeberg.org/0xdev/sakka
+      registry: codeberg.org
+      tags: ${CI_COMMIT_TAG}-arm64,latest-arm64
+      dockerfile: Containerfile
+      custom_platform: linux/arm64
+      build_args:
+        - BIN_ARCH=aarch64
+        - MEDIA_TOOLS=true
+      username:
+        from_secret: codeberg_user
+      password:
+        from_secret: codeberg_token
+    depends_on: [build-aarch64]
+
+  publish-manifest:
+    image: mplatform/manifest-tool:alpine
+    when:
+      - event: tag
+    environment:
+      REG_USER:
+        from_secret: codeberg_user
+      REG_PASS:
+        from_secret: codeberg_token
+    commands:
+      # Assemble the multi-arch manifest for the version tag.
+      - >
+        manifest-tool --username "$REG_USER" --password "$REG_PASS"
+        push from-args
+        --platforms linux/amd64,linux/arm64
+        --template "codeberg.org/0xdev/sakka:${CI_COMMIT_TAG}-ARCH"
+        --target "codeberg.org/0xdev/sakka:${CI_COMMIT_TAG}"
+      # And keep latest as a multi-arch manifest too.
+      - >
+        manifest-tool --username "$REG_USER" --password "$REG_PASS"
+        push from-args
+        --platforms linux/amd64,linux/arm64
+        --template "codeberg.org/0xdev/sakka:latest-ARCH"
+        --target "codeberg.org/0xdev/sakka:latest"
+    depends_on: [publish-image-amd64, publish-image-arm64]

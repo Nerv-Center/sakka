@@ -1,65 +1,23 @@
-# Sakka — multi-stage container build
-# Works with Podman and Docker. Build from the repo root:
-#
-#   podman build -t sakka .
-#   podman run -v ./mysite:/site:Z -p 4444:4444 sakka
+# Sakka — runtime container assembly
+# Works with Podman and Docker. The binary is pre-built by CI (the
+# build-x86_64 / build-aarch64 woodpecker steps) and placed in dist/.
+# This Containerfile assembles a slim runtime image around it.
 #
 # Build args:
-#   MEDIA_TOOLS=true — install avifenc + ffmpeg for image/video conversion
+#   BIN_ARCH     — x86_64 or aarch64 (selects which dist/ binary to use)
+#   TARGETARCH   — amd64 or arm64 (auto-set by buildx/kaniko, used for tinymist)
+#   MEDIA_TOOLS  — true to install avifenc + ffmpeg for image/video conversion
 #
-# All Cargo features (s3, analytics, monitor) are compiled in by default.
-# Features are activated at runtime via sakka.toml configuration, not at
-# build time. Users who want a minimal binary can fork and adjust features.
+# Local build (after `cargo build --release` produces target/release/sakka):
+#
+#   mkdir -p dist && cp target/release/sakka dist/sakka-linux-x86_64
+#   podman build --build-arg BIN_ARCH=x86_64 --build-arg MEDIA_TOOLS=true -t sakka .
+#   podman run -v ./mysite:/site:Z -p 4444:4444 sakka
+#
+# All Cargo features (s3, analytics, monitor) are compiled into the binary
+# at CI build time. Features are activated at runtime via sakka.toml.
 
-# ── Stage 1: frontend ────────────────────────────────────────────────────────
-FROM docker.io/library/node:22-alpine AS frontend
-
-WORKDIR /app
-
-# Local workspace packages referenced by web/package.json
-COPY effects/ effects/
-COPY cards/ cards/
-
-WORKDIR /app/web
-# Use pnpm via corepack — the version is pinned in package.json's
-# `packageManager` field so installs stay deterministic across the dev
-# host, this image, and CI.
-RUN corepack enable
-COPY web/package.json web/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
-COPY web/ ./
-RUN pnpm run build
-
-# ── Stage 2: backend ─────────────────────────────────────────────────────────
-FROM docker.io/library/rust:1.94-bookworm AS backend
-
-# Build deps for native crates (openssl, libgit2)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    pkg-config libssl-dev cmake && \
-    rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-
-# Cache dependency compilation: workspace manifests + crate manifests first.
-# The workspace root is the repo root (Cargo.toml + Cargo.lock).
-COPY Cargo.toml Cargo.lock ./
-COPY engine/Cargo.toml engine/Cargo.toml
-COPY engine/crates/ engine/crates/
-RUN mkdir -p engine/src && echo 'fn main() {}' > engine/src/main.rs && \
-    cargo build --release --features s3,analytics,monitor && \
-    rm -rf engine/src
-
-# Copy real source + scaffold + pre-built frontend
-COPY engine/src/ engine/src/
-COPY engine/scaffold/ engine/scaffold/
-COPY engine/build.rs engine/build.rs
-COPY --from=frontend /app/web/dist web/dist
-
-# Build the binary (strip + LTO configured in Cargo.toml release profile)
-RUN touch engine/src/main.rs && \
-    cargo build --release --features s3,analytics,monitor
-
-# ── Stage 2.5: tinymist LSP (download + verify, multi-arch) ─────────────────
+# ── Tinymist LSP (download + verify, multi-arch) ────────────────────────────
 #
 # Pinned to a known release. The sha256 values are pasted from upstream's
 # `*.sha256` files. To bump:
@@ -68,9 +26,9 @@ RUN touch engine/src/main.rs && \
 #   3. Replace BOTH sha256 values with the contents of the matching .sha256 files
 #   4. Rebuild and verify `tinymist --version` matches inside the image
 #
-# Keep TINYMIST_VERSION here in lockstep with `devrun.py:TINYMIST_VERSION` so
-# dev and prod use the same LSP build. Different LSP versions can have
-# different sandbox semantics — security-relevant.
+# Keep TINYMIST_VERSION in lockstep with `devrun.py:TINYMIST_VERSION` so dev
+# and prod use the same LSP build — different LSP versions can have different
+# sandbox semantics (security-relevant).
 FROM docker.io/library/almalinux:10-minimal AS tinymist-fetch
 
 ARG TARGETARCH
@@ -93,14 +51,15 @@ RUN microdnf install -y curl tar gzip && \
     /usr/local/bin/tinymist --version | grep -q "${TINYMIST_VERSION}" && \
     rm -rf /tmp/tinymist.tar.gz /tmp/tinymist-${ARCH}-unknown-linux-musl
 
-# ── Stage 3: runtime (AlmaLinux — RHEL-compatible, small, security-patched) ─
-# AlmaLinux 10-minimal ships glibc 2.39+; the binary built on rust:1.94-bookworm
-# requires glibc >= 2.35, so AlmaLinux 9-minimal (glibc 2.34) crashes at startup
-# with `GLIBC_2.35 not found`. shadow-utils provides useradd, which the 10-minimal
-# image — unlike the 9-minimal one — no longer ships by default.
+# ── Runtime (AlmaLinux — RHEL-compatible, small, security-patched) ──────────
+# AlmaLinux 10-minimal ships glibc 2.39+; binaries built on rust:1.94-bookworm
+# require glibc >= 2.35, so AlmaLinux 9-minimal (glibc 2.34) would crash at
+# startup with `GLIBC_2.35 not found`. shadow-utils provides useradd, which
+# the 10-minimal image — unlike the 9-minimal one — no longer ships by default.
 FROM docker.io/library/almalinux:10-minimal AS runtime
 
 ARG MEDIA_TOOLS=false
+ARG BIN_ARCH
 
 # Core runtime deps
 RUN microdnf install -y \
@@ -119,7 +78,10 @@ RUN if [ "$MEDIA_TOOLS" = "true" ]; then \
         rpm -e --nodeps dnf 2>/dev/null || true; \
     fi
 
-COPY --from=backend /app/target/release/sakka /usr/local/bin/sakka
+# The binary is pre-built by CI (web/dist + scaffold are already embedded via
+# RustEmbed + include_dir at compile time, so no separate COPYs needed).
+COPY dist/sakka-linux-${BIN_ARCH} /usr/local/bin/sakka
+RUN chmod 0755 /usr/local/bin/sakka
 
 # Tinymist LSP for the kanri editor (syntax/hover/completion/diagnostics).
 # Coupled with `engine/src/api/auth.rs::lsp_ticket` role gate (commit c3a44e4):
