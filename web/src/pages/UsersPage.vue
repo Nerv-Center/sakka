@@ -14,10 +14,12 @@ import OptionSelect from '@/components/ui/OptionSelect.vue'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
 import { useTableFilters } from '@/composables/useTableFilters'
 import { useDateFilter } from '@/composables/useDateFilter'
-import { listUsers, updateUserRole, deleteUser } from '@/api/client'
+import { listUsers, updateUserRole, deleteUser, resetUserPassword } from '@/api/client'
 import type { UserEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
+import BaseModal from '@/components/ui/BaseModal.vue'
+import FormField from '@/components/ui/FormField.vue'
 
 const { t } = useI18n()
 
@@ -103,6 +105,53 @@ const ROLES = ['admin', 'user']
 
 const pendingDelete = ref<UserEntry | null>(null)
 const deleting = ref(false)
+
+// ── Reset password modal ────────────────────────────────────────────────────
+
+const pendingReset = ref<UserEntry | null>(null)
+const resetNewPassword = ref('')
+const resetConfirmPassword = ref('')
+const resetting = ref(false)
+const resetError = ref('')
+
+function openResetModal(user: UserEntry) {
+  pendingReset.value = user
+  resetNewPassword.value = ''
+  resetConfirmPassword.value = ''
+  resetError.value = ''
+}
+
+function closeResetModal() {
+  pendingReset.value = null
+  resetNewPassword.value = ''
+  resetConfirmPassword.value = ''
+  resetError.value = ''
+}
+
+async function confirmReset() {
+  const user = pendingReset.value
+  if (!user) return
+
+  if (resetNewPassword.value.length < 8) {
+    resetError.value = t('admin.users.resetPassword.errorTooShort')
+    return
+  }
+  if (resetNewPassword.value !== resetConfirmPassword.value) {
+    resetError.value = t('admin.users.resetPassword.errorMismatch')
+    return
+  }
+
+  resetting.value = true
+  resetError.value = ''
+  try {
+    await resetUserPassword(user.id, resetNewPassword.value)
+    closeResetModal()
+  } catch (e: unknown) {
+    resetError.value = toErrorMessage(e, 'Failed to reset password')
+  } finally {
+    resetting.value = false
+  }
+}
 
 function roleBadgeVariant(role: string): string {
   const map: Record<string, string> = { admin: 'red', user: 'indigo' }
@@ -225,6 +274,11 @@ function formatDate(ts: number): string {
                 <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
               </select>
               <IconButton
+                icon="i-carbon-password"
+                :label="t('admin.users.resetPassword.button')"
+                @click="openResetModal(row)"
+              />
+              <IconButton
                 icon="i-carbon-trash-can"
                 label="Delete user"
                 variant="danger"
@@ -265,6 +319,10 @@ function formatDate(ts: number): string {
               <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
             </select>
             <button
+              class="px-2.5 py-1 text-xs rounded-md bg-gray-50 text-gray-600 border-none cursor-pointer hover:bg-gray-100"
+              @click.stop="openResetModal(row)"
+            >{{ t('admin.users.resetPassword.button') }}</button>
+            <button
               class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
               @click.stop="pendingDelete = row"
             >Delete</button>
@@ -289,4 +347,52 @@ function formatDate(ts: number): string {
     @confirm="confirmDelete"
     @close="pendingDelete = null"
   />
+
+  <BaseModal
+    v-if="pendingReset"
+    :title="t('admin.users.resetPassword.modalTitle')"
+    @close="closeResetModal"
+  >
+    <form class="px-5 py-4 space-y-4" @submit.prevent="confirmReset">
+      <p class="text-sm text-gray-500">
+        {{ pendingReset.username }}
+      </p>
+
+      <div
+        v-if="resetError"
+        class="rounded-lg bg-red-50 ring-1 ring-red-200 px-3 py-2 text-sm text-red-700"
+      >
+        {{ resetError }}
+      </div>
+
+      <FormField :label="t('admin.users.resetPassword.newLabel')">
+        <input
+          v-model="resetNewPassword"
+          type="password"
+          autocomplete="new-password"
+          required
+          class="w-full text-sm px-3 py-1.5 border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+        >
+      </FormField>
+
+      <FormField :label="t('admin.users.resetPassword.confirmLabel')">
+        <input
+          v-model="resetConfirmPassword"
+          type="password"
+          autocomplete="new-password"
+          required
+          class="w-full text-sm px-3 py-1.5 border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+        >
+      </FormField>
+    </form>
+
+    <template #footer>
+      <button class="btn-secondary" :disabled="resetting" @click="closeResetModal">
+        {{ t('common.cancel') }}
+      </button>
+      <button class="btn-primary" :disabled="resetting" @click="confirmReset">
+        {{ resetting ? t('admin.users.resetPassword.submitting') : t('admin.users.resetPassword.submit') }}
+      </button>
+    </template>
+  </BaseModal>
 </template>

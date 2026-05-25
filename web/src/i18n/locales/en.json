@@ -322,7 +322,35 @@
       "blank": "Blank note"
     }
   },
+  "settings": {
+    "account": {
+      "password": {
+        "heading": "Change password",
+        "currentLabel": "Current password",
+        "newLabel": "New password",
+        "confirmLabel": "Confirm new password",
+        "submit": "Update password",
+        "submitting": "Updating...",
+        "success": "Password updated",
+        "errorMismatch": "New passwords do not match",
+        "errorTooShort": "Password must be at least 8 characters"
+      }
+    }
+  },
   "admin": {
+    "users": {
+      "resetPassword": {
+        "button": "Reset password",
+        "modalTitle": "Reset password",
+        "newLabel": "New password",
+        "confirmLabel": "Confirm new password",
+        "submit": "Reset password",
+        "submitting": "Resetting...",
+        "success": "Password reset",
+        "errorMismatch": "Passwords do not match",
+        "errorTooShort": "Password must be at least 8 characters"
+      }
+    },
     "theme": {
       "seedSwatchLabel": "Seed color swatch",
       "seedHexLabel": "Seed color hex value",

@@ -15,6 +15,12 @@ export const settingsSections: SettingsSection[] = [
     component: () => import('./GeneralSettings.vue'),
   },
   {
+    id: 'account',
+    label: 'Account',
+    icon: 'i-carbon-user',
+    component: () => import('./AccountSettings.vue'),
+  },
+  {
     id: 'content',
     label: 'Content',
     icon: 'i-carbon-document',

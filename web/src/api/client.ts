@@ -618,6 +618,20 @@ export function deleteUser(id: number): Promise<{ deleted: boolean }> {
   return request(`/admin/users/${id}`, { method: 'DELETE' })
 }
 
+export function changePassword(current: string, newPassword: string): Promise<void> {
+  return request('/auth/password', {
+    method: 'PUT',
+    body: JSON.stringify({ current, new: newPassword }),
+  })
+}
+
+export function resetUserPassword(userId: number, newPassword: string): Promise<void> {
+  return request(`/admin/users/${userId}/reset_password`, {
+    method: 'PUT',
+    body: JSON.stringify({ new: newPassword }),
+  })
+}
+
 // --- Audit ---
 
 export function listAudit(limit = 50, offset = 0): Promise<AuditEntry[]> {
