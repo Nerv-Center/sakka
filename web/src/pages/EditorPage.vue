@@ -28,6 +28,7 @@ import { useEditorMedia } from '@/composables/useEditorMedia'
 import { useResizableSplit } from '@/composables/useResizableSplit'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { resolveAutosaveInterval } from '@/utils/autosave-interval'
+import { applyChromeToggle } from '@/utils/editor-chrome-toggle'
 import { countWords } from '@/utils/word-count'
 import { parseMediaCall, replaceMediaOnLine, type MediaParams } from '@/editor/mediaParams'
 import { ensureSakkaImport } from '@/editor/ensureImport'
@@ -196,6 +197,36 @@ watch([showRightRail, outlinePlacement], ([show, placement]) => {
   if (shouldListen) document.addEventListener('keydown', onFloatingOutlineEscape)
 })
 onBeforeUnmount(() => document.removeEventListener('keydown', onFloatingOutlineEscape))
+
+function toggleOutlineRail() {
+  const next = applyChromeToggle(
+    {
+      outlineOpen: showRightRail.value,
+      navigatorOpen: navigatorOpen.value,
+      outlinePlacement: outlinePlacement.value,
+      outlineSide: outlineSide.value,
+      isLiveMode: isLiveMode.value,
+    },
+    'outline',
+  )
+  showRightRail.value = next.outlineOpen
+  navigatorOpen.value = next.navigatorOpen
+}
+
+function toggleNavigator() {
+  const next = applyChromeToggle(
+    {
+      outlineOpen: showRightRail.value,
+      navigatorOpen: navigatorOpen.value,
+      outlinePlacement: outlinePlacement.value,
+      outlineSide: outlineSide.value,
+      isLiveMode: isLiveMode.value,
+    },
+    'navigator',
+  )
+  showRightRail.value = next.outlineOpen
+  navigatorOpen.value = next.navigatorOpen
+}
 
 const userInitial = computed(() => {
   const u = (_auth.user.value?.username ?? 'U') as string
@@ -1038,8 +1069,8 @@ async function loadHistory() {
       @go-back="goBack"
       @force-save="forceSave"
       @toggle-preview="showPreview = !showPreview"
-      @toggle-rail="showRightRail = !showRightRail"
-      @toggle-navigator="navigatorOpen = !navigatorOpen"
+      @toggle-rail="toggleOutlineRail"
+      @toggle-navigator="toggleNavigator"
       @enter-focus="enterFocus('editor')"
       @open-prefs="openDialog = 'editor-settings'"
       @open-avatar-menu="router.push('/profile')"
