@@ -2,17 +2,19 @@
 """Dev runner for Sakka — build, serve, and hot-reload.
 
 Usage:
-    python devrun.py               # build backend + start Vite HMR (default dev workflow)
-    python devrun.py --static      # build everything into binary, no Vite (production-like)
-    python devrun.py --kill        # kill everything (backend + Vite)
-    python devrun.py --kill ui     # kill only Vite dev server
-    python devrun.py --kill server # kill only backend
-    python devrun.py --test        # run all tests (Rust + Vue)
-    python devrun.py --test engine # run Rust tests only
-    python devrun.py --test web    # run Vue/Vitest tests only
-    python devrun.py --clean       # remove stale build artifacts (public/, dist/, cargo cache)
-    python devrun.py --clean --static  # clean then build fresh
-    python devrun.py --port 8080   # specify backend port (default 4444)
+    python devrun.py                 # debug build + start Vite HMR (default — faster iteration)
+    python devrun.py debug           # same as no-arg: explicit debug build
+    python devrun.py release         # release build (slower compile, optimized binary)
+    python devrun.py release --static  # production-like: release build + bake frontend, no Vite
+    python devrun.py --kill          # kill everything (backend + Vite)
+    python devrun.py --kill ui       # kill only Vite dev server
+    python devrun.py --kill server   # kill only backend
+    python devrun.py --test          # run all tests (Rust + Vue)
+    python devrun.py --test engine   # run Rust tests only
+    python devrun.py --test web      # run Vue/Vitest tests only
+    python devrun.py --clean         # remove stale build artifacts (public/, dist/, cargo cache)
+    python devrun.py release --clean # clean then release build
+    python devrun.py --port 8080     # specify backend port (default 4444)
     python devrun.py --podman build         # build sakka:dev image from Containerfile
     python devrun.py --podman               # run `sakka serve` in the image (cwd as /site)
     python devrun.py --podman token generate  # one-shot: forward any sakka subcommand
@@ -145,8 +147,8 @@ def clean_build() -> None:
 # ── Build helpers ───────────────────────────────────────────────────────
 
 
-def find_binary() -> str:
-    """Find the built binary using cargo metadata."""
+def find_binary(profile: str = "debug") -> str:
+    """Find the built binary using cargo metadata. `profile` is 'debug' or 'release'."""
     try:
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["cargo", "metadata", "--format-version", "1", "--no-deps"],
@@ -158,7 +160,7 @@ def find_binary() -> str:
         target_dir = os.path.join(ENGINE_DIR, "target")
 
     ext: str = ".exe" if sys.platform == "win32" else ""
-    return os.path.join(target_dir, "release", f"sakka{ext}")
+    return os.path.join(target_dir, profile, f"sakka{ext}")
 
 
 def ensure_tinymist() -> None:
@@ -220,16 +222,17 @@ def build_frontend() -> None:
     print("CMS frontend built")
 
 
-def build_backend() -> None:
-    """Build release binary."""
-    print("Building backend...")
-    result: subprocess.CompletedProcess[bytes] = subprocess.run(
-        ["cargo", "build", "--release"], cwd=ENGINE_DIR,
-    )
+def build_backend(profile: str = "debug") -> None:
+    """Build backend binary. `profile` is 'debug' or 'release'."""
+    cmd: list[str] = ["cargo", "build"]
+    if profile == "release":
+        cmd.append("--release")
+    print(f"Building backend ({profile})...")
+    result: subprocess.CompletedProcess[bytes] = subprocess.run(cmd, cwd=ENGINE_DIR)
     if result.returncode != 0:
         print("Build failed!")
         sys.exit(1)
-    print("Backend built")
+    print(f"Backend built ({profile})")
 
 
 # ── Testing ───────────────────────────────────────────────────────────
@@ -379,6 +382,10 @@ def main() -> None:
         prog="devrun",
         description="Dev runner for Sakka — build, serve, and hot-reload.",
     )
+    parser.add_argument("profile", nargs="?", default="debug",
+                        choices=["debug", "release"],
+                        help="Build profile (default: debug — faster iteration). "
+                             "Use 'release' for optimized binary.")
     parser.add_argument("--static", action="store_true",
                         help="Production-like build: bake frontend into binary, no Vite")
     parser.add_argument("--kill", nargs="?", const="all", default=None,
@@ -430,8 +437,12 @@ def main() -> None:
     # --clean: remove stale build artifacts
     if args.clean:
         clean_build()
-        # bare --clean with no other flags -> just clean, don't build
-        if not getattr(args, "static") and args.port is None and len(sys.argv) == 2:
+        # Bare --clean → just clean, don't build. If the user also passed an
+        # explicit profile (`release --clean` / `debug --clean`) or other
+        # action flags, fall through and build.
+        explicit_profile = "release" in sys.argv or "debug" in sys.argv
+        has_other_action = args.static or args.port is not None or explicit_profile
+        if not has_other_action:
             return
 
     if args.port is not None:
@@ -443,9 +454,9 @@ def main() -> None:
 
     ensure_tinymist()
     build_frontend()
-    build_backend()
+    build_backend(args.profile)
 
-    binary: str = find_binary()
+    binary: str = find_binary(args.profile)
     if not os.path.isfile(binary):
         print(f"ERROR: Binary not found at {binary}")
         sys.exit(1)
