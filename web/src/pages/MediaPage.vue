@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia, getMediaConfig } from '@/api/client'
+import { listAdminMedia, getMediaUsage, uploadMedia, deleteMedia, bulkDeleteMedia, downloadMediaZip, listSpaces, bulkMoveMedia, getMediaConfig, setMediaVisibility } from '@/api/client'
 import type { AdminMediaEntry, MediaUsage, SpaceInfo, MediaConfigResponse } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -12,8 +12,10 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { classifyMedia, mediaIcon, fileExtension, isPreviewable, type MediaCategory } from '@/utils/mediaTypes'
 import { toErrorMessage } from '@/utils/error'
+import { useI18n } from 'vue-i18n'
 
 const router = useRouter()
+const { t } = useI18n()
 
 const files = ref<AdminMediaEntry[]>([])
 const error = ref('')
@@ -609,6 +611,21 @@ function onKeyDown(e: KeyboardEvent) {
   }
 }
 
+async function onToggleVisibility(entry: AdminMediaEntry) {
+  const oldValue = entry.is_private
+  const newValue = !oldValue
+  // Optimistic update for snappy UX.
+  entry.is_private = newValue
+  try {
+    const res = await setMediaVisibility(entry.filename, newValue)
+    entry.is_private = res.is_private
+  } catch (e: unknown) {
+    // Revert on error and surface to the user via the existing error banner.
+    entry.is_private = oldValue
+    error.value = toErrorMessage(e, t('media.private.saveFailed', { reason: '' }))
+  }
+}
+
 onMounted(() => document.addEventListener('keydown', onKeyDown))
 onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 
@@ -907,6 +924,16 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                 >
                   System
                 </span>
+                <!-- Private lock badge -->
+                <div
+                  v-if="file.is_private"
+                  class="absolute bottom-1.5 left-1.5 w-5 h-5 flex items-center justify-center rounded bg-black/50 text-white"
+                  :title="t('media.private.lockTitle')"
+                  :aria-label="t('media.private.lockTitle')"
+                  data-testid="media-private-lock"
+                >
+                  <div class="i-carbon-locked text-xs"></div>
+                </div>
                 <!-- Backend badge -->
                 <span
                   v-if="hasMultipleBackends && !selectMode"
@@ -1053,6 +1080,30 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   <span class="text-gray-400">Backend</span>
                   <span class="text-gray-700 font-medium">{{ selected.backend }}</span>
                 </div>
+                <div class="flex justify-between items-center text-[11px] py-1 border-b border-gray-100">
+                  <span class="text-gray-400">Visibility</span>
+                  <button
+                    class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border-0 bg-transparent"
+                    :class="selected.is_private
+                      ? 'text-amber-700 bg-amber-50 hover:bg-amber-100'
+                      : 'text-gray-500 bg-gray-100 hover:bg-gray-200'"
+                    :title="selected.is_private ? t('media.private.makePublic') : t('media.private.makePrivate')"
+                    :data-testid="`media-toggle-private-${selected.filename}`"
+                    @click.stop="onToggleVisibility(selected)"
+                  >
+                    <div :class="selected.is_private ? 'i-carbon-locked' : 'i-carbon-unlocked'" class="text-xs"></div>
+                    {{ selected.is_private ? t('media.private.makePublic') : t('media.private.makePrivate') }}
+                  </button>
+                </div>
+              </div>
+
+              <!-- S3 private limitation warning -->
+              <div
+                v-if="selected.is_private && selected.backend !== 'local'"
+                class="mt-2 text-[10px] text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded"
+                :data-testid="`media-s3-private-warning-${selected.filename}`"
+              >
+                {{ t('media.private.s3LimitationWarning') }}
               </div>
 
               <!-- Typst snippet -->
