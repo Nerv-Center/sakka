@@ -1308,6 +1308,23 @@ async fn serve_media(
         }
     }
 
+    // Privacy gate: resolve variant paths back to their canonical original,
+    // look up the media row, and block unauthorized access to private files.
+    // Runs before any file I/O so no content leaks on a gate hit.
+    let candidates = media::canonical_filename_for_variant(&path);
+    for candidate in &candidates {
+        if let Ok(Some(row)) = sakka_db::media::find(&state.pool, candidate).await {
+            if row.is_private {
+                let auth_user = crate::api::posts::try_extract_auth(&state, req.headers()).await;
+                if !can_view_private_media(&state, auth_user.as_ref(), candidate, &row).await {
+                    // 404, not 403 — no existence oracle.
+                    return StatusCode::NOT_FOUND.into_response();
+                }
+            }
+            break; // found the canonical row; gate passed
+        }
+    }
+
     // Parse Accept header for content negotiation
     let accept = req.headers()
         .get(header::ACCEPT)
@@ -1355,6 +1372,40 @@ async fn serve_media(
             res
         }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Check whether `auth_user` can fetch a private media file.
+///
+/// Decision table:
+/// - File scoped to a private space → reader/author/editor/space-admin suffices.
+/// - File scoped to a public space (manually marked private) → author/editor/space-admin only.
+/// - Unscoped file → uploader only.
+async fn can_view_private_media(
+    state:     &AppState,
+    auth_user: Option<&crate::api::auth::AuthUser>,
+    filename:  &str,
+    row:       &sakka_db::media::MediaRow,
+) -> bool {
+    let Some(space_slug) = media::scoped_prefix(filename) else {
+        // Unscoped: only the original uploader may fetch.
+        return matches!(
+            (auth_user, row.uploaded_by),
+            (Some(u), Some(uid)) if u.id == uid,
+        );
+    };
+    let space = match sakka_db::spaces::get(&state.pool, space_slug).await.ok().flatten() {
+        Some(s) => s,
+        None    => return false,
+    };
+    let Some(u) = auth_user else { return false; };
+
+    if space.visibility == "private" {
+        sakka_db::permissions::has_any_role_in_space(&state.pool, u.id, space_slug)
+            .await.unwrap_or(false)
+    } else {
+        sakka_db::permissions::has_write_role_in_space(&state.pool, u.id, space_slug)
+            .await.unwrap_or(false)
     }
 }
 
@@ -1617,6 +1668,93 @@ mod tests {
             downgrade_bind_for_dev("10.0.0.1", false),
             ("127.0.0.1".to_string(), true),
         );
+    }
+}
+
+#[cfg(test)]
+mod serve_media_gate_tests {
+    use super::*;
+    use axum::response::IntoResponse;
+    use axum::http::StatusCode;
+    use tempfile::TempDir;
+
+    fn anon_request() -> axum::http::Request<axum::body::Body> {
+        axum::http::Request::builder()
+            .uri("/")
+            .body(axum::body::Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn public_media_serves_to_anon() {
+        let tmp = TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let media_dir = tmp.path().join("media");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        std::fs::write(media_dir.join("public.png"), b"png-bytes").unwrap();
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "public.png".into(),
+            content_type: "image/png".into(),
+            size:         9,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+        }).await.unwrap();
+
+        let res = serve_media(
+            axum::extract::State(state),
+            axum::extract::Path("public.png".to_string()),
+            anon_request(),
+        ).await.into_response();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn private_media_404s_for_anon() {
+        let tmp = TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let space_row = sakka_db::spaces::SpaceRow {
+            slug:             "secret".into(),
+            name:             "Secret".into(),
+            description:      None,
+            theme:            None,
+            space_type:       "wiki".into(),
+            layout:           None,
+            cover:            None,
+            cover_display:    None,
+            cover_remix_id:   None,
+            visibility:       "private".into(),
+            default_visibility: None,
+            default_license:  None,
+            sort_order:       0,
+            backend_name:     None,
+            git_remote:       None,
+            sections_json:    None,
+        };
+        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+
+        let media_dir = tmp.path().join("media").join("secret");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        std::fs::write(media_dir.join("hidden.png"), b"png-bytes").unwrap();
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "secret/hidden.png".into(),
+            content_type: "image/png".into(),
+            size:         10,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   true,
+        }).await.unwrap();
+
+        let res = serve_media(
+            axum::extract::State(state),
+            axum::extract::Path("secret/hidden.png".to_string()),
+            anon_request(),
+        ).await.into_response();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
     }
 }
 
