@@ -193,6 +193,7 @@ pub async fn move_file(
             uploaded_at:  old_row.uploaded_at,
             uploaded_by:  old_row.uploaded_by,
             backend:      old_row.backend,
+            is_private:   old_row.is_private,
         }).await?;
     }
 
@@ -287,6 +288,7 @@ pub async fn bulk_move(
                         uploaded_at:  old_row.uploaded_at,
                         uploaded_by:  old_row.uploaded_by,
                         backend:      old_row.backend,
+                        is_private:   old_row.is_private,
                     }).await {
                         eprintln!("DB upsert failed during bulk move for {}: {}", new_name, e);
                     }
@@ -455,6 +457,7 @@ pub async fn migrate(
             uploaded_at:  row.uploaded_at,
             uploaded_by:  row.uploaded_by,
             backend:      body.destination.clone(),
+            is_private:   row.is_private,
         }).await {
             // Uploaded but DB update failed — try to clean up
             let _ = dst.delete(&row.filename).await;

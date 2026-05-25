@@ -306,6 +306,7 @@ pub async fn upload(
             uploaded_at:  now,
             uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
             backend:      target_backend.to_string(),
+            is_private:   false,
         }).await {
             eprintln!("DB media upsert failed: {}", e);
         }
