@@ -137,39 +137,25 @@ steps:
       title: ${CI_COMMIT_TAG}
     depends_on: [sign]
 
-  # ── Publish multi-arch container image ────────────────────────────────────
+  # ── Publish container image ───────────────────────────────────────────────
   # Binaries are pre-built by build-x86_64 / build-aarch64 and sit in dist/.
-  # docker-buildx + QEMU emulation builds the runtime image for both arches
-  # in one step and creates the multi-arch manifest automatically. The slim
-  # Containerfile means the per-arch microdnf installs are the only thing
-  # actually running under emulation (~1-2 min overhead for arm64).
   #
-  # The upstream plugins/kaniko has no multi-platform support (verified in
-  # plugin.sh source: no PLUGIN_CUSTOM_PLATFORM env var). docker-buildx is
-  # the canonical Woodpecker plugin for multi-arch.
+  # Codeberg's hosted Woodpecker runners are linux/amd64 only and do not allow
+  # privileged steps. docker-buildx needs a nested BuildKit container for
+  # multi-arch builds, which fails under that trust/runtime model. Kaniko builds
+  # the amd64 runtime image without privileged mode; the aarch64 binary is still
+  # published in the signed release artifacts.
 
   publish-image:
-    image: woodpeckerci/plugin-docker-buildx
+    image: woodpeckerci/plugin-kaniko
     when:
       - event: tag
-    # docker-buildx runs BuildKit as a docker-container — newer runc
-    # (1.3+, what Docker 29.x ships) tries to set sysctls during
-    # container init and needs CAP_SYS_ADMIN. Without privileged, the
-    # buildkit container fails to start with "open sysctl
-    # net.ipv4.ip_unprivileged_port_start file: ... permission denied".
-    privileged: true
     settings:
-      repo: codeberg.org/0xdev/sakka
       registry: codeberg.org
-      platforms:
-        - linux/amd64
-        - linux/arm64
-      tags:
-        - ${CI_COMMIT_TAG}
-        - latest
+      repo: ${CI_REPO}
+      tags: ${CI_COMMIT_TAG},latest
       dockerfile: Containerfile
-      build_args:
-        - MEDIA_TOOLS=true
+      build_args: TARGETARCH=amd64,MEDIA_TOOLS=true
       username:
         from_secret: codeberg_user
       password:

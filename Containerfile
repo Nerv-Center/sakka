@@ -1,14 +1,14 @@
 # Sakka — runtime container assembly
-# Works with Podman, Docker, and Docker Buildx (multi-arch). The binary is
-# pre-built by CI (the build-x86_64 / build-aarch64 woodpecker steps) and
-# placed in dist/. This Containerfile assembles a slim runtime image around
-# it. Multi-arch is handled by buildx setting TARGETARCH automatically per
-# platform; both per-arch binaries live in dist/ and a RUN step picks the
-# matching one.
+# Works with Podman, Docker, Docker Buildx, and Kaniko. The binary is pre-built
+# by CI (the build-x86_64 / build-aarch64 woodpecker steps) and placed in
+# dist/. This Containerfile assembles a slim runtime image around it.
+# Multi-arch local/self-hosted builds can use buildx, which sets TARGETARCH
+# automatically per platform. Hosted Codeberg CI publishes the amd64 image with
+# Kaniko and passes TARGETARCH=amd64 because privileged buildx is unavailable.
 #
-# Build args (mostly auto-set by buildx — only MEDIA_TOOLS is user-controlled):
-#   TARGETARCH   — amd64 or arm64 (auto-set by buildx per platform)
-#   MEDIA_TOOLS  — true to install libjxl-utils + ffmpeg-free for image/video
+# Build args:
+#   TARGETARCH   - amd64 or arm64 (auto-set by buildx; explicit in Kaniko CI)
+#   MEDIA_TOOLS  - true to install libjxl-utils + ffmpeg-free for image/video
 #
 # Local single-arch build (after `cargo build --release` makes target/release/sakka):
 #
