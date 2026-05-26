@@ -1,10 +1,11 @@
 # Sakka — runtime container assembly
 # Works with Podman, Docker, Docker Buildx, and Kaniko. The binary is pre-built
-# by CI (the build-x86_64 / build-aarch64 woodpecker steps) and placed in
+# by CI (the build-amd64 / build-arm64 woodpecker steps) and placed in
 # dist/. This Containerfile assembles a slim runtime image around it.
 # Multi-arch local/self-hosted builds can use buildx, which sets TARGETARCH
 # automatically per platform. Hosted Codeberg CI publishes the amd64 image with
 # Kaniko and passes TARGETARCH=amd64 because privileged buildx is unavailable.
+# arm64 deployments use the signed sakka-linux-aarch64 release binary.
 #
 # Build args:
 #   TARGETARCH   - amd64 or arm64 (auto-set by buildx; explicit in Kaniko CI)

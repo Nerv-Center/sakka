@@ -52,7 +52,7 @@ steps:
       # Building on every push catches frontend-side breakage before tag time.
       - pnpm run build
 
-  build-x86_64:
+  build-amd64:
     image: rust:1.94
     when:
       - event: tag
@@ -66,7 +66,7 @@ steps:
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true
     depends_on: [test-engine, test-web]
 
-  build-aarch64:
+  build-arm64:
     image: rust:1.94
     when:
       - event: tag
@@ -112,7 +112,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [build-x86_64, build-aarch64]
+    depends_on: [build-amd64, build-arm64]
 
   # ── Create release + upload artifacts ────────────────────────────────
 
@@ -138,12 +138,12 @@ steps:
     depends_on: [sign]
 
   # ── Publish container image ───────────────────────────────────────────────
-  # Binaries are pre-built by build-x86_64 / build-aarch64 and sit in dist/.
+  # Binaries are pre-built by build-amd64 / build-arm64 and sit in dist/.
   #
   # Codeberg's hosted Woodpecker runners are linux/amd64 only and do not allow
   # privileged steps. docker-buildx needs a nested BuildKit container for
   # multi-arch builds, which fails under that trust/runtime model. Kaniko builds
-  # the amd64 runtime image without privileged mode; the aarch64 binary is still
+  # the amd64 runtime image without privileged mode; the arm64 binary is still
   # published in the signed release artifacts.
 
   publish-image:
@@ -162,4 +162,4 @@ steps:
         from_secret: codeberg_user
       password:
         from_secret: codeberg_token
-    depends_on: [build-x86_64, build-aarch64]
+    depends_on: [release]
