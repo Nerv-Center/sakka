@@ -10,7 +10,7 @@ when:
     # commits (cog's pre_bump_hooks already ran the full audit + test +
     # build suite locally; CI re-runs them on the tag, so the push event
     # for the bump commit is redundant).
-    evaluate: 'not (CI_COMMIT_MESSAGE matches "^(docs:|chore\\(version\\):)")'
+    evaluate: 'not (CI_COMMIT_MESSAGE matches "^(docs:|chore[(]version[)]:)")'
   - event: tag
     # Single-version monorepo: tags are X.Y.Z (no engine-/web- prefix).
     # The split-package cog config was collapsed; old engine-/web- tags
@@ -152,6 +152,12 @@ steps:
     image: woodpeckerci/plugin-docker-buildx
     when:
       - event: tag
+    # docker-buildx runs BuildKit as a docker-container — newer runc
+    # (1.3+, what Docker 29.x ships) tries to set sysctls during
+    # container init and needs CAP_SYS_ADMIN. Without privileged, the
+    # buildkit container fails to start with "open sysctl
+    # net.ipv4.ip_unprivileged_port_start file: ... permission denied".
+    privileged: true
     settings:
       repo: codeberg.org/0xdev/sakka
       registry: codeberg.org
