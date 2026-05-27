@@ -34,7 +34,22 @@ const oidcProviders = ref<OidcProvider[]>([])
 // TOTP state — set when login returns needs_totp: true
 const mfaToken  = ref('')
 const totpCode  = ref('')
-const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
+const setupToken = ref(readSetupToken())
+
+function readSetupToken(): string {
+  const value = route.query.setup_token
+  if (typeof value === 'string') return value
+  const hash = route.hash.startsWith('#') ? route.hash.slice(1) : route.hash
+  return new URLSearchParams(hash).get('setup_token') ?? ''
+}
+
+function clearSetupTokenFromUrl() {
+  if (!setupToken.value) return
+  const query = { ...route.query }
+  delete query.setup_token
+  const hash = route.hash.includes('setup_token=') ? '' : route.hash
+  router.replace({ path: route.path, query, hash }).catch(() => {})
+}
 
 // Background effect
 let bgEffect: EffectInstance | null = null
@@ -54,6 +69,8 @@ onMounted(async () => {
       bgEffect.start()
     }
   } catch { /* non-critical */ }
+  clearSetupTokenFromUrl()
+
   // 1. Redeem an exchange code produced by the OIDC callback handler
   const oidcCode = route.query['oidc_code'] as string | undefined
   if (oidcCode) {
@@ -86,11 +103,14 @@ onMounted(async () => {
 
   // 3. Bootstrap status + OIDC providers in parallel
   const [bootstrapResult, providersResult] = await Promise.allSettled([
-    checkBootstrapStatus(),
+    checkBootstrapStatus(setupToken.value || undefined),
     getOidcProviders(),
   ])
   if (bootstrapResult.status === 'fulfilled') {
     setupMode.value = bootstrapResult.value.needs_setup
+    if (!setupMode.value && setupToken.value) {
+      error.value = 'Setup token is invalid, expired, or setup is already complete.'
+    }
   }
   if (providersResult.status === 'fulfilled') {
     oidcProviders.value = providersResult.value
@@ -166,10 +186,10 @@ async function onSetup() {
   error.value   = ''
   loading.value = true
   try {
-    await registerAdmin(username.value.trim(), password.value)
+    await registerAdmin(username.value.trim(), password.value, setupToken.value || undefined)
     await loadUser()
     // Redirect to MFA setup so the admin can secure their account before
-    // accessing the panel. Skipping is allowed from that page.
+    // accessing the panel.
     await router.push('/setup-mfa')
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Setup failed')
@@ -198,26 +218,9 @@ const subtitle = computed(() => {
         <p class="text-sm text-gray-500 mt-1">{{ subtitle }}</p>
       </div>
 
-      <!-- ── Setup mode: not on localhost ── -->
+      <!-- ── Setup mode ── -->
       <div
-        v-if="setupMode && !isLocalhost"
-        class="bg-white rounded-xl shadow-sm border border-amber-200 p-6 text-center space-y-3"
-      >
-        <div class="i-carbon-warning text-3xl text-amber-500 mx-auto"></div>
-        <p class="font-medium text-gray-800">Setup required</p>
-        <p class="text-sm text-gray-500">
-          This Sakka instance has not been set up yet. Complete setup by
-          accessing it from the server's localhost, or via an SSH tunnel:
-        </p>
-        <code class="block text-xs bg-gray-100 rounded px-3 py-2 text-left text-gray-700 select-all">
-          ssh -L 4444:localhost:4444 user@your-server
-        </code>
-        <p class="text-xs text-gray-400">Then open http://localhost:4444/_kanri/</p>
-      </div>
-
-      <!-- ── Setup mode: on localhost ── -->
-      <div
-        v-else-if="setupMode && isLocalhost"
+        v-if="setupMode"
         class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4"
       >
         <p class="text-sm text-gray-600">

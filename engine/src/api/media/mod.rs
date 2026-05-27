@@ -97,11 +97,70 @@ use validation::{
     MAX_FILE_SIZE,
 };
 
+/// `GET /api/media` — list media visible to the caller.
+///
+/// Auth-gated (any logged-in user). Filters out items marked `is_private`
+/// in the DB that the caller is not authorised to view (via the same
+/// space/uploader check used by the `/media/{path}` serving endpoint).
+///
+/// Items present on the filesystem but absent from the DB (e.g. theme
+/// scaffolding assets, files restored out-of-band) are treated as public
+/// and included — matching the historical behaviour and how the serving
+/// endpoint resolves the same files.
+///
+/// Prior bug: this endpoint was on the public sub-router and returned
+/// every filesystem entry to anonymous callers, leaking private filenames.
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<MediaEntry>>, ApiError> {
     let entries = state.default_media_backend().list().await?;
-    Ok(Json(entries))
+
+    // Bulk-load every private row so the filter is one DB query, not N.
+    let private_rows = sakka_db::media::list_private(&state.pool).await?;
+    let private_by_name: std::collections::HashMap<String, sakka_db::media::MediaRow> =
+        private_rows.into_iter().map(|r| (r.filename.clone(), r)).collect();
+
+    // Pre-resolve the visibility decision for each distinct space referenced
+    // by a private entry. The serving endpoint's `can_view_private_media`
+    // does two DB lookups per call (space + permission); memoizing per
+    // space turns O(private-entries) DB queries into O(distinct-private-spaces).
+    let mut space_visible: std::collections::HashMap<String, bool> =
+        std::collections::HashMap::new();
+    for entry in &entries {
+        if !private_by_name.contains_key(&entry.name) { continue }
+        let Some(slug) = media::scoped_prefix(&entry.name) else { continue };
+        if space_visible.contains_key(slug) { continue }
+        let allowed = match sakka_db::spaces::get(&state.pool, slug).await.ok().flatten() {
+            Some(s) if s.visibility == "private" => {
+                sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, slug)
+                    .await.unwrap_or(false)
+            }
+            Some(_) => {
+                sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, slug)
+                    .await.unwrap_or(false)
+            }
+            None => false,
+        };
+        space_visible.insert(slug.to_string(), allowed);
+    }
+
+    let mut visible = Vec::with_capacity(entries.len());
+    for entry in entries {
+        match private_by_name.get(&entry.name) {
+            Some(row) => {
+                let allowed = match media::scoped_prefix(&entry.name) {
+                    Some(slug) => space_visible.get(slug).copied().unwrap_or(false),
+                    None => row.uploaded_by == Some(auth_user.id),
+                };
+                if allowed {
+                    visible.push(entry);
+                }
+            }
+            None => visible.push(entry),
+        }
+    }
+    Ok(Json(visible))
 }
 
 #[derive(Serialize)]
@@ -1114,5 +1173,136 @@ mod tests {
             axum::Json(SetVisibilityRequest { is_private: true }),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    // ── /api/media list privacy: regression tests for the public leak ────
+    //
+    // Background: `/api/media` (GET) used to be on the *public* sub-router
+    // and returned every filesystem entry — including files marked
+    // `is_private = true` in the DB — to anonymous callers. Two issues:
+    //   (1) anonymous callers received any listing at all;
+    //   (2) authenticated callers received private filenames they could
+    //       not access via the serving endpoint.
+    //
+    // Fix: route moved to the protected sub-router, and the handler now
+    // filters entries through `can_view_private_media` (the same gate
+    // used by the file-serving endpoint).
+    //
+    // The handler reads from the filesystem backend, so these tests write
+    // real files into the project's `media/` directory in addition to
+    // inserting DB rows, mirroring what an actual upload would produce.
+
+    /// Write `bytes` to `<project>/media/<filename>` and insert a matching
+    /// DB row, so both halves of the listing pipeline (filesystem + DB)
+    /// observe the file.
+    async fn place_media_file(
+        state: &AppState,
+        filename: &str,
+        bytes: &[u8],
+        is_private: bool,
+        uploaded_by: Option<i64>,
+    ) {
+        use sha2::{Digest, Sha256};
+        let media_dir = state.project_dir.join("media");
+        if let Some(parent) = std::path::Path::new(filename).parent() {
+            std::fs::create_dir_all(media_dir.join(parent)).unwrap();
+        }
+        std::fs::write(media_dir.join(filename), bytes).unwrap();
+
+        let sha = Sha256::digest(bytes)
+            .iter().map(|b| format!("{:02x}", b)).collect::<String>();
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     filename.to_string(),
+            content_type: "image/png".into(),
+            size:         bytes.len() as i64,
+            sha256:       sha,
+            uploaded_at:  chrono::Utc::now().timestamp(),
+            uploaded_by,
+            backend:      "local".into(),
+            is_private,
+        }).await.unwrap();
+        // Persist the visibility flag — upsert preserves it on conflict,
+        // but on the first insert this is the source of truth.
+        sakka_db::media::set_visibility(&state.pool, filename, is_private).await.unwrap();
+    }
+
+    /// Create a user and (optionally) grant them a role in a space.
+    async fn make_user(
+        state: &AppState,
+        username: &str,
+        space: Option<(&str, &str)>, // (space_slug, role)
+    ) -> AuthUser {
+        let uid = sakka_db::users::create(
+            &state.pool, username,
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        if let Some((slug, role)) = space {
+            sakka_db::permissions::set(&state.pool, uid, slug, role).await.unwrap();
+        }
+        AuthUser { id: uid, username: username.into(), role: "user".into() }
+    }
+
+    #[tokio::test]
+    async fn list_filters_private_space_files_for_non_member() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &space_row("public-blog",    "public")).await.unwrap();
+        sakka_db::spaces::insert(&state.pool, &space_row("private-notes",  "private")).await.unwrap();
+
+        // Uploader of the private file is some other user.
+        let owner = make_user(&state, "owner", Some(("private-notes", "author"))).await;
+        place_media_file(&state, "public-blog/cover.png",      b"public-bytes",  false, Some(owner.id)).await;
+        place_media_file(&state, "private-notes/secret.pdf",   b"secret-bytes",  true,  Some(owner.id)).await;
+
+        // A logged-in viewer with no membership in private-notes.
+        let viewer = make_user(&state, "viewer", None).await;
+
+        let resp = list(axum::extract::State(state), axum::Extension(viewer))
+            .await.unwrap();
+        let names: Vec<String> = resp.0.iter().map(|e| e.name.clone()).collect();
+        assert!(names.contains(&"public-blog/cover.png".to_string()),
+            "public file must be listed");
+        assert!(!names.contains(&"private-notes/secret.pdf".to_string()),
+            "private filename must NOT leak to a non-member: got {names:?}");
+    }
+
+    #[tokio::test]
+    async fn list_includes_private_space_files_for_member() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &space_row("private-notes", "private")).await.unwrap();
+
+        let owner = make_user(&state, "owner", Some(("private-notes", "author"))).await;
+        place_media_file(&state, "private-notes/secret.pdf", b"x", true, Some(owner.id)).await;
+
+        // A second member of the space — `reader` role is enough for a private
+        // space (matches the serving endpoint's policy).
+        let reader = make_user(&state, "reader", Some(("private-notes", "reader"))).await;
+
+        let resp = list(axum::extract::State(state), axum::Extension(reader))
+            .await.unwrap();
+        let names: Vec<String> = resp.0.iter().map(|e| e.name.clone()).collect();
+        assert!(names.contains(&"private-notes/secret.pdf".to_string()),
+            "space members must still see private files in their spaces: got {names:?}");
+    }
+
+    #[tokio::test]
+    async fn list_includes_filesystem_entries_without_db_rows() {
+        // Files that exist on disk but have no `media` row (e.g. legacy
+        // assets, theme scaffolding placed out-of-band) are treated as
+        // public — same as how the file-serving endpoint resolves them.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+
+        std::fs::create_dir_all(state.project_dir.join("media")).unwrap();
+        std::fs::write(state.project_dir.join("media").join("legacy.png"), b"x").unwrap();
+
+        let user = make_user(&state, "viewer", None).await;
+        let resp = list(axum::extract::State(state), axum::Extension(user))
+            .await.unwrap();
+        let names: Vec<String> = resp.0.iter().map(|e| e.name.clone()).collect();
+        assert!(names.contains(&"legacy.png".to_string()),
+            "filesystem entries without DB rows must be returned (treated as public)");
     }
 }

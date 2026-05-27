@@ -74,7 +74,6 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/users/{identity}",                       auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/media",                              auth: Public },
     RoutePolicy { method: Method::GET,  path: "/media/backends",                     auth: Public },
     RoutePolicy { method: Method::GET,  path: "/tags",                               auth: Public },
     RoutePolicy { method: Method::GET,  path: "/settings",                           auth: Public },
@@ -107,6 +106,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/media",                                        auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/media",                                        auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: Auth },
@@ -173,6 +173,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/auth/tokens",                      auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/auth/tokens/{id}",                 auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/auth/lsp-ticket",                  auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/lsp/status",                       auth: Auth },
 
     // ── Protected: preview & TOTP ────────────────────────────────────
     RoutePolicy { method: Method::POST,   path: "/preview/html",                     auth: Auth },

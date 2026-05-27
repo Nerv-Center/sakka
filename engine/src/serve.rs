@@ -1417,7 +1417,7 @@ async fn serve_media(
 /// - File scoped to a private space → reader/author/editor/space-admin suffices.
 /// - File scoped to a public space (manually marked private) → author/editor/space-admin only.
 /// - Unscoped file → uploader only.
-async fn can_view_private_media(
+pub(crate) async fn can_view_private_media(
     state:     &AppState,
     auth_user: Option<&crate::api::auth::AuthUser>,
     filename:  &str,

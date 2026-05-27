@@ -733,6 +733,7 @@ mod tests {
             default_theme: None,
             homepage_theme: None,
             api_token_hash: None,
+            setup_token_hash: None,
             instance_host: None,
             posts_per_page: None,
             locale: None,

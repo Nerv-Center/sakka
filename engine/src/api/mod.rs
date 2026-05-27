@@ -485,7 +485,12 @@ pub fn router(state: ApiState) -> Router {
             "/users/{identity}",
             get(user_profile_handler::get_profile),
         )
-        .route("/media", get(media::list))
+        // NOTE: `/media` GET is intentionally NOT on the public router.
+        // Anonymous callers used to receive a full filename listing — including
+        // items marked private — because the handler enumerated the
+        // filesystem without consulting the `media.is_private` DB column.
+        // The listing endpoint is moved to the protected sub-router below
+        // and filters results against `can_view_private_media`.
         .route("/media/backends", get(media::list_backends))
         .route("/tags", get(tags::list))
         .route("/settings", get(settings::get_settings))
@@ -546,7 +551,9 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/media",
-            post(media::upload).layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
+            get(media::list)
+                .post(media::upload)
+                .layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
         )
         .route(
             "/media/{*filename}",
@@ -679,6 +686,10 @@ pub fn router(state: ApiState) -> Router {
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
         // Prevents the session token from appearing in proxy logs / browser history.
         .route("/auth/lsp-ticket", post(auth::lsp_ticket))
+        // Diagnostic: report whether the tinymist binary is resolvable.
+        // Surfaced in the admin Content settings UI so operators can see the
+        // resolved path without dropping to a terminal.
+        .route("/lsp/status", get(lsp::lsp_status))
         // Store preview HTML and return a single-use token for the theme editor iframe.
         .route("/preview/html", post(preview_handler::store_preview))
         .route("/auth/totp/status",        get(totp_handler::status))

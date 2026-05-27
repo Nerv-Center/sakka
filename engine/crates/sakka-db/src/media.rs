@@ -124,6 +124,20 @@ pub async fn list_with_usernames(
         .collect())
 }
 
+/// Fetch every row marked `is_private = true`.
+///
+/// Used by the auth-gated media list endpoint to filter out items the
+/// caller is not allowed to see in a single bulk query (rather than one
+/// per filesystem entry).
+pub async fn list_private(pool: &Pool) -> Result<Vec<MediaRow>> {
+    let rows = sqlx::query_as::<_, MediaRow>(
+        &q("SELECT * FROM media WHERE is_private = 1"),
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn list_by_backend(pool: &Pool, backend: &str) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
         &q("SELECT * FROM media WHERE backend = $1 ORDER BY filename"),

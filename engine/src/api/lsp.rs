@@ -28,11 +28,19 @@ pub async fn lsp_ws_handler(
     State(state): State<Arc<AppState>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    // WebSocket connections cannot carry the Authorization header, so we
-    // accept the token as a `?token=` query parameter and apply the same
-    // dual-path check as auth_middleware:
-    //   1. sha256 session-token lookup (fast path, covers UI users)
-    //   2. global bcrypt API token (slow path, covers CLI / scripts)
+    // WebSocket connections cannot carry the Authorization header, so the
+    // token is passed as `?token=`. We accept only credentials that have
+    // already been gated for LSP access:
+    //
+    //   1. an LSP ticket from POST /api/auth/lsp-ticket — which itself
+    //      enforces `require_editor_or_admin` at issuance time;
+    //   2. the global bcrypt API token (operator-level credential used by
+    //      CLI / scripts).
+    //
+    // Raw user session tokens are NOT accepted here. Honoring them bypasses
+    // the editor/admin gate enforced by `lsp-ticket` and lets any logged-in
+    // viewer drive tinymist over `project_dir` (read+write).
+    //
     // Dev mode (no api_token_hash) skips auth — consistent with auth_middleware.
     if state.api_token_hash.is_some() {
         let token = match params.get("token").map(String::as_str) {
@@ -46,50 +54,7 @@ pub async fn lsp_ws_handler(
             }
         };
 
-        // 1. LSP ticket (preferred path for browser users).
-        //    A short-lived (60s) single-use token obtained via POST /api/auth/lsp-ticket.
-        //    Redeemed and discarded here so it cannot be replayed even if the URL is logged.
-        let ticket_ok = {
-            let hash = crate::api::auth::sha256_hex(token);
-            let mut tickets = state.lsp_tickets.lock().await;
-            let now = std::time::Instant::now();
-            match tickets.get(&hash).copied() {
-                Some(exp) if exp > now => {
-                    tickets.remove(&hash); // single-use
-                    true
-                }
-                Some(_) => {
-                    tickets.remove(&hash); // expired — clean up
-                    false
-                }
-                None => false,
-            }
-        };
-
-        // 2. Session token fast path (covers clients that pass the session token directly).
-        let session_ok = !ticket_ok
-            && sakka_db::sessions::find_for_user(&state.pool, token)
-                .await
-                .ok()
-                .flatten()
-                .is_some();
-
-        // 3. Global API token (backwards compat for CLI/scripts).
-        let api_ok = if !ticket_ok && !session_ok {
-            if let Some(hash) = state.api_token_hash.as_deref() {
-                let hash = hash.to_owned();
-                let token = token.to_owned();
-                tokio::task::spawn_blocking(move || {
-                    super::auth::verify_password(&token, &hash)
-                }).await.unwrap_or(false)
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-
-        if !ticket_ok && !session_ok && !api_ok {
+        if !authenticate_lsp_token(&state, token).await {
             return (
                 StatusCode::UNAUTHORIZED,
                 serde_json::json!({ "error": "invalid or missing token" }).to_string(),
@@ -129,12 +94,12 @@ pub async fn lsp_ws_handler(
             .into_response();
     }
 
-    let tinymist_path = resolve_tinymist(&config.editor.tinymist_path);
+    let tinymist_path = resolve_tinymist().map(|(p, _)| p);
     let Some(tinymist_path) = tinymist_path else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             serde_json::json!({
-                "error": "tinymist binary not found; install it or set editor.tinymist_path in sakka.toml"
+                "error": "tinymist binary not found; install it on the server's PATH or set the SAKKA_TINYMIST_PATH env var"
             })
             .to_string(),
         )
@@ -150,12 +115,84 @@ pub async fn lsp_ws_handler(
     })
 }
 
-fn resolve_tinymist(configured: &Option<String>) -> Option<PathBuf> {
-    if let Some(path) = configured {
-        let p = PathBuf::from(path);
-        return if p.is_file() { Some(p) } else { None };
+/// Validate an LSP WebSocket auth token. Returns true if the caller may proceed.
+///
+/// Accepts: (a) an unexpired single-use LSP ticket from `/api/auth/lsp-ticket`
+/// (which itself gates on `require_editor_or_admin`), or (b) the global bcrypt
+/// API token. Plain user session tokens are intentionally rejected — see the
+/// comment in [`lsp_ws_handler`].
+pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> bool {
+    // 1. LSP ticket (single-use, 60s TTL). Redeem and discard.
+    let hash = crate::api::auth::sha256_hex(token);
+    {
+        let mut tickets = state.lsp_tickets.lock().await;
+        let now = std::time::Instant::now();
+        match tickets.get(&hash).copied() {
+            Some(exp) if exp > now => {
+                tickets.remove(&hash);
+                return true;
+            }
+            Some(_) => {
+                tickets.remove(&hash); // expired — clean up
+            }
+            None => {}
+        }
     }
-    which_tinymist()
+
+    // 2. Global bcrypt API token (operator credential for CLI/scripts).
+    if let Some(hash) = state.api_token_hash.as_deref() {
+        let hash = hash.to_owned();
+        let token = token.to_owned();
+        return tokio::task::spawn_blocking(move || {
+            super::auth::verify_password(&token, &hash)
+        })
+        .await
+        .unwrap_or(false);
+    }
+
+    false
+}
+
+/// Resolve which tinymist binary to spawn.
+///
+/// Source of truth, in order:
+///   1. `SAKKA_TINYMIST_PATH` environment variable — operator-controlled,
+///      set at process launch. NOT read from `sakka.toml` because the
+///      project directory is writable by the runtime user, which would let
+///      anyone with write access to `sakka.toml` (or the LSP write
+///      primitive) point spawning at `/bin/sh` and get code execution.
+///   2. `tinymist` (or `tinymist.exe`) on `PATH`, skipping any relative
+///      `PATH` entries to avoid current-directory hijacks.
+fn resolve_tinymist() -> Option<(PathBuf, &'static str)> {
+    if let Some(raw) = std::env::var_os("SAKKA_TINYMIST_PATH") {
+        let p = PathBuf::from(raw);
+        return if p.is_file() { Some((p, "env")) } else { None };
+    }
+    which_tinymist().map(|p| (p, "path"))
+}
+
+/// `GET /api/lsp/status` — auth-required diagnostic endpoint.
+///
+/// Reports whether the LSP is enabled in config and whether the tinymist
+/// binary is actually resolvable, so an admin can see from the settings UI
+/// without dropping to a terminal. `source` is `"env"` if discovered via
+/// `SAKKA_TINYMIST_PATH`, `"path"` if discovered via the PATH lookup, or
+/// `null` if not detected.
+pub async fn lsp_status(
+    State(state): State<Arc<AppState>>,
+) -> axum::Json<serde_json::Value> {
+    let enabled = SiteConfig::load(&state.project_dir)
+        .map(|c| c.editor.tinymist_lsp)
+        .unwrap_or(true);
+    let (path, source) = match resolve_tinymist() {
+        Some((p, src)) => (Some(p.to_string_lossy().into_owned()), Some(src)),
+        None => (None, None),
+    };
+    axum::Json(serde_json::json!({
+        "enabled": enabled,
+        "path":    path,
+        "source":  source,
+    }))
 }
 
 fn which_tinymist() -> Option<PathBuf> {
@@ -450,5 +487,51 @@ mod tests {
         let len = parse_content_length(&frame[..header_end]).unwrap();
         assert_eq!(len, body.len());
         assert_eq!(&frame[header_end..], body);
+    }
+
+    /// Regression: spawning the tinymist binary must NOT be controllable from
+    /// project-writable config (`sakka.toml`). Prior bug: `editor.tinymist_path`
+    /// in `sakka.toml` was honored, so an attacker with write access (via the
+    /// LSP write primitive, or any future bug exposing config writes to
+    /// non-admin users) could set `tinymist_path = "/bin/sh"` and obtain code
+    /// execution as the runtime user when LSP was triggered.
+    ///
+    /// Fix: the only operator-controlled override is `SAKKA_TINYMIST_PATH`,
+    /// set at process launch; `sakka.toml` has no say. The `tinymist_path`
+    /// field is removed from `EditorConfig` so it cannot be re-introduced
+    /// silently.
+    ///
+    /// This is a compile-time test: it asserts the foot-gun field is gone
+    /// from the public type. If anyone re-adds `tinymist_path` to
+    /// `EditorConfig`, the `_field_count` check below will fail to compile,
+    /// blocking the regression at PR-review time.
+    ///
+    /// The behavioral path (env var → PathBuf, fallthrough to PATH) is not
+    /// unit-tested here because doing so requires mutating process-global
+    /// env vars, which is `unsafe` in Rust 2024 and forbidden by the
+    /// workspace `unsafe_code = "deny"` policy. The behavior is covered by
+    /// the type-level guarantee above plus the in-line documentation on
+    /// `resolve_tinymist`.
+    #[test]
+    fn test_resolve_tinymist_field_is_removed_from_config() {
+        // If `EditorConfig` ever grows back a `tinymist_path` field, this
+        // exhaustive struct-pattern match fails to compile and forces a
+        // re-review. Keep this test even if it looks redundant.
+        let c = sakka_content::config::EditorConfig::default();
+        let sakka_content::config::EditorConfig { tinymist_lsp } = c;
+        let _ = tinymist_lsp;
+    }
+
+    /// Defense-in-depth: even if the operator-controlled env var override
+    /// is absent, the PATH lookup must reject relative entries (such as
+    /// `.` from a misconfigured environment) so that an attacker cannot
+    /// drop a `tinymist` binary in the working directory.
+    #[test]
+    fn test_which_tinymist_rejects_relative_path_entries() {
+        // We can't mutate $PATH (unsafe under the workspace lint), but we
+        // can assert that any result returned by which_tinymist is absolute.
+        if let Some(p) = which_tinymist() {
+            assert!(p.is_absolute(), "which_tinymist must only return absolute paths");
+        }
     }
 }

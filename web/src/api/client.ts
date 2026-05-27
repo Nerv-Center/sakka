@@ -911,17 +911,26 @@ export function deletePasskey(id: number): Promise<{ deleted: number }> {
   return request(`/auth/passkeys/${id}`, { method: 'DELETE' })
 }
 
-export function checkBootstrapStatus(): Promise<{ needs_setup: boolean }> {
-  return request('/auth/bootstrap')
+export function getLspStatus(): Promise<import('./types').LspStatus> {
+  return request('/lsp/status')
+}
+
+export function checkBootstrapStatus(setupToken?: string): Promise<{ needs_setup: boolean }> {
+  return request('/auth/bootstrap', setupToken
+    ? {
+        headers: { 'X-Sakka-Setup-Token': setupToken },
+      }
+    : undefined)
 }
 
 export function registerAdmin(
   username: string,
   password: string,
+  setupToken?: string,
 ): Promise<import('./types').AuthResponse> {
   return request('/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, setup_token: setupToken }),
   })
 }
 

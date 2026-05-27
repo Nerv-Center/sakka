@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::Extension;
@@ -8,6 +8,7 @@ use axum::Json;
 use serde::Deserialize;
 
 use crate::serve::AppState;
+use sakka_content::config::SiteConfig;
 use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
 
 use super::{ApiError, ClientIp};
@@ -26,6 +27,7 @@ pub use super::auth_core::{
 // ---------------------------------------------------------------------------
 
 pub(crate) const SESSION_COOKIE_NAME: &str = "sakka_session";
+const SETUP_TOKEN_HEADER: &str = "x-sakka-setup-token";
 
 /// Build a `Set-Cookie` header value for session authentication.
 pub(crate) fn session_cookie(token: &str, is_https: bool) -> String {
@@ -73,9 +75,16 @@ pub struct RegisterRequest {
     pub username:         String,
     pub password:         String,
     pub invitation_token: Option<String>,
+    /// One-time server-generated token required for first-admin setup.
+    pub setup_token:      Option<String>,
     /// Email for identity-based invitations. Required when the invitation
     /// has `identity_type = "email"`.
     pub email:            Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+pub struct BootstrapQuery {
+    pub setup_token: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -88,6 +97,23 @@ fn validate_username(username: &str) -> Result<(), ApiError> {
 
 fn validate_password(password: &str) -> Result<(), ApiError> {
     super::auth_core::validate_password(password).map_err(ApiError::from_auth)
+}
+
+fn is_loopback_ip(ip: Option<&str>) -> bool {
+    ip.and_then(|s| s.parse::<std::net::IpAddr>().ok())
+        .map(|addr| addr.is_loopback())
+        .unwrap_or(false)
+}
+
+async fn setup_token_matches(hash: Option<String>, token: Option<&str>) -> bool {
+    let Some(hash) = hash else { return false; };
+    let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) else {
+        return false;
+    };
+    let token_owned = token.to_string();
+    tokio::task::spawn_blocking(move || verify_password(&token_owned, &hash))
+        .await
+        .unwrap_or(false)
 }
 
 
@@ -319,25 +345,31 @@ pub async fn register(
 ) -> Result<axum::response::Response, ApiError> {
     let pool = &state.pool;
 
-    // --- Bootstrap: allow first user regardless of settings ---
+    // --- Bootstrap: allow first user regardless of registration settings ---
     let user_count = sakka_db::users::count(pool).await.unwrap_or(0);
-
     let is_bootstrap = user_count == 0;
 
-    // --- Bootstrap locality guard ---
-    // First-user setup is only allowed from localhost to prevent a remote
-    // attacker from claiming admin before the operator completes setup.
-    // Operators on remote servers must use an SSH tunnel.
+    // --- Input validation ---
+    let username = body.username.trim();
+    validate_username(username)?;
+    validate_password(&body.password)?;
+
+    // --- Bootstrap setup-token guard ---
+    // Production first-admin setup requires a one-time token generated on the
+    // server. Loopback is only trusted when the operator explicitly enabled
+    // [server].dev_mode for local development.
     if is_bootstrap {
-        let is_local = ip.as_deref()
-            .and_then(|s| s.parse::<std::net::IpAddr>().ok())
-            .map(|addr| addr.is_loopback())
-            .unwrap_or(false);
-        if !is_local {
+        let config = SiteConfig::load(&state.project_dir)?;
+        let dev_local = config.server.dev_mode && is_loopback_ip(ip.as_deref());
+        let token_ok = setup_token_matches(
+            config.setup_token_hash.clone(),
+            body.setup_token.as_deref(),
+        ).await;
+
+        if !dev_local && !token_ok {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
-                "initial setup must be completed from localhost — \
-                 use an SSH tunnel if accessing remotely".to_string(),
+                "initial setup requires a valid setup token generated on the server".to_string(),
             ));
         }
     }
@@ -390,11 +422,6 @@ pub async fn register(
         }
     }
 
-    // --- Input validation ---
-    let username = body.username.trim();
-    validate_username(username)?;
-    validate_password(&body.password)?;
-
     // --- Uniqueness check ---
     if sakka_db::users::find_by_username(pool, username).await?.is_some() {
         return Err(ApiError(
@@ -428,6 +455,20 @@ pub async fn register(
     };
 
     let user_id = sakka_db::users::create(pool, username, &password_hash, role_enum).await?;
+
+    // A setup token is only useful before the first admin exists. Remove it
+    // after successful bootstrap so leaked old setup URLs cannot be replayed.
+    if is_bootstrap {
+        match SiteConfig::load(&state.project_dir) {
+            Ok(mut config) => {
+                config.setup_token_hash = None;
+                if let Err(e) = config.save(&state.project_dir) {
+                    tracing::warn!("failed to remove setup token after bootstrap: {e}");
+                }
+            }
+            Err(e) => tracing::warn!("failed to load config to remove setup token: {e}"),
+        }
+    }
 
     // --- Atomically consume invitation if used ---
     // Uses `claim()` — a single UPDATE...RETURNING — to eliminate the
@@ -471,24 +512,36 @@ pub async fn register(
 
 /// `GET /auth/bootstrap`
 ///
-/// Returns whether first-time setup is still needed (no users in DB).
-/// Only truthful for loopback callers — remote callers always receive
-/// `needs_setup: false` to avoid leaking server state.
+/// Returns whether first-time setup is currently allowed. In production,
+/// callers must present the one-time setup token generated on the server;
+/// loopback alone is only trusted when `[server].dev_mode = true`.
 pub async fn bootstrap_status(
     State(state): State<Arc<AppState>>,
     Extension(ip): Extension<ClientIp>,
+    headers: HeaderMap,
+    Query(query): Query<BootstrapQuery>,
 ) -> Json<serde_json::Value> {
-    let is_local = ip.0.as_deref()
-        .and_then(|s| s.parse::<std::net::IpAddr>().ok())
-        .map(|addr| addr.is_loopback())
-        .unwrap_or(false);
-
-    if !is_local {
+    let count = sakka_db::users::count(&state.pool).await.unwrap_or(0);
+    if count != 0 {
         return Json(serde_json::json!({ "needs_setup": false }));
     }
 
-    let count = sakka_db::users::count(&state.pool).await.unwrap_or(0);
-    Json(serde_json::json!({ "needs_setup": count == 0 }))
+    let config = match SiteConfig::load(&state.project_dir) {
+        Ok(config) => config,
+        Err(_) => return Json(serde_json::json!({ "needs_setup": false })),
+    };
+
+    let dev_local = config.server.dev_mode && is_loopback_ip(ip.0.as_deref());
+    let header_token = headers
+        .get(SETUP_TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok());
+    let presented_token = header_token.or(query.setup_token.as_deref());
+    let token_ok = setup_token_matches(
+        config.setup_token_hash.clone(),
+        presented_token,
+    ).await;
+
+    Json(serde_json::json!({ "needs_setup": dev_local || token_ok }))
 }
 
 /// `GET /auth/login-theme`
@@ -608,7 +661,48 @@ mod tests {
         serde_json::from_slice(&body).unwrap()
     }
 
+    fn write_test_config(tmp: &std::path::Path, dev_mode: bool, setup_token: Option<&str>) {
+        let setup_hash = setup_token.map(|token| hash_password(token).unwrap());
+        let config = SiteConfig {
+            title: "Test Site".into(),
+            base_url: "http://localhost:8080".into(),
+            description: None,
+            default_theme: None,
+            homepage_theme: None,
+            api_token_hash: None,
+            setup_token_hash: setup_hash,
+            instance_host: None,
+            posts_per_page: None,
+            locale: None,
+            date_format: None,
+            headers: Default::default(),
+            git: Default::default(),
+            media: Default::default(),
+            hooks: Default::default(),
+            editor: Default::default(),
+            default_license: None,
+            icon: None,
+            snippets: Vec::new(),
+            oidc: Vec::new(),
+            footer_text: None,
+            admin_bar_style: None,
+            show_license_footer: true,
+            show_license_badge: true,
+            nav_links: Vec::new(),
+            nav_pages: Vec::new(),
+            logo_url: String::new(),
+            logo_position: String::new(),
+            logo_size: String::new(),
+            show_title: true,
+            security: Default::default(),
+            monitoring: Default::default(),
+            server: sakka_content::config::ServerConfig { dev_mode },
+        };
+        config.save(tmp).unwrap();
+    }
+
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        write_test_config(tmp, true, None);
         let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
         let media_backends = media::create_backends(
             &sakka_content::config::MediaConfig::default(),
@@ -684,6 +778,7 @@ mod tests {
                 username:         username.to_string(),
                 password:         password.to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -832,6 +927,7 @@ mod tests {
                 username:         "first_admin".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -854,12 +950,63 @@ mod tests {
                 username:         "remote_attacker".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
         .await
         .unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+
+    #[tokio::test]
+    async fn test_register_bootstrap_requires_setup_token_in_production() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        write_test_config(tmp.path(), false, None);
+
+        let err = register(
+            State(state),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+            Json(RegisterRequest {
+                username:         "first_admin".to_string(),
+                password:         "password12345".to_string(),
+                invitation_token: None,
+                setup_token: None,
+                email: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_register_bootstrap_accepts_valid_setup_token_remotely() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        write_test_config(tmp.path(), false, Some("setup-secret-token"));
+
+        let resp = register(
+            State(state),
+            Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+            Json(RegisterRequest {
+                username:         "token_admin".to_string(),
+                password:         "password12345".to_string(),
+                invitation_token: None,
+                setup_token: Some("setup-secret-token".to_string()),
+                email: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let auth = auth_response_from(resp).await;
+        assert_eq!(auth.user.username, "token_admin");
+        assert_eq!(auth.user.role, "admin");
+
+        let config = SiteConfig::load(tmp.path()).unwrap();
+        assert!(config.setup_token_hash.is_none(), "setup token must be removed after use");
     }
 
     #[tokio::test]
@@ -871,6 +1018,8 @@ mod tests {
         let Json(body) = bootstrap_status(
             State(state.clone()),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+            HeaderMap::new(),
+            Query(BootstrapQuery::default()),
         )
         .await;
         assert_eq!(body["needs_setup"], serde_json::json!(true));
@@ -880,6 +1029,8 @@ mod tests {
         let Json(body2) = bootstrap_status(
             State(state),
             Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+            HeaderMap::new(),
+            Query(BootstrapQuery::default()),
         )
         .await;
         assert_eq!(body2["needs_setup"], serde_json::json!(false));
@@ -893,9 +1044,40 @@ mod tests {
         let Json(body) = bootstrap_status(
             State(state),
             Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+            HeaderMap::new(),
+            Query(BootstrapQuery::default()),
         )
         .await;
         assert_eq!(body["needs_setup"], serde_json::json!(false));
+    }
+
+
+    #[tokio::test]
+    async fn test_bootstrap_status_requires_valid_setup_token_in_production() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        write_test_config(tmp.path(), false, Some("setup-secret-token"));
+
+        let Json(no_token) = bootstrap_status(
+            State(state.clone()),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+            HeaderMap::new(),
+            Query(BootstrapQuery::default()),
+        )
+        .await;
+        assert_eq!(no_token["needs_setup"], serde_json::json!(false));
+        let mut headers = HeaderMap::new();
+        headers.insert(SETUP_TOKEN_HEADER, HeaderValue::from_static("setup-secret-token"));
+
+
+        let Json(valid_token) = bootstrap_status(
+            State(state),
+            Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+            headers,
+            Query(BootstrapQuery::default()),
+        )
+        .await;
+        assert_eq!(valid_token["needs_setup"], serde_json::json!(true));
     }
 
     #[tokio::test]
@@ -913,6 +1095,7 @@ mod tests {
                 username:         "newuser".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -939,6 +1122,7 @@ mod tests {
                 username:         "hacker".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -984,6 +1168,7 @@ mod tests {
                 username:         "invited".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: Some(raw_token.to_string()),
+                setup_token: None,
                 email: None,
             }),
         )
@@ -1011,6 +1196,7 @@ mod tests {
                 username:         "taken".to_string(),
                 password:         "anotherpassword".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -1031,6 +1217,7 @@ mod tests {
                 username:         "newuser".to_string(),
                 password:         "short".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -1052,6 +1239,7 @@ mod tests {
                 username:         "ab".to_string(),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -1071,6 +1259,7 @@ mod tests {
                 username:         "a".repeat(65),
                 password:         "password12345".to_string(),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -1092,6 +1281,7 @@ mod tests {
                     username:         bad.to_string(),
                     password:         "password12345".to_string(),
                     invitation_token: None,
+                    setup_token: None,
                     email: None,
                 }),
             )
@@ -1113,6 +1303,7 @@ mod tests {
                 username:         "newuser".to_string(),
                 password:         "p".repeat(257),
                 invitation_token: None,
+                setup_token: None,
                 email: None,
             }),
         )
@@ -1161,6 +1352,90 @@ mod tests {
 
         // After redemption the ticket must be gone (single-use)
         assert!(!state.lsp_tickets.lock().await.contains_key(&hash));
+    }
+
+    // --- LSP auth: regression tests for the session-token bypass ───────────
+    //
+    // Background: `/api/lsp` previously accepted any valid user session token
+    // as a credential, bypassing the `require_editor_or_admin` gate enforced
+    // by `/api/auth/lsp-ticket`. A low-privilege viewer with a session could
+    // open an LSP WebSocket and drive tinymist (read+write) over the project
+    // directory. Fix: `authenticate_lsp_token` accepts only LSP tickets and
+    // the operator-level bcrypt API token.
+
+    /// Build a state whose `api_token_hash` is set, so the LSP auth check
+    /// does not short-circuit through the dev-mode no-auth branch.
+    async fn make_state_with_auth(tmp: &std::path::Path) -> Arc<AppState> {
+        let state = make_state(tmp).await;
+        // SAFETY: we mutate the Arc'd state once during setup, before any
+        // other tasks share it. Use Arc::get_mut for clarity.
+        let mut state = state;
+        Arc::get_mut(&mut state).expect("unique handle during setup").api_token_hash =
+            Some("$2b$04$abcdefghijklmnopqrstuv".to_string()); // bogus bcrypt — verify_password just returns false
+        state
+    }
+
+    #[tokio::test]
+    async fn test_lsp_auth_rejects_raw_session_token() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state_with_auth(tmp.path()).await;
+        let auth = register_user(state.clone(), "viewer", "password12345").await;
+        let session_token = auth.token.clone();
+
+        // Sanity: the session is real and resolves to a user.
+        let uid = sakka_db::sessions::find_for_user(&state.pool, &session_token)
+            .await
+            .unwrap();
+        assert_eq!(uid, Some(auth.user.id), "session must be valid for this regression to be meaningful");
+
+        // Regression: the LSP handler must NOT accept a raw session token.
+        let ok = crate::api::lsp::authenticate_lsp_token(&state, &session_token).await;
+        assert!(!ok, "LSP must reject raw session tokens — only tickets and the API token are valid");
+
+        // And the session must still be valid afterward (not consumed).
+        let uid = sakka_db::sessions::find_for_user(&state.pool, &session_token)
+            .await
+            .unwrap();
+        assert_eq!(uid, Some(auth.user.id), "rejected auth must not consume the session");
+    }
+
+    #[tokio::test]
+    async fn test_lsp_auth_accepts_ticket_and_consumes_it() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state_with_auth(tmp.path()).await;
+
+        // Issue a ticket as an admin (first-registered user is bootstrap admin).
+        let auth = register_user(state.clone(), "admin", "password12345").await;
+        let auth_user = AuthUser {
+            id:       auth.user.id,
+            username: auth.user.username.clone(),
+            role:     auth.user.role.clone(),
+        };
+        let resp = lsp_ticket(State(state.clone()), Extension(auth_user))
+            .await
+            .into_response();
+        let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
+        let ticket = serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+            ["ticket"].as_str().unwrap().to_string();
+
+        // First use accepts.
+        assert!(
+            crate::api::lsp::authenticate_lsp_token(&state, &ticket).await,
+            "valid unexpired ticket must be accepted",
+        );
+        // Second use rejects (single-use).
+        assert!(
+            !crate::api::lsp::authenticate_lsp_token(&state, &ticket).await,
+            "ticket must be consumed on first use — replay must fail",
+        );
+    }
+
+    #[tokio::test]
+    async fn test_lsp_auth_rejects_garbage_token() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state_with_auth(tmp.path()).await;
+        assert!(!crate::api::lsp::authenticate_lsp_token(&state, "not-a-real-token").await);
+        assert!(!crate::api::lsp::authenticate_lsp_token(&state, "").await);
     }
 
     // --- me ---

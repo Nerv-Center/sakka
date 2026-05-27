@@ -92,7 +92,7 @@ function copySecret() {
           Secure your account
         </div>
         <p class="text-sm text-gray-500 mt-1">
-          Add a second factor before you start. You can skip, but it's not recommended.
+          Add a second factor before you start.
         </p>
       </div>
 
@@ -232,15 +232,6 @@ function copySecret() {
         </template>
       </div>
 
-      <!-- Skip link -->
-      <div class="text-center">
-        <RouterLink
-          to="/"
-          class="text-sm text-gray-400 hover:text-gray-600 underline"
-        >
-          Skip for now (not recommended)
-        </RouterLink>
-      </div>
     </div>
   </div>
 </template>
