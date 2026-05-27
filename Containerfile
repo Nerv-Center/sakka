@@ -33,7 +33,7 @@
 #   3. Replace BOTH sha256 values with the contents of the matching .sha256 files
 #   4. Rebuild and verify `tinymist --version` matches inside the image
 #
-# Keep TINYMIST_VERSION in lockstep with `devrun.py:TINYMIST_VERSION` so dev
+# Keep TINYMIST_VERSION in lockstep with `scripts/_tinymist.py:TINYMIST_VERSION` so dev
 # and prod use the same LSP build — different LSP versions can have different
 # sandbox semantics (security-relevant).
 FROM docker.io/library/almalinux:10-minimal AS tinymist-fetch

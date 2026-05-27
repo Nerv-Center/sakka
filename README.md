@@ -32,17 +32,27 @@ The CMS is at `http://localhost:4444/_kanri/`. First visit prompts you to create
 
 ## Development
 
-Requires: Rust 1.89+, Node.js 22+
+Requires: Rust 1.89+, Node.js 22+, [`just`](https://just.systems/) (task runner)
+
+Install `just` once: `cargo install just`, or `scoop install just` (Windows),
+`brew install just` (macOS), or your distro's package.
 
 ```bash
 # Dev mode: build backend + Vite HMR for the CMS
-python devrun.py
+just
 
 # Production-like: bake frontend into the binary
-python devrun.py --static
+just static
 
 # Stop everything
-python devrun.py --kill
+just kill
+
+# Run tests (engine, web, or both)
+just test            # all
+just test engine     # cargo test --workspace
+just test web        # pnpm test
+
+# Other recipes: just --list
 ```
 
 ## Container
