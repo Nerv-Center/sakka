@@ -44,9 +44,10 @@ const MAX_LSP_CONNECTIONS: usize = 5;
 const MAX_CONVERSION_TASKS: usize = 4;
 
 // ── Rate limiting & backoff defaults ────────────────────────────────────────
-const RATE_LIMIT_GENERAL: (u32, u64)  = (600, 60);       // 600 req / 60 s
+// Per-route rate limits (general / write) are configured as tower_governor
+// layers in `api::router`. Only the auth-tier limit is kept here, as a
+// programmatic inner check on the bcrypt API-token verify slow path.
 const RATE_LIMIT_AUTH: (u32, u64)     = (10, 15 * 60);   // 10 req / 15 min
-const RATE_LIMIT_WRITE: (u32, u64)    = (60, 60);        // 60 req / 60 s
 pub(crate) const BACKOFF_MAX_DELAY_SECS: u64 = 300;
 const BACKOFF_EXPIRY_SECS: u64        = 1800;             // 30 min
 const BACKOFF_MAX_ENTRIES: usize      = 10_000;
@@ -173,13 +174,13 @@ pub struct AppState {
     pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
     pub default_backend: String,
-    /// General per-IP rate limiter (600 req/min) applied to all routes.
-    pub rate_limiter: RateLimiter,
-    /// Strict per-IP rate limiter for auth endpoints (10 req/15 min).
-    /// Does NOT exempt loopback — auth endpoints are the primary attack surface.
+    /// Inner CPU-exhaustion guard for the bcrypt API-token verify path.
+    /// Per-IP, 10 attempts / 15 min. Kept as a programmatic check (not a
+    /// middleware layer) because the limit only applies inside the
+    /// `auth_middleware` slow path, after the fast-path session cache has
+    /// missed. Outer per-route rate limits are tower_governor layers
+    /// configured in `api::router`.
     pub auth_rate_limiter: RateLimiter,
-    /// Rate limiter for write/mutation endpoints (60 req/min).
-    pub write_rate_limiter: RateLimiter,
     /// Per-username exponential backoff for failed login attempts.
     /// Slows brute-force regardless of source IP (complements per-IP rate limiter).
     pub login_backoff: Arc<LoginBackoff>,
@@ -622,9 +623,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             is_https: config.base_url.starts_with("https://"),
             media_backends,
             default_backend,
-            rate_limiter: RateLimiter::new(RATE_LIMIT_GENERAL.0, std::time::Duration::from_secs(RATE_LIMIT_GENERAL.1)),
             auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
-            write_rate_limiter: RateLimiter::new(RATE_LIMIT_WRITE.0, std::time::Duration::from_secs(RATE_LIMIT_WRITE.1)),
             login_backoff: Arc::new(LoginBackoff::new(
                 std::time::Duration::from_secs(BACKOFF_MAX_DELAY_SECS),
                 std::time::Duration::from_secs(BACKOFF_EXPIRY_SECS),
