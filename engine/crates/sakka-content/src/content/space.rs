@@ -42,6 +42,11 @@ pub struct SpaceConfig {
     /// instead of the site default. Enables per-space CDN selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_name: Option<String>,
+    /// Curated identity archetype for this space (e.g. "terminal", "editorial",
+    /// "codex"). Selects a bespoke card + page treatment. Unknown/unset values
+    /// fall back to the generic card. See `content::archetype`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archetype: Option<String>,
 }
 
 pub const SPACE_VISIBILITIES: &[&str] = &["public", "unlisted", "private"];
@@ -229,6 +234,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             backend_name: None,
+            archetype: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -251,6 +257,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             backend_name: None,
+            archetype: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 3);
@@ -273,6 +280,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             backend_name: None,
+            archetype: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
@@ -295,6 +303,7 @@ mod tests {
             default_visibility: None,
             default_license: None,
             backend_name: None,
+            archetype: None,
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 2);
@@ -402,9 +411,31 @@ default_visibility = "unlisted"
             default_visibility: None,
             default_license: None,
             backend_name: None,
+            archetype: None,
         };
         let serialized = toml::to_string_pretty(&config).unwrap();
         assert!(!serialized.contains("default_visibility"));
+    }
+
+    #[test]
+    fn parse_space_config_with_archetype() {
+        let toml_src = r#"
+name = "Kernel Notes"
+space_type = "blog"
+archetype = "terminal"
+"#;
+        let cfg: SpaceConfig = toml::from_str(toml_src).unwrap();
+        assert_eq!(cfg.archetype.as_deref(), Some("terminal"));
+    }
+
+    #[test]
+    fn parse_space_config_without_archetype_is_none() {
+        let toml_src = r#"
+name = "Plain Blog"
+space_type = "blog"
+"#;
+        let cfg: SpaceConfig = toml::from_str(toml_src).unwrap();
+        assert_eq!(cfg.archetype, None);
     }
 
     #[test]
