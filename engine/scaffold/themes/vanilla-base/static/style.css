@@ -2860,4 +2860,90 @@ table.sortable th:hover { background: var(--border); }
 .w-full { width: 100%; }
 .max-w-content { max-width: var(--max-width); margin-inline: auto; }
 
+/* ── Archetype cards (Phase 1: terminal, editorial, codex) ───────────────── */
+.space-card[data-archetype] { text-decoration: none; display: block; overflow: hidden; }
+
+/* Terminal — dark, monospace, green accent (system mono, no shipped font) */
+.space-card--terminal {
+    background: #0d100e; color: #cfe5d3; border-radius: 10px;
+    border: 1px solid #1f3a25;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+.space-card--terminal .term-chrome {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 12px; border-bottom: 1px solid #1f3a25;
+}
+.space-card--terminal .term-dot { width: 9px; height: 9px; border-radius: 50%; background: #3a3a3a; }
+.space-card--terminal .term-path { margin-left: 8px; font-size: 10px; opacity: .5; }
+.space-card--terminal .term-body { padding: 16px; }
+.space-card--terminal .term-cmd { font-size: 11px; opacity: .55; }
+.space-card--terminal .term-title { font-size: 18px; font-weight: 600; margin: 6px 0 8px; color: #cfe5d3; }
+.space-card--terminal .term-hash { color: #7fdc8a; }
+.space-card--terminal .term-desc { font-size: 13px; opacity: .75; line-height: 1.5; margin: 0 0 14px; }
+.space-card--terminal .term-gt { color: #5a8c64; }
+.space-card--terminal .term-footer { display: flex; justify-content: space-between; font-size: 11px; opacity: .55; }
+.space-card--terminal .term-count { color: #7fdc8a; }
+
+/* Editorial — warm paper, Playfair / EB Garamond, oxblood accent */
+.space-card--editorial {
+    background: #f3ecdd; color: #2a241c; border-radius: 1px; padding: 22px;
+    font-family: "EB Garamond", Georgia, serif;
+    box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 12px 28px -18px rgba(0,0,0,.25);
+}
+.space-card--editorial .ed-kicker {
+    display: flex; align-items: center; gap: 8px;
+    font-family: ui-monospace, monospace; font-size: 9px; letter-spacing: .18em;
+    text-transform: uppercase; color: #8a2a1d; margin-bottom: 10px;
+}
+.space-card--editorial .ed-rule { width: 18px; height: 1px; background: #8a2a1d; }
+.space-card--editorial .ed-title {
+    font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 700;
+    font-size: 28px; line-height: 1.05; margin: 0 0 8px; letter-spacing: -0.01em;
+}
+.space-card--editorial .ed-desc { font-size: 14px; line-height: 1.5; opacity: .8; margin: 0 0 14px; }
+.space-card--editorial .ed-desc::first-letter {
+    float: left; font-family: "Playfair Display", Georgia, serif; font-weight: 800;
+    font-size: 42px; line-height: .85; padding: 4px 6px 0 0; color: #8a2a1d;
+}
+.space-card--editorial .ed-footer {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-top: 1px solid rgba(26,22,18,.2); padding-top: 10px;
+    font-family: ui-monospace, monospace; font-size: 9.5px; letter-spacing: .12em;
+    text-transform: uppercase; opacity: .6;
+}
+
+/* Codex — dark parchment, Cinzel / Crimson Pro, gold accent */
+.space-card--codex {
+    position: relative; background: #241810; color: #f0e2bf; border-radius: 2px; padding: 22px;
+    font-family: "Crimson Pro", "EB Garamond", serif;
+    background-image:
+        radial-gradient(ellipse at 30% 20%, rgba(212,166,74,.07), transparent 60%),
+        radial-gradient(ellipse at 80% 90%, rgba(212,166,74,.05), transparent 60%);
+}
+.space-card--codex .codex-crest { position: absolute; width: 14px; height: 14px; opacity: .6; }
+.space-card--codex .codex-crest--tl { top: 8px; left: 8px; border-top: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
+.space-card--codex .codex-crest--tr { top: 8px; right: 8px; border-top: 1px solid #d4a64a; border-right: 1px solid #d4a64a; }
+.space-card--codex .codex-crest--bl { bottom: 8px; left: 8px; border-bottom: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
+.space-card--codex .codex-crest--br { bottom: 8px; right: 8px; border-bottom: 1px solid #d4a64a; border-right: 1px solid #d4a64a; }
+.space-card--codex .codex-inner { text-align: center; }
+.space-card--codex .codex-title {
+    font-family: "Cinzel", "Trajan Pro", serif; font-weight: 700; font-size: 20px;
+    text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 10px;
+    text-shadow: 0 1px 0 rgba(0,0,0,.6);
+    border-top: 1px solid rgba(122,92,31,.55); border-bottom: 1px solid rgba(122,92,31,.55);
+    padding: 10px 0;
+}
+.space-card--codex .codex-desc { font-style: italic; font-size: 13px; line-height: 1.55; opacity: .8; margin: 0 0 12px; }
+.space-card--codex .codex-divider { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 8px; }
+.space-card--codex .codex-orn { color: #d4a64a; font-size: 12px; }
+.space-card--codex .codex-divider::before,
+.space-card--codex .codex-divider::after {
+    content: ""; flex: 1; height: 1px;
+    background: linear-gradient(90deg, transparent, #d4a64a, transparent);
+}
+.space-card--codex .codex-meta {
+    font-family: "Cinzel", serif; font-size: 10px; letter-spacing: .18em;
+    text-transform: uppercase; opacity: .7;
+}
+
 } /* end @layer theme */
