@@ -1,3 +1,4 @@
+pub mod archetype;
 pub mod category;
 pub mod context_snippet;
 pub mod frontmatter;
