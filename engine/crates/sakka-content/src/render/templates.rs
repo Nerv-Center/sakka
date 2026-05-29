@@ -78,3 +78,122 @@ fn collect_html_files(dir: &Path) -> Vec<std::path::PathBuf> {
     }
     result
 }
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+    use tera::Context;
+
+    /// Renders `partials/home_spaces.html` through the real Tera engine loaded
+    /// from the scaffold theme and asserts that each archetype dispatches to
+    /// the correct card partial while a plain (no-archetype) space falls back
+    /// to the generic card branch.
+    #[test]
+    fn home_spaces_dispatches_archetype_cards() {
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let themes_dir = std::path::Path::new(manifest_dir)
+            .join("../../scaffold/themes");
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("failed to load vanilla-base theme");
+
+        let ctx_value = serde_json::json!({
+            "site": { "base_url": "" },
+            "section": { "spaces": [
+                {
+                    "name": "Kernel Notes",
+                    "slug": "kernel",
+                    "base_path": "/b/kernel",
+                    "description": "systems log",
+                    "post_count": 3,
+                    "space_type": "blog",
+                    "archetype": "terminal",
+                    "cover": "",
+                    "cover_display": "dominant",
+                    "latest_post": null
+                },
+                {
+                    "name": "Field Dispatch",
+                    "slug": "dispatch",
+                    "base_path": "/b/dispatch",
+                    "description": "essays",
+                    "post_count": 5,
+                    "space_type": "blog",
+                    "archetype": "editorial",
+                    "cover": "",
+                    "cover_display": "dominant",
+                    "latest_post": { "title": "On small counties", "date": "2026-04-24" }
+                },
+                {
+                    "name": "Codex of Azeroth",
+                    "slug": "codex",
+                    "base_path": "/w/codex",
+                    "description": "lore",
+                    "post_count": 9,
+                    "space_type": "wiki",
+                    "archetype": "codex",
+                    "cover": "",
+                    "cover_display": "dominant",
+                    "latest_post": null
+                },
+                {
+                    "name": "Plain Blog",
+                    "slug": "plain",
+                    "base_path": "/b/plain",
+                    "description": "nothing special",
+                    "post_count": 1,
+                    "space_type": "blog",
+                    "archetype": "",
+                    "cover": "",
+                    "cover_display": "dominant",
+                    "latest_post": null
+                }
+            ]}
+        });
+        let ctx = Context::from_serialize(&ctx_value)
+            .expect("failed to build tera context");
+
+        let out = engine
+            .render("vanilla-base", "partials/home_spaces.html", &ctx)
+            .expect("render failed");
+
+        // Each archetype card class appears exactly once.
+        assert_eq!(
+            out.matches("space-card--terminal").count(),
+            1,
+            "expected exactly one terminal card; got:\n{out}"
+        );
+        assert_eq!(
+            out.matches("space-card--editorial").count(),
+            1,
+            "expected exactly one editorial card; got:\n{out}"
+        );
+        assert_eq!(
+            out.matches("space-card--codex").count(),
+            1,
+            "expected exactly one codex card; got:\n{out}"
+        );
+
+        // Exactly three spaces carry data-archetype (plain falls back to generic).
+        assert_eq!(
+            out.matches("data-archetype=\"").count(),
+            3,
+            "expected 3 data-archetype attributes (plain gets none); got:\n{out}"
+        );
+
+        // The plain space rendered via the generic branch.
+        assert!(
+            out.contains("Plain Blog"),
+            "plain space name missing from output"
+        );
+        // Generic branch produces `class="space-card"` without an archetype modifier.
+        assert!(
+            out.contains(r#"class="space-card""#),
+            "generic space-card class missing from output (plain blog should use fallback branch)"
+        );
+
+        // Sanity: all four space names appear in the output.
+        assert!(out.contains("Kernel Notes"), "Kernel Notes missing");
+        assert!(out.contains("Field Dispatch"), "Field Dispatch missing");
+        assert!(out.contains("Codex of Azeroth"), "Codex of Azeroth missing");
+    }
+}
