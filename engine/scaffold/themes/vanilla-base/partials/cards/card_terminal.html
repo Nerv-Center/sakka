@@ -1,0 +1,16 @@
+{# Terminal archetype space card. Context: sb (SpaceView), site. #}
+<a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--terminal" data-type="{{ sb.space_type }}" data-archetype="terminal">
+    <div class="term-chrome">
+        <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
+        <span class="term-path">{{ sb.base_path }} — zsh</span>
+    </div>
+    <div class="term-body">
+        <div class="term-cmd">$ cat {{ sb.slug }}/README</div>
+        <h2 class="term-title"><span class="term-hash">#</span> {{ sb.name }}</h2>
+        {% if sb.description %}<p class="term-desc"><span class="term-gt">&gt;</span> {{ sb.description }}</p>{% endif %}
+        <div class="term-footer">
+            <span>~/{{ sb.slug }}</span>
+            <span class="term-count">● {{ sb.post_count }}{% if sb.space_type == "wiki" %} pages{% elif sb.space_type == "notes" %} notes{% else %} entries{% endif %}</span>
+        </div>
+    </div>
+</a>
