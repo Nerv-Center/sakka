@@ -665,9 +665,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::normalize(data.config.archetype.as_deref())
-                .map(String::from)
-                .unwrap_or_default(),
+            archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
         })
         .collect();
 
@@ -700,9 +698,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::normalize(data.config.archetype.as_deref())
-                .map(String::from)
-                .unwrap_or_default(),
+            archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
         })
         .collect();
 
@@ -735,9 +731,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::normalize(data.config.archetype.as_deref())
-                .map(String::from)
-                .unwrap_or_default(),
+            archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
         })
         .collect();
 
@@ -828,9 +822,7 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 cover: data.config.cover.clone().unwrap_or_default(),
                 cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
                 cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::normalize(data.config.archetype.as_deref())
-                .map(String::from)
-                .unwrap_or_default(),
+                archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
             }
         })
         .collect()
@@ -1084,9 +1076,7 @@ fn render_blog_space_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::normalize(space_data.config.archetype.as_deref())
-                .map(String::from)
-                .unwrap_or_default(),
+            archetype: crate::content::archetype::resolve(space_data.config.archetype.as_deref()),
         },
     );
     ctx.insert(
@@ -1173,9 +1163,7 @@ fn render_wiki_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::normalize(space_data.config.archetype.as_deref())
-                .map(String::from)
-                .unwrap_or_default(),
+            archetype: crate::content::archetype::resolve(space_data.config.archetype.as_deref()),
         },
     );
     ctx.insert("pages", &pages);
@@ -1278,9 +1266,7 @@ fn render_notes_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::normalize(space_data.config.archetype.as_deref())
-                .map(String::from)
-                .unwrap_or_default(),
+            archetype: crate::content::archetype::resolve(space_data.config.archetype.as_deref()),
         },
     );
 

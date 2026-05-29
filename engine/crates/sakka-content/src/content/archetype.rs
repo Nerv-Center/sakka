@@ -19,6 +19,12 @@ pub fn normalize(raw: Option<&str>) -> Option<&'static str> {
     ARCHETYPES.iter().copied().find(|&a| a == raw)
 }
 
+/// Resolve a raw archetype value from config into a template-ready `String`:
+/// the canonical slug if known, or an empty string for the generic card.
+pub fn resolve(raw: Option<&str>) -> String {
+    normalize(raw).map(String::from).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,5 +53,12 @@ mod tests {
     fn is_known_matches_registry() {
         assert!(is_known("terminal"));
         assert!(!is_known("bogus"));
+    }
+
+    #[test]
+    fn resolve_maps_known_and_unknown() {
+        assert_eq!(resolve(Some("codex")), "codex");
+        assert_eq!(resolve(Some("bogus")), "");
+        assert_eq!(resolve(None), "");
     }
 }
