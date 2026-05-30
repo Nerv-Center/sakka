@@ -477,6 +477,81 @@ export function updateThemeFile(
   })
 }
 
+// --- Theme tokens (manifest-driven editor) ---
+
+/** The control a theme's manifest declares for an editable token. */
+export type ThemeControlKind = 'color' | 'select' | 'range' | 'text' | 'toggle'
+
+export interface EditableToken {
+  control: ThemeControlKind
+  label?: string | null
+  /** For `select`: the allowed values. */
+  options?: string[]
+  /** For `range`: CSS dimension bounds. */
+  min?: string | null
+  max?: string | null
+  step?: string | null
+}
+
+export interface ThemePreset {
+  name: string
+  /** token-path -> value overrides this preset applies. */
+  tokens: Record<string, string>
+}
+
+export interface ThemeCardSpec {
+  partial?: string | null
+}
+
+export interface ThemeMeta {
+  author?: string | null
+  license?: string | null
+  description?: string | null
+  preview?: string | null
+  version?: string | null
+}
+
+/** A theme's `theme.toml` — mirrors the engine `ThemeManifest`. */
+export interface ThemeManifest {
+  name?: string | null
+  inherits?: string | null
+  tokens?: string | null
+  /** token-path -> the control + constraints the editor renders. */
+  editable: Record<string, EditableToken>
+  presets: ThemePreset[]
+  card?: ThemeCardSpec | null
+  meta?: ThemeMeta | null
+}
+
+export interface ThemeTokens {
+  /** Resolved current values (theme + inheritance + default + this scope). */
+  values: Record<string, string>
+  /** This scope's own override set (for the "customized here" indicator). */
+  overrides: Record<string, string>
+}
+
+/** A token customization scope: site-wide, the homepage, or `space.<slug>`. */
+export type ThemeScope = 'default' | 'homepage' | `space.${string}`
+
+export function getThemeManifest(theme: string): Promise<ThemeManifest> {
+  return request(`/themes/${e(theme)}/manifest`)
+}
+
+export function getThemeTokens(theme: string, scope: ThemeScope = 'default'): Promise<ThemeTokens> {
+  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`)
+}
+
+export function putThemeTokens(
+  theme: string,
+  overrides: Record<string, string>,
+  scope: ThemeScope = 'default',
+): Promise<{ saved: number; scope: string }> {
+  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {
+    method: 'PUT',
+    body: JSON.stringify(overrides),
+  })
+}
+
 // --- Theme Fonts ---
 
 export function listThemeFonts(theme: string): Promise<FontFamily[]> {

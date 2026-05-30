@@ -106,6 +106,12 @@ const atomSubRoutes: RouteRecordRaw[] = [
     meta: { requiredRole: 'admin' },
   },
   {
+    path: '/admin/themes/:slug/customize',
+    name: 'theme-customize',
+    component: () => import('../pages/ManifestThemeEditor.vue'),
+    meta: { requiredRole: 'admin' },
+  },
+  {
     path: '/admin/themes/:slug/components',
     name: 'theme-components',
     component: () => import('../pages/ComponentsPage.vue'),
