@@ -402,8 +402,10 @@ pub fn build(
             // the output style.css.  This means themes never need hardcoded
             // @font-face blocks — just drop a .woff2 in static/fonts/.
             inject_font_faces(&out_themed);
+            inject_theme_tokens(&themes_dir.join(theme_name), &out_themed);
             if *theme_name == default_theme {
                 inject_font_faces(&output_dir.join("static"));
+                inject_theme_tokens(&themes_dir.join(theme_name), &output_dir.join("static"));
             }
         }
     }
@@ -834,6 +836,24 @@ fn inject_font_faces(static_out_dir: &Path) {
 
     if let Err(e) = std::fs::write(&style_path, result) {
         tracing::warn!("Failed to inject @font-face into {}: {}", style_path.display(), e);
+    }
+}
+
+/// Read a theme's tokens.json (DTCG identity tokens) and APPEND the emitted CSS
+/// custom properties to the output style.css, so a theme's tokens drive its
+/// identity vars (a later `:root` override wins over the static one). Themes
+/// without a tokens.json are unaffected.
+fn inject_theme_tokens(theme_src_dir: &Path, out_dir: &Path) {
+    let tokens_path = theme_src_dir.join("tokens.json");
+    let Ok(tokens_json) = std::fs::read_to_string(&tokens_path) else { return };
+    let css = match sakka_content::render::tokens::emit_css(&tokens_json, None) {
+        Ok(c) => c,
+        Err(e) => { tracing::warn!("token emit failed for {}: {}", tokens_path.display(), e); return; }
+    };
+    let style_path = out_dir.join("style.css");
+    let Ok(existing) = std::fs::read_to_string(&style_path) else { return };
+    if let Err(e) = std::fs::write(&style_path, format!("{existing}\n/* identity tokens */\n{css}")) {
+        tracing::warn!("failed to append identity tokens to {}: {}", style_path.display(), e);
     }
 }
 
@@ -2504,6 +2524,61 @@ mod tests {
         let json = generate_search_index(&graph);
         let entries: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
         assert!(entries.is_empty(), "private space content must not appear in search index");
+    }
+
+    // ── inject_theme_tokens ──────────────────────────────────────────
+
+    #[test]
+    fn inject_theme_tokens_appends_identity_vars() {
+        let tmp = TempDir::new().unwrap();
+
+        // Set up source dir with vanilla-base tokens.json
+        let src_dir = tmp.path().join("src");
+        fs::create_dir_all(&src_dir).unwrap();
+        let tokens_json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        fs::write(src_dir.join("tokens.json"), tokens_json).unwrap();
+
+        // Set up output dir with a pre-existing style.css
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        let original_css = ":root{--bg:#fff;}";
+        fs::write(out_dir.join("style.css"), original_css).unwrap();
+
+        inject_theme_tokens(&src_dir, &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+
+        // Original content is preserved (we append, not replace)
+        assert!(result.contains("--bg:#fff;"), "original css must be preserved: {result}");
+
+        // Light identity token appended
+        assert!(result.contains("--bg: #fafafa;"), "light --bg must be appended: {result}");
+
+        // Dark identity token appended
+        assert!(result.contains("--bg: #141414;"), "dark --bg must be appended: {result}");
+
+        // Separator comment is present
+        assert!(result.contains("/* identity tokens */"), "sentinel comment must be present: {result}");
+    }
+
+    #[test]
+    fn inject_theme_tokens_noop_when_no_tokens_json() {
+        let tmp = TempDir::new().unwrap();
+        let src_dir = tmp.path().join("src");
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&out_dir).unwrap();
+        let original_css = ":root{--fg:#000;}";
+        fs::write(out_dir.join("style.css"), original_css).unwrap();
+
+        // No tokens.json in src_dir — must be a no-op
+        inject_theme_tokens(&src_dir, &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+        assert_eq!(result, original_css, "style.css must be unchanged when no tokens.json");
     }
 
     #[test]
