@@ -568,4 +568,111 @@ mod tests {
         });
         assert!(!has_hidden_decl, "hidden token emitted unexpectedly: {out}");
     }
+
+    // -----------------------------------------------------------------------
+    // New foundation tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn emit_css_errors_on_malformed_json() {
+        let result = emit_css("{ not valid json", None);
+        assert!(result.is_err(), "expected Err on malformed JSON, got Ok");
+    }
+
+    #[test]
+    fn emit_css_errors_on_unknown_alias() {
+        // A token whose $value references a path that does not exist in the
+        // token set. The resolver should bail with an error.
+        //
+        // FINDING: The emitter DOES return Err for unknown aliases — confirmed.
+        // The bail!() in resolve_value is reached when `flat.get(alias_path)`
+        // returns None, so the contract holds.
+        let json = r##"{
+            "color": {
+                "ghost": {
+                    "$type": "color",
+                    "$value": "{color.does_not_exist}",
+                    "$extensions": { "sakka": { "cssVar": "--ghost" } }
+                }
+            }
+        }"##;
+        let result = emit_css(json, None);
+        assert!(
+            result.is_err(),
+            "expected Err for unknown alias '{{color.does_not_exist}}', got Ok: {:?}",
+            result.ok()
+        );
+        let msg = result.unwrap_err().to_string();
+        assert!(
+            msg.contains("does_not_exist"),
+            "error message should name the bad alias path, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn font_family_value_preserved_verbatim() {
+        // Font-family values contain quotes and commas; the emitter must pass
+        // them through as-is — no escaping, no stripping.
+        let json = r##"{
+            "type": {
+                "display": {
+                    "$type": "fontFamily",
+                    "$value": "\"Source Serif 4\", Georgia, serif",
+                    "$extensions": { "sakka": { "cssVar": "--font-display" } }
+                }
+            }
+        }"##;
+        let out = emit_css(json, None).unwrap();
+        assert!(
+            out.contains(r#"--font-display: "Source Serif 4", Georgia, serif;"#),
+            "font-family value must be emitted verbatim: {out}"
+        );
+    }
+
+    #[test]
+    fn vanilla_base_emits_all_identity_vars() {
+        // Completeness guard: every CSS custom property in the published
+        // vocabulary must appear in the base emit output.
+        let out = emit_css(BASE_JSON, None).unwrap();
+
+        let expected: &[&str] = &[
+            "--bg",
+            "--fg",
+            "--accent",
+            "--muted",
+            "--border",
+            "--card-bg",
+            "--font-display",
+            "--font-family",
+            "--font-meta",
+            "--display-weight",
+            "--display-style",
+            "--display-transform",
+            "--display-tracking",
+            "--font-size-body",
+            "--leading",
+            "--radius",
+            "--max-width",
+            "--density",
+            "--ornament",
+        ];
+
+        for var in expected {
+            // Each var must appear as a CSS declaration (`--var:`)
+            let needle = format!("{var}:");
+            assert!(
+                out.contains(&needle),
+                "missing identity var {var} in base emit output; got:\n{out}"
+            );
+        }
+    }
+
+    #[test]
+    fn emit_is_deterministic() {
+        // Two independent calls with the same input must produce byte-identical
+        // output. This guards against non-deterministic iteration (e.g. HashMap).
+        let first = emit_css(BASE_JSON, None).unwrap();
+        let second = emit_css(BASE_JSON, None).unwrap();
+        assert_eq!(first, second, "emit_css output must be deterministic");
+    }
 }

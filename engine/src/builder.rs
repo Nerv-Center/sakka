@@ -2582,6 +2582,100 @@ mod tests {
     }
 
     #[test]
+    fn inject_theme_tokens_emitted_block_comes_after_existing() {
+        // The emitted identity-token `:root` block is appended, so it acts as
+        // a cascade override over the static declarations that precede it.
+        let tmp = TempDir::new().unwrap();
+        let src_dir = tmp.path().join("src");
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&out_dir).unwrap();
+
+        let tokens_json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        fs::write(src_dir.join("tokens.json"), tokens_json).unwrap();
+
+        let original_css = ":root{--bg:#fff;}";
+        fs::write(out_dir.join("style.css"), original_css).unwrap();
+
+        inject_theme_tokens(&src_dir, &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+
+        // Both declarations must be present
+        let orig_pos = result
+            .find("--bg:#fff;")
+            .expect("original declaration must be present");
+        // The emitted token has a space after colon: `--bg: #fafafa;`
+        let emitted_pos = result
+            .find("--bg: #fafafa;")
+            .expect("emitted --bg declaration must be present");
+
+        assert!(
+            orig_pos < emitted_pos,
+            "original declaration (at byte {orig_pos}) must come BEFORE \
+             the emitted token override (at byte {emitted_pos})"
+        );
+    }
+
+    #[test]
+    fn inject_theme_tokens_output_survives_minify() {
+        // After inject_theme_tokens, the output style.css must be valid CSS
+        // that the minifier can process without panicking, and the minified
+        // result must still carry the identity token values.
+        let tmp = TempDir::new().unwrap();
+        let src_dir = tmp.path().join("src");
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&out_dir).unwrap();
+
+        let tokens_json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        fs::write(src_dir.join("tokens.json"), tokens_json).unwrap();
+        fs::write(out_dir.join("style.css"), ":root{--bg:#fff;}").unwrap();
+
+        inject_theme_tokens(&src_dir, &out_dir);
+
+        let css = fs::read_to_string(out_dir.join("style.css")).unwrap();
+        let minified = minify_css(&css);
+
+        assert!(!minified.is_empty(), "minified output must be non-empty");
+        // Minifier strips spaces around colon: `--bg: #fafafa` → `--bg:#fafafa`
+        assert!(
+            minified.contains("--bg:#fafafa"),
+            "minified output must contain the emitted --bg token value; got:\n{minified}"
+        );
+    }
+
+    #[test]
+    fn inject_theme_tokens_graceful_on_malformed_tokens() {
+        // When tokens.json is malformed the function must return early without
+        // panicking and must leave style.css completely unchanged.
+        let tmp = TempDir::new().unwrap();
+        let src_dir = tmp.path().join("src");
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&out_dir).unwrap();
+
+        fs::write(src_dir.join("tokens.json"), "{ broken").unwrap();
+        let original_css = ":root{--bg:#fff;}";
+        fs::write(out_dir.join("style.css"), original_css).unwrap();
+
+        // Must not panic
+        inject_theme_tokens(&src_dir, &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+        assert_eq!(
+            result, original_css,
+            "style.css must be unchanged when tokens.json is malformed; got:\n{result}"
+        );
+    }
+
+    #[test]
     fn search_index_has_correct_fields() {
         let (_tmp, graph) = graph_with_posts(&[
             ("blog", "misc", "hello", "Hello World", "= Hello"),
