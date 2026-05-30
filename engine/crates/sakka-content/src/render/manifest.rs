@@ -198,6 +198,37 @@ impl ThemeManifest {
     }
 }
 
+/// Resolve a theme's DTCG token layers as `(base_json, Option<delta_json>)` by
+/// following `inherits`.
+///
+/// For an inheriting theme the parent's tokens are the base and the theme's own
+/// tokens are the delta; for a root theme the theme's own tokens are the base
+/// and there is no delta. This is the single source of the base/delta split —
+/// the build-time identity emitter and the serve-time override resolver both
+/// read token layers through here. Reads token files from `themes_dir`.
+pub fn resolve_token_layers(
+    themes_dir: &Path,
+    theme: &str,
+) -> Result<(String, Option<String>)> {
+    let theme_dir = themes_dir.join(theme);
+    let manifest = ThemeManifest::load(&theme_dir)?.unwrap_or_default();
+    let own = std::fs::read_to_string(theme_dir.join(manifest.tokens_file()))
+        .with_context(|| format!("reading tokens for theme '{theme}'"))?;
+
+    match manifest.inherits.as_deref() {
+        Some(parent) => {
+            let parent_dir = themes_dir.join(parent);
+            let parent_manifest = ThemeManifest::load(&parent_dir)?.unwrap_or_default();
+            let base = std::fs::read_to_string(parent_dir.join(parent_manifest.tokens_file()))
+                .with_context(|| {
+                    format!("reading base tokens for parent theme '{parent}'")
+                })?;
+            Ok((base, Some(own)))
+        }
+        None => Ok((own, None)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,5 +398,25 @@ description = "A green-phosphor terminal identity."
             s.contains("\"additionalProperties\":false"),
             "manifest schema must forbid unknown fields"
         );
+    }
+
+    #[test]
+    fn resolve_token_layers_splits_base_and_delta() {
+        // terminal inherits vanilla-base: base = parent tokens, delta = own.
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let themes = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+
+        let (base, delta) = resolve_token_layers(&themes, "terminal").unwrap();
+        assert!(delta.is_some(), "inheriting theme has a delta layer");
+        assert!(base.contains("\"paper\""), "base is the parent token set");
+        assert!(
+            delta.unwrap().contains("0d100e"),
+            "delta is the terminal token set"
+        );
+
+        // A root theme: own tokens are the base, no delta.
+        let (root_base, root_delta) = resolve_token_layers(&themes, "vanilla-base").unwrap();
+        assert!(root_delta.is_none(), "root theme has no delta layer");
+        assert!(root_base.contains("\"paper\""));
     }
 }

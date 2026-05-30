@@ -17,18 +17,106 @@ use std::collections::BTreeMap;
 /// `[data-theme="dark"] { … }` block.  Declarations within each block are
 /// sorted by token path for determinism.
 pub fn emit_css(base_json: &str, delta_json: Option<&str>) -> Result<String> {
-    let base_flat = flatten_tokens(base_json).context("failed to parse base token JSON")?;
-    let merged = if let Some(delta) = delta_json {
-        let delta_flat = flatten_tokens(delta).context("failed to parse delta token JSON")?;
-        merge(base_flat, delta_flat)
-    } else {
-        base_flat
-    };
-
-    // Resolve aliases *after* merge so delta values are visible to alias lookups.
-    let resolved = resolve_aliases(&merged)?;
-
+    let resolved = resolve_merged(base_json, delta_json)?;
     emit_blocks(&resolved)
+}
+
+/// Resolve the merged token set (base + optional inheritance delta) to a
+/// `path → resolved value` map (aliases + alpha applied, light/base mode).
+///
+/// Used to show each token's current value before any per-scope override is
+/// layered on top (the editor's starting state).
+pub fn token_values(base_json: &str, delta_json: Option<&str>) -> Result<BTreeMap<String, String>> {
+    let resolved = resolve_merged(base_json, delta_json)?;
+    Ok(resolved.into_iter().map(|(path, t)| (path, t.value)).collect())
+}
+
+/// Resolve the merged token set to a `path → CSS custom property` map (only
+/// tokens that carry a `cssVar`).
+///
+/// Used to translate user overrides (keyed by token path) into the custom
+/// properties they target, and to validate that an override names a real token.
+pub fn token_css_vars(
+    base_json: &str,
+    delta_json: Option<&str>,
+) -> Result<BTreeMap<String, String>> {
+    let merged = flatten_and_merge(base_json, delta_json)?;
+    Ok(merged
+        .into_iter()
+        .filter_map(|(path, raw)| raw.css_var.map(|cv| (path, cv)))
+        .collect())
+}
+
+/// Emit a `:root { … }` block applying user `overrides` (token-path → value) on
+/// top of a theme, mapping each path to its CSS custom property via the theme's
+/// vocabulary. Only overridden, *known*, *safe* properties are emitted, so the
+/// result cascades over the theme's base stylesheet. Returns an empty string
+/// when nothing emits.
+pub fn emit_overrides_css(
+    base_json: &str,
+    delta_json: Option<&str>,
+    overrides: &BTreeMap<String, String>,
+) -> Result<String> {
+    let css_vars = token_css_vars(base_json, delta_json)?;
+    let mut lines: Vec<String> = overrides
+        .iter()
+        .filter(|(_, v)| is_safe_css_value(v))
+        .filter_map(|(path, val)| css_vars.get(path).map(|cv| format!("  {cv}: {val};")))
+        .collect();
+    if lines.is_empty() {
+        return Ok(String::new());
+    }
+    lines.sort();
+    let mut out = String::from(":root {\n");
+    for l in &lines {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
+/// Whether a user-supplied token override value is safe to emit verbatim into a
+/// `--var: VALUE;` declaration. Rejects anything that could break out of the
+/// declaration or inject at-rules, selectors, comments, markup, or `url(...)`.
+///
+/// This is the write-boundary guard: user override values reach CSS served to
+/// every visitor, so an unconstrained value like `red;}body{display:none` would
+/// be a stored-CSS-injection vector.
+pub fn is_safe_css_value(value: &str) -> bool {
+    let v = value.trim();
+    !v.is_empty()
+        && v.len() <= 256
+        && !v.contains(['{', '}', ';', '<', '>', '\\', '\n', '\r', '\t', '@'])
+        && !v.contains("/*")
+        && !v.contains("*/")
+        && !v.to_ascii_lowercase().contains("url(")
+}
+
+/// Flatten base (+ optional delta) and merge — shared by the value/cssVar/emit
+/// paths so the merge rule lives in one place.
+fn flatten_and_merge(
+    base_json: &str,
+    delta_json: Option<&str>,
+) -> Result<BTreeMap<String, RawToken>> {
+    let base_flat = flatten_tokens(base_json).context("failed to parse base token JSON")?;
+    Ok(match delta_json {
+        Some(d) => merge(
+            base_flat,
+            flatten_tokens(d).context("failed to parse delta token JSON")?,
+        ),
+        None => base_flat,
+    })
+}
+
+/// Flatten, merge, and resolve aliases (alpha applied). The merged-then-resolved
+/// pipeline shared by [`emit_css`] and [`token_values`].
+fn resolve_merged(
+    base_json: &str,
+    delta_json: Option<&str>,
+) -> Result<BTreeMap<String, Token>> {
+    let merged = flatten_and_merge(base_json, delta_json)?;
+    resolve_aliases(&merged)
 }
 
 // ---------------------------------------------------------------------------
@@ -674,5 +762,89 @@ mod tests {
         let first = emit_css(BASE_JSON, None).unwrap();
         let second = emit_css(BASE_JSON, None).unwrap();
         assert_eq!(first, second, "emit_css output must be deterministic");
+    }
+
+    // -----------------------------------------------------------------------
+    // Override resolution (per-scope customization)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn token_css_vars_maps_paths_across_inheritance() {
+        // A path defined only in the delta (terminal) and one defined only in
+        // base (radius) must both resolve to their cssVar through the merge.
+        let map = token_css_vars(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
+        assert_eq!(map.get("color.accent").map(String::as_str), Some("--accent"));
+        assert_eq!(map.get("dimension.radius").map(String::as_str), Some("--radius"));
+    }
+
+    #[test]
+    fn token_values_resolves_with_inheritance() {
+        // Current value of an overridden-in-delta token and an inherited-from-base
+        // token, both visible before any user override.
+        let vals = token_values(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
+        assert_eq!(vals.get("color.accent").map(String::as_str), Some("#7fdc8a"));
+        assert_eq!(vals.get("dimension.radius").map(String::as_str), Some("0.5rem"));
+    }
+
+    #[test]
+    fn emit_overrides_css_emits_only_overridden_vars() {
+        let mut overrides = BTreeMap::new();
+        overrides.insert("color.accent".to_string(), "#ffb000".to_string());
+        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides).unwrap();
+        assert!(css.contains("--accent: #ffb000;"), "override emitted: {css}");
+        // Only the overridden var — not the rest of the vocabulary.
+        assert!(!css.contains("--bg:"), "non-overridden var must not emit: {css}");
+        assert!(css.starts_with(":root {"), "wrapped in :root block: {css}");
+    }
+
+    #[test]
+    fn emit_overrides_css_skips_unknown_and_unsafe() {
+        let mut overrides = BTreeMap::new();
+        overrides.insert("color.accent".to_string(), "#ffb000".to_string()); // valid
+        overrides.insert("color.nonsense".to_string(), "#000000".to_string()); // unknown path
+        overrides.insert("color.paper".to_string(), "red;}body{x:y".to_string()); // unsafe value
+        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides).unwrap();
+        assert!(css.contains("--accent: #ffb000;"), "valid override kept: {css}");
+        assert!(!css.contains("nonsense"), "unknown path dropped: {css}");
+        assert!(!css.contains("body{"), "unsafe value dropped: {css}");
+        assert!(!css.contains("--bg:"), "paper override dropped (unsafe): {css}");
+    }
+
+    #[test]
+    fn emit_overrides_css_empty_yields_empty_string() {
+        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &BTreeMap::new()).unwrap();
+        assert!(css.is_empty(), "no overrides → empty CSS, got: {css:?}");
+    }
+
+    #[test]
+    fn is_safe_css_value_accepts_real_values() {
+        for v in [
+            "#ffb000",
+            "rgba(207, 229, 211, 0.6)",
+            "\"Space Grotesk\", sans-serif",
+            "0.5rem",
+            "16px",
+            "#",
+        ] {
+            assert!(is_safe_css_value(v), "should accept {v:?}");
+        }
+    }
+
+    #[test]
+    fn is_safe_css_value_rejects_injection() {
+        for v in [
+            "",
+            "red; }",
+            "red;}body{display:none}",
+            "blue} @import 'evil'",
+            "url(http://evil.example/x)",
+            "/* comment */ red",
+            "a\nb",
+            "<script>",
+        ] {
+            assert!(!is_safe_css_value(v), "should reject {v:?}");
+        }
+        // Over the length cap.
+        assert!(!is_safe_css_value(&"a".repeat(300)), "should reject overlong value");
     }
 }

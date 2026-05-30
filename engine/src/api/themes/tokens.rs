@@ -1,0 +1,367 @@
+//! Per-scope theme token customization.
+//!
+//! A theme ships a DTCG token vocabulary (`tokens.json`) and declares an
+//! editable subset in its manifest (`theme.toml`). These endpoints let the
+//! editor read that surface plus the current values, and store a per-scope
+//! override delta (token-path → value) in the `theme_configs` table under key
+//! `"tokens"`. Overrides resolve **base → inheritance → default-scope →
+//! this-scope** and are emitted as a small `:root { … }` sheet that cascades
+//! over the theme's base stylesheet ([`scope_tokens_css`]).
+//!
+//! The axum handlers are thin; the resolution and validation live in
+//! [`resolve_scope_css`] and [`validate_overrides`] so they can be tested
+//! against a real DB pool + theme fixtures without standing up the full app.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::header;
+use axum::response::IntoResponse;
+use axum::{Extension, Json};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::api::auth::AuthUser;
+use crate::api::{require_admin, validate_slug, ApiError};
+use crate::serve::AppState;
+use sakka_content::render::{manifest, tokens as token_emit};
+
+/// `theme_configs` key under which a scope's token-override map is stored.
+const TOKENS_KEY: &str = "tokens";
+
+/// Cap on overrides per scope — a stored-config abuse guard, not a UX limit
+/// (the vocabulary is ~20 tokens; 200 leaves generous headroom).
+const MAX_OVERRIDES: usize = 200;
+
+#[derive(Deserialize)]
+pub struct ScopeQuery {
+    #[serde(default = "default_scope")]
+    scope: String,
+}
+
+#[derive(Deserialize)]
+pub struct CssQuery {
+    theme: String,
+    #[serde(default = "default_scope")]
+    scope: String,
+}
+
+fn default_scope() -> String {
+    "default".to_string()
+}
+
+/// Scopes mirror the theme-assignment vocabulary: site-wide, the homepage, or a
+/// specific space.
+fn is_valid_scope(scope: &str) -> bool {
+    scope == "default" || scope == "homepage" || scope.starts_with("space.")
+}
+
+fn validate_scope(scope: &str) -> Result<(), ApiError> {
+    if is_valid_scope(scope) {
+        Ok(())
+    } else {
+        Err(ApiError::bad_request(format!("invalid scope '{scope}'")))
+    }
+}
+
+// ── Handlers ────────────────────────────────────────────────────────────────
+
+/// `GET /api/themes/{name}/manifest` — the theme's declared editable surface
+/// + presets (drives which controls the editor renders).
+pub async fn get_manifest(
+    State(state): State<Arc<AppState>>,
+    AxumPath(name): AxumPath<String>,
+) -> Result<Json<manifest::ThemeManifest>, ApiError> {
+    validate_slug(&name)?;
+    let theme_dir = state.project_dir.join("themes").join(&name);
+    if !theme_dir.exists() {
+        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
+    }
+    let manifest = manifest::ThemeManifest::load(&theme_dir)
+        .map_err(|e| ApiError::bad_request(format!("invalid theme manifest: {e:#}")))?
+        .unwrap_or_default();
+    Ok(Json(manifest))
+}
+
+/// `GET /api/themes/{name}/tokens?scope=…` — the resolved current values (theme
+/// ⊕ default-scope ⊕ this-scope) plus this scope's own override set (so the
+/// editor can show which tokens are customized *here*).
+pub async fn get_tokens(
+    State(state): State<Arc<AppState>>,
+    AxumPath(name): AxumPath<String>,
+    Query(q): Query<ScopeQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    validate_slug(&name)?;
+    validate_scope(&q.scope)?;
+    let themes_dir = state.project_dir.join("themes");
+    if !themes_dir.join(&name).exists() {
+        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
+    }
+
+    let (base, delta) = manifest::resolve_token_layers(&themes_dir, &name)?;
+    let mut values = token_emit::token_values(&base, delta.as_deref())?;
+
+    let default_delta = load_scope_delta(&state.pool, &name, "default").await?;
+    let scope_delta = if q.scope == "default" {
+        default_delta.clone()
+    } else {
+        load_scope_delta(&state.pool, &name, &q.scope).await?
+    };
+
+    for (k, v) in &default_delta {
+        values.insert(k.clone(), v.clone());
+    }
+    if q.scope != "default" {
+        for (k, v) in &scope_delta {
+            values.insert(k.clone(), v.clone());
+        }
+    }
+
+    Ok(Json(json!({ "values": values, "overrides": scope_delta })))
+}
+
+/// `PUT /api/themes/{name}/tokens?scope=…` — replace this scope's override set.
+/// An empty body clears the override (reverting the scope to inheritance).
+pub async fn put_tokens(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    AxumPath(name): AxumPath<String>,
+    Query(q): Query<ScopeQuery>,
+    Json(overrides): Json<BTreeMap<String, String>>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_scope(&q.scope)?;
+
+    let themes_dir = state.project_dir.join("themes");
+    if !themes_dir.join(&name).exists() {
+        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
+    }
+    let (base, delta) = manifest::resolve_token_layers(&themes_dir, &name)?;
+
+    validate_overrides(&base, delta.as_deref(), &overrides).map_err(ApiError::bad_request)?;
+
+    if overrides.is_empty() {
+        sakka_db::theme_configs::delete(&state.pool, &name, &q.scope, TOKENS_KEY).await?;
+    } else {
+        let value = serde_json::to_value(&overrides).expect("string map always serializes");
+        sakka_db::theme_configs::set(&state.pool, &name, &q.scope, TOKENS_KEY, &value).await?;
+    }
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let detail = format!("{name} tokens [{}]", q.scope);
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::THEME_UPDATE,
+            Some("theme"),
+            Some(&detail),
+            None,
+            None,
+        )
+        .await;
+    });
+
+    Ok(Json(json!({ "saved": overrides.len(), "scope": q.scope })))
+}
+
+/// `GET /api/theme-tokens.css?theme=…&scope=…` — the per-scope override sheet,
+/// emitted as CSS custom properties. **Public** (it styles public pages) and
+/// **graceful**: any bad input or missing override yields empty CSS rather than
+/// an error, so a slightly-off link never breaks page rendering.
+pub async fn scope_tokens_css(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<CssQuery>,
+) -> impl IntoResponse {
+    let css = if validate_slug(&q.theme).is_ok() && is_valid_scope(&q.scope) {
+        let themes_dir = state.project_dir.join("themes");
+        resolve_scope_css(&state.pool, &themes_dir, &q.theme, &q.scope)
+            .await
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    (
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        css,
+    )
+}
+
+// ── Testable cores ──────────────────────────────────────────────────────────
+
+/// Load a scope's stored override map; absent / malformed → empty.
+async fn load_scope_delta(
+    pool: &sakka_db::Pool,
+    theme: &str,
+    scope: &str,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    let value = sakka_db::theme_configs::get(pool, theme, scope, TOKENS_KEY).await?;
+    Ok(value
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+/// Resolve a scope's effective override CSS for a theme: `default ⊕ scope`
+/// overrides, mapped to CSS custom properties over the theme's vocabulary.
+/// Empty when nothing is overridden.
+pub(crate) async fn resolve_scope_css(
+    pool: &sakka_db::Pool,
+    themes_dir: &Path,
+    theme: &str,
+    scope: &str,
+) -> anyhow::Result<String> {
+    let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
+
+    let mut effective = load_scope_delta(pool, theme, "default").await?;
+    if scope != "default" {
+        for (k, v) in load_scope_delta(pool, theme, scope).await? {
+            effective.insert(k, v);
+        }
+    }
+    if effective.is_empty() {
+        return Ok(String::new());
+    }
+    token_emit::emit_overrides_css(&base, delta.as_deref(), &effective)
+}
+
+/// Validate an override set against a theme's vocabulary: bounded size, every
+/// path is a real token, every value is safe to emit. Returns a human reason on
+/// rejection — the write-boundary gate against unknown tokens + CSS injection.
+pub(crate) fn validate_overrides(
+    base_json: &str,
+    delta_json: Option<&str>,
+    overrides: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    if overrides.len() > MAX_OVERRIDES {
+        return Err(format!("too many overrides (max {MAX_OVERRIDES})"));
+    }
+    let allowed = token_emit::token_css_vars(base_json, delta_json)
+        .map_err(|e| format!("token resolution failed: {e}"))?;
+    for (path, value) in overrides {
+        if !allowed.contains_key(path) {
+            return Err(format!("unknown token '{path}'"));
+        }
+        if !token_emit::is_safe_css_value(value) {
+            return Err(format!("unsafe value for token '{path}'"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    /// Write a minimal two-theme fixture: vanilla-base (root: accent + radius)
+    /// and terminal (inherits vanilla-base, overrides accent).
+    fn write_theme_fixtures(themes: &Path) {
+        let base = themes.join("vanilla-base");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(
+            base.join("tokens.json"),
+            r##"{
+              "color": { "accent": { "$type":"color","$value":"#2563eb","$extensions":{"sakka":{"cssVar":"--accent"}} } },
+              "dimension": { "radius": { "$type":"dimension","$value":"0.5rem","$extensions":{"sakka":{"cssVar":"--radius"}} } }
+            }"##,
+        )
+        .unwrap();
+
+        let term = themes.join("terminal");
+        std::fs::create_dir_all(&term).unwrap();
+        std::fs::write(
+            term.join("theme.toml"),
+            "name = \"Terminal\"\ninherits = \"vanilla-base\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            term.join("tokens.json"),
+            r##"{ "color": { "accent": { "$type":"color","$value":"#7fdc8a","$extensions":{"sakka":{"cssVar":"--accent"}} } } }"##,
+        )
+        .unwrap();
+    }
+
+    async fn set_delta(pool: &sakka_db::Pool, theme: &str, scope: &str, pairs: &[(&str, &str)]) {
+        let map: BTreeMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        sakka_db::theme_configs::set(
+            pool,
+            theme,
+            scope,
+            TOKENS_KEY,
+            &serde_json::to_value(&map).unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn resolve_scope_css_reflects_stored_delta() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme_fixtures(&themes);
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // No delta yet → empty sheet.
+        let css = resolve_scope_css(&pool, &themes, "terminal", "space.kernel")
+            .await
+            .unwrap();
+        assert!(css.is_empty(), "no delta → empty css: {css:?}");
+
+        // Store a space-scope override → it appears as the mapped custom property.
+        set_delta(&pool, "terminal", "space.kernel", &[("color.accent", "#ffb000")]).await;
+        let css = resolve_scope_css(&pool, &themes, "terminal", "space.kernel")
+            .await
+            .unwrap();
+        assert!(css.contains("--accent: #ffb000;"), "scope delta emitted: {css}");
+    }
+
+    #[tokio::test]
+    async fn default_scope_delta_inherited_then_overridden_by_space() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme_fixtures(&themes);
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // A site-wide (default) override is inherited by a space scope.
+        set_delta(&pool, "terminal", "default", &[("dimension.radius", "0px")]).await;
+        let css = resolve_scope_css(&pool, &themes, "terminal", "space.kernel")
+            .await
+            .unwrap();
+        assert!(css.contains("--radius: 0px;"), "default inherited by space: {css}");
+
+        // The space's own override wins for the same token.
+        set_delta(&pool, "terminal", "space.kernel", &[("dimension.radius", "12px")]).await;
+        let css = resolve_scope_css(&pool, &themes, "terminal", "space.kernel")
+            .await
+            .unwrap();
+        assert!(css.contains("--radius: 12px;"), "space overrides default: {css}");
+        assert!(!css.contains("0px"), "default value shadowed: {css}");
+    }
+
+    #[test]
+    fn validate_overrides_enforces_vocabulary_and_safety() {
+        let base = r##"{ "color": { "accent": { "$type":"color","$value":"#2563eb","$extensions":{"sakka":{"cssVar":"--accent"}} } } }"##;
+
+        let ok: BTreeMap<String, String> =
+            [("color.accent".to_string(), "#ffb000".to_string())].into();
+        assert!(validate_overrides(base, None, &ok).is_ok());
+
+        let unknown: BTreeMap<String, String> =
+            [("color.ghost".to_string(), "#000000".to_string())].into();
+        assert!(validate_overrides(base, None, &unknown).is_err(), "unknown path rejected");
+
+        let unsafe_val: BTreeMap<String, String> =
+            [("color.accent".to_string(), "red;}x{y:z".to_string())].into();
+        assert!(validate_overrides(base, None, &unsafe_val).is_err(), "unsafe value rejected");
+    }
+}
