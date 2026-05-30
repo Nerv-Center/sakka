@@ -18,11 +18,14 @@
 body {
     /* Local design tokens — referenced throughout so the palette lives in one
        place and the per-element rules stay readable. */
-    --tp-bg:      #0d100e;
-    --tp-bg-deep: #0a0d0b;   /* code blocks sit a notch below the page */
-    --tp-ink:     #cfe5d3;
-    --tp-accent:  #7fdc8a;
-    --tp-rule:    #1f3a25;
+    /* Consume the global theme tokens (which the editor customizes), falling
+       back to the terminal defaults when unset. Editing color.accent/paper/ink
+       in the theme editor flows through here into every rule below. */
+    --tp-bg:      var(--bg, #0d100e);
+    --tp-bg-deep: var(--card-bg, #0a0d0b);   /* code blocks sit a notch below the page */
+    --tp-ink:     var(--fg, #cfe5d3);
+    --tp-accent:  var(--accent, #7fdc8a);
+    --tp-rule:    var(--border, #1f3a25);
     --tp-dim:     #5a8c64;   /* the "> " continuation prompt */
     --tp-branch:  #c2a46a;   /* "on main" git-branch amber */
     --tp-dot:     #3a3a3a;   /* window-chrome dots */
