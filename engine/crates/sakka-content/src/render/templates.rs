@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use anyhow::{anyhow, Result};
@@ -25,7 +25,36 @@ impl TemplateEngine {
             // add_raw_template() validates inheritance immediately and fails if
             // a child is added before its parent. add_raw_templates() defers
             // chain resolution until all templates are loaded.
-            let mut templates = Vec::new();
+            //
+            // Template merging order: base first, then child — so child entries
+            // override base entries by rel-name key. BTreeMap is used so iteration
+            // order is deterministic (easier to reason about and test).
+            let mut template_map: BTreeMap<String, String> = BTreeMap::new();
+
+            // If this theme inherits a base, load the base templates first.
+            if let Some(base_name) = theme_inherits(&theme_path) {
+                let base_path = themes_dir.join(&base_name);
+                if !base_path.exists() {
+                    return Err(anyhow!(
+                        "Theme '{}' inherits '{}' but base directory not found: {}",
+                        name,
+                        base_name,
+                        base_path.display()
+                    ));
+                }
+                for path in collect_html_files(&base_path) {
+                    let rel = path
+                        .strip_prefix(&base_path)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let content = std::fs::read_to_string(&path)
+                        .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
+                    template_map.insert(rel, content);
+                }
+            }
+
+            // Walk the theme's own templates, overriding any base entries.
             for path in collect_html_files(&theme_path) {
                 let rel = path
                     .strip_prefix(&theme_path)
@@ -34,10 +63,12 @@ impl TemplateEngine {
                     .replace('\\', "/");
                 let content = std::fs::read_to_string(&path)
                     .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
-                templates.push((rel, content));
+                template_map.insert(rel, content);
             }
+
             let mut tera = Tera::default();
-            let refs: Vec<(&str, &str)> = templates.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
+            let refs: Vec<(&str, &str)> =
+                template_map.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
             tera.add_raw_templates(refs)
                 .map_err(|e| anyhow!("Failed to load templates in theme '{}': {}", name, e))?;
 
@@ -61,6 +92,21 @@ impl TemplateEngine {
             .map(|t| t.get_template_names().any(|n| n == template))
             .unwrap_or(false)
     }
+}
+
+/// Read a theme's parent from `<theme_dir>/theme.toml`'s `inherits` key, if any.
+///
+/// Returns `None` when the file is absent, unreadable, unparseable, or has no
+/// `inherits` key — i.e. a missing key is intentionally indistinguishable from
+/// a missing file so callers don't need to distinguish the cases.
+pub fn theme_inherits(theme_dir: &Path) -> Option<String> {
+    let toml_path = theme_dir.join("theme.toml");
+    let text = std::fs::read_to_string(&toml_path).ok()?;
+    #[derive(serde::Deserialize)]
+    struct Meta {
+        inherits: Option<String>,
+    }
+    toml::from_str::<Meta>(&text).ok()?.inherits
 }
 
 /// Recursively collect all `.html` files under a directory.
@@ -195,5 +241,163 @@ mod render_tests {
         assert!(out.contains("Kernel Notes"), "Kernel Notes missing");
         assert!(out.contains("Field Dispatch"), "Field Dispatch missing");
         assert!(out.contains("Codex of Azeroth"), "Codex of Azeroth missing");
+    }
+}
+
+#[cfg(test)]
+mod inheritance_tests {
+    use super::*;
+    use std::fs;
+    use tera::Context;
+
+    /// Build a temporary directory tree for theme inheritance tests.
+    ///
+    /// Layout created under `tmp_root`:
+    ///   base/home.html      → "BASE-HOME"
+    ///   base/shared.html    → "BASE-SHARED"
+    ///   child/theme.toml    → `inherits = "base"`
+    ///   child/shared.html   → "CHILD-SHARED"
+    fn setup_fixture(tmp_root: &std::path::Path) {
+        let base = tmp_root.join("base");
+        let child = tmp_root.join("child");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&child).unwrap();
+
+        fs::write(base.join("home.html"), "BASE-HOME").unwrap();
+        fs::write(base.join("shared.html"), "BASE-SHARED").unwrap();
+
+        fs::write(child.join("theme.toml"), "inherits = \"base\"\n").unwrap();
+        fs::write(child.join("shared.html"), "CHILD-SHARED").unwrap();
+    }
+
+    fn tmp_dir(suffix: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("sakka_theme_inherit_test_{suffix}_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    // ------------------------------------------------------------------
+    // theme_inherits
+
+    #[test]
+    fn theme_inherits_returns_some_for_child() {
+        let root = tmp_dir("inherits_child");
+        setup_fixture(&root);
+        let child_dir = root.join("child");
+        assert_eq!(theme_inherits(&child_dir), Some("base".to_string()));
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn theme_inherits_returns_none_for_base() {
+        let root = tmp_dir("inherits_base");
+        setup_fixture(&root);
+        let base_dir = root.join("base");
+        assert_eq!(theme_inherits(&base_dir), None);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn theme_inherits_returns_none_when_no_toml() {
+        let root = tmp_dir("inherits_no_toml");
+        let dir = root.join("bare");
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(theme_inherits(&dir), None);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    // ------------------------------------------------------------------
+    // load + render with inheritance
+
+    #[test]
+    fn inherited_template_falls_back_to_base() {
+        let root = tmp_dir("load_inherit");
+        setup_fixture(&root);
+
+        let engine = TemplateEngine::load(&root, &["base", "child"])
+            .expect("load should succeed");
+        let ctx = Context::new();
+
+        // child has no home.html — must fall back to base's copy.
+        let out = engine
+            .render("child", "home.html", &ctx)
+            .expect("render child/home.html should succeed");
+        assert_eq!(out.trim(), "BASE-HOME", "child should inherit home.html from base");
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn child_template_overrides_base() {
+        let root = tmp_dir("load_override");
+        setup_fixture(&root);
+
+        let engine = TemplateEngine::load(&root, &["base", "child"])
+            .expect("load should succeed");
+        let ctx = Context::new();
+
+        // child has its own shared.html — it must win over base's copy.
+        let out = engine
+            .render("child", "shared.html", &ctx)
+            .expect("render child/shared.html should succeed");
+        assert_eq!(out.trim(), "CHILD-SHARED", "child's shared.html must override base");
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn base_theme_is_unaffected_by_inheritance() {
+        let root = tmp_dir("load_base_unchanged");
+        setup_fixture(&root);
+
+        let engine = TemplateEngine::load(&root, &["base", "child"])
+            .expect("load should succeed");
+        let ctx = Context::new();
+
+        // base loads its own templates; child's overrides must not bleed back.
+        let out = engine
+            .render("base", "shared.html", &ctx)
+            .expect("render base/shared.html should succeed");
+        assert_eq!(out.trim(), "BASE-SHARED", "base must not be affected by child's override");
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn child_has_template_from_base() {
+        let root = tmp_dir("has_template_inherit");
+        setup_fixture(&root);
+
+        let engine = TemplateEngine::load(&root, &["base", "child"])
+            .expect("load should succeed");
+
+        // home.html is registered for child (inherited from base).
+        assert!(
+            engine.has_template("child", "home.html"),
+            "child should report home.html as available (inherited)"
+        );
+        // shared.html is registered for child (own file).
+        assert!(
+            engine.has_template("child", "shared.html"),
+            "child should report shared.html as available (own)"
+        );
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn missing_base_dir_returns_error() {
+        let root = tmp_dir("missing_base");
+        // Create only child with an inherits pointing to a non-existent base.
+        let child = root.join("child");
+        fs::create_dir_all(&child).unwrap();
+        fs::write(child.join("theme.toml"), "inherits = \"ghost-base\"\n").unwrap();
+        fs::write(child.join("page.html"), "CHILD").unwrap();
+
+        let result = TemplateEngine::load(&root, &["child"]);
+        assert!(result.is_err(), "load must fail when inherited base dir is missing");
+
+        fs::remove_dir_all(&root).ok();
     }
 }
