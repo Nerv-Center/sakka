@@ -31,8 +31,9 @@ fn main() {
     // The frontend (`web/dist/`) must be built BEFORE `cargo build --release`
     // so RustEmbed can pick it up. The build script no longer auto-runs the
     // frontend build — that responsibility moved to CI (test-web step does
-    // `pnpm run build`) and to local dev workflows (`devrun.py` or
-    // `cd web && pnpm run build` before a release build).
+    // `pnpm run build`) and to local dev workflows (`just dev` /
+    // `just release` invoke `scripts/_dev.py` which runs the frontend build
+    // first, or `cd web && pnpm run build` manually before a release build).
     //
     // We keep a stub fallback so debug builds + release builds without a
     // pre-built frontend still compile. The stub serves as a clear signal

@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Sakka dev runner: build + start backend + Vite HMR (or static mode).
+
+Usage:
+    python scripts/_dev.py --profile debug --port 4444
+    python scripts/_dev.py --profile release --port 4444
+    python scripts/_dev.py --profile release --static --port 4444
+
+Workflow:
+    1. Kill any existing sakka backend and Vite processes (stale state).
+    2. Ensure tinymist is installed (pinned version).
+    3. Build the web frontend (pnpm run build).
+    4. Build the backend (cargo build [--release]).
+    5. Start the backend as a detached process, logging to sakka.log.
+    6. Either start Vite HMR (default) or report static mode (--static).
+
+Ctrl+C in HMR mode tears down both Vite and the backend.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import IO
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent
+ENGINE_DIR = REPO_ROOT / "engine"
+WEB_DIR = REPO_ROOT / "web"
+VITE_PORT = "5173"
+
+
+def find_binary(profile: str) -> Path:
+    """Find the built binary using cargo metadata. profile = 'debug' or 'release'."""
+    try:
+        result = subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--no-deps"],
+            capture_output=True, text=True, cwd=ENGINE_DIR,
+        )
+        meta = json.loads(result.stdout)
+        target_dir = Path(meta["target_directory"])
+    except Exception:
+        target_dir = ENGINE_DIR / "target"
+
+    ext = ".exe" if sys.platform == "win32" else ""
+    return target_dir / profile / f"sakka{ext}"
+
+
+def build_frontend() -> None:
+    """Build CMS frontend (pnpm run build). Exits on failure."""
+    print("Building CMS frontend...")
+    pnpm = "pnpm.cmd" if sys.platform == "win32" else "pnpm"
+    result = subprocess.run([pnpm, "run", "build"], cwd=WEB_DIR)
+    if result.returncode != 0:
+        print("CMS build failed!")
+        sys.exit(1)
+    print("CMS frontend built")
+
+
+def build_backend(profile: str) -> None:
+    """Build backend binary. profile = 'debug' or 'release'."""
+    cmd = ["cargo", "build"]
+    if profile == "release":
+        cmd.append("--release")
+    print(f"Building backend ({profile})...")
+    result = subprocess.run(cmd, cwd=ENGINE_DIR)
+    if result.returncode != 0:
+        print("Build failed!")
+        sys.exit(1)
+    print(f"Backend built ({profile})")
+
+
+def start_server(binary: Path, port: str) -> tuple[subprocess.Popen[bytes], Path]:
+    """Start the sakka server as a detached process."""
+    log_path = REPO_ROOT / "sakka.log"
+    log_file: IO[str] = open(log_path, "w")
+    log_file.write(f"=== sakka started at {datetime.datetime.now().isoformat()} ===\n")
+    log_file.flush()
+
+    env = os.environ.copy()
+    env.setdefault("RUST_LOG", "info")
+
+    if sys.platform == "win32":
+        # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        proc: subprocess.Popen[bytes] = subprocess.Popen(
+            [str(binary), "serve", "--port", port],
+            cwd=ENGINE_DIR, stdout=log_file, stderr=log_file, env=env,
+            creationflags=0x00000008 | 0x00000200,
+        )
+    else:
+        proc = subprocess.Popen(
+            [str(binary), "serve", "--port", port],
+            cwd=ENGINE_DIR, stdout=log_file, stderr=log_file, env=env,
+            start_new_session=True,
+        )
+
+    time.sleep(1)
+    if proc.poll() is not None:
+        print(f"ERROR: Server exited with code {proc.returncode}")
+        print(f"Check {log_path} for details")
+        sys.exit(1)
+
+    return proc, log_path
+
+
+def start_vite() -> subprocess.Popen[bytes]:
+    """Start Vite dev server in the same terminal."""
+    vite_bin = WEB_DIR / "node_modules" / ".bin" / "vite"
+    if sys.platform == "win32":
+        vite_bin = vite_bin.with_suffix(".cmd")
+
+    proc: subprocess.Popen[bytes] = subprocess.Popen([str(vite_bin)], cwd=WEB_DIR)
+    time.sleep(2)
+    return proc
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Sakka dev runner.")
+    parser.add_argument("--profile", required=True, choices=["debug", "release"])
+    parser.add_argument("--port", type=str, default="4444")
+    parser.add_argument(
+        "--static", action="store_true",
+        help="Bake frontend into binary, no Vite",
+    )
+    args = parser.parse_args()
+
+    # 1. Kill stale state
+    subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "_processes.py"), "kill", "all"],
+        check=False,
+    )
+
+    # 2. Ensure tinymist
+    subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "_tinymist.py")],
+        check=False,
+    )
+
+    # 3. Build frontend
+    build_frontend()
+
+    # 4. Build backend
+    build_backend(args.profile)
+
+    binary = find_binary(args.profile)
+    if not binary.is_file():
+        print(f"ERROR: Binary not found at {binary}")
+        sys.exit(1)
+
+    # 5. Start server
+    proc, log_path = start_server(binary, args.port)
+    print(f"\nsakka running (PID {proc.pid}) on port {args.port}")
+    print(f"  Site: http://localhost:{args.port}/")
+    print(f"  Log:  {log_path}")
+
+    # 6. HMR or static
+    if args.static:
+        print("\n--- STATIC MODE (production-like) ---")
+        print(f"  CMS:  http://localhost:{args.port}/_kanri/")
+        print("\nStop: just kill")
+    else:
+        print("\n--- Starting Vite HMR ---")
+        print(f"  CMS will be at http://localhost:{VITE_PORT}/_kanri/")
+        print("  Press Ctrl+C to stop everything\n")
+
+        vite_proc = start_vite()
+        try:
+            vite_proc.wait()
+        except KeyboardInterrupt:
+            print("\n\nShutting down...")
+            vite_proc.terminate()
+            subprocess.run(
+                [sys.executable, str(SCRIPT_DIR / "_processes.py"), "kill", "server"],
+                check=False,
+            )
+            print("Done.")
+
+
+if __name__ == "__main__":
+    main()
