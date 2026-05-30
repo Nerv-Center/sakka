@@ -194,6 +194,12 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/spaces', redirect: '/admin/spaces' },
   { path: '/trash', redirect: '/admin/trash' },
   { path: '/themes', redirect: '/admin/themes' },
+  // Sub-paths too: /themes/:slug(/...) -> /admin/themes/:slug(/...) so legacy
+  // theme links (ThemesPage cards, component/space editors) resolve.
+  {
+    path: '/themes/:pathMatch(.*)*',
+    redirect: (to) => `/admin/themes/${(to.params.pathMatch as string[]).join('/')}`,
+  },
   { path: '/layout', redirect: '/admin/layout' },
   { path: '/snippets', redirect: '/admin/snippets' },
   { path: '/pages', redirect: '/admin/pages' },
