@@ -1,0 +1,371 @@
+//! Theme manifest (`theme.toml`) — a theme's identity, inheritance, and the
+//! surface the editor is allowed to adapt.
+//!
+//! A theme is **base + delta + manifest**: the manifest names the parent it
+//! inherits from, points at the DTCG token file holding its values, and
+//! declares *which* of those tokens the editor exposes (and how) plus any
+//! curated presets. The values live in `tokens.json` (see [`super::tokens`]);
+//! this file is the thin "what's editable" contract on top of them.
+//!
+//! Two entry points with deliberately different strictness:
+//! - [`ThemeManifest::load`] is **strict** — a present-but-malformed
+//!   `theme.toml` is an error. Use it where validation matters (build-time
+//!   identity resolution, untrusted import).
+//! - [`super::templates::theme_inherits`] is **lenient** — it only needs the
+//!   `inherits` key and treats any failure as "no parent", so a broken
+//!   manifest degrades to no-inheritance rather than aborting a lookup.
+//!
+//! `#[serde(deny_unknown_fields)]` throughout: an imported manifest carrying
+//! keys this engine doesn't model is rejected, not silently accepted — the
+//! default-deny posture the theme system needs once imports are untrusted.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The default DTCG token filename, relative to the theme directory.
+pub const DEFAULT_TOKENS_FILE: &str = "tokens.json";
+
+/// A theme's `theme.toml` — its identity, inheritance, and editable surface.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeManifest {
+    /// Human-readable theme name. Falls back to the directory name when absent.
+    #[serde(default)]
+    pub name: Option<String>,
+
+    /// Parent theme this one inherits from (the base in the base + delta
+    /// model). Absent for a root theme like `vanilla-base`.
+    #[serde(default)]
+    pub inherits: Option<String>,
+
+    /// Path to the DTCG token file, relative to the theme directory. Defaults
+    /// to `tokens.json` (see [`ThemeManifest::tokens_file`]).
+    #[serde(default)]
+    pub tokens: Option<String>,
+
+    /// Which tokens the editor exposes and how to render each control. Keys are
+    /// dotted token paths (e.g. `color.accent`) matching the token file's
+    /// flattened paths. An empty map means "nothing editable".
+    #[serde(default)]
+    pub editable: BTreeMap<String, EditableToken>,
+
+    /// Curated token bundles the editor offers as one-click presets (e.g. a
+    /// theme's three sanctioned palettes).
+    #[serde(default)]
+    pub presets: Vec<Preset>,
+
+    /// The hub-card representation this theme ships.
+    #[serde(default)]
+    pub card: Option<CardSpec>,
+
+    /// Authoring metadata (author, license, preview image, ...).
+    #[serde(default)]
+    pub meta: Option<ThemeMeta>,
+}
+
+/// One editable token: which control the editor renders and its constraints.
+///
+/// The [`control`](EditableToken::control) kind drives which of the optional
+/// fields are meaningful — `options` for [`ControlKind::Select`];
+/// `min`/`max`/`step` for [`ControlKind::Range`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditableToken {
+    /// The control the editor renders for this token.
+    pub control: ControlKind,
+
+    /// Optional human label; falls back to the token path when absent.
+    #[serde(default)]
+    pub label: Option<String>,
+
+    /// For `select`: the allowed values (a curated palette / font-pairing set).
+    /// Ignored by other controls.
+    #[serde(default)]
+    pub options: Vec<String>,
+
+    /// For `range`: inclusive minimum (a CSS dimension string, e.g. `"0"`).
+    #[serde(default)]
+    pub min: Option<String>,
+
+    /// For `range`: inclusive maximum (a CSS dimension string, e.g. `"24px"`).
+    #[serde(default)]
+    pub max: Option<String>,
+
+    /// For `range`: step increment (a CSS dimension string, e.g. `"1px"`).
+    #[serde(default)]
+    pub step: Option<String>,
+}
+
+/// The kind of control the editor renders for an editable token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ControlKind {
+    /// A color picker (DTCG `color` tokens).
+    Color,
+    /// A dropdown constrained to `options` (curated palettes / font pairings).
+    Select,
+    /// A numeric slider bounded by `min`/`max`/`step` (dimensions).
+    Range,
+    /// A free-text field (e.g. the `ornament` glyph).
+    Text,
+    /// An on/off switch (boolean-ish enum tokens).
+    Toggle,
+}
+
+/// A curated bundle of token overrides applied as a single one-click preset.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Preset {
+    /// Display name (e.g. `"Amber"`).
+    pub name: String,
+    /// Token-path → value overrides this preset applies over the base tokens.
+    pub tokens: BTreeMap<String, String>,
+}
+
+/// How a theme represents itself as a hub card.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CardSpec {
+    /// Template partial (relative to the theme's templates) that renders this
+    /// theme's card on the hub. Resolved through theme inheritance like any
+    /// other template.
+    #[serde(default)]
+    pub partial: Option<String>,
+}
+
+/// Authoring metadata about a theme — informational, not load-bearing.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeMeta {
+    /// Theme author / attribution.
+    #[serde(default)]
+    pub author: Option<String>,
+    /// SPDX-style license identifier for the theme's own assets.
+    #[serde(default)]
+    pub license: Option<String>,
+    /// One-line description shown in pickers.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Preview image path, relative to the theme directory.
+    #[serde(default)]
+    pub preview: Option<String>,
+    /// Theme version string.
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+impl ThemeManifest {
+    /// Strictly load `<theme_dir>/theme.toml`.
+    ///
+    /// Returns `Ok(None)` when the file is absent (a root theme with no
+    /// manifest), `Ok(Some(_))` when it parses, and `Err` when the file is
+    /// present but unreadable or malformed. The strictness is the point: this
+    /// is the validating entry point (build-time identity, future import).
+    pub fn load(theme_dir: &Path) -> Result<Option<ThemeManifest>> {
+        let toml_path = theme_dir.join("theme.toml");
+        let text = match std::fs::read_to_string(&toml_path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(anyhow::Error::new(e)
+                    .context(format!("reading theme manifest {}", toml_path.display())))
+            }
+        };
+        let manifest: ThemeManifest = toml::from_str(&text)
+            .with_context(|| format!("parsing theme manifest {}", toml_path.display()))?;
+        Ok(Some(manifest))
+    }
+
+    /// The DTCG token filename for this theme (the `tokens` field, or
+    /// [`DEFAULT_TOKENS_FILE`] when unset).
+    pub fn tokens_file(&self) -> &str {
+        self.tokens.as_deref().unwrap_or(DEFAULT_TOKENS_FILE)
+    }
+
+    /// The JSON Schema for the manifest format, derived from these types.
+    ///
+    /// The single source of truth for validation: the web editor (ajv /
+    /// FormKit) and untrusted-import checks consume this rather than
+    /// re-describing the shape by hand, so the contract can't drift from the
+    /// Rust types it validates against.
+    pub fn json_schema() -> serde_json::Value {
+        serde_json::to_value(schemars::schema_for!(ThemeManifest))
+            .expect("ThemeManifest JSON Schema is always serializable")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn tmp_dir(suffix: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("sakka_manifest_test_{suffix}_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn load_returns_none_when_absent() {
+        let dir = tmp_dir("absent");
+        assert!(ThemeManifest::load(&dir).unwrap().is_none());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_parses_minimal_inherits_only() {
+        let dir = tmp_dir("minimal");
+        fs::write(dir.join("theme.toml"), "inherits = \"vanilla-base\"\n").unwrap();
+        let m = ThemeManifest::load(&dir).unwrap().expect("should parse");
+        assert_eq!(m.inherits.as_deref(), Some("vanilla-base"));
+        assert_eq!(m.name, None);
+        assert_eq!(m.tokens_file(), "tokens.json");
+        assert!(m.editable.is_empty());
+        assert!(m.presets.is_empty());
+        assert!(m.card.is_none());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_parses_full_surface() {
+        let dir = tmp_dir("full");
+        let toml = r##"
+name = "Terminal"
+inherits = "vanilla-base"
+tokens = "tokens.json"
+
+[editable]
+"color.accent" = { control = "color", label = "Phosphor" }
+"type.font-body" = { control = "select", options = ["Space Grotesk", "Inter"] }
+"dimension.radius" = { control = "range", min = "0", max = "24px", step = "1px" }
+"ornament.glyph" = { control = "text" }
+
+[[presets]]
+name = "Amber"
+tokens = { "color.accent" = "#ffb000", "color.paper" = "#0d0a06" }
+
+[card]
+partial = "partials/cards/card_terminal.html"
+
+[meta]
+author = "Sakka"
+description = "A green-phosphor terminal identity."
+"##;
+        fs::write(dir.join("theme.toml"), toml).unwrap();
+        let m = ThemeManifest::load(&dir).unwrap().expect("should parse");
+
+        assert_eq!(m.name.as_deref(), Some("Terminal"));
+        assert_eq!(m.editable.len(), 4);
+
+        let accent = &m.editable["color.accent"];
+        assert_eq!(accent.control, ControlKind::Color);
+        assert_eq!(accent.label.as_deref(), Some("Phosphor"));
+
+        let font = &m.editable["type.font-body"];
+        assert_eq!(font.control, ControlKind::Select);
+        let opts: Vec<&str> = font.options.iter().map(String::as_str).collect();
+        assert_eq!(opts, vec!["Space Grotesk", "Inter"]);
+
+        let radius = &m.editable["dimension.radius"];
+        assert_eq!(radius.control, ControlKind::Range);
+        assert_eq!(radius.max.as_deref(), Some("24px"));
+
+        assert_eq!(m.presets.len(), 1);
+        assert_eq!(m.presets[0].name, "Amber");
+        assert_eq!(m.presets[0].tokens["color.accent"], "#ffb000");
+
+        assert_eq!(
+            m.card.unwrap().partial.as_deref(),
+            Some("partials/cards/card_terminal.html")
+        );
+        assert_eq!(m.meta.unwrap().author.as_deref(), Some("Sakka"));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_rejects_unknown_top_level_field() {
+        let dir = tmp_dir("unknown_field");
+        fs::write(dir.join("theme.toml"), "inherits = \"base\"\nbogus = true\n").unwrap();
+        let err = ThemeManifest::load(&dir).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("bogus"),
+            "error should name the unknown field: {err:#}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_rejects_unknown_control_kind() {
+        let dir = tmp_dir("bad_control");
+        fs::write(
+            dir.join("theme.toml"),
+            "[editable]\n\"color.accent\" = { control = \"rainbow\" }\n",
+        )
+        .unwrap();
+        assert!(
+            ThemeManifest::load(&dir).is_err(),
+            "unknown control kind must be rejected"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_rejects_malformed_toml() {
+        let dir = tmp_dir("malformed");
+        fs::write(dir.join("theme.toml"), "this is = = not toml\n").unwrap();
+        assert!(ThemeManifest::load(&dir).is_err());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn scaffold_terminal_manifest_is_valid() {
+        // Load the *shipped* terminal theme.toml, not a synthetic fixture, so a
+        // typo in the real manifest fails here rather than silently disabling
+        // the terminal identity's editable surface at runtime.
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let terminal_dir =
+            std::path::Path::new(manifest_dir).join("../../scaffold/themes/terminal");
+        let m = ThemeManifest::load(&terminal_dir)
+            .expect("terminal theme.toml must be a valid manifest")
+            .expect("terminal theme.toml must exist");
+
+        assert_eq!(m.name.as_deref(), Some("Terminal"));
+        assert_eq!(m.inherits.as_deref(), Some("vanilla-base"));
+
+        // Declares a palette the editor can recolour.
+        assert_eq!(m.editable["color.accent"].control, ControlKind::Color);
+        // Curated one-click palettes are present.
+        assert!(m.presets.iter().any(|p| p.name == "Amber"));
+        // Ships a hub-card representation.
+        assert!(m.card.and_then(|c| c.partial).is_some());
+    }
+
+    #[test]
+    fn json_schema_describes_manifest() {
+        let schema = ThemeManifest::json_schema();
+        let s = serde_json::to_string(&schema).unwrap();
+
+        // Every documented top-level property must appear.
+        for key in ["name", "inherits", "tokens", "editable", "presets", "card", "meta"] {
+            assert!(s.contains(&format!("\"{key}\"")), "schema must mention `{key}`");
+        }
+        // The control-kind enum must surface its lowercase variants.
+        for kind in ["color", "select", "range", "text", "toggle"] {
+            assert!(
+                s.contains(&format!("\"{kind}\"")),
+                "schema must enumerate control `{kind}`"
+            );
+        }
+        // deny_unknown_fields → additionalProperties: false (compact form).
+        assert!(
+            s.contains("\"additionalProperties\":false"),
+            "manifest schema must forbid unknown fields"
+        );
+    }
+}

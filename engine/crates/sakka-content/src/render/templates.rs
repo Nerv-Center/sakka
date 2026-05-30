@@ -99,14 +99,15 @@ impl TemplateEngine {
 /// Returns `None` when the file is absent, unreadable, unparseable, or has no
 /// `inherits` key — i.e. a missing key is intentionally indistinguishable from
 /// a missing file so callers don't need to distinguish the cases.
+///
+/// Deliberately lenient: a malformed manifest degrades to "no parent" rather
+/// than aborting template loading. The strict, validating loader that *does*
+/// surface manifest errors is [`super::manifest::ThemeManifest::load`].
 pub fn theme_inherits(theme_dir: &Path) -> Option<String> {
-    let toml_path = theme_dir.join("theme.toml");
-    let text = std::fs::read_to_string(&toml_path).ok()?;
-    #[derive(serde::Deserialize)]
-    struct Meta {
-        inherits: Option<String>,
-    }
-    toml::from_str::<Meta>(&text).ok()?.inherits
+    super::manifest::ThemeManifest::load(theme_dir)
+        .ok()
+        .flatten()
+        .and_then(|m| m.inherits)
 }
 
 /// Recursively collect all `.html` files under a directory.

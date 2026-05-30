@@ -1,2 +1,35 @@
 name = "Terminal"
 inherits = "vanilla-base"
+
+# The surface the editor may adapt. "Adapt, don't author": recolour the
+# phosphor palette, swap the prose font, change the prompt glyph — never the
+# terminal's structure (window chrome, prompts, `#` headings live in the CSS).
+[editable]
+"color.accent" = { control = "color", label = "Phosphor" }
+"color.paper" = { control = "color", label = "Screen" }
+"color.ink" = { control = "color", label = "Text" }
+"type.font-body" = { control = "select", label = "Body font", options = ["Space Grotesk", "Inter", "IBM Plex Sans"] }
+"ornament.glyph" = { control = "text", label = "Prompt glyph" }
+"dimension.radius" = { control = "range", label = "Corner radius", min = "0", max = "16px", step = "1px" }
+
+# One-click CRT palettes. Each rebinds the three core colours; the rest of the
+# identity (mono display, prompts, chrome) is unchanged.
+[[presets]]
+name = "Phosphor Green"
+tokens = { "color.accent" = "#7fdc8a", "color.paper" = "#0d100e", "color.ink" = "#cfe5d3" }
+
+[[presets]]
+name = "Amber"
+tokens = { "color.accent" = "#ffb000", "color.paper" = "#0d0a06", "color.ink" = "#f0d8a8" }
+
+[[presets]]
+name = "IBM Blue"
+tokens = { "color.accent" = "#6db3f2", "color.paper" = "#0a0e14", "color.ink" = "#cfe0f5" }
+
+# This theme's hub-card representation (resolved via inheritance from the base).
+[card]
+partial = "partials/cards/card_terminal.html"
+
+[meta]
+author = "Sakka"
+description = "Green-phosphor terminal — window chrome, prompts, monospace headings."
