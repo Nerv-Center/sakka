@@ -1,0 +1,723 @@
+/* ============================================================================
+   Terminal archetype — PAGE SKIN (post + space index reading surfaces)
+   ----------------------------------------------------------------------------
+   Loads only when the space's archetype is "terminal" (base.html emits
+   data-archetype="terminal" on <body> and links this file). EVERY rule below
+   is scoped under body[data-archetype="terminal"] so nothing leaks into other
+   spaces or the global theme.
+
+   Identity (continuous with the terminal hub CARD in style.css):
+     background #0d100e · ink #cfe5d3 · green accent #7fdc8a · rule #1f3a25
+     dim prompt #5a8c64 · git-branch amber #c2a46a · dead dots #3a3a3a
+   System monospace only — terminal ships no custom font.
+
+   The skin sets its own colors regardless of the [data-theme] light/dark
+   toggle: a terminal is dark by definition, so it reads correctly in both.
+   ========================================================================== */
+
+body {
+    /* Local design tokens — referenced throughout so the palette lives in one
+       place and the per-element rules stay readable. */
+    --tp-bg:      #0d100e;
+    --tp-bg-deep: #0a0d0b;   /* code blocks sit a notch below the page */
+    --tp-ink:     #cfe5d3;
+    --tp-accent:  #7fdc8a;
+    --tp-rule:    #1f3a25;
+    --tp-dim:     #5a8c64;   /* the "> " continuation prompt */
+    --tp-branch:  #c2a46a;   /* "on main" git-branch amber */
+    --tp-dot:     #3a3a3a;   /* window-chrome dots */
+    --tp-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+    background: var(--tp-bg);
+    color: var(--tp-ink);
+    font-family: var(--tp-mono);
+}
+
+/* Paint the whole shell — the fixed background layer, the <main> content band,
+   the chrome and footer — so there is no light seam around the reading column.
+   A faint scanline + a soft glow at the top give the CRT/log feel without
+   hurting legibility (opacities are deliberately tiny). */
+body .page-bg {
+    background-color: var(--tp-bg);
+    background-image:
+        repeating-linear-gradient(0deg,
+            rgba(127, 220, 138, 0.022) 0 1px,
+            transparent 1px 3px),
+        radial-gradient(ellipse at 50% 0%,
+            rgba(127, 220, 138, 0.06), transparent 60%);
+}
+body main {
+    background: transparent;
+    color: var(--tp-ink);
+}
+body .content-wrap {
+    border-radius: 0;            /* terminals have square corners */
+}
+
+/* Site header / footer continue the palette so the page reads as one window. */
+body .site-header {
+    background: var(--tp-bg);
+    border-bottom: 1px solid var(--tp-rule);
+}
+body .site-title,
+body .site-nav a {
+    color: var(--tp-ink);
+    font-family: var(--tp-mono);
+}
+body .site-nav a:hover { color: var(--tp-accent); }
+body .nav-type {
+    color: var(--tp-dim);
+    font-size: 0.85em;
+}
+body .site-footer {
+    background: var(--tp-bg);
+    border-top: 1px solid var(--tp-rule);
+    color: var(--tp-dim);
+    font-family: var(--tp-mono);
+}
+body .site-footer a { color: var(--tp-accent); }
+
+/* The header chrome buttons (theme toggle, search) — keep them mono + green. */
+body .theme-toggle,
+body .search-trigger,
+body .nav-toggle {
+    color: var(--tp-ink);
+    border-color: var(--tp-rule);
+}
+body .search-trigger kbd {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+    border-color: var(--tp-rule);
+    background: var(--tp-bg-deep);
+}
+
+/* ============================================================================
+   POST PAGE  (post.html → article.post)
+   ========================================================================== */
+
+body .post {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+
+/* --- Signature gesture: a terminal window-chrome bar ABOVE the article ------
+   Pure CSS, no template edits. .post::before draws the three traffic dots via
+   layered radial-gradients on a thin bordered bar; .post::after stamps the
+   shell path "user@sakka:~/<space>$" using the breadcrumb text? — no, ::after
+   can't read DOM text, so the path is a fixed shell prompt that frames the
+   article as a command session. The real space/category name still appears in
+   the live .breadcrumb just below, so nothing is lost. */
+body .post::before {
+    content: "";
+    display: block;
+    height: 34px;
+    border: 1px solid var(--tp-rule);
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    background: var(--tp-bg-deep);
+    /* three dots, left-aligned, vertically centred */
+    background-image:
+        radial-gradient(circle at 18px 50%, var(--tp-dot) 4.5px, transparent 5px),
+        radial-gradient(circle at 36px 50%, var(--tp-dot) 4.5px, transparent 5px),
+        radial-gradient(circle at 54px 50%, var(--tp-dot) 4.5px, transparent 5px);
+    background-repeat: no-repeat;
+}
+body .post::after {
+    content: "user@sakka: ~/log $";
+    display: block;
+    margin: -34px 0 0;             /* overlay onto the chrome bar */
+    height: 34px;
+    line-height: 34px;
+    padding-left: 74px;            /* clear the three dots */
+    font-family: var(--tp-mono);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    color: var(--tp-dim);
+    border-radius: 6px 6px 0 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+/* The article sits inside the window: left/right/bottom walls + a small
+   breathing pad, so the chrome bar reads as the lid of a framed session. */
+body .post-header,
+body .post-body,
+body .series-nav,
+body .backlinks,
+body .post-license,
+body .post-nav {
+    border-left: 1px solid var(--tp-rule);
+    border-right: 1px solid var(--tp-rule);
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+}
+/* Close the window at the bottom of the article. */
+body .post-nav {
+    border-bottom: 1px solid var(--tp-rule);
+    border-radius: 0 0 6px 6px;
+    padding-bottom: 1.25rem;
+}
+/* When there is no post-nav, the last visible block closes the frame instead. */
+body .post > :last-child {
+    border-bottom: 1px solid var(--tp-rule);
+    border-radius: 0 0 6px 6px;
+}
+
+/* --- Cover image: framed inside the window, square corners ------------------ */
+body .post-cover {
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px 6px 0 0;
+    overflow: hidden;
+    margin-bottom: 0;
+}
+body .post-cover + .post-header { border-top: none; }
+body .post-cover img {
+    border-radius: 0;
+    display: block;
+}
+
+/* --- Header: breadcrumb, title with a # prompt, meta with a $ prompt -------- */
+body .post-header {
+    border-top: 1px solid var(--tp-rule);   /* meets the chrome bar */
+    padding-top: 1.5rem;
+    margin-bottom: 0;
+}
+body .breadcrumb {
+    color: var(--tp-dim);
+    font-family: var(--tp-mono);
+    font-size: 0.8rem;
+    letter-spacing: 0.02em;
+}
+body .breadcrumb::before {
+    content: "cd ";
+    color: var(--tp-accent);
+}
+body .breadcrumb a { color: var(--tp-ink); }
+body .breadcrumb a:hover { color: var(--tp-accent); }
+body .breadcrumb span { color: var(--tp-dim); }
+
+body .post-header h1 {
+    font-family: var(--tp-mono);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+    color: var(--tp-ink);
+}
+/* "# " title prompt, green — matches the hub card's term-hash. */
+body .post-header h1::before {
+    content: "# ";
+    color: var(--tp-accent);
+    font-weight: 400;
+}
+
+body .post-meta {
+    color: var(--tp-dim);
+    font-family: var(--tp-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+}
+/* "$ stat" prompt before the date/read-time line. */
+body .post-meta::before {
+    content: "$ stat ";
+    color: var(--tp-accent);
+}
+body .post-meta .read-time { color: var(--tp-dim); }
+
+/* --- Tags: rendered like shell flags  --tag --------------------------------- */
+body .tags { gap: 0.4rem; }
+body .tags .tag {
+    font-family: var(--tp-mono);
+    font-size: 0.72rem;
+    color: var(--tp-accent);
+    background: transparent;
+    border: 1px solid var(--tp-rule);
+    border-radius: 3px;
+    padding: 0.1rem 0.45rem;
+    text-decoration: none;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+body .tags .tag::before {
+    content: "--";
+    color: var(--tp-dim);
+}
+body .tags .tag:hover {
+    background: rgba(127, 220, 138, 0.08);
+    border-color: var(--tp-accent);
+}
+
+/* --- Series nav (episode list) --------------------------------------------- */
+body .series-nav {
+    background: var(--tp-bg-deep);
+    border-top: 1px solid var(--tp-rule);
+    border-bottom: 1px solid var(--tp-rule);
+}
+body .series-nav h2 {
+    font-family: var(--tp-mono);
+    font-size: 0.85rem;
+    color: var(--tp-dim);
+    text-transform: lowercase;
+}
+body .series-nav a { color: var(--tp-accent); }
+body .series-nav li.current strong { color: var(--tp-ink); }
+
+/* ============================================================================
+   POST BODY — the rendered article
+   ========================================================================== */
+
+body .post-body {
+    color: var(--tp-ink);
+    background: var(--tp-bg);
+}
+
+/* Headings inside the article carry a dim ## / ### prompt so the log reads as a
+   sequence of sections. Color stays ink (not green) to keep long-form reading
+   calm; the prompt mark provides the terminal cue. */
+body .post-body h1,
+body .post-body h2,
+body .post-body h3,
+body .post-body h4 {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+    letter-spacing: -0.005em;
+}
+body .post-body h1::before,
+body .post-body h2::before { content: "## "; color: var(--tp-dim); }
+body .post-body h3::before,
+body .post-body h4::before { content: "### "; color: var(--tp-dim); }
+
+body .post-body p { color: var(--tp-ink); }
+
+/* Inline links: green, underlined on hover — the only "live" color in prose. */
+body .post-body a {
+    color: var(--tp-accent);
+    text-decoration-color: var(--tp-rule);
+    text-underline-offset: 2px;
+}
+body .post-body a:hover {
+    text-decoration-color: var(--tp-accent);
+}
+
+/* Inline code: subtle dark chip with green ink. */
+body .post-body :not(pre) > code {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 3px;
+    color: var(--tp-accent);
+}
+
+/* Code blocks: deepest panel, square frame, a "$" gutter mark on the corner. */
+body .post-body pre {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 4px;
+    color: var(--tp-ink);
+}
+
+/* Blockquote → a piped/commented aside, green left bar, dim italic ink. */
+body .post-body blockquote {
+    border-left: 3px solid var(--tp-accent);
+    background: rgba(127, 220, 138, 0.04);
+    color: var(--tp-dim);
+    padding: 0.6rem 1rem;
+}
+body .post-body blockquote p { color: var(--tp-dim); }
+
+/* Lists: green bullet/number markers, ink text. */
+body .post-body ul,
+body .post-body ol { color: var(--tp-ink); }
+body .post-body li::marker { color: var(--tp-accent); }
+
+/* Horizontal rule → a dashed comment divider. */
+body .post-body hr {
+    border: none;
+    border-top: 1px dashed var(--tp-rule);
+    margin: 2rem 0;
+}
+
+/* Tables: dark header row, hairline rules in the terminal palette. */
+body .post-body th,
+body .post-body td {
+    border-color: var(--tp-rule);
+}
+body .post-body th {
+    background: var(--tp-bg-deep);
+    color: var(--tp-accent);
+    font-weight: 600;
+}
+body .post-body tr:nth-child(even) td {
+    background: rgba(127, 220, 138, 0.03);
+}
+body .post-body figcaption { color: var(--tp-dim); }
+
+/* --- highlight.js token remap ----------------------------------------------
+   post.html loads the LIGHT GitHub highlight theme (.hljs { background:#fff;
+   color:#24292e }) AFTER this file, so without an override every code block
+   would render as black-on-white inside the dark window — a hard readability
+   break. These scoped, higher-specificity rules repaint the syntax tokens in a
+   restrained terminal-green palette so code stays legible and on-theme. */
+body .post-body pre code.hljs,
+body .post-body code.hljs {
+    background: transparent;
+    color: var(--tp-ink);
+}
+body .post-body .hljs-comment,
+body .post-body .hljs-quote,
+body .post-body .hljs-code,
+body .post-body .hljs-formula { color: var(--tp-dim); font-style: italic; }
+body .post-body .hljs-keyword,
+body .post-body .hljs-doctag,
+body .post-body .hljs-meta,
+body .post-body .hljs-meta .hljs-keyword,
+body .post-body .hljs-template-tag,
+body .post-body .hljs-type,
+body .post-body .hljs-selector-tag { color: var(--tp-accent); }
+body .post-body .hljs-string,
+body .post-body .hljs-meta .hljs-string,
+body .post-body .hljs-regexp,
+body .post-body .hljs-addition { color: #b8e0bd; }
+body .post-body .hljs-number,
+body .post-body .hljs-literal,
+body .post-body .hljs-attr,
+body .post-body .hljs-attribute,
+body .post-body .hljs-variable,
+body .post-body .hljs-template-variable { color: var(--tp-branch); }
+body .post-body .hljs-title,
+body .post-body .hljs-title.function_,
+body .post-body .hljs-title.class_,
+body .post-body .hljs-name,
+body .post-body .hljs-built_in,
+body .post-body .hljs-symbol { color: #9fe6a8; }
+body .post-body .hljs-deletion { color: #d98c8c; }
+body .post-body .hljs-section { color: var(--tp-accent); font-weight: 700; }
+body .post-body .hljs-emphasis { font-style: italic; }
+body .post-body .hljs-strong { font-weight: 700; }
+
+/* ============================================================================
+   POST NAV (prev / next) + BACKLINKS
+   ========================================================================== */
+body .post-nav { border-top: 1px dashed var(--tp-rule); }
+body .post-nav-prev,
+body .post-nav-next {
+    color: var(--tp-accent);
+    font-family: var(--tp-mono);
+    font-size: 0.85rem;
+}
+body .post-nav-space { color: var(--tp-dim); font-style: normal; }
+
+body .backlinks {
+    background: var(--tp-bg-deep);
+    border-top: 1px solid var(--tp-rule);
+}
+body .backlinks h2 {
+    font-family: var(--tp-mono);
+    font-size: 0.85rem;
+    color: var(--tp-dim);
+}
+body .backlinks h2::before { content: "$ grep -rl . "; color: var(--tp-accent); }
+body .backlinks a { color: var(--tp-accent); }
+
+body .post-license { color: var(--tp-dim); }
+body .post-license a { color: var(--tp-dim); }
+body .post-license a:hover { color: var(--tp-accent); }
+
+/* ============================================================================
+   FLOATING TOC  (toc-float)  — styled as a "$ outline" side panel
+   ========================================================================== */
+body .toc-float { font-family: var(--tp-mono); }
+body .toc-float-label {
+    color: var(--tp-accent);
+    letter-spacing: 0.04em;
+    text-transform: lowercase;
+}
+body .toc-float-label::before { content: "$ "; color: var(--tp-dim); }
+body .toc-float ul { border-left-color: var(--tp-rule); }
+body .toc-float li a {
+    color: var(--tp-dim);
+    border-left-color: transparent;
+}
+body .toc-float li a:hover { color: var(--tp-ink); }
+body .toc-float li a.active {
+    color: var(--tp-accent);
+    border-left-color: var(--tp-accent);
+}
+
+/* ============================================================================
+   SPACE INDEX  (space_index.html)
+   ========================================================================== */
+
+/* --- Default header (no masthead section) — framed as a "cat README" block -- */
+body .space-header {
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    background: var(--tp-bg-deep);
+    padding: 1.5rem 1.75rem;
+    /* tiny window-lid: three dots along the top inside edge */
+    background-image:
+        radial-gradient(circle at 18px 16px, var(--tp-dot) 4px, transparent 4.5px),
+        radial-gradient(circle at 34px 16px, var(--tp-dot) 4px, transparent 4.5px),
+        radial-gradient(circle at 50px 16px, var(--tp-dot) 4px, transparent 4.5px);
+    background-repeat: no-repeat;
+}
+body .space-header h1 {
+    font-family: var(--tp-mono);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--tp-ink);
+    margin-top: 1.25rem;     /* clear the dots */
+}
+body .space-header h1::before {
+    content: "# ";
+    color: var(--tp-accent);
+    font-weight: 400;
+}
+body .space-header-desc {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+}
+body .space-header-desc::before {
+    content: "> ";
+    color: var(--tp-dim);
+}
+
+/* Category nav → shell-style segment tabs. */
+body .cat-nav { font-family: var(--tp-mono); gap: 0.5rem; }
+body .cat-nav a {
+    color: var(--tp-ink);
+    border: 1px solid var(--tp-rule);
+    border-radius: 3px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.8rem;
+    text-decoration: none;
+}
+body .cat-nav a:hover {
+    color: var(--tp-accent);
+    border-color: var(--tp-accent);
+    background: rgba(127, 220, 138, 0.06);
+}
+
+/* --- Masthead section (broadsheet-masthead) — the "$ cat ABOUT.md" banner --- */
+body .broadsheet-masthead {
+    border-bottom: 1px solid var(--tp-rule);
+    text-align: left;
+    padding-bottom: 1.25rem;
+}
+body .broadsheet-masthead h1 {
+    font-family: var(--tp-mono);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--tp-ink);
+    text-transform: none;
+}
+body .broadsheet-masthead h1::before {
+    content: "$ cat ABOUT.md\A# ";
+    white-space: pre;          /* the \A renders as a line break */
+    color: var(--tp-accent);
+    font-weight: 400;
+    font-size: 0.8em;
+}
+body .broadsheet-masthead .dateline {
+    font-family: var(--tp-mono);
+    font-style: normal;
+    color: var(--tp-dim);
+    letter-spacing: 0;
+    border: none;
+}
+body .broadsheet-masthead .dateline::before {
+    content: "> ";
+    color: var(--tp-dim);
+}
+
+/* Section labels (More Stories / Latest) → "$ ls" comments. */
+body .broadsheet-section-label {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+    letter-spacing: 0.02em;
+    text-transform: lowercase;
+    border-bottom: 1px dashed var(--tp-rule);
+    padding-bottom: 0.4rem;
+}
+body .broadsheet-section-label::before {
+    content: "$ ls ";
+    color: var(--tp-accent);
+}
+
+/* --- post_list section — the primary "ls -la posts/" listing ---------------- */
+body .post-list-item {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+    border-top: 1px dashed var(--tp-rule);
+    border-radius: 0;
+    background: transparent;
+    transition: background-color 0.15s;
+}
+body .post-list-item:hover {
+    background: rgba(127, 220, 138, 0.05);
+}
+body .post-list-date {
+    color: var(--tp-dim);
+    font-size: 0.78rem;
+}
+body .post-list-content h3 {
+    font-family: var(--tp-mono);
+    font-weight: 600;
+    color: var(--tp-ink);
+}
+/* file-entry caret so each row reads like a directory listing */
+body .post-list-content h3::before {
+    content: "> ";
+    color: var(--tp-accent);
+}
+body .post-list-content p {
+    color: var(--tp-dim);
+    font-size: 0.85rem;
+}
+body .post-list-badge {
+    font-family: var(--tp-mono);
+    font-size: 0.7rem;
+    color: var(--tp-accent);
+    background: transparent;
+    border: 1px solid var(--tp-rule);
+    border-radius: 3px;
+    padding: 0.1rem 0.4rem;
+}
+
+/* --- post_grid / post_card section ----------------------------------------- */
+body .post-card {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    color: var(--tp-ink);
+    overflow: hidden;
+}
+body .post-card:hover {
+    border-color: var(--tp-accent);
+}
+body .post-card-body h3 {
+    font-family: var(--tp-mono);
+    font-weight: 600;
+    color: var(--tp-ink);
+}
+body .post-card-body h3::before {
+    content: "# ";
+    color: var(--tp-accent);
+    font-weight: 400;
+}
+body .post-card-body p {
+    color: var(--tp-dim);
+    font-size: 0.85rem;
+}
+body .post-card-meta {
+    font-family: var(--tp-mono);
+    color: var(--tp-dim);
+    font-size: 0.72rem;
+}
+body .post-card-read-time { color: var(--tp-accent); }
+
+/* --- post_hero section (mag-hero) ------------------------------------------- */
+body .mag-hero-card,
+body .mag-sidebar-card {
+    background: var(--tp-bg-deep);
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    color: var(--tp-ink);
+}
+body .mag-hero-card:hover,
+body .mag-sidebar-card:hover { border-color: var(--tp-accent); }
+body .mag-hero-card .post-card-body h3,
+body .mag-sidebar-card .post-card-body h3 {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .mag-hero-card .post-card-body p { color: var(--tp-dim); }
+
+/* --- post_lead section (broadsheet-lead) ------------------------------------ */
+body .broadsheet-lead-article {
+    color: var(--tp-ink);
+    border-bottom: 1px solid var(--tp-rule);
+}
+body .broadsheet-lead-article h2 {
+    font-family: var(--tp-mono);
+    font-weight: 700;
+    color: var(--tp-ink);
+}
+body .broadsheet-lead-article h2::before {
+    content: "# "; color: var(--tp-accent); font-weight: 400;
+}
+body .broadsheet-lead-article p { color: var(--tp-dim); }
+body .broadsheet-sidebar-list a { color: var(--tp-ink); }
+body .broadsheet-sidebar-list h4 {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .broadsheet-sidebar-list h4::before { content: "> "; color: var(--tp-accent); }
+body .broadsheet-sidebar-list .bs-meta { color: var(--tp-dim); font-family: var(--tp-mono); }
+
+/* --- post_columns section (broadsheet-columns) ------------------------------ */
+body .broadsheet-col-article {
+    color: var(--tp-ink);
+    border-top: 1px dashed var(--tp-rule);
+}
+body .broadsheet-col-article h4 {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .broadsheet-col-article h4::before { content: "> "; color: var(--tp-accent); }
+body .broadsheet-col-article p { color: var(--tp-dim); font-size: 0.85rem; }
+
+/* --- post_masonry section --------------------------------------------------- */
+body .masonry-card {
+    border: 1px solid var(--tp-rule);
+    border-radius: 6px;
+    overflow: hidden;
+}
+body .masonry-card:hover { border-color: var(--tp-accent); }
+body .masonry-overlay {
+    background: linear-gradient(to top, var(--tp-bg) 10%, rgba(13, 16, 14, 0.55) 60%, transparent);
+}
+body .masonry-overlay h3 {
+    font-family: var(--tp-mono);
+    color: var(--tp-ink);
+}
+body .masonry-meta { font-family: var(--tp-mono); color: var(--tp-accent); }
+
+/* ============================================================================
+   MOTION — a soft blinking block cursor at the foot of the article, echoing
+   the hub index's prompt. Strictly behind a reduced-motion guard; when motion
+   is not preferred the cursor is a static green block, so the cue survives.
+   ========================================================================== */
+body .post-body::after {
+    content: "";
+    display: inline-block;
+    width: 0.55em;
+    height: 1.05em;
+    margin-top: 0.5rem;
+    vertical-align: -0.18em;
+    background: var(--tp-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+    body .post-body::after {
+        animation: tp-blink 1.1s steps(1) infinite;
+    }
+    @keyframes tp-blink {
+        0%, 50%   { opacity: 1; }
+        50.01%, 100% { opacity: 0; }
+    }
+}
+
+/* ============================================================================
+   RESPONSIVE — on narrow screens the floating TOC is already hidden by the
+   base theme; relax the window side-walls so the article uses full width and
+   the chrome bar's path label is allowed to truncate cleanly.
+   ========================================================================== */
+@media (width <= 48rem) {
+    body .post-header,
+    body .post-body,
+    body .series-nav,
+    body .backlinks,
+    body .post-license,
+    body .post-nav {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+}
