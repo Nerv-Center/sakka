@@ -131,7 +131,9 @@ const atomSubRoutes: RouteRecordRaw[] = [
   },
   {
     path: '/admin/themes/:slug',
-    redirect: to => `/admin/themes/${to.params.slug}/style`,
+    name: 'theme-workspace',
+    component: () => import('../pages/ThemeWorkspaceEntry.vue'),
+    meta: { requiredRole: 'admin' },
   },
   // Admin pages editor
   {
