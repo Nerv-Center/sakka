@@ -239,7 +239,7 @@ function buildPage(tab: string): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Theme Preview</title>
-    <link rel="stylesheet" href="/static/themes/${props.theme}/style.css">
+    <link rel="stylesheet" href="/static/themes/${props.theme}/style.css?v=${Date.now()}">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
     ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
     <style>

@@ -106,12 +106,6 @@ const atomSubRoutes: RouteRecordRaw[] = [
     meta: { requiredRole: 'admin' },
   },
   {
-    path: '/admin/themes/:slug/customize',
-    name: 'theme-customize',
-    component: () => import('../pages/ManifestThemeEditor.vue'),
-    meta: { requiredRole: 'admin' },
-  },
-  {
     path: '/admin/themes/:slug/components',
     name: 'theme-components',
     component: () => import('../pages/ComponentsPage.vue'),
@@ -132,7 +126,7 @@ const atomSubRoutes: RouteRecordRaw[] = [
   {
     path: '/admin/themes/:slug',
     name: 'theme-workspace',
-    component: () => import('../pages/ThemeWorkspaceEntry.vue'),
+    component: () => import('../pages/ThemeEditorPage.vue'),
     meta: { requiredRole: 'admin' },
   },
   // Admin pages editor

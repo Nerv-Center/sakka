@@ -493,6 +493,16 @@ export interface EditableToken {
   step?: string | null
 }
 
+/** A structural switch the editor toggles — mirrors the engine `StructureVariant`. */
+export interface StructureVariant {
+  control: ThemeControlKind
+  label?: string | null
+  /** For `select`: the allowed variant values. */
+  options?: string[]
+  /** The value when unset (absent resolves to "on"). */
+  default?: string | null
+}
+
 export interface ThemePreset {
   name: string
   /** token-path -> value overrides this preset applies. */
@@ -519,6 +529,8 @@ export interface ThemeManifest {
   /** token-path -> the control + constraints the editor renders. */
   editable: Record<string, EditableToken>
   presets: ThemePreset[]
+  /** variant-key -> the structural switch the editor toggles. */
+  structure: Record<string, StructureVariant>
   card?: ThemeCardSpec | null
   meta?: ThemeMeta | null
 }
@@ -528,6 +540,8 @@ export interface ThemeTokens {
   values: Record<string, string>
   /** This scope's own override set (for the "customized here" indicator). */
   overrides: Record<string, string>
+  /** token-path -> CSS custom-property name, for live preview injection. */
+  cssVars: Record<string, string>
 }
 
 /** A token customization scope: site-wide, the homepage, or `space.<slug>`. */
@@ -547,6 +561,29 @@ export function putThemeTokens(
   scope: ThemeScope = 'default',
 ): Promise<{ saved: number; scope: string }> {
   return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {
+    method: 'PUT',
+    body: JSON.stringify(overrides),
+  })
+}
+
+/** Resolved structure values + this scope's overrides (same shape as ThemeTokens). */
+export interface ThemeStructure {
+  /** Resolved current values (manifest defaults + default-scope + this scope). */
+  values: Record<string, string>
+  /** This scope's own override set. */
+  overrides: Record<string, string>
+}
+
+export function getThemeStructure(theme: string, scope: ThemeScope = 'default'): Promise<ThemeStructure> {
+  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`)
+}
+
+export function putThemeStructure(
+  theme: string,
+  overrides: Record<string, string>,
+  scope: ThemeScope = 'default',
+): Promise<{ saved: number; scope: string }> {
+  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`, {
     method: 'PUT',
     body: JSON.stringify(overrides),
   })
