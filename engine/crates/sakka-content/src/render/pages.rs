@@ -641,10 +641,26 @@ fn theme_static_path(graph: &ContentGraph, theme: &str) -> String {
     }
 }
 
+/// URL of the per-scope token-override stylesheet for a page.
+///
+/// The sheet cascades over the theme's base stylesheet, applying any
+/// customization stored for this theme + scope (see the `theme-tokens.css`
+/// endpoint). Scope is currently site-wide (`"default"`); threading the
+/// per-page scope (`space.{slug}` / `homepage`) through the render sites is a
+/// follow-up that pairs with the editor's scope selector.
+fn scope_tokens_url(graph: &ContentGraph, theme: &str, scope: &str) -> String {
+    let base = &graph.config().base_url;
+    format!("{base}/api/theme-tokens.css?theme={theme}&scope={scope}")
+}
+
 /// Insert site-wide and theme-specific context into a Tera context.
 fn insert_site(ctx: &mut Context, graph: &ContentGraph, theme: &str) {
     ctx.insert("site", &SiteView::from_graph(graph));
     ctx.insert("theme_static", &theme_static_path(graph, theme));
+    ctx.insert("scope_tokens_url", &scope_tokens_url(graph, theme, "default"));
+    // Resolved structural-variant values for this theme, as a `<body>` attribute
+    // string (`` when none) — the render-time bake of per-scope structure overrides.
+    ctx.insert("structure_attrs", &graph.structure_attrs(theme));
 }
 
 /// Render the /blogs/ directory page listing all blog spaces.

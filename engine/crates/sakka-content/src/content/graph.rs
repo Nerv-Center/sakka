@@ -109,6 +109,12 @@ pub struct ContentGraph {
     slug_index: HashMap<String, ContentId>,
     /// (space NodeIndex, slug) → ContentId for O(1) find_by_slug_in_space.
     space_slug_index: HashMap<(NodeIndex, String), ContentId>,
+    /// theme slug → resolved structural-variant values (variant key → value),
+    /// the manifest defaults overlaid with this theme's default-scope override.
+    /// Empty for the file-based build (no DB → no overrides); see
+    /// [`ContentGraph::structure_attrs`] for how it becomes a `<body>` attribute
+    /// string.
+    structure_by_theme: HashMap<String, BTreeMap<String, String>>,
 }
 
 /// Pre-loaded space/category metadata from DB.
@@ -118,6 +124,12 @@ pub struct PreloadedConfig {
     pub spaces: HashMap<String, SpaceConfig>,
     /// (space slug, category slug) → CategoryConfig
     pub categories: HashMap<(String, String), CategoryConfig>,
+    /// theme slug → resolved structural-variant values for that theme (manifest
+    /// defaults ⊕ the theme's `"structure"` default-scope override). The
+    /// DB-backed build fills this so per-scope structure overrides reach the
+    /// rendered site as `<body data-<key>="<value>">`; the file-based build
+    /// leaves it empty (structure then resolves to "nothing emitted").
+    pub structure_by_theme: HashMap<String, BTreeMap<String, String>>,
 }
 
 impl ContentGraph {
@@ -134,6 +146,12 @@ impl ContentGraph {
             config: config.clone(),
         }));
 
+        // Resolved per-theme structure comes from the DB-backed preload; a
+        // file-based build has none, so structure attributes resolve to nothing.
+        let structure_by_theme = preloaded
+            .map(|p| p.structure_by_theme.clone())
+            .unwrap_or_default();
+
         // Path → NodeIndex for ref resolution
         let mut by_path: HashMap<String, NodeIndex> = HashMap::new();
         // Series slug → NodeIndex for deduplication
@@ -145,6 +163,7 @@ impl ContentGraph {
                 site,
                 slug_index: HashMap::new(),
                 space_slug_index: HashMap::new(),
+                structure_by_theme,
             });
         }
 
@@ -371,6 +390,7 @@ impl ContentGraph {
             site,
             slug_index: HashMap::new(),
             space_slug_index: HashMap::new(),
+            structure_by_theme,
         };
         cg.rebuild_slug_indexes();
         Ok(cg)
@@ -647,6 +667,41 @@ impl ContentGraph {
         set.into_iter().collect()
     }
 
+    /// The resolved structural-variant values for `theme`, rendered as a
+    /// leading-space-prefixed `<body>` attribute string, e.g.
+    /// ` data-chrome="on" data-prompts="off"`. Returns `""` when the theme
+    /// declares no structure or wasn't resolved (the file-based build, or a
+    /// theme with an empty manifest) so the body tag is unchanged.
+    ///
+    /// Values come from the whitelisted variant set (on/off or a declared
+    /// option) the structure endpoint validates before persisting. But the
+    /// vocabulary ultimately originates from a theme's manifest, which may be an
+    /// untrusted import, and this string is emitted with `| safe` into the
+    /// `<body>` tag — so as defence in depth the value is attribute-escaped and
+    /// the key restricted to an identifier charset (a key with any other byte is
+    /// skipped rather than emitted). Keys iterate in `BTreeMap` order for a
+    /// stable, deterministic attribute string.
+    pub fn structure_attrs(&self, theme: &str) -> String {
+        let Some(values) = self.structure_by_theme.get(theme) else {
+            return String::new();
+        };
+        let mut out = String::new();
+        for (key, value) in values {
+            if key.is_empty()
+                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                continue;
+            }
+            let value = value
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            out.push_str(&format!(" data-{key}=\"{value}\""));
+        }
+        out
+    }
+
     // --- Post counts ---
 
     pub fn post_count_for_space(&self, space: SpaceId) -> usize {
@@ -874,6 +929,7 @@ mod tests {
             site,
             slug_index: HashMap::new(),
             space_slug_index: HashMap::new(),
+            structure_by_theme: HashMap::new(),
         };
         cg.rebuild_slug_indexes();
         cg
@@ -1072,6 +1128,44 @@ mod tests {
         let themes = g.unique_themes();
         assert_eq!(themes.len(), 1);
         assert!(themes.contains(&"vanilla-base"));
+    }
+
+    #[test]
+    fn test_structure_attrs() {
+        let mut g = build_test_graph();
+        // A theme with resolved structure renders a leading-space attribute
+        // string in BTreeMap key order; values land verbatim as data-*.
+        let mut values = BTreeMap::new();
+        values.insert("chrome".to_string(), "on".to_string());
+        values.insert("prompts".to_string(), "off".to_string());
+        g.structure_by_theme.insert("terminal".to_string(), values);
+
+        assert_eq!(
+            g.structure_attrs("terminal"),
+            " data-chrome=\"on\" data-prompts=\"off\""
+        );
+
+        // An unknown theme (none resolved) emits nothing so the body is unchanged.
+        assert_eq!(g.structure_attrs("vanilla-base"), "");
+
+        // A resolved-but-empty structure map also emits nothing.
+        g.structure_by_theme.insert("bare".to_string(), BTreeMap::new());
+        assert_eq!(g.structure_attrs("bare"), "");
+
+        // Defence in depth: a value carrying attribute-breaking characters (an
+        // untrusted manifest's crafted option) is escaped, and a key that isn't a
+        // clean identifier is dropped — neither can break out of the <body> tag.
+        let mut hostile = BTreeMap::new();
+        hostile.insert("chrome".to_string(), "off\"><script>alert(1)</script>".to_string());
+        hostile.insert("bad key\" onmouseover=x".to_string(), "on".to_string());
+        g.structure_by_theme.insert("evil".to_string(), hostile);
+        let attrs = g.structure_attrs("evil");
+        assert_eq!(
+            attrs,
+            " data-chrome=\"off&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""
+        );
+        assert!(!attrs.contains("onmouseover"), "non-identifier key dropped: {attrs}");
+        assert!(!attrs.contains('<'), "no raw angle bracket escapes into the body tag: {attrs}");
     }
 
     #[test]

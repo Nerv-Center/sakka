@@ -125,6 +125,11 @@ pub async fn put_structure(
         .await;
     });
 
+    // Structure overrides bake into `<body data-*>` at render time, so a saved
+    // change only reaches the public site after a rebuild — unlike token
+    // overrides, which apply live via the dynamic stylesheet.
+    state.build_queue.build_background();
+
     Ok(Json(json!({ "saved": overrides.len(), "scope": q.scope })))
 }
 
