@@ -388,7 +388,18 @@ pub fn build(
     // assets. Token CSS is emitted as base+delta so overridden tokens take
     // effect, and the theme's identity.css structural skin is appended last.
     let default_theme = graph.config().theme();
-    for theme_name in &theme_names {
+    // Build static for every theme on disk, not just the ones a space currently
+    // uses: the theme editor previews and the cross-theme hub need an unused
+    // theme's stylesheet (with its appended identity skin) to exist too.
+    let all_themes: Vec<String> = std::fs::read_dir(&themes_dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    for theme_name in &all_themes {
         let theme_dir = themes_dir.join(theme_name);
         let static_dir = theme_dir.join("static");
         let inherits =
