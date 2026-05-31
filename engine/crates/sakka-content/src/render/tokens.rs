@@ -521,7 +521,7 @@ mod tests {
         assert!(out.contains("--accent: #2563eb;"), "accent: {out}");
 
         // Dimension tokens
-        assert!(out.contains("--radius: 0.5rem;"), "radius: {out}");
+        assert!(out.contains("--radius: 8px;"), "radius: {out}");
         assert!(out.contains("--max-width: 48rem;"), "max-width: {out}");
 
         // Typography numeric tokens
@@ -599,7 +599,7 @@ mod tests {
 
         // These are in base only — must be inherited
         assert!(out.contains("--max-width: 48rem;"), "inherited max-width: {out}");
-        assert!(out.contains("--radius: 0.5rem;"), "inherited radius: {out}");
+        assert!(out.contains("--radius: 8px;"), "inherited radius: {out}");
 
         // --font-meta is only in base
         assert!(
@@ -783,7 +783,7 @@ mod tests {
         // token, both visible before any user override.
         let vals = token_values(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
         assert_eq!(vals.get("color.accent").map(String::as_str), Some("#7fdc8a"));
-        assert_eq!(vals.get("dimension.radius").map(String::as_str), Some("0.5rem"));
+        assert_eq!(vals.get("dimension.radius").map(String::as_str), Some("8px"));
     }
 
     #[test]

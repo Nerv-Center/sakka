@@ -468,6 +468,67 @@ description = "A green-phosphor terminal identity."
     }
 
     #[test]
+    fn scaffold_range_tokens_have_consistent_units() {
+        // A range control's min/max/step must share the token value's unit, or
+        // the editor slider maps to the wrong scale (a px range against a rem
+        // value pins the handle near zero). Covers every shipped manifest's
+        // range tokens, resolving inherited values through `inherits`.
+        fn unit(s: &str) -> &str {
+            s.trim()
+                .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-')
+        }
+        fn token_value(json: &serde_json::Value, path: &str) -> Option<String> {
+            let mut cur = json;
+            for seg in path.split('.') {
+                cur = cur.get(seg)?;
+            }
+            match cur.get("$value")? {
+                serde_json::Value::String(s) => Some(s.clone()),
+                v => Some(v.to_string()),
+            }
+        }
+
+        let themes_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+        for theme in ["vanilla-base", "terminal"] {
+            let dir = themes_dir.join(theme);
+            let m = ThemeManifest::load(&dir).unwrap().unwrap();
+            let own: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(dir.join("tokens.json")).unwrap())
+                    .unwrap();
+            let parent: Option<serde_json::Value> = m.inherits.as_deref().map(|p| {
+                serde_json::from_str(
+                    &std::fs::read_to_string(themes_dir.join(p).join("tokens.json")).unwrap(),
+                )
+                .unwrap()
+            });
+
+            for (path, tok) in &m.editable {
+                if tok.control != ControlKind::Range {
+                    continue;
+                }
+                let val = token_value(&own, path)
+                    .or_else(|| parent.as_ref().and_then(|p| token_value(p, path)))
+                    .unwrap_or_else(|| panic!("{theme}: range token '{path}' resolves to no value"));
+                let vu = unit(&val);
+                for bound in [tok.min.as_deref(), tok.max.as_deref(), tok.step.as_deref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    if bound.trim() == "0" {
+                        continue; // a bare "0" is unitless and valid against any unit
+                    }
+                    assert_eq!(
+                        unit(bound),
+                        vu,
+                        "{theme}: range token '{path}' value '{val}' disagrees with bound '{bound}'",
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn structure_defaults_resolve_from_terminal_manifest() {
         // The shipped terminal manifest declares chrome/prompts/scanlines, each
         // default-on; structure_defaults must surface those resolved defaults.
