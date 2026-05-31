@@ -210,9 +210,8 @@ body .post-header h1 {
     line-height: 1.15;
     color: var(--tp-ink);
 }
-/* "# " title prompt, green — matches the hub card's term-hash. */
+/* Title prompt: the glyph is the --ornament token (wired in the base); terminal just colours it. */
 body .post-header h1::before {
-    content: "# ";
     color: var(--tp-accent);
     font-weight: 400;
 }

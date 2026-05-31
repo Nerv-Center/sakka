@@ -529,6 +529,68 @@ description = "A green-phosphor terminal identity."
     }
 
     #[test]
+    fn scaffold_editable_tokens_are_consumed_by_css() {
+        // Every [editable] token must have its CSS var referenced somewhere in
+        // the theme's effective stylesheet (its own files + the inheritance
+        // parent's), or the editor ships a control that drives nothing — the
+        // dead "Prompt glyph" that this guard exists to prevent recurring.
+        fn read_all_css(dir: &std::path::Path) -> String {
+            let mut out = String::new();
+            let mut stack = vec![dir.to_path_buf()];
+            while let Some(d) = stack.pop() {
+                let Ok(entries) = std::fs::read_dir(&d) else { continue };
+                for e in entries.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if p.extension().and_then(|x| x.to_str()) == Some("css") {
+                        if let Ok(s) = std::fs::read_to_string(&p) {
+                            out.push_str(&s);
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        let themes_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+        for theme in ["vanilla-base", "terminal"] {
+            let dir = themes_dir.join(theme);
+            let m = ThemeManifest::load(&dir).unwrap().unwrap();
+            let own_tokens = std::fs::read_to_string(dir.join("tokens.json")).unwrap();
+
+            // Effective CSS = this theme's stylesheets + the inheritance parent's.
+            let mut css = read_all_css(&dir);
+            let parent_tokens: Option<String> = if let Some(p) = m.inherits.as_deref() {
+                css.push_str(&read_all_css(&themes_dir.join(p)));
+                Some(std::fs::read_to_string(themes_dir.join(p).join("tokens.json")).unwrap())
+            } else {
+                None
+            };
+
+            // Resolve each editable path to the var it drives (across inheritance).
+            let vocab = match &parent_tokens {
+                Some(parent) => crate::render::tokens::token_css_vars(parent, Some(&own_tokens)),
+                None => crate::render::tokens::token_css_vars(&own_tokens, None),
+            }
+            .unwrap();
+
+            for path in m.editable.keys() {
+                let css_var = vocab.get(path).unwrap_or_else(|| {
+                    panic!("{theme}: editable token '{path}' is not in the vocabulary")
+                });
+                assert!(
+                    css.contains(css_var.as_str()),
+                    "{theme}: editable token '{path}' (var '{css_var}') is referenced by no CSS \
+                     — a control that drives nothing",
+                );
+            }
+        }
+    }
+
+    #[test]
     fn structure_defaults_resolve_from_terminal_manifest() {
         // The shipped terminal manifest declares chrome/prompts/scanlines, each
         // default-on; structure_defaults must surface those resolved defaults.

@@ -57,11 +57,15 @@ pub fn emit_overrides_css(
     delta_json: Option<&str>,
     overrides: &BTreeMap<String, String>,
 ) -> Result<String> {
-    let css_vars = token_css_vars(base_json, delta_json)?;
+    let merged = flatten_and_merge(base_json, delta_json)?;
     let mut lines: Vec<String> = overrides
         .iter()
         .filter(|(_, v)| is_safe_css_value(v))
-        .filter_map(|(path, val)| css_vars.get(path).map(|cv| format!("  {cv}: {val};")))
+        .filter_map(|(path, val)| {
+            let raw = merged.get(path)?;
+            let cv = raw.css_var.as_deref()?;
+            Some(format!("  {cv}: {};", decl_value(val, raw.css_string)))
+        })
         .collect();
     if lines.is_empty() {
         return Ok(String::new());
@@ -85,8 +89,9 @@ pub fn emit_overrides_css(
 /// be a stored-CSS-injection vector.
 pub fn is_safe_css_value(value: &str) -> bool {
     let v = value.trim();
-    !v.is_empty()
-        && v.len() <= 256
+    // Empty is allowed — it clears a token (e.g. a blank ornament glyph = "no
+    // prompt"); empty carries no injection vector. Only the content is gated.
+    v.len() <= 256
         && !v.contains(['{', '}', ';', '<', '>', '\\', '\n', '\r', '\t', '@'])
         && !v.contains("/*")
         && !v.contains("*/")
@@ -132,6 +137,8 @@ struct Token {
     value: String,
     /// Resolved dark value (only set for color tokens with `.dark`)
     dark: Option<String>,
+    /// Emit value (and dark) as a quoted CSS string.
+    css_string: bool,
 }
 
 /// Intermediate (pre-resolved) token from JSON, keyed by `group.name`.
@@ -144,6 +151,9 @@ struct RawToken {
     dark: Option<String>,
     /// Alpha for rgba tint (0.0 – 1.0); only meaningful when `$value` is an alias
     alpha: Option<f64>,
+    /// Emit the value as a quoted CSS string (for tokens consumed by `content:`,
+    /// e.g. an ornament glyph). From `$extensions.sakka.cssString`.
+    css_string: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -208,11 +218,19 @@ fn parse_raw_token(val: &Value) -> Result<RawToken> {
         .and_then(|s| s.get("alpha"))
         .and_then(|v| v.as_f64());
 
+    let css_string = obj
+        .get("$extensions")
+        .and_then(|e| e.get("sakka"))
+        .and_then(|s| s.get("cssString"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
     Ok(RawToken {
         css_var,
         raw_value,
         dark,
         alpha,
+        css_string,
     })
 }
 
@@ -254,6 +272,7 @@ fn resolve_aliases(flat: &BTreeMap<String, RawToken>) -> Result<BTreeMap<String,
                         css_var: String::new(),
                         value,
                         dark: raw.dark.clone(),
+                        css_string: raw.css_string,
                     },
                 );
                 continue;
@@ -271,6 +290,7 @@ fn resolve_aliases(flat: &BTreeMap<String, RawToken>) -> Result<BTreeMap<String,
                 css_var,
                 value,
                 dark,
+                css_string: raw.css_string,
             },
         );
     }
@@ -349,13 +369,25 @@ fn apply_alpha(value: &str, alpha: Option<f64>, path: &str) -> Result<String> {
 // Step 4 — emit CSS blocks
 // ---------------------------------------------------------------------------
 
+/// Format a token value for a `--var: VALUE;` declaration. A CSS-string token
+/// (e.g. an ornament glyph consumed by `content:`) is wrapped in quotes with any
+/// embedded quote escaped; every other token emits verbatim. `is_safe_css_value`
+/// already bars `\`, `;`, braces, etc., so escaping `"` alone is sufficient.
+fn decl_value(value: &str, css_string: bool) -> String {
+    if css_string {
+        format!("\"{}\"", value.replace('"', "\\\""))
+    } else {
+        value.to_string()
+    }
+}
+
 fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
     // Collect tokens that have a cssVar, sorted by path (BTreeMap is already sorted).
     let emittable: Vec<&Token> = resolved.values().filter(|t| !t.css_var.is_empty()).collect();
 
     let mut root_lines: Vec<String> = emittable
         .iter()
-        .map(|t| format!("  {}: {};", t.css_var, t.value))
+        .map(|t| format!("  {}: {};", t.css_var, decl_value(&t.value, t.css_string)))
         .collect();
     root_lines.sort();
 
@@ -376,7 +408,7 @@ fn emit_blocks(resolved: &BTreeMap<String, Token>) -> Result<String> {
     if !dark_tokens.is_empty() {
         let mut dark_lines: Vec<String> = dark_tokens
             .iter()
-            .map(|t| format!("  {}: {};", t.css_var, t.dark.as_deref().unwrap()))
+            .map(|t| format!("  {}: {};", t.css_var, decl_value(t.dark.as_deref().unwrap(), t.css_string)))
             .collect();
         dark_lines.sort();
 
@@ -449,7 +481,7 @@ mod tests {
     "font-display": { "$type": "fontFamily", "$value": "ui-monospace, sfmono-regular, menlo, consolas, monospace", "$extensions": { "sakka": { "cssVar": "--font-display" } } },
     "font-body":    { "$type": "fontFamily", "$value": "\"Space Grotesk\", ui-sans-serif, system-ui, sans-serif", "$extensions": { "sakka": { "cssVar": "--font-family" } } }
   },
-  "ornament": { "glyph": { "$type": "string", "$value": "#", "$extensions": { "sakka": { "cssVar": "--ornament" } } } }
+  "ornament": { "glyph": { "$type": "string", "$value": "#", "$extensions": { "sakka": { "cssVar": "--ornament", "cssString": true } } } }
 }
 "##;
 
@@ -528,8 +560,8 @@ mod tests {
         assert!(out.contains("--display-weight: 700;"), "display-weight: {out}");
         assert!(out.contains("--leading: 1.6;"), "leading: {out}");
 
-        // Ornament: empty value emits as `--ornament: ;`
-        assert!(out.contains("--ornament: ;"), "ornament empty: {out}");
+        // Ornament is a CSS-string token, so an empty value emits quoted: `--ornament: "";`
+        assert!(out.contains("--ornament: \"\";"), "ornament empty: {out}");
 
         // Font family contains Inter
         assert!(
@@ -574,7 +606,23 @@ mod tests {
     #[test]
     fn delta_overrides_ornament() {
         let out = emit_css(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
-        assert!(out.contains("--ornament: #;"), "ornament hash: {out}");
+        // Ornament is a CSS-string token → emitted quoted.
+        assert!(out.contains("--ornament: \"#\";"), "ornament hash: {out}");
+    }
+
+    #[test]
+    fn css_string_token_emits_quoted_and_escapes() {
+        // A token flagged cssString is consumed by `content:`, so it must emit
+        // quoted, with any embedded quote escaped — never bare.
+        let json = r##"{
+            "ornament": {
+                "glyph": { "$type": "string", "$value": "> ", "$extensions": { "sakka": { "cssVar": "--ornament", "cssString": true } } },
+                "quote": { "$type": "string", "$value": "a\"b", "$extensions": { "sakka": { "cssVar": "--quote", "cssString": true } } }
+            }
+        }"##;
+        let out = emit_css(json, None).unwrap();
+        assert!(out.contains("--ornament: \"> \";"), "quoted glyph: {out}");
+        assert!(out.contains("--quote: \"a\\\"b\";"), "escaped quote: {out}");
     }
 
     #[test]
@@ -831,9 +879,16 @@ mod tests {
     }
 
     #[test]
+    fn is_safe_css_value_accepts_empty() {
+        // Empty clears a token (a blank ornament glyph = "no prompt"); it is
+        // injection-free and must be accepted, not rejected as "unsafe".
+        assert!(is_safe_css_value(""), "empty clears the token");
+        assert!(is_safe_css_value("   "), "whitespace-only trims to empty");
+    }
+
+    #[test]
     fn is_safe_css_value_rejects_injection() {
         for v in [
-            "",
             "red; }",
             "red;}body{display:none}",
             "blue} @import 'evil'",
