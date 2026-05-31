@@ -1,4 +1,5 @@
 pub mod fonts;
+mod structure;
 pub mod tokens;
 
 use std::path::PathBuf;
@@ -20,6 +21,8 @@ use super::{require_admin, validate_slug, ApiError};
 pub use fonts::{font_meta_from_filename, list_fonts, upload_font, delete_font};
 // Per-scope token customization handlers.
 pub use tokens::{get_manifest, get_tokens, put_tokens, scope_tokens_css};
+// Per-scope structural-variant customization handlers.
+pub use structure::{get_structure, put_structure};
 
 #[derive(Serialize)]
 pub struct ThemeInfo {

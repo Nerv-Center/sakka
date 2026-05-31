@@ -230,6 +230,21 @@ impl ThemeManifest {
         serde_json::to_value(schemars::schema_for!(ThemeManifest))
             .expect("ThemeManifest JSON Schema is always serializable")
     }
+
+    /// The resolved default value for every declared structural variant: each
+    /// variant key → its `default`, falling back to `"on"` when the default is
+    /// absent. This is the base layer over which per-scope overrides apply,
+    /// matching the default-visible `body:not([data-<key>="off"])` CSS
+    /// convention so a forgotten default never silently hides structure.
+    pub fn structure_defaults(&self) -> BTreeMap<String, String> {
+        self.structure
+            .iter()
+            .map(|(key, variant)| {
+                let value = variant.default.clone().unwrap_or_else(|| "on".to_string());
+                (key.clone(), value)
+            })
+            .collect()
+    }
 }
 
 /// Resolve a theme's DTCG token layers as `(base_json, Option<delta_json>)` by
@@ -416,6 +431,38 @@ description = "A green-phosphor terminal identity."
 
         // Ships a hub-card representation.
         assert!(m.card.and_then(|c| c.partial).is_some());
+    }
+
+    #[test]
+    fn structure_defaults_resolve_from_terminal_manifest() {
+        // The shipped terminal manifest declares chrome/prompts/scanlines, each
+        // default-on; structure_defaults must surface those resolved defaults.
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let terminal_dir =
+            std::path::Path::new(manifest_dir).join("../../scaffold/themes/terminal");
+        let m = ThemeManifest::load(&terminal_dir)
+            .expect("terminal theme.toml must be a valid manifest")
+            .expect("terminal theme.toml must exist");
+
+        let defaults = m.structure_defaults();
+        assert_eq!(defaults.get("chrome").map(String::as_str), Some("on"));
+        assert_eq!(defaults.get("prompts").map(String::as_str), Some("on"));
+        assert_eq!(defaults.get("scanlines").map(String::as_str), Some("on"));
+    }
+
+    #[test]
+    fn structure_defaults_fall_back_to_on_when_absent() {
+        // A variant with no explicit default resolves to "on", matching the
+        // default-visible CSS convention.
+        let dir = tmp_dir("structure_default_fallback");
+        fs::write(
+            dir.join("theme.toml"),
+            "[structure]\n\"chrome\" = { control = \"toggle\" }\n",
+        )
+        .unwrap();
+        let m = ThemeManifest::load(&dir).unwrap().expect("should parse");
+        assert_eq!(m.structure_defaults().get("chrome").map(String::as_str), Some("on"));
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

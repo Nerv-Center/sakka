@@ -38,7 +38,7 @@ const MAX_OVERRIDES: usize = 200;
 #[derive(Deserialize)]
 pub struct ScopeQuery {
     #[serde(default = "default_scope")]
-    scope: String,
+    pub(crate) scope: String,
 }
 
 #[derive(Deserialize)]
@@ -48,17 +48,17 @@ pub struct CssQuery {
     scope: String,
 }
 
-fn default_scope() -> String {
+pub(crate) fn default_scope() -> String {
     "default".to_string()
 }
 
 /// Scopes mirror the theme-assignment vocabulary: site-wide, the homepage, or a
 /// specific space.
-fn is_valid_scope(scope: &str) -> bool {
+pub(crate) fn is_valid_scope(scope: &str) -> bool {
     scope == "default" || scope == "homepage" || scope.starts_with("space.")
 }
 
-fn validate_scope(scope: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_scope(scope: &str) -> Result<(), ApiError> {
     if is_valid_scope(scope) {
         Ok(())
     } else {
