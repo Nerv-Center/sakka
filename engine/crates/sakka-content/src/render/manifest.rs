@@ -58,6 +58,14 @@ pub struct ThemeManifest {
     #[serde(default)]
     pub presets: Vec<Preset>,
 
+    /// Structural variants the theme exposes as editor toggles — named switches
+    /// the theme's own CSS keys off `body[data-<key>="<value>"]`. The editor
+    /// flips them (it never authors structure); the theme owns the CSS. Keys are
+    /// short variant names (e.g. `chrome`, `prompts`). Empty means the theme has
+    /// no toggleable structure.
+    #[serde(default)]
+    pub structure: BTreeMap<String, StructureVariant>,
+
     /// The hub-card representation this theme ships.
     #[serde(default)]
     pub card: Option<CardSpec>,
@@ -98,6 +106,32 @@ pub struct EditableToken {
     /// For `range`: step increment (a CSS dimension string, e.g. `"1px"`).
     #[serde(default)]
     pub step: Option<String>,
+}
+
+/// One structural variant: a named switch the editor exposes whose value the
+/// theme's CSS keys off `body[data-<key>="<value>"]`. Unlike an
+/// [`EditableToken`] (which edits a token *value*), a variant flips *structure*
+/// the theme owns — window chrome, prompt glyphs, a texture — either on/off
+/// (`toggle`) or between a few enumerated treatments (`select`).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StructureVariant {
+    /// `toggle` (on/off) or `select` (one of `options`).
+    pub control: ControlKind,
+
+    /// Optional human label; falls back to the variant key when absent.
+    #[serde(default)]
+    pub label: Option<String>,
+
+    /// For `select`: the allowed variant values (e.g. `["window", "none"]`).
+    #[serde(default)]
+    pub options: Vec<String>,
+
+    /// The value when the user hasn't overridden it. Absent resolves to `"on"`,
+    /// matching the default-visible `body:not([data-<key>="off"])` CSS
+    /// convention, so a forgotten default never silently hides structure.
+    #[serde(default)]
+    pub default: Option<String>,
 }
 
 /// The kind of control the editor renders for an editable token.
@@ -373,6 +407,13 @@ description = "A green-phosphor terminal identity."
         assert_eq!(m.editable["color.accent"].control, ControlKind::Color);
         // Curated one-click palettes are present.
         assert!(m.presets.iter().any(|p| p.name == "Amber"));
+        // Exposes its structural gestures as default-on editor toggles.
+        let chrome = &m.structure["chrome"];
+        assert_eq!(chrome.control, ControlKind::Toggle);
+        assert_eq!(chrome.default.as_deref(), Some("on"));
+        assert!(m.structure.contains_key("prompts"));
+        assert!(m.structure.contains_key("scanlines"));
+
         // Ships a hub-card representation.
         assert!(m.card.and_then(|c| c.partial).is_some());
     }
@@ -383,7 +424,7 @@ description = "A green-phosphor terminal identity."
         let s = serde_json::to_string(&schema).unwrap();
 
         // Every documented top-level property must appear.
-        for key in ["name", "inherits", "tokens", "editable", "presets", "card", "meta"] {
+        for key in ["name", "inherits", "tokens", "editable", "presets", "structure", "card", "meta"] {
             assert!(s.contains(&format!("\"{key}\"")), "schema must mention `{key}`");
         }
         // The control-kind enum must surface its lowercase variants.

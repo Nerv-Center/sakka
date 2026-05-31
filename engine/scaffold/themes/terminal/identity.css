@@ -1,10 +1,13 @@
 /* ============================================================================
-   Terminal archetype — PAGE SKIN (post + space index reading surfaces)
+   Terminal theme — PAGE SKIN (post + space index reading surfaces)
    ----------------------------------------------------------------------------
-   Loads only when the space's archetype is "terminal" (base.html emits
-   data-archetype="terminal" on <body> and links this file). EVERY rule below
-   is scoped under body[data-archetype="terminal"] so nothing leaks into other
-   spaces or the global theme.
+   Loads when the space's theme is "terminal" (this file is the theme's own
+   identity.css). Rules are scoped under `body` — the theme owns the whole page.
+
+   Structural gestures (window chrome, shell prompts, CRT scanlines) are
+   default-on but editor-toggleable: the editor flips them via
+   body[data-<key>="off"]. See the STRUCTURAL VARIANTS block at the foot of this
+   file and theme.toml [structure].
 
    Identity (continuous with the terminal hub CARD in style.css):
      background #0d100e · ink #cfe5d3 · green accent #7fdc8a · rule #1f3a25
@@ -723,4 +726,63 @@ body .post-body::after {
         padding-left: 1rem;
         padding-right: 1rem;
     }
+}
+
+/* ============================================================================
+   STRUCTURAL VARIANTS — editor-toggleable gestures (theme.toml [structure])
+   ----------------------------------------------------------------------------
+   The editor flips a gesture by setting data-<key>="off" on <body>; the
+   attribute being ABSENT keeps the gesture on (its default), so terminal renders
+   unchanged until something turns a key off. Each block below NEUTRALISES one
+   gesture — the theme owns the structure, the editor only switches it. The
+   off-selectors carry an extra attribute, so they outrank the base rules.
+   ========================================================================== */
+
+/* chrome → the terminal window: dots-bar lid, shell-path footer, side walls,
+   bottom close, framed cover. Off = a bare screen, no frame. */
+body[data-chrome="off"] .post::before,
+body[data-chrome="off"] .post::after { content: none; display: none; }
+body[data-chrome="off"] .post-header { border-top: none; }
+body[data-chrome="off"] .post-header,
+body[data-chrome="off"] .post-body,
+body[data-chrome="off"] .series-nav,
+body[data-chrome="off"] .backlinks,
+body[data-chrome="off"] .post-license,
+body[data-chrome="off"] .post-nav {
+    border-left: none;
+    border-right: none;
+}
+body[data-chrome="off"] .post-nav,
+body[data-chrome="off"] .post > :last-child { border-bottom: none; }
+body[data-chrome="off"] .post-cover { border: none; }
+
+/* prompts → the shell glyphs before titles, meta, tags, headings and labels
+   across post / space-index / broadsheet surfaces, plus the foot cursor.
+   Off = plain typography. */
+body[data-prompts="off"] .breadcrumb::before,
+body[data-prompts="off"] .post-header h1::before,
+body[data-prompts="off"] .post-meta::before,
+body[data-prompts="off"] .tags .tag::before,
+body[data-prompts="off"] .post-body h1::before,
+body[data-prompts="off"] .post-body h2::before,
+body[data-prompts="off"] .post-body h3::before,
+body[data-prompts="off"] .post-body h4::before,
+body[data-prompts="off"] .backlinks h2::before,
+body[data-prompts="off"] .toc-float-label::before,
+body[data-prompts="off"] .space-header h1::before,
+body[data-prompts="off"] .space-header-desc::before,
+body[data-prompts="off"] .broadsheet-masthead h1::before,
+body[data-prompts="off"] .broadsheet-masthead .dateline::before,
+body[data-prompts="off"] .broadsheet-section-label::before,
+body[data-prompts="off"] .post-list-content h3::before,
+body[data-prompts="off"] .post-card-body h3::before,
+body[data-prompts="off"] .broadsheet-lead-article h2::before,
+body[data-prompts="off"] .broadsheet-sidebar-list h4::before,
+body[data-prompts="off"] .broadsheet-col-article h4::before,
+body[data-prompts="off"] .post-body::after { content: none; }
+
+/* scanlines → the CRT scanline + top glow. Off = a flat screen (base colour
+   kept). */
+body[data-scanlines="off"] .page-bg {
+    background-image: none;
 }
