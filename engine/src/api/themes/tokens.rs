@@ -119,7 +119,13 @@ pub async fn get_tokens(
         }
     }
 
-    Ok(Json(json!({ "values": values, "overrides": scope_delta })))
+    // The token-path -> CSS-var mapping, so the editor can inject a live preview
+    // (set the real custom property on the preview iframe as the user edits,
+    // instead of round-tripping a save).
+    let css_vars = token_emit::token_css_vars(&base, delta.as_deref())?;
+    Ok(Json(
+        json!({ "values": values, "overrides": scope_delta, "cssVars": css_vars }),
+    ))
 }
 
 /// `PUT /api/themes/{name}/tokens?scope=…` — replace this scope's override set.
