@@ -11,7 +11,7 @@ import {
 import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
-import { colorToHex, VAR_GROUPS } from '@/utils/css-vars'
+import { colorToHex } from '@/utils/css-vars'
 import { tokensToCss, cssVarsToTokenPaths } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -22,6 +22,7 @@ import { useThemePageScope } from '@/composables/useThemePageScope'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import VarFieldList from '@/components/theme/VarFieldList.vue'
 import FontManager from '@/components/theme/FontManager.vue'
+import ManifestField, { type ManifestFieldSpec } from '@/components/theme/ManifestField.vue'
 import BackgroundPanel from '@/components/theme/BackgroundPanel.vue'
 import BodyPanel from '@/components/theme/BodyPanel.vue'
 import DecorationPanel from '@/components/theme/DecorationPanel.vue'
@@ -160,28 +161,53 @@ const STRUCTURE_GROUP: UiEditorGroup = {
   icon: 'i-carbon-cube',
 }
 
-const TOKENS_GROUP: UiEditorGroup = {
-  key: 'tokens',
-  label: 'Tokens',
-  icon: 'i-carbon-settings-adjust',
+const LAYOUT_GROUP: UiEditorGroup = {
+  key: 'layout',
+  label: 'Layout',
+  icon: 'i-carbon-ruler',
 }
 
-// Manifest-editable tokens whose CSS var no standard var group claims (corner
-// radius, content width, density, ornament glyph, …). Without this they'd have
-// no control in the rich editor's fixed groups — so surface them under a
-// "Tokens" group rather than silently drop them.
-const CLAIMED_VARS = new Set(VAR_GROUPS.flatMap(g => g.vars))
-const tokenExtraVars = computed(() =>
-  props.tokenMode
-    ? tv.cssVars.value.filter(v => !CLAIMED_VARS.has(v.name) && v.kind !== 'font')
-    : [],
-)
+// token path -> CSS var name (the inverse of varNameToPath), so a manifest
+// [editable] entry can find the var it drives.
+const pathToVar = computed<Record<string, string>>(() => {
+  const m: Record<string, string> = {}
+  for (const [varName, path] of Object.entries(varNameToPath.value)) m[path] = varName
+  return m
+})
 
-// Token mode appends a Tokens group (the un-grouped editable tokens) and, when
-// the manifest declares structure, a Structure group. Otherwise unchanged.
+/** Live value of a CSS var (bare name), or '' if absent. */
+function varValue(name: string): string {
+  return tv.cssVars.value.find(v => v.name === name)?.value ?? ''
+}
+
+// The manifest's [editable] tokens under the given path namespaces, each paired
+// with the var it drives + its declared control. This renders proper
+// selects/sliders (not text boxes), and only *curated* tokens show — never the
+// whole token vocabulary.
+function manifestFields(prefixes: string[], exclude: string[] = []): ManifestFieldSpec[] {
+  if (!props.tokenMode) return []
+  const editable = props.manifest?.editable ?? {}
+  const out: ManifestFieldSpec[] = []
+  for (const [path, spec] of Object.entries(editable)) {
+    if (exclude.includes(path)) continue
+    if (!prefixes.some(p => path.startsWith(p))) continue
+    const varName = pathToVar.value[path]
+    if (varName) out.push({ varName, label: spec.label || path, spec })
+  }
+  return out
+}
+
+// Type tab gets the type.* + ornament.* controls (font-body is owned by the
+// rich font picker above them); Layout tab gets the dimension.* controls.
+// color.* stays with the Colours tab + scoping.
+const typeFields = computed(() => manifestFields(['type.', 'ornament.'], ['type.font-body']))
+const dimensionFields = computed(() => manifestFields(['dimension.']))
+
+// Token mode appends a Layout group when the theme declares dimension tokens,
+// and a Structure group when it declares structural variants.
 const editorGroups = computed<UiEditorGroup[]>(() => {
   const groups = [...ps.visibleGroups.value]
-  if (props.tokenMode && tokenExtraVars.value.length) groups.push(TOKENS_GROUP)
+  if (dimensionFields.value.length) groups.push(LAYOUT_GROUP)
   if (hasStructure.value) groups.push(STRUCTURE_GROUP)
   return groups
 })
@@ -555,6 +581,23 @@ function resetAll() {
             :read-only="isReadOnly"
             @refresh="fonts.loadFonts(); refreshPreview()"
           />
+
+          <!-- Manifest-declared type controls: display/meta fonts, heading weight,
+               body size, line height, prompt glyph — proper selects/sliders. -->
+          <div
+            v-if="typeFields.length"
+            class="mt-4 pt-4 border-t border-gray-100 flex flex-wrap gap-x-5 gap-y-3"
+          >
+            <ManifestField
+              v-for="f in typeFields"
+              :key="f.varName"
+              :field="f"
+              :value="varValue(f.varName)"
+              :read-only="isReadOnly"
+              @update="tv.updateCssVar"
+              @pick-color="openPickerAt"
+            />
+          </div>
         </div>
 
         <!-- Override / inherit indicator (background panel only) -->
@@ -724,21 +767,22 @@ function resetAll() {
           </div>
         </template>
 
-        <!-- Editable tokens not covered by a standard group (radius, density, ornament, …) -->
-        <div v-if="activeGroup === 'tokens'">
-          <VarFieldList
-            :vars="tokenExtraVars"
+        <!-- Layout panel (token mode): manifest dimension controls — corner
+             radius, content width, density. -->
+        <div v-if="activeGroup === 'layout'" class="flex flex-wrap gap-x-5 gap-y-3">
+          <ManifestField
+            v-for="f in dimensionFields"
+            :key="f.varName"
+            :field="f"
+            :value="varValue(f.varName)"
             :read-only="isReadOnly"
-            :has-deco-image="tv.hasDecoImage.value"
-            :originals="tv.originalVars.value"
             @update="tv.updateCssVar"
             @pick-color="openPickerAt"
-            @pick-image="mediaPickerVar = $event"
           />
         </div>
 
         <!-- Variable fields (groups with custom UI are excluded) -->
-        <div v-if="activeGroupVars.length > 0 && !['colors', 'background', 'body', 'decoration', 'structure', 'tokens'].includes(activeGroup)">
+        <div v-if="activeGroupVars.length > 0 && !['colors', 'typography', 'background', 'body', 'decoration', 'structure', 'layout'].includes(activeGroup)">
           <VarFieldList
             :vars="activeGroupVars"
             :read-only="isReadOnly"
@@ -749,7 +793,7 @@ function resetAll() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="!['colors', 'background', 'body', 'decoration', 'structure', 'tokens'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
+        <div v-else-if="!['colors', 'typography', 'background', 'body', 'decoration', 'structure', 'layout'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
           No {{ editMode }} mode overrides for this group.
         </div>
       </template>
