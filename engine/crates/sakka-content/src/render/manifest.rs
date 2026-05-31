@@ -434,6 +434,40 @@ description = "A green-phosphor terminal identity."
     }
 
     #[test]
+    fn scaffold_vanilla_base_manifest_matches_vocabulary() {
+        // The inheritance root's editable surface must reference only real
+        // tokens — a typo'd path would offer a control the validate-overrides
+        // gate then rejects at save time.
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let vb_dir =
+            std::path::Path::new(manifest_dir).join("../../scaffold/themes/vanilla-base");
+        let m = ThemeManifest::load(&vb_dir)
+            .expect("vanilla-base theme.toml must be a valid manifest")
+            .expect("vanilla-base theme.toml must exist");
+
+        assert_eq!(m.name.as_deref(), Some("Vanilla"));
+        assert!(m.inherits.is_none(), "the root inherits from nothing");
+        assert_eq!(m.editable["color.accent"].control, ControlKind::Color);
+        assert!(m.presets.iter().any(|p| p.name == "Default"));
+
+        // Every editable path + every preset path must resolve to a real token.
+        let tokens_json = std::fs::read_to_string(vb_dir.join("tokens.json")).unwrap();
+        let vocab = crate::render::tokens::token_css_vars(&tokens_json, None).unwrap();
+        for path in m.editable.keys() {
+            assert!(vocab.contains_key(path), "editable token '{path}' is not in tokens.json");
+        }
+        for preset in &m.presets {
+            for path in preset.tokens.keys() {
+                assert!(
+                    vocab.contains_key(path),
+                    "preset '{}' references unknown token '{path}'",
+                    preset.name
+                );
+            }
+        }
+    }
+
+    #[test]
     fn structure_defaults_resolve_from_terminal_manifest() {
         // The shipped terminal manifest declares chrome/prompts/scanlines, each
         // default-on; structure_defaults must surface those resolved defaults.
