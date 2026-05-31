@@ -47,6 +47,10 @@ const props = defineProps<{
   readOnly?: boolean
   originalBgColor?: string
   originalBgImage?: string
+  // Token mode: solid/gradient/image edit file CSS vars (bg, bg-image, bg-*),
+  // which a token theme has no file for. Only the effect section — a page-scope
+  // setting, not a CSS var — is shown.
+  tokenMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -102,6 +106,8 @@ function handleCrushChange(value: number) {
 
 // --- Mode detection from current state ---
 function detectMode(): BgMode {
+  // Token mode edits only the effect (solid/gradient/image are file CSS vars).
+  if (props.tokenMode) return 'effect'
   if (props.bgEffect.effect !== 'none') return 'effect'
   if (props.bgImage && props.bgImage !== 'none') {
     if (props.bgImage.startsWith('url(')) return 'image'
@@ -235,18 +241,24 @@ const bgOpacityNum = computed(() => {
   return isNaN(v) ? 1 : v
 })
 
-const MODES: { key: BgMode; label: string; icon: string }[] = [
+const ALL_MODES: { key: BgMode; label: string; icon: string }[] = [
   { key: 'solid', label: 'Solid', icon: 'i-carbon-color-palette' },
   { key: 'gradient', label: 'Gradient', icon: 'i-carbon-gradient' },
   { key: 'image', label: 'Image', icon: 'i-carbon-image' },
   { key: 'effect', label: 'Effect', icon: 'i-sakka-effects' },
 ]
+
+// Token mode exposes only the effect; the colour/gradient/image modes write
+// file-level CSS vars a token theme has no stylesheet for.
+const MODES = computed(() =>
+  props.tokenMode ? ALL_MODES.filter(m => m.key === 'effect') : ALL_MODES,
+)
 </script>
 
 <template>
   <div class="bg-panel">
-    <!-- Toolbar -->
-    <div class="bg-toolbar">
+    <!-- Toolbar — single/layer toggle only matters when colour layers exist -->
+    <div v-if="!tokenMode" class="bg-toolbar">
       <button
         class="bg-toolbar-btn"
         :class="{ 'bg-toolbar-active': layerMode }"
@@ -259,7 +271,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
     </div>
 
     <!-- Mode selector -->
-    <div class="bg-modes">
+    <div class="bg-modes" :style="{ gridTemplateColumns: `repeat(${MODES.length}, 1fr)` }">
       <button
         v-for="m in MODES"
         :key="m.key"

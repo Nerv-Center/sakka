@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
-import { getThemeFile, updateThemeFile, triggerBuild, getComponentConfig, updateComponentConfig } from '@/api/client'
+import {
+  getThemeFile, updateThemeFile, triggerBuild, getComponentConfig, updateComponentConfig,
+  getThemeTokens, putThemeTokens, getThemeStructure, putThemeStructure,
+  type ThemeManifest, type StructureVariant,
+} from '@/api/client'
 import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
-import { colorToHex } from '@/utils/css-vars'
+import { colorToHex, VAR_GROUPS } from '@/utils/css-vars'
+import { tokensToCss, cssVarsToTokenPaths } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useColorPicker } from '@/composables/useColorPicker'
@@ -22,15 +27,36 @@ import BodyPanel from '@/components/theme/BodyPanel.vue'
 import DecorationPanel from '@/components/theme/DecorationPanel.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
+import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
+
+const props = withDefaults(defineProps<{
+  // Token mode: edit a manifest-driven theme via token overrides instead of a
+  // style.css file. The rich UI is identical; only the data source/sink change
+  // (load a virtual stylesheet from the tokens, save diffed overrides).
+  tokenMode?: boolean
+  manifest?: ThemeManifest | null
+}>(), {
+  tokenMode: false,
+  manifest: null,
+})
 
 const route = useRoute()
 
 const themeSlug = route.params.slug as string
 
 // --- Read-only mode for the built-in default theme ---
-const isReadOnly = computed(() => themeSlug === 'vanilla-base')
+// Token overrides are editable even for themes whose *files* are read-only
+// (token themes own no style.css), so token mode is never read-only.
+const isReadOnly = computed(() => !props.tokenMode && themeSlug === 'vanilla-base')
+
+// Whether the manifest declares structural switches (terminal: chrome/prompts/
+// scanlines). Drives the extra "Structure" group + config section in token mode.
+const structureEntries = computed<[string, StructureVariant][]>(() =>
+  props.tokenMode ? Object.entries(props.manifest?.structure ?? {}) : [],
+)
+const hasStructure = computed(() => structureEntries.value.length > 0)
 
 // --- Shared state ---
 const building = ref(false)
@@ -54,6 +80,51 @@ const fonts = useThemeFonts(themeSlug, tv.currentFontVar, tv.updateCssVar)
 
 // --- Page scope (per-page bg effects, card style, decoration layers) ---
 const ps = useThemePageScope(fixtureRef, themeSlug)
+
+// --- Token mode state ---
+// Original resolved token values, keyed by token path (the save baseline).
+const tokenOriginals = ref<Record<string, string>>({})
+// CSS var name (bare, no `--`) -> token path, for mapping changed vars on save.
+const varNameToPath = ref<Record<string, string>>({})
+
+// Structure: resolved values + this scope's overrides + dirty baseline. Edited
+// in memory and injected onto the preview body live; persisted in the token save.
+const structureValues = reactive<Record<string, string>>({})
+const structureOverrides = reactive<Record<string, string>>({})
+// Loaded baselines (serialized), for dirty tracking and Reset. `values` is the
+// full resolved set (defaults + overrides); `overrides` is the explicit subset.
+const structureValuesOriginal = ref('{}')
+const structureOriginal = ref('{}')
+const isStructureDirty = computed(
+  () => JSON.stringify(structureOverrides) !== structureOriginal.value,
+)
+
+/** Set `data-<key>` on the preview body so the theme's neutralizers respond. */
+function applyStructure(key: string, val: string) {
+  try {
+    previewRef.value?.contentDocument?.body?.setAttribute('data-' + key, val)
+  } catch { /* iframe not ready */ }
+}
+
+function injectAllStructure() {
+  for (const [key, val] of Object.entries(structureValues)) applyStructure(key, val)
+}
+
+function structureChecked(key: string): boolean {
+  return structureValues[key] !== 'off'
+}
+
+function structureSelectValue(key: string, variant: StructureVariant): string {
+  const cur = structureValues[key] ?? ''
+  const opts = variant.options ?? []
+  return opts.includes(cur) ? cur : (opts[0] ?? '')
+}
+
+function onEditStructure(key: string, val: string) {
+  structureValues[key] = val
+  structureOverrides[key] = val
+  applyStructure(key, val)
+}
 
 // --- Color picker positioning ---
 function openPickerAt(name: string, event: MouseEvent) {
@@ -82,6 +153,38 @@ const pickerColor = computed(() => {
 // --- Groups ---
 const activeGroup = ref('colors')
 const editorRef = ref<InstanceType<typeof UiEditor> | null>(null)
+
+const STRUCTURE_GROUP: UiEditorGroup = {
+  key: 'structure',
+  label: 'Structure',
+  icon: 'i-carbon-cube',
+}
+
+const TOKENS_GROUP: UiEditorGroup = {
+  key: 'tokens',
+  label: 'Tokens',
+  icon: 'i-carbon-settings-adjust',
+}
+
+// Manifest-editable tokens whose CSS var no standard var group claims (corner
+// radius, content width, density, ornament glyph, …). Without this they'd have
+// no control in the rich editor's fixed groups — so surface them under a
+// "Tokens" group rather than silently drop them.
+const CLAIMED_VARS = new Set(VAR_GROUPS.flatMap(g => g.vars))
+const tokenExtraVars = computed(() =>
+  props.tokenMode
+    ? tv.cssVars.value.filter(v => !CLAIMED_VARS.has(v.name) && v.kind !== 'font')
+    : [],
+)
+
+// Token mode appends a Tokens group (the un-grouped editable tokens) and, when
+// the manifest declares structure, a Structure group. Otherwise unchanged.
+const editorGroups = computed<UiEditorGroup[]>(() => {
+  const groups = [...ps.visibleGroups.value]
+  if (props.tokenMode && tokenExtraVars.value.length) groups.push(TOKENS_GROUP)
+  if (hasStructure.value) groups.push(STRUCTURE_GROUP)
+  return groups
+})
 
 const activeGroupVars = computed(() =>
   tv.activeGroupVars(activeGroup.value, editorRef.value?.filterText ?? ''),
@@ -156,17 +259,44 @@ async function handleColorScopeChange(name: string, value: string) {
 }
 
 // --- Computed ---
-const isDirty = computed(() => tv.isFileDirty.value || ps.isBgDirty.value || ps.isDecoDirty.value)
+const isDirty = computed(() =>
+  tv.isFileDirty.value || ps.isBgDirty.value || ps.isDecoDirty.value || isStructureDirty.value,
+)
 
 // --- Load ---
 const { loading } = usePageLoad(async () => {
-  const styleFile = await getThemeFile(themeSlug, 'static/style.css')
-  tv.loadContent(styleFile.content)
-  tv.initSeedFromAccent()
+  if (props.tokenMode) {
+    // Feed the rich editor a virtual stylesheet synthesised from the token
+    // values; its whole UI (colour scoping, seed, type, panels) then works
+    // against these CSS vars. On save we diff the vars back to overrides.
+    const t = await getThemeTokens(themeSlug)
+    tv.loadContent(tokensToCss(t.values, t.cssVars))
+    tv.initSeedFromAccent()
+    tokenOriginals.value = { ...t.values }
+    varNameToPath.value = cssVarsToTokenPaths(t.cssVars)
 
-  await fonts.loadFonts()
-  await loadComponentColors()
-  fonts.ensureFontsLoaded()
+    // Structure variants (e.g. terminal chrome/prompts/scanlines), if declared.
+    if (hasStructure.value) {
+      const s = await getThemeStructure(themeSlug)
+      Object.assign(structureValues, s.values)
+      Object.assign(structureOverrides, s.overrides)
+      structureValuesOriginal.value = JSON.stringify(s.values)
+      structureOriginal.value = JSON.stringify(structureOverrides)
+    }
+
+    // Fonts are file-based (FontManager uploads into the theme dir); a token
+    // theme owns no such dir, so the upload UI is skipped. Component colours
+    // and page-scope settings still apply.
+    await loadComponentColors()
+  } else {
+    const styleFile = await getThemeFile(themeSlug, 'static/style.css')
+    tv.loadContent(styleFile.content)
+    tv.initSeedFromAccent()
+
+    await fonts.loadFonts()
+    await loadComponentColors()
+    fonts.ensureFontsLoaded()
+  }
 
   try {
     await ps.loadFromSettings()
@@ -188,6 +318,10 @@ watch(activeGroup, () => {
 // --- Save ---
 function save() {
   if (isReadOnly.value) return
+  if (props.tokenMode) {
+    saveTokens()
+    return
+  }
   doSave(async () => {
     building.value = true
     try {
@@ -202,13 +336,62 @@ function save() {
   })
 }
 
+// Token-mode save: diff the current CSS vars against the loaded originals, map
+// each changed var name back to its token path, and persist as overrides plus
+// any structure changes. No triggerBuild — token + structure overrides apply
+// live (preview injection) and resolve server-side at render time.
+function saveTokens() {
+  doSave(async () => {
+    const changed: Record<string, string> = {}
+    for (const v of tv.cssVars.value) {
+      const path = varNameToPath.value[v.name]
+      if (!path) continue
+      if (v.value !== tokenOriginals.value[path]) changed[path] = v.value
+    }
+
+    if (Object.keys(changed).length > 0) {
+      await putThemeTokens(themeSlug, changed)
+      // Fold the saved values into the baseline so a re-save only sends new edits.
+      tokenOriginals.value = { ...tokenOriginals.value, ...changed }
+      tv.markSaved()
+    }
+
+    if (isStructureDirty.value) {
+      await putThemeStructure(themeSlug, { ...structureOverrides })
+      structureOriginal.value = JSON.stringify(structureOverrides)
+      structureValuesOriginal.value = JSON.stringify(structureValues)
+    }
+
+    await ps.saveIfDirty()
+  })
+}
+
 function refreshPreview() {
   fixtureRef.value?.renderPreview()
   // syncPreviewMode is called via @loaded event after the double-buffer swap
 }
 
+// The preview iframe rebuilds on tab switch / refresh, so re-apply everything
+// it can't carry across the swap: the CSS vars (via syncPreviewMode) and, in
+// token mode, the structure body attributes.
+function onPreviewLoaded() {
+  tv.syncPreviewMode()
+  if (props.tokenMode && hasStructure.value) injectAllStructure()
+}
+
 function resetAll() {
-  tv.resetAll(tv.syncPreviewMode)
+  tv.resetAll(onPreviewLoaded)
+  if (props.tokenMode && hasStructure.value) {
+    // Revert structure (resolved values + overrides) to the loaded baselines
+    // and re-apply to the preview body.
+    const baseOverrides = JSON.parse(structureOriginal.value) as Record<string, string>
+    const baseValues = JSON.parse(structureValuesOriginal.value) as Record<string, string>
+    for (const k of Object.keys(structureOverrides)) delete structureOverrides[k]
+    Object.assign(structureOverrides, baseOverrides)
+    for (const k of Object.keys(structureValues)) delete structureValues[k]
+    Object.assign(structureValues, baseValues)
+    injectAllStructure()
+  }
 }
 
 </script>
@@ -239,7 +422,7 @@ function resetAll() {
 
     <UiEditor
       ref="editorRef"
-      :groups="ps.visibleGroups.value"
+      :groups="editorGroups"
       v-model:activeGroup="activeGroup"
       :read-only="isReadOnly"
       :is-dirty="isDirty"
@@ -262,8 +445,8 @@ function resetAll() {
           <div class="w-px h-5 bg-gray-200 mx-1.5"></div>
         </EditorToolbarNav>
 
-        <!-- Light / Dark -->
-        <div class="flex items-center rounded-md ring-1 ring-gray-200 overflow-hidden">
+        <!-- Light / Dark — token mode is light-only, so the toggle is hidden -->
+        <div v-if="!tokenMode" class="flex items-center rounded-md ring-1 ring-gray-200 overflow-hidden">
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
             :class="editMode === 'light'
@@ -309,7 +492,7 @@ function resetAll() {
           :deco-layers="ps.decoLayers.value"
           :bg-image="tv.previewBgImage.value"
           class="flex-1"
-          @loaded="tv.syncPreviewMode"
+          @loaded="onPreviewLoaded"
           @update:tab="ps.syncScopeFromTab"
         />
       </template>
@@ -395,6 +578,7 @@ function resetAll() {
         <!-- Background panel (consolidated: solid + gradient + image + effect) -->
         <BackgroundPanel
           v-if="activeGroup === 'background'"
+          :token-mode="tokenMode"
           :bg-color="tv.currentBgColor.value"
           :bg-image="tv.currentBgImage.value"
           :bg-effect="ps.bgEffect.value"
@@ -504,8 +688,57 @@ function resetAll() {
           @update:layers="ps.decoLayers.value = $event"
         />
 
+        <!-- Structure variants (token mode only): structural gestures the theme
+             owns; toggled live via `data-<key>` on the preview body. -->
+        <template v-if="activeGroup === 'structure'">
+          <p class="text-[10px] text-gray-400 mb-3">
+            Structural gestures this theme defines. Toggle them on or off — the
+            theme owns the underlying markup and CSS.
+          </p>
+          <div v-for="[key, variant] in structureEntries" :key="key" class="mb-3">
+            <div class="flex items-center gap-2 mb-1.5">
+              <span class="text-xs text-gray-700 font-medium">{{ variant.label || key }}</span>
+              <span v-if="key in structureOverrides" class="w-1.5 h-1.5 rounded-full bg-indigo-500" title="Customized here"></span>
+              <span class="ml-auto text-[10px] text-gray-300 font-mono">{{ key }}</span>
+            </div>
+
+            <!-- select variant -->
+            <select
+              v-if="variant.control === 'select'"
+              class="w-full px-2 py-1.5 text-xs rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
+              :value="structureSelectValue(key, variant)"
+              @change="onEditStructure(key, ($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="o in (variant.options || [])" :key="o" :value="o">{{ o }}</option>
+            </select>
+
+            <!-- toggle variant (on/off) -->
+            <label v-else class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+              <input
+                type="checkbox"
+                :checked="structureChecked(key)"
+                @change="onEditStructure(key, ($event.target as HTMLInputElement).checked ? 'on' : 'off')"
+              >
+              <span>{{ structureChecked(key) ? 'On' : 'Off' }}</span>
+            </label>
+          </div>
+        </template>
+
+        <!-- Editable tokens not covered by a standard group (radius, density, ornament, …) -->
+        <div v-if="activeGroup === 'tokens'">
+          <VarFieldList
+            :vars="tokenExtraVars"
+            :read-only="isReadOnly"
+            :has-deco-image="tv.hasDecoImage.value"
+            :originals="tv.originalVars.value"
+            @update="tv.updateCssVar"
+            @pick-color="openPickerAt"
+            @pick-image="mediaPickerVar = $event"
+          />
+        </div>
+
         <!-- Variable fields (groups with custom UI are excluded) -->
-        <div v-if="activeGroupVars.length > 0 && !['colors', 'background', 'body', 'decoration'].includes(activeGroup)">
+        <div v-if="activeGroupVars.length > 0 && !['colors', 'background', 'body', 'decoration', 'structure', 'tokens'].includes(activeGroup)">
           <VarFieldList
             :vars="activeGroupVars"
             :read-only="isReadOnly"
@@ -516,7 +749,7 @@ function resetAll() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="!['colors', 'background', 'body', 'decoration'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
+        <div v-else-if="!['colors', 'background', 'body', 'decoration', 'structure', 'tokens'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
           No {{ editMode }} mode overrides for this group.
         </div>
       </template>

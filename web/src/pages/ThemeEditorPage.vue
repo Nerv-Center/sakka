@@ -1,14 +1,14 @@
 <script setup lang="ts">
 // Adaptive theme editor dispatcher. One URL (/admin/themes/:slug) serves both
-// kinds of theme: a manifest-driven theme (declaring editable tokens and/or
-// structure variants, e.g. terminal) opens the token + structure workspace; a
-// self-contained theme (its own static/style.css) opens the file editor. Token
-// themes have no own style.css, so routing them to the file editor would 400 on
-// the stylesheet — detection happens here, in-component, with no redirect.
+// kinds of theme through the same rich editor (FileThemeEditor). A manifest-
+// driven theme (declaring editable tokens and/or structure variants, e.g.
+// terminal) is opened in token mode — the editor loads a virtual stylesheet
+// from the theme's tokens and saves token overrides instead of a file. A
+// self-contained theme (its own static/style.css) is opened in file mode.
+// Detection happens here, in-component, with no redirect.
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getThemeManifest, type ThemeManifest } from '@/api/client'
-import ManifestThemeWorkspace from '@/pages/ManifestThemeWorkspace.vue'
 import FileThemeEditor from '@/pages/FileThemeEditor.vue'
 
 const route = useRoute()
@@ -53,6 +53,5 @@ watch(themeSlug, detect)
     </div>
   </template>
 
-  <ManifestThemeWorkspace v-else-if="isManifestTheme" :theme="themeSlug" />
-  <FileThemeEditor v-else />
+  <FileThemeEditor v-else :token-mode="isManifestTheme" :manifest="manifest" />
 </template>
