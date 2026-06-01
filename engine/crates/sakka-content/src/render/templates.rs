@@ -132,11 +132,11 @@ mod render_tests {
     use tera::Context;
 
     /// Renders `partials/home_spaces.html` through the real Tera engine loaded
-    /// from the scaffold theme and asserts that each archetype dispatches to
-    /// the correct card partial while a plain (no-archetype) space falls back
-    /// to the generic card branch.
+    /// from the scaffold theme and asserts that each space's theme dispatches to
+    /// the correct card partial while a plain (no-theme) space falls back to the
+    /// generic card branch.
     #[test]
-    fn home_spaces_dispatches_archetype_cards() {
+    fn home_spaces_dispatches_theme_cards() {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
         let themes_dir = std::path::Path::new(manifest_dir)
             .join("../../scaffold/themes");
@@ -153,7 +153,7 @@ mod render_tests {
                     "description": "systems log",
                     "post_count": 3,
                     "space_type": "blog",
-                    "archetype": "terminal",
+                    "theme": "terminal",
                     "cover": "",
                     "cover_display": "dominant",
                     "latest_post": null
@@ -165,7 +165,7 @@ mod render_tests {
                     "description": "essays",
                     "post_count": 5,
                     "space_type": "blog",
-                    "archetype": "editorial",
+                    "theme": "editorial",
                     "cover": "",
                     "cover_display": "dominant",
                     "latest_post": { "title": "On small counties", "date": "2026-04-24" }
@@ -177,7 +177,7 @@ mod render_tests {
                     "description": "lore",
                     "post_count": 9,
                     "space_type": "wiki",
-                    "archetype": "codex",
+                    "theme": "codex",
                     "cover": "",
                     "cover_display": "dominant",
                     "latest_post": null
@@ -189,7 +189,7 @@ mod render_tests {
                     "description": "nothing special",
                     "post_count": 1,
                     "space_type": "blog",
-                    "archetype": "",
+                    "theme": "",
                     "cover": "",
                     "cover_display": "dominant",
                     "latest_post": null

@@ -57,7 +57,9 @@ struct SpaceView {
     cover: String,
     cover_display: String,
     cover_focal: String,
-    archetype: String,
+    /// The space's theme — drives which hub card the home dispatches to
+    /// (replaces the retired archetype-based selection).
+    theme: String,
 }
 
 #[derive(Serialize)]
@@ -681,7 +683,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
+            theme: data.config.theme.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -714,7 +716,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
+            theme: data.config.theme.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -747,7 +749,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
+            theme: data.config.theme.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -838,7 +840,7 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 cover: data.config.cover.clone().unwrap_or_default(),
                 cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
                 cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-                archetype: crate::content::archetype::resolve(data.config.archetype.as_deref()),
+                theme: data.config.theme.clone().unwrap_or_default(),
             }
         })
         .collect()
@@ -1092,7 +1094,7 @@ fn render_blog_space_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::resolve(space_data.config.archetype.as_deref()),
+            theme: space_data.config.theme.clone().unwrap_or_default(),
         },
     );
     ctx.insert(
@@ -1179,7 +1181,7 @@ fn render_wiki_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::resolve(space_data.config.archetype.as_deref()),
+            theme: space_data.config.theme.clone().unwrap_or_default(),
         },
     );
     ctx.insert("pages", &pages);
@@ -1282,7 +1284,7 @@ fn render_notes_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
-            archetype: crate::content::archetype::resolve(space_data.config.archetype.as_deref()),
+            theme: space_data.config.theme.clone().unwrap_or_default(),
         },
     );
 
@@ -2023,7 +2025,7 @@ mod tests {
     }
 
     #[test]
-    fn space_view_serializes_archetype() {
+    fn space_view_serializes_theme() {
         let view = SpaceView {
             name: "Kernel".into(),
             slug: "kernel".into(),
@@ -2035,10 +2037,10 @@ mod tests {
             cover: String::new(),
             cover_display: "dominant".into(),
             cover_focal: String::new(),
-            archetype: "terminal".into(),
+            theme: "terminal".into(),
         };
         let json = serde_json::to_value(&view).unwrap();
-        assert_eq!(json["archetype"], "terminal");
+        assert_eq!(json["theme"], "terminal");
     }
 
     mod proptests {

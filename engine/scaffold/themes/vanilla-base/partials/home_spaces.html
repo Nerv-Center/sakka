@@ -2,11 +2,11 @@
     <div class="space-grid">
     {% set_global first_cover = true %}
     {% for sb in section.spaces %}
-        {% if sb.archetype == "terminal" %}
+        {% if sb.theme == "terminal" %}
         {% include "partials/cards/card_terminal.html" %}
-        {% elif sb.archetype == "editorial" %}
+        {% elif sb.theme == "editorial" %}
         {% include "partials/cards/card_editorial.html" %}
-        {% elif sb.archetype == "codex" %}
+        {% elif sb.theme == "codex" %}
         {% include "partials/cards/card_codex.html" %}
         {% elif sb.cover and sb.cover_display == "glass" %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card space-card--glass" data-type="{{ sb.space_type }}">
