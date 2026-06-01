@@ -490,7 +490,7 @@ description = "A green-phosphor terminal identity."
 
         let themes_dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
-        for theme in ["vanilla-base", "terminal"] {
+        for theme in ["vanilla-base", "terminal", "editorial", "codex"] {
             let dir = themes_dir.join(theme);
             let m = ThemeManifest::load(&dir).unwrap().unwrap();
             let own: serde_json::Value =
@@ -556,7 +556,7 @@ description = "A green-phosphor terminal identity."
 
         let themes_dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
-        for theme in ["vanilla-base", "terminal"] {
+        for theme in ["vanilla-base", "terminal", "editorial", "codex"] {
             let dir = themes_dir.join(theme);
             let m = ThemeManifest::load(&dir).unwrap().unwrap();
             let own_tokens = std::fs::read_to_string(dir.join("tokens.json")).unwrap();

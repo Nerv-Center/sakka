@@ -1,0 +1,22 @@
+name = "Editorial"
+inherits = "vanilla-base"
+
+# The surface the editor may adapt — recolour the stock, ink and oxblood accent,
+# swap the serif body face, dial the reading measure. The masthead Playfair, the
+# drop cap, kicker rule and section ornament are the theme's own identity, not
+# editable.
+[editable]
+"color.paper"  = { control = "color", label = "Paper" }
+"color.ink"    = { control = "color", label = "Ink" }
+"color.accent" = { control = "color", label = "Accent" }
+"color.muted"  = { control = "color", label = "Secondary ink" }
+"type.font-body" = { control = "select", label = "Body font", options = ["EB Garamond", "Georgia", "Crimson Pro"] }
+"dimension.measure" = { control = "range", label = "Reading width", min = "34rem", max = "52rem", step = "1rem" }
+
+# This theme's hub-card representation.
+[card]
+partial = "partials/cards/card_editorial.html"
+
+[meta]
+author = "Sakka"
+description = "New Yorker-ish longform — warm paper, italic Playfair masthead, drop caps, column rules."

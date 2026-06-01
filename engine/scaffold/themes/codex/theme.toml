@@ -1,0 +1,21 @@
+name = "Codex"
+inherits = "vanilla-base"
+
+# The surface the editor may adapt — recolour the parchment, vellum ink and gilt
+# accent, swap the serif body face. The Cinzel chiselled caps, gold corner-crests,
+# floweret dividers and illuminated drop-cap are the theme's own identity, not
+# editable.
+[editable]
+"color.paper"  = { control = "color", label = "Parchment" }
+"color.ink"    = { control = "color", label = "Vellum ink" }
+"color.accent" = { control = "color", label = "Gilt" }
+"color.muted"  = { control = "color", label = "Muted ink" }
+"type.font-body" = { control = "select", label = "Body font", options = ["Crimson Pro", "EB Garamond", "Georgia"] }
+
+# This theme's hub-card representation.
+[card]
+partial = "partials/cards/card_codex.html"
+
+[meta]
+author = "Sakka"
+description = "Illuminated manuscript — dark parchment, chiselled Cinzel caps, gilt corner-crests, floweret dividers."
