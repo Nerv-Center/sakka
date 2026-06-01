@@ -583,6 +583,14 @@ pub fn router(state: ApiState) -> Router {
             post(themes::upload_font).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
         )
         .route("/themes/{name}/fonts/{filename}", axum::routing::delete(themes::delete_font))
+        // Export a theme directory as a downloadable zip (admin-gated in-handler).
+        .route("/themes/{name}/export", get(themes::export))
+        // Import a theme from an uploaded zip. 10 MB body cap (zip-bomb defense
+        // continues inside the handler: uncompressed-size + entry-count caps).
+        .route(
+            "/themes/import",
+            post(themes::import).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
         .route(
             "/trash/{space}/{category}/{slug}",
             post(trash::restore).delete(trash::destroy),

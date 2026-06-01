@@ -458,6 +458,57 @@ export function deleteTheme(name: string): Promise<{ deleted: string }> {
   })
 }
 
+/**
+ * Import a theme from a `.zip`. The server derives the new theme slug from the
+ * uploaded file's name (`<slug>.zip`), so the field must carry a filename.
+ */
+export async function importTheme(file: File): Promise<ThemeInfo> {
+  const form = new FormData()
+  form.append('file', file)
+
+  const res = await fetch(`${API_BASE}/themes/import`, {
+    method: 'POST',
+    credentials: 'include',
+    body: form,
+  })
+
+  if (!res.ok) {
+    const body: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(body.error)
+  }
+
+  return res.json() as Promise<ThemeInfo>
+}
+
+/**
+ * Download a theme as a `.zip`. Auth is carried by `fetch` (cookie credentials),
+ * so the blob is fetched and saved via a temporary anchor rather than a plain
+ * `<a href>` link (which would not send credentials the same way).
+ */
+export async function exportTheme(name: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/themes/${e(name)}/export`, {
+    credentials: 'include',
+  })
+
+  if (!res.ok) {
+    const body: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(body.error)
+  }
+
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  try {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${name}.zip`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 export function listThemeFiles(theme: string): Promise<ThemeFile[]> {
   return request(`/themes/${e(theme)}/files`)
 }

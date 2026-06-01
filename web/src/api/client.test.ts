@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { importTheme, exportTheme } from './client'
 
 // ── Regression tests for API client helper logic ──
 
@@ -37,5 +38,117 @@ describe('timer cleanup pattern (regression)', () => {
     let animId = 123
     animId = 0
     expect(animId).toBe(0)
+  })
+})
+
+// ── Theme export / import client helpers ──
+
+describe('importTheme', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('POSTs a FormData with the file to /themes/import and returns the parsed ThemeInfo', async () => {
+    const info = { slug: 'imported', templates: ['index.html'] }
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(info),
+    })
+
+    const file = new File(['zip-bytes'], 'imported.zip', { type: 'application/zip' })
+    const result = await importTheme(file)
+
+    expect(result).toEqual(info)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const [url, opts] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/themes/import')
+    expect(opts.method).toBe('POST')
+    // Cookie-based auth — credentials are included, no Authorization header.
+    expect(opts.credentials).toBe('include')
+    expect(opts.body).toBeInstanceOf(FormData)
+
+    const body = opts.body as FormData
+    const sent = body.get('file')
+    expect(sent).toBeInstanceOf(File)
+    expect((sent as File).name).toBe('imported.zip')
+  })
+
+  it('throws with the server error message on a non-ok response', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: () => Promise.resolve({ error: 'theme already exists' }),
+    })
+
+    const file = new File(['zip-bytes'], 'dupe.zip', { type: 'application/zip' })
+    await expect(importTheme(file)).rejects.toThrow('theme already exists')
+  })
+})
+
+describe('exportTheme', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+  let createObjectURL: ReturnType<typeof vi.fn>
+  let revokeObjectURL: ReturnType<typeof vi.fn>
+  let clickSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    createObjectURL = vi.fn(() => 'blob:fake-url')
+    revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL })
+    clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clickSpy.mockRestore()
+  })
+
+  it('GETs the export URL and triggers a blob download', async () => {
+    const blob = new Blob(['zip-bytes'], { type: 'application/zip' })
+    fetchMock.mockResolvedValue({
+      ok: true,
+      blob: () => Promise.resolve(blob),
+    })
+
+    await exportTheme('my-theme')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, opts] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/themes/my-theme/export')
+    // Cookie-based auth — credentials are included on the GET.
+    expect(opts.credentials).toBe('include')
+
+    expect(createObjectURL).toHaveBeenCalledWith(blob)
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:fake-url')
+  })
+
+  it('escapes the theme name in the export URL', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      blob: () => Promise.resolve(new Blob([''])),
+    })
+
+    await exportTheme('a b')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/themes/a%20b/export')
+  })
+
+  it('throws with the server error message on a non-ok response', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: () => Promise.resolve({ error: 'theme not found' }),
+    })
+
+    await expect(exportTheme('missing')).rejects.toThrow('theme not found')
+    expect(createObjectURL).not.toHaveBeenCalled()
   })
 })
