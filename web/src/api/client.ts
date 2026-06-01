@@ -545,6 +545,11 @@ export interface ThemeTokens {
   /** CSS var names (with `--`) whose value is a CSS string literal (consumed by
    *  `content:`, e.g. an ornament glyph) — quoted on preview injection. */
   cssStrings: string[]
+  /** Resolved DARK values per token path, for tokens carrying a dark variant —
+   *  the dark-mode editable surface (mode-independent tokens are omitted). */
+  darkValues: Record<string, string>
+  /** This scope's DARK-mode override delta. */
+  darkOverrides: Record<string, string>
 }
 
 /** A token customization scope: site-wide, the homepage, or `space.<slug>`. */
@@ -560,7 +565,7 @@ export function getThemeTokens(theme: string, scope: ThemeScope = 'default'): Pr
 
 export function putThemeTokens(
   theme: string,
-  overrides: Record<string, string>,
+  overrides: { light: Record<string, string>; dark: Record<string, string> },
   scope: ThemeScope = 'default',
 ): Promise<{ saved: number; scope: string }> {
   return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {

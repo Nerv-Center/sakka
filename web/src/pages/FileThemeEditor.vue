@@ -12,7 +12,7 @@ import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
 import { colorToHex } from '@/utils/css-vars'
-import { tokensToCss, cssVarsToTokenPaths } from '@/utils/tokens-to-css'
+import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useColorPicker } from '@/composables/useColorPicker'
@@ -85,6 +85,12 @@ const ps = useThemePageScope(fixtureRef, themeSlug)
 // --- Token mode state ---
 // Original resolved token values, keyed by token path (the save baseline).
 const tokenOriginals = ref<Record<string, string>>({})
+// Dark-mode parallels: resolved dark values + the loaded light/dark override
+// deltas. The full-set save (below) sends the complete override set per mode, so
+// the backend's "replace" can't drop overrides left untouched this session.
+const tokenDarkOriginals = ref<Record<string, string>>({})
+const loadedLightOverrides = ref<Record<string, string>>({})
+const loadedDarkOverrides = ref<Record<string, string>>({})
 // CSS var name (bare, no `--`) -> token path, for mapping changed vars on save.
 const varNameToPath = ref<Record<string, string>>({})
 
@@ -296,9 +302,12 @@ const { loading } = usePageLoad(async () => {
     // values; its whole UI (colour scoping, seed, type, panels) then works
     // against these CSS vars. On save we diff the vars back to overrides.
     const t = await getThemeTokens(themeSlug)
-    tv.loadContent(tokensToCss(t.values, t.cssVars))
+    tv.loadContent(tokensToCss(t.values, t.cssVars, t.darkValues))
     tv.initSeedFromAccent()
     tokenOriginals.value = { ...t.values }
+    tokenDarkOriginals.value = { ...(t.darkValues ?? {}) }
+    loadedLightOverrides.value = { ...(t.overrides ?? {}) }
+    loadedDarkOverrides.value = { ...(t.darkOverrides ?? {}) }
     varNameToPath.value = cssVarsToTokenPaths(t.cssVars)
     // Mark cssString vars (e.g. the ornament glyph) so the live preview quotes
     // them — the editor model stays raw so saves round-trip cleanly. Guarded
@@ -372,17 +381,21 @@ function save() {
 // live (preview injection) and resolve server-side at render time.
 function saveTokens() {
   doSave(async () => {
-    const changed: Record<string, string> = {}
-    for (const v of tv.cssVars.value) {
-      const path = varNameToPath.value[v.name]
-      if (!path) continue
-      if (v.value !== tokenOriginals.value[path]) changed[path] = v.value
-    }
+    // Full override set per mode: keep every originally-overridden path (at its
+    // current value) plus any var changed from its loaded value. Sending the full
+    // set rather than a diff makes the backend's replace correct — sequential
+    // saves can't drop earlier overrides, and an untouched mode re-sends its own
+    // set instead of being wiped.
+    const light = fullOverrideSet(tv.cssVarsLight.value, varNameToPath.value, loadedLightOverrides.value, tokenOriginals.value)
+    const dark = fullOverrideSet(tv.cssVarsDark.value, varNameToPath.value, loadedDarkOverrides.value, tokenDarkOriginals.value)
 
-    if (Object.keys(changed).length > 0) {
-      await putThemeTokens(themeSlug, changed)
-      // Fold the saved values into the baseline so a re-save only sends new edits.
-      tokenOriginals.value = { ...tokenOriginals.value, ...changed }
+    if (
+      JSON.stringify(light) !== JSON.stringify(loadedLightOverrides.value) ||
+      JSON.stringify(dark) !== JSON.stringify(loadedDarkOverrides.value)
+    ) {
+      await putThemeTokens(themeSlug, { light, dark })
+      loadedLightOverrides.value = light
+      loadedDarkOverrides.value = dark
       tv.markSaved()
     }
 
@@ -475,8 +488,9 @@ function resetAll() {
           <div class="w-px h-5 bg-gray-200 mx-1.5"></div>
         </EditorToolbarNav>
 
-        <!-- Light / Dark — token mode is light-only, so the toggle is hidden -->
-        <div v-if="!tokenMode" class="flex items-center rounded-md ring-1 ring-gray-200 overflow-hidden">
+        <!-- Light / Dark toggle. File themes always show it; token themes show it
+             once they expose a dark palette (dark-valued tokens) to edit. -->
+        <div v-if="!tokenMode || tv.cssVarsDark.value.length > 0" class="flex items-center rounded-md ring-1 ring-gray-200 overflow-hidden">
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
             :class="editMode === 'light'

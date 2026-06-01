@@ -31,6 +31,10 @@ use sakka_content::render::{manifest, tokens as token_emit};
 /// `theme_configs` key under which a scope's token-override map is stored.
 const TOKENS_KEY: &str = "tokens";
 
+/// `theme_configs` key for a scope's DARK-mode token-override map — parallel to
+/// [`TOKENS_KEY`], emitted into the `[data-theme="dark"]` block.
+const TOKENS_DARK_KEY: &str = "tokens-dark";
+
 /// Cap on overrides per scope — a stored-config abuse guard, not a UX limit
 /// (the vocabulary is ~20 tokens; 200 leaves generous headroom).
 const MAX_OVERRIDES: usize = 200;
@@ -46,6 +50,17 @@ pub struct CssQuery {
     theme: String,
     #[serde(default = "default_scope")]
     scope: String,
+}
+
+/// PUT body for token overrides: separate light + dark maps. The dark map targets
+/// the `[data-theme="dark"]` block; both default to empty so a caller may send
+/// only the mode it changed.
+#[derive(Deserialize)]
+pub struct TokenOverridesBody {
+    #[serde(default)]
+    light: BTreeMap<String, String>,
+    #[serde(default)]
+    dark: BTreeMap<String, String>,
 }
 
 pub(crate) fn default_scope() -> String {
@@ -102,20 +117,33 @@ pub async fn get_tokens(
 
     let (base, delta) = manifest::resolve_token_layers(&themes_dir, &name)?;
     let mut values = token_emit::token_values(&base, delta.as_deref())?;
+    let mut dark_values = token_emit::token_dark_values(&base, delta.as_deref())?;
 
-    let default_delta = load_scope_delta(&state.pool, &name, "default").await?;
-    let scope_delta = if q.scope == "default" {
-        default_delta.clone()
+    let default_delta = load_scope_delta(&state.pool, &name, "default", TOKENS_KEY).await?;
+    let default_dark = load_scope_delta(&state.pool, &name, "default", TOKENS_DARK_KEY).await?;
+    let (scope_delta, scope_dark) = if q.scope == "default" {
+        (default_delta.clone(), default_dark.clone())
     } else {
-        load_scope_delta(&state.pool, &name, &q.scope).await?
+        (
+            load_scope_delta(&state.pool, &name, &q.scope, TOKENS_KEY).await?,
+            load_scope_delta(&state.pool, &name, &q.scope, TOKENS_DARK_KEY).await?,
+        )
     };
 
+    // Layer default-scope then this-scope overrides onto the resolved values, for
+    // both light (`values`) and dark (`dark_values`).
     for (k, v) in &default_delta {
         values.insert(k.clone(), v.clone());
+    }
+    for (k, v) in &default_dark {
+        dark_values.insert(k.clone(), v.clone());
     }
     if q.scope != "default" {
         for (k, v) in &scope_delta {
             values.insert(k.clone(), v.clone());
+        }
+        for (k, v) in &scope_dark {
+            dark_values.insert(k.clone(), v.clone());
         }
     }
 
@@ -126,7 +154,9 @@ pub async fn get_tokens(
     let css_strings = token_emit::token_css_strings(&base, delta.as_deref())?;
     Ok(Json(json!({
         "values": values,
+        "darkValues": dark_values,
         "overrides": scope_delta,
+        "darkOverrides": scope_dark,
         "cssVars": css_vars,
         "cssStrings": css_strings,
     })))
@@ -139,7 +169,7 @@ pub async fn put_tokens(
     Extension(auth_user): Extension<AuthUser>,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
-    Json(overrides): Json<BTreeMap<String, String>>,
+    Json(body): Json<TokenOverridesBody>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth_user)?;
     validate_slug(&name)?;
@@ -151,14 +181,11 @@ pub async fn put_tokens(
     }
     let (base, delta) = manifest::resolve_token_layers(&themes_dir, &name)?;
 
-    validate_overrides(&base, delta.as_deref(), &overrides).map_err(ApiError::bad_request)?;
+    validate_overrides(&base, delta.as_deref(), &body.light).map_err(ApiError::bad_request)?;
+    validate_overrides(&base, delta.as_deref(), &body.dark).map_err(ApiError::bad_request)?;
 
-    if overrides.is_empty() {
-        sakka_db::theme_configs::delete(&state.pool, &name, &q.scope, TOKENS_KEY).await?;
-    } else {
-        let value = serde_json::to_value(&overrides).expect("string map always serializes");
-        sakka_db::theme_configs::set(&state.pool, &name, &q.scope, TOKENS_KEY, &value).await?;
-    }
+    store_or_clear(&state.pool, &name, &q.scope, TOKENS_KEY, &body.light).await?;
+    store_or_clear(&state.pool, &name, &q.scope, TOKENS_DARK_KEY, &body.dark).await?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
@@ -176,7 +203,7 @@ pub async fn put_tokens(
         .await;
     });
 
-    Ok(Json(json!({ "saved": overrides.len(), "scope": q.scope })))
+    Ok(Json(json!({ "saved": body.light.len() + body.dark.len(), "scope": q.scope })))
 }
 
 /// `GET /api/theme-tokens.css?theme=…&scope=…` — the per-scope override sheet,
@@ -211,11 +238,29 @@ async fn load_scope_delta(
     pool: &sakka_db::Pool,
     theme: &str,
     scope: &str,
+    key: &str,
 ) -> anyhow::Result<BTreeMap<String, String>> {
-    let value = sakka_db::theme_configs::get(pool, theme, scope, TOKENS_KEY).await?;
+    let value = sakka_db::theme_configs::get(pool, theme, scope, key).await?;
     Ok(value
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default())
+}
+
+/// Replace (or clear, when empty) a scope's override map under `key`.
+async fn store_or_clear(
+    pool: &sakka_db::Pool,
+    theme: &str,
+    scope: &str,
+    key: &str,
+    overrides: &BTreeMap<String, String>,
+) -> Result<(), ApiError> {
+    if overrides.is_empty() {
+        sakka_db::theme_configs::delete(pool, theme, scope, key).await?;
+    } else {
+        let value = serde_json::to_value(overrides).expect("string map always serializes");
+        sakka_db::theme_configs::set(pool, theme, scope, key, &value).await?;
+    }
+    Ok(())
 }
 
 /// Resolve a scope's effective override CSS for a theme: `default ⊕ scope`
@@ -229,16 +274,20 @@ pub(crate) async fn resolve_scope_css(
 ) -> anyhow::Result<String> {
     let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
 
-    let mut effective = load_scope_delta(pool, theme, "default").await?;
+    let mut effective = load_scope_delta(pool, theme, "default", TOKENS_KEY).await?;
+    let mut effective_dark = load_scope_delta(pool, theme, "default", TOKENS_DARK_KEY).await?;
     if scope != "default" {
-        for (k, v) in load_scope_delta(pool, theme, scope).await? {
+        for (k, v) in load_scope_delta(pool, theme, scope, TOKENS_KEY).await? {
             effective.insert(k, v);
         }
+        for (k, v) in load_scope_delta(pool, theme, scope, TOKENS_DARK_KEY).await? {
+            effective_dark.insert(k, v);
+        }
     }
-    if effective.is_empty() {
+    if effective.is_empty() && effective_dark.is_empty() {
         return Ok(String::new());
     }
-    token_emit::emit_overrides_css(&base, delta.as_deref(), &effective)
+    token_emit::emit_overrides_css(&base, delta.as_deref(), &effective, &effective_dark)
 }
 
 /// Validate an override set against a theme's vocabulary: bounded size, every
@@ -356,6 +405,34 @@ mod tests {
             .unwrap();
         assert!(css.contains("--radius: 12px;"), "space overrides default: {css}");
         assert!(!css.contains("0px"), "default value shadowed: {css}");
+    }
+
+    #[tokio::test]
+    async fn resolve_scope_css_reflects_dark_delta() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme_fixtures(&themes);
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // A stored DARK override emits into the `[data-theme="dark"]` block,
+        // parallel to the light `:root` overrides.
+        let map: BTreeMap<String, String> =
+            [("color.accent".to_string(), "#112233".to_string())].into();
+        sakka_db::theme_configs::set(
+            &pool,
+            "terminal",
+            "space.kernel",
+            TOKENS_DARK_KEY,
+            &serde_json::to_value(&map).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let css = resolve_scope_css(&pool, &themes, "terminal", "space.kernel")
+            .await
+            .unwrap();
+        assert!(css.contains("[data-theme=\"dark\"]"), "dark block present: {css}");
+        assert!(css.contains("--accent: #112233;"), "dark override emitted: {css}");
     }
 
     #[test]

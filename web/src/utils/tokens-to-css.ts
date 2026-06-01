@@ -8,8 +8,10 @@
 // token theme unchanged. On save, the editor diffs the vars back to token
 // overrides instead of writing a file.
 //
-// Light-mode only: token mode does not yet edit a dark palette, so only the
-// `:root` block is emitted (the editor's dark-mode parsing finds nothing).
+// Emits a `:root` block (light values) plus, when `darkValues` is supplied, a
+// `[data-theme="dark"]` block — so the editor's dark-mode parsing finds the dark
+// palette and can edit it. Only tokens carrying a dark variant (colors) appear
+// in the dark block; mode-independent tokens (fonts, dimensions) stay light-only.
 
 /**
  * Build a `:root { … }` stylesheet from token values.
@@ -22,15 +24,21 @@
 export function tokensToCss(
   values: Record<string, string>,
   cssVars: Record<string, string>,
+  darkValues?: Record<string, string>,
 ): string {
-  const lines: string[] = []
+  const lightLines: string[] = []
+  const darkLines: string[] = []
   for (const [path, varName] of Object.entries(cssVars)) {
-    if (!(path in values)) continue
     // `cssVars` already includes the leading `--`; normalise either form.
     const name = varName.startsWith('--') ? varName : `--${varName}`
-    lines.push(`  ${name}: ${values[path]};`)
+    if (path in values) lightLines.push(`  ${name}: ${values[path]};`)
+    if (darkValues && path in darkValues) darkLines.push(`  ${name}: ${darkValues[path]};`)
   }
-  return `:root {\n${lines.join('\n')}\n}\n`
+  let css = `:root {\n${lightLines.join('\n')}\n}\n`
+  if (darkLines.length > 0) {
+    css += `[data-theme="dark"] {\n${darkLines.join('\n')}\n}\n`
+  }
+  return css
 }
 
 /**
@@ -38,6 +46,28 @@ export function tokensToCss(
  * variable name (no leading `--`) so it matches the parser's `BaseCssVar.name`.
  * Used on save to map each *changed* CSS var back to the token path to persist.
  */
+/**
+ * The full override set to persist for one editor mode: every var that is either
+ * already an override (`loaded`) or whose value differs from its loaded `resolved`
+ * value. Sending the FULL set rather than a session diff keeps the backend's
+ * "replace" semantics from dropping overrides left untouched this session — the
+ * fix for "edit A, save, edit B, save" silently discarding A.
+ */
+export function fullOverrideSet(
+  vars: { name: string; value: string }[],
+  varToPath: Record<string, string>,
+  loaded: Record<string, string>,
+  resolved: Record<string, string>,
+): Record<string, string> {
+  const set: Record<string, string> = {}
+  for (const v of vars) {
+    const path = varToPath[v.name]
+    if (!path) continue
+    if (path in loaded || v.value !== resolved[path]) set[path] = v.value
+  }
+  return set
+}
+
 export function cssVarsToTokenPaths(
   cssVars: Record<string, string>,
 ): Record<string, string> {

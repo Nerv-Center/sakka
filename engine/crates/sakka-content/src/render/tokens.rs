@@ -31,6 +31,21 @@ pub fn token_values(base_json: &str, delta_json: Option<&str>) -> Result<BTreeMa
     Ok(resolved.into_iter().map(|(path, t)| (path, t.value)).collect())
 }
 
+/// Resolve the merged token set to a `path → dark value` map, for tokens that
+/// carry a `.dark` override. Mode-independent tokens (no `.dark`) are omitted, so
+/// this is exactly the dark-mode editable surface. Values are the raw `.dark`
+/// strings (literal in practice; an alias-valued dark is not resolved here).
+pub fn token_dark_values(
+    base_json: &str,
+    delta_json: Option<&str>,
+) -> Result<BTreeMap<String, String>> {
+    let resolved = resolve_merged(base_json, delta_json)?;
+    Ok(resolved
+        .into_iter()
+        .filter_map(|(path, t)| t.dark.map(|d| (path, d)))
+        .collect())
+}
+
 /// Resolve the merged token set to a `path → CSS custom property` map (only
 /// tokens that carry a `cssVar`).
 ///
@@ -68,27 +83,40 @@ pub fn emit_overrides_css(
     base_json: &str,
     delta_json: Option<&str>,
     overrides: &BTreeMap<String, String>,
+    dark_overrides: &BTreeMap<String, String>,
 ) -> Result<String> {
     let merged = flatten_and_merge(base_json, delta_json)?;
-    let mut lines: Vec<String> = overrides
-        .iter()
-        .filter(|(_, v)| is_safe_css_value(v))
-        .filter_map(|(path, val)| {
-            let raw = merged.get(path)?;
-            let cv = raw.css_var.as_deref()?;
-            Some(format!("  {cv}: {};", decl_value(val, raw.css_string)))
-        })
-        .collect();
-    if lines.is_empty() {
-        return Ok(String::new());
+    // Build one selector block from an override map, or None when it emits nothing.
+    let block = |ovr: &BTreeMap<String, String>, selector: &str| -> Option<String> {
+        let mut lines: Vec<String> = ovr
+            .iter()
+            .filter(|(_, v)| is_safe_css_value(v))
+            .filter_map(|(path, val)| {
+                let raw = merged.get(path)?;
+                let cv = raw.css_var.as_deref()?;
+                Some(format!("  {cv}: {};", decl_value(val, raw.css_string)))
+            })
+            .collect();
+        if lines.is_empty() {
+            return None;
+        }
+        lines.sort();
+        let mut out = format!("{selector} {{\n");
+        for l in &lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        out.push_str("}\n");
+        Some(out)
+    };
+    // Light overrides cascade in `:root`; dark overrides in `[data-theme="dark"]`.
+    let mut out = String::new();
+    if let Some(b) = block(overrides, ":root") {
+        out.push_str(&b);
     }
-    lines.sort();
-    let mut out = String::from(":root {\n");
-    for l in &lines {
-        out.push_str(l);
-        out.push('\n');
+    if let Some(b) = block(dark_overrides, "[data-theme=\"dark\"]") {
+        out.push_str(&b);
     }
-    out.push_str("}\n");
     Ok(out)
 }
 
@@ -502,6 +530,38 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[test]
+    fn token_dark_values_returns_color_dark_only() {
+        let dark = token_dark_values(BASE_JSON, None).unwrap();
+        // Colors carry a `.dark` value in vanilla-base.
+        assert_eq!(dark.get("color.accent").map(String::as_str), Some("#60a5fa"));
+        assert_eq!(dark.get("color.paper").map(String::as_str), Some("#141414"));
+        // Mode-independent tokens (fonts, dimensions, ornament) carry no dark value.
+        assert!(!dark.contains_key("type.font-body"), "font omitted: {dark:?}");
+        assert!(!dark.contains_key("dimension.radius"), "radius omitted: {dark:?}");
+    }
+
+    #[test]
+    fn emit_overrides_css_emits_dark_block() {
+        let light: BTreeMap<String, String> =
+            [("color.accent".to_string(), "#ff0000".to_string())].into();
+        let dark: BTreeMap<String, String> =
+            [("color.accent".to_string(), "#aa0000".to_string())].into();
+        let css = emit_overrides_css(BASE_JSON, None, &light, &dark).unwrap();
+        assert!(css.contains("--accent: #ff0000;"), "light override: {css}");
+        assert!(css.contains("[data-theme=\"dark\"] {"), "dark block: {css}");
+        assert!(css.contains("--accent: #aa0000;"), "dark override: {css}");
+    }
+
+    #[test]
+    fn emit_overrides_css_light_only_when_dark_empty() {
+        let light: BTreeMap<String, String> =
+            [("color.accent".to_string(), "#ff0000".to_string())].into();
+        let css = emit_overrides_css(BASE_JSON, None, &light, &BTreeMap::new()).unwrap();
+        assert!(css.contains("--accent: #ff0000;"), "{css}");
+        assert!(!css.contains("data-theme"), "no dark block: {css}");
+    }
+
+    #[test]
     fn hex_to_rgb_parses_with_hash() {
         assert_eq!(hex_to_rgb("#cfe5d3"), Some((207, 229, 211)));
         assert_eq!(hex_to_rgb("#000000"), Some((0, 0, 0)));
@@ -857,7 +917,7 @@ mod tests {
     fn emit_overrides_css_emits_only_overridden_vars() {
         let mut overrides = BTreeMap::new();
         overrides.insert("color.accent".to_string(), "#ffb000".to_string());
-        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides).unwrap();
+        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides, &BTreeMap::new()).unwrap();
         assert!(css.contains("--accent: #ffb000;"), "override emitted: {css}");
         // Only the overridden var — not the rest of the vocabulary.
         assert!(!css.contains("--bg:"), "non-overridden var must not emit: {css}");
@@ -870,7 +930,7 @@ mod tests {
         overrides.insert("color.accent".to_string(), "#ffb000".to_string()); // valid
         overrides.insert("color.nonsense".to_string(), "#000000".to_string()); // unknown path
         overrides.insert("color.paper".to_string(), "red;}body{x:y".to_string()); // unsafe value
-        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides).unwrap();
+        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &overrides, &BTreeMap::new()).unwrap();
         assert!(css.contains("--accent: #ffb000;"), "valid override kept: {css}");
         assert!(!css.contains("nonsense"), "unknown path dropped: {css}");
         assert!(!css.contains("body{"), "unsafe value dropped: {css}");
@@ -879,7 +939,7 @@ mod tests {
 
     #[test]
     fn emit_overrides_css_empty_yields_empty_string() {
-        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &BTreeMap::new()).unwrap();
+        let css = emit_overrides_css(BASE_JSON, Some(TERMINAL_DELTA), &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert!(css.is_empty(), "no overrides → empty CSS, got: {css:?}");
     }
 
