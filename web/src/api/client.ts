@@ -17,7 +17,7 @@ import type {
   PackageListResponse, PackageQuery,
   ComponentInfo,
   ApiError,
-  InvitationListResponse, CreateInvitationPayload, UpdateInvitationPayload, CreateInvitationResponse, PublicInvitation, ThemeInfo, InvitationEntry,
+  InvitationListResponse, CreateInvitationPayload, UpdateInvitationPayload, CreateInvitationResponse, PublicInvitation, InvitationTheme, InvitationEntry,
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
   FirewallStatus,
@@ -1146,7 +1146,7 @@ export function purgeExpiredInvitations(): Promise<void> {
   return request('/admin/invitations/expired', { method: 'DELETE' })
 }
 
-export function listInvitationThemes(): Promise<ThemeInfo[]> {
+export function listInvitationThemes(): Promise<InvitationTheme[]> {
   return request('/admin/invitation-themes')
 }
 

@@ -6,13 +6,13 @@ import type {
   StatusCounts,
   CreateInvitationResponse,
   CreateInvitationPayload,
-  ThemeInfo,
+  InvitationTheme,
 } from '@/api/types'
 
 export interface InvitationFormDeps {
   allInvitations: Ref<InvitationEntry[]>
   counts: Ref<StatusCounts>
-  themes: Ref<ThemeInfo[]>
+  themes: Ref<InvitationTheme[]>
   selectedInvitation: Ref<InvitationEntry | null>
   error: Ref<string>
 }

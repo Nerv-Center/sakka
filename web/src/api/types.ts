@@ -751,7 +751,9 @@ export interface CreateInvitationPayload {
   message?: string
 }
 
-export interface ThemeInfo {
+/** A selectable invitation / login-page theme with localized display names.
+ *  Distinct from the site `ThemeInfo` (which is `{ slug, templates }`). */
+export interface InvitationTheme {
   id: string
   name: string
   i18n: Record<string, string>
