@@ -789,7 +789,6 @@ mod tests {
             "--leading",
             "--radius",
             "--max-width",
-            "--density",
             "--ornament",
         ];
 
