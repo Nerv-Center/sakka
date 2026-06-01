@@ -207,7 +207,6 @@ impl ContentGraph {
                     default_visibility: None,
                     default_license: None,
                     backend_name: None,
-                    archetype: None,
                 })
             } else {
                 // Fallback: read from TOML file
@@ -230,7 +229,6 @@ impl ContentGraph {
                         default_visibility: None,
                         default_license: None,
                         backend_name: None,
-                        archetype: None,
                     }
                 }
             };
@@ -839,7 +837,6 @@ mod tests {
                 default_visibility: None,
                 default_license: None,
                 backend_name: None,
-                archetype: None,
             },
         }));
         graph.add_edge(site, anime, EdgeKind::Contains);

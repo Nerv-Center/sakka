@@ -127,8 +127,6 @@ pub fn watch_and_rebuild(
                         default_visibility: sr.default_visibility.clone(),
                         default_license: sr.default_license.clone(),
                         backend_name: sr.backend_name.clone(),
-                        // archetype is not yet in the DB schema; set when the DB column lands
-                        archetype: None,
                     });
                     let cat_rows = handle.block_on(db::categories::list(&pool, &sr.slug)).unwrap_or_default();
                     for cr in cat_rows {
