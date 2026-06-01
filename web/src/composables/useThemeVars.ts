@@ -168,7 +168,10 @@ export function useThemeVars(
       if (editMode.value === 'dark') {
         doc.documentElement.setAttribute('data-theme', 'dark')
       } else {
-        doc.documentElement.removeAttribute('data-theme')
+        // Force explicit light rather than unsetting — otherwise the preview
+        // falls through to the OS prefers-color-scheme:dark (dark --code-bg etc.)
+        // while we inject light-mode vars, which reads as black-on-black code.
+        doc.documentElement.setAttribute('data-theme', 'light')
       }
       for (const v of cssVars.value) {
         doc.documentElement.style.setProperty(`--${v.name}`, v.value)
