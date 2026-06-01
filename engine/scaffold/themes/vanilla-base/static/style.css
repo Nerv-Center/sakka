@@ -2874,7 +2874,13 @@ table.sortable th:hover { background: var(--border); }
 .max-w-content { max-width: var(--max-width); margin-inline: auto; }
 
 /* ── Archetype cards (Phase 1: terminal, editorial, codex) ───────────────── */
-.space-card[data-archetype] { text-decoration: none; display: block; overflow: hidden; }
+.space-card[data-archetype] {
+    text-decoration: none; display: block; overflow: hidden;
+    /* Establish a query container so the card adapts to its own cell width
+       (square / wide / tall) rather than the viewport. */
+    container-type: inline-size;
+    container-name: archcard;
+}
 
 /* Terminal — dark, monospace, green accent (system mono, no shipped font) */
 .space-card--terminal {
@@ -2957,6 +2963,69 @@ table.sortable th:hover { background: var(--border); }
 .space-card--codex .codex-meta {
     font-family: "Cinzel", serif; font-size: 10px; letter-spacing: .18em;
     text-transform: uppercase; opacity: .7;
+}
+
+/* ── Archetype card responsiveness ──────────────────────────────────────────
+   Cards live in an auto-fill grid, so a single cell can be roughly square,
+   wide (2:1), or tall (1:2). Container queries tune padding, type size, and
+   line clamping against the card's OWN inline width so nothing overflows or
+   clips, and the design stays legible at every aspect ratio. No HTML changes.
+
+   Descriptions are line-clamped by default so a tall cell can't run a long
+   blurb past its footer; the clamp loosens as the card gets wider. */
+.space-card--terminal .term-desc,
+.space-card--editorial .ed-desc,
+.space-card--codex .codex-desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+}
+/* The editorial latest-post title and codex meta can be long; keep them on one
+   line with an ellipsis so the footer never wraps and pushes layout. */
+.space-card--editorial .ed-latest,
+.space-card--terminal .term-path {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.space-card--editorial .ed-footer { gap: 10px; }
+.space-card--editorial .ed-footer > span { min-width: 0; }
+
+/* Narrow cell (tall 1:2 or a small square): tighten padding, shrink the big
+   display type, drop the most overflow-prone flourishes, clamp harder. */
+@container archcard (max-width: 250px) {
+    .space-card--terminal .term-body { padding: 12px; }
+    .space-card--terminal .term-title { font-size: 15px; }
+    .space-card--terminal .term-path { display: none; }   /* chrome keeps the dots */
+    .space-card--terminal .term-desc { -webkit-line-clamp: 3; line-clamp: 3; }
+
+    .space-card--editorial { padding: 16px; }
+    .space-card--editorial .ed-title { font-size: 21px; }
+    .space-card--editorial .ed-desc::first-letter {
+        float: none; font-size: inherit; line-height: inherit; padding: 0; color: inherit;
+    }
+    .space-card--editorial .ed-desc { -webkit-line-clamp: 3; line-clamp: 3; }
+    .space-card--editorial .ed-latest { display: none; }  /* count is enough when cramped */
+
+    .space-card--codex { padding: 18px 16px; }
+    .space-card--codex .codex-title { font-size: 16px; letter-spacing: .04em; padding: 8px 0; }
+    .space-card--codex .codex-desc { -webkit-line-clamp: 3; line-clamp: 3; }
+}
+
+/* Wide cell (2:1): more room — grow the display type, relax the clamp, and let
+   descriptions breathe so the extra width reads as intentional, not empty. */
+@container archcard (min-width: 440px) {
+    .space-card--terminal .term-body { padding: 20px 22px; }
+    .space-card--terminal .term-title { font-size: 21px; }
+    .space-card--terminal .term-desc { -webkit-line-clamp: 6; line-clamp: 6; }
+
+    .space-card--editorial { padding: 28px 30px; }
+    .space-card--editorial .ed-title { font-size: 33px; }
+    .space-card--editorial .ed-desc { font-size: 15px; -webkit-line-clamp: 6; line-clamp: 6; }
+
+    .space-card--codex { padding: 28px 30px; }
+    .space-card--codex .codex-title { font-size: 23px; }
+    .space-card--codex .codex-desc { font-size: 14px; -webkit-line-clamp: 6; line-clamp: 6; }
 }
 
 } /* end @layer theme */
