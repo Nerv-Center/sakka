@@ -117,13 +117,13 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
 
     // ── Protected: settings & themes ─────────────────────────────────
     RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/tokens",             auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/structure",          auth: Admin },
-    RoutePolicy { method: Method::POST,   path: "/themes/{name}/fonts",              auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/themes/{name}/fonts/{filename}",   auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/themes/{name}/fonts",              auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/themes/{name}/fonts/{filename}",   auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/themes/{name}/export",             auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/import",                    auth: Admin },
 
