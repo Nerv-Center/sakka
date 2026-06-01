@@ -542,6 +542,9 @@ export interface ThemeTokens {
   overrides: Record<string, string>
   /** token-path -> CSS custom-property name, for live preview injection. */
   cssVars: Record<string, string>
+  /** CSS var names (with `--`) whose value is a CSS string literal (consumed by
+   *  `content:`, e.g. an ornament glyph) — quoted on preview injection. */
+  cssStrings: string[]
 }
 
 /** A token customization scope: site-wide, the homepage, or `space.<slug>`. */

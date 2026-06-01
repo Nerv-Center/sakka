@@ -47,6 +47,18 @@ pub fn token_css_vars(
         .collect())
 }
 
+/// The CSS var names of tokens flagged `cssString` (their value is a CSS string
+/// literal consumed by `content:`, e.g. an ornament glyph). The editor quotes
+/// these when injecting into its live preview so the glyph renders instead of
+/// breaking the `content` declaration.
+pub fn token_css_strings(base_json: &str, delta_json: Option<&str>) -> Result<Vec<String>> {
+    let merged = flatten_and_merge(base_json, delta_json)?;
+    Ok(merged
+        .into_values()
+        .filter_map(|raw| if raw.css_string { raw.css_var } else { None })
+        .collect())
+}
+
 /// Emit a `:root { … }` block applying user `overrides` (token-path → value) on
 /// top of a theme, mapping each path to its CSS custom property via the theme's
 /// vocabulary. Only overridden, *known*, *safe* properties are emitted, so the
@@ -822,6 +834,14 @@ mod tests {
         let map = token_css_vars(BASE_JSON, Some(TERMINAL_DELTA)).unwrap();
         assert_eq!(map.get("color.accent").map(String::as_str), Some("--accent"));
         assert_eq!(map.get("dimension.radius").map(String::as_str), Some("--radius"));
+    }
+
+    #[test]
+    fn token_css_strings_lists_only_cssstring_tokens() {
+        // The ornament glyph is the one cssString token (a CSS string literal for
+        // `content:`); the editor quotes it on preview injection.
+        let strings = token_css_strings(BASE_JSON, None).unwrap();
+        assert_eq!(strings, vec!["--ornament".to_string()]);
     }
 
     #[test]

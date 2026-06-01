@@ -27,4 +27,15 @@ describe('useThemeVars — syncPreviewMode pins the preview mode', () => {
     tv.syncPreviewMode()
     expect(iframe.contentDocument!.documentElement.getAttribute('data-theme')).toBe('dark')
   })
+
+  it('quotes cssString vars on preview injection but leaves others raw', () => {
+    const { iframe, tv } = setup('light')
+    tv.cssStrings.value = new Set(['ornament'])
+    tv.injectCssVar('ornament', '# ')
+    tv.injectCssVar('accent', '#fff')
+    const root = iframe.contentDocument!.documentElement
+    // A cssString glyph must be quoted so `content: var(--ornament)` is valid.
+    expect(root.style.getPropertyValue('--ornament')).toBe('"# "')
+    expect(root.style.getPropertyValue('--accent')).toBe('#fff')
+  })
 })

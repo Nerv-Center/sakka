@@ -123,9 +123,13 @@ pub async fn get_tokens(
     // (set the real custom property on the preview iframe as the user edits,
     // instead of round-tripping a save).
     let css_vars = token_emit::token_css_vars(&base, delta.as_deref())?;
-    Ok(Json(
-        json!({ "values": values, "overrides": scope_delta, "cssVars": css_vars }),
-    ))
+    let css_strings = token_emit::token_css_strings(&base, delta.as_deref())?;
+    Ok(Json(json!({
+        "values": values,
+        "overrides": scope_delta,
+        "cssVars": css_vars,
+        "cssStrings": css_strings,
+    })))
 }
 
 /// `PUT /api/themes/{name}/tokens?scope=…` — replace this scope's override set.
