@@ -401,4 +401,36 @@ mod inheritance_tests {
 
         fs::remove_dir_all(&root).ok();
     }
+
+    /// End-to-end lock on the REAL scaffold: terminal (which inherits vanilla-base)
+    /// resolves every inheritance layer — token base+delta, template fallback to
+    /// base — while keeping its own curated editable manifest (the manifest is
+    /// per-theme by design, NOT inherited). Guards the whole keystone against a
+    /// future refactor silently breaking one layer.
+    #[test]
+    fn terminal_inherits_across_layers_on_real_scaffold() {
+        use crate::render::manifest::{resolve_token_layers, ThemeManifest};
+        let scaffold =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes");
+
+        // Tokens: base = vanilla-base set, delta = terminal's own.
+        let (base, delta) = resolve_token_layers(&scaffold, "terminal").unwrap();
+        assert!(delta.is_some(), "terminal carries a delta layer");
+        assert!(base.contains("\"paper\""), "base is the vanilla-base token set");
+
+        // Templates: terminal inherits the base templates it does not override.
+        let engine = TemplateEngine::load(&scaffold, &["vanilla-base", "terminal"]).unwrap();
+        assert!(
+            engine.has_template("terminal", "base.html"),
+            "terminal inherits base.html from vanilla-base"
+        );
+
+        // Manifest: per-theme by design — terminal curates its OWN editable surface.
+        let manifest = ThemeManifest::load(&scaffold.join("terminal")).unwrap().unwrap();
+        assert_eq!(manifest.inherits.as_deref(), Some("vanilla-base"));
+        assert!(
+            manifest.editable.contains_key("color.accent"),
+            "terminal declares its own editable surface"
+        );
+    }
 }
