@@ -301,8 +301,9 @@ const { loading } = usePageLoad(async () => {
     tokenOriginals.value = { ...t.values }
     varNameToPath.value = cssVarsToTokenPaths(t.cssVars)
     // Mark cssString vars (e.g. the ornament glyph) so the live preview quotes
-    // them — the editor model stays raw so saves round-trip cleanly.
-    tv.cssStrings.value = new Set(t.cssStrings.map(v => v.replace(/^--/, '')))
+    // them — the editor model stays raw so saves round-trip cleanly. Guarded
+    // with `?? []` because a not-yet-rebuilt backend omits the field.
+    tv.cssStrings.value = new Set((t.cssStrings ?? []).map(v => v.replace(/^--/, '')))
 
     // Structure variants (e.g. terminal chrome/prompts/scanlines), if declared.
     if (hasStructure.value) {
