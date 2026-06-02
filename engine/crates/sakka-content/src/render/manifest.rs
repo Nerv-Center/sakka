@@ -160,15 +160,102 @@ pub struct Preset {
     pub tokens: BTreeMap<String, String>,
 }
 
-/// How a theme represents itself as a hub card.
+/// How a theme represents itself as a hub card — pure data, no markup.
+///
+/// The card is rendered by ONE Sakka-owned generic partial
+/// (`partials/cards/card.html`): the theme declares a `style` hook, two
+/// decoration toggles, and an ordered list of content [`slots`](CardSpec::slots),
+/// and the generic partial emits a flat span per slot. No theme-authored HTML
+/// executes — the [`CardSource`] enum is the allowlist of fields a card may
+/// surface, so an (eventually untrusted) imported theme can only ever expose
+/// the public space fields the enum names.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CardSpec {
-    /// Template partial (relative to the theme's templates) that renders this
-    /// theme's card on the hub. Resolved through theme inheritance like any
-    /// other template.
+    /// CSS hook for this card's look — emitted as `space-card--<style>` on the
+    /// card root. A slug validated like a CSS class token (the same charset as a
+    /// structure variant value).
+    pub style: String,
+
+    /// Emit four corner-decoration spans (`.card-corner--{tl,tr,bl,br}`) the CSS
+    /// can paint — the codex gilt corner-crests. Off by default.
     #[serde(default)]
-    pub partial: Option<String>,
+    pub corners: bool,
+
+    /// Emit an ornament-divider span (`.card-divider`) the CSS can decorate —
+    /// the codex floweret rule. Off by default.
+    #[serde(default)]
+    pub divider: bool,
+
+    /// Ordered content slots. Each names a [`region`](CardSlot::region) (the CSS
+    /// layout role) and a [`source`](CardSlot::source) (which public space field
+    /// fills it). The generic partial renders them in order; multiple slots may
+    /// share a region (e.g. two `footer` slots) and CSS distinguishes them by
+    /// `[data-source]`.
+    #[serde(default)]
+    pub slots: Vec<CardSlot>,
+}
+
+/// One content slot on a hub card: a region (layout role) paired with the
+/// public space field that fills it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CardSlot {
+    /// The CSS layout role for this slot — emitted as `card-<region>`.
+    pub region: CardRegion,
+    /// Which public space field supplies this slot's text.
+    pub source: CardSource,
+}
+
+/// The CSS layout role of a card slot — emitted as the `card-<region>` class.
+///
+/// A small fixed vocabulary covering the three shipped identity cards and the
+/// obvious near-future ones; adding a genuinely new *kind* of region is a
+/// one-line extension here plus the matching arm in the generic partial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CardRegion {
+    /// A chrome line above the body (terminal's window path bar).
+    Chrome,
+    /// A small label above the title (terminal command line, editorial kicker).
+    Eyebrow,
+    /// The card's primary heading.
+    Title,
+    /// The card's description / blurb.
+    Desc,
+    /// A footer line (counts, paths, latest-post title).
+    Footer,
+    /// A standalone meta line (codex's count line).
+    Meta,
+}
+
+/// The public space field a card slot surfaces — the **safety allowlist**.
+///
+/// This enum (not a free string) is the boundary: a card can only ever read one
+/// of these fields off the serialized `SpaceView`. `deny_unknown_fields` plus
+/// this enum reject any other source at manifest-parse time, so no card —
+/// including an untrusted imported one — can reach a private or unintended
+/// field. Variants map 1:1 to public `SpaceView` fields; the generic partial
+/// resolves each over the fixed set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CardSource {
+    /// The space's display name.
+    Name,
+    /// The space's description.
+    Description,
+    /// The space's slug.
+    Slug,
+    /// The space's URL base path (e.g. `/b/kernel`).
+    BasePath,
+    /// The space type (`blog` / `wiki` / `notes`).
+    SpaceType,
+    /// The published post/page count.
+    PostCount,
+    /// The latest post's title (empty when none).
+    LatestTitle,
+    /// The latest post's date (empty when none).
+    LatestDate,
 }
 
 /// Authoring metadata about a theme — informational, not load-bearing.
@@ -330,7 +417,15 @@ name = "Amber"
 tokens = { "color.accent" = "#ffb000", "color.paper" = "#0d0a06" }
 
 [card]
-partial = "partials/cards/card_terminal.html"
+style = "terminal"
+corners = false
+divider = false
+slots = [
+  { region = "chrome",  source = "base_path" },
+  { region = "title",   source = "name" },
+  { region = "desc",    source = "description" },
+  { region = "footer",  source = "post_count" },
+]
 
 [meta]
 author = "Sakka"
@@ -359,12 +454,86 @@ description = "A green-phosphor terminal identity."
         assert_eq!(m.presets[0].name, "Amber");
         assert_eq!(m.presets[0].tokens["color.accent"], "#ffb000");
 
-        assert_eq!(
-            m.card.unwrap().partial.as_deref(),
-            Some("partials/cards/card_terminal.html")
-        );
+        let card = m.card.expect("card block present");
+        assert_eq!(card.style, "terminal");
+        assert!(!card.corners);
+        assert!(!card.divider);
+        assert_eq!(card.slots.len(), 4);
+        assert_eq!(card.slots[0].region, CardRegion::Chrome);
+        assert_eq!(card.slots[0].source, CardSource::BasePath);
+        assert_eq!(card.slots[1].source, CardSource::Name);
+        assert_eq!(card.slots[3].source, CardSource::PostCount);
         assert_eq!(m.meta.unwrap().author.as_deref(), Some("Sakka"));
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_rejects_unknown_card_source() {
+        // The source enum is the allowlist of fields a card may surface; an
+        // unknown source must fail at parse so a card can never reach a field
+        // outside the public SpaceView vocabulary.
+        let dir = tmp_dir("bad_card_source");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"password\" } ]\n",
+        )
+        .unwrap();
+        let err = ThemeManifest::load(&dir).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("password") || format!("{err:#}").contains("source"),
+            "error should reject the unknown source: {err:#}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_rejects_unknown_card_region() {
+        // The region enum is likewise fixed — an unknown region fails at parse.
+        let dir = tmp_dir("bad_card_region");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"sidebar\", source = \"name\" } ]\n",
+        )
+        .unwrap();
+        assert!(
+            ThemeManifest::load(&dir).is_err(),
+            "unknown card region must be rejected"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_rejects_unknown_card_field() {
+        // deny_unknown_fields on CardSpec: a stray key inside [card] fails.
+        let dir = tmp_dir("bad_card_field");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nbogus = true\n",
+        )
+        .unwrap();
+        let err = ThemeManifest::load(&dir).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("bogus"),
+            "error should name the unknown card field: {err:#}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn load_rejects_card_without_style() {
+        // `style` is required (no #[serde(default)]); a card block missing it
+        // must fail rather than render a card with an empty CSS hook.
+        let dir = tmp_dir("card_no_style");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nslots = [ { region = \"title\", source = \"name\" } ]\n",
+        )
+        .unwrap();
+        assert!(
+            ThemeManifest::load(&dir).is_err(),
+            "card without a style must be rejected"
+        );
         fs::remove_dir_all(&dir).ok();
     }
 
@@ -429,8 +598,11 @@ description = "A green-phosphor terminal identity."
         assert!(m.structure.contains_key("prompts"));
         assert!(m.structure.contains_key("scanlines"));
 
-        // Ships a hub-card representation.
-        assert!(m.card.and_then(|c| c.partial).is_some());
+        // Ships a hub-card representation: data-driven, with a style hook and
+        // at least one slot the generic partial can render.
+        let card = m.card.expect("terminal ships a [card] block");
+        assert_eq!(card.style, "terminal");
+        assert!(!card.slots.is_empty(), "terminal card declares content slots");
     }
 
     #[test]
@@ -636,6 +808,21 @@ description = "A green-phosphor terminal identity."
             assert!(
                 s.contains(&format!("\"{kind}\"")),
                 "schema must enumerate control `{kind}`"
+            );
+        }
+        // The card region + source enums must surface so the import validator
+        // can constrain a card's slots to the allowlist.
+        for region in ["chrome", "eyebrow", "title", "desc", "footer", "meta"] {
+            assert!(
+                s.contains(&format!("\"{region}\"")),
+                "schema must enumerate card region `{region}`"
+            );
+        }
+        for source in ["name", "description", "slug", "base_path", "space_type",
+                       "post_count", "latest_title", "latest_date"] {
+            assert!(
+                s.contains(&format!("\"{source}\"")),
+                "schema must enumerate card source `{source}`"
             );
         }
         // deny_unknown_fields → additionalProperties: false (compact form).

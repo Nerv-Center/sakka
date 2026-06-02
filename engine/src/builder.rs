@@ -225,7 +225,7 @@ pub fn build(
     };
 
     // Home page
-    let home_html = pages::render_home(&templates, &graph, home_sections)?;
+    let home_html = pages::render_home(&templates, &graph, &themes_dir, home_sections)?;
     std::fs::write(output_dir.join("index.html"), bar(&home_html, None, None, "/"))?;
 
     // 404 page

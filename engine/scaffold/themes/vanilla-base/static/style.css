@@ -2873,99 +2873,170 @@ table.sortable th:hover { background: var(--border); }
 .w-full { width: 100%; }
 .max-w-content { max-width: var(--max-width); margin-inline: auto; }
 
-/* ── Archetype cards (Phase 1: terminal, editorial, codex) ───────────────── */
+/* ── Identity cards (card-as-data: terminal, editorial, codex) ───────────────
+   These cards are driven by the theme's [card] data block and rendered by ONE
+   generic partial (partials/cards/card.html) that emits a flat span per slot:
+   `<span class="card-<region>" data-source="<source>">value</span>` plus
+   optional .card-corner / .card-divider decoration. NO theme markup runs — every
+   layout role, glyph, ornament and count-noun below is CSS keyed off
+   .space-card--<style>, the slot's [data-source], and the space's [data-type].
+
+   Each card lays its flat spans out with grid/flex so the body regions stack
+   and the footer pair shares one row; the look is byte-for-byte the same as the
+   former bespoke .term-*/.ed-*/.codex-* partials. */
 .space-card[data-archetype] {
-    text-decoration: none; display: block; overflow: hidden;
+    text-decoration: none; overflow: hidden;
     /* Establish a query container so the card adapts to its own cell width
        (square / wide / tall) rather than the viewport. */
     container-type: inline-size;
     container-name: archcard;
 }
 
-/* Terminal — dark, monospace, green accent (system mono, no shipped font) */
+/* Terminal — dark, monospace, green accent (system mono, no shipped font).
+   Grid so chrome + body rows are full-width and the two footer spans share the
+   final row (slug left, count right). The window-chrome dots and the prompt
+   glyphs (#, >, $ cat …/README, ~/, ●) are CSS, not content. */
 .space-card--terminal {
+    display: grid; grid-template-columns: 1fr auto; align-content: start;
     background: #0d100e; color: #cfe5d3; border-radius: 10px;
     border: 1px solid #1f3a25;
     font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
-.space-card--terminal .term-chrome {
-    display: flex; align-items: center; gap: 6px;
-    padding: 8px 12px; border-bottom: 1px solid #1f3a25;
+/* Window-chrome bar: full-width, with the three traffic dots painted via
+   layered radial-gradients (the partial emits no dot elements). The path text
+   clears the dots and carries a " — zsh" suffix. */
+.space-card--terminal .card-chrome {
+    grid-column: 1 / -1;
+    padding: 8px 12px 8px 40px; border-bottom: 1px solid #1f3a25;
+    font-size: 10px; opacity: .5;
+    background-image:
+        radial-gradient(circle at 13px 50%, #3a3a3a 4.5px, transparent 5px),
+        radial-gradient(circle at 28px 50%, #3a3a3a 4.5px, transparent 5px),
+        radial-gradient(circle at 43px 50%, #3a3a3a 4.5px, transparent 5px);
+    background-repeat: no-repeat;
 }
-.space-card--terminal .term-dot { width: 9px; height: 9px; border-radius: 50%; background: #3a3a3a; }
-.space-card--terminal .term-path { margin-left: 8px; font-size: 10px; opacity: .5; }
-.space-card--terminal .term-body { padding: 16px; }
-.space-card--terminal .term-cmd { font-size: 11px; opacity: .55; }
-.space-card--terminal .term-title { font-size: 18px; font-weight: 600; margin: 6px 0 8px; color: #cfe5d3; }
-.space-card--terminal .term-hash { color: #7fdc8a; }
-.space-card--terminal .term-desc { font-size: 13px; opacity: .75; line-height: 1.5; margin: 0 0 14px; }
-.space-card--terminal .term-gt { color: #5a8c64; }
-.space-card--terminal .term-footer { display: flex; justify-content: space-between; font-size: 11px; opacity: .55; }
-.space-card--terminal .term-count { color: #7fdc8a; }
+.space-card--terminal .card-chrome::after { content: " — zsh"; }
+/* Body rows are full-width; padding mirrors the former .term-body 16px box. */
+.space-card--terminal .card-eyebrow,
+.space-card--terminal .card-title,
+.space-card--terminal .card-desc { grid-column: 1 / -1; padding-inline: 16px; }
+.space-card--terminal .card-eyebrow { padding-top: 16px; font-size: 11px; opacity: .55; }
+.space-card--terminal .card-eyebrow[data-source="slug"]::before { content: "$ cat "; }
+.space-card--terminal .card-eyebrow[data-source="slug"]::after { content: "/README"; }
+.space-card--terminal .card-title {
+    font-size: 18px; font-weight: 600; margin: 6px 0 8px; color: #cfe5d3;
+}
+.space-card--terminal .card-title::before { content: "# "; color: #7fdc8a; }
+.space-card--terminal .card-desc { font-size: 13px; opacity: .75; line-height: 1.5; margin: 0 0 14px; }
+.space-card--terminal .card-desc::before { content: "> "; color: #5a8c64; }
+/* Footer pair: slug (left) and count (right) on the final grid row. */
+.space-card--terminal .card-footer {
+    font-size: 11px; opacity: .55; padding-bottom: 16px; align-self: end;
+}
+.space-card--terminal .card-footer[data-source="slug"] { padding-left: 16px; }
+.space-card--terminal .card-footer[data-source="post_count"] {
+    justify-self: end; padding-right: 16px; color: #7fdc8a;
+}
+.space-card--terminal .card-footer[data-source="post_count"]::before { content: "● "; }
+.space-card--terminal[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--terminal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--terminal:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " entries"; }
 
-/* Editorial — warm paper, Playfair / EB Garamond, oxblood accent */
+/* Editorial — warm paper, Playfair / EB Garamond, oxblood accent. Grid so the
+   kicker/title/blurb stack full-width and the footer pair (count left, latest
+   right) shares the final ruled row. */
 .space-card--editorial {
+    display: grid; grid-template-columns: 1fr auto; align-content: start;
     background: #f3ecdd; color: #2a241c; border-radius: 1px; padding: 22px;
     font-family: "EB Garamond", Georgia, serif;
     box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 12px 28px -18px rgba(0,0,0,.25);
 }
-.space-card--editorial .ed-kicker {
+.space-card--editorial .card-eyebrow,
+.space-card--editorial .card-title,
+.space-card--editorial .card-desc { grid-column: 1 / -1; }
+/* Kicker: short oxblood rule (::before) + uppercase tracked label. */
+.space-card--editorial .card-eyebrow {
     display: flex; align-items: center; gap: 8px;
     font-family: ui-monospace, monospace; font-size: 9px; letter-spacing: .18em;
     text-transform: uppercase; color: #8a2a1d; margin-bottom: 10px;
 }
-.space-card--editorial .ed-rule { width: 18px; height: 1px; background: #8a2a1d; }
-.space-card--editorial .ed-title {
+.space-card--editorial .card-eyebrow::before { content: ""; width: 18px; height: 1px; background: #8a2a1d; flex: none; }
+.space-card--editorial .card-title {
     font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 700;
     font-size: 28px; line-height: 1.05; margin: 0 0 8px; letter-spacing: -0.01em;
 }
-.space-card--editorial .ed-desc { font-size: 14px; line-height: 1.5; opacity: .8; margin: 0 0 14px; }
-.space-card--editorial .ed-desc::first-letter {
+.space-card--editorial .card-desc { font-size: 14px; line-height: 1.5; opacity: .8; margin: 0 0 14px; }
+.space-card--editorial .card-desc::first-letter {
     float: left; font-family: "Playfair Display", Georgia, serif; font-weight: 800;
     font-size: 42px; line-height: .85; padding: 4px 6px 0 0; color: #8a2a1d;
 }
-.space-card--editorial .ed-footer {
-    display: flex; justify-content: space-between; align-items: baseline;
-    border-top: 1px solid rgba(26,22,18,.2); padding-top: 10px;
+/* Footer pair on one ruled row; both cells carry the hairline so it reads as a
+   single rule across the full width (adjacent grid columns, no gap). */
+.space-card--editorial .card-footer {
+    align-self: baseline; border-top: 1px solid rgba(26,22,18,.2); padding-top: 10px;
     font-family: ui-monospace, monospace; font-size: 9.5px; letter-spacing: .12em;
-    text-transform: uppercase; opacity: .6;
+    text-transform: uppercase; opacity: .6; min-width: 0;
 }
+/* latest_title sits in the right (auto) grid column — already right-aligned;
+   it keeps `justify-self: stretch` (the default) so its top border butts flush
+   against the count's, reading as one continuous rule across the footer. */
+.space-card--editorial .card-footer[data-source="latest_title"] {
+    text-align: right; padding-left: 10px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.space-card--editorial[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " entries"; }
+.space-card--editorial[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--editorial:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " essays"; }
 
-/* Codex — dark parchment, Cinzel / Crimson Pro, gold accent */
+/* Codex — dark parchment, Cinzel / Crimson Pro, gold accent. Centred flex
+   column so CSS `order` slots the floweret divider between the blurb and the
+   meta line; the four gilt corner-crests are .card-corner spans. */
 .space-card--codex {
-    position: relative; background: #241810; color: #f0e2bf; border-radius: 2px; padding: 22px;
+    position: relative; display: flex; flex-direction: column; text-align: center;
+    background: #241810; color: #f0e2bf; border-radius: 2px; padding: 22px;
     font-family: "Crimson Pro", "EB Garamond", serif;
     background-image:
         radial-gradient(ellipse at 30% 20%, rgba(212,166,74,.07), transparent 60%),
         radial-gradient(ellipse at 80% 90%, rgba(212,166,74,.05), transparent 60%);
 }
-.space-card--codex .codex-crest { position: absolute; width: 14px; height: 14px; opacity: .6; }
-.space-card--codex .codex-crest--tl { top: 8px; left: 8px; border-top: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
-.space-card--codex .codex-crest--tr { top: 8px; right: 8px; border-top: 1px solid #d4a64a; border-right: 1px solid #d4a64a; }
-.space-card--codex .codex-crest--bl { bottom: 8px; left: 8px; border-bottom: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
-.space-card--codex .codex-crest--br { bottom: 8px; right: 8px; border-bottom: 1px solid #d4a64a; border-right: 1px solid #d4a64a; }
-.space-card--codex .codex-inner { text-align: center; }
-.space-card--codex .codex-title {
+.space-card--codex .card-corner { position: absolute; width: 14px; height: 14px; opacity: .6; }
+.space-card--codex .card-corner--tl { top: 8px; left: 8px; border-top: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
+.space-card--codex .card-corner--tr { top: 8px; right: 8px; border-top: 1px solid #d4a64a; border-right: 1px solid #d4a64a; }
+.space-card--codex .card-corner--bl { bottom: 8px; left: 8px; border-bottom: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
+.space-card--codex .card-corner--br { bottom: 8px; right: 8px; border-bottom: 1px solid #d4a64a; border-right: 1px solid #d4a64a; }
+/* Source DOM order is title, desc, meta, divider; `order` re-sequences to
+   title → desc → divider → meta to match the former codex card. */
+.space-card--codex .card-title { order: 1;
     font-family: "Cinzel", "Trajan Pro", serif; font-weight: 700; font-size: 20px;
     text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 10px;
     text-shadow: 0 1px 0 rgba(0,0,0,.6);
     border-top: 1px solid rgba(122,92,31,.55); border-bottom: 1px solid rgba(122,92,31,.55);
     padding: 10px 0;
 }
-.space-card--codex .codex-desc { font-style: italic; font-size: 13px; line-height: 1.55; opacity: .8; margin: 0 0 12px; }
-.space-card--codex .codex-divider { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 8px; }
-.space-card--codex .codex-orn { color: #d4a64a; font-size: 12px; }
-.space-card--codex .codex-divider::before,
-.space-card--codex .codex-divider::after {
-    content: ""; flex: 1; height: 1px;
-    background: linear-gradient(90deg, transparent, #d4a64a, transparent);
+.space-card--codex .card-desc { order: 2; font-style: italic; font-size: 13px; line-height: 1.55; opacity: .8; margin: 0 0 12px; }
+/* Floweret divider: the ❦ glyph centred over a gilt hairline that fades out to
+   either side. The rule is a wide gradient background on the (empty) span; the
+   ::before glyph carries a parchment text-shadow so the line reads as passing
+   *beside* it, not through it — the same construction as the codex page skin. */
+.space-card--codex .card-divider { order: 3;
+    height: 12px; margin-bottom: 8px;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(90deg, transparent, #d4a64a 35%, #d4a64a 65%, transparent) center / 100% 1px no-repeat;
 }
-.space-card--codex .codex-meta {
+.space-card--codex .card-divider::before {
+    content: "\2766"; color: #d4a64a; font-size: 12px; line-height: 1;
+    padding: 0 10px; background: #241810;
+    text-shadow: 0 0 0.5em #241810, 0 0 0.25em #241810;
+}
+.space-card--codex .card-meta { order: 4;
     font-family: "Cinzel", serif; font-size: 10px; letter-spacing: .18em;
     text-transform: uppercase; opacity: .7;
 }
+.space-card--codex[data-type="wiki"]  .card-meta[data-source="post_count"]::after { content: " entries"; }
+.space-card--codex[data-type="notes"] .card-meta[data-source="post_count"]::after { content: " notes"; }
+.space-card--codex:not([data-type="wiki"]):not([data-type="notes"]) .card-meta[data-source="post_count"]::after { content: " chronicles"; }
 
-/* ── Archetype card responsiveness ──────────────────────────────────────────
+/* ── Identity card responsiveness ───────────────────────────────────────────
    Cards live in an auto-fill grid, so a single cell can be roughly square,
    wide (2:1), or tall (1:2). Container queries tune padding, type size, and
    line clamping against the card's OWN inline width so nothing overflows or
@@ -2973,59 +3044,71 @@ table.sortable th:hover { background: var(--border); }
 
    Descriptions are line-clamped by default so a tall cell can't run a long
    blurb past its footer; the clamp loosens as the card gets wider. */
-.space-card--terminal .term-desc,
-.space-card--editorial .ed-desc,
-.space-card--codex .codex-desc {
+.space-card--terminal .card-desc,
+.space-card--editorial .card-desc,
+.space-card--codex .card-desc {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
     line-clamp: 4;
     overflow: hidden;
 }
-/* The editorial latest-post title and codex meta can be long; keep them on one
-   line with an ellipsis so the footer never wraps and pushes layout. */
-.space-card--editorial .ed-latest,
-.space-card--terminal .term-path {
+/* The editorial latest-post title and the terminal chrome path can be long;
+   keep them on one line with an ellipsis so the footer never wraps. */
+.space-card--editorial .card-footer[data-source="latest_title"],
+.space-card--terminal .card-chrome {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
-.space-card--editorial .ed-footer { gap: 10px; }
-.space-card--editorial .ed-footer > span { min-width: 0; }
 
 /* Narrow cell (tall 1:2 or a small square): tighten padding, shrink the big
    display type, drop the most overflow-prone flourishes, clamp harder. */
 @container archcard (max-width: 250px) {
-    .space-card--terminal .term-body { padding: 12px; }
-    .space-card--terminal .term-title { font-size: 15px; }
-    .space-card--terminal .term-path { display: none; }   /* chrome keeps the dots */
-    .space-card--terminal .term-desc { -webkit-line-clamp: 3; line-clamp: 3; }
+    .space-card--terminal .card-eyebrow { padding-top: 12px; }
+    .space-card--terminal .card-eyebrow,
+    .space-card--terminal .card-title,
+    .space-card--terminal .card-desc { padding-inline: 12px; }
+    .space-card--terminal .card-footer[data-source="slug"] { padding-left: 12px; }
+    .space-card--terminal .card-footer[data-source="post_count"] { padding-right: 12px; }
+    .space-card--terminal .card-footer { padding-bottom: 12px; }
+    .space-card--terminal .card-title { font-size: 15px; }
+    /* chrome keeps the dots; hide only the path text by collapsing it to the dots width */
+    .space-card--terminal .card-chrome { font-size: 0; }
+    .space-card--terminal .card-chrome::after { content: none; }
+    .space-card--terminal .card-desc { -webkit-line-clamp: 3; line-clamp: 3; }
 
     .space-card--editorial { padding: 16px; }
-    .space-card--editorial .ed-title { font-size: 21px; }
-    .space-card--editorial .ed-desc::first-letter {
+    .space-card--editorial .card-title { font-size: 21px; }
+    .space-card--editorial .card-desc::first-letter {
         float: none; font-size: inherit; line-height: inherit; padding: 0; color: inherit;
     }
-    .space-card--editorial .ed-desc { -webkit-line-clamp: 3; line-clamp: 3; }
-    .space-card--editorial .ed-latest { display: none; }  /* count is enough when cramped */
+    .space-card--editorial .card-desc { -webkit-line-clamp: 3; line-clamp: 3; }
+    .space-card--editorial .card-footer[data-source="latest_title"] { display: none; }  /* count is enough when cramped */
 
     .space-card--codex { padding: 18px 16px; }
-    .space-card--codex .codex-title { font-size: 16px; letter-spacing: .04em; padding: 8px 0; }
-    .space-card--codex .codex-desc { -webkit-line-clamp: 3; line-clamp: 3; }
+    .space-card--codex .card-title { font-size: 16px; letter-spacing: .04em; padding: 8px 0; }
+    .space-card--codex .card-desc { -webkit-line-clamp: 3; line-clamp: 3; }
 }
 
 /* Wide cell (2:1): more room — grow the display type, relax the clamp, and let
    descriptions breathe so the extra width reads as intentional, not empty. */
 @container archcard (min-width: 440px) {
-    .space-card--terminal .term-body { padding: 20px 22px; }
-    .space-card--terminal .term-title { font-size: 21px; }
-    .space-card--terminal .term-desc { -webkit-line-clamp: 6; line-clamp: 6; }
+    .space-card--terminal .card-eyebrow { padding-top: 20px; }
+    .space-card--terminal .card-eyebrow,
+    .space-card--terminal .card-title,
+    .space-card--terminal .card-desc { padding-inline: 22px; }
+    .space-card--terminal .card-footer[data-source="slug"] { padding-left: 22px; }
+    .space-card--terminal .card-footer[data-source="post_count"] { padding-right: 22px; }
+    .space-card--terminal .card-footer { padding-bottom: 20px; }
+    .space-card--terminal .card-title { font-size: 21px; }
+    .space-card--terminal .card-desc { -webkit-line-clamp: 6; line-clamp: 6; }
 
     .space-card--editorial { padding: 28px 30px; }
-    .space-card--editorial .ed-title { font-size: 33px; }
-    .space-card--editorial .ed-desc { font-size: 15px; -webkit-line-clamp: 6; line-clamp: 6; }
+    .space-card--editorial .card-title { font-size: 33px; }
+    .space-card--editorial .card-desc { font-size: 15px; -webkit-line-clamp: 6; line-clamp: 6; }
 
     .space-card--codex { padding: 28px 30px; }
-    .space-card--codex .codex-title { font-size: 23px; }
-    .space-card--codex .codex-desc { font-size: 14px; -webkit-line-clamp: 6; line-clamp: 6; }
+    .space-card--codex .card-title { font-size: 23px; }
+    .space-card--codex .card-desc { font-size: 14px; -webkit-line-clamp: 6; line-clamp: 6; }
 }
 
 } /* end @layer theme */

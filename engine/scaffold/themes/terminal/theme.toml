@@ -36,9 +36,21 @@ tokens = { "color.accent" = "#ffb000", "color.paper" = "#0d0a06", "color.ink" = 
 name = "IBM Blue"
 tokens = { "color.accent" = "#6db3f2", "color.paper" = "#0a0e14", "color.ink" = "#cfe0f5" }
 
-# This theme's hub-card representation (resolved via inheritance from the base).
+# This theme's hub-card representation — pure data. The generic card partial
+# (partials/cards/card.html, in vanilla-base) emits a flat span per slot; the
+# terminal look (window dots, the `# `/`> `/`~/`/`● ` glyphs, the `$ cat …/README`
+# command line, the per-type count noun, the mono palette) is all CSS keyed off
+# .space-card--terminal + [data-source]. No theme markup runs.
 [card]
-partial = "partials/cards/card_terminal.html"
+style = "terminal"
+slots = [
+  { region = "chrome",  source = "base_path" },   # window path bar (" — zsh" via CSS)
+  { region = "eyebrow", source = "slug" },         # "$ cat <slug>/README" command line
+  { region = "title",   source = "name" },         # "# " heading
+  { region = "desc",    source = "description" },   # "> " comment line
+  { region = "footer",  source = "slug" },          # "~/<slug>" path
+  { region = "footer",  source = "post_count" },    # "● N entries" (noun by data-type)
+]
 
 [meta]
 author = "Sakka"

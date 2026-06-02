@@ -197,7 +197,7 @@ pub async fn preview_home(
         let theme_names: Vec<&str> = graph.unique_themes().into_iter().collect();
         let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
 
-        let html = pages::render_home_with_template(&templates, &graph, &sections_json, "test-home.html")?;
+        let html = pages::render_home_with_template(&templates, &graph, &themes_dir, &sections_json, "test-home.html")?;
 
         // Write to output directory so the static file server serves it
         std::fs::write(output_dir.join("_home-preview.html"), &html)?;

@@ -131,10 +131,29 @@ mod render_tests {
     use super::*;
     use tera::Context;
 
-    /// Renders `partials/home_spaces.html` through the real Tera engine loaded
-    /// from the scaffold theme and asserts that each space's theme dispatches to
-    /// the correct card partial while a plain (no-theme) space falls back to the
-    /// generic card branch.
+    /// Build the `card_specs` map from the REAL scaffold manifests — the same
+    /// data the home render context threads in production (see
+    /// `pages::build_card_specs`). Keyed by theme name.
+    fn scaffold_card_specs(
+        themes_dir: &std::path::Path,
+    ) -> std::collections::BTreeMap<String, crate::render::manifest::CardSpec> {
+        use crate::render::manifest::ThemeManifest;
+        let mut specs = std::collections::BTreeMap::new();
+        for theme in ["terminal", "editorial", "codex"] {
+            let m = ThemeManifest::load(&themes_dir.join(theme))
+                .unwrap()
+                .unwrap();
+            specs.insert(theme.to_string(), m.card.expect("identity theme ships a [card]"));
+        }
+        specs
+    }
+
+    /// Renders `partials/home_spaces.html` through the real Tera engine on the
+    /// real scaffold and asserts the card-as-data dispatch: each identity theme
+    /// renders the ONE generic card (`partials/cards/card.html`) with its
+    /// declared style + slots, the plain (no-theme) space falls through to the
+    /// cover/generic card, and none of the retired bespoke-partial markup
+    /// survives.
     #[test]
     fn home_spaces_dispatches_theme_cards() {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
@@ -145,6 +164,7 @@ mod render_tests {
 
         let ctx_value = serde_json::json!({
             "site": { "base_url": "" },
+            "card_specs": scaffold_card_specs(&themes_dir),
             "section": { "spaces": [
                 {
                     "name": "Kernel Notes",
@@ -203,7 +223,7 @@ mod render_tests {
             .render("vanilla-base", "partials/home_spaces.html", &ctx)
             .expect("render failed");
 
-        // Each archetype card class appears exactly once.
+        // Each identity card class appears exactly once (driven by card_specs).
         assert_eq!(
             out.matches("space-card--terminal").count(),
             1,
@@ -227,21 +247,118 @@ mod render_tests {
             "expected 3 data-archetype attributes (plain gets none); got:\n{out}"
         );
 
-        // The plain space rendered via the generic branch.
+        // The generic partial drives every identity card: slots surface as
+        // `data-source` spans, and the declared content fields render.
+        assert!(
+            out.contains(r#"data-source="name""#),
+            "card.html should emit a name slot; got:\n{out}"
+        );
+        assert!(
+            out.contains(r#"data-source="base_path""#),
+            "terminal declares a base_path (chrome) slot; got:\n{out}"
+        );
+        assert!(
+            out.contains(r#"data-source="post_count""#),
+            "identity cards declare a post_count slot; got:\n{out}"
+        );
+        // Codex declares corners + divider — the generic partial emits them.
+        assert!(
+            out.contains("card-corner--tl") && out.contains("card-divider"),
+            "codex card should emit corner + divider decoration; got:\n{out}"
+        );
+
+        // None of the retired bespoke-partial markup survives anywhere.
+        for stale in [
+            "term-chrome", "term-dot", "term-path", "term-body", "term-cmd",
+            "term-title", "term-hash", "term-desc", "term-gt", "term-footer", "term-count",
+            "ed-kicker", "ed-rule", "ed-title", "ed-desc", "ed-footer", "ed-count", "ed-latest",
+            "codex-crest", "codex-inner", "codex-title", "codex-desc",
+            "codex-divider", "codex-orn", "codex-meta",
+        ] {
+            assert!(
+                !out.contains(stale),
+                "retired bespoke markup `{stale}` leaked into the generic card output:\n{out}"
+            );
+        }
+
+        // The plain space rendered via the generic (cover/fallback) branch.
         assert!(
             out.contains("Plain Blog"),
             "plain space name missing from output"
         );
-        // Generic branch produces `class="space-card"` without an archetype modifier.
         assert!(
             out.contains(r#"class="space-card""#),
-            "generic space-card class missing from output (plain blog should use fallback branch)"
+            "generic space-card class missing (plain blog should use the fallback branch)"
         );
 
         // Sanity: all four space names appear in the output.
         assert!(out.contains("Kernel Notes"), "Kernel Notes missing");
         assert!(out.contains("Field Dispatch"), "Field Dispatch missing");
         assert!(out.contains("Codex of Azeroth"), "Codex of Azeroth missing");
+    }
+
+    /// The generic card resolves each slot's source over the fixed enum and
+    /// surfaces only the declared public fields — and suppresses an empty value
+    /// (no description / no latest post → no empty span). Also exercises Tera's
+    /// `card_specs[sb.theme]` map indexing and the per-`data-type` count noun.
+    #[test]
+    fn generic_card_resolves_sources_and_suppresses_empties() {
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let themes_dir = std::path::Path::new(manifest_dir)
+            .join("../../scaffold/themes");
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("failed to load vanilla-base theme");
+
+        let ctx_value = serde_json::json!({
+            "site": { "base_url": "https://x.test" },
+            "card_specs": scaffold_card_specs(&themes_dir),
+            "section": { "spaces": [
+                {
+                    // editorial space with NO description and NO latest_post:
+                    // those slots must render nothing (no empty spans).
+                    "name": "Bare Essay",
+                    "slug": "bare",
+                    "base_path": "/b/bare",
+                    "description": "",
+                    "post_count": 0,
+                    "space_type": "notes",
+                    "theme": "editorial",
+                    "cover": "",
+                    "cover_display": "dominant",
+                    "latest_post": null
+                }
+            ]}
+        });
+        let ctx = Context::from_serialize(&ctx_value).unwrap();
+        let out = engine
+            .render("vanilla-base", "partials/home_spaces.html", &ctx)
+            .expect("render failed");
+
+        // The card root + the name slot render.
+        assert!(out.contains("space-card--editorial"), "editorial card missing:\n{out}");
+        assert!(out.contains("Bare Essay"), "name slot missing:\n{out}");
+        // href is composed from site.base_url + base_path (map indexing worked).
+        // Tera autoescapes `/` to `&#x2F;` inside the .html attribute — the same
+        // escaping the former bespoke partials produced; assert the escaped form.
+        assert!(
+            out.contains("href=\"https:&#x2F;&#x2F;x.test&#x2F;b&#x2F;bare/\""),
+            "href should compose base_url + base_path (Tera-escaped):\n{out}"
+        );
+        // Empty description → no desc span; null latest → no latest_title span.
+        assert!(
+            !out.contains(r#"data-source="description""#),
+            "empty description must not emit a desc span:\n{out}"
+        );
+        assert!(
+            !out.contains(r#"data-source="latest_title""#),
+            "absent latest_post must not emit a latest_title span:\n{out}"
+        );
+        // post_count == 0 STILL renders (the count is meaningful at zero).
+        assert!(
+            out.contains(r#"data-source="post_count""#),
+            "post_count slot (even 0) must render:\n{out}"
+        );
+        assert!(out.contains(">0<"), "the zero count value must render:\n{out}");
     }
 }
 

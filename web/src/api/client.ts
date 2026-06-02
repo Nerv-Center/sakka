@@ -560,8 +560,36 @@ export interface ThemePreset {
   tokens: Record<string, string>
 }
 
+/** A card slot's CSS layout role. */
+export type CardRegion = 'chrome' | 'eyebrow' | 'title' | 'desc' | 'footer' | 'meta'
+
+/** The public space field a card slot may surface (the allowlist). */
+export type CardSource =
+  | 'name'
+  | 'description'
+  | 'slug'
+  | 'base_path'
+  | 'space_type'
+  | 'post_count'
+  | 'latest_title'
+  | 'latest_date'
+
+export interface ThemeCardSlot {
+  region: CardRegion
+  source: CardSource
+}
+
+/** A theme's hub-card representation — pure data, rendered by the engine's one
+ *  generic card partial. Mirrors the engine `CardSpec`. */
 export interface ThemeCardSpec {
-  partial?: string | null
+  /** CSS hook -> `.space-card--<style>`. */
+  style: string
+  /** Emit four corner-decoration spans (codex crests). */
+  corners?: boolean
+  /** Emit an ornament-divider span (codex floweret). */
+  divider?: boolean
+  /** Ordered content slots, each naming a region + the field that fills it. */
+  slots?: ThemeCardSlot[]
 }
 
 export interface ThemeMeta {

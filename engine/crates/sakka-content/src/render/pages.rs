@@ -1,7 +1,8 @@
 use anyhow::Result;
 use regex::Regex;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::LazyLock;
 use tera::Context;
 
@@ -10,6 +11,7 @@ use crate::content::graph::{
 };
 use crate::content::space::{resolve_cover_display, resolve_sections, section_post_demand};
 
+use super::manifest::{CardSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -846,6 +848,27 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
         .collect()
 }
 
+/// Build the `card_specs` map for the home render context: theme name →
+/// [`CardSpec`] for every installed theme that declares a `[card]` block.
+///
+/// The generic card partial reads `card_specs[sb.theme]` to render a space's
+/// identity card with no theme-name hardcoding; a theme that declares no `[card]`
+/// is simply absent from the map, so its spaces fall through to the cover/generic
+/// cards. Manifests are read from `themes_dir` (the same source as token-layer
+/// resolution); a missing or malformed manifest is skipped (a card is an
+/// enhancement, never a hard dependency of the home page rendering).
+fn build_card_specs(themes_dir: &Path, graph: &ContentGraph) -> BTreeMap<String, CardSpec> {
+    let mut specs = BTreeMap::new();
+    for theme in graph.unique_themes() {
+        if let Ok(Some(manifest)) = ThemeManifest::load(&themes_dir.join(theme))
+            && let Some(card) = manifest.card
+        {
+            specs.insert(theme.to_string(), card);
+        }
+    }
+    specs
+}
+
 fn resolve_home_sections(
     graph: &ContentGraph,
     sections_json: &str,
@@ -987,14 +1010,16 @@ fn resolve_home_sections(
 pub fn render_home(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     sections_json: &str,
 ) -> Result<String> {
-    render_home_with_template(engine, graph, sections_json, "home.html")
+    render_home_with_template(engine, graph, themes_dir, sections_json, "home.html")
 }
 
 pub fn render_home_with_template(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     sections_json: &str,
     template: &str,
 ) -> Result<String> {
@@ -1007,6 +1032,9 @@ pub fn render_home_with_template(
     ctx.insert("sections", &sections);
     // Backward compat: also pass spaces directly for themes that don't use sections
     ctx.insert("spaces", &build_spaces_list(graph));
+    // Per-theme card data — the generic hub-card partial reads card_specs[theme]
+    // so the identity-card dispatch carries no theme-name branches.
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     engine.render(theme, template, &ctx)
 }
 
