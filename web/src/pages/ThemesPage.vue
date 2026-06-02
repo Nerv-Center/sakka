@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   listThemes, listSpaces,
   createTheme, deleteTheme, importTheme, exportTheme,
@@ -13,6 +14,8 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
+
+const router = useRouter()
 
 const themeList = ref<ThemeInfo[]>([])
 const assignments = ref<[string, string][]>([])
@@ -302,6 +305,13 @@ function isDarkTheme(slug: string): boolean {
                   @click="assigningTheme = t.slug"
                 >
                   <div class="i-carbon-tag text-xs"></div>
+                </button>
+                <button
+                  class="action-btn"
+                  title="Customizations (per-scope overrides)"
+                  @click="router.push(`/admin/themes/${t.slug}/customizations`)"
+                >
+                  <div class="i-carbon-color-palette text-xs"></div>
                 </button>
                 <button
                   class="action-btn"
