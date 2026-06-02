@@ -542,9 +542,9 @@ function resetAll() {
     >
       <template #toolbar-start>
         <EditorToolbarNav
-          back-label="Themes"
-          back-to="/themes"
-          :title="themeSlug"
+          :back-label="themeSlug"
+          :back-to="`/admin/themes/${themeSlug}`"
+          title=""
           :badge="isReadOnly ? 'Built-in' : undefined"
           :badge-icon="isReadOnly ? 'i-carbon-locked' : undefined"
         >
