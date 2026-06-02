@@ -5177,7 +5177,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "sakka"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "anyhow",
  "axum",
@@ -5233,7 +5233,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-analytics"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "proptest",
  "serde",
@@ -5241,7 +5241,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-auth"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "argon2",
  "bcrypt",
@@ -5257,7 +5257,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-content"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -5280,7 +5280,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-db"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "anyhow",
  "bcrypt",
@@ -5304,7 +5304,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-git"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5317,7 +5317,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-media"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5338,7 +5338,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-monitor"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "sentry",
  "serde",
@@ -5348,7 +5348,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-security"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.7"
 dependencies = [
  "chrono",
  "hmac 0.13.0",
