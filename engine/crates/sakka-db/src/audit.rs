@@ -40,6 +40,8 @@ pub mod actions {
     pub const THEME_CREATE:    &str = "theme.create";
     pub const THEME_DELETE:    &str = "theme.delete";
     pub const THEME_UPDATE:    &str = "theme.update";
+    pub const THEME_IMPORT:    &str = "theme.import";
+    pub const THEME_EXPORT:    &str = "theme.export";
     pub const GIT_SYNC:        &str = "git.sync";
     pub const GIT_CONFIG:      &str = "git.config";
     pub const ROLE_CHANGE:          &str = "user.role_change";

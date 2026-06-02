@@ -17,7 +17,7 @@ import type {
   PackageListResponse, PackageQuery,
   ComponentInfo,
   ApiError,
-  InvitationListResponse, CreateInvitationPayload, UpdateInvitationPayload, CreateInvitationResponse, PublicInvitation, ThemeInfo, InvitationEntry,
+  InvitationListResponse, CreateInvitationPayload, UpdateInvitationPayload, CreateInvitationResponse, PublicInvitation, InvitationTheme, InvitationEntry,
   OidcProvider,
   LoginResult, TotpStatusResponse, TotpSetupResponse, AuthResponse,
   FirewallStatus,
@@ -458,6 +458,57 @@ export function deleteTheme(name: string): Promise<{ deleted: string }> {
   })
 }
 
+/**
+ * Import a theme from a `.zip`. The server derives the new theme slug from the
+ * uploaded file's name (`<slug>.zip`), so the field must carry a filename.
+ */
+export async function importTheme(file: File): Promise<ThemeInfo> {
+  const form = new FormData()
+  form.append('file', file)
+
+  const res = await fetch(`${API_BASE}/themes/import`, {
+    method: 'POST',
+    credentials: 'include',
+    body: form,
+  })
+
+  if (!res.ok) {
+    const body: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(body.error)
+  }
+
+  return res.json() as Promise<ThemeInfo>
+}
+
+/**
+ * Download a theme as a `.zip`. Auth is carried by `fetch` (cookie credentials),
+ * so the blob is fetched and saved via a temporary anchor rather than a plain
+ * `<a href>` link (which would not send credentials the same way).
+ */
+export async function exportTheme(name: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/themes/${e(name)}/export`, {
+    credentials: 'include',
+  })
+
+  if (!res.ok) {
+    const body: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(body.error)
+  }
+
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  try {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${name}.zip`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 export function listThemeFiles(theme: string): Promise<ThemeFile[]> {
   return request(`/themes/${e(theme)}/files`)
 }
@@ -474,6 +525,154 @@ export function updateThemeFile(
   return request(`/themes/${e(theme)}/files/${path}`, {
     method: 'PUT',
     body: JSON.stringify({ content }),
+  })
+}
+
+// --- Theme tokens (manifest-driven editor) ---
+
+/** The control a theme's manifest declares for an editable token. */
+export type ThemeControlKind = 'color' | 'select' | 'range' | 'text' | 'toggle'
+
+export interface EditableToken {
+  control: ThemeControlKind
+  label?: string | null
+  /** For `select`: the allowed values. */
+  options?: string[]
+  /** For `range`: CSS dimension bounds. */
+  min?: string | null
+  max?: string | null
+  step?: string | null
+}
+
+/** A structural switch the editor toggles — mirrors the engine `StructureVariant`. */
+export interface StructureVariant {
+  control: ThemeControlKind
+  label?: string | null
+  /** For `select`: the allowed variant values. */
+  options?: string[]
+  /** The value when unset (absent resolves to "on"). */
+  default?: string | null
+}
+
+export interface ThemePreset {
+  name: string
+  /** token-path -> value overrides this preset applies. */
+  tokens: Record<string, string>
+}
+
+/** A card slot's CSS layout role. */
+export type CardRegion = 'chrome' | 'eyebrow' | 'title' | 'desc' | 'footer' | 'meta'
+
+/** The public space field a card slot may surface (the allowlist). */
+export type CardSource =
+  | 'name'
+  | 'description'
+  | 'slug'
+  | 'base_path'
+  | 'space_type'
+  | 'post_count'
+  | 'latest_title'
+  | 'latest_date'
+
+export interface ThemeCardSlot {
+  region: CardRegion
+  source: CardSource
+}
+
+/** A theme's hub-card representation — pure data, rendered by the engine's one
+ *  generic card partial. Mirrors the engine `CardSpec`. */
+export interface ThemeCardSpec {
+  /** CSS hook -> `.space-card--<style>`. */
+  style: string
+  /** Emit four corner-decoration spans (codex crests). */
+  corners?: boolean
+  /** Emit an ornament-divider span (codex floweret). */
+  divider?: boolean
+  /** Ordered content slots, each naming a region + the field that fills it. */
+  slots?: ThemeCardSlot[]
+}
+
+export interface ThemeMeta {
+  author?: string | null
+  license?: string | null
+  description?: string | null
+  preview?: string | null
+  version?: string | null
+}
+
+/** A theme's `theme.toml` — mirrors the engine `ThemeManifest`. */
+export interface ThemeManifest {
+  name?: string | null
+  inherits?: string | null
+  tokens?: string | null
+  /** token-path -> the control + constraints the editor renders. */
+  editable: Record<string, EditableToken>
+  presets: ThemePreset[]
+  /** variant-key -> the structural switch the editor toggles. */
+  structure: Record<string, StructureVariant>
+  card?: ThemeCardSpec | null
+  meta?: ThemeMeta | null
+}
+
+export interface ThemeTokens {
+  /** Resolved current values (theme + inheritance + default + this scope). */
+  values: Record<string, string>
+  /** This scope's own override set (for the "customized here" indicator). */
+  overrides: Record<string, string>
+  /** token-path -> CSS custom-property name, for live preview injection. */
+  cssVars: Record<string, string>
+  /** CSS var names (with `--`) whose value is a CSS string literal (consumed by
+   *  `content:`, e.g. an ornament glyph) — quoted on preview injection. */
+  cssStrings: string[]
+  /** Resolved DARK values per token path, for tokens carrying a dark variant —
+   *  the dark-mode editable surface (mode-independent tokens are omitted). */
+  darkValues: Record<string, string>
+  /** This scope's DARK-mode override delta. */
+  darkOverrides: Record<string, string>
+}
+
+/** A token customization scope: site-wide, the homepage, or `space.<slug>`. */
+export type ThemeScope = 'default' | 'homepage' | `space.${string}`
+
+export function getThemeManifest(theme: string): Promise<ThemeManifest> {
+  return request(`/themes/${e(theme)}/manifest`)
+}
+
+export function getThemeTokens(theme: string, scope: ThemeScope = 'default'): Promise<ThemeTokens> {
+  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`)
+}
+
+export function putThemeTokens(
+  theme: string,
+  overrides: { light: Record<string, string>; dark: Record<string, string> },
+  scope: ThemeScope = 'default',
+): Promise<{ saved: number; scope: string }> {
+  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {
+    method: 'PUT',
+    body: JSON.stringify(overrides),
+  })
+}
+
+/** Resolved structure values + this scope's overrides (same shape as ThemeTokens). */
+export interface ThemeStructure {
+  /** Resolved current values (manifest defaults + default-scope + this scope). */
+  values: Record<string, string>
+  /** This scope's own override set. */
+  overrides: Record<string, string>
+}
+
+export function getThemeStructure(theme: string, scope: ThemeScope = 'default'): Promise<ThemeStructure> {
+  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`)
+}
+
+export function putThemeStructure(
+  theme: string,
+  overrides: Record<string, string>,
+  scope: ThemeScope = 'default',
+): Promise<{ saved: number; scope: string }> {
+  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`, {
+    method: 'PUT',
+    body: JSON.stringify(overrides),
   })
 }
 
@@ -911,17 +1110,26 @@ export function deletePasskey(id: number): Promise<{ deleted: number }> {
   return request(`/auth/passkeys/${id}`, { method: 'DELETE' })
 }
 
-export function checkBootstrapStatus(): Promise<{ needs_setup: boolean }> {
-  return request('/auth/bootstrap')
+export function getLspStatus(): Promise<import('./types').LspStatus> {
+  return request('/lsp/status')
+}
+
+export function checkBootstrapStatus(setupToken?: string): Promise<{ needs_setup: boolean }> {
+  return request('/auth/bootstrap', setupToken
+    ? {
+        headers: { 'X-Sakka-Setup-Token': setupToken },
+      }
+    : undefined)
 }
 
 export function registerAdmin(
   username: string,
   password: string,
+  setupToken?: string,
 ): Promise<import('./types').AuthResponse> {
   return request('/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, setup_token: setupToken }),
   })
 }
 
@@ -966,7 +1174,7 @@ export function purgeExpiredInvitations(): Promise<void> {
   return request('/admin/invitations/expired', { method: 'DELETE' })
 }
 
-export function listInvitationThemes(): Promise<ThemeInfo[]> {
+export function listInvitationThemes(): Promise<InvitationTheme[]> {
   return request('/admin/invitation-themes')
 }
 

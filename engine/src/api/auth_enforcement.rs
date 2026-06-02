@@ -74,7 +74,6 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/users/{identity}",                       auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/media",                              auth: Public },
     RoutePolicy { method: Method::GET,  path: "/media/backends",                     auth: Public },
     RoutePolicy { method: Method::GET,  path: "/tags",                               auth: Public },
     RoutePolicy { method: Method::GET,  path: "/settings",                           auth: Public },
@@ -82,6 +81,10 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/files",                auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/files/{*path}",        auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/fonts",                auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/manifest",             auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/tokens",               auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/structure",            auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/theme-tokens.css",                   auth: Public },
     RoutePolicy { method: Method::GET,  path: "/lib",                                auth: Public },
     RoutePolicy { method: Method::GET,  path: "/lib/{name}",                         auth: Public },
     RoutePolicy { method: Method::GET,  path: "/bundles",                            auth: Public },
@@ -107,17 +110,22 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/media",                                        auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/media",                                        auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: Auth },
 
     // ── Protected: settings & themes ─────────────────────────────────
     RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/themes/{name}/fonts",              auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/themes/{name}/fonts/{filename}",   auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/tokens",             auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/structure",          auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/themes/{name}/fonts",              auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/themes/{name}/fonts/{filename}",   auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/themes/{name}/export",             auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/themes/import",                    auth: Admin },
 
     // ── Protected: trash ─────────────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/trash",                            auth: Auth },
@@ -173,6 +181,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/auth/tokens",                      auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/auth/tokens/{id}",                 auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/auth/lsp-ticket",                  auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/lsp/status",                       auth: Auth },
 
     // ── Protected: preview & TOTP ────────────────────────────────────
     RoutePolicy { method: Method::POST,   path: "/preview/html",                     auth: Auth },
@@ -292,9 +301,7 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         is_https:             false,
         media_backends,
         default_backend:      "local".to_string(),
-        rate_limiter:         RateLimiter::new(500, Duration::from_secs(60)),
         auth_rate_limiter:    RateLimiter::new(500, Duration::from_secs(60)),
-        write_rate_limiter:   RateLimiter::new(500, Duration::from_secs(60)),
         login_backoff:        Arc::new(
             sakka_security::login_backoff::LoginBackoff::new(
                 Duration::from_secs(60),

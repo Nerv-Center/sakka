@@ -8,12 +8,12 @@ import {
 } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
-import type { InvitationEntry, StatusCounts, ThemeInfo } from '@/api/types'
+import type { InvitationEntry, StatusCounts, InvitationTheme } from '@/api/types'
 
 export function useInvitationCrud() {
   const allInvitations = ref<InvitationEntry[]>([])
   const counts = ref<StatusCounts>({ active: 0, used: 0, expired: 0 })
-  const themes = ref<ThemeInfo[]>([])
+  const themes = ref<InvitationTheme[]>([])
   const error = ref('')
 
   const showCreate = ref(true)

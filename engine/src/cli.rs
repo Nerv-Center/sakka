@@ -48,6 +48,11 @@ pub enum Command {
         #[command(subcommand)]
         action: TokenAction,
     },
+    /// Manage the one-time first-admin setup token
+    SetupToken {
+        #[command(subcommand)]
+        action: SetupTokenAction,
+    },
     /// Reset a user's password (emergency recovery when locked out)
     #[cfg(feature = "serve")]
     ResetPassword {
@@ -66,6 +71,14 @@ pub enum TokenAction {
     /// Generate a random API token and store its hash
     Generate,
     /// Remove the API token (disables authentication)
+    Remove,
+}
+
+#[derive(Subcommand)]
+pub enum SetupTokenAction {
+    /// Generate a random first-admin setup token and store its hash
+    Generate,
+    /// Remove the setup token
     Remove,
 }
 

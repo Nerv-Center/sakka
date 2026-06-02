@@ -69,6 +69,7 @@ qrcode             = { version = "0.14", optional = true }
 zip                = { version = "2", default-features = false, features = ["deflate"], optional = true }
 rquickjs           = { version = "0.11", features = ["parallel", "loader", "allocator"], optional = true }
 fs2                = "0.4"
+tower_governor     = { version = "0.8", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock           = { version = "0.4", optional = true }
@@ -105,6 +106,7 @@ serve = [
     "dep:zip",
     "dep:rquickjs",
     "dep:landlock",
+    "dep:tower_governor",
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]

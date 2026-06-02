@@ -23,6 +23,10 @@ pub struct SiteConfig {
     pub homepage_theme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_token_hash: Option<String>,
+    /// One-time first-admin setup token hash. Stored in `.secrets.toml`.
+    /// Required for bootstrap registration in non-dev deployments.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup_token_hash: Option<String>,
     /// Federation-style host for identity strings ("user@<instance_host>").
     /// Falls back to "localhost" when unset.  Used by wiki contributor
     /// tracking; does not affect anything else today.
@@ -348,15 +352,19 @@ impl Default for MediaConfig {
 }
 
 /// Editor feature flags — stored in `[editor]` in sakka.toml.
+///
+/// The path to the tinymist binary is intentionally NOT configurable from
+/// this file: `sakka.toml` is writable by the runtime user, so any setting
+/// here would let a low-privilege caller with write access (or the LSP
+/// write primitive) point spawning at an arbitrary binary. The operator
+/// controls the path via the `SAKKA_TINYMIST_PATH` env var instead, or
+/// relies on `PATH` resolution.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct EditorConfig {
     /// Enable Tinymist LSP for real-time diagnostics and smart
     /// autocomplete. Requires tinymist in PATH.
     #[serde(default = "default_true")]
     pub tinymist_lsp: bool,
-    /// Override the path to the tinymist binary. Auto-detected from
-    /// PATH if omitted.
-    pub tinymist_path: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -365,10 +373,7 @@ fn default_true() -> bool {
 
 impl Default for EditorConfig {
     fn default() -> Self {
-        Self {
-            tinymist_lsp: true,
-            tinymist_path: None,
-        }
+        Self { tinymist_lsp: true }
     }
 }
 
@@ -457,6 +462,8 @@ impl MediaBackendSecrets {
 pub struct SecretsConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_token_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup_token_hash: Option<String>,
     #[serde(default, skip_serializing_if = "GitSecrets::is_empty")]
     pub git: GitSecrets,
     #[serde(default, skip_serializing_if = "MediaSecrets::is_empty")]
@@ -504,6 +511,7 @@ impl MediaSecrets {
 impl SecretsConfig {
     fn is_empty(&self) -> bool {
         self.api_token_hash.is_none()
+            && self.setup_token_hash.is_none()
             && self.git.is_empty()
             && self.media.is_empty()
             && self.oidc.is_empty()
@@ -512,6 +520,9 @@ impl SecretsConfig {
     fn apply_to(&self, config: &mut SiteConfig) {
         if self.api_token_hash.is_some() {
             config.api_token_hash = self.api_token_hash.clone();
+        }
+        if self.setup_token_hash.is_some() {
+            config.setup_token_hash = self.setup_token_hash.clone();
         }
         if self.git.token.is_some() {
             config.git.token = self.git.token.clone();
@@ -561,6 +572,7 @@ impl SecretsConfig {
             .collect();
         SecretsConfig {
             api_token_hash: config.api_token_hash.clone(),
+            setup_token_hash: config.setup_token_hash.clone(),
             git: GitSecrets {
                 token: config.git.token.clone(),
             },
@@ -599,6 +611,7 @@ impl SiteConfig {
         // Strip secrets before writing sakka.toml
         let mut public_config = self.clone();
         public_config.api_token_hash = None;
+        public_config.setup_token_hash = None;
         public_config.git.token = None;
         public_config.media.access_key = None;
         public_config.media.secret_key = None;
@@ -865,6 +878,7 @@ backend = "local"
             default_theme: None,
             homepage_theme: None,
             api_token_hash: None,
+            setup_token_hash: None,
             instance_host: None,
             posts_per_page: None,
             locale: None,

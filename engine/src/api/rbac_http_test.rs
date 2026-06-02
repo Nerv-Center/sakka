@@ -58,9 +58,7 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
         is_https:             false,
         media_backends,
         default_backend:      "local".to_string(),
-        rate_limiter:         RateLimiter::new(10_000, Duration::from_secs(60)),
         auth_rate_limiter:    RateLimiter::new(10_000, Duration::from_secs(60)),
-        write_rate_limiter:   RateLimiter::new(10_000, Duration::from_secs(60)),
         login_backoff:        Arc::new(LoginBackoff::new(
             Duration::from_secs(60),
             Duration::from_secs(1800),

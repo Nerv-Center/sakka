@@ -7,6 +7,7 @@
     <link rel="preload" href="{{ theme_static }}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ theme_static }}/style.css">
     <link rel="stylesheet" href="{{ theme_static }}/contact-icons.css">
+    {% if scope_tokens_url %}<link rel="stylesheet" href="{{ scope_tokens_url }}">{% endif %}
     <!-- Runs synchronously before first paint to prevent flash of wrong theme -->
     <script src="{{ theme_static }}/theme-init.js"></script>
     <link rel="alternate" type="application/rss+xml" title="{{ site.title }} RSS" href="{{ site.base_url }}/feed.xml">
@@ -16,7 +17,7 @@
     {% block og_image %}<meta property="og:image" content="{{ site.base_url }}/og-image.png">{% endblock %}
     {% block head %}{% endblock %}
 </head>
-<body{% block body_class %}{% endblock %}>
+<body{% block body_class %}{% endblock %}{{ structure_attrs | safe }}>
 <div class="page-bg" aria-hidden="true"></div>
 <svg xmlns="http://www.w3.org/2000/svg"
      style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">

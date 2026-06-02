@@ -164,13 +164,15 @@ function isSectionOpen(section: NavSection): boolean {
       </nav>
 
       <!-- View public site -->
-      <RouterLink
-        to="/"
+      <a
+        href="/"
+        target="_blank"
+        rel="noopener"
         class="mx-3 mt-2 px-2.5 py-2 rounded-md text-sm no-underline text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300 transition-colors flex items-center gap-2.5"
       >
         <div class="i-carbon-launch text-lg op-70"></div>
         <span>View Site</span>
-      </RouterLink>
+      </a>
 
       <!-- User profile -->
       <RouterLink

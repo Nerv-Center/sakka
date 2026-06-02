@@ -1,0 +1,32 @@
+name = "Editorial"
+inherits = "vanilla-base"
+
+# The surface the editor may adapt — recolour the stock, ink and oxblood accent,
+# swap the serif body face, dial the reading measure. The masthead Playfair, the
+# drop cap, kicker rule and section ornament are the theme's own identity, not
+# editable.
+[editable]
+"color.paper"  = { control = "color", label = "Paper" }
+"color.ink"    = { control = "color", label = "Ink" }
+"color.accent" = { control = "color", label = "Accent" }
+"color.muted"  = { control = "color", label = "Secondary ink" }
+"type.font-body" = { control = "select", label = "Body font", options = ["EB Garamond", "Georgia", "Crimson Pro"] }
+"dimension.measure" = { control = "range", label = "Reading width", min = "34rem", max = "52rem", step = "1rem" }
+
+# This theme's hub-card representation — pure data. The generic card partial
+# renders the slots; the editorial look (kicker rule, Playfair-italic title,
+# drop-cap blurb, small-caps ruled footer, per-type count noun) is all CSS keyed
+# off .space-card--editorial + [data-source]. No theme markup runs.
+[card]
+style = "editorial"
+slots = [
+  { region = "eyebrow", source = "space_type" },    # kicker with the oxblood rule (CSS ::before)
+  { region = "title",   source = "name" },          # Playfair-italic masthead
+  { region = "desc",    source = "description" },    # drop-cap blurb (CSS ::first-letter)
+  { region = "footer",  source = "post_count" },     # "N essays" (noun by data-type)
+  { region = "footer",  source = "latest_title" },   # latest piece (hidden when empty)
+]
+
+[meta]
+author = "Sakka"
+description = "New Yorker-ish longform — warm paper, italic Playfair masthead, drop caps, column rules."

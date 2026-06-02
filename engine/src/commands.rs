@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{anyhow, Result};
 use include_dir::{include_dir, Dir};
 
-use crate::cli::{NewKind, TokenAction};
+use crate::cli::{NewKind, SetupTokenAction, TokenAction};
 use sakka_content::config::SiteConfig;
 
 /// All scaffold files embedded at compile time. Adding files to the
@@ -313,6 +313,55 @@ fn token_remove(project_dir: &Path) -> Result<()> {
     config.save(project_dir)?;
 
     println!("API token removed. All write endpoints are now unprotected.");
+    Ok(())
+}
+
+
+pub fn setup_token(project_dir: &Path, action: SetupTokenAction) -> Result<()> {
+    match action {
+        SetupTokenAction::Generate => setup_token_generate(project_dir),
+        SetupTokenAction::Remove => setup_token_remove(project_dir),
+    }
+}
+
+fn setup_token_generate(project_dir: &Path) -> Result<()> {
+    use rand::RngExt;
+
+    let mut config = SiteConfig::load(project_dir)?;
+    let token: String = rand::rng()
+        .sample_iter(rand::distr::Alphanumeric)
+        .take(48)
+        .map(char::from)
+        .collect();
+
+    let hash = crate::api::auth_core::hash_password(&token)
+        .map_err(|e| anyhow!("{e}"))?;
+    config.setup_token_hash = Some(hash);
+    config.save(project_dir)?;
+
+    println!("Generated first-admin setup token (save this -- it cannot be recovered):\n");
+    println!("  {}", token);
+    let base = config.base_url.trim_end_matches("/");
+    if base.is_empty() {
+        println!("\nOpen your site with this URL fragment:");
+        println!("  /_kanri/login#setup_token={}", token);
+    } else {
+        println!("\nOpen:");
+        println!("  {}/_kanri/login#setup_token={}", base, token);
+    }
+    println!("\nHash saved to .secrets.toml");
+    Ok(())
+}
+
+fn setup_token_remove(project_dir: &Path) -> Result<()> {
+    let mut config = SiteConfig::load(project_dir)?;
+    if config.setup_token_hash.is_none() {
+        println!("No setup token configured.");
+        return Ok(());
+    }
+    config.setup_token_hash = None;
+    config.save(project_dir)?;
+    println!("Setup token removed.");
     Ok(())
 }
 
@@ -751,5 +800,72 @@ mod setup_tests {
         create_admin(&pool, "my_admin", "securepass123").await.unwrap();
         create_admin(&pool, "my-admin", "securepass123").await.unwrap();
         create_admin(&pool, "Admin123", "securepass123").await.unwrap();
+    }
+}
+
+#[cfg(all(test, feature = "serve"))]
+mod setup_token_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn write_minimal_config(dir: &Path) {
+        std::fs::write(
+            dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost:8080"
+"#,
+        ).unwrap();
+    }
+
+    #[test]
+    fn generate_writes_argon2_hash_to_secrets() {
+        let tmp = TempDir::new().unwrap();
+        write_minimal_config(tmp.path());
+        assert!(SiteConfig::load(tmp.path()).unwrap().setup_token_hash.is_none());
+
+        setup_token_generate(tmp.path()).unwrap();
+
+        let hash = SiteConfig::load(tmp.path()).unwrap().setup_token_hash
+            .expect("setup token hash must be persisted");
+        assert!(
+            hash.starts_with("$argon2"),
+            "setup token must be argon2id, got: {hash}",
+        );
+    }
+
+    #[test]
+    fn remove_clears_existing_hash() {
+        let tmp = TempDir::new().unwrap();
+        write_minimal_config(tmp.path());
+        setup_token_generate(tmp.path()).unwrap();
+        assert!(SiteConfig::load(tmp.path()).unwrap().setup_token_hash.is_some());
+
+        setup_token_remove(tmp.path()).unwrap();
+
+        assert!(SiteConfig::load(tmp.path()).unwrap().setup_token_hash.is_none());
+    }
+
+    #[test]
+    fn remove_is_idempotent_when_no_token_present() {
+        let tmp = TempDir::new().unwrap();
+        write_minimal_config(tmp.path());
+        // Removing when nothing's set must not error — the CLI just reports
+        // "No setup token configured." and exits cleanly.
+        setup_token_remove(tmp.path()).unwrap();
+        setup_token_remove(tmp.path()).unwrap();
+    }
+
+    #[test]
+    fn generate_overwrites_existing_hash() {
+        let tmp = TempDir::new().unwrap();
+        write_minimal_config(tmp.path());
+        setup_token_generate(tmp.path()).unwrap();
+        let first = SiteConfig::load(tmp.path()).unwrap().setup_token_hash.unwrap();
+
+        setup_token_generate(tmp.path()).unwrap();
+        let second = SiteConfig::load(tmp.path()).unwrap().setup_token_hash.unwrap();
+
+        assert_ne!(first, second, "regenerated token must produce a fresh hash");
     }
 }

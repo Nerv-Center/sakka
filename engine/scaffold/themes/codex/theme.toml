@@ -1,0 +1,34 @@
+name = "Codex"
+inherits = "vanilla-base"
+
+# The surface the editor may adapt — recolour the parchment, vellum ink and gilt
+# accent, swap the serif body face. The Cinzel chiselled caps, gold corner-crests,
+# floweret dividers and illuminated drop-cap are the theme's own identity, not
+# editable.
+[editable]
+"color.paper"  = { control = "color", label = "Parchment" }
+"color.ink"    = { control = "color", label = "Vellum ink" }
+"color.accent" = { control = "color", label = "Gilt" }
+"color.muted"  = { control = "color", label = "Muted ink" }
+"type.font-body" = { control = "select", label = "Body font", options = ["Crimson Pro", "EB Garamond", "Georgia"] }
+
+# This theme's hub-card representation — pure data. The generic card partial
+# emits the four corner-crest spans (corners), a flat span per slot, and the
+# floweret divider span (divider); the codex look (gilt crests, chiselled Cinzel
+# caps, ❦ ornament, gilt meta, per-type count noun) is all CSS keyed off
+# .space-card--codex. The card is laid out as a centred flex column so CSS
+# `order` can slot the divider between the blurb and the meta line. No theme
+# markup runs.
+[card]
+style = "codex"
+corners = true
+divider = true
+slots = [
+  { region = "title", source = "name" },           # chiselled Cinzel incipit
+  { region = "desc",  source = "description" },      # italic vellum blurb
+  { region = "meta",  source = "post_count" },       # "N chronicles" (noun by data-type)
+]
+
+[meta]
+author = "Sakka"
+description = "Illuminated manuscript — dark parchment, chiselled Cinzel caps, gilt corner-crests, floweret dividers."

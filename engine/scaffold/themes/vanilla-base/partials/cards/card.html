@@ -1,0 +1,42 @@
+{# Generic identity card — the ONLY markup for a theme's hub card.
+
+   Driven entirely by the theme's [card] data block (manifest.rs CardSpec),
+   threaded into the home context as card_specs[theme]. No theme-authored HTML
+   executes: this partial emits a flat span per declared slot plus optional
+   corner / divider decoration, and CSS does all layout and ornament.
+
+   Context:
+     sb   — the SpaceView for this space
+     card — the CardData for sb.theme (style, corners, divider, slots)
+     site — site view (for base_url)
+
+   `source` is a fixed enum (CardSource); the ladder below enumerates it ONCE so
+   the card can only ever surface an allowlisted public field. Emitting empty
+   values is suppressed, preserving the bespoke cards' "hidden when absent"
+   behaviour for description / latest title. #}
+<a href="{{ site.base_url }}{{ sb.base_path }}/"
+   class="space-card space-card--{{ card.style }}"
+   data-type="{{ sb.space_type }}"
+   data-archetype="{{ card.style }}">
+  {%- if card.corners %}
+  <span class="card-corner card-corner--tl"></span><span class="card-corner card-corner--tr"></span><span class="card-corner card-corner--bl"></span><span class="card-corner card-corner--br"></span>
+  {%- endif %}
+  {%- for slot in card.slots %}
+    {%- set_global value = "" %}
+    {%- if slot.source == "name" %}{% set_global value = sb.name %}
+    {%- elif slot.source == "description" %}{% set_global value = sb.description %}
+    {%- elif slot.source == "slug" %}{% set_global value = sb.slug %}
+    {%- elif slot.source == "base_path" %}{% set_global value = sb.base_path %}
+    {%- elif slot.source == "space_type" %}{% set_global value = sb.space_type %}
+    {%- elif slot.source == "post_count" %}{% set_global value = sb.post_count %}
+    {%- elif slot.source == "latest_title" %}{% set_global value = sb.latest_post.title | default(value="") %}
+    {%- elif slot.source == "latest_date" %}{% set_global value = sb.latest_post.date | default(value="") %}
+    {%- endif %}
+    {%- if value or value == 0 %}
+  <span class="card-{{ slot.region }}" data-source="{{ slot.source }}">{{ value }}</span>
+    {%- endif %}
+  {%- endfor %}
+  {%- if card.divider %}
+  <span class="card-divider"></span>
+  {%- endif %}
+</a>

@@ -6,8 +6,51 @@ use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::Router;
+use tower_governor::{
+    governor::GovernorConfigBuilder,
+    key_extractor::KeyExtractor,
+    GovernorError, GovernorLayer,
+};
 
 use crate::serve::AppState;
+
+/// Rate-limit key extractor that uses the peer IP from `ConnectInfo`, falling
+/// back to `127.0.0.1` when the extension is absent. In production the
+/// extension is always set by `into_make_service_with_connect_info` in
+/// `serve.rs`; the fallback exists so tests using `app.oneshot(req)` don't
+/// short-circuit with `UnableToExtractKey` (which would return HTTP 500).
+/// Bucketing under loopback is fine for tests — historically loopback was
+/// exempt from rate limits anyway.
+#[derive(Clone, Debug)]
+struct PeerIpOrLoopback;
+
+impl KeyExtractor for PeerIpOrLoopback {
+    type Key = std::net::IpAddr;
+    fn extract<T>(&self, req: &axum::http::Request<T>) -> Result<Self::Key, GovernorError> {
+        Ok(req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|ci| ci.0.ip())
+            .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)))
+    }
+}
+
+// Burst sizes used by the GovernorLayer configs below. Under `cfg(test)`
+// they're inflated so the route-coverage and handler tests — which fire
+// many requests in sequence under a shared loopback bucket — don't hit
+// the production limits and fail with 429.
+#[cfg(not(test))]
+const GENERAL_BURST: u32 = 600;
+#[cfg(not(test))]
+const AUTH_BURST: u32 = 10;
+#[cfg(not(test))]
+const WRITE_BURST: u32 = 60;
+#[cfg(test)]
+const GENERAL_BURST: u32 = 100_000;
+#[cfg(test)]
+const AUTH_BURST: u32 = 100_000;
+#[cfg(test)]
+const WRITE_BURST: u32 = 100_000;
 
 pub mod access;
 pub mod api_tokens_handler;
@@ -100,6 +143,13 @@ pub(crate) fn local_identity(username: &str, host: &str) -> String {
     format!("{}@{}", username, h)
 }
 
+/// Resolve the request's IP + ClientIp injection + firewall + reputation.
+///
+/// Rate limiting itself is handled by `tower_governor` layers configured in
+/// `router()`. This middleware retains the *non*-rate-limit responsibilities:
+/// extracting the client IP, injecting `ClientIp` for handlers that log it,
+/// consulting the in-memory firewall allow/blocklist, and the optional IP
+/// reputation check.
 async fn rate_limit_middleware(
     State(state): State<ApiState>,
     mut req: Request<axum::body::Body>,
@@ -120,17 +170,9 @@ async fn rate_limit_middleware(
         Some(ip.to_string())
     }));
 
-    // Skip rate limiting for loopback — local admin traffic is trusted
+    // Loopback bypasses firewall + reputation — local admin traffic is trusted.
     if ip.is_loopback() {
         return next.run(req).await;
-    }
-
-    if !state.rate_limiter.check(ip) {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            serde_json::json!({ "error": "too many requests, slow down" }).to_string(),
-        )
-            .into_response();
     }
 
     // Manual allowlist/blocklist — served from in-memory cache (refreshed
@@ -159,69 +201,6 @@ async fn rate_limit_middleware(
             )
                 .into_response();
         }
-
-    next.run(req).await
-}
-
-/// Strict rate limiter applied only to login and register.
-///
-/// Limit: 10 requests per IP per 15 minutes. Loopback is NOT exempt — auth
-/// endpoints are the primary brute-force target and an SSRF from localhost
-/// must not bypass the limit.
-async fn auth_rate_limit_middleware(
-    State(state): State<ApiState>,
-    req: Request<axum::body::Body>,
-    next: Next,
-) -> impl IntoResponse {
-    let ip = req
-        .extensions()
-        .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
-        .map(|ci| ci.0.ip())
-        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-
-    if !state.auth_rate_limiter.check(ip) {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            serde_json::json!({ "error": "too many authentication attempts, try again later" })
-                .to_string(),
-        )
-            .into_response();
-    }
-
-    next.run(req).await
-}
-
-/// Rate limiter for write/mutation endpoints (POST/PUT/PATCH/DELETE).
-/// Only counts mutation methods — GET/HEAD/OPTIONS pass through uncounted.
-/// Tighter than the general 600 req/min but looser than auth 10 req/15min.
-async fn write_rate_limit_middleware(
-    State(state): State<ApiState>,
-    req: Request<axum::body::Body>,
-    next: Next,
-) -> impl IntoResponse {
-    // Only rate-limit mutation methods; reads pass through.
-    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
-        return next.run(req).await;
-    }
-
-    let ip = req
-        .extensions()
-        .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
-        .map(|ci| ci.0.ip())
-        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-
-    // Exempt loopback — local admin/CLI traffic is trusted.
-    if ip.is_loopback() {
-        return next.run(req).await;
-    }
-
-    if !state.write_rate_limiter.check(ip) {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            serde_json::json!({ "error": "too many write requests, slow down" }).to_string(),
-        )
-            .into_response();
-    }
 
     next.run(req).await
 }
@@ -394,8 +373,43 @@ async fn auth_middleware(
 }
 
 pub fn router(state: ApiState) -> Router {
-    // Login and register: strict per-IP rate limit + Cache-Control: no-store
-    // to prevent session tokens from being cached by proxies or browsers.
+    // Per-IP rate limits via tower_governor. GCRA semantics: replenishes one
+    // token every `period`, allows bursts up to `burst_size`. Standard
+    // `retry-after` + `x-ratelimit-after` headers on 429 responses.
+    //
+    // The keyed limiter state lives inside the Arc<GovernorConfig> and grows
+    // with distinct IPs; for a single-node deployment seeing 10k unique IPs
+    // it's under a megabyte. Periodic eviction is not wired up — if memory
+    // becomes a concern in long-running deployments, call
+    // `config.limiter().retain_recent()` from a background task.
+    let general_governor = std::sync::Arc::new(
+        GovernorConfigBuilder::default()
+            .key_extractor(PeerIpOrLoopback)
+            .per_millisecond(100)   // 10 tokens/sec replenish
+            .burst_size(GENERAL_BURST)
+            .finish()
+            .expect("governor general config: non-zero quota"),
+    );
+    let auth_governor = std::sync::Arc::new(
+        GovernorConfigBuilder::default()
+            .key_extractor(PeerIpOrLoopback)
+            .per_second(90)         // 1 token / 90s = ~10 / 15min sustained
+            .burst_size(AUTH_BURST)
+            .finish()
+            .expect("governor auth config: non-zero quota"),
+    );
+    let write_governor = std::sync::Arc::new(
+        GovernorConfigBuilder::default()
+            .key_extractor(PeerIpOrLoopback)
+            .per_second(1)          // 60/min sustained
+            .burst_size(WRITE_BURST)
+            .methods(vec![Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+            .finish()
+            .expect("governor write config: non-zero quota"),
+    );
+
+    // Login and register: strict per-IP rate limit (auth tier, ~10/15min) +
+    // Cache-Control: no-store to prevent session tokens from being cached.
     let auth_limited = Router::new()
         .route("/auth/login", post(auth::login))
         .route("/auth/register", post(auth::register))
@@ -408,12 +422,9 @@ pub fn router(state: ApiState) -> Router {
             );
             res
         }))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_rate_limit_middleware,
-        ));
+        .layer(GovernorLayer::new(auth_governor.clone()));
 
-    // Passkey authentication: strict rate limit + no-store cache, but no auth required
+    // Passkey authentication: strict rate limit + no-store cache, no auth.
     let passkey_auth = Router::new()
         .route("/auth/passkey/authenticate/start",  post(webauthn_handler::authenticate_start))
         .route("/auth/passkey/authenticate/finish", post(webauthn_handler::authenticate_finish))
@@ -425,10 +436,7 @@ pub fn router(state: ApiState) -> Router {
             );
             res
         }))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_rate_limit_middleware,
-        ));
+        .layer(GovernorLayer::new(auth_governor.clone()));
 
     // OIDC routes: start + callback redirect through the browser so they
     // can't carry Cache-Control; exchange is JSON and must not be cached.
@@ -444,10 +452,7 @@ pub fn router(state: ApiState) -> Router {
             );
             res
         }))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_rate_limit_middleware,
-        ));
+        .layer(GovernorLayer::new(auth_governor.clone()));
 
     // Read-only routes don't require auth
     let public = Router::new()
@@ -485,7 +490,12 @@ pub fn router(state: ApiState) -> Router {
             "/users/{identity}",
             get(user_profile_handler::get_profile),
         )
-        .route("/media", get(media::list))
+        // NOTE: `/media` GET is intentionally NOT on the public router.
+        // Anonymous callers used to receive a full filename listing — including
+        // items marked private — because the handler enumerated the
+        // filesystem without consulting the `media.is_private` DB column.
+        // The listing endpoint is moved to the protected sub-router below
+        // and filters results against `can_view_private_media`.
         .route("/media/backends", get(media::list_backends))
         .route("/tags", get(tags::list))
         .route("/settings", get(settings::get_settings))
@@ -493,6 +503,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/files", get(themes::list_files))
         .route("/themes/{name}/files/{*path}", get(themes::get_file))
         .route("/themes/{name}/fonts", get(themes::list_fonts))
+        .route("/themes/{name}/manifest", get(themes::get_manifest))
+        .route("/themes/{name}/tokens", get(themes::get_tokens))
+        .route("/themes/{name}/structure", get(themes::get_structure))
+        .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/lib", get(lib_handler::list))
         .route("/lib/{name}", get(lib_handler::get_one))
         .route("/bundles", get(bundles::list_bundles))
@@ -546,7 +560,9 @@ pub fn router(state: ApiState) -> Router {
         )
         .route(
             "/media",
-            post(media::upload).layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
+            get(media::list)
+                .post(media::upload)
+                .layer(DefaultBodyLimit::max(55 * 1024 * 1024)),
         )
         .route(
             "/media/{*filename}",
@@ -560,11 +576,21 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
+        .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
+        .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
         .route(
             "/themes/{name}/fonts",
             post(themes::upload_font).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
         )
         .route("/themes/{name}/fonts/{filename}", axum::routing::delete(themes::delete_font))
+        // Export a theme directory as a downloadable zip (admin-gated in-handler).
+        .route("/themes/{name}/export", get(themes::export))
+        // Import a theme from an uploaded zip. 10 MB body cap (zip-bomb defense
+        // continues inside the handler: uncompressed-size + entry-count caps).
+        .route(
+            "/themes/import",
+            post(themes::import).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
         .route(
             "/trash/{space}/{category}/{slug}",
             post(trash::restore).delete(trash::destroy),
@@ -679,6 +705,10 @@ pub fn router(state: ApiState) -> Router {
         // Issues a short-lived single-use ticket for the LSP WebSocket URL.
         // Prevents the session token from appearing in proxy logs / browser history.
         .route("/auth/lsp-ticket", post(auth::lsp_ticket))
+        // Diagnostic: report whether the tinymist binary is resolvable.
+        // Surfaced in the admin Content settings UI so operators can see the
+        // resolved path without dropping to a terminal.
+        .route("/lsp/status", get(lsp::lsp_status))
         // Store preview HTML and return a single-use token for the theme editor iframe.
         .route("/preview/html", post(preview_handler::store_preview))
         .route("/auth/totp/status",        get(totp_handler::status))
@@ -686,7 +716,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/totp/setup/confirm", post(totp_handler::setup_confirm))
         .route("/auth/totp",               axum::routing::delete(totp_handler::delete_totp))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
-        .layer(middleware::from_fn_with_state(state.clone(), write_rate_limit_middleware));
+        // Write tier: 60/min per IP, restricted to mutation methods only.
+        // The `methods()` filter on the GovernorConfig means GET/HEAD/OPTIONS
+        // pass through without counting toward the burst.
+        .layer(GovernorLayer::new(write_governor.clone()));
 
     public
         .merge(protected)
@@ -702,8 +735,12 @@ pub fn router(state: ApiState) -> Router {
         .method_not_allowed_fallback(|| async { unauthorized_response() })
         // 2 MB default body limit (media upload overrides to 55 MB above)
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
-        // Rate limit per IP (configured in serve.rs)
+        // ClientIp injection + firewall + IP reputation (no rate limit — see
+        // below). Loopback bypasses firewall/reputation as before.
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_middleware))
+        // General per-IP rate limit: 600 burst / 10 tokens/sec replenish. This
+        // is the outermost layer so it sees every request first.
+        .layer(GovernorLayer::new(general_governor.clone()))
         .with_state(state)
 }
 
@@ -1166,9 +1203,7 @@ mod tests {
             is_https:          false,
                 media_backends,
                 default_backend:   "local".to_string(),
-                rate_limiter:      RateLimiter::new(100, Duration::from_secs(60)),
                 auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
-                write_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
             login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
                 package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
             session_cache:     Arc::new(crate::serve::SessionCache::new()),

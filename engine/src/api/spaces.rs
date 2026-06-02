@@ -335,6 +335,11 @@ pub async fn update(
 
     state.commit_queue.commit(format!("Update space {}", space)).await;
 
+    // A space's theme / type / layout / visibility all change rendered output;
+    // rebuild so the edit shows on the site (parity with /theme-assignments,
+    // which already rebuilds — the space editor previously did not).
+    state.build_queue.build_background();
+
     let pool = state.pool.clone();
     let uid = auth_user.id;
     let space_audit = space.clone();

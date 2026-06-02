@@ -1,7 +1,8 @@
 use anyhow::Result;
 use regex::Regex;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::LazyLock;
 use tera::Context;
 
@@ -10,6 +11,7 @@ use crate::content::graph::{
 };
 use crate::content::space::{resolve_cover_display, resolve_sections, section_post_demand};
 
+use super::manifest::{CardSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -57,6 +59,9 @@ struct SpaceView {
     cover: String,
     cover_display: String,
     cover_focal: String,
+    /// The space's theme — drives which hub card the home dispatches to
+    /// (replaces the retired archetype-based selection).
+    theme: String,
 }
 
 #[derive(Serialize)]
@@ -640,10 +645,26 @@ fn theme_static_path(graph: &ContentGraph, theme: &str) -> String {
     }
 }
 
+/// URL of the per-scope token-override stylesheet for a page.
+///
+/// The sheet cascades over the theme's base stylesheet, applying any
+/// customization stored for this theme + scope (see the `theme-tokens.css`
+/// endpoint). Scope is currently site-wide (`"default"`); threading the
+/// per-page scope (`space.{slug}` / `homepage`) through the render sites is a
+/// follow-up that pairs with the editor's scope selector.
+fn scope_tokens_url(graph: &ContentGraph, theme: &str, scope: &str) -> String {
+    let base = &graph.config().base_url;
+    format!("{base}/api/theme-tokens.css?theme={theme}&scope={scope}")
+}
+
 /// Insert site-wide and theme-specific context into a Tera context.
 fn insert_site(ctx: &mut Context, graph: &ContentGraph, theme: &str) {
     ctx.insert("site", &SiteView::from_graph(graph));
     ctx.insert("theme_static", &theme_static_path(graph, theme));
+    ctx.insert("scope_tokens_url", &scope_tokens_url(graph, theme, "default"));
+    // Resolved structural-variant values for this theme, as a `<body>` attribute
+    // string (`` when none) — the render-time bake of per-scope structure overrides.
+    ctx.insert("structure_attrs", &graph.structure_attrs(theme));
 }
 
 /// Render the /blogs/ directory page listing all blog spaces.
@@ -664,6 +685,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+            theme: data.config.theme.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -696,6 +718,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+            theme: data.config.theme.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -728,6 +751,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+            theme: data.config.theme.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -818,9 +842,31 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 cover: data.config.cover.clone().unwrap_or_default(),
                 cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
                 cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+                theme: data.config.theme.clone().unwrap_or_default(),
             }
         })
         .collect()
+}
+
+/// Build the `card_specs` map for the home render context: theme name →
+/// [`CardSpec`] for every installed theme that declares a `[card]` block.
+///
+/// The generic card partial reads `card_specs[sb.theme]` to render a space's
+/// identity card with no theme-name hardcoding; a theme that declares no `[card]`
+/// is simply absent from the map, so its spaces fall through to the cover/generic
+/// cards. Manifests are read from `themes_dir` (the same source as token-layer
+/// resolution); a missing or malformed manifest is skipped (a card is an
+/// enhancement, never a hard dependency of the home page rendering).
+fn build_card_specs(themes_dir: &Path, graph: &ContentGraph) -> BTreeMap<String, CardSpec> {
+    let mut specs = BTreeMap::new();
+    for theme in graph.unique_themes() {
+        if let Ok(Some(manifest)) = ThemeManifest::load(&themes_dir.join(theme))
+            && let Some(card) = manifest.card
+        {
+            specs.insert(theme.to_string(), card);
+        }
+    }
+    specs
 }
 
 fn resolve_home_sections(
@@ -964,14 +1010,16 @@ fn resolve_home_sections(
 pub fn render_home(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     sections_json: &str,
 ) -> Result<String> {
-    render_home_with_template(engine, graph, sections_json, "home.html")
+    render_home_with_template(engine, graph, themes_dir, sections_json, "home.html")
 }
 
 pub fn render_home_with_template(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     sections_json: &str,
     template: &str,
 ) -> Result<String> {
@@ -984,6 +1032,9 @@ pub fn render_home_with_template(
     ctx.insert("sections", &sections);
     // Backward compat: also pass spaces directly for themes that don't use sections
     ctx.insert("spaces", &build_spaces_list(graph));
+    // Per-theme card data — the generic hub-card partial reads card_specs[theme]
+    // so the identity-card dispatch carries no theme-name branches.
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     engine.render(theme, template, &ctx)
 }
 
@@ -1071,6 +1122,7 @@ fn render_blog_space_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
+            theme: space_data.config.theme.clone().unwrap_or_default(),
         },
     );
     ctx.insert(
@@ -1157,6 +1209,7 @@ fn render_wiki_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
+            theme: space_data.config.theme.clone().unwrap_or_default(),
         },
     );
     ctx.insert("pages", &pages);
@@ -1259,6 +1312,7 @@ fn render_notes_index(
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
+            theme: space_data.config.theme.clone().unwrap_or_default(),
         },
     );
 
@@ -1996,6 +2050,25 @@ mod tests {
         assert!(html.contains(
             r#"href="https://evil.com&quot; onclick=&quot;alert(1)"#
         ), "href must contain escaped quotes, not break into a real onclick attribute");
+    }
+
+    #[test]
+    fn space_view_serializes_theme() {
+        let view = SpaceView {
+            name: "Kernel".into(),
+            slug: "kernel".into(),
+            base_path: "/b/kernel".into(),
+            description: String::new(),
+            post_count: 0,
+            space_type: "blog".into(),
+            latest_post: None,
+            cover: String::new(),
+            cover_display: "dominant".into(),
+            cover_focal: String::new(),
+            theme: "terminal".into(),
+        };
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(json["theme"], "terminal");
     }
 
     mod proptests {

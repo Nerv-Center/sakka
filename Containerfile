@@ -110,6 +110,12 @@ RUN ARCH="${TARGETARCH:-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm6
 # 503 the editor was serving for editors+admins.
 COPY --from=tinymist-fetch /usr/local/bin/tinymist /usr/local/bin/tinymist
 
+# Pin the resolved binary explicitly. /usr/local/bin is on PATH, so the
+# fallback resolution would find it anyway — but the explicit pin documents
+# the runtime expectation in the Containerfile itself and survives PATH
+# mutations in derived images.
+ENV SAKKA_TINYMIST_PATH=/usr/local/bin/tinymist
+
 # Run as non-root user for security
 RUN useradd -r -s /sbin/nologin -d /site sakka && \
     mkdir -p /site && chown sakka:sakka /site

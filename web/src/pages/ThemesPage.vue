@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import {
   listThemes, listSpaces,
-  createTheme, deleteTheme,
+  createTheme, deleteTheme, importTheme, exportTheme,
   getThemeAssignments, setThemeAssignment, deleteThemeAssignment,
 } from '@/api/client'
 import type { ThemeInfo, SpaceInfo } from '@/api/types'
@@ -25,6 +25,8 @@ const creatingTheme = ref(false)
 const deletingTheme = ref('')
 const search = ref('')
 const assigningTheme = ref<string | null>(null)
+const importing = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
 
 const error = ref('')
 
@@ -149,6 +151,34 @@ async function handleDuplicateTheme(slug: string) {
   }
 }
 
+async function handleImportFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  importing.value = true
+  error.value = ''
+  try {
+    const theme = await importTheme(file)
+    themeList.value.push(theme)
+    themeList.value.sort((a, b) => a.slug.localeCompare(b.slug))
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to import theme')
+  } finally {
+    importing.value = false
+    // Reset so re-picking the same file fires `change` again.
+    input.value = ''
+  }
+}
+
+async function handleExportTheme(slug: string) {
+  error.value = ''
+  try {
+    await exportTheme(slug)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to export theme')
+  }
+}
+
 const themeFromOptions = computed(() => [
   { name: 'vanilla-base', slug: '' },
   ...themeList.value.filter(t => t.slug !== 'vanilla-base').map(t => ({ name: t.slug, slug: t.slug })),
@@ -162,6 +192,21 @@ function isDarkTheme(slug: string): boolean {
 <template>
   <PageHeader title="Themes" :count="`${themeList.length} themes`">
     <template #actions>
+      <input
+        ref="fileInput"
+        type="file"
+        accept=".zip"
+        class="hidden"
+        @change="handleImportFile"
+      >
+      <button
+        class="btn-secondary flex items-center gap-1.5"
+        :disabled="importing"
+        @click="fileInput?.click()"
+      >
+        <div class="i-carbon-upload text-base"></div>
+        {{ importing ? 'Importing...' : 'Import' }}
+      </button>
       <button
         class="btn-primary flex items-center gap-1.5"
         @click="showNewTheme = !showNewTheme"
@@ -264,6 +309,13 @@ function isDarkTheme(slug: string): boolean {
                   @click="handleDuplicateTheme(t.slug)"
                 >
                   <div class="i-carbon-copy text-xs"></div>
+                </button>
+                <button
+                  class="action-btn"
+                  title="Export"
+                  @click.prevent.stop="handleExportTheme(t.slug)"
+                >
+                  <div class="i-carbon-download text-xs"></div>
                 </button>
                 <button
                   v-if="t.slug !== 'vanilla-base' && !themeUsage(t.slug).inUse"

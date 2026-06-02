@@ -1,3 +1,12 @@
+<script lang="ts">
+// Re-exported so existing importers (BodyPanel, useThemePageScope, tests) keep
+// resolving BgEffect from BackgroundPanel after the effect controls were split out.
+// Lives in a plain <script> block because <script setup> may not contain exports.
+export type { BgEffect } from './BgEffectControls.vue'
+
+export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
+</script>
+
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { ChromePicker } from 'vue-color'
@@ -7,26 +16,8 @@ import GradientEditor from './GradientEditor.vue'
 import type { GradientStop } from './GradientEditor.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
-
-export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
-
-export interface BgEffect {
-  effect: string
-  [key: string]: unknown
-}
-
-const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
-  none: {},
-  starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true, invertColors: false },
-  topographic: { speed: 3, density: 20, colorScheme: 'white' },
-  camouflage: { scheme: 0 },
-  lava: { speed: 5, chroma: 0, scheme: 0, customColor1: '#6366f1', customColor2: '#ec4899', customBg: '#0a0a14' },
-  prism: { glow: 8, beamInterval: 4, strictValidation: true },
-  mondrian: { speed: 5, cardStyle: 'glass' },
-  grain: { grain: 40, grainSize: 1, speed: 'normal', colorMode: 'mono', vignette: 0, flicker: 0, brightnessGrain: 'off' },
-  pappi: { mode: 'dark' },
-  sky: { timeOfDay: 'day', windSpeed: 0.4, clouds: 18, ships: 3, showZeppelins: true, showGalleons: true, castle: true, parallax: true },
-}
+import BgEffectControls from './BgEffectControls.vue'
+import type { BgEffect } from './BgEffectControls.vue'
 
 const CSS_BG_PRESETS = [
   { name: 'Night Sky', value: 'linear-gradient(to bottom, #010308 0%, #020510 20%, #06101e 65%, #0a1e30 92%, #0c2538 100%)' },
@@ -56,6 +47,10 @@ const props = defineProps<{
   readOnly?: boolean
   originalBgColor?: string
   originalBgImage?: string
+  // Token mode: solid/gradient/image edit file CSS vars (bg, bg-image, bg-*),
+  // which a token theme has no file for. Only the effect section — a page-scope
+  // setting, not a CSS var — is shown.
+  tokenMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -111,6 +106,8 @@ function handleCrushChange(value: number) {
 
 // --- Mode detection from current state ---
 function detectMode(): BgMode {
+  // Token mode edits only the effect (solid/gradient/image are file CSS vars).
+  if (props.tokenMode) return 'effect'
   if (props.bgEffect.effect !== 'none') return 'effect'
   if (props.bgImage && props.bgImage !== 'none') {
     if (props.bgImage.startsWith('url(')) return 'image'
@@ -216,9 +213,14 @@ function onMediaSelect(url: string) {
   showMediaPicker.value = false
 }
 
-function selectEffect(effect: string) {
-  if (effect !== 'none') clearOthers('effect')
-  emit('update:bgEffect', { effect, ...EFFECT_DEFAULTS[effect] || {} })
+// BgEffectControls owns the dropdown and per-effect params; it emits a fully
+// reset payload on a fresh selection and an in-place patch on param tweaks. When
+// a new (non-none) effect is selected, clear conflicting layers in single mode.
+function onEffectUpdate(next: BgEffect) {
+  if (next.effect !== props.bgEffect.effect && next.effect !== 'none') {
+    clearOthers('effect')
+  }
+  emit('update:bgEffect', next)
 }
 
 function clearImage() {
@@ -239,29 +241,24 @@ const bgOpacityNum = computed(() => {
   return isNaN(v) ? 1 : v
 })
 
-// --- WebGL availability (for lava/prism warnings) ---
-const webglAvailable = computed(() => {
-  try {
-    const c = document.createElement('canvas')
-    return !!(c.getContext('webgl') || c.getContext('experimental-webgl'))
-  } catch { return false }
-})
-
-const WEBGL_EFFECTS = ['lava', 'prism']
-const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
-
-const MODES: { key: BgMode; label: string; icon: string }[] = [
+const ALL_MODES: { key: BgMode; label: string; icon: string }[] = [
   { key: 'solid', label: 'Solid', icon: 'i-carbon-color-palette' },
   { key: 'gradient', label: 'Gradient', icon: 'i-carbon-gradient' },
   { key: 'image', label: 'Image', icon: 'i-carbon-image' },
   { key: 'effect', label: 'Effect', icon: 'i-sakka-effects' },
 ]
+
+// Token mode exposes only the effect; the colour/gradient/image modes write
+// file-level CSS vars a token theme has no stylesheet for.
+const MODES = computed(() =>
+  props.tokenMode ? ALL_MODES.filter(m => m.key === 'effect') : ALL_MODES,
+)
 </script>
 
 <template>
   <div class="bg-panel">
-    <!-- Toolbar -->
-    <div class="bg-toolbar">
+    <!-- Toolbar — single/layer toggle only matters when colour layers exist -->
+    <div v-if="!tokenMode" class="bg-toolbar">
       <button
         class="bg-toolbar-btn"
         :class="{ 'bg-toolbar-active': layerMode }"
@@ -274,7 +271,7 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
     </div>
 
     <!-- Mode selector -->
-    <div class="bg-modes">
+    <div class="bg-modes" :style="{ gridTemplateColumns: `repeat(${MODES.length}, 1fr)` }">
       <button
         v-for="m in MODES"
         :key="m.key"
@@ -485,268 +482,13 @@ const MODES: { key: BgMode; label: string; icon: string }[] = [
       </template>
     </div>
 
-    <!-- Effect (starfield) -->
+    <!-- Effect -->
     <div v-if="activeMode === 'effect'" class="bg-section">
-      <label class="bg-label">Background Effect</label>
-      <select
-        :value="bgEffect.effect"
-        :disabled="readOnly"
-        class="bg-select mb-3"
-        @change="selectEffect(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="none">None</option>
-        <option value="starfield">Starfield</option>
-        <option value="topographic">Topographic</option>
-        <option value="camouflage">Camouflage</option>
-        <option value="lava">Lava Lamp</option>
-        <option value="prism">Prism</option>
-        <option value="mondrian">Mondrian</option>
-        <option value="pappi">Pappi</option>
-        <option value="sky">Sky</option>
-      </select>
-
-      <!-- WebGL warning -->
-      <div v-if="needsWebgl && !webglAvailable" class="flex items-center gap-2 px-3 py-2 mb-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-700">
-        <div class="i-carbon-warning-alt text-sm shrink-0"></div>
-        <span>WebGL unavailable. This effect requires WebGL — try closing other tabs or restarting the browser.</span>
-      </div>
-
-      <!-- Starfield options -->
-      <template v-if="bgEffect.effect === 'starfield'">
-        <label class="bg-sublabel">Drift Direction</label>
-        <div class="bg-segmented mb-3">
-          <button
-            v-for="dir in ['left', 'right', 'up', 'down', 'none']"
-            :key="dir"
-            :disabled="readOnly"
-            class="bg-seg-btn"
-            :class="bgEffect.drift === dir ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, drift: dir })"
-          >{{ dir }}</button>
-        </div>
-
-        <label class="bg-sublabel">Speed</label>
-        <div class="bg-segmented mb-3">
-          <button
-            v-for="sp in ['slow', 'normal', 'fast']"
-            :key="sp"
-            :disabled="readOnly"
-            class="bg-seg-btn"
-            :class="bgEffect.speed === sp ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, speed: sp })"
-          >{{ sp }}</button>
-        </div>
-
-        <RangeSlider
-          :model-value="(bgEffect.stars as number) ?? 600"
-          :min="100" :max="1500" :step="50"
-          label="Star Density"
-          :default-value="600"
-          :disabled="readOnly"
-          class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, stars: $event })"
-        />
-
-        <div class="flex flex-col gap-2 mb-3">
-          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-            <input type="checkbox" :checked="bgEffect.shooting" :disabled="readOnly" class="accent-indigo-500"
-              @change="emit('update:bgEffect', { ...bgEffect, shooting: ($event.target as HTMLInputElement).checked })"
-            > Shooting stars
-          </label>
-          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-            <input type="checkbox" :checked="bgEffect.parallax" :disabled="readOnly" class="accent-indigo-500"
-              @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
-            > Mouse parallax
-          </label>
-          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-            <input type="checkbox" :checked="bgEffect.invertColors" :disabled="readOnly" class="accent-indigo-500"
-              @change="emit('update:bgEffect', { ...bgEffect, invertColors: ($event.target as HTMLInputElement).checked })"
-            > Light mode (dark dots)
-          </label>
-        </div>
-      </template>
-
-      <!-- Topographic options -->
-      <template v-if="bgEffect.effect === 'topographic'">
-        <RangeSlider :model-value="(bgEffect.speed as number) ?? 3" :min="0" :max="10" :step="1"
-          label="Speed" :default-value="3" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
-        />
-        <RangeSlider :model-value="(bgEffect.density as number) ?? 20" :min="8" :max="40" :step="1"
-          label="Contour Density" :default-value="20" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, density: $event })"
-        />
-        <label class="bg-sublabel">Color Scheme</label>
-        <div class="bg-segmented mb-3">
-          <button v-for="cs in ['white', 'green', 'blue', 'amber']" :key="cs" :disabled="readOnly" class="bg-seg-btn"
-            :class="(bgEffect.colorScheme ?? 'white') === cs ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, colorScheme: cs })"
-          >{{ cs }}</button>
-        </div>
-      </template>
-
-      <!-- Camouflage options -->
-      <template v-if="bgEffect.effect === 'camouflage'">
-        <label class="bg-sublabel">Color Scheme <span class="text-gray-300 ml-1">{{ bgEffect.scheme ?? 0 }}</span></label>
-        <div class="bg-segmented mb-3">
-          <button v-for="s in [0, 1, 2, 3, 4]" :key="s" :disabled="readOnly" class="bg-seg-btn"
-            :class="(bgEffect.scheme ?? 0) === s ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, scheme: s })"
-          >{{ s }}</button>
-        </div>
-      </template>
-
-      <!-- Lava options -->
-      <template v-if="bgEffect.effect === 'lava'">
-        <RangeSlider :model-value="(bgEffect.speed as number) ?? 5" :min="1" :max="20" :step="1"
-          label="Speed" :default-value="5" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
-        />
-        <RangeSlider :model-value="(bgEffect.chroma as number) ?? 0" :min="0" :max="15" :step="1"
-          label="Chromatic Aberration" :default-value="0" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, chroma: $event })"
-        />
-        <label class="bg-sublabel">Color Scheme</label>
-        <div class="bg-segmented mb-3">
-          <button v-for="s in [0, 1, 2, 3]" :key="s" :disabled="readOnly" class="bg-seg-btn"
-            :class="(bgEffect.scheme ?? 0) === s ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, scheme: s })"
-          >{{ s }}</button>
-          <button :disabled="readOnly" class="bg-seg-btn"
-            :class="(bgEffect.scheme ?? 0) === -1 ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, scheme: -1 })"
-          >Custom</button>
-        </div>
-
-        <!-- Custom color pickers (when scheme === -1) -->
-        <template v-if="(bgEffect.scheme as number) === -1">
-          <div class="grid grid-cols-3 gap-2 mb-3">
-            <div>
-              <label class="bg-sublabel">Blob 1</label>
-              <div class="flex items-center gap-1.5">
-                <input type="color"
-                  :value="(bgEffect.customColor1 as string) ?? '#6366f1'"
-                  :disabled="readOnly"
-                  class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
-                  @input="emit('update:bgEffect', { ...bgEffect, customColor1: ($event.target as HTMLInputElement).value })"
-                >
-                <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customColor1 as string) ?? '#6366f1' }}</span>
-              </div>
-            </div>
-            <div>
-              <label class="bg-sublabel">Blob 2</label>
-              <div class="flex items-center gap-1.5">
-                <input type="color"
-                  :value="(bgEffect.customColor2 as string) ?? '#ec4899'"
-                  :disabled="readOnly"
-                  class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
-                  @input="emit('update:bgEffect', { ...bgEffect, customColor2: ($event.target as HTMLInputElement).value })"
-                >
-                <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customColor2 as string) ?? '#ec4899' }}</span>
-              </div>
-            </div>
-            <div>
-              <label class="bg-sublabel">Background</label>
-              <div class="flex items-center gap-1.5">
-                <input type="color"
-                  :value="(bgEffect.customBg as string) ?? '#0a0a14'"
-                  :disabled="readOnly"
-                  class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
-                  @input="emit('update:bgEffect', { ...bgEffect, customBg: ($event.target as HTMLInputElement).value })"
-                >
-                <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customBg as string) ?? '#0a0a14' }}</span>
-              </div>
-            </div>
-          </div>
-        </template>
-      </template>
-
-      <!-- Prism options -->
-      <template v-if="bgEffect.effect === 'prism'">
-        <RangeSlider :model-value="(bgEffect.glow as number) ?? 8" :min="0" :max="20" :step="1"
-          label="Glow Intensity" :default-value="8" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, glow: $event })"
-        />
-        <RangeSlider :model-value="(bgEffect.beamInterval as number) ?? 4" :min="1" :max="10" :step="0.5"
-          label="Beam Interval" unit="s" :default-value="4" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, beamInterval: $event })"
-        />
-      </template>
-
-      <!-- Mondrian options -->
-      <template v-if="bgEffect.effect === 'mondrian'">
-        <RangeSlider :model-value="(bgEffect.speed as number) ?? 5" :min="1" :max="10" :step="1"
-          label="Speed" :default-value="5" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
-        />
-        <label class="bg-sublabel">Card Style</label>
-        <div class="bg-segmented mb-3">
-          <button v-for="cs in ['glass', 'filled']" :key="cs" :disabled="readOnly" class="bg-seg-btn"
-            :class="(bgEffect.cardStyle ?? 'glass') === cs ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, cardStyle: cs })"
-          >{{ cs }}</button>
-        </div>
-      </template>
-
-      <!-- Pappi options -->
-      <template v-if="bgEffect.effect === 'pappi'">
-        <label class="bg-sublabel">Mode</label>
-        <div class="bg-segmented mb-3">
-          <button v-for="m in ['dark', 'light']" :key="m" :disabled="readOnly" class="bg-seg-btn"
-            :class="(bgEffect.mode ?? 'dark') === m ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, mode: m })"
-          >{{ m }}</button>
-        </div>
-      </template>
-
-      <!-- Sky options -->
-      <template v-if="bgEffect.effect === 'sky'">
-        <label class="bg-sublabel">Time of Day</label>
-        <div class="bg-segmented mb-3">
-          <button v-for="tod in ['auto', 'day', 'sunset', 'night']" :key="tod" :disabled="readOnly" class="bg-seg-btn"
-            :class="(bgEffect.timeOfDay ?? 'day') === tod ? 'bg-seg-active' : ''"
-            @click="emit('update:bgEffect', { ...bgEffect, timeOfDay: tod })"
-          >{{ tod }}</button>
-        </div>
-
-        <RangeSlider :model-value="(bgEffect.clouds as number) ?? 18" :min="0" :max="40" :step="1"
-          label="Clouds" :default-value="18" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, clouds: $event })"
-        />
-
-        <RangeSlider :model-value="(bgEffect.windSpeed as number) ?? 0.4" :min="0" :max="2" :step="0.1"
-          label="Wind Speed" :default-value="0.4" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, windSpeed: $event })"
-        />
-
-        <RangeSlider :model-value="(bgEffect.ships as number) ?? 3" :min="0" :max="8" :step="1"
-          label="Ships" :default-value="3" :disabled="readOnly" class="mb-3"
-          @update:model-value="emit('update:bgEffect', { ...bgEffect, ships: $event })"
-        />
-
-        <div class="flex flex-col gap-2 mb-3">
-          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-            <input type="checkbox" :checked="bgEffect.showZeppelins ?? true" :disabled="readOnly" class="accent-indigo-500"
-              @change="emit('update:bgEffect', { ...bgEffect, showZeppelins: ($event.target as HTMLInputElement).checked })"
-            > Zeppelins
-          </label>
-          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-            <input type="checkbox" :checked="bgEffect.showGalleons ?? true" :disabled="readOnly" class="accent-indigo-500"
-              @change="emit('update:bgEffect', { ...bgEffect, showGalleons: ($event.target as HTMLInputElement).checked })"
-            > Galleons
-          </label>
-          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-            <input type="checkbox" :checked="bgEffect.castle ?? true" :disabled="readOnly" class="accent-indigo-500"
-              @change="emit('update:bgEffect', { ...bgEffect, castle: ($event.target as HTMLInputElement).checked })"
-            > Castle
-          </label>
-          <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
-            <input type="checkbox" :checked="bgEffect.parallax ?? true" :disabled="readOnly" class="accent-indigo-500"
-              @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
-            > Mouse parallax
-          </label>
-        </div>
-      </template>
+      <BgEffectControls
+        :bg-effect="bgEffect"
+        :read-only="readOnly"
+        @update:bg-effect="onEffectUpdate"
+      />
 
       <button
         v-if="!readOnly && bgEffect.effect !== 'none'"

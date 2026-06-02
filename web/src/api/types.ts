@@ -252,7 +252,15 @@ export interface MediaUsage {
 
 export interface EditorConfig {
   tinymist_lsp: boolean
-  tinymist_path?: string | null
+}
+
+export interface LspStatus {
+  /** True when `editor.tinymist_lsp` is enabled in sakka.toml. */
+  enabled: boolean
+  /** Absolute path to the resolved binary; null when not detected. */
+  path: string | null
+  /** "env" if discovered via SAKKA_TINYMIST_PATH, "path" via PATH lookup. */
+  source: 'env' | 'path' | null
 }
 
 export interface SiteConfig {
@@ -273,7 +281,8 @@ export interface SiteConfig {
 export interface SettingsResponse {
   config: SiteConfig
   themes: string[]
-  project_root_uri: string
+  /** Present only when the request is authenticated. */
+  project_root_uri?: string
   runtime_settings: Record<string, string>
 }
 
@@ -287,7 +296,6 @@ export interface UpdateSettings {
   date_format?: string
   default_license?: string
   editor_tinymist_lsp?: boolean
-  editor_tinymist_path?: string
   show_license_footer?: boolean
   show_license_badge?: boolean
   nav_links?: string
@@ -743,7 +751,9 @@ export interface CreateInvitationPayload {
   message?: string
 }
 
-export interface ThemeInfo {
+/** A selectable invitation / login-page theme with localized display names.
+ *  Distinct from the site `ThemeInfo` (which is `{ slug, templates }`). */
+export interface InvitationTheme {
   id: string
   name: string
   i18n: Record<string, string>

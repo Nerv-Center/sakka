@@ -1,0 +1,51 @@
+name = "Vanilla"
+
+# vanilla-base is the inheritance root — no parent.
+#
+# The editor surface. Each path maps to a DTCG token in tokens.json; editing one
+# stores a per-scope override (theme_configs) that cascades over the base CSS, so
+# even though this theme's files are read-only the root stays fully customisable.
+# Background effects + decoration layers are edited as per-scope *settings* in the
+# same workspace (they're structured configs, not scalar tokens), not declared
+# here.
+[editable]
+"color.paper"  = { control = "color", label = "Background" }
+"color.ink"    = { control = "color", label = "Text" }
+"color.accent" = { control = "color", label = "Accent" }
+"color.muted"  = { control = "color", label = "Muted text" }
+"color.rule"   = { control = "color", label = "Borders" }
+"color.panel"  = { control = "color", label = "Cards" }
+
+"type.font-display"   = { control = "select", label = "Display font", options = ["Inter", "Space Grotesk", "Georgia", "IBM Plex Sans", "system-ui"] }
+"type.font-body"      = { control = "select", label = "Body font", options = ["Inter", "Georgia", "IBM Plex Sans", "system-ui"] }
+"type.font-meta"      = { control = "select", label = "Mono font", options = ["ui-monospace", "IBM Plex Mono", "JetBrains Mono"] }
+"type.display-weight" = { control = "select", label = "Heading weight", options = ["400", "500", "600", "700", "800"] }
+"type.body-size"      = { control = "range", label = "Body size", min = "0.875rem", max = "1.25rem", step = "0.025rem" }
+"type.leading"        = { control = "select", label = "Line height", options = ["1.4", "1.5", "1.6", "1.7", "1.8"] }
+
+"dimension.radius"  = { control = "range", label = "Corner radius", min = "0", max = "20px", step = "1px" }
+"dimension.measure" = { control = "range", label = "Content width", min = "36rem", max = "64rem", step = "1rem" }
+
+"ornament.glyph" = { control = "text", label = "Heading mark" }
+
+# Spacing density — a few discrete rhythm modes the editor flips via
+# body[data-density]; the theme owns the CSS scale (--density-scale).
+[structure]
+"density" = { control = "select", label = "Density", options = ["compact", "comfy", "spacious"], default = "comfy" }
+
+# Curated starting points. Each rebinds the core palette; the rest stays put.
+[[presets]]
+name = "Default"
+tokens = { "color.paper" = "#fafafa", "color.ink" = "#222222", "color.accent" = "#2563eb" }
+
+[[presets]]
+name = "Warm"
+tokens = { "color.paper" = "#fdfaf6", "color.ink" = "#2b2520", "color.accent" = "#c2410c" }
+
+[[presets]]
+name = "Forest"
+tokens = { "color.paper" = "#f7faf7", "color.ink" = "#1f2a22", "color.accent" = "#15803d" }
+
+[meta]
+author = "Sakka"
+description = "The neutral inheritance root — clean geometry, neutral palette, one accent."

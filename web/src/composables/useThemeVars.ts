@@ -117,11 +117,22 @@ export function useThemeVars(
     injectCssVar(name, value)
   }
 
+  // CSS var names (bare, no `--`) whose token value is a CSS string literal
+  // consumed by `content:` (e.g. an ornament glyph). Populated in token mode.
+  const cssStrings = ref<Set<string>>(new Set())
+
+  // Quote + escape a cssString value for preview injection so the glyph renders
+  // instead of breaking the `content` declaration; other vars inject verbatim.
+  // The editor model stays raw — only the preview is quoted — so saves are clean.
+  function previewValue(name: string, value: string): string {
+    return cssStrings.value.has(name) ? `"${value.replace(/"/g, '\\"')}"` : value
+  }
+
   // --- Inject a CSS var into the preview iframe ---
   function injectCssVar(name: string, value: string) {
     try {
       const doc = previewRef.value?.contentDocument
-      doc?.documentElement.style.setProperty(`--${name}`, value)
+      doc?.documentElement.style.setProperty(`--${name}`, previewValue(name, value))
     } catch {
       // Cross-origin or iframe not ready
     }
@@ -168,10 +179,13 @@ export function useThemeVars(
       if (editMode.value === 'dark') {
         doc.documentElement.setAttribute('data-theme', 'dark')
       } else {
-        doc.documentElement.removeAttribute('data-theme')
+        // Force explicit light rather than unsetting — otherwise the preview
+        // falls through to the OS prefers-color-scheme:dark (dark --code-bg etc.)
+        // while we inject light-mode vars, which reads as black-on-black code.
+        doc.documentElement.setAttribute('data-theme', 'light')
       }
       for (const v of cssVars.value) {
-        doc.documentElement.style.setProperty(`--${v.name}`, v.value)
+        doc.documentElement.style.setProperty(`--${v.name}`, previewValue(v.name, v.value))
       }
     } catch {
       // Cross-origin or iframe not ready
@@ -267,6 +281,7 @@ export function useThemeVars(
     injectCssVar,
     injectAllVars,
     syncPreviewMode,
+    cssStrings,
     resolveVarRef,
 
     seedColor,

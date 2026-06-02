@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { getSettings, updateSettings, triggerBuild } from '@/api/client'
+import { getSettings, getLspStatus, updateSettings, triggerBuild } from '@/api/client'
+import type { LspStatus } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
@@ -19,18 +20,18 @@ const defaultLicense = ref('')
 const showLicenseFooter = ref(true)
 const showLicenseBadge = ref(true)
 const tinymistLsp = ref(true)
-const tinymistPath = ref('')
+const lspStatus = ref<LspStatus | null>(null)
 
 const error = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   defaultTheme.value, homepageTheme.value,
   postsPerPage.value, defaultLicense.value,
   showLicenseFooter.value, showLicenseBadge.value,
-  tinymistLsp.value, tinymistPath.value,
+  tinymistLsp.value,
 ])
 
 async function loadSettings() {
-  const settings = await getSettings()
+  const [settings, status] = await Promise.all([getSettings(), getLspStatus()])
   defaultTheme.value = settings.config.default_theme ?? ''
   homepageTheme.value = settings.runtime_settings['site.homepage_theme'] ?? ''
   themes.value = settings.themes
@@ -39,7 +40,7 @@ async function loadSettings() {
   showLicenseFooter.value = settings.config.show_license_footer ?? true
   showLicenseBadge.value = settings.config.show_license_badge ?? true
   tinymistLsp.value = settings.config.editor?.tinymist_lsp ?? true
-  tinymistPath.value = settings.config.editor?.tinymist_path ?? ''
+  lspStatus.value = status
   takeSnapshot()
 }
 
@@ -68,7 +69,6 @@ async function saveSettings() {
     show_license_footer: showLicenseFooter.value,
     show_license_badge: showLicenseBadge.value,
     editor_tinymist_lsp: tinymistLsp.value,
-    editor_tinymist_path: tinymistPath.value || undefined,
   })
   await triggerBuild()
   takeSnapshot()
@@ -145,34 +145,47 @@ async function saveSettings() {
       </SectionCard>
 
       <SectionCard title="Editor" class="mt-5">
-        <div class="space-y-4">
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input
-              v-model="tinymistLsp"
-              type="checkbox"
-              class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
-            >
-            <div>
-              <span class="text-sm text-gray-900">Tinymist LSP</span>
-              <p class="text-xs text-gray-400 mt-0.5">
-                Real-time error diagnostics and smart autocomplete powered by the Tinymist language
-                server. Requires the <code class="font-mono">tinymist</code> binary in PATH.
-              </p>
-            </div>
-          </label>
-
-          <FormField
-            label="Tinymist path"
-            hint="Override auto-detection — leave empty to use the binary found in PATH"
+        <label class="flex items-center gap-3 cursor-pointer">
+          <input
+            v-model="tinymistLsp"
+            type="checkbox"
+            class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
           >
-            <input
-              v-model="tinymistPath"
-              type="text"
-              placeholder="/usr/local/bin/tinymist"
-              class="input-base font-mono"
-              :disabled="!tinymistLsp"
-            >
-          </FormField>
+          <div>
+            <span class="text-sm text-gray-900">Tinymist LSP</span>
+            <p class="text-xs text-gray-400 mt-0.5">
+              Real-time error diagnostics and smart autocomplete powered by the Tinymist language
+              server. Requires the <code class="font-mono">tinymist</code> binary in PATH, or
+              the <code class="font-mono">SAKKA_TINYMIST_PATH</code> env var set at server startup.
+            </p>
+          </div>
+        </label>
+
+        <div
+          v-if="lspStatus"
+          class="ml-7 mt-2 flex items-start gap-2 text-xs"
+          data-testid="tinymist-status"
+        >
+          <span
+            class="inline-block w-1.5 h-1.5 rounded-full mt-1.5 shrink-0"
+            :class="lspStatus.path
+              ? 'bg-emerald-500'
+              : tinymistLsp ? 'bg-amber-500' : 'bg-gray-300'"
+          ></span>
+          <div v-if="lspStatus.path" class="text-gray-500">
+            Detected at <code class="font-mono text-gray-700">{{ lspStatus.path }}</code>
+            <span class="text-gray-400">
+              (via {{ lspStatus.source === 'env' ? 'SAKKA_TINYMIST_PATH' : 'PATH' }})
+            </span>
+          </div>
+          <div v-else-if="tinymistLsp" class="text-amber-600">
+            Not detected — install tinymist on PATH, or set
+            <code class="font-mono">SAKKA_TINYMIST_PATH</code> at server startup.
+            The editor will return 503 for LSP requests until this resolves.
+          </div>
+          <div v-else class="text-gray-400">
+            Not detected (LSP is disabled, so this is fine).
+          </div>
         </div>
       </SectionCard>
     </div>

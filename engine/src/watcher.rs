@@ -135,7 +135,9 @@ pub fn watch_and_rebuild(
                         });
                     }
                 }
-                PreloadedConfig { spaces, categories }
+                let structure_by_theme =
+                    handle.block_on(builder::resolve_structure_by_theme(project_dir, &pool));
+                PreloadedConfig { spaces, categories, structure_by_theme }
             };
             // Load standalone pages from DB for watcher rebuilds.
             let standalone_pages: Vec<builder::PageData> = {

@@ -208,9 +208,7 @@ mod tests {
             is_https:             false,
             media_backends,
             default_backend:      "local".to_string(),
-            rate_limiter:         RateLimiter::new(500, Duration::from_secs(60)),
             auth_rate_limiter:    RateLimiter::new(500, Duration::from_secs(60)),
-            write_rate_limiter:   RateLimiter::new(500, Duration::from_secs(60)),
             login_backoff:        Arc::new(sakka_security::login_backoff::LoginBackoff::new(
                 Duration::from_secs(60), Duration::from_secs(1800), 500,
             )),

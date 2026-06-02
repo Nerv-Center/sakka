@@ -49,7 +49,12 @@ pub struct SettingsResponse {
     /// Absolute `file://` URI for the project root, formatted correctly for
     /// the host OS (drive letter on Windows). Used by the LSP client to
     /// construct valid `documentUri` values for tinymist.
-    pub project_root_uri: String,
+    ///
+    /// Omitted from responses to unauthenticated callers — disclosing the
+    /// server's filesystem layout to anonymous probes is gratuitous, and
+    /// the only legitimate consumer (the editor) is always authenticated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_root_uri: Option<String>,
     /// Runtime settings stored in the DB (e.g. `registration_open`, `default_role`).
     pub runtime_settings: std::collections::HashMap<String, String>,
 }
@@ -67,7 +72,6 @@ pub struct UpdateSettings {
     // Infrastructure settings (stored in sakka.toml — require restart)
     pub base_url: Option<String>,
     pub editor_tinymist_lsp: Option<bool>,
-    pub editor_tinymist_path: Option<String>,
     // Runtime settings (stored in DB)
     pub registration_open: Option<bool>,
     pub default_role: Option<String>,
@@ -124,6 +128,7 @@ pub struct UpdateSettings {
 
 pub async fn get_settings(
     State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<SettingsResponse>, ApiError> {
     // Infra config (base_url, editor, git, media, oidc) from TOML
     let config = SiteConfig::load(&state.project_dir)?;
@@ -149,10 +154,18 @@ pub async fn get_settings(
     let runtime_settings = sakka_db::settings::get_all(&state.pool).await
         .unwrap_or_default();
 
+    // Only authenticated callers receive the project root URI. The endpoint
+    // is on the public router (login page reads branding/locale here), but
+    // disclosing the host filesystem layout to anonymous probes adds no
+    // value for unauthenticated callers and helps server-fingerprinting.
+    let project_root_uri = crate::api::posts::try_extract_auth(&state, &headers)
+        .await
+        .map(|_| path_to_file_uri(&state.project_dir));
+
     Ok(Json(SettingsResponse {
         config: public_config,
         themes,
-        project_root_uri: path_to_file_uri(&state.project_dir),
+        project_root_uri,
         runtime_settings: filter_secret_keys(runtime_settings),
     }))
 }
@@ -194,8 +207,7 @@ pub async fn update_settings(
 
     // --- Infrastructure settings → TOML (require restart to take full effect) ---
     let needs_toml_save = payload.base_url.is_some()
-        || payload.editor_tinymist_lsp.is_some()
-        || payload.editor_tinymist_path.is_some();
+        || payload.editor_tinymist_lsp.is_some();
 
     if needs_toml_save {
         let mut config = SiteConfig::load(&state.project_dir)?;
@@ -204,9 +216,6 @@ pub async fn update_settings(
         }
         if let Some(v) = payload.editor_tinymist_lsp {
             config.editor.tinymist_lsp = v;
-        }
-        if let Some(path) = payload.editor_tinymist_path {
-            config.editor.tinymist_path = if path.is_empty() { None } else { Some(path) };
         }
         config.save(&state.project_dir)?;
     }
@@ -409,7 +418,8 @@ pub async fn update_settings(
     Ok(Json(SettingsResponse {
         config: public_config,
         themes,
-        project_root_uri: path_to_file_uri(&state.project_dir),
+        // update_settings is admin-gated; safe to include the URI here.
+        project_root_uri: Some(path_to_file_uri(&state.project_dir)),
         runtime_settings,
     }))
 }
@@ -522,4 +532,87 @@ pub async fn import_settings(
     ).await;
 
     Ok(Json(ImportResult { imported }))
+}
+
+// ── /api/settings: project_root_uri leak regression ─────────────────
+//
+// Background: `GET /api/settings` is on the public sub-router (the login
+// page reads branding/locale before sign-in). The `project_root_uri`
+// field — an absolute `file://` URI for the project directory — used to
+// be returned to every caller, leaking the host filesystem layout to
+// anonymous probes. Fix: include it only when the request carries valid
+// credentials.
+
+#[cfg(test)]
+mod project_root_uri_tests {
+    use super::*;
+    use axum::http::HeaderMap;
+
+    #[tokio::test]
+    async fn get_settings_omits_project_root_uri_for_anon_caller() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        // Need a sakka.toml so SiteConfig::load succeeds.
+        std::fs::write(
+            state.project_dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+        ).unwrap();
+
+        let resp = get_settings(
+            axum::extract::State(state),
+            HeaderMap::new(), // no auth
+        ).await.unwrap();
+
+        assert!(
+            resp.0.project_root_uri.is_none(),
+            "anonymous callers must not receive project_root_uri: got {:?}",
+            resp.0.project_root_uri,
+        );
+    }
+
+    #[tokio::test]
+    async fn get_settings_includes_project_root_uri_for_authed_caller() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        std::fs::write(
+            state.project_dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+        ).unwrap();
+
+        // Create a session so try_extract_auth resolves to a user.
+        let user_id = sakka_db::users::create(
+            &state.pool, "settings-viewer",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        let token = "test-session-token-for-settings-test";
+        sakka_db::sessions::create(&state.pool, token, user_id, 3600).await.unwrap();
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+
+        let resp = get_settings(
+            axum::extract::State(state),
+            headers,
+        ).await.unwrap();
+
+        assert!(
+            resp.0.project_root_uri.is_some(),
+            "authenticated callers must receive project_root_uri",
+        );
+        assert!(
+            resp.0.project_root_uri.as_deref().unwrap().starts_with("file://"),
+            "URI must be a file:// URL: got {:?}",
+            resp.0.project_root_uri,
+        );
+    }
 }

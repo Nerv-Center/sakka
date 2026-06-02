@@ -225,7 +225,7 @@ pub fn build(
     };
 
     // Home page
-    let home_html = pages::render_home(&templates, &graph, home_sections)?;
+    let home_html = pages::render_home(&templates, &graph, &themes_dir, home_sections)?;
     std::fs::write(output_dir.join("index.html"), bar(&home_html, None, None, "/"))?;
 
     // 404 page
@@ -381,32 +381,14 @@ pub fn build(
 
     // Copy theme static assets — each theme gets its own /static/themes/{name}/
     // directory. The default theme also copies to /static/ for backward compat.
+    //
+    // Inheritance: if a theme declares `inherits = "base"` in theme.toml, its
+    // base's static/ is copied first, then the child's static/ overlays it
+    // (child files win). A child without its own static/ still gets the base
+    // assets. Token CSS is emitted as base+delta so overridden tokens take
+    // effect, and the theme's identity.css structural skin is appended last.
     let default_theme = graph.config().theme();
-    for theme_name in &theme_names {
-        let static_dir = themes_dir.join(theme_name).join("static");
-        if static_dir.exists() {
-            // Per-theme namespaced path
-            let out_themed = output_dir
-                .join("static")
-                .join("themes")
-                .join(theme_name);
-            copy_dir_recursive(&static_dir, &out_themed)?;
-
-            // Default theme also copies to /static/ root for backward compat
-            if *theme_name == default_theme {
-                let out_static = output_dir.join("static");
-                copy_dir_recursive(&static_dir, &out_static)?;
-            }
-
-            // Auto-generate @font-face rules from font files and inject into
-            // the output style.css.  This means themes never need hardcoded
-            // @font-face blocks — just drop a .woff2 in static/fonts/.
-            inject_font_faces(&out_themed);
-            if *theme_name == default_theme {
-                inject_font_faces(&output_dir.join("static"));
-            }
-        }
-    }
+    copy_theme_static_assets(&themes_dir, output_dir, default_theme)?;
 
     // Minify JS/CSS in output static directories (skipped for watcher rebuilds)
     if minify {
@@ -426,6 +408,94 @@ pub fn build(
     );
     println!("Output: {}", output_dir.display());
 
+    Ok(())
+}
+
+/// Copy every theme's static assets into the output tree and append its
+/// generated identity layer.
+///
+/// Each theme gets its own `static/themes/{name}/` directory; the default theme
+/// also copies to `static/` for backward compat. Every theme **on disk** is
+/// built, not just the ones a space currently uses: the theme editor previews
+/// and the cross-theme hub need an unused theme's stylesheet (with its appended
+/// identity skin) to exist too.
+///
+/// Inheritance: a theme that declares `inherits = "base"` in `theme.toml` gets
+/// its base's `static/` copied first, then its own `static/` overlaid (child
+/// files win); a child without its own `static/` still gets the base assets.
+/// Token CSS is emitted as base+delta so overridden tokens take effect, and the
+/// theme's `identity.css` structural skin is appended last (both via
+/// [`inject_theme_identity`]).
+fn copy_theme_static_assets(
+    themes_dir: &Path,
+    output_dir: &Path,
+    default_theme: &str,
+) -> Result<()> {
+    let all_themes: Vec<String> = std::fs::read_dir(themes_dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    for theme_name in &all_themes {
+        let theme_dir = themes_dir.join(theme_name);
+        let static_dir = theme_dir.join("static");
+        let inherits =
+            sakka_content::render::templates::theme_inherits(&theme_dir);
+        let base_static = inherits
+            .as_deref()
+            .map(|b| themes_dir.join(b).join("static"));
+
+        // Enter the body when the theme has its own static/ OR inherits one.
+        let has_own_static = static_dir.exists();
+        let has_base_static = base_static
+            .as_ref()
+            .map(|p| p.exists())
+            .unwrap_or(false);
+        if !has_own_static && !has_base_static {
+            continue;
+        }
+
+        // Per-theme namespaced output path.
+        let out_themed = output_dir
+            .join("static")
+            .join("themes")
+            .join(theme_name);
+        // Base first, then child overlay (child files win over base).
+        if let Some(ref base_src) = base_static {
+            if base_src.exists() {
+                copy_dir_recursive(base_src, &out_themed)?;
+            }
+        }
+        if has_own_static {
+            copy_dir_recursive(&static_dir, &out_themed)?;
+        }
+
+        // Default theme also copies to /static/ root for backward compat.
+        if theme_name == default_theme {
+            let out_static = output_dir.join("static");
+            if let Some(ref base_src) = base_static {
+                if base_src.exists() {
+                    copy_dir_recursive(base_src, &out_static)?;
+                }
+            }
+            if has_own_static {
+                copy_dir_recursive(&static_dir, &out_static)?;
+            }
+        }
+
+        // Auto-generate @font-face rules from font files and inject into
+        // the output style.css.  This means themes never need hardcoded
+        // @font-face blocks — just drop a .woff2 in static/fonts/.
+        inject_font_faces(&out_themed);
+        inject_theme_identity(themes_dir, theme_name, &out_themed);
+        if theme_name == default_theme {
+            inject_font_faces(&output_dir.join("static"));
+            inject_theme_identity(themes_dir, theme_name, &output_dir.join("static"));
+        }
+    }
     Ok(())
 }
 
@@ -834,6 +904,73 @@ fn inject_font_faces(static_out_dir: &Path) {
 
     if let Err(e) = std::fs::write(&style_path, result) {
         tracing::warn!("Failed to inject @font-face into {}: {}", style_path.display(), e);
+    }
+}
+
+/// Append a theme's full identity layer to `out_dir/style.css`:
+///
+/// 1. **Token CSS** — if `themes_dir/<theme_name>/tokens.json` exists, emit
+///    CSS custom properties via `emit_css`. When the theme inherits another,
+///    the parent tokens are the base and the child tokens are the delta so
+///    overriding tokens take precedence.
+/// 2. **Structural skin** — if `themes_dir/<theme_name>/identity.css` exists,
+///    append it after the token block. This is the theme's component-level CSS
+///    that must survive static-file overlay (i.e. it lives in the theme root,
+///    not in static/).
+///
+/// All steps are graceful: a missing file, an unreadable file, or a malformed
+/// tokens.json each produce a `tracing::warn!` and skip that step without
+/// touching the output.
+fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir: &Path) {
+    let theme_dir = themes_dir.join(theme_name);
+    let mut appended = String::new();
+
+    // ── 1. Token CSS ──────────────────────────────────────────────────────
+    let tokens_path = theme_dir.join("tokens.json");
+    if let Ok(theme_json) = std::fs::read_to_string(&tokens_path) {
+        let inherits = sakka_content::render::templates::theme_inherits(&theme_dir);
+        let base_json_opt = inherits.as_deref().and_then(|base_name| {
+            let base_tokens = themes_dir.join(base_name).join("tokens.json");
+            std::fs::read_to_string(&base_tokens).ok()
+        });
+        let result = match base_json_opt {
+            Some(ref base_json) => {
+                sakka_content::render::tokens::emit_css(base_json, Some(&theme_json))
+            }
+            None => sakka_content::render::tokens::emit_css(&theme_json, None),
+        };
+        match result {
+            Ok(css) => appended.push_str(&css),
+            Err(e) => tracing::warn!(
+                "token emit failed for {}: {}",
+                tokens_path.display(),
+                e
+            ),
+        }
+    }
+
+    // ── 2. Structural skin (identity.css in theme root) ───────────────────
+    let skin_path = theme_dir.join("identity.css");
+    if let Ok(skin_css) = std::fs::read_to_string(&skin_path) {
+        appended.push('\n');
+        appended.push_str(&skin_css);
+    }
+
+    if appended.is_empty() {
+        return;
+    }
+
+    let style_path = out_dir.join("style.css");
+    let Ok(existing) = std::fs::read_to_string(&style_path) else { return };
+    if let Err(e) = std::fs::write(
+        &style_path,
+        format!("{existing}\n/* identity */\n{appended}"),
+    ) {
+        tracing::warn!(
+            "failed to append identity to {}: {}",
+            style_path.display(),
+            e
+        );
     }
 }
 
@@ -1267,6 +1404,11 @@ pub async fn build_async(
         }).collect()
     };
 
+    // Resolve each on-disk theme's structural-variant values (manifest defaults
+    // ⊕ its `"structure"` default-scope override) so per-scope structure
+    // overrides reach the rendered site as `<body data-<key>="<value>">`.
+    let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await;
+
     // Pre-load space/category metadata from DB for the content graph
     let preloaded = {
         use sakka_content::content::graph::PreloadedConfig;
@@ -1322,7 +1464,7 @@ pub async fn build_async(
             }
         }
 
-        PreloadedConfig { spaces, categories }
+        PreloadedConfig { spaces, categories, structure_by_theme }
     };
 
     // Run the build on a dedicated thread (not tokio's blocking pool) so
@@ -1612,6 +1754,62 @@ async fn build_spoiler_labels_json(pool: &sakka_db::Pool, theme: &str) -> String
         }
 
     default_spoiler_labels_json()
+}
+
+/// Resolve every on-disk theme's structural-variant values for the build.
+///
+/// For each theme directory under `<project_dir>/themes`, the resolved values
+/// are the manifest's [`structure_defaults`](sakka_content::render::manifest::ThemeManifest::structure_defaults)
+/// (each variant's default, absent → `"on"`) overlaid with that theme's
+/// `"structure"` override stored at the `"default"` scope in `theme_configs`.
+/// This mirrors the per-scope resolution the structure endpoint serves to the
+/// editor, baked here so the rendered site reflects the same overrides.
+///
+/// A theme with no declared structure and no override contributes nothing (an
+/// empty map → no `<body>` attributes); a missing or malformed manifest /
+/// override degrades to the defaults rather than aborting the build.
+pub(crate) async fn resolve_structure_by_theme(
+    project_dir: &Path,
+    pool: &sakka_db::Pool,
+) -> HashMap<String, std::collections::BTreeMap<String, String>> {
+    use sakka_content::render::manifest::ThemeManifest;
+
+    let themes_dir = project_dir.join("themes");
+    let theme_names: Vec<String> = std::fs::read_dir(&themes_dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut out = HashMap::new();
+    for theme in theme_names {
+        // A missing / malformed manifest → no editable surface → no structure.
+        let manifest = match ThemeManifest::load(&themes_dir.join(&theme)) {
+            Ok(Some(m)) => m,
+            _ => continue,
+        };
+        let mut values = manifest.structure_defaults();
+
+        // Overlay the site-wide ("default" scope) override; absent / malformed
+        // → keep the manifest defaults.
+        if let Ok(Some(v)) =
+            sakka_db::theme_configs::get(pool, &theme, "default", "structure").await
+            && let Ok(delta) =
+                serde_json::from_value::<std::collections::BTreeMap<String, String>>(v)
+        {
+            for (k, val) in delta {
+                values.insert(k, val);
+            }
+        }
+
+        if !values.is_empty() {
+            out.insert(theme, values);
+        }
+    }
+    out
 }
 
 /// Read component config from DB and append CSS custom properties to the
@@ -1914,6 +2112,7 @@ mod tests {
             default_theme: None,
             homepage_theme: None,
             api_token_hash: None,
+            setup_token_hash: None,
             instance_host: None,
             posts_per_page: None,
             locale: None,
@@ -2501,6 +2700,335 @@ mod tests {
         let json = generate_search_index(&graph);
         let entries: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
         assert!(entries.is_empty(), "private space content must not appear in search index");
+    }
+
+    // ── inject_theme_identity ────────────────────────────────────────────
+    //
+    // Helper: build a minimal themes/ dir with a single non-inheriting theme
+    // containing a tokens.json, write a stub style.css, call inject_theme_identity.
+    fn setup_base_only_theme(tmp: &TempDir, tokens_json: &str, initial_css: &str) -> (PathBuf, PathBuf) {
+        let themes_dir = tmp.path().join("themes");
+        let theme_dir = themes_dir.join("mybase");
+        fs::create_dir_all(&theme_dir).unwrap();
+        fs::write(theme_dir.join("tokens.json"), tokens_json).unwrap();
+
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        fs::write(out_dir.join("style.css"), initial_css).unwrap();
+
+        (themes_dir, out_dir)
+    }
+
+    #[test]
+    fn inject_theme_tokens_appends_identity_vars() {
+        let tmp = TempDir::new().unwrap();
+        let tokens_json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        let original_css = ":root{--bg:#fff;}";
+        let (themes_dir, out_dir) =
+            setup_base_only_theme(&tmp, tokens_json, original_css);
+
+        inject_theme_identity(&themes_dir, "mybase", &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+
+        // Original content is preserved (we append, not replace)
+        assert!(result.contains("--bg:#fff;"), "original css must be preserved: {result}");
+
+        // Light identity token appended
+        assert!(result.contains("--bg: #fafafa;"), "light --bg must be appended: {result}");
+
+        // Dark identity token appended
+        assert!(result.contains("--bg: #141414;"), "dark --bg must be appended: {result}");
+
+        // Separator comment is present
+        assert!(result.contains("/* identity */"), "sentinel comment must be present: {result}");
+    }
+
+    #[test]
+    fn inject_theme_tokens_noop_when_no_tokens_json() {
+        let tmp = TempDir::new().unwrap();
+        let themes_dir = tmp.path().join("themes");
+        let theme_dir = themes_dir.join("bare");
+        fs::create_dir_all(&theme_dir).unwrap();
+        // No tokens.json, no identity.css — must be a no-op.
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        let original_css = ":root{--fg:#000;}";
+        fs::write(out_dir.join("style.css"), original_css).unwrap();
+
+        inject_theme_identity(&themes_dir, "bare", &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+        assert_eq!(result, original_css, "style.css must be unchanged when no tokens.json");
+    }
+
+    #[test]
+    fn inject_theme_tokens_emitted_block_comes_after_existing() {
+        // The emitted identity-token `:root` block is appended, so it acts as
+        // a cascade override over the static declarations that precede it.
+        let tmp = TempDir::new().unwrap();
+        let tokens_json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        let original_css = ":root{--bg:#fff;}";
+        let (themes_dir, out_dir) =
+            setup_base_only_theme(&tmp, tokens_json, original_css);
+
+        inject_theme_identity(&themes_dir, "mybase", &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+
+        // Both declarations must be present
+        let orig_pos = result
+            .find("--bg:#fff;")
+            .expect("original declaration must be present");
+        // The emitted token has a space after colon: `--bg: #fafafa;`
+        let emitted_pos = result
+            .find("--bg: #fafafa;")
+            .expect("emitted --bg declaration must be present");
+
+        assert!(
+            orig_pos < emitted_pos,
+            "original declaration (at byte {orig_pos}) must come BEFORE \
+             the emitted token override (at byte {emitted_pos})"
+        );
+    }
+
+    #[test]
+    fn inject_theme_tokens_output_survives_minify() {
+        // After inject_theme_identity, the output style.css must be valid CSS
+        // that the minifier can process without panicking, and the minified
+        // result must still carry the identity token values.
+        let tmp = TempDir::new().unwrap();
+        let tokens_json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        let (themes_dir, out_dir) =
+            setup_base_only_theme(&tmp, tokens_json, ":root{--bg:#fff;}");
+
+        inject_theme_identity(&themes_dir, "mybase", &out_dir);
+
+        let css = fs::read_to_string(out_dir.join("style.css")).unwrap();
+        let minified = minify_css(&css);
+
+        assert!(!minified.is_empty(), "minified output must be non-empty");
+        // Minifier strips spaces around colon: `--bg: #fafafa` → `--bg:#fafafa`
+        assert!(
+            minified.contains("--bg:#fafafa"),
+            "minified output must contain the emitted --bg token value; got:\n{minified}"
+        );
+    }
+
+    #[test]
+    fn inject_theme_tokens_graceful_on_malformed_tokens() {
+        // When tokens.json is malformed the function must not panic and must
+        // leave style.css completely unchanged.
+        let tmp = TempDir::new().unwrap();
+        let themes_dir = tmp.path().join("themes");
+        let theme_dir = themes_dir.join("broken");
+        fs::create_dir_all(&theme_dir).unwrap();
+        fs::write(theme_dir.join("tokens.json"), "{ broken").unwrap();
+
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        let original_css = ":root{--bg:#fff;}";
+        fs::write(out_dir.join("style.css"), original_css).unwrap();
+
+        // Must not panic
+        inject_theme_identity(&themes_dir, "broken", &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+        assert_eq!(
+            result, original_css,
+            "style.css must be unchanged when tokens.json is malformed; got:\n{result}"
+        );
+    }
+
+    #[test]
+    fn inject_theme_identity_emits_base_plus_delta() {
+        // A child theme's delta tokens override the base values; base-only
+        // tokens are inherited unchanged.
+        let tmp = TempDir::new().unwrap();
+        let themes_dir = tmp.path().join("themes");
+
+        // Base theme: vanilla-base tokens.json (has --bg: #fafafa, --max-width: 48rem)
+        let base_dir = themes_dir.join("base");
+        fs::create_dir_all(&base_dir).unwrap();
+        let base_tokens = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        fs::write(base_dir.join("tokens.json"), base_tokens).unwrap();
+
+        // Child theme: inherits "base", overrides color.paper → #0d100e.
+        let child_dir = themes_dir.join("child");
+        fs::create_dir_all(&child_dir).unwrap();
+        fs::write(child_dir.join("theme.toml"), "inherits = \"base\"\n").unwrap();
+        // Minimal delta: only override the paper token.
+        let delta_tokens = r##"{
+  "color": {
+    "paper": { "$type": "color", "$value": "#0d100e", "$extensions": { "sakka": { "cssVar": "--bg", "dark": "#0d100e" } } }
+  }
+}"##;
+        fs::write(child_dir.join("tokens.json"), delta_tokens).unwrap();
+
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        fs::write(out_dir.join("style.css"), ":root{}").unwrap();
+
+        inject_theme_identity(&themes_dir, "child", &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+
+        // Delta override: child's --bg replaces base's #fafafa.
+        assert!(
+            result.contains("--bg: #0d100e;"),
+            "child delta must override --bg to #0d100e; got:\n{result}"
+        );
+        // Inherited token: --max-width comes from the base unchanged.
+        assert!(
+            result.contains("--max-width: 48rem;"),
+            "inherited --max-width from base must be present; got:\n{result}"
+        );
+        // Base value (#fafafa) must NOT appear — delta completely replaces it.
+        assert!(
+            !result.contains("--bg: #fafafa;"),
+            "base --bg (#fafafa) must be absent when child overrides it; got:\n{result}"
+        );
+    }
+
+    #[test]
+    fn inject_theme_identity_appends_skin() {
+        // A theme with an identity.css in its root gets that CSS appended to
+        // style.css after the token block (or as the sole appended content).
+        let tmp = TempDir::new().unwrap();
+        let themes_dir = tmp.path().join("themes");
+        let theme_dir = themes_dir.join("skinned");
+        fs::create_dir_all(&theme_dir).unwrap();
+        // No tokens.json — skin only.
+        fs::write(theme_dir.join("identity.css"), ".post{color:red}").unwrap();
+
+        let out_dir = tmp.path().join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        fs::write(out_dir.join("style.css"), ":root{}").unwrap();
+
+        inject_theme_identity(&themes_dir, "skinned", &out_dir);
+
+        let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
+        assert!(
+            result.contains(".post{color:red}"),
+            "identity.css skin must be appended to style.css; got:\n{result}"
+        );
+    }
+
+    // ── copy_theme_static_assets ─────────────────────────────────────────
+
+    /// Write a theme with a `static/style.css` carrying `marker` so the test can
+    /// assert the copied output came from this theme.
+    fn write_theme_with_static(themes_dir: &Path, name: &str, marker: &str) {
+        let static_dir = themes_dir.join(name).join("static");
+        fs::create_dir_all(&static_dir).unwrap();
+        fs::write(static_dir.join("style.css"), marker).unwrap();
+    }
+
+    #[test]
+    fn static_build_emits_stylesheet_for_unused_theme() {
+        // Every theme on disk must get a built stylesheet — even one no space
+        // references — because the theme editor preview and the cross-theme hub
+        // load `/static/themes/{name}/style.css` for themes that aren't active.
+        let tmp = TempDir::new().unwrap();
+        let themes_dir = tmp.path().join("themes");
+        let out_dir = tmp.path().join("out");
+
+        write_theme_with_static(&themes_dir, "vanilla-base", ":root{--used:1}");
+        write_theme_with_static(&themes_dir, "terminal", ":root{--unused:1}");
+
+        // "vanilla-base" is the default (used) theme; "terminal" is unreferenced.
+        copy_theme_static_assets(&themes_dir, &out_dir, "vanilla-base").unwrap();
+
+        // The unused theme still has a namespaced stylesheet built from its source.
+        let unused = out_dir
+            .join("static").join("themes").join("terminal").join("style.css");
+        let unused_css = fs::read_to_string(&unused).unwrap_or_else(|_| {
+            panic!("unused theme must get a stylesheet at {}", unused.display())
+        });
+        assert!(unused_css.contains("--unused:1"), "got:\n{unused_css}");
+
+        // The default theme is built both namespaced and at the /static root.
+        let used = out_dir
+            .join("static").join("themes").join("vanilla-base").join("style.css");
+        assert!(fs::read_to_string(&used).unwrap().contains("--used:1"));
+        let root = out_dir.join("static").join("style.css");
+        assert!(fs::read_to_string(&root).unwrap().contains("--used:1"));
+    }
+
+    // ── resolve_structure_by_theme ───────────────────────────────────────
+
+    /// Write a theme whose `[structure]` declares a default-on `chrome` toggle
+    /// and a default-on `scanlines` toggle, with the given `name`.
+    #[cfg(feature = "serve")]
+    fn write_theme_with_structure(themes_dir: &Path, name: &str) {
+        let dir = themes_dir.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("theme.toml"),
+            r##"name = "Structured"
+
+[structure]
+"chrome" = { control = "toggle", default = "on" }
+"scanlines" = { control = "toggle", default = "on" }
+"##,
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    #[cfg(feature = "serve")]
+    async fn structure_resolution_overlays_default_scope_override() {
+        // The build resolves manifest defaults ⊕ the theme's "structure"
+        // default-scope override, so a stored override reaches the rendered site.
+        let tmp = TempDir::new().unwrap();
+        let project_dir = tmp.path();
+        let themes_dir = project_dir.join("themes");
+        write_theme_with_structure(&themes_dir, "termo");
+        // A second theme with no manifest contributes nothing to the map.
+        fs::create_dir_all(themes_dir.join("plain")).unwrap();
+
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // No override yet → manifest defaults surface (chrome=on, scanlines=on).
+        let resolved = resolve_structure_by_theme(project_dir, &pool).await;
+        let termo = resolved.get("termo").expect("structured theme present");
+        assert_eq!(termo.get("chrome").map(String::as_str), Some("on"));
+        assert_eq!(termo.get("scanlines").map(String::as_str), Some("on"));
+        assert!(!resolved.contains_key("plain"), "theme without structure is absent");
+
+        // Persist a site-wide override flipping chrome off; the resolved map
+        // must reflect it while leaving the un-overridden variant at its default.
+        let delta: std::collections::BTreeMap<String, String> =
+            [("chrome".to_string(), "off".to_string())].into();
+        sakka_db::theme_configs::set(
+            &pool, "termo", "default", "structure",
+            &serde_json::to_value(&delta).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let resolved = resolve_structure_by_theme(project_dir, &pool).await;
+        let termo = resolved.get("termo").unwrap();
+        assert_eq!(
+            termo.get("chrome").map(String::as_str), Some("off"),
+            "default-scope override must win over the manifest default"
+        );
+        assert_eq!(
+            termo.get("scanlines").map(String::as_str), Some("on"),
+            "un-overridden variant keeps its manifest default"
+        );
     }
 
     #[test]
