@@ -6,7 +6,7 @@ import 'vue-color/style.css'
 import {
   getThemeFile, updateThemeFile, triggerBuild, getComponentConfig, updateComponentConfig,
   getThemeTokens, putThemeTokens, getThemeStructure, putThemeStructure,
-  type ThemeManifest, type StructureVariant,
+  type ThemeManifest, type StructureVariant, type ThemeScope,
 } from '@/api/client'
 import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
@@ -19,6 +19,7 @@ import { useColorPicker } from '@/composables/useColorPicker'
 import { useThemeFonts } from '@/composables/useThemeFonts'
 import { useThemeVars } from '@/composables/useThemeVars'
 import { useThemePageScope } from '@/composables/useThemePageScope'
+import { useTokenScope } from '@/composables/useTokenScope'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import VarFieldList from '@/components/theme/VarFieldList.vue'
 import FontManager from '@/components/theme/FontManager.vue'
@@ -81,6 +82,10 @@ const fonts = useThemeFonts(themeSlug, tv.currentFontVar, tv.updateCssVar)
 
 // --- Page scope (per-page bg effects, card style, decoration layers) ---
 const ps = useThemePageScope(fixtureRef, themeSlug)
+
+// --- Token scope (token + structure overrides: site-wide / homepage / a space).
+// Only meaningful in token mode; drives which scope load/save target. ---
+const tscope = useTokenScope(themeSlug)
 
 // --- Token mode state ---
 // Original resolved token values, keyed by token path (the save baseline).
@@ -160,6 +165,30 @@ const pickerColor = computed(() => {
 // --- Groups ---
 const activeGroup = ref('colors')
 const editorRef = ref<InstanceType<typeof UiEditor> | null>(null)
+
+// --- Context-sensitive scope selector ---
+// One toolbar control: on the Background/Decoration tabs (and in file mode) it
+// drives the legacy per-page scope (bg effects + decoration); on the token tabs
+// it drives the token/structure scope. Always means "the scope of what you're
+// editing", so there's no second dropdown and it converges if the two scope
+// systems are later unified.
+const usesPageScope = computed(
+  () => !props.tokenMode || activeGroup.value === 'background' || activeGroup.value === 'decoration',
+)
+const toolbarScope = computed<string>({
+  get: () => (usesPageScope.value ? ps.pageScope.value : tscope.scope.value),
+  set: (v) => {
+    if (usesPageScope.value) ps.pageScope.value = v as typeof ps.pageScope.value
+    else tscope.scope.value = v as ThemeScope
+  },
+})
+const toolbarScopeOptions = computed<ReadonlyArray<{ label: string; value: string; icon: string }>>(
+  () => (usesPageScope.value ? ps.PAGE_SCOPE_OPTIONS : tscope.options.value),
+)
+const toolbarScopeIcon = computed(() => {
+  const opts = toolbarScopeOptions.value as ReadonlyArray<{ value: string; icon: string }>
+  return opts.find(o => o.value === toolbarScope.value)?.icon ?? 'i-carbon-earth'
+})
 
 const STRUCTURE_GROUP: UiEditorGroup = {
   key: 'structure',
@@ -295,33 +324,67 @@ const isDirty = computed(() =>
   tv.isFileDirty.value || ps.isBgDirty.value || ps.isDecoDirty.value || isStructureDirty.value,
 )
 
+// --- Token + structure load for a scope ---
+// Re-runnable: switching the scope selector reloads the editor model against
+// that scope's resolved values + stored overrides. Structure keys are cleared
+// first so a switch doesn't leak the previous scope's variants.
+async function loadTokens(scope: ThemeScope) {
+  const t = await getThemeTokens(themeSlug, scope)
+  tv.loadContent(tokensToCss(t.values, t.cssVars, t.darkValues))
+  tv.initSeedFromAccent()
+  tokenOriginals.value = { ...t.values }
+  tokenDarkOriginals.value = { ...(t.darkValues ?? {}) }
+  loadedLightOverrides.value = { ...(t.overrides ?? {}) }
+  loadedDarkOverrides.value = { ...(t.darkOverrides ?? {}) }
+  varNameToPath.value = cssVarsToTokenPaths(t.cssVars)
+  // Mark cssString vars (e.g. the ornament glyph) so the live preview quotes
+  // them — the editor model stays raw so saves round-trip cleanly. Guarded
+  // with `?? []` because a not-yet-rebuilt backend omits the field.
+  tv.cssStrings.value = new Set((t.cssStrings ?? []).map(v => v.replace(/^--/, '')))
+
+  // Structure variants (e.g. terminal chrome/prompts/scanlines), if declared.
+  if (hasStructure.value) {
+    const s = await getThemeStructure(themeSlug, scope)
+    for (const k of Object.keys(structureValues)) delete structureValues[k]
+    for (const k of Object.keys(structureOverrides)) delete structureOverrides[k]
+    Object.assign(structureValues, s.values)
+    Object.assign(structureOverrides, s.overrides)
+    structureValuesOriginal.value = JSON.stringify(s.values)
+    structureOriginal.value = JSON.stringify(structureOverrides)
+  }
+}
+
+// Scope-switch handling. `scopeReady` gates out the initial programmatic set
+// (loaded explicitly below); `suppressScopeWatch` lets a declined "discard?"
+// prompt revert the selector without re-triggering a reload.
+let scopeReady = false
+let suppressScopeWatch = false
+watch(() => tscope.scope.value, async (newScope, oldScope) => {
+  if (suppressScopeWatch) { suppressScopeWatch = false; return }
+  if (!scopeReady || newScope === oldScope) return
+  if (tv.isFileDirty.value || isStructureDirty.value) {
+    if (!window.confirm('Discard unsaved changes? Switching scope reloads values.')) {
+      suppressScopeWatch = true
+      tscope.scope.value = oldScope
+      return
+    }
+  }
+  await loadTokens(newScope)
+  refreshPreview()
+})
+
 // --- Load ---
 const { loading } = usePageLoad(async () => {
   if (props.tokenMode) {
     // Feed the rich editor a virtual stylesheet synthesised from the token
     // values; its whole UI (colour scoping, seed, type, panels) then works
     // against these CSS vars. On save we diff the vars back to overrides.
-    const t = await getThemeTokens(themeSlug)
-    tv.loadContent(tokensToCss(t.values, t.cssVars, t.darkValues))
-    tv.initSeedFromAccent()
-    tokenOriginals.value = { ...t.values }
-    tokenDarkOriginals.value = { ...(t.darkValues ?? {}) }
-    loadedLightOverrides.value = { ...(t.overrides ?? {}) }
-    loadedDarkOverrides.value = { ...(t.darkOverrides ?? {}) }
-    varNameToPath.value = cssVarsToTokenPaths(t.cssVars)
-    // Mark cssString vars (e.g. the ornament glyph) so the live preview quotes
-    // them — the editor model stays raw so saves round-trip cleanly. Guarded
-    // with `?? []` because a not-yet-rebuilt backend omits the field.
-    tv.cssStrings.value = new Set((t.cssStrings ?? []).map(v => v.replace(/^--/, '')))
-
-    // Structure variants (e.g. terminal chrome/prompts/scanlines), if declared.
-    if (hasStructure.value) {
-      const s = await getThemeStructure(themeSlug)
-      Object.assign(structureValues, s.values)
-      Object.assign(structureOverrides, s.overrides)
-      structureValuesOriginal.value = JSON.stringify(s.values)
-      structureOriginal.value = JSON.stringify(structureOverrides)
-    }
+    await tscope.loadScopes()
+    // Honour a `?scope=` deep link (e.g. the customization map's Edit button),
+    // otherwise start site-wide. Set before `scopeReady` so the watch ignores it.
+    if (route.query.scope) tscope.setScope(String(route.query.scope))
+    await loadTokens(tscope.scope.value)
+    scopeReady = true
 
     // Fonts are file-based (FontManager uploads into the theme dir); a token
     // theme owns no such dir, so the upload UI is skipped. Component colours
@@ -393,14 +456,14 @@ function saveTokens() {
       JSON.stringify(light) !== JSON.stringify(loadedLightOverrides.value) ||
       JSON.stringify(dark) !== JSON.stringify(loadedDarkOverrides.value)
     ) {
-      await putThemeTokens(themeSlug, { light, dark })
+      await putThemeTokens(themeSlug, { light, dark }, tscope.scope.value)
       loadedLightOverrides.value = light
       loadedDarkOverrides.value = dark
       tv.markSaved()
     }
 
     if (isStructureDirty.value) {
-      await putThemeStructure(themeSlug, { ...structureOverrides })
+      await putThemeStructure(themeSlug, { ...structureOverrides }, tscope.scope.value)
       structureOriginal.value = JSON.stringify(structureOverrides)
       structureValuesOriginal.value = JSON.stringify(structureValues)
     }
@@ -513,15 +576,16 @@ function resetAll() {
           </button>
         </div>
 
-        <!-- Page scope -->
+        <!-- Scope: token/identity scope on the token tabs, per-page scope on
+             Background/Decoration (and in file mode). -->
         <SearchSelect
-          v-model="ps.pageScope.value"
-          :options="ps.PAGE_SCOPE_OPTIONS"
+          v-model="toolbarScope"
+          :options="toolbarScopeOptions"
           label-key="label"
           value-key="value"
           icon-key="icon"
-          :icon="ps.PAGE_SCOPE_OPTIONS.find(o => o.value === ps.pageScope.value)?.icon || 'i-carbon-earth'"
-          placeholder="All pages"
+          :icon="toolbarScopeIcon"
+          :placeholder="usesPageScope ? 'All pages' : 'Site-wide'"
           :clearable="false"
         />
       </template>

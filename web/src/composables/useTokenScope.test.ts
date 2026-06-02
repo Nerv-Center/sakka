@@ -1,0 +1,91 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.mock('@/api/client', () => ({
+  listSpaces: vi.fn(),
+  getThemeAssignments: vi.fn(),
+}))
+
+import { listSpaces, getThemeAssignments } from '@/api/client'
+import { useTokenScope, isTokenScope } from './useTokenScope'
+
+const mockSpaces = vi.mocked(listSpaces)
+const mockAssignments = vi.mocked(getThemeAssignments)
+
+// Minimal SpaceInfo for the selector (only slug/name/theme matter here).
+function space(slug: string, name: string, theme: string | null) {
+  return { slug, name, theme } as unknown as Awaited<ReturnType<typeof listSpaces>>[number]
+}
+
+describe('isTokenScope', () => {
+  it('accepts default, homepage, and space.<slug>', () => {
+    expect(isTokenScope('default')).toBe(true)
+    expect(isTokenScope('homepage')).toBe(true)
+    expect(isTokenScope('space.kernel')).toBe(true)
+  })
+  it('rejects the legacy page-type scopes and junk', () => {
+    expect(isTokenScope('posts')).toBe(false)
+    expect(isTokenScope('login')).toBe(false)
+    expect(isTokenScope('')).toBe(false)
+    expect(isTokenScope('space')).toBe(false) // needs the dot
+  })
+})
+
+describe('useTokenScope', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('always offers Site-wide and starts there', async () => {
+    mockSpaces.mockResolvedValue([])
+    mockAssignments.mockResolvedValue([['default', 'vanilla-base']])
+    const s = useTokenScope('editorial')
+    expect(s.scope.value).toBe('default')
+    await s.loadScopes()
+    expect(s.options.value[0]).toMatchObject({ value: 'default', label: 'Site-wide' })
+  })
+
+  it('lists only spaces that render with this theme (explicit, or via the default)', async () => {
+    // editorial is the site default; one space overrides to terminal.
+    mockAssignments.mockResolvedValue([['default', 'editorial']])
+    mockSpaces.mockResolvedValue([
+      space('news', 'News', null),               // inherits default → editorial ✓
+      space('politics', 'Politics', 'terminal'), // explicit terminal ✗
+      space('food', 'Food', 'editorial'),        // explicit editorial ✓
+    ])
+    const s = useTokenScope('editorial')
+    await s.loadScopes()
+    const values = s.options.value.map(o => o.value)
+    expect(values).toContain('space.news')
+    expect(values).toContain('space.food')
+    expect(values).not.toContain('space.politics')
+  })
+
+  it('offers Homepage only when the homepage renders with this theme', async () => {
+    mockSpaces.mockResolvedValue([])
+    mockAssignments.mockResolvedValue([['default', 'vanilla-base'], ['homepage', 'editorial']])
+
+    const editorial = useTokenScope('editorial')
+    await editorial.loadScopes()
+    expect(editorial.options.value.some(o => o.value === 'homepage')).toBe(true)
+
+    const vanilla = useTokenScope('vanilla-base')
+    await vanilla.loadScopes()
+    expect(vanilla.options.value.some(o => o.value === 'homepage')).toBe(false)
+  })
+
+  it('resolves the homepage theme through the default when unset', async () => {
+    mockSpaces.mockResolvedValue([])
+    mockAssignments.mockResolvedValue([['default', 'editorial']]) // no homepage row → inherits editorial
+    const s = useTokenScope('editorial')
+    await s.loadScopes()
+    expect(s.options.value.some(o => o.value === 'homepage')).toBe(true)
+  })
+
+  it('setScope accepts valid scopes and ignores junk / empty', () => {
+    const s = useTokenScope('editorial')
+    s.setScope('space.kernel')
+    expect(s.scope.value).toBe('space.kernel')
+    s.setScope('posts') // invalid token scope
+    expect(s.scope.value).toBe('space.kernel')
+    s.setScope(undefined)
+    expect(s.scope.value).toBe('space.kernel')
+  })
+})
