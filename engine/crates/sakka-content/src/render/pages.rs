@@ -649,19 +649,37 @@ fn theme_static_path(graph: &ContentGraph, theme: &str) -> String {
 ///
 /// The sheet cascades over the theme's base stylesheet, applying any
 /// customization stored for this theme + scope (see the `theme-tokens.css`
-/// endpoint). Scope is currently site-wide (`"default"`); threading the
-/// per-page scope (`space.{slug}` / `homepage`) through the render sites is a
-/// follow-up that pairs with the editor's scope selector.
+/// endpoint). `scope` is the page's own customization scope — `"homepage"` for
+/// the home page, `"space.<slug>"` for a space's pages, `"default"` (site-wide)
+/// for everything else. The endpoint resolves `default ⊕ scope`, so a page's
+/// scope layers on top of the site-wide defaults.
 fn scope_tokens_url(graph: &ContentGraph, theme: &str, scope: &str) -> String {
     let base = &graph.config().base_url;
     format!("{base}/api/theme-tokens.css?theme={theme}&scope={scope}")
 }
 
-/// Insert site-wide and theme-specific context into a Tera context.
+/// The token-customization scope for a space's pages (`space.<slug>`), matching
+/// the scope vocabulary the `theme-tokens.css` endpoint validates.
+fn space_scope(slug: &str) -> String {
+    format!("space.{slug}")
+}
+
+/// Insert site-wide and theme-specific context, requesting the **site-wide**
+/// (`"default"`) token-override scope. Most pages are site-wide; pages with
+/// their own scope (the home page, a space's pages) call [`insert_site_scoped`]
+/// so their per-scope token customizations render too.
 fn insert_site(ctx: &mut Context, graph: &ContentGraph, theme: &str) {
+    insert_site_scoped(ctx, graph, theme, "default");
+}
+
+/// Like [`insert_site`] but requests a specific token-override `scope`
+/// (`"homepage"` / `"space.<slug>"`). The override sheet resolves `default ⊕
+/// scope`, so this is what makes per-space and homepage token deltas render
+/// rather than only the site-wide default.
+fn insert_site_scoped(ctx: &mut Context, graph: &ContentGraph, theme: &str, scope: &str) {
     ctx.insert("site", &SiteView::from_graph(graph));
     ctx.insert("theme_static", &theme_static_path(graph, theme));
-    ctx.insert("scope_tokens_url", &scope_tokens_url(graph, theme, "default"));
+    ctx.insert("scope_tokens_url", &scope_tokens_url(graph, theme, scope));
     // Resolved structural-variant values for this theme, as a `<body>` attribute
     // string (`` when none) — the render-time bake of per-scope structure overrides.
     ctx.insert("structure_attrs", &graph.structure_attrs(theme));
@@ -1025,7 +1043,7 @@ pub fn render_home_with_template(
 ) -> Result<String> {
     let theme = graph.config().home_theme();
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, "homepage");
     insert_nav(&mut ctx, graph);
 
     let sections = resolve_home_sections(graph, sections_json);
@@ -1106,7 +1124,7 @@ fn render_blog_space_index(
     let sections = resolve_sections(&space_data.config);
 
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
     let prefix = type_prefix(&space_data.config.space_type);
     ctx.insert(
@@ -1194,7 +1212,7 @@ fn render_wiki_index(
     let category_count = categories.len();
 
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1297,7 +1315,7 @@ fn render_notes_index(
         .collect();
 
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1376,7 +1394,7 @@ pub fn render_category_index(
     );
 
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1450,7 +1468,7 @@ pub fn render_tag_index(
     );
 
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1508,7 +1526,7 @@ fn render_blog_post_page(
 
     let prefix = type_prefix(&sub_data.config.space_type);
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -1646,7 +1664,7 @@ fn render_wiki_page(
     let content_parent = graph.content(content).frontmatter.parent_slug.clone();
 
     let mut ctx = Context::new();
-    insert_site(&mut ctx, graph, theme);
+    insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
     ctx.insert(
         "space",
@@ -2348,4 +2366,77 @@ pub fn render_page(
     ctx.insert("content", &content);
 
     engine.render(theme, "page.html", &ctx)
+}
+
+#[cfg(test)]
+mod scope_threading_tests {
+    //! Each page links a per-scope token-override sheet
+    //! (`{{ scope_tokens_url }}` in `base.html`). These lock that every page
+    //! requests *its own* scope — `homepage` for the home page, `space.<slug>`
+    //! for a space's pages, `default` (site-wide) for directory listings — so a
+    //! per-space or homepage token delta actually renders. Before threading,
+    //! every page hardcoded `default` and per-scope deltas never loaded.
+    use super::*;
+    use crate::content::graph::build_test_graph;
+
+    fn scaffold_themes_dir() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/themes")
+    }
+
+    fn scaffold_engine() -> TemplateEngine {
+        TemplateEngine::load(&scaffold_themes_dir(), &["vanilla-base"])
+            .expect("load vanilla-base scaffold theme")
+    }
+
+    /// The token-override `<link>` href the page emitted (from `theme-tokens.css`
+    /// to the closing quote). Isolates the assertion to that one element.
+    fn token_link(html: &str) -> &str {
+        let start = html
+            .find("theme-tokens.css")
+            .expect("page should link the per-scope token-override sheet");
+        let tail = &html[start..];
+        let end = tail.find('"').unwrap_or(tail.len());
+        &tail[..end]
+    }
+
+    fn anime_space(graph: &ContentGraph) -> SpaceId {
+        graph
+            .spaces()
+            .iter()
+            .find(|(_, d)| d.slug == "anime")
+            .map(|(id, _)| *id)
+            .expect("fixture has an 'anime' space")
+    }
+
+    #[test]
+    fn home_page_requests_homepage_scope() {
+        let graph = build_test_graph();
+        let out = render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), "[]")
+            .expect("render home");
+        let link = token_link(&out);
+        assert!(link.contains("scope=homepage"), "home should request the homepage scope; got `{link}`");
+        assert!(!link.contains("scope=default"), "home must not fall back to the site-wide default scope; got `{link}`");
+    }
+
+    #[test]
+    fn space_pages_request_their_space_scope() {
+        let graph = build_test_graph();
+        let space = anime_space(&graph);
+        let out = render_space_index(&scaffold_engine(), &graph, space).expect("render space index");
+        let link = token_link(&out);
+        assert!(
+            link.contains("scope=space.anime"),
+            "a space's pages should request that space's scope; got `{link}`",
+        );
+    }
+
+    #[test]
+    fn directory_pages_request_default_scope() {
+        let graph = build_test_graph();
+        // The /blogs/ directory lists every blog space — it belongs to no single
+        // space, so it stays on the site-wide default scope.
+        let out = render_blogs_directory(&scaffold_engine(), &graph).expect("render blogs directory");
+        let link = token_link(&out);
+        assert!(link.contains("scope=default"), "site-wide directory should request the default scope; got `{link}`");
+    }
 }
