@@ -124,6 +124,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/structure",          auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/{name}/fonts",              auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}/fonts/{filename}",   auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/themes/{name}/overrides",          auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/themes/{name}/export",             auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/import",                    auth: Admin },
 

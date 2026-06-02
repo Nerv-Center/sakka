@@ -231,6 +231,103 @@ pub async fn scope_tokens_css(
     )
 }
 
+/// `GET /api/themes/{name}/overrides` — every scope's token-override delta for
+/// this theme (site-wide, the homepage when it renders with this theme, and each
+/// space that does), plus the theme's resolved base values for diffing. **Admin**:
+/// it's the audit surface for the customization map, surfacing all per-space
+/// drift in one read.
+pub async fn get_overrides(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    AxumPath(name): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    if !themes_dir.join(&name).exists() {
+        return Err(ApiError::not_found(format!("Theme '{name}' not found")));
+    }
+    collect_theme_overrides(&state.pool, &themes_dir, &name)
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::bad_request(format!("failed to collect overrides: {e:#}")))
+}
+
+/// Which scopes render with `theme`, in display order: Site-wide, Homepage (when
+/// it resolves to this theme), then each space that resolves to it. Pure so the
+/// selection rule is unit-testable without a DB. `assigned` maps an explicit
+/// scope→theme; both the homepage and each space fall back to `default_theme`.
+pub(crate) fn select_theme_scopes(
+    theme: &str,
+    default_theme: &str,
+    assigned: &std::collections::HashMap<String, String>,
+    spaces: &[(String, String)],
+) -> Vec<(String, &'static str, String)> {
+    let mut out = vec![("default".to_string(), "site", "Site-wide".to_string())];
+
+    let home = assigned.get("homepage").map(String::as_str).unwrap_or(default_theme);
+    if home == theme {
+        out.push(("homepage".to_string(), "homepage", "Homepage".to_string()));
+    }
+
+    for (slug, name) in spaces {
+        let eff = assigned
+            .get(&format!("space.{slug}"))
+            .map(String::as_str)
+            .unwrap_or(default_theme);
+        if eff == theme {
+            out.push((format!("space.{slug}"), "space", name.clone()));
+        }
+    }
+    out
+}
+
+/// DB-backed core for [`get_overrides`]: resolve the theme's scopes, load each
+/// one's stored light + dark deltas, and return them alongside the theme's
+/// resolved base values. Separated from the handler so it can be tested against
+/// a real pool + theme fixtures.
+pub(crate) async fn collect_theme_overrides(
+    pool: &sakka_db::Pool,
+    themes_dir: &Path,
+    theme: &str,
+) -> anyhow::Result<serde_json::Value> {
+    let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
+    let base_values = token_emit::token_values(&base, delta.as_deref())?;
+    let base_dark = token_emit::token_dark_values(&base, delta.as_deref())?;
+
+    let assigned: std::collections::HashMap<String, String> =
+        sakka_db::theme_assignments::get_all(pool).await.unwrap_or_default().into_iter().collect();
+    let default_theme = sakka_db::theme_assignments::get_default(pool)
+        .await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
+    let spaces: Vec<(String, String)> = sakka_db::spaces::list(pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| (r.slug, r.name))
+        .collect();
+
+    let specs = select_theme_scopes(theme, &default_theme, &assigned, &spaces);
+    let mut scopes = Vec::with_capacity(specs.len());
+    for (scope, kind, label) in specs {
+        let light = load_scope_delta(pool, theme, &scope, TOKENS_KEY).await?;
+        let dark = load_scope_delta(pool, theme, &scope, TOKENS_DARK_KEY).await?;
+        scopes.push(json!({
+            "scope": scope,
+            "kind": kind,
+            "name": label,
+            "overrides": light,
+            "overridesDark": dark,
+        }));
+    }
+
+    Ok(json!({
+        "base": base_values,
+        "baseDark": base_dark,
+        "scopes": scopes,
+    }))
+}
+
 // ── Testable cores ──────────────────────────────────────────────────────────
 
 /// Load a scope's stored override map; absent / malformed → empty.
@@ -450,5 +547,115 @@ mod tests {
         let unsafe_val: BTreeMap<String, String> =
             [("color.accent".to_string(), "red;}x{y:z".to_string())].into();
         assert!(validate_overrides(base, None, &unsafe_val).is_err(), "unsafe value rejected");
+    }
+
+    // ── select_theme_scopes: pure scope selection for the customization map ──
+
+    fn assigned(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn select_scopes_always_leads_with_site_wide() {
+        let scopes = select_theme_scopes("editorial", "editorial", &assigned(&[]), &[]);
+        assert_eq!(scopes[0].0, "default");
+        assert_eq!(scopes[0].1, "site");
+    }
+
+    #[test]
+    fn select_scopes_includes_homepage_only_when_it_renders_with_the_theme() {
+        let a = assigned(&[("default", "vanilla-base"), ("homepage", "editorial")]);
+        let ed = select_theme_scopes("editorial", "vanilla-base", &a, &[]);
+        assert!(ed.iter().any(|(s, _, _)| s == "homepage"), "editorial owns the homepage");
+        let term = select_theme_scopes("terminal", "vanilla-base", &a, &[]);
+        assert!(!term.iter().any(|(s, _, _)| s == "homepage"), "terminal does not");
+    }
+
+    #[test]
+    fn select_scopes_homepage_falls_back_to_default_theme() {
+        // No homepage assignment → it resolves through the site default.
+        let a = assigned(&[("default", "editorial")]);
+        let ed = select_theme_scopes("editorial", "editorial", &a, &[]);
+        assert!(ed.iter().any(|(s, _, _)| s == "homepage"));
+    }
+
+    #[test]
+    fn select_scopes_lists_only_spaces_rendering_with_the_theme() {
+        // editorial is the default; politics overrides to terminal.
+        let a = assigned(&[("default", "editorial"), ("space.politics", "terminal")]);
+        let spaces = vec![
+            ("news".to_string(), "News".to_string()),         // inherits editorial
+            ("politics".to_string(), "Politics".to_string()), // explicit terminal
+            ("food".to_string(), "Food".to_string()),         // inherits editorial
+        ];
+        let ed: Vec<String> = select_theme_scopes("editorial", "editorial", &a, &spaces)
+            .into_iter().map(|(s, _, _)| s).collect();
+        assert!(ed.contains(&"space.news".to_string()));
+        assert!(ed.contains(&"space.food".to_string()));
+        assert!(!ed.contains(&"space.politics".to_string()));
+
+        let term: Vec<String> = select_theme_scopes("terminal", "editorial", &a, &spaces)
+            .into_iter().map(|(s, _, _)| s).collect();
+        assert!(term.contains(&"space.politics".to_string()));
+        assert!(!term.contains(&"space.news".to_string()));
+    }
+
+    // ── collect_theme_overrides: DB-backed wiring ───────────────────────
+
+    fn space_row(slug: &str, name: &str) -> sakka_db::spaces::SpaceRow {
+        sakka_db::spaces::SpaceRow {
+            slug: slug.to_string(),
+            name: name.to_string(),
+            description: None,
+            theme: None,
+            space_type: "blog".to_string(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_display: None,
+            cover_remix_id: None,
+            visibility: "public".to_string(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn collect_overrides_groups_deltas_by_scope_and_excludes_other_themes() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme_fixtures(&themes);
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // terminal is the default theme; "kernel" inherits it, "paper" overrides to vanilla-base.
+        sakka_db::theme_assignments::set(&pool, "default", "terminal").await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "space.paper", "vanilla-base").await.unwrap();
+        sakka_db::spaces::insert(&pool, &space_row("kernel", "Kernel")).await.unwrap();
+        sakka_db::spaces::insert(&pool, &space_row("paper", "Paper")).await.unwrap();
+
+        // A site-wide and a per-space override on terminal.
+        set_delta(&pool, "terminal", "default", &[("color.accent", "#ffb000")]).await;
+        set_delta(&pool, "terminal", "space.kernel", &[("color.accent", "#00ff88")]).await;
+
+        let out = collect_theme_overrides(&pool, &themes, "terminal").await.unwrap();
+        let by_scope: std::collections::HashMap<&str, &serde_json::Value> = out["scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (s["scope"].as_str().unwrap(), s))
+            .collect();
+
+        // Site-wide + kernel are present; paper (a different theme) is excluded.
+        assert!(by_scope.contains_key("default"));
+        assert!(by_scope.contains_key("space.kernel"));
+        assert!(!by_scope.contains_key("space.paper"), "paper renders with vanilla-base, not terminal");
+
+        assert_eq!(by_scope["default"]["overrides"]["color.accent"], "#ffb000");
+        assert_eq!(by_scope["space.kernel"]["overrides"]["color.accent"], "#00ff88");
+        // Base resolved values are present for diffing against.
+        assert!(out["base"].get("color.accent").is_some(), "base values present");
     }
 }
