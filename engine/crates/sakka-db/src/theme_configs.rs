@@ -45,6 +45,47 @@ pub async fn get_scope(pool: &Pool, theme: &str, scope: &str) -> Result<Vec<(Str
         .collect()
 }
 
+/// Batch-load config blobs for a fixed `key` across many `(theme, scope)`
+/// pairs.  Returns a map from `(theme, scope)` to its decoded config for every
+/// pair that has a stored override; pairs without a row are simply absent.
+/// Replaces an N-query loop (`get` per scope) with one query per chunk — used
+/// by per-scope appearance resolution during static-site bakes.
+pub async fn get_many_for_key(
+    pool: &Pool,
+    key: &str,
+    theme_scopes: &[(String, String)],
+) -> Result<std::collections::HashMap<(String, String), Value>> {
+    let mut out: std::collections::HashMap<(String, String), Value> =
+        std::collections::HashMap::new();
+    if theme_scopes.is_empty() {
+        return Ok(out);
+    }
+    for chunk in theme_scopes.chunks(300) {
+        // `$1` is the key; each pair contributes two more binds.  Chunking keeps
+        // the bind count under SQLite's default 999-variable ceiling.
+        let mut clauses = Vec::with_capacity(chunk.len());
+        let mut n = 1;
+        for _ in chunk {
+            clauses.push(format!("(theme_slug = ${} AND scope = ${})", n + 1, n + 2));
+            n += 2;
+        }
+        let raw = format!(
+            "SELECT theme_slug, scope, config FROM theme_configs WHERE key = $1 AND ({})",
+            clauses.join(" OR "),
+        );
+        let sql = q(&raw);
+        let mut query = sqlx::query_as::<_, (String, String, String)>(&sql);
+        query = query.bind(key);
+        for (theme, scope) in chunk {
+            query = query.bind(theme).bind(scope);
+        }
+        for (theme, scope, json_str) in query.fetch_all(pool).await? {
+            out.insert((theme, scope), serde_json::from_str(&json_str)?);
+        }
+    }
+    Ok(out)
+}
+
 /// Set (upsert) a config blob for a theme/scope/key.
 pub async fn set(
     pool: &Pool,
@@ -231,5 +272,48 @@ mod tests {
         let count = delete_theme(&pool, "t").await.unwrap();
         assert_eq!(count, 2);
         assert!(get_scope(&pool, "t", "component").await.unwrap().is_empty());
+    }
+
+    /// The batched per-key lookup must agree with N individual `get` calls:
+    /// every stored `(theme, scope)` pair for the requested key is returned,
+    /// pairs without a row or under a different key are omitted.  Locks the
+    /// contract that replaces the per-scope N+1 in appearance resolution.
+    #[tokio::test]
+    async fn get_many_for_key_matches_per_pair_get() {
+        let pool = init_in_memory().await.unwrap();
+        let bg_default = serde_json::json!({"effect": "aurora"});
+        let bg_space   = serde_json::json!({"effect": "stars"});
+        let bg_light   = serde_json::json!({"effect": "none"});
+        set(&pool, "dark",  "default",   "background", &bg_default).await.unwrap();
+        set(&pool, "dark",  "space.docs", "background", &bg_space).await.unwrap();
+        set(&pool, "light", "default",   "background", &bg_light).await.unwrap();
+        // Noise: a different key on the same pair must not leak in.
+        set(&pool, "dark",  "default",   "decoration", &serde_json::json!([{"x": 1}])).await.unwrap();
+
+        let pairs = vec![
+            ("dark".to_string(),  "default".to_string()),
+            ("dark".to_string(),  "space.docs".to_string()),
+            ("light".to_string(), "default".to_string()),
+            ("dark".to_string(),  "space.missing".to_string()),
+        ];
+        let map = get_many_for_key(&pool, "background", &pairs).await.unwrap();
+
+        assert_eq!(map.len(), 3, "three stored background overrides");
+        assert_eq!(map.get(&("dark".into(), "default".into())).unwrap()["effect"], "aurora");
+        assert_eq!(map.get(&("dark".into(), "space.docs".into())).unwrap()["effect"], "stars");
+        assert_eq!(map.get(&("light".into(), "default".into())).unwrap()["effect"], "none");
+        assert!(!map.contains_key(&("dark".into(), "space.missing".into())));
+
+        // Equivalence with the per-pair `get` for this key.
+        for (theme, scope) in &pairs {
+            let single = get(&pool, theme, scope, "background").await.unwrap();
+            assert_eq!(map.get(&(theme.clone(), scope.clone())).cloned(), single);
+        }
+    }
+
+    #[tokio::test]
+    async fn get_many_for_key_empty_input() {
+        let pool = init_in_memory().await.unwrap();
+        assert!(get_many_for_key(&pool, "background", &[]).await.unwrap().is_empty());
     }
 }

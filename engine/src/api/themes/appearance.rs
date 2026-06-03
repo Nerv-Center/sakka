@@ -227,13 +227,46 @@ pub(crate) async fn resolve_scope_map(
         scopes.push(format!("space.{}", r.slug));
     }
 
+    // Theme assigned to each scope (explicit assignment or the site default).
+    let scope_theme: Vec<(String, String)> = scopes
+        .iter()
+        .map(|scope| {
+            let theme = assigned.get(scope).cloned().unwrap_or_else(|| default_theme.clone());
+            (scope.clone(), theme)
+        })
+        .collect();
+
+    // Batch-load every override this resolution can consult — each scope needs
+    // its own `(theme, scope)` row plus the theme's `(theme, "default")` row —
+    // in one query rather than two `theme_configs::get` calls per scope.
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (scope, theme) in &scope_theme {
+        for s in [scope.as_str(), "default"] {
+            let pair = (theme.clone(), s.to_string());
+            if seen.insert(pair.clone()) {
+                pairs.push(pair);
+            }
+        }
+    }
+    let overrides = sakka_db::theme_configs::get_many_for_key(pool, key, &pairs)
+        .await
+        .unwrap_or_default();
+
     let mut out = serde_json::Map::new();
-    for scope in scopes {
-        let theme = assigned
-            .get(&scope)
-            .cloned()
-            .unwrap_or_else(|| default_theme.clone());
-        let v = resolve_appearance(pool, themes_dir, &theme, &scope, key).await?;
+    for (scope, theme) in scope_theme {
+        // Resolve nearest non-empty: this-scope override → default-scope
+        // override → manifest default (filesystem). Whole-object replace,
+        // mirroring `resolve_appearance` exactly.
+        let this_scope = if scope != "default" {
+            overrides.get(&(theme.clone(), scope.clone())).cloned()
+        } else {
+            None
+        };
+        let v = this_scope
+            .or_else(|| overrides.get(&(theme.clone(), "default".to_string())).cloned())
+            .unwrap_or_else(|| manifest_default(themes_dir, &theme, key).unwrap_or(Value::Null));
+
         // Defence in depth: drop a scope whose value carries CSS-unsafe strings
         // (e.g. written through the generic theme-configs endpoint) so the
         // emitted bg/deco config can't smuggle styles into served pages.
