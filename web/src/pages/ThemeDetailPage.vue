@@ -1,0 +1,344 @@
+<script setup lang="ts">
+// A theme's own page: identity up top, then every surface the theme is applied
+// to (with how each is tuned) and a single Edit per surface. Folds in the old
+// customization map + the assign-to-scopes modal + theme-level actions; the
+// editor is the tool opened from a row's Edit (deep-linked with ?scope=).
+import { ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  getThemeOverrides, putThemeTokens, getThemeManifest, getThemeAssignments,
+  setThemeAssignment, deleteTheme, exportTheme, createTheme,
+  type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest,
+} from '@/api/client'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
+import { usePageLoad } from '@/composables/usePageLoad'
+import { toErrorMessage } from '@/utils/error'
+
+const route = useRoute()
+const router = useRouter()
+const slug = computed(() => String(route.params.slug || ''))
+const isBuiltin = computed(() => slug.value === 'vanilla-base')
+
+const data = ref<ThemeOverrides | null>(null)
+const manifest = ref<ThemeManifest | null>(null)
+const isDefault = ref(false)
+const error = ref('')
+const busy = ref('')
+const showAssign = ref(false)
+
+async function reload() {
+  // Token data may be absent for a non-tokenized (file) theme — degrade rather
+  // than fail the whole page.
+  try {
+    data.value = await getThemeOverrides(slug.value)
+  } catch {
+    data.value = null
+  }
+  try {
+    manifest.value = await getThemeManifest(slug.value)
+  } catch {
+    manifest.value = null
+  }
+  const assignments = await getThemeAssignments()
+  isDefault.value = assignments.some(([s, t]) => s === 'default' && t === slug.value)
+}
+
+const { loading } = usePageLoad(reload, error)
+
+// ── Identity ────────────────────────────────────────────────────────────────
+const isTokenTheme = computed(() => !!data.value && Object.keys(data.value.base).length > 0)
+const inheritsFrom = computed(() => manifest.value?.inherits || null)
+const spaceCount = computed(() => data.value?.scopes.filter(s => s.kind === 'space').length ?? 0)
+
+function isColor(path: string, val: string): boolean {
+  return path.startsWith('color.') || /^(#|rgb|hsl)/i.test(val)
+}
+const palette = computed<string[]>(() => {
+  const base = data.value?.base ?? {}
+  const order = ['color.paper', 'color.ink', 'color.accent', 'color.rule', 'color.panel']
+  const picked = order.map(p => base[p]).filter(Boolean) as string[]
+  if (picked.length) return picked.slice(0, 6)
+  return Object.entries(base).filter(([p, v]) => isColor(p, v)).map(([, v]) => v).slice(0, 6)
+})
+// A small palette-tinted preview window (bg / accent / ink).
+const preview = computed(() => ({
+  bg: data.value?.base['color.paper'] ?? '#0d100e',
+  fg: data.value?.base['color.ink'] ?? '#cfe5d3',
+  accent: data.value?.base['color.accent'] ?? '#7fdc8a',
+  rule: data.value?.base['color.rule'] ?? '#1f3a25',
+}))
+
+// ── Applied-to rows ───────────────────────────────────────────────────────
+function baseline(scope: string): Record<string, string> {
+  const base = data.value?.base ?? {}
+  if (scope === 'default') return base
+  const def = data.value?.scopes.find(s => s.scope === 'default')?.overrides ?? {}
+  return { ...base, ...def }
+}
+function shortToken(path: string): string {
+  return path.includes('.') ? path.split('.').slice(1).join('.') : path
+}
+interface Deviation { path: string; from: string; to: string; color: boolean }
+function deviations(s: ThemeScopeOverrides): Deviation[] {
+  const bl = baseline(s.scope)
+  return Object.entries(s.overrides)
+    .map(([path, to]) => ({ path, from: bl[path] ?? '', to, color: isColor(path, to) }))
+    .sort((a, b) => a.path.localeCompare(b.path))
+}
+const iconFor: Record<string, string> = {
+  site: 'i-carbon-earth',
+  homepage: 'i-carbon-home',
+  space: 'i-carbon-cube',
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────
+function edit(scope: string) {
+  router.push(`/admin/themes/${slug.value}/edit?scope=${encodeURIComponent(scope)}`)
+}
+async function resetScope(s: ThemeScopeOverrides) {
+  if (!confirm(`Reset ${s.name}? This clears its token overrides (it reverts to inherited values).`)) return
+  busy.value = s.scope
+  error.value = ''
+  try {
+    await putThemeTokens(slug.value, { light: {}, dark: {} }, s.scope)
+    data.value = await getThemeOverrides(slug.value)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to reset scope')
+  } finally {
+    busy.value = ''
+  }
+}
+async function makeDefault() {
+  error.value = ''
+  try {
+    await setThemeAssignment('default', slug.value)
+    isDefault.value = true
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to set default theme')
+  }
+}
+async function duplicate() {
+  const name = prompt('Name for the duplicate:', `${slug.value}-copy`)
+  if (!name?.trim()) return
+  busy.value = 'duplicate'
+  error.value = ''
+  try {
+    const theme = await createTheme({ name: name.trim(), from: slug.value })
+    router.push(`/admin/themes/${theme.slug}`)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to duplicate theme')
+  } finally {
+    busy.value = ''
+  }
+}
+async function doExport() {
+  error.value = ''
+  try {
+    await exportTheme(slug.value)
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to export theme')
+  }
+}
+async function doDelete() {
+  if (!confirm(`Delete theme "${slug.value}"? This cannot be undone.`)) return
+  busy.value = 'delete'
+  error.value = ''
+  try {
+    await deleteTheme(slug.value)
+    router.push('/admin/themes')
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to delete theme')
+    busy.value = ''
+  }
+}
+</script>
+
+<template>
+  <div class="flex-1 overflow-y-auto p-8">
+    <LoadingPlaceholder v-if="loading" text="Loading theme..." />
+
+    <template v-else>
+      <!-- Breadcrumb -->
+      <nav class="crumb">
+        <router-link to="/admin/themes">Themes</router-link>
+        <span class="sep">›</span>
+        <span class="here">{{ slug }}</span>
+      </nav>
+
+      <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+
+      <!-- Identity -->
+      <div class="panel ident">
+        <div class="thumb" :style="{ background: preview.bg, borderColor: preview.rule }">
+          <div class="thumb-chrome" :style="{ background: preview.bg, borderColor: preview.rule }">
+            <i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i>
+          </div>
+          <div class="thumb-body">
+            <div class="th" :style="{ background: preview.accent }"></div>
+            <div class="tl" :style="{ background: preview.rule, width: '80%' }"></div>
+            <div class="tl" :style="{ background: preview.rule, width: '55%' }"></div>
+          </div>
+        </div>
+
+        <div class="ident-main">
+          <div class="ident-name">
+            {{ slug }}
+            <span v-if="isTokenTheme" class="badge token">Token theme</span>
+            <span v-if="isBuiltin" class="badge builtin">Built-in</span>
+            <span v-if="isDefault" class="badge default">Default</span>
+          </div>
+          <div class="ident-sub">
+            <template v-if="inheritsFrom">Inherits <span class="mono">{{ inheritsFrom }}</span> · </template>
+            applied to {{ spaceCount }} {{ spaceCount === 1 ? 'space' : 'spaces' }}
+          </div>
+          <div v-if="palette.length" class="palette">
+            <span class="lab">Palette</span>
+            <span v-for="(c, i) in palette" :key="i" class="sw" :style="{ background: c }"></span>
+          </div>
+        </div>
+
+        <div class="ident-actions">
+          <button v-if="!isDefault" class="ibtn" title="Make default" @click="makeDefault"><div class="i-carbon-star"></div></button>
+          <button class="ibtn" title="Duplicate" :disabled="busy === 'duplicate'" @click="duplicate"><div class="i-carbon-copy"></div></button>
+          <button class="ibtn" title="Export" @click="doExport"><div class="i-carbon-download"></div></button>
+          <button v-if="!isBuiltin" class="ibtn danger" title="Delete" :disabled="busy === 'delete'" @click="doDelete"><div class="i-carbon-trash-can"></div></button>
+        </div>
+      </div>
+
+      <!-- Applied to -->
+      <div v-if="data" class="panel">
+        <div class="sec-head">
+          <div class="sec-title">Applied to <span class="hint">— every surface that renders with this theme, and how each is tuned</span></div>
+          <button class="assign-btn" @click="showAssign = true"><div class="i-carbon-add text-sm"></div> Assign to a space / homepage</button>
+        </div>
+
+        <div
+          v-for="s in data.scopes"
+          :key="s.scope"
+          class="row"
+          :class="{ base: s.scope === 'default' }"
+        >
+          <div class="row-id">
+            <div class="ico" :class="s.kind"><div :class="iconFor[s.kind]"></div></div>
+            <div>
+              <div class="row-nm">{{ s.name }}</div>
+              <div class="row-sub">
+                <template v-if="s.scope === 'default'">base for every use · </template>
+                <span class="pill mono">{{ s.scope }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="devs">
+            <template v-if="deviations(s).length">
+              <span v-for="d in deviations(s)" :key="d.path" class="dev">
+                <span class="tk">{{ shortToken(d.path) }}</span>
+                <template v-if="d.color">
+                  <span class="sw" :style="{ background: d.from }"></span><span class="ar">→</span><span class="sw" :style="{ background: d.to }"></span>
+                </template>
+                <template v-else>
+                  <span class="old">{{ d.from || '—' }}</span><span class="ar">→</span><span class="new">{{ d.to }}</span>
+                </template>
+              </span>
+            </template>
+            <span v-else class="inherits"><span class="ar2">↳</span> {{ s.scope === 'default' ? 'No global overrides' : 'Inherits the theme defaults' }}</span>
+          </div>
+          <div class="row-actions">
+            <span class="count" :class="{ zero: !deviations(s).length }">{{ deviations(s).length }}</span>
+            <button v-if="deviations(s).length" class="ghost" :disabled="busy === s.scope" @click="resetScope(s)">Reset</button>
+            <button class="edit" @click="edit(s.scope)"><div class="i-carbon-edit text-sm"></div> Edit</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Non-token (file) theme: no per-scope token customization -->
+      <div v-else class="panel filenote">
+        <p>This theme is edited as files (it doesn't expose token customization). Open the editor to change its stylesheet and templates.</p>
+        <button class="edit" @click="edit('default')"><div class="i-carbon-edit text-sm"></div> Open editor</button>
+      </div>
+    </template>
+
+    <AssignThemeModal
+      v-if="showAssign"
+      :theme="slug"
+      @close="showAssign = false"
+      @changed="reload"
+    />
+  </div>
+</template>
+
+<style scoped>
+.mono { font-family: ui-monospace, monospace; }
+.crumb { font-size: 0.78rem; color: #9ca3af; margin-bottom: 0.9rem; display: flex; align-items: center; gap: 0.45rem; }
+.crumb a { color: #6b7280; text-decoration: none; }
+.crumb a:hover { color: #4338ca; }
+.crumb .sep { color: #d1d5db; }
+.crumb .here { color: #1f2937; font-weight: 600; }
+
+.panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,.05); margin-bottom: 1.4rem; }
+
+.ident { display: flex; gap: 1.2rem; padding: 1.2rem 1.4rem; align-items: center; }
+.thumb { width: 150px; height: 96px; border-radius: 9px; overflow: hidden; flex-shrink: 0; border: 1px solid #e5e7eb; }
+.thumb-chrome { padding: 0.3rem 0.45rem; display: flex; gap: 0.25rem; border-bottom: 1px solid; }
+.thumb-chrome i { width: 6px; height: 6px; border-radius: 50%; }
+.thumb-body { padding: 0.5rem 0.55rem; }
+.thumb-body .th { height: 7px; width: 70%; border-radius: 2px; margin-bottom: 6px; }
+.thumb-body .tl { height: 4px; border-radius: 2px; margin-bottom: 5px; opacity: 0.8; }
+
+.ident-main { flex: 1; min-width: 0; }
+.ident-name { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: 0.55rem; }
+.badge { font-size: 0.58rem; font-weight: 600; padding: 0.12rem 0.45rem; border-radius: 10px; }
+.badge.token { color: #4338ca; background: #eef2ff; }
+.badge.builtin { color: #64748b; background: #f1f5f9; }
+.badge.default { color: #6366f1; background: #eef2ff; }
+.ident-sub { font-size: 0.74rem; color: #9ca3af; margin-top: 0.2rem; }
+.palette { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.7rem; }
+.palette .lab { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; color: #9ca3af; font-weight: 700; }
+.palette .sw { width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(0,0,0,.1); }
+
+.ident-actions { display: flex; align-items: center; gap: 0.4rem; align-self: flex-start; }
+.ibtn { width: 32px; height: 32px; border-radius: 7px; border: 1px solid #e5e7eb; background: #fff; color: #6b7280; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.ibtn:hover { border-color: #d1d5db; color: #374151; }
+.ibtn:disabled { opacity: 0.5; cursor: default; }
+.ibtn.danger:hover { border-color: #fecaca; color: #dc2626; background: #fef2f2; }
+
+.sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
+.sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: #9ca3af; font-weight: 700; }
+.sec-title .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: #c0c5ce; margin-left: 0.4rem; }
+.assign-btn { font-size: 0.7rem; font-weight: 600; color: #4338ca; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
+.assign-btn:hover { background: #e0e7ff; }
+
+.row { display: flex; align-items: center; gap: 1rem; padding: 0.85rem 1.4rem; border-top: 1px solid #f3f4f6; }
+.row:hover { background: #fafbff; }
+.row.base { background: #fbfaff; }
+.row-id { width: 210px; min-width: 210px; display: flex; align-items: center; gap: 0.65rem; }
+.ico { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
+.ico.site { background: #eef2ff; color: #6366f1; }
+.ico.homepage { background: #ecfeff; color: #0891b2; }
+.ico.space { background: #f1f5f9; color: #475569; }
+.row-nm { font-size: 0.85rem; font-weight: 600; color: #1f2937; }
+.row-sub { font-size: 0.63rem; color: #9ca3af; margin-top: 0.05rem; }
+.row-sub .pill { background: #f3f4f6; color: #6b7280; border-radius: 8px; padding: 0.02rem 0.32rem; }
+
+.devs { flex: 1; display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; min-height: 30px; }
+.dev { display: inline-flex; align-items: center; gap: 0.35rem; background: #fff; border: 1px solid #e5e7eb; border-radius: 7px; padding: 0.2rem 0.5rem; font-size: 0.68rem; color: #374151; }
+.dev .tk { color: #9ca3af; }
+.dev .ar { color: #cbd5e1; }
+.dev .sw { width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(0,0,0,.12); }
+.dev .old { color: #b6bcc6; text-decoration: line-through; font-family: ui-monospace, monospace; }
+.dev .new { color: #1f2937; font-weight: 600; font-family: ui-monospace, monospace; }
+.inherits { font-size: 0.72rem; color: #9ca3af; font-style: italic; display: flex; align-items: center; gap: 0.4rem; }
+.inherits .ar2 { color: #22c55e; font-style: normal; }
+
+.row-actions { display: flex; align-items: center; gap: 0.4rem; }
+.count { font-size: 0.62rem; font-weight: 700; color: #4338ca; background: #eef2ff; border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }
+.count.zero { color: #9ca3af; background: #f3f4f6; }
+.edit { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.8rem; cursor: pointer; border: none; background: #6366f1; color: #fff; display: inline-flex; align-items: center; gap: 0.3rem; }
+.ghost { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.7rem; cursor: pointer; background: #fff; border: 1px solid #e5e7eb; color: #6b7280; }
+.ghost:hover { border-color: #d1d5db; color: #374151; }
+.ghost:disabled { opacity: 0.5; cursor: default; }
+
+.filenote { padding: 1.4rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.filenote p { font-size: 0.8rem; color: #6b7280; }
+</style>

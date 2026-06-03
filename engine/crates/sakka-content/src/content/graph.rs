@@ -753,6 +753,11 @@ impl ContentGraph {
     }
 }
 
+/// Re-export the shared graph fixture so render tests in sibling modules can
+/// build a representative content graph without duplicating it.
+#[cfg(test)]
+pub(crate) use tests::build_test_graph;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -779,7 +784,7 @@ mod tests {
         }
     }
 
-    fn build_test_graph() -> ContentGraph {
+    pub(crate) fn build_test_graph() -> ContentGraph {
         let mut graph = DiGraph::new();
         let config = SiteConfig {
             title: "Test".to_string(),

@@ -73,6 +73,14 @@ pub struct ThemeManifest {
     /// Authoring metadata (author, license, preview image, ...).
     #[serde(default)]
     pub meta: Option<ThemeMeta>,
+
+    /// The theme's default animated background (effect + params), or None.
+    #[serde(default)]
+    pub background: Option<serde_json::Value>,
+
+    /// The theme's default decoration layers (ordered list), or None.
+    #[serde(default)]
+    pub decoration: Option<serde_json::Value>,
 }
 
 /// One editable token: which control the editor renders and its constraints.
@@ -830,6 +838,35 @@ description = "A green-phosphor terminal identity."
             s.contains("\"additionalProperties\":false"),
             "manifest schema must forbid unknown fields"
         );
+    }
+
+    #[test]
+    fn manifest_parses_background_and_decoration_defaults() {
+        let toml = r##"
+name = "Cosmos"
+
+[background]
+effect = "starfield"
+stars = 600
+shooting = true
+
+[[decoration]]
+kind = "corner"
+position = "tl"
+"##;
+        let m: ThemeManifest = toml::from_str(toml).expect("parse");
+        let bg = m.background.expect("background present");
+        assert_eq!(bg.get("effect").and_then(|v| v.as_str()), Some("starfield"));
+        assert_eq!(bg.get("stars").and_then(|v| v.as_i64()), Some(600));
+        let deco = m.decoration.expect("decoration present");
+        assert_eq!(deco.as_array().map(|a| a.len()), Some(1));
+    }
+
+    #[test]
+    fn manifest_without_appearance_is_none() {
+        let m: ThemeManifest = toml::from_str("name = \"Bare\"\n").expect("parse");
+        assert!(m.background.is_none());
+        assert!(m.decoration.is_none());
     }
 
     #[test]

@@ -17,7 +17,7 @@
     {% block og_image %}<meta property="og:image" content="{{ site.base_url }}/og-image.png">{% endblock %}
     {% block head %}{% endblock %}
 </head>
-<body{% block body_class %}{% endblock %}{{ structure_attrs | safe }}>
+<body data-scope="{{ page_scope | default(value='default') }}"{% block body_class %}{% endblock %}{{ structure_attrs | safe }}>
 <div class="page-bg" aria-hidden="true"></div>
 <svg xmlns="http://www.w3.org/2000/svg"
      style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">

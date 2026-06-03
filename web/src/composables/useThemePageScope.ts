@@ -1,21 +1,16 @@
-import { ref, computed, watch, type Ref } from 'vue'
-import { getThemeConfig, setThemeConfig } from '@/api/client'
+import { ref, computed } from 'vue'
+import {
+  getThemeConfig, setThemeConfig,
+  getThemeBackground, putThemeBackground,
+  getThemeDecoration, putThemeDecoration,
+} from '@/api/client'
+import type { ThemeScope } from '@/api/client'
 import type { BgEffect } from '@/components/theme/BackgroundPanel.vue'
 import type { DecorationLayer } from '@/types/decoration'
 import { VAR_GROUPS } from '@/utils/css-vars'
 import type { VarGroup } from '@/utils/css-vars'
 
-export type PageScope = 'site' | 'homepage' | 'posts' | 'login' | 'invitation'
-
-export const PAGE_SCOPE_OPTIONS = [
-  { label: 'All pages (site-wide)', value: 'site', icon: 'i-carbon-earth' },
-  { label: 'Homepage', value: 'homepage', icon: 'i-carbon-home' },
-  { label: 'Posts', value: 'posts', icon: 'i-carbon-document' },
-  { label: 'Login / Register', value: 'login', icon: 'i-carbon-locked' },
-  { label: 'Invitation landing', value: 'invitation', icon: 'i-carbon-send-alt' },
-] as const
-
-const DEFAULT_BG_EFFECT: BgEffect = {
+export const DEFAULT_BG_EFFECT: BgEffect = {
   effect: 'none',
   stars: 600,
   drift: 'left',
@@ -24,68 +19,25 @@ const DEFAULT_BG_EFFECT: BgEffect = {
   parallax: true,
 }
 
-const AUTH_SCOPES = new Set<PageScope>(['login', 'invitation'])
-
 /**
- * Manages per-page scope selection, background effects, card style, and
- * decoration layers. Handles loading/saving these settings from/to the DB.
+ * Per-scope background effect, decoration layers, and card style for the theme
+ * editor. Background and decoration are now stored per unified scope
+ * (`default` / `homepage` / `space.<slug>`) via the dedicated backend
+ * endpoints. Card style is auth-form chrome (login/invitation page) and stays
+ * on the legacy `theme-configs style/bg_effects` path.
  */
 export function useThemePageScope(
-  fixtureRef: Ref<{ activeTab: string } | null>,
   themeSlug?: string,
 ) {
-  const pageScope = ref<PageScope>('site')
-
-  // --- Card style (auth pages) ---
-  const cardStyle = ref('glass-default')
-  const cardStyleOriginal = ref('glass-default')
-
-  const isAuthScope = computed(() => AUTH_SCOPES.has(pageScope.value))
-
-  // --- Background effect (per-page) ---
-  const pageBgEffects = ref<Record<PageScope, BgEffect>>({
-    site: { ...DEFAULT_BG_EFFECT },
-    homepage: { ...DEFAULT_BG_EFFECT },
-    posts: { ...DEFAULT_BG_EFFECT },
-    login: { ...DEFAULT_BG_EFFECT },
-    invitation: { ...DEFAULT_BG_EFFECT },
-  })
-  const pageBgEffectsOriginal = ref('')
-
-  /** The bg effect for the currently selected page scope */
-  const bgEffect = computed({
-    get: () => pageBgEffects.value[pageScope.value],
-    set: (v: BgEffect) => {
-      pageBgEffects.value = { ...pageBgEffects.value, [pageScope.value]: v }
-    },
-  })
+  // --- Background effect (single value for the current scope) ---
+  const bgEffect = ref<BgEffect>({ ...DEFAULT_BG_EFFECT })
+  const bgEffectOriginal = ref('')
 
   const isBgDirty = computed(() =>
-    JSON.stringify(pageBgEffects.value) !== pageBgEffectsOriginal.value
-    || cardStyle.value !== cardStyleOriginal.value,
+    JSON.stringify(bgEffect.value) !== bgEffectOriginal.value,
   )
 
-  /** The bg effect to pass to FixturePreview -- page-specific or site-wide fallback, with target injected */
-  const activeBgEffectForPreview = computed(() => {
-    const eff = bgEffect.value
-    if (eff.effect !== 'none') return { ...eff, target: 'body' }
-    const siteEff = pageBgEffects.value.site
-    if (siteEff.effect !== 'none') return { ...siteEff, target: 'body' }
-    return null
-  })
-
-  const pageOverrideIndicators = computed(() => {
-    const e = pageBgEffects.value
-    return {
-      site: e.site.effect !== 'none',
-      homepage: e.homepage.effect !== 'none',
-      posts: e.posts.effect !== 'none',
-      login: e.login.effect !== 'none',
-      invitation: e.invitation.effect !== 'none',
-    }
-  })
-
-  // --- Decoration layers (stored in DB as JSON, not CSS vars) ---
+  // --- Decoration layers (list for the current scope) ---
   const decoLayers = ref<DecorationLayer[]>([])
   const decoLayersOriginal = ref('[]')
 
@@ -93,110 +45,89 @@ export function useThemePageScope(
     JSON.stringify(decoLayers.value) !== decoLayersOriginal.value,
   )
 
-  // --- Scope-based filtering ---
+  // --- Card style (auth-form chrome; stays on the legacy config path) ---
+  const cardStyle = ref('glass-default')
+  const cardStyleOriginal = ref('glass-default')
 
-  /** Hide irrelevant groups for auth page scopes */
-  const visibleGroups = computed<VarGroup[]>(() => {
-    if (AUTH_SCOPES.has(pageScope.value)) {
-      return VAR_GROUPS.filter(g => !['header', 'footer', 'decoration'].includes(g.key))
+  // --- Groups (all pages use the same group set on the unified axis) ---
+  const visibleGroups = computed<VarGroup[]>(() => VAR_GROUPS)
+
+  // --- Load bg+deco for a unified scope ---
+  async function loadForScope(scope: ThemeScope) {
+    const [bgRes, decoRes] = await Promise.all([
+      getThemeBackground(themeSlug ?? '', scope),
+      getThemeDecoration(themeSlug ?? '', scope),
+    ])
+
+    if (bgRes.value && typeof bgRes.value === 'object') {
+      bgEffect.value = { ...DEFAULT_BG_EFFECT, ...(bgRes.value as Record<string, unknown>) }
+    } else {
+      bgEffect.value = { ...DEFAULT_BG_EFFECT }
     }
-    return VAR_GROUPS
-  })
+    bgEffectOriginal.value = JSON.stringify(bgEffect.value)
 
-  /** Which preview tabs are visible based on page scope */
-  const scopeAllowedTabs = computed<string[] | null>(() => {
-    switch (pageScope.value) {
-      case 'homepage': return ['home']
-      case 'posts': return ['blog', 'wiki', 'space']
-      case 'login': return ['login', 'register']
-      case 'invitation': return ['invite']
-      default: return null
-    }
-  })
-
-  // Sync preview tab when page scope changes
-  watch(pageScope, (scope) => {
-    if (!fixtureRef.value) return
-    if (scope === 'homepage' || scope === 'site') fixtureRef.value.activeTab = 'home'
-    else if (scope === 'posts') fixtureRef.value.activeTab = 'blog'
-    else if (scope === 'login') fixtureRef.value.activeTab = 'login'
-    else if (scope === 'invitation') fixtureRef.value.activeTab = 'invite'
-  })
-
-  // Reverse sync: when user clicks a preview tab, update pageScope to match.
-  // This prevents the common mistake of editing "Login" preview with scope
-  // still set to "All pages", which would apply the effect site-wide.
-  const TAB_TO_SCOPE: Record<string, PageScope> = {
-    home: 'homepage',
-    blog: 'posts',
-    wiki: 'posts',
-    space: 'posts',
-    login: 'login',
-    register: 'login',
-    invite: 'invitation',
-  }
-
-  let suppressTabSync = false
-  watch(pageScope, () => { suppressTabSync = true })
-
-  function syncScopeFromTab(tab: string) {
-    if (suppressTabSync) { suppressTabSync = false; return }
-    const scope = TAB_TO_SCOPE[tab]
-    if (scope && scope !== pageScope.value) pageScope.value = scope
-  }
-
-  // --- Load from DB (theme_configs scope=style) ---
-  async function loadFromSettings() {
-    const raw = await getThemeConfig('style', 'bg_effects', themeSlug) as Record<string, unknown> | null
-    if (raw && typeof raw === 'object') {
-      for (const key of ['site', 'homepage', 'posts', 'login', 'invitation'] as PageScope[]) {
-        if (raw[key]) pageBgEffects.value[key] = { ...DEFAULT_BG_EFFECT, ...(raw[key] as Record<string, unknown>) }
-      }
-      if (raw._cardStyle && typeof raw._cardStyle === 'string') {
-        cardStyle.value = raw._cardStyle
-        cardStyleOriginal.value = raw._cardStyle
-      }
-    }
-    pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
-
-    // Load decoration layers
-    const rawDeco = await getThemeConfig('style', 'decoration_layers', themeSlug) as DecorationLayer[] | null
-    if (Array.isArray(rawDeco)) {
-      decoLayers.value = rawDeco
+    if (Array.isArray(decoRes.value)) {
+      decoLayers.value = decoRes.value as DecorationLayer[]
+    } else {
+      decoLayers.value = []
     }
     decoLayersOriginal.value = JSON.stringify(decoLayers.value)
   }
 
-  // --- Save to DB (theme_configs scope=style) ---
-  async function saveIfDirty() {
+  // --- Save bg+deco for a unified scope ---
+  async function saveForScope(scope: ThemeScope) {
     if (isBgDirty.value) {
-      await setThemeConfig('style', 'bg_effects', { ...pageBgEffects.value, _cardStyle: cardStyle.value }, themeSlug)
-      pageBgEffectsOriginal.value = JSON.stringify(pageBgEffects.value)
-      cardStyleOriginal.value = cardStyle.value
+      // Send null/empty object to clear when effect is 'none'
+      const payload = bgEffect.value.effect === 'none' ? {} : bgEffect.value
+      await putThemeBackground(themeSlug ?? '', payload, scope)
+      bgEffectOriginal.value = JSON.stringify(bgEffect.value)
     }
     if (isDecoDirty.value) {
-      await setThemeConfig('style', 'decoration_layers', decoLayers.value, themeSlug)
+      await putThemeDecoration(themeSlug ?? '', decoLayers.value, scope)
       decoLayersOriginal.value = JSON.stringify(decoLayers.value)
+    }
+    if (cardStyle.value !== cardStyleOriginal.value) {
+      await _saveCardStyle()
     }
   }
 
+  // --- Card style: load from legacy bg_effects blob ---
+  async function loadCardStyle() {
+    try {
+      const raw = await getThemeConfig('style', 'bg_effects', themeSlug) as Record<string, unknown> | null
+      if (raw && typeof raw._cardStyle === 'string') {
+        cardStyle.value = raw._cardStyle
+        cardStyleOriginal.value = raw._cardStyle
+      }
+    } catch {
+      // Non-critical; keep defaults
+    }
+  }
+
+  async function _saveCardStyle() {
+    // Read the existing blob, patch only _cardStyle, write it back.
+    // This preserves any other fields that may live in the blob.
+    let raw: Record<string, unknown> = {}
+    try {
+      const existing = await getThemeConfig('style', 'bg_effects', themeSlug) as Record<string, unknown> | null
+      if (existing && typeof existing === 'object') raw = existing
+    } catch { /* ignore */ }
+    raw._cardStyle = cardStyle.value
+    await setThemeConfig('style', 'bg_effects', raw, themeSlug)
+    cardStyleOriginal.value = cardStyle.value
+  }
+
   return {
-    pageScope,
-    cardStyle,
-    isAuthScope,
     bgEffect,
     isBgDirty,
     isDecoDirty,
-    activeBgEffectForPreview,
-    pageOverrideIndicators,
     decoLayers,
+    cardStyle,
     visibleGroups,
-    scopeAllowedTabs,
     DEFAULT_BG_EFFECT,
-    PAGE_SCOPE_OPTIONS,
 
-    loadFromSettings,
-    saveIfDirty,
-    syncScopeFromTab,
+    loadForScope,
+    saveForScope,
+    loadCardStyle,
   }
 }

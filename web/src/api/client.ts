@@ -676,6 +676,48 @@ export function putThemeStructure(
   })
 }
 
+/** One scope's stored token deltas, for the customization map. */
+export interface ThemeScopeOverrides {
+  /** `default` (site-wide), `homepage`, or `space.<slug>`. */
+  scope: ThemeScope
+  /** Which kind of scope, for grouping/iconography. */
+  kind: 'site' | 'homepage' | 'space'
+  /** Display label (space name, or "Site-wide" / "Homepage"). */
+  name: string
+  /** Light-mode token-path -> value overrides stored at this scope. */
+  overrides: Record<string, string>
+  /** Dark-mode overrides stored at this scope. */
+  overridesDark: Record<string, string>
+}
+
+/** Every scope's overrides for a theme + the resolved base values, for diffing. */
+export interface ThemeOverrides {
+  base: Record<string, string>
+  baseDark: Record<string, string>
+  scopes: ThemeScopeOverrides[]
+}
+
+/** Admin: all per-scope token customization for a theme, in one read. */
+export function getThemeOverrides(theme: string): Promise<ThemeOverrides> {
+  return request(`/themes/${e(theme)}/overrides`)
+}
+
+export function getThemeBackground(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`)
+}
+
+export function putThemeBackground(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+}
+
+export function getThemeDecoration(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`)
+}
+
+export function putThemeDecoration(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+}
+
 // --- Theme Fonts ---
 
 export function listThemeFonts(theme: string): Promise<FontFamily[]> {

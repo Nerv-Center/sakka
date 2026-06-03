@@ -81,9 +81,6 @@ pub struct UpdateSettings {
     pub show_license_footer: Option<bool>,
     pub show_license_badge: Option<bool>,
     pub homepage_theme: Option<String>,
-    pub homepage_bg_effect: Option<String>,
-    pub page_bg_effects: Option<String>,
-    pub decoration_layers: Option<String>,
     pub custom_snippets: Option<String>,
     // Custom navigation links (JSON array, stored in DB)
     pub nav_links: Option<String>,
@@ -247,20 +244,6 @@ pub async fn update_settings(
     }
     if let Some(ref theme) = payload.homepage_theme {
         s::set(&state.pool, s::HOMEPAGE_THEME, theme).await?;
-    }
-    if let Some(ref bg) = payload.homepage_bg_effect {
-        s::set(&state.pool, s::HOMEPAGE_BG_EFFECT, bg).await?;
-    }
-    if let Some(ref effects) = payload.page_bg_effects {
-        // Validate JSON structure
-        let _: serde_json::Value = serde_json::from_str(effects)
-            .map_err(|e| ApiError::bad_request(format!("invalid page_bg_effects JSON: {e}")))?;
-        s::set(&state.pool, s::PAGE_BG_EFFECTS, effects).await?;
-    }
-    if let Some(ref layers) = payload.decoration_layers {
-        let _: serde_json::Value = serde_json::from_str(layers)
-            .map_err(|e| ApiError::bad_request(format!("invalid decoration_layers JSON: {e}")))?;
-        s::set(&state.pool, s::DECORATION_LAYERS, layers).await?;
     }
     // --- Custom nav links ---
     if let Some(ref links_json) = payload.nav_links {

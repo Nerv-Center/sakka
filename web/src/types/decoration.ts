@@ -1,9 +1,9 @@
 /**
  * Decoration layer system — multi-image layers for the theme editor.
  *
- * Layers are stored as JSON in site settings (`site.decoration_layers`),
- * NOT as CSS vars. Each layer is an independent image with its own
- * placement mode (wallpaper or floating) and visual controls.
+ * Layers are stored per (theme, scope) in `theme_configs` under the
+ * `decoration` key, NOT as CSS vars. Each layer is an independent image
+ * with its own placement mode (wallpaper or floating) and visual controls.
  *
  * Rendering order: solid bg → gradient → bg image → deco layers (bottom→top) → effect canvas
  */

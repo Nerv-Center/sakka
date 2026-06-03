@@ -84,6 +84,8 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/manifest",             auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/tokens",               auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/structure",            auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/background",           auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/decoration",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/theme-tokens.css",                   auth: Public },
     RoutePolicy { method: Method::GET,  path: "/lib",                                auth: Public },
     RoutePolicy { method: Method::GET,  path: "/lib/{name}",                         auth: Public },
@@ -122,8 +124,11 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/tokens",             auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/structure",          auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/background",         auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/themes/{name}/decoration",         auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/{name}/fonts",              auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}/fonts/{filename}",   auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/themes/{name}/overrides",          auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/themes/{name}/export",             auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/import",                    auth: Admin },
 
@@ -160,7 +165,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/portal/config",                    auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/theme-assignments",                auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/theme-assignments/{scope}",        auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/theme-configs/{scope}/{key}",      auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/theme-configs/{scope}/{key}",      auth: Admin },
 
     // ── Protected: user preferences & session ────────────────────────
     RoutePolicy { method: Method::GET,    path: "/user/preferences",                 auth: Auth },

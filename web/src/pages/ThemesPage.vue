@@ -1,22 +1,21 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import {
-  listThemes, listSpaces,
-  createTheme, deleteTheme, importTheme, exportTheme,
-  getThemeAssignments, setThemeAssignment, deleteThemeAssignment,
+  listThemes, createTheme, deleteTheme, importTheme, exportTheme,
+  getThemeAssignments, setThemeAssignment,
 } from '@/api/client'
-import type { ThemeInfo, SpaceInfo } from '@/api/types'
+import type { ThemeInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
 const themeList = ref<ThemeInfo[]>([])
 const assignments = ref<[string, string][]>([])
-const spaces = ref<SpaceInfo[]>([])
 
 const showNewTheme = ref(false)
 const newThemeName = ref('')
@@ -31,12 +30,11 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref('')
 
 const { loading } = usePageLoad(async () => {
-  const [thms, assigns, sbs] = await Promise.all([
-    listThemes(), getThemeAssignments(), listSpaces(),
+  const [thms, assigns] = await Promise.all([
+    listThemes(), getThemeAssignments(),
   ])
   themeList.value = thms
   assignments.value = assigns
-  spaces.value = sbs
 }, error)
 
 async function reloadAssignments() {
@@ -62,14 +60,6 @@ function themeUsage(slug: string) {
   return { inUse: chips.length > 0, isDefault, isHomepage, usedBy }
 }
 
-function currentThemeFor(scope: string): string {
-  const match = assignments.value.find(([s]) => s === scope)
-  if (match) return match[1]
-  // Falls back to default
-  const def = assignments.value.find(([s]) => s === 'default')
-  return def ? def[1] : 'vanilla-base'
-}
-
 async function makeDefault(slug: string) {
   error.value = ''
   try {
@@ -77,20 +67,6 @@ async function makeDefault(slug: string) {
     await reloadAssignments()
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to set default theme')
-  }
-}
-
-async function toggleAssignment(scope: string, slug: string, assigned: boolean) {
-  error.value = ''
-  try {
-    if (assigned) {
-      await deleteThemeAssignment(scope)
-    } else {
-      await setThemeAssignment(scope, slug)
-    }
-    await reloadAssignments()
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to update assignment')
   }
 }
 
@@ -381,61 +357,12 @@ function isDarkTheme(slug: string): boolean {
   </BaseModal>
 
   <!-- Assign theme modal -->
-  <BaseModal
+  <AssignThemeModal
     v-if="assigningTheme"
-    :title="`Assign: ${assigningTheme}`"
-    :width="440"
+    :theme="assigningTheme"
     @close="assigningTheme = null"
-  >
-    <div class="px-5 py-4">
-      <p class="text-xs text-gray-400 mb-3">Check scopes to use this theme. Unchecked scopes inherit the default theme.</p>
-
-      <!-- Homepage row -->
-      <div
-        class="assign-row"
-        :class="assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme) ? 'assign-row-active' : ''"
-        @click="toggleAssignment('homepage', assigningTheme!, assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme))"
-      >
-        <input
-          type="checkbox"
-          :checked="assignments.some(([s, t]) => s === 'homepage' && t === assigningTheme)"
-          class="pointer-events-none accent-indigo-500"
-        >
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">Homepage</div>
-        </div>
-        <span class="assign-current">{{ currentThemeFor('homepage') }}</span>
-      </div>
-
-      <!-- Separator -->
-      <div class="text-[10px] text-gray-400 uppercase tracking-wider mt-3 mb-1.5 px-1">Spaces</div>
-
-      <!-- Space rows -->
-      <template v-for="sp in spaces" :key="sp.slug">
-        <div
-          class="assign-row"
-          :class="assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme) ? 'assign-row-active' : ''"
-          @click="toggleAssignment(`space.${sp.slug}`, assigningTheme!, assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme))"
-        >
-          <input
-            type="checkbox"
-            :checked="assignments.some(([s, t]) => s === `space.${sp.slug}` && t === assigningTheme)"
-            class="pointer-events-none accent-indigo-500"
-          >
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium">{{ sp.name || sp.slug }}</div>
-            <div class="text-[10px] text-gray-400">{{ sp.space_type || 'blog' }}</div>
-          </div>
-          <span class="assign-current">{{ currentThemeFor(`space.${sp.slug}`) }}</span>
-        </div>
-      </template>
-
-      <p v-if="spaces.length === 0" class="text-xs text-gray-400 py-3 text-center">No spaces yet.</p>
-    </div>
-    <template #footer>
-      <button class="btn-secondary" @click="assigningTheme = null">Done</button>
-    </template>
-  </BaseModal>
+    @changed="reloadAssignments"
+  />
 </template>
 
 <style scoped>
@@ -579,27 +506,4 @@ function isDarkTheme(slug: string): boolean {
 }
 .action-btn:hover { background: #f3f4f6; color: #374151; }
 .action-danger:hover { background: #fef2f2; color: #dc2626; }
-
-/* ── Assign modal rows ──────────────────────────────────────── */
-.assign-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.625rem;
-  border-radius: 0.375rem;
-  cursor: pointer;
-  transition: all 0.15s;
-  border: 1px solid transparent;
-}
-.assign-row:hover { background: #f9fafb; }
-.assign-row-active {
-  background: #eef2ff;
-  border-color: #c7d2fe;
-}
-.assign-current {
-  font-size: 0.625rem;
-  color: #9ca3af;
-  font-family: ui-monospace, monospace;
-  white-space: nowrap;
-}
 </style>

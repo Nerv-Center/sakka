@@ -506,6 +506,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/manifest", get(themes::get_manifest))
         .route("/themes/{name}/tokens", get(themes::get_tokens))
         .route("/themes/{name}/structure", get(themes::get_structure))
+        .route("/themes/{name}/background", get(themes::get_background))
+        .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
         .route("/lib", get(lib_handler::list))
         .route("/lib/{name}", get(lib_handler::get_one))
@@ -578,11 +580,16 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
         .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
         .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
+        .route("/themes/{name}/background", axum::routing::put(themes::put_background))
+        .route("/themes/{name}/decoration", axum::routing::put(themes::put_decoration))
         .route(
             "/themes/{name}/fonts",
             post(themes::upload_font).layer(DefaultBodyLimit::max(15 * 1024 * 1024)),
         )
         .route("/themes/{name}/fonts/{filename}", axum::routing::delete(themes::delete_font))
+        // All scopes' token overrides for a theme — the customization-map audit
+        // surface (admin-gated in-handler).
+        .route("/themes/{name}/overrides", get(themes::get_overrides))
         // Export a theme directory as a downloadable zip (admin-gated in-handler).
         .route("/themes/{name}/export", get(themes::export))
         // Import a theme from an uploaded zip. 10 MB body cap (zip-bomb defense

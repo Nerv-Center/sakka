@@ -124,9 +124,15 @@ const atomSubRoutes: RouteRecordRaw[] = [
     meta: { requiredRole: 'admin' },
   },
   {
+    path: '/admin/themes/:slug/edit',
+    name: 'theme-edit',
+    component: () => import('../pages/ThemeEditorPage.vue'),
+    meta: { requiredRole: 'admin' },
+  },
+  {
     path: '/admin/themes/:slug',
     name: 'theme-workspace',
-    component: () => import('../pages/ThemeEditorPage.vue'),
+    component: () => import('../pages/ThemeDetailPage.vue'),
     meta: { requiredRole: 'admin' },
   },
   // Admin pages editor
