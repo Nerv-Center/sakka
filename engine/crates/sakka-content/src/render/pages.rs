@@ -680,6 +680,10 @@ fn insert_site_scoped(ctx: &mut Context, graph: &ContentGraph, theme: &str, scop
     ctx.insert("site", &SiteView::from_graph(graph));
     ctx.insert("theme_static", &theme_static_path(graph, theme));
     ctx.insert("scope_tokens_url", &scope_tokens_url(graph, theme, scope));
+    // The page's own scope as a `<body>` attribute, so client-side per-scope
+    // dispatch (bg effects, decoration) can resolve the same axis the token
+    // sheet uses (`default` / `homepage` / `space.<slug>`).
+    ctx.insert("page_scope", scope);
     // Resolved structural-variant values for this theme, as a `<body>` attribute
     // string (`` when none) — the render-time bake of per-scope structure overrides.
     ctx.insert("structure_attrs", &graph.structure_attrs(theme));
@@ -2416,6 +2420,7 @@ mod scope_threading_tests {
         let link = token_link(&out);
         assert!(link.contains("scope=homepage"), "home should request the homepage scope; got `{link}`");
         assert!(!link.contains("scope=default"), "home must not fall back to the site-wide default scope; got `{link}`");
+        assert!(out.contains(r#"data-scope="homepage""#), "<body> should carry the homepage scope");
     }
 
     #[test]
@@ -2428,6 +2433,7 @@ mod scope_threading_tests {
             link.contains("scope=space.anime"),
             "a space's pages should request that space's scope; got `{link}`",
         );
+        assert!(out.contains(r#"data-scope="space.anime""#), "<body> should carry the space scope");
     }
 
     #[test]
@@ -2438,5 +2444,6 @@ mod scope_threading_tests {
         let out = render_blogs_directory(&scaffold_engine(), &graph).expect("render blogs directory");
         let link = token_link(&out);
         assert!(link.contains("scope=default"), "site-wide directory should request the default scope; got `{link}`");
+        assert!(out.contains(r#"data-scope="default""#), "<body> should carry the default scope");
     }
 }
