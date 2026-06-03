@@ -16,7 +16,10 @@
 //   Falls back to the "default" scope when the page's scope has no entry.
 //
 // Supported effects: starfield, topographic, camouflage, lava, prism,
-//   mondrian, grain, pappi
+//   mondrian, grain, pappi, sky
+//   (keep SUPPORTED below in sync with the sakka-effects registry / the
+//   editor's useThemeEffect effect list — an omission silently drops a
+//   selectable, previewable effect on published pages)
 // Respects prefers-reduced-motion (handled by each effect internally).
 
 (function () {
@@ -96,7 +99,7 @@
   var legacy = window.__sakka_bg;
 
   if (scopes) {
-    var SUPPORTED = ['starfield', 'topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi'];
+    var SUPPORTED = ['starfield', 'topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'sky'];
     var scope = document.body.getAttribute('data-scope') || 'default';
     var cfg = scopes[scope] || scopes['default'];
     if (cfg && cfg.effect && cfg.effect !== 'none' && SUPPORTED.indexOf(cfg.effect) !== -1) {
