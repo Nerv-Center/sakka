@@ -71,6 +71,32 @@ async function toggle(scope: string) {
         <span class="assign-current">{{ currentThemeFor('homepage') }}</span>
       </div>
 
+      <!-- Login -->
+      <div
+        class="assign-row"
+        :class="isAssigned('login') ? 'assign-row-active' : ''"
+        @click="toggle('login')"
+      >
+        <input type="checkbox" :checked="isAssigned('login')" class="pointer-events-none accent-indigo-500">
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium">Login</div>
+        </div>
+        <span class="assign-current">{{ currentThemeFor('login') }}</span>
+      </div>
+
+      <!-- Invitation -->
+      <div
+        class="assign-row"
+        :class="isAssigned('invitation') ? 'assign-row-active' : ''"
+        @click="toggle('invitation')"
+      >
+        <input type="checkbox" :checked="isAssigned('invitation')" class="pointer-events-none accent-indigo-500">
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium">Invitation</div>
+        </div>
+        <span class="assign-current">{{ currentThemeFor('invitation') }}</span>
+      </div>
+
       <div class="text-[10px] text-gray-400 uppercase tracking-wider mt-3 mb-1.5 px-1">Spaces</div>
 
       <template v-for="sp in spaces" :key="sp.slug">

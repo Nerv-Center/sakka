@@ -550,7 +550,8 @@ pub async fn bootstrap_status(
 pub async fn login_theme(
     State(state): State<Arc<AppState>>,
 ) -> Json<serde_json::Value> {
-    Json(page_bg_effect(&state.pool, "login").await.unwrap_or(serde_json::Value::Null))
+    let themes_dir = state.project_dir.join("themes");
+    Json(page_bg_effect(&state.pool, &themes_dir, "login").await.unwrap_or(serde_json::Value::Null))
 }
 
 /// `GET /auth/invite-theme`
@@ -560,25 +561,33 @@ pub async fn login_theme(
 pub async fn invite_theme(
     State(state): State<Arc<AppState>>,
 ) -> Json<serde_json::Value> {
-    Json(page_bg_effect(&state.pool, "invitation").await.unwrap_or(serde_json::Value::Null))
+    let themes_dir = state.project_dir.join("themes");
+    Json(page_bg_effect(&state.pool, &themes_dir, "invitation").await.unwrap_or(serde_json::Value::Null))
 }
 
-/// Resolve the background effect for a given page scope, falling back to site-wide.
-async fn page_bg_effect(pool: &sakka_db::Pool, scope: &str) -> Option<serde_json::Value> {
-    let theme = sakka_db::theme_assignments::get_default(pool).await.ok()?;
-    let parsed = sakka_db::theme_configs::get(pool, &theme, "style", "bg_effects").await.ok()??;
-
-    // Try the specific page scope first
-    if let Some(page) = parsed.get(scope) {
-        if page.get("effect")?.as_str()? != "none" {
-            return Some(page.clone());
-        }
+/// Resolve the background effect for a given auth page scope.
+///
+/// Auth pages are Light: they take the assigned theme's site-wide (default-scope)
+/// effective background — there is no per-auth-scope override surface.
+async fn page_bg_effect(
+    pool: &sakka_db::Pool,
+    themes_dir: &std::path::Path,
+    scope: &str,
+) -> Option<serde_json::Value> {
+    let theme = sakka_db::theme_assignments::resolve(pool, scope).await.ok()?;
+    let v = crate::api::themes::appearance::resolve_appearance(
+        pool,
+        themes_dir,
+        &theme,
+        "default",
+        crate::api::themes::appearance::BACKGROUND_KEY,
+    )
+    .await
+    .ok()?;
+    if v.get("effect")?.as_str()? == "none" {
+        return None;
     }
-
-    // Fall back to site-wide
-    let site = parsed.get("site")?;
-    if site.get("effect")?.as_str()? == "none" { return None; }
-    Some(site.clone())
+    Some(v)
 }
 
 /// `POST /auth/lsp-ticket`
@@ -1826,5 +1835,59 @@ mod tests {
                 prop_assert!(validate_password(&s).is_err());
             }
         }
+    }
+
+    // --- page_bg_effect resolution ──────────────────────────────────────────
+
+    fn write_starfield_theme(themes: &std::path::Path) {
+        let t = themes.join("cosmos");
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::write(
+            t.join("theme.toml"),
+            "name = \"Cosmos\"\n\n[background]\neffect = \"starfield\"\nstars = 600\n",
+        )
+        .unwrap();
+    }
+
+    /// Assigning `login` scope → a theme whose manifest ships
+    /// `[background] effect = "starfield"` must make `page_bg_effect` return
+    /// Some with `effect == "starfield"`.
+    #[tokio::test]
+    async fn page_bg_effect_uses_assigned_theme_for_login() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_starfield_theme(&themes);
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // Explicitly assign the cosmos theme to the login scope.
+        sakka_db::theme_assignments::set(&pool, "login", "cosmos").await.unwrap();
+
+        let result = page_bg_effect(&pool, &themes, "login").await;
+        assert!(result.is_some(), "expected Some — cosmos has effect = starfield");
+        assert_eq!(
+            result.unwrap().get("effect").and_then(|v| v.as_str()),
+            Some("starfield"),
+        );
+    }
+
+    /// When there is no `login` assignment but `default` points to the cosmos
+    /// theme, `page_bg_effect("login")` must fall back to cosmos and return
+    /// the starfield background.
+    #[tokio::test]
+    async fn page_bg_effect_login_falls_back_to_default_theme() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_starfield_theme(&themes);
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // No login-specific assignment; default points to cosmos.
+        sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
+
+        let result = page_bg_effect(&pool, &themes, "login").await;
+        assert!(result.is_some(), "expected Some via default fallback");
+        assert_eq!(
+            result.unwrap().get("effect").and_then(|v| v.as_str()),
+            Some("starfield"),
+        );
     }
 }
