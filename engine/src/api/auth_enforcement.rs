@@ -165,7 +165,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/portal/config",                    auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/theme-assignments",                auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/theme-assignments/{scope}",        auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/theme-configs/{scope}/{key}",      auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/theme-configs/{scope}/{key}",      auth: Admin },
 
     // ── Protected: user preferences & session ────────────────────────
     RoutePolicy { method: Method::GET,    path: "/user/preferences",                 auth: Auth },

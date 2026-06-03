@@ -38,10 +38,8 @@ pub async fn set_assignment(
         return Err(ApiError::bad_request("Invalid scope. Must be 'default', 'homepage', or 'space.<slug>'"));
     }
 
-    // Validate the theme slug is non-empty
-    if body.theme_slug.is_empty() {
-        return Err(ApiError::bad_request("theme_slug must not be empty"));
-    }
+    // Validate the theme slug (rejects empty, path traversal, slashes, null bytes)
+    crate::api::validate_slug(&body.theme_slug)?;
 
     sakka_db::theme_assignments::set(&state.pool, &body.scope, &body.theme_slug).await?;
     state.build_queue.build_background();
