@@ -536,8 +536,6 @@ fn minify_static_assets(static_dir: &Path) {
 /// will serve `file.br` or `file.gz` when the client accepts it, avoiding
 /// any runtime compression overhead.
 fn precompress_static_assets(output_dir: &Path) {
-    use std::io::Write;
-
     let extensions = ["html", "css", "js", "json", "svg", "xml", "txt"];
     let min_size = 1024; // skip files under 1KB — compression overhead > savings
 
@@ -555,25 +553,78 @@ fn precompress_static_assets(output_dir: &Path) {
         if data.len() < min_size {
             continue;
         }
+        write_precompressed_variants(path, &data);
+    }
+}
 
-        // Brotli (quality 6 — good ratio without slow encode)
-        let br_path = path.with_extension(format!("{ext}.br"));
-        if let Ok(mut file) = std::fs::File::create(&br_path) {
-            let mut encoder = brotli::CompressorWriter::new(&mut file, 4096, 6, 22);
-            if encoder.write_all(&data).is_err() || encoder.flush().is_err() {
-                let _ = std::fs::remove_file(&br_path);
-            }
+/// Write Brotli + Gzip variants of `data` alongside `path` (`path.ext.br` /
+/// `path.ext.gz`). Shared by the full precompression pass and the
+/// post-injection refresh so both use identical codec settings.
+fn write_precompressed_variants(path: &Path, data: &[u8]) {
+    use std::io::Write;
+
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+
+    // Brotli (quality 6 — good ratio without slow encode)
+    let br_path = path.with_extension(format!("{ext}.br"));
+    if let Ok(mut file) = std::fs::File::create(&br_path) {
+        let mut encoder = brotli::CompressorWriter::new(&mut file, 4096, 6, 22);
+        if encoder.write_all(data).is_err() || encoder.flush().is_err() {
+            let _ = std::fs::remove_file(&br_path);
         }
+    }
 
-        // Gzip (level 6 — default balance)
-        let gz_path = path.with_extension(format!("{ext}.gz"));
-        if let Ok(file) = std::fs::File::create(&gz_path) {
-            let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::new(6));
-            if encoder.write_all(&data).is_err() || encoder.finish().is_err() {
-                let _ = std::fs::remove_file(&gz_path);
+    // Gzip (level 6 — default balance)
+    let gz_path = path.with_extension(format!("{ext}.gz"));
+    if let Ok(file) = std::fs::File::create(&gz_path) {
+        let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::new(6));
+        if encoder.write_all(data).is_err() || encoder.finish().is_err() {
+            let _ = std::fs::remove_file(&gz_path);
+        }
+    }
+}
+
+/// Refresh a rewritten file's precompressed variants — but only those that
+/// already exist, mirroring whatever `precompress_static_assets` chose to
+/// compress. Without this, `ServeDir`'s `.precompressed_br()` /
+/// `.precompressed_gzip()` keeps serving the pre-rewrite bytes (e.g. page HTML
+/// from before background/decoration script injection) to every client that
+/// accepts compression — which is every real browser.
+fn refresh_precompressed_variants(path: &Path, data: &[u8]) {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let br = path.with_extension(format!("{ext}.br"));
+    let gz = path.with_extension(format!("{ext}.gz"));
+    if br.exists() || gz.exists() {
+        write_precompressed_variants(path, data);
+    }
+}
+
+/// Refresh precompressed variants for the shared CSS/JS assets that are appended
+/// to *after* the build's precompression pass — `style.css` receives component +
+/// custom CSS, `custom.js` receives custom snippets. Only variants that already
+/// exist are regenerated, so dev builds (which never precompress) stay untouched
+/// while production keeps its compressed copies in sync with the served content.
+async fn refresh_appended_static_variants(output_dir: &Path) -> Result<()> {
+    let static_dir = output_dir.join("static");
+    let mut targets = vec![static_dir.join("style.css"), static_dir.join("custom.js")];
+    if let Ok(entries) = std::fs::read_dir(static_dir.join("themes")) {
+        for entry in entries.flatten() {
+            let theme_style = entry.path().join("style.css");
+            if theme_style.is_file() {
+                targets.push(theme_style);
             }
         }
     }
+    tokio::task::spawn_blocking(move || {
+        for path in &targets {
+            if let Ok(data) = std::fs::read(path) {
+                refresh_precompressed_variants(path, &data);
+            }
+        }
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!("static variant refresh task failed: {e}"))?;
+    Ok(())
 }
 
 fn minify_static_dir(dir: &Path) {
@@ -1492,6 +1543,9 @@ pub async fn build_async(
         append_custom_css(&output_dir, &css_block).await?;
     }
     write_custom_js(&output_dir, &js_block).await?;
+    // Component + custom CSS/JS are appended after the build's precompression
+    // pass, so their precompressed variants would otherwise be served stale.
+    refresh_appended_static_variants(&output_dir).await?;
 
     // Inject per-scope background effect config into all HTML pages
     let themes_dir = project_dir.join("themes");
@@ -1640,11 +1694,17 @@ async fn inject_bg_effect(
 
     // Inject into every HTML file in the output tree
     let script_tag = r#"<script src="/static/bg-config.js"></script>"#;
-    inject_script_into_all_html(output_dir, script_tag).await
+    inject_script_into_all_html(output_dir, script_tag, "bg-config.js").await
 }
 
-/// Recursively inject a `<script>` tag before `</body>` in all `.html` files.
-async fn inject_script_into_all_html(dir: &Path, script_tag: &str) -> Result<()> {
+/// Recursively inject a `<script>` tag before `</body>` in every `.html` file
+/// under `dir` (skipping `static/` and dotdirs). Idempotent per `marker`: a
+/// page already containing `marker` is left untouched, so repeated builds and
+/// the back-to-back background/decoration passes never duplicate a tag. After
+/// rewriting a page, its stale precompressed variants are refreshed so
+/// `ServeDir` does not keep serving the pre-injection HTML to compressed clients.
+async fn inject_script_into_all_html(dir: &Path, script_tag: &str, marker: &str) -> Result<()> {
+    let mut rewritten: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
         let mut entries = tokio::fs::read_dir(&current).await?;
@@ -1658,13 +1718,27 @@ async fn inject_script_into_all_html(dir: &Path, script_tag: &str) -> Result<()>
                 }
             } else if path.extension().and_then(|e| e.to_str()) == Some("html") {
                 let html = tokio::fs::read_to_string(&path).await?;
-                if html.contains("</body>") && !html.contains("bg-config.js") {
+                if html.contains("</body>") && !html.contains(marker) {
                     let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
-                    tokio::fs::write(&path, injected).await?;
+                    tokio::fs::write(&path, &injected).await?;
+                    rewritten.push((path, injected.into_bytes()));
                 }
             }
         }
     }
+
+    // Regenerate stale precompressed variants off the async executor
+    // (Brotli/Gzip encoding is CPU-bound).
+    if !rewritten.is_empty() {
+        tokio::task::spawn_blocking(move || {
+            for (path, bytes) in &rewritten {
+                refresh_precompressed_variants(path, bytes);
+            }
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("precompress refresh task failed: {e}"))?;
+    }
+
     Ok(())
 }
 
@@ -1696,20 +1770,7 @@ async fn inject_deco_layers(
     tokio::fs::write(static_dir.join("deco-config.js"), &js_content).await?;
 
     let script_tag = r#"<script src="/static/deco-config.js"></script>"#;
-    for entry in walkdir::WalkDir::new(output_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
-    {
-        let path = entry.path();
-        let html = tokio::fs::read_to_string(path).await?;
-        if html.contains("</body>") {
-            let injected = html.replace("</body>", &format!("{script_tag}\n</body>"));
-            tokio::fs::write(path, injected).await?;
-        }
-    }
-
-    Ok(())
+    inject_script_into_all_html(output_dir, script_tag, "deco-config.js").await
 }
 
 /// Build the spoiler labels JSON from DB settings.
@@ -2083,6 +2144,118 @@ mod tests {
     use sakka_content::config::SiteConfig;
     use std::fs;
     use tempfile::TempDir;
+
+    /// Regression: `ServeDir` is configured with `.precompressed_br()` /
+    /// `.precompressed_gzip()`, so a page rewritten *after* its `.br`/`.gz` were
+    /// generated must have those variants refreshed. Otherwise every
+    /// compression-capable browser (i.e. all of them) is served the
+    /// pre-injection HTML and the injected background/decoration script silently
+    /// never loads — the bug that made per-scope backgrounds fail to render.
+    #[tokio::test]
+    async fn inject_refreshes_stale_precompressed_variants() {
+        use std::io::Read;
+
+        let tmp = TempDir::new().unwrap();
+        let page = tmp.path().join("index.html");
+        // Large enough to clear the 1 KB precompression threshold.
+        let pre = format!("<html><body>{}</body></html>", "padding ".repeat(300));
+        fs::write(&page, &pre).unwrap();
+
+        // Simulate a prior `precompress_static_assets` pass: variants compress
+        // the PRE-injection HTML (no script tag).
+        write_precompressed_variants(&page, pre.as_bytes());
+        assert!(page.with_extension("html.gz").exists());
+        assert!(page.with_extension("html.br").exists());
+
+        // Inject the background config script (as `inject_bg_effect` does).
+        inject_script_into_all_html(
+            tmp.path(),
+            r#"<script src="/static/bg-config.js"></script>"#,
+            "bg-config.js",
+        )
+        .await
+        .unwrap();
+
+        // Plain HTML now references the script.
+        assert!(
+            fs::read_to_string(&page).unwrap().contains("bg-config.js"),
+            "plain HTML was not injected",
+        );
+
+        // The gzip variant must decompress to the INJECTED HTML, not stale bytes.
+        let gz = fs::read(page.with_extension("html.gz")).unwrap();
+        let mut gz_out = String::new();
+        flate2::read::GzDecoder::new(&gz[..])
+            .read_to_string(&mut gz_out)
+            .unwrap();
+        assert!(
+            gz_out.contains("bg-config.js"),
+            "stale .gz variant would serve pre-injection HTML",
+        );
+
+        // Same for the Brotli variant.
+        let br = fs::read(page.with_extension("html.br")).unwrap();
+        let mut br_out = String::new();
+        brotli::Decompressor::new(&br[..], 4096)
+            .read_to_string(&mut br_out)
+            .unwrap();
+        assert!(
+            br_out.contains("bg-config.js"),
+            "stale .br variant would serve pre-injection HTML",
+        );
+    }
+
+    /// The refresh mirrors what precompression chose: a page with no
+    /// precompressed variants must not gain them on injection, so ServeDir keeps
+    /// falling back to the plain (uncompressed) file.
+    #[tokio::test]
+    async fn inject_does_not_create_variants_when_none_exist() {
+        let tmp = TempDir::new().unwrap();
+        let page = tmp.path().join("index.html");
+        fs::write(&page, "<html><body>x</body></html>").unwrap();
+
+        inject_script_into_all_html(
+            tmp.path(),
+            r#"<script src="/static/bg-config.js"></script>"#,
+            "bg-config.js",
+        )
+        .await
+        .unwrap();
+
+        assert!(fs::read_to_string(&page).unwrap().contains("bg-config.js"));
+        assert!(!page.with_extension("html.gz").exists(), "must not create .gz");
+        assert!(!page.with_extension("html.br").exists(), "must not create .br");
+    }
+
+    /// Component + custom CSS is appended to `style.css` *after* the
+    /// precompression pass, so its variants must be refreshed too — otherwise a
+    /// custom-CSS change is served stale to compressed clients (same root cause
+    /// as the HTML staleness, for the shared stylesheet).
+    #[tokio::test]
+    async fn refresh_appended_static_variants_updates_style_css() {
+        use std::io::Read;
+
+        let tmp = TempDir::new().unwrap();
+        let static_dir = tmp.path().join("static");
+        fs::create_dir_all(&static_dir).unwrap();
+        let style = static_dir.join("style.css");
+
+        // Precompressed at "build time", before custom CSS is appended.
+        let before = format!("body{{color:#000}}{}", "/* pad */".repeat(200));
+        fs::write(&style, &before).unwrap();
+        write_precompressed_variants(&style, before.as_bytes());
+
+        // Custom CSS appended after precompression.
+        let after = format!("{before}\n/* custom */\n.x{{color:red}}");
+        fs::write(&style, &after).unwrap();
+
+        refresh_appended_static_variants(tmp.path()).await.unwrap();
+
+        let gz = fs::read(style.with_extension("css.gz")).unwrap();
+        let mut out = String::new();
+        flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut out).unwrap();
+        assert!(out.contains("/* custom */"), "style.css.gz was not refreshed after append");
+    }
 
     fn minimal_config() -> SiteConfig {
         SiteConfig {

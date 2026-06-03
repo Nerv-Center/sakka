@@ -265,15 +265,25 @@ impl AppState {
     }
 }
 
-/// Cache-Control for a `/static/` or `/media/` asset. Theme CSS has a stable URL
-/// but mutable content (edited at the source + rebuilt), so it must revalidate or
-/// the 1-year immutable cache pins a stale stylesheet forever. Hashed build assets
-/// (`/static/assets/…`), fonts, and media keep the immutable fast path.
+/// Cache-Control for a `/static/` or `/media/` asset. Some assets have a stable
+/// URL but mutable, rebuild-driven content, so they must revalidate — otherwise
+/// the 1-year immutable cache pins stale content forever. This covers:
+/// - Theme CSS (edited at the source + rebuilt).
+/// - The generated config scripts `bg-config.js` / `deco-config.js` / `custom.js`,
+///   regenerated whenever an admin changes a background, decoration, or custom
+///   snippet; an immutable cache would otherwise hide those changes from every
+///   returning visitor.
+///
+/// Hashed build assets (`/static/assets/…`), fonts, and media keep the immutable
+/// fast path because their URL changes when their content does.
 fn static_cache_control(path: &str) -> &'static str {
-    let theme_css = path.starts_with("/static/")
-        && path.ends_with(".css")
-        && !path.starts_with("/static/assets/");
-    if theme_css {
+    let is_static = path.starts_with("/static/") && !path.starts_with("/static/assets/");
+    let mutable_theme_css = is_static && path.ends_with(".css");
+    let mutable_config_js = is_static
+        && (path.ends_with("/bg-config.js")
+            || path.ends_with("/deco-config.js")
+            || path.ends_with("/custom.js"));
+    if mutable_theme_css || mutable_config_js {
         "public, no-cache"
     } else {
         "public, max-age=31536000, immutable"
@@ -407,8 +417,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         // Run initial build (uses DB overrides after seeding above).
         tracing::info!("Building site...");
+        // Release builds precompress + minify the static output on startup so
+        // production serves compressed assets; debug (dev) builds skip the cost
+        // for fast iteration. Incremental rebuilds then keep the precompressed
+        // variants fresh via the refresh in the injectors + custom-asset writers.
         if let Err(e) = builder::build_async(
-            project_dir.clone(), output_dir.clone(), false, pool.clone(),
+            project_dir.clone(), output_dir.clone(), !cfg!(debug_assertions), pool.clone(),
         ).await {
             tracing::error!("Build failed: {}", e);
         }
@@ -1635,6 +1649,18 @@ mod tests {
         assert_eq!(
             static_cache_control("/static/themes/terminal/style.css"),
             "public, no-cache",
+        );
+        // Generated config scripts are regenerated from the DB on every admin
+        // change — they have stable URLs but mutable content, so they must
+        // revalidate or a background/decoration/custom-JS change never reaches a
+        // returning visitor (the bug that made saved backgrounds fail to render).
+        assert_eq!(static_cache_control("/static/bg-config.js"), "public, no-cache");
+        assert_eq!(static_cache_control("/static/deco-config.js"), "public, no-cache");
+        assert_eq!(static_cache_control("/static/custom.js"), "public, no-cache");
+        // Static theme JS that only changes on engine upgrade keeps immutable.
+        assert_eq!(
+            static_cache_control("/static/backgrounds.js"),
+            "public, max-age=31536000, immutable",
         );
         // Hashed build assets + fonts + media keep the immutable fast path.
         assert_eq!(
