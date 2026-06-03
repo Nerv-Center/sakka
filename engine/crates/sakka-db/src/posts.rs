@@ -186,6 +186,59 @@ pub async fn find_author_id(
     Ok(row.and_then(|(id,)| id))
 }
 
+/// Batch sibling of [`find_author_id`].  Given a set of `(space, category,
+/// slug)` keys, returns a map from each key that **exists and has a recorded
+/// author** to its `author_id`.  Keys that are missing or whose `author_id`
+/// is NULL are simply absent from the map — callers treat absence as `None`,
+/// matching `find_author_id`'s semantics (which collapses "row missing" and
+/// "author NULL" into `None`).
+///
+/// Replaces an N-query loop (`find_author_id` per post) with one query per
+/// 300-key chunk.  Chunking keeps the bind count (3 per key) well under
+/// SQLite's default 999-variable statement ceiling.
+pub async fn find_author_ids(
+    pool: &Pool,
+    keys: &[(String, String, String)],
+) -> Result<std::collections::HashMap<(String, String, String), i64>> {
+    use std::collections::HashMap;
+    let mut out: HashMap<(String, String, String), i64> = HashMap::new();
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    for chunk in keys.chunks(300) {
+        // Portable across SQLite and PostgreSQL: an OR of fully-qualified PK
+        // equalities (each hits the posts primary key) rather than row-value
+        // `IN`, whose multi-column list form SQLite does not accept.
+        let mut clauses = Vec::with_capacity(chunk.len());
+        let mut n = 0;
+        for _ in chunk {
+            clauses.push(format!(
+                "(space = ${} AND category = ${} AND slug = ${})",
+                n + 1,
+                n + 2,
+                n + 3,
+            ));
+            n += 3;
+        }
+        let raw = format!(
+            "SELECT space, category, slug, author_id FROM posts WHERE {}",
+            clauses.join(" OR "),
+        );
+        let sql = q(&raw);
+        let mut query =
+            sqlx::query_as::<_, (String, String, String, Option<i64>)>(&sql);
+        for (space, category, slug) in chunk {
+            query = query.bind(space).bind(category).bind(slug);
+        }
+        for (space, category, slug, author) in query.fetch_all(pool).await? {
+            if let Some(id) = author {
+                out.insert((space, category, slug), id);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Look up a post's title by `(space, category, slug)`.  Returns `Ok(None)`
 /// when no row matches (e.g. post was deleted between contributor list
 /// build and title lookup).
@@ -204,6 +257,49 @@ pub async fn find_title(
     .fetch_optional(pool)
     .await?;
     Ok(row.map(|r| r.0))
+}
+
+/// Batch sibling of [`find_title`].  Given a set of `(space, category, slug)`
+/// keys, returns a map from each existing key to its post title.  Missing keys
+/// are absent from the map (callers fall back as they see fit).  Replaces an
+/// N-query loop (`find_title` per post) with one query per 300-key chunk; the
+/// 3-binds-per-key chunking keeps the statement under SQLite's variable ceiling.
+pub async fn find_titles(
+    pool: &Pool,
+    keys: &[(String, String, String)],
+) -> Result<std::collections::HashMap<(String, String, String), String>> {
+    use std::collections::HashMap;
+    let mut out: HashMap<(String, String, String), String> = HashMap::new();
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    for chunk in keys.chunks(300) {
+        let mut clauses = Vec::with_capacity(chunk.len());
+        let mut n = 0;
+        for _ in chunk {
+            clauses.push(format!(
+                "(space = ${} AND category = ${} AND slug = ${})",
+                n + 1,
+                n + 2,
+                n + 3,
+            ));
+            n += 3;
+        }
+        let raw = format!(
+            "SELECT space, category, slug, title FROM posts WHERE {}",
+            clauses.join(" OR "),
+        );
+        let sql = q(&raw);
+        let mut query =
+            sqlx::query_as::<_, (String, String, String, String)>(&sql);
+        for (space, category, slug) in chunk {
+            query = query.bind(space).bind(category).bind(slug);
+        }
+        for (space, category, slug, title) in query.fetch_all(pool).await? {
+            out.insert((space, category, slug), title);
+        }
+    }
+    Ok(out)
 }
 
 /// Slim post-row projection containing only the fields the API layer needs
@@ -243,6 +339,54 @@ pub async fn find_post_metadata(
         draft:      d != 0,
         author_id:  a,
     }))
+}
+
+/// Batch sibling of [`find_post_metadata`].  Returns a map from each existing
+/// `(space, category, slug)` key to its RBAC metadata.  Missing keys are absent
+/// (callers skip them, matching `find_post_metadata` returning `None`).
+/// Replaces an N-query loop (`find_post_metadata` per post) with one query per
+/// 300-key chunk.
+pub async fn find_post_metadata_many(
+    pool: &Pool,
+    keys: &[(String, String, String)],
+) -> Result<std::collections::HashMap<(String, String, String), PostMetaRow>> {
+    use std::collections::HashMap;
+    let mut out: HashMap<(String, String, String), PostMetaRow> = HashMap::new();
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    for chunk in keys.chunks(300) {
+        let mut clauses = Vec::with_capacity(chunk.len());
+        let mut n = 0;
+        for _ in chunk {
+            clauses.push(format!(
+                "(space = ${} AND category = ${} AND slug = ${})",
+                n + 1,
+                n + 2,
+                n + 3,
+            ));
+            n += 3;
+        }
+        let raw = format!(
+            "SELECT space, category, slug, visibility, draft, author_id FROM posts WHERE {}",
+            clauses.join(" OR "),
+        );
+        let sql = q(&raw);
+        let mut query = sqlx::query_as::<
+            _,
+            (String, String, String, String, i64, Option<i64>),
+        >(&sql);
+        for (space, category, slug) in chunk {
+            query = query.bind(space).bind(category).bind(slug);
+        }
+        for (space, category, slug, visibility, draft, author_id) in query.fetch_all(pool).await? {
+            out.insert(
+                (space, category, slug),
+                PostMetaRow { visibility, draft: draft != 0, author_id },
+            );
+        }
+    }
+    Ok(out)
 }
 
 /// Returns `(tag, count)` pairs sorted alphabetically by tag name.
@@ -1365,6 +1509,176 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let id = find_author_id(&pool, "s", "c", "nonexistent").await.unwrap();
         assert_eq!(id, None);
+    }
+
+    // ── find_author_ids (batched) ──────────────────────────────────────────────
+
+    /// The batched lookup must agree with N individual `find_author_id` calls:
+    /// authored posts map to their id, anonymous (NULL author) and absent keys
+    /// are omitted from the map.  This locks the contract that lets the API
+    /// layer collapse a per-post N+1 into a single query.
+    #[tokio::test]
+    async fn test_find_author_ids_matches_per_post_lookup() {
+        let pool = init_in_memory().await.unwrap();
+        let alice = crate::users::create(
+            &pool, "alice_b", "$2b$hash", crate::users::Role::User,
+        ).await.unwrap();
+        let bob = crate::users::create(
+            &pool, "bob_b", "$2b$hash", crate::users::Role::User,
+        ).await.unwrap();
+
+        // Two authored posts (different authors), one anonymous post.
+        let base = PostRow {
+            space: "s".into(), category: "c".into(), slug: String::new(),
+            title: "T".into(), date: "2026-01-01".into(), summary: None,
+            draft: false, sticky: false, visibility: "public".into(),
+            publish_at: None, content_type: "post".into(),
+            parent_category: None, parent_slug: None, tags: "[]".into(),
+            file_mtime: 1, author_id: None, license: None, cover: None,
+        };
+        upsert(&pool, &PostRow { slug: "p_alice".into(), author_id: Some(alice), ..base.clone() }).await.unwrap();
+        upsert(&pool, &PostRow { slug: "p_bob".into(),   author_id: Some(bob),   ..base.clone() }).await.unwrap();
+        upsert(&pool, &PostRow { slug: "p_anon".into(),  author_id: None,        ..base.clone() }).await.unwrap();
+
+        let keys = vec![
+            ("s".to_string(), "c".to_string(), "p_alice".to_string()),
+            ("s".to_string(), "c".to_string(), "p_bob".to_string()),
+            ("s".to_string(), "c".to_string(), "p_anon".to_string()),
+            ("s".to_string(), "c".to_string(), "p_missing".to_string()),
+        ];
+        let map = find_author_ids(&pool, &keys).await.unwrap();
+
+        // Batched result equals the per-post result for every key.
+        for (space, category, slug) in &keys {
+            let single = find_author_id(&pool, space, category, slug).await.unwrap();
+            assert_eq!(map.get(&(space.clone(), category.clone(), slug.clone())).copied(), single);
+        }
+        assert_eq!(map.get(&("s".into(), "c".into(), "p_alice".into())).copied(), Some(alice));
+        assert_eq!(map.get(&("s".into(), "c".into(), "p_bob".into())).copied(), Some(bob));
+        assert!(!map.contains_key(&("s".into(), "c".into(), "p_anon".into())), "NULL author omitted");
+        assert!(!map.contains_key(&("s".into(), "c".into(), "p_missing".into())), "absent post omitted");
+    }
+
+    /// Empty input must not issue a query and must return an empty map.
+    #[tokio::test]
+    async fn test_find_author_ids_empty_input() {
+        let pool = init_in_memory().await.unwrap();
+        let map = find_author_ids(&pool, &[]).await.unwrap();
+        assert!(map.is_empty());
+    }
+
+    /// Exercise the chunk boundary: more keys than the 300-per-query chunk
+    /// size must still resolve every authored post correctly.
+    #[tokio::test]
+    async fn test_find_author_ids_spans_multiple_chunks() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = crate::users::create(
+            &pool, "chunk_author", "$2b$hash", crate::users::Role::User,
+        ).await.unwrap();
+        let base = PostRow {
+            space: "s".into(), category: "c".into(), slug: String::new(),
+            title: "T".into(), date: "2026-01-01".into(), summary: None,
+            draft: false, sticky: false, visibility: "public".into(),
+            publish_at: None, content_type: "post".into(),
+            parent_category: None, parent_slug: None, tags: "[]".into(),
+            file_mtime: 1, author_id: Some(uid), license: None, cover: None,
+        };
+        let mut keys = Vec::new();
+        for i in 0..701 {
+            let slug = format!("post-{i}");
+            upsert(&pool, &PostRow { slug: slug.clone(), ..base.clone() }).await.unwrap();
+            keys.push(("s".to_string(), "c".to_string(), slug));
+        }
+        let map = find_author_ids(&pool, &keys).await.unwrap();
+        assert_eq!(map.len(), 701);
+        assert!(map.values().all(|&id| id == uid));
+    }
+
+    // ── find_titles (batched) ──────────────────────────────────────────────────
+
+    /// The batched title lookup must agree with N individual `find_title`
+    /// calls: existing posts map to their title, absent keys are omitted.
+    #[tokio::test]
+    async fn test_find_titles_matches_per_post_lookup() {
+        let pool = init_in_memory().await.unwrap();
+        let base = PostRow {
+            space: "s".into(), category: "c".into(), slug: String::new(),
+            title: String::new(), date: "2026-01-01".into(), summary: None,
+            draft: false, sticky: false, visibility: "public".into(),
+            publish_at: None, content_type: "post".into(),
+            parent_category: None, parent_slug: None, tags: "[]".into(),
+            file_mtime: 1, author_id: None, license: None, cover: None,
+        };
+        upsert(&pool, &PostRow { slug: "one".into(), title: "First".into(),  ..base.clone() }).await.unwrap();
+        upsert(&pool, &PostRow { slug: "two".into(), title: "Second".into(), ..base.clone() }).await.unwrap();
+
+        let keys = vec![
+            ("s".to_string(), "c".to_string(), "one".to_string()),
+            ("s".to_string(), "c".to_string(), "two".to_string()),
+            ("s".to_string(), "c".to_string(), "missing".to_string()),
+        ];
+        let map = find_titles(&pool, &keys).await.unwrap();
+
+        assert_eq!(map.len(), 2);
+        for (space, category, slug) in &keys {
+            let single = find_title(&pool, space, category, slug).await.unwrap();
+            assert_eq!(map.get(&(space.clone(), category.clone(), slug.clone())).cloned(), single);
+        }
+        assert_eq!(map.get(&("s".into(), "c".into(), "one".into())).map(String::as_str), Some("First"));
+        assert!(!map.contains_key(&("s".into(), "c".into(), "missing".into())));
+    }
+
+    #[tokio::test]
+    async fn test_find_titles_empty_input() {
+        let pool = init_in_memory().await.unwrap();
+        assert!(find_titles(&pool, &[]).await.unwrap().is_empty());
+    }
+
+    // ── find_post_metadata_many (batched) ──────────────────────────────────────
+
+    /// The batched metadata lookup must agree with N individual
+    /// `find_post_metadata` calls: existing posts map to their visibility /
+    /// draft / author_id, absent keys are omitted.
+    #[tokio::test]
+    async fn test_find_post_metadata_many_matches_per_post() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = crate::users::create(
+            &pool, "meta_author", "$2b$hash", crate::users::Role::User,
+        ).await.unwrap();
+        let base = PostRow {
+            space: "s".into(), category: "c".into(), slug: String::new(),
+            title: "T".into(), date: "2026-01-01".into(), summary: None,
+            draft: false, sticky: false, visibility: "public".into(),
+            publish_at: None, content_type: "post".into(),
+            parent_category: None, parent_slug: None, tags: "[]".into(),
+            file_mtime: 1, author_id: None, license: None, cover: None,
+        };
+        upsert(&pool, &PostRow { slug: "pub".into(),   visibility: "public".into(),  draft: false, author_id: Some(uid), ..base.clone() }).await.unwrap();
+        upsert(&pool, &PostRow { slug: "draft".into(), visibility: "private".into(), draft: true,  author_id: None,      ..base.clone() }).await.unwrap();
+
+        let keys = vec![
+            ("s".to_string(), "c".to_string(), "pub".to_string()),
+            ("s".to_string(), "c".to_string(), "draft".to_string()),
+            ("s".to_string(), "c".to_string(), "gone".to_string()),
+        ];
+        let map = find_post_metadata_many(&pool, &keys).await.unwrap();
+
+        assert_eq!(map.len(), 2);
+        for (space, category, slug) in &keys {
+            let single = find_post_metadata(&pool, space, category, slug).await.unwrap();
+            let batched = map.get(&(space.clone(), category.clone(), slug.clone()));
+            assert_eq!(batched.map(|m| (m.visibility.clone(), m.draft, m.author_id)),
+                       single.map(|m| (m.visibility, m.draft, m.author_id)));
+        }
+        let draft = map.get(&("s".into(), "c".into(), "draft".into())).unwrap();
+        assert!(draft.draft && draft.visibility == "private" && draft.author_id.is_none());
+        assert!(!map.contains_key(&("s".into(), "c".into(), "gone".into())));
+    }
+
+    #[tokio::test]
+    async fn test_find_post_metadata_many_empty_input() {
+        let pool = init_in_memory().await.unwrap();
+        assert!(find_post_metadata_many(&pool, &[]).await.unwrap().is_empty());
     }
 
     // ── FTS trigger correctness ────────────────────────────────────────────────

@@ -215,3 +215,72 @@ pub async fn can_read_post(
     Ok(shared)
 }
 
+/// Batched sibling of [`can_read_post`] for a set of posts that all live in the
+/// same `space`.  Applies the **identical** policy — public/unlisted → readable;
+/// draft/private → author-only unless explicitly shared — but resolves the two
+/// DB-backed checks (author lookup and `post_shares` membership) with at most
+/// two queries **total**, instead of two per restricted post.  This collapses
+/// the N+1 in the post-list handlers (`list_lightweight`, `list_backlinks`).
+///
+/// `posts` carries one entry per candidate as `(category, slug, visibility,
+/// draft)`.  Returns the set of `(category, slug)` pairs the caller may read.
+/// As with `can_read_post`, the space-read gate must already have been enforced
+/// by the handler (non-restricted posts are returned as readable unconditionally).
+///
+/// Keep this in lockstep with [`can_read_post`]: the two encode one policy, and
+/// the RBAC HTTP suite asserts they agree (author/non-author/shared/admin).
+pub async fn readable_post_keys_in_space(
+    state:     &AppState,
+    auth_user: Option<&AuthUser>,
+    space:     &str,
+    posts:     &[(String, String, String, bool)],
+) -> Result<std::collections::HashSet<(String, String)>, ApiError> {
+    use std::collections::HashSet;
+    let mut readable: HashSet<(String, String)> = HashSet::new();
+
+    // Partition into non-restricted (always readable given space access) and
+    // restricted (draft/private — need author or share to read).
+    let mut restricted: Vec<(&String, &String)> = Vec::new();
+    for (category, slug, visibility, draft) in posts {
+        if *draft || visibility == "private" {
+            restricted.push((category, slug));
+        } else {
+            readable.insert((category.clone(), slug.clone()));
+        }
+    }
+
+    if restricted.is_empty() {
+        return Ok(readable);
+    }
+
+    // Anonymous callers can never read restricted posts (mirrors can_read_post).
+    let user = match auth_user {
+        Some(u) => u,
+        None    => return Ok(readable),
+    };
+
+    // Two batched lookups replace the per-post author + share queries.
+    let author_keys: Vec<(String, String, String)> = restricted
+        .iter()
+        .map(|(c, s)| (space.to_string(), (*c).clone(), (*s).clone()))
+        .collect();
+    let authors = sakka_db::posts::find_author_ids(&state.pool, &author_keys)
+        .await
+        .map_err(|e| ApiError::internal(format!("author batch lookup failed: {e}")))?;
+    let shares = sakka_db::post_shares::shared_keys_for_user(&state.pool, space, user.id)
+        .await
+        .map_err(|e| ApiError::internal(format!("post_shares batch lookup failed: {e}")))?;
+
+    for (category, slug) in restricted {
+        let is_author = authors
+            .get(&(space.to_string(), category.clone(), slug.clone()))
+            .is_some_and(|id| *id == user.id);
+        let is_shared = shares.contains(&(category.clone(), slug.clone()));
+        if is_author || is_shared {
+            readable.insert((category.clone(), slug.clone()));
+        }
+    }
+
+    Ok(readable)
+}
+

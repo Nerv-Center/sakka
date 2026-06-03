@@ -72,6 +72,27 @@ pub async fn is_shared_with(
     Ok(row.0 > 0)
 }
 
+/// Batch sibling of [`is_shared_with`].  Returns every `(category_slug,
+/// post_slug)` pair within `space_slug` that is explicitly shared with
+/// `user_id`.  One query regardless of how many posts the caller is checking —
+/// callers test set membership instead of calling `is_shared_with` per post,
+/// collapsing an N-query loop into a single lookup.
+pub async fn shared_keys_for_user(
+    pool:       &Pool,
+    space_slug: &str,
+    user_id:    i64,
+) -> Result<std::collections::HashSet<(String, String)>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(&q(
+        "SELECT category_slug, post_slug FROM post_shares
+         WHERE space_slug = $1 AND user_id = $2",
+    ))
+    .bind(space_slug)
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Remove all shares for a post (e.g. when it is published).
 pub async fn remove_all_for_post(
     pool:          &Pool,
@@ -177,5 +198,55 @@ mod tests {
 
         assert!(!is_shared_with(&pool, "notes", "general", "shared-post", u1).await.unwrap());
         assert!(!is_shared_with(&pool, "notes", "general", "shared-post", u2).await.unwrap());
+    }
+
+    /// The batched lookup must return exactly the `(category, slug)` pairs
+    /// shared with the given user in the given space — agreeing with N
+    /// individual `is_shared_with` calls, and correctly scoped so that other
+    /// users' shares and other spaces' shares are excluded.  Locks the
+    /// contract that replaces the per-post N+1 in the post-list handlers.
+    #[tokio::test]
+    async fn shared_keys_for_user_is_scoped_and_complete() {
+        let pool = setup().await;
+        let me  = make_user(&pool, "me").await;
+        let other = make_user(&pool, "other").await;
+
+        make_post(&pool, "notes", "general", "a", me).await;
+        make_post(&pool, "notes", "general", "b", me).await;
+        make_post(&pool, "notes", "recipes", "c", me).await;
+        make_post(&pool, "blog",  "general", "d", me).await;
+
+        // Shared with me: notes/general/a, notes/recipes/c.
+        add(&pool, "notes", "general", "a", me).await.unwrap();
+        add(&pool, "notes", "recipes", "c", me).await.unwrap();
+        // Noise: a share for another user, and one in another space.
+        add(&pool, "notes", "general", "b", other).await.unwrap();
+        add(&pool, "blog",  "general", "d", me).await.unwrap();
+
+        let keys = shared_keys_for_user(&pool, "notes", me).await.unwrap();
+
+        assert_eq!(keys.len(), 2, "only my shares in `notes`");
+        assert!(keys.contains(&("general".to_string(), "a".to_string())));
+        assert!(keys.contains(&("recipes".to_string(), "c".to_string())));
+        assert!(!keys.contains(&("general".to_string(), "b".to_string())), "other user's share excluded");
+        assert!(!keys.contains(&("general".to_string(), "d".to_string())), "other space's share excluded");
+
+        // Equivalence with per-post `is_shared_with`.
+        for (cat, slug) in [("general", "a"), ("recipes", "c")] {
+            assert_eq!(
+                keys.contains(&(cat.to_string(), slug.to_string())),
+                is_shared_with(&pool, "notes", cat, slug, me).await.unwrap(),
+            );
+        }
+    }
+
+    /// A user with no shares gets an empty set.
+    #[tokio::test]
+    async fn shared_keys_for_user_empty_when_none() {
+        let pool = setup().await;
+        let uid = make_user(&pool, "lonely").await;
+        make_post(&pool, "notes", "general", "x", uid).await;
+        let keys = shared_keys_for_user(&pool, "notes", uid).await.unwrap();
+        assert!(keys.is_empty());
     }
 }

@@ -14,7 +14,6 @@
 
 use axum::{Json, extract::{Path, Query, State}, http::HeaderMap};
 use serde::Serialize;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::serve::AppState;
@@ -127,22 +126,20 @@ pub async fn list_for_post(
     ).await
     .map_err(|e| ApiError::internal(format!("contributors fetch failed: {}", e)))?;
 
-    // Defensive against duplicate user_id rows (unreachable today due to
-    // composite PK, but cheap insurance).
-    let mut opt_in_cache: HashMap<i64, bool> = HashMap::new();
+    // Resolve every local contributor's opt-in status in a single query
+    // instead of an `is_public_contributor` call per row.  The returned set
+    // holds exactly the opted-in user ids (deny by default for the rest), so a
+    // duplicate user_id row resolves identically to the others — preserving the
+    // dedup the old per-request cache provided.
+    let uids: Vec<i64> = rows.iter().filter_map(|r| r.user_id).collect();
+    let public_ids = sakka_db::users::public_contributor_ids(&state.pool, &uids)
+        .await
+        .unwrap_or_default();
 
     let mut visible: Vec<Contributor> = Vec::new();
     for r in rows {
         let public = match r.user_id {
-            Some(uid) => match opt_in_cache.get(&uid) {
-                Some(&v) => v,
-                None => {
-                    let v = sakka_db::users::is_public_contributor(&state.pool, uid)
-                        .await.unwrap_or(false);
-                    opt_in_cache.insert(uid, v);
-                    v
-                }
-            },
+            Some(uid) => public_ids.contains(&uid),
             None => true,  // git-only — visible by default
         };
         if !public { continue; }

@@ -11,7 +11,7 @@
 //!   - The identity belongs to a local user who has opted out of public
 //!     contributions (don't reveal the user exists).
 //!
-//! The post list is filtered via `can_read_post`, so drafts / private posts
+//! The post list is filtered via the batched per-space read check, so drafts / private posts
 //! contributed to by the identity never leak to viewers who can't read them.
 
 use axum::{Json, extract::{Path, State}, http::HeaderMap};
@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::serve::AppState;
-use super::access::{can_read_post, PostMeta};
+use super::access::readable_post_keys_in_space;
 use super::posts::try_extract_auth;
 use super::ApiError;
 
@@ -116,33 +116,60 @@ pub async fn get_profile(
     // contributions, not thousands.
     let titles = lookup_titles(&state, &rows).await;
 
+    // Resolve the per-row RBAC inputs in bulk instead of per contributor row:
+    //   1. one metadata query for every referenced post (visibility/draft), then
+    //   2. a per-space readable-keys pass (each space resolves author + shares
+    //      in two queries) — replacing find_post_metadata + can_read_post per row.
+    let unique_keys: Vec<(String, String, String)> = {
+        let mut seen = std::collections::HashSet::new();
+        let mut v = Vec::new();
+        for r in &rows {
+            let key = (r.space.clone(), r.category.clone(), r.slug.clone());
+            if seen.insert(key.clone()) {
+                v.push(key);
+            }
+        }
+        v
+    };
+    let metas = sakka_db::posts::find_post_metadata_many(&state.pool, &unique_keys)
+        .await
+        .unwrap_or_default();
+
+    // Group existing posts by space, then resolve readability one space at a time.
+    let mut by_space: std::collections::HashMap<String, Vec<(String, String, String, bool)>> =
+        std::collections::HashMap::new();
+    for (space, category, slug) in &unique_keys {
+        if let Some(m) = metas.get(&(space.clone(), category.clone(), slug.clone())) {
+            by_space
+                .entry(space.clone())
+                .or_default()
+                .push((category.clone(), slug.clone(), m.visibility.clone(), m.draft));
+        }
+    }
+    let mut readable: std::collections::HashSet<(String, String, String)> =
+        std::collections::HashSet::new();
+    for (space, candidates) in &by_space {
+        let ok = readable_post_keys_in_space(&state, auth_user.as_ref(), space, candidates)
+            .await
+            .unwrap_or_default();
+        for (category, slug) in ok {
+            readable.insert((space.clone(), category, slug));
+        }
+    }
+
     // Filter posts to ones the viewer can read.
     let mut visible_posts: Vec<PostContribRef> = Vec::new();
     for r in &rows {
-        // Pull the post's RBAC metadata.  Skip rows whose post is no longer
-        // in the DB (deleted, sync out of date) — they would otherwise show
-        // up with no title and confuse the viewer.
-        let post_meta = match sakka_db::posts::find_post_metadata(
-            &state.pool, &r.space, &r.category, &r.slug,
-        ).await {
-            Ok(Some(m)) => m,
-            _ => continue,
-        };
-
-        let pm = PostMeta {
-            space_slug:    &r.space,
-            category_slug: &r.category,
-            slug:          &r.slug,
-            author_id:     post_meta.author_id,
-            visibility:    &post_meta.visibility,
-            draft:         post_meta.draft,
-        };
-        if !can_read_post(&state, auth_user.as_ref(), &pm).await.unwrap_or(false) {
+        let key = (r.space.clone(), r.category.clone(), r.slug.clone());
+        // Skip rows whose post is no longer in the DB (deleted, sync out of
+        // date) — they would otherwise show up with no title and confuse the
+        // viewer.  Then skip posts the viewer can't read.
+        if !metas.contains_key(&key) || !readable.contains(&key) {
             continue;
         }
 
-        let key = format!("{}/{}/{}", r.space, r.category, r.slug);
-        let title = titles.get(&key).cloned().unwrap_or_else(|| r.slug.clone());
+        let title_key = format!("{}/{}/{}", r.space, r.category, r.slug);
+        let title = titles.get(&title_key).cloned().unwrap_or_else(|| r.slug.clone());
         visible_posts.push(PostContribRef {
             space:      r.space.clone(),
             category:   r.category.clone(),
@@ -170,17 +197,22 @@ async fn lookup_titles(
     state: &AppState,
     rows:  &[sakka_db::post_contributors::ContributorRow],
 ) -> HashMap<String, String> {
-    let mut out = HashMap::new();
+    // Deduplicate to unique posts, then resolve every title in one batched
+    // query instead of a `find_title` per post.
+    let mut seen = std::collections::HashSet::new();
+    let mut keys: Vec<(String, String, String)> = Vec::new();
     for r in rows {
-        let key = format!("{}/{}/{}", r.space, r.category, r.slug);
-        if out.contains_key(&key) { continue; }
-        if let Ok(Some(title)) = sakka_db::posts::find_title(
-            &state.pool, &r.space, &r.category, &r.slug,
-        ).await {
-            out.insert(key, title);
+        let key = (r.space.clone(), r.category.clone(), r.slug.clone());
+        if seen.insert(key.clone()) {
+            keys.push(key);
         }
     }
-    out
+    sakka_db::posts::find_titles(&state.pool, &keys)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|((space, category, slug), title)| (format!("{space}/{category}/{slug}"), title))
+        .collect()
 }
 
 #[cfg(test)]
@@ -227,6 +259,53 @@ mod tests {
         assert_eq!(res.0.posts_contributed[0].slug, "hello");
         assert_eq!(res.0.posts_contributed[0].title, "Test Post");
         assert!(res.0.member_since.is_some());
+    }
+
+    /// A draft / private contributed post must be filtered out of the profile
+    /// for a viewer who can't read it (here: anonymous).  Exercises the batched
+    /// per-space read check (`readable_post_keys_in_space`) that replaced the
+    /// per-row `find_post_metadata` + `can_read_post`.
+    #[tokio::test]
+    async fn hides_unreadable_draft_contribution_from_anonymous_viewer() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let uid = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "docs", "author").await.unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, uid, true).await.unwrap();
+
+        // One public post and one draft, both authored by alice.
+        create_post_on_disk(tmp.path(), "docs", "general", "hello");
+        create_post_in_db(&state.pool, "docs", "general", "hello", uid).await;
+        sakka_db::posts::upsert(&state.pool, &sakka_db::posts::PostRow {
+            space: "docs".into(), category: "general".into(), slug: "secret".into(),
+            title: "Secret".into(), date: "2026-01-01".into(), summary: None,
+            draft: true, sticky: false, visibility: "private".into(), publish_at: None,
+            content_type: "post".into(), parent_category: None, parent_slug: None,
+            tags: "[]".into(), file_mtime: 0, author_id: Some(uid), license: None, cover: None,
+        }).await.unwrap();
+        for slug in ["hello", "secret"] {
+            sakka_db::post_contributors::record_edit(
+                &state.pool, "docs", "general", slug,
+                "alice@localhost", Some(uid), Some("alice"), 1000,
+            ).await.unwrap();
+        }
+
+        // Anonymous viewer (no auth headers): the draft must be hidden.
+        let res = get_profile(
+            State(state.clone()),
+            Path("alice@localhost".into()),
+            HeaderMap::new(),
+        ).await.expect("profile should succeed");
+
+        let slugs: Vec<&str> = res.0.posts_contributed.iter().map(|p| p.slug.as_str()).collect();
+        assert!(slugs.contains(&"hello"), "public contribution visible; got {slugs:?}");
+        assert!(!slugs.contains(&"secret"), "draft contribution hidden from anonymous; got {slugs:?}");
     }
 
     #[tokio::test]

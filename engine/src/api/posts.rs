@@ -6,7 +6,9 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::access::{can_read_post, require_space_read, PostMeta};
+use crate::api::access::{
+    can_read_post, readable_post_keys_in_space, require_space_read, PostMeta,
+};
 use crate::api::auth::{self, AuthUser};
 use sakka_content::config::SiteConfig;
 use sakka_content::content::context_snippet::extract_context_snippet;
@@ -295,10 +297,15 @@ async fn populate_last_editor(
         Ok(r)  => r,
         Err(_) => return,
     };
+    // Resolve opt-in status for every local contributor in one query, then walk
+    // the rows in their existing order and take the first visible entry.
+    let uids: Vec<i64> = rows.iter().filter_map(|r| r.user_id).collect();
+    let public_ids = sakka_db::users::public_contributor_ids(&state.pool, &uids)
+        .await
+        .unwrap_or_default();
     for r in rows {
         let visible = match r.user_id {
-            Some(uid) => sakka_db::users::is_public_contributor(&state.pool, uid)
-                .await.unwrap_or(false),
+            Some(uid) => public_ids.contains(&uid),
             None => true,
         };
         if !visible { continue; }
@@ -1238,49 +1245,45 @@ pub async fn list_backlinks(
     // Collect backlinks.
     // Apply per-post access rules: for each backlink, check whether the
     // caller can read it. Drafts are author-only unless shared via post_shares.
-    let raw_backlinks: Vec<(ContentId, sakka_content::content::graph::ContentData)> =
+    // Resolve each backlink's parent category once, up front (in-memory graph
+    // lookup), so both the access pass and the response build can reuse it.
+    let raw_backlinks: Vec<(String, sakka_content::content::graph::ContentData)> =
         graph.backlinks_to(content_id).into_iter()
-            .map(|(id, data)| (id, data.clone()))
+            .map(|(id, data)| {
+                let (_, cat_data) = graph.parent_category(id);
+                (cat_data.slug.clone(), data.clone())
+            })
             .collect();
 
-    let mut backlinks: Vec<BacklinkOut> = Vec::new();
-    for (src_id, src_data) in raw_backlinks {
-        let (_, cat_data) = graph.parent_category(src_id);
-        let category_slug = cat_data.slug.clone();
-
-        // Look up author_id from DB for draft posts.
-        let author_id = if src_data.frontmatter.draft || src_data.frontmatter.visibility == "private" {
-            sakka_db::posts::find_author_id(
-                &state.pool,
-                &space_slug,
-                &category_slug,
-                &src_data.slug,
+    // Resolve read access for all backlinks in one batched pass rather than an
+    // author + post_shares lookup per restricted backlink.
+    let candidates: Vec<(String, String, String, bool)> = raw_backlinks
+        .iter()
+        .map(|(category_slug, src_data)| {
+            (
+                category_slug.clone(),
+                src_data.slug.clone(),
+                src_data.frontmatter.visibility.clone(),
+                src_data.frontmatter.draft,
             )
-            .await
-            .ok()
-            .flatten()
-        } else {
-            None
-        };
+        })
+        .collect();
+    let readable =
+        readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
 
-        let meta = PostMeta {
-            space_slug:    &space_slug,
-            category_slug: &category_slug,
-            slug:          &src_data.slug,
-            author_id,
-            visibility:    &src_data.frontmatter.visibility,
-            draft:         src_data.frontmatter.draft,
-        };
-
-        if can_read_post(&state, Some(&auth_user), &meta).await? {
-            let snippet = extract_context_snippet(&src_data.typst_body, &post_slug, SNIPPET_RADIUS);
-            backlinks.push(BacklinkOut {
-                slug:           src_data.slug.clone(),
-                title:          src_data.frontmatter.title.clone(),
-                category_slug,
-                context_snippet: snippet,
-            });
+    let mut backlinks: Vec<BacklinkOut> = Vec::new();
+    for (category_slug, src_data) in raw_backlinks {
+        if !readable.contains(&(category_slug.clone(), src_data.slug.clone())) {
+            continue;
         }
+
+        let snippet = extract_context_snippet(&src_data.typst_body, &post_slug, SNIPPET_RADIUS);
+        backlinks.push(BacklinkOut {
+            slug:           src_data.slug.clone(),
+            title:          src_data.frontmatter.title.clone(),
+            category_slug,
+            context_snippet: snippet,
+        });
     }
 
     // Stable ordering: sort by slug ascending.
@@ -1382,55 +1385,46 @@ pub async fn list_lightweight(
         }
     }
 
+    // Resolve per-post read access in a single batched pass (two queries total
+    // for the whole space) rather than an author + post_shares lookup per
+    // restricted post — the former per-post N+1 on this editor hot path.
+    let candidates: Vec<(String, String, String, bool)> = all_content
+        .iter()
+        .map(|(cat_slug, cd)| {
+            (
+                cat_slug.clone(),
+                cd.slug.clone(),
+                cd.frontmatter.visibility.clone(),
+                cd.frontmatter.draft,
+            )
+        })
+        .collect();
+    let readable =
+        readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
+
     let project_dir = state.project_dir.clone();
     let mut posts: Vec<PostLight> = Vec::new();
     for (cat_slug, content_data) in all_content {
-        let is_restricted =
-            content_data.frontmatter.draft || content_data.frontmatter.visibility == "private";
-
-        let include = if is_restricted {
-            // Look up author_id from DB so we can enforce draft-author rule.
-            let author_id = sakka_db::posts::find_author_id(
-                &state.pool,
-                &space_slug,
-                &cat_slug,
-                &content_data.slug,
-            )
-            .await
-            .ok()
-            .flatten();
-
-            let meta = PostMeta {
-                space_slug:    &space_slug,
-                category_slug: &cat_slug,
-                slug:          &content_data.slug,
-                author_id,
-                visibility:    &content_data.frontmatter.visibility,
-                draft:         content_data.frontmatter.draft,
-            };
-            can_read_post(&state, Some(&auth_user), &meta).await?
-        } else {
-            true
-        };
-
-        if include {
-            let updated_at = file_mtime_or_date_fallback(
-                &project_dir,
-                &space_slug,
-                &cat_slug,
-                &content_data.slug,
-                &content_data.frontmatter.date,
-            );
-            posts.push(PostLight {
-                slug:         content_data.slug.clone(),
-                title:        content_data.frontmatter.title.clone(),
-                category_slug: cat_slug,
-                updated_at,
-                tags:         content_data.frontmatter.tags.clone(),
-                parent_category: content_data.frontmatter.parent_category.clone(),
-                parent_slug:     content_data.frontmatter.parent_slug.clone(),
-            });
+        if !readable.contains(&(cat_slug.clone(), content_data.slug.clone())) {
+            continue;
         }
+
+        let updated_at = file_mtime_or_date_fallback(
+            &project_dir,
+            &space_slug,
+            &cat_slug,
+            &content_data.slug,
+            &content_data.frontmatter.date,
+        );
+        posts.push(PostLight {
+            slug:         content_data.slug.clone(),
+            title:        content_data.frontmatter.title.clone(),
+            category_slug: cat_slug,
+            updated_at,
+            tags:         content_data.frontmatter.tags.clone(),
+            parent_category: content_data.frontmatter.parent_category.clone(),
+            parent_slug:     content_data.frontmatter.parent_slug.clone(),
+        });
     }
 
     // Sort by updated_at DESC (most-recently-edited first).

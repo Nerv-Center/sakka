@@ -212,6 +212,39 @@ pub async fn is_public_contributor(pool: &Pool, id: i64) -> Result<bool> {
     Ok(row.map(|r| r.0 != 0).unwrap_or(false))
 }
 
+/// Batch sibling of [`is_public_contributor`].  Given a set of user ids,
+/// returns the subset that **exist and have opted in** to public
+/// contributions.  Missing ids and opted-out users are simply absent from the
+/// set — deny by default, matching `is_public_contributor`'s semantics.
+/// Callers test set membership instead of querying per id, collapsing an
+/// N-query contributor-visibility loop into a single lookup.
+pub async fn public_contributor_ids(
+    pool: &Pool,
+    ids: &[i64],
+) -> Result<std::collections::HashSet<i64>> {
+    let mut out: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    for chunk in ids.chunks(500) {
+        let placeholders: Vec<String> =
+            (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let raw = format!(
+            "SELECT id FROM users WHERE public_contributions <> 0 AND id IN ({})",
+            placeholders.join(", "),
+        );
+        let sql = q(&raw);
+        let mut query = sqlx::query_as::<_, (i64,)>(&sql);
+        for &id in chunk {
+            query = query.bind(id);
+        }
+        for (id,) in query.fetch_all(pool).await? {
+            out.insert(id);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +520,41 @@ mod tests {
         assert!(!is_public_contributor(&pool, uid).await.unwrap(), "default false");
         set_public_contributions(&pool, uid, true).await.unwrap();
         assert!(is_public_contributor(&pool, uid).await.unwrap(), "true after opt-in");
+    }
+
+    /// The batched lookup must agree with N individual `is_public_contributor`
+    /// calls: it returns exactly the opted-in user ids, omitting opted-out and
+    /// missing ids (deny by default).  Locks the contract that replaces the
+    /// per-contributor N+1 in the post handlers.
+    #[tokio::test]
+    async fn public_contributor_ids_matches_per_user_check() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let opted_in_a  = create(&pool, "in_a",  "$2b$hash", Role::User).await.unwrap();
+        let opted_in_b  = create(&pool, "in_b",  "$2b$hash", Role::User).await.unwrap();
+        let opted_out_c = create(&pool, "out_c", "$2b$hash", Role::User).await.unwrap();
+        set_public_contributions(&pool, opted_in_a, true).await.unwrap();
+        set_public_contributions(&pool, opted_in_b, true).await.unwrap();
+        // opted_out_c left at default (false).
+
+        let ids = [opted_in_a, opted_in_b, opted_out_c, 9999 /* missing */];
+        let set = public_contributor_ids(&pool, &ids).await.unwrap();
+
+        assert_eq!(set.len(), 2, "only the two opted-in users");
+        assert!(set.contains(&opted_in_a));
+        assert!(set.contains(&opted_in_b));
+        assert!(!set.contains(&opted_out_c), "opted-out omitted");
+        assert!(!set.contains(&9999), "missing user omitted");
+
+        // Equivalence with the per-user check.
+        for &id in &ids {
+            assert_eq!(set.contains(&id), is_public_contributor(&pool, id).await.unwrap());
+        }
+    }
+
+    /// Empty input returns an empty set without issuing a query.
+    #[tokio::test]
+    async fn public_contributor_ids_empty_input() {
+        let pool = crate::init_in_memory().await.unwrap();
+        assert!(public_contributor_ids(&pool, &[]).await.unwrap().is_empty());
     }
 }
