@@ -18,11 +18,30 @@ use crate::api::auth::AuthUser;
 use crate::api::{require_admin, validate_slug, ApiError};
 use crate::serve::AppState;
 use sakka_content::render::manifest::ThemeManifest;
+use sakka_content::render::tokens::is_safe_css_value;
 
 use super::tokens::{validate_scope, ScopeQuery};
 
 pub(crate) const BACKGROUND_KEY: &str = "background";
 pub(crate) const DECORATION_KEY: &str = "decoration";
+
+/// Recursively verify that every string inside an appearance value (a
+/// background object or a decoration-layer array) is safe to emit into the
+/// client-side CSS / inline-style sinks it reaches (`url(...)`, `background-*`,
+/// `mix-blend-mode`, the `customSize` value, …). Reuses the token
+/// write-boundary guard. Numbers, booleans, and null carry no injection vector.
+///
+/// Applied both as a write-time reject (PUT) and an emit-time drop, so a value
+/// smuggled in through the generic `theme-configs` endpoint still cannot inject
+/// CSS into the served `bg-config.js` / `deco-config.js`.
+fn appearance_value_is_safe(value: &Value) -> bool {
+    match value {
+        Value::String(s) => is_safe_css_value(s),
+        Value::Array(items) => items.iter().all(appearance_value_is_safe),
+        Value::Object(map) => map.values().all(appearance_value_is_safe),
+        _ => true,
+    }
+}
 
 async fn load_scope_value(
     pool: &sakka_db::Pool,
@@ -102,6 +121,11 @@ async fn put_appearance(
     let cleared = body.is_null()
         || body.as_object().map(|o| o.is_empty()).unwrap_or(false)
         || body.as_array().map(|a| a.is_empty()).unwrap_or(false);
+    if !cleared && !appearance_value_is_safe(&body) {
+        return Err(ApiError::bad_request(
+            "appearance value contains characters unsafe to emit into CSS",
+        ));
+    }
     if cleared {
         sakka_db::theme_configs::delete(&state.pool, name, scope, key).await?;
     } else {
@@ -210,6 +234,12 @@ pub(crate) async fn resolve_scope_map(
             .cloned()
             .unwrap_or_else(|| default_theme.clone());
         let v = resolve_appearance(pool, themes_dir, &theme, &scope, key).await?;
+        // Defence in depth: drop a scope whose value carries CSS-unsafe strings
+        // (e.g. written through the generic theme-configs endpoint) so the
+        // emitted bg/deco config can't smuggle styles into served pages.
+        if !appearance_value_is_safe(&v) {
+            continue;
+        }
         let keep = match key {
             BACKGROUND_KEY => v
                 .get("effect")
@@ -354,5 +384,47 @@ mod tests {
         );
         // "space.kernel" → terminal → none → excluded
         assert!(!map.contains_key("space.kernel"), "terminal/none should be excluded");
+    }
+
+    #[test]
+    fn appearance_value_is_safe_accepts_real_values_rejects_injection() {
+        // Realistic background + decoration values pass.
+        assert!(appearance_value_is_safe(&json!({
+            "effect": "starfield", "stars": 600, "drift": "left", "parallax": true
+        })));
+        assert!(appearance_value_is_safe(&json!([
+            {"url": "/media/clouds.png", "placement": "wallpaper", "size": "cover",
+             "position": "top center", "blend": "multiply", "opacity": 80, "visible": true}
+        ])));
+        // A CSS-breakout in any string field is rejected.
+        assert!(!appearance_value_is_safe(&json!({"effect": "x; } body{display:none"})));
+        assert!(!appearance_value_is_safe(&json!([{"customSize": "1px;} html{}"}])));
+        assert!(!appearance_value_is_safe(&json!({"target": "<script>"})));
+    }
+
+    #[tokio::test]
+    async fn resolve_scope_map_drops_css_unsafe_values() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme(&themes); // cosmos
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
+
+        // A malicious background as if written through the generic config door.
+        sakka_db::theme_configs::set(
+            &pool,
+            "cosmos",
+            "default",
+            BACKGROUND_KEY,
+            &json!({"effect": "starfield", "target": "body{} html{display:none"}),
+        )
+        .await
+        .unwrap();
+
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
+        assert!(
+            !map.contains_key("default"),
+            "a scope with CSS-unsafe strings must be dropped from the emitted config",
+        );
     }
 }
