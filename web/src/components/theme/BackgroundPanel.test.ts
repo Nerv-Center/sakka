@@ -177,45 +177,6 @@ describe('Content contained mode CSS generation', () => {
   })
 })
 
-describe('Preview tabs filter by page scope', () => {
-  const ALL_TABS = ['home', 'blog', 'wiki', 'space', 'login', 'register', 'invite']
-
-  /** Replicates scopeAllowedTabs from ThemeEditorPage */
-  function allowedTabs(scope: string): string[] | null {
-    switch (scope) {
-      case 'homepage': return ['home']
-      case 'posts': return ['blog', 'wiki', 'space']
-      case 'login': return ['login', 'register']
-      case 'invitation': return ['invite']
-      default: return null
-    }
-  }
-
-  function filterTabs(allowed: string[] | null): string[] {
-    return allowed ? ALL_TABS.filter(t => allowed.includes(t)) : ALL_TABS
-  }
-
-  it('site-wide shows all tabs', () => {
-    expect(filterTabs(allowedTabs('site'))).toEqual(ALL_TABS)
-  })
-
-  it('homepage scope shows only homepage', () => {
-    expect(filterTabs(allowedTabs('homepage'))).toEqual(['home'])
-  })
-
-  it('posts scope shows blog, wiki, space', () => {
-    expect(filterTabs(allowedTabs('posts'))).toEqual(['blog', 'wiki', 'space'])
-  })
-
-  it('login scope shows login and register', () => {
-    expect(filterTabs(allowedTabs('login'))).toEqual(['login', 'register'])
-  })
-
-  it('invitation scope shows only invite', () => {
-    expect(filterTabs(allowedTabs('invitation'))).toEqual(['invite'])
-  })
-})
-
 describe('Card style integration', () => {
   const AUTH_SCOPES = new Set(['login', 'invitation'])
 

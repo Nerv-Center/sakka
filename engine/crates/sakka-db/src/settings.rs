@@ -70,13 +70,6 @@ pub const ADMIN_BAR_STYLE: &str = "site.admin_bar_style";
 // Homepage theme (independent of default_theme)
 pub const HOMEPAGE_THEME: &str = "site.homepage_theme";
 
-// Homepage background effect (legacy, single effect — superseded by PAGE_BG_EFFECTS)
-pub const HOMEPAGE_BG_EFFECT: &str = "site.homepage_bg_effect";
-// Per-page background effects (JSON: {site: {...}, homepage: {...}, login: {...}, invitation: {...}})
-pub const PAGE_BG_EFFECTS: &str = "site.page_bg_effects";
-// Decoration image layers (JSON array of layer objects)
-pub const DECORATION_LAYERS: &str = "site.decoration_layers";
-
 // IP reputation
 pub const IP_REPUTATION_ENABLED: &str = "security.ip_reputation_enabled";
 pub const IP_REPUTATION_THRESHOLD: &str = "security.ip_reputation_threshold";
