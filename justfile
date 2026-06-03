@@ -52,6 +52,12 @@ test-scripts:
 typecheck:
     uvx basedpyright
 
+# Full dependency-safety suite (mirrors CI audit-deps): cargo deny + audit + vet + pnpm audit.
+
+# Runs every check even if one fails, so you see all complaints at once.
+audit:
+    {{python}} scripts/_audit.py
+
 # Wipes engine/public, engine/themes/default, web/dist, and the sakka-crate
 # cargo cache so the next build re-embeds scaffolds cleanly.
 
