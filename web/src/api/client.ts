@@ -702,6 +702,22 @@ export function getThemeOverrides(theme: string): Promise<ThemeOverrides> {
   return request(`/themes/${e(theme)}/overrides`)
 }
 
+export function getThemeBackground(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`)
+}
+
+export function putThemeBackground(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+}
+
+export function getThemeDecoration(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`)
+}
+
+export function putThemeDecoration(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+}
+
 // --- Theme Fonts ---
 
 export function listThemeFonts(theme: string): Promise<FontFamily[]> {

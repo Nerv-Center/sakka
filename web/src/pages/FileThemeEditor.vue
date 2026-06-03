@@ -80,8 +80,8 @@ const tv = useThemeVars(isReadOnly, editMode, previewRef)
 // --- Fonts ---
 const fonts = useThemeFonts(themeSlug, tv.currentFontVar, tv.updateCssVar)
 
-// --- Page scope (per-page bg effects, card style, decoration layers) ---
-const ps = useThemePageScope(fixtureRef, themeSlug)
+// --- Per-scope bg effects, card style, decoration layers ---
+const ps = useThemePageScope(themeSlug)
 
 // --- Token scope (token + structure overrides: site-wide / homepage / a space).
 // Only meaningful in token mode; drives which scope load/save target. ---
@@ -166,29 +166,11 @@ const pickerColor = computed(() => {
 const activeGroup = ref('colors')
 const editorRef = ref<InstanceType<typeof UiEditor> | null>(null)
 
-// --- Context-sensitive scope selector ---
-// One toolbar control: on the Background/Decoration tabs (and in file mode) it
-// drives the legacy per-page scope (bg effects + decoration); on the token tabs
-// it drives the token/structure scope. Always means "the scope of what you're
-// editing", so there's no second dropdown and it converges if the two scope
-// systems are later unified.
-const usesPageScope = computed(
-  () => !props.tokenMode || activeGroup.value === 'background' || activeGroup.value === 'decoration',
+// The toolbar always uses the unified token scope selector. File-mode themes
+// don't support per-scope bg/deco overrides, so the selector is hidden there.
+const toolbarScopeIcon = computed(
+  () => tscope.options.value.find(o => o.value === tscope.scope.value)?.icon ?? 'i-carbon-earth',
 )
-const toolbarScope = computed<string>({
-  get: () => (usesPageScope.value ? ps.pageScope.value : tscope.scope.value),
-  set: (v) => {
-    if (usesPageScope.value) ps.pageScope.value = v as typeof ps.pageScope.value
-    else tscope.scope.value = v as ThemeScope
-  },
-})
-const toolbarScopeOptions = computed<ReadonlyArray<{ label: string; value: string; icon: string }>>(
-  () => (usesPageScope.value ? ps.PAGE_SCOPE_OPTIONS : tscope.options.value),
-)
-const toolbarScopeIcon = computed(() => {
-  const opts = toolbarScopeOptions.value as ReadonlyArray<{ value: string; icon: string }>
-  return opts.find(o => o.value === toolbarScope.value)?.icon ?? 'i-carbon-earth'
-})
 
 const STRUCTURE_GROUP: UiEditorGroup = {
   key: 'structure',
@@ -324,6 +306,9 @@ const isDirty = computed(() =>
   tv.isFileDirty.value || ps.isBgDirty.value || ps.isDecoDirty.value || isStructureDirty.value,
 )
 
+// Current token scope (convenience alias for readability in the template)
+const currentScope = computed(() => tscope.scope.value)
+
 // --- Token + structure load for a scope ---
 // Re-runnable: switching the scope selector reloads the editor model against
 // that scope's resolved values + stored overrides. Structure keys are cleared
@@ -369,7 +354,7 @@ watch(() => tscope.scope.value, async (newScope, oldScope) => {
       return
     }
   }
-  await loadTokens(newScope)
+  await Promise.all([loadTokens(newScope), ps.loadForScope(newScope)])
   refreshPreview()
 })
 
@@ -383,7 +368,10 @@ const { loading } = usePageLoad(async () => {
     // Honour a `?scope=` deep link (e.g. the customization map's Edit button),
     // otherwise start site-wide. Set before `scopeReady` so the watch ignores it.
     if (route.query.scope) tscope.setScope(String(route.query.scope))
-    await loadTokens(tscope.scope.value)
+    await Promise.all([
+      loadTokens(tscope.scope.value),
+      ps.loadForScope(tscope.scope.value),
+    ])
     scopeReady = true
 
     // Fonts are file-based (FontManager uploads into the theme dir); a token
@@ -401,7 +389,7 @@ const { loading } = usePageLoad(async () => {
   }
 
   try {
-    await ps.loadFromSettings()
+    await ps.loadCardStyle()
   } catch {
     // Non-critical
   }
@@ -429,7 +417,7 @@ function save() {
     try {
       await updateThemeFile(themeSlug, 'static/style.css', tv.fileContent.value)
       tv.markSaved()
-      await ps.saveIfDirty()
+      await ps.saveForScope('default')
       await triggerBuild()
       refreshPreview()
     } finally {
@@ -468,7 +456,7 @@ function saveTokens() {
       structureValuesOriginal.value = JSON.stringify(structureValues)
     }
 
-    await ps.saveIfDirty()
+    await ps.saveForScope(tscope.scope.value)
   })
 }
 
@@ -576,16 +564,17 @@ function resetAll() {
           </button>
         </div>
 
-        <!-- Scope: token/identity scope on the token tabs, per-page scope on
-             Background/Decoration (and in file mode). -->
+        <!-- Scope: unified token scope selector (default / homepage / space.*).
+             Only shown in token mode — file-mode themes have no scope concept. -->
         <SearchSelect
-          v-model="toolbarScope"
-          :options="toolbarScopeOptions"
+          v-if="tokenMode"
+          v-model="tscope.scope.value"
+          :options="tscope.options.value"
           label-key="label"
           value-key="value"
           icon-key="icon"
           :icon="toolbarScopeIcon"
-          :placeholder="usesPageScope ? 'All pages' : 'Site-wide'"
+          placeholder="Site-wide"
           :clearable="false"
         />
       </template>
@@ -594,14 +583,12 @@ function resetAll() {
         <FixturePreview
           ref="fixtureRef"
           :theme="themeSlug"
-          :bg-effect="ps.activeBgEffectForPreview.value"
+          :bg-effect="ps.bgEffect.value.effect !== 'none' ? { ...ps.bgEffect.value, target: 'body' } : null"
           :card-style="ps.cardStyle.value"
-          :allowed-tabs="ps.scopeAllowedTabs.value"
           :deco-layers="ps.decoLayers.value"
           :bg-image="tv.previewBgImage.value"
           class="flex-1"
           @loaded="onPreviewLoaded"
-          @update:tab="ps.syncScopeFromTab"
         />
       </template>
 
@@ -682,12 +669,12 @@ function resetAll() {
           </div>
         </div>
 
-        <!-- Override / inherit indicator (background panel only) -->
-        <div v-if="activeGroup === 'background' && ps.pageScope.value !== 'site'">
+        <!-- Override / inherit indicator (background panel, non-default scope only) -->
+        <div v-if="activeGroup === 'background' && currentScope !== 'default'">
           <div v-if="ps.bgEffect.value.effect !== 'none'" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-indigo-50 ring-1 ring-indigo-200 text-xs text-indigo-700">
             <span class="flex items-center gap-1.5">
               <div class="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-              {{ ps.PAGE_SCOPE_OPTIONS.find(o => o.value === ps.pageScope.value)?.label }} override
+              {{ tscope.options.value.find(o => o.value === currentScope)?.label }} override
             </span>
             <button
               class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer text-xs underline underline-offset-2"
@@ -732,7 +719,6 @@ function resetAll() {
           :resolved-bg="tv.currentBgColor.value"
           :read-only="isReadOnly"
           :original-content-bg="tv.originalVars.value['content-bg']"
-          :auth-mode="ps.isAuthScope.value"
           :card-style="ps.cardStyle.value"
           :bg-effect="ps.bgEffect.value.effect"
           @update:content-bg="tv.updateCssVar('content-bg', $event)"
