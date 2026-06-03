@@ -405,7 +405,7 @@ export function moveMedia(from: string, to: string): Promise<{ entry: MediaEntry
   })
 }
 
-export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[] }> {
+export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[]; db_sync_error?: string }> {
   return request('/admin/media/bulk-move', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -16,7 +16,12 @@ pub struct MediaRow {
     pub is_private:   bool,
 }
 
-pub async fn upsert(pool: &Pool, row: &MediaRow) -> Result<()> {
+/// Executor-generic so callers can pass either `&Pool` (the common case) or a
+/// `&mut Transaction` to batch several writes into one commit (see `bulk_move`).
+pub async fn upsert(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    row: &MediaRow,
+) -> Result<()> {
     sqlx::query(
         &q("INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -36,7 +41,7 @@ pub async fn upsert(pool: &Pool, row: &MediaRow) -> Result<()> {
     .bind(row.uploaded_by)
     .bind(&row.backend)
     .bind(row.is_private as i64)
-    .execute(pool)
+    .execute(executor)
     .await?;
     Ok(())
 }
@@ -47,6 +52,36 @@ pub async fn find(pool: &Pool, filename: &str) -> Result<Option<MediaRow>> {
         .fetch_optional(pool)
         .await?;
     Ok(row)
+}
+
+/// Batch sibling of [`find`].  Returns a map from filename to its row for every
+/// requested filename that exists; missing filenames are simply absent.
+/// Replaces an N-query loop (`find` per filename) with one query per chunk —
+/// used by the bulk media operations (delete / download-zip / move / migrate).
+pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<String, MediaRow>> {
+    let mut out: HashMap<String, MediaRow> = HashMap::new();
+    if filenames.is_empty() {
+        return Ok(out);
+    }
+    // `filename` is the primary key — one bind per name.  Chunk well under
+    // SQLite's default 999-variable statement ceiling.
+    for chunk in filenames.chunks(500) {
+        let placeholders: Vec<String> =
+            (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let raw = format!(
+            "SELECT * FROM media WHERE filename IN ({})",
+            placeholders.join(", "),
+        );
+        let sql = q(&raw);
+        let mut query = sqlx::query_as::<_, MediaRow>(&sql);
+        for name in chunk {
+            query = query.bind(name);
+        }
+        for row in query.fetch_all(pool).await? {
+            out.insert(row.filename.clone(), row);
+        }
+    }
+    Ok(out)
 }
 
 /// Toggle the `is_private` flag for a media file by canonical filename.
@@ -148,11 +183,56 @@ pub async fn list_by_backend(pool: &Pool, backend: &str) -> Result<Vec<MediaRow>
     Ok(rows)
 }
 
-pub async fn delete(pool: &Pool, filename: &str) -> Result<()> {
+/// Executor-generic so callers can pass either `&Pool` or a `&mut Transaction`
+/// (see [`move_rows`], which batches its delete+upsert pairs into one commit).
+pub async fn delete(
+    executor: impl sqlx::Executor<'_, Database = crate::Db>,
+    filename: &str,
+) -> Result<()> {
     sqlx::query(&q("DELETE FROM media WHERE filename = $1"))
         .bind(filename)
-        .execute(pool)
+        .execute(executor)
         .await?;
+    Ok(())
+}
+
+/// Atomically migrate a batch of media rows for a bulk move.
+///
+/// For each `(old_filename, new_row)` pair the old row is deleted and the new
+/// row upserted, all inside **one transaction** — turning the `2 × N`
+/// individually-committed writes a naïve loop would issue into a single commit.
+/// (The executor-generic [`delete`]/[`upsert`] above are what let this reuse
+/// them against the transaction handle.)
+///
+/// The batch is all-or-nothing: on the first failing statement the `?` returns,
+/// dropping the transaction and rolling back every prior migration, and the
+/// returned error carries the stage and filename that failed (via `anyhow`
+/// context) so the caller can log something actionable. An empty input is a
+/// no-op and opens no transaction.
+pub async fn move_rows(pool: &Pool, moves: &[(String, MediaRow)]) -> Result<()> {
+    use anyhow::Context;
+
+    if moves.is_empty() {
+        return Ok(());
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .context("opening transaction for media bulk-move")?;
+
+    for (old_filename, new_row) in moves {
+        delete(&mut *tx, old_filename)
+            .await
+            .with_context(|| format!("removing old media row '{old_filename}'"))?;
+        upsert(&mut *tx, new_row)
+            .await
+            .with_context(|| format!("writing moved media row '{}'", new_row.filename))?;
+    }
+
+    tx.commit()
+        .await
+        .context("committing media bulk-move")?;
     Ok(())
 }
 
@@ -266,6 +346,93 @@ mod tests {
         upsert(&pool, &row).await.unwrap();
         let all = list(&pool, 1000, 0).await.unwrap();
         assert_eq!(all.len(), 1);
+    }
+
+    /// The batched lookup must agree with N individual `find` calls: every
+    /// existing filename maps to its row, missing filenames are omitted.  Locks
+    /// the contract that lets the bulk media handlers collapse a per-file N+1.
+    #[tokio::test]
+    async fn test_find_many_matches_per_file_find() {
+        let pool = init_in_memory().await.unwrap();
+        for name in ["a.png", "b.png", "c.png"] {
+            upsert(&pool, &make_row(name)).await.unwrap();
+        }
+
+        let requested = vec![
+            "a.png".to_string(),
+            "b.png".to_string(),
+            "missing.png".to_string(),
+        ];
+        let map = find_many(&pool, &requested).await.unwrap();
+
+        assert_eq!(map.len(), 2, "only existing files present");
+        for name in &requested {
+            let single = find(&pool, name).await.unwrap();
+            assert_eq!(map.get(name).map(|r| r.filename.clone()), single.map(|r| r.filename));
+        }
+        assert_eq!(map.get("a.png").unwrap().backend, "local");
+        assert!(!map.contains_key("missing.png"));
+    }
+
+    /// Empty input returns an empty map without issuing a query.
+    #[tokio::test]
+    async fn test_find_many_empty_input() {
+        let pool = init_in_memory().await.unwrap();
+        let map = find_many(&pool, &[]).await.unwrap();
+        assert!(map.is_empty());
+    }
+
+    /// `upsert`/`delete` accept a `&mut Transaction`, so a batch of row
+    /// migrations commits atomically in one transaction — the path `bulk_move`
+    /// uses to collapse 2N auto-commits into one.  Verifies both commit (the
+    /// changes land) and rollback-on-drop (no partial state leaks).
+    #[tokio::test]
+    async fn test_upsert_delete_via_transaction_commit_and_rollback() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row("old.png")).await.unwrap();
+
+        // Commit path: migrate old.png → new.png inside one transaction.
+        let mut tx = pool.begin().await.unwrap();
+        delete(&mut *tx, "old.png").await.unwrap();
+        upsert(&mut *tx, &make_row("new.png")).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(find(&pool, "old.png").await.unwrap().is_none(), "old removed after commit");
+        assert!(find(&pool, "new.png").await.unwrap().is_some(), "new present after commit");
+
+        // Rollback path: a dropped (uncommitted) transaction leaves no trace.
+        let mut tx = pool.begin().await.unwrap();
+        delete(&mut *tx, "new.png").await.unwrap();
+        upsert(&mut *tx, &make_row("ghost.png")).await.unwrap();
+        drop(tx); // no commit → rollback
+        assert!(find(&pool, "new.png").await.unwrap().is_some(), "delete rolled back");
+        assert!(find(&pool, "ghost.png").await.unwrap().is_none(), "insert rolled back");
+    }
+
+    /// `move_rows` migrates every pair atomically: old rows gone, new rows
+    /// present, after a single commit (the write half of `bulk_move`).
+    #[tokio::test]
+    async fn test_move_rows_migrates_batch_atomically() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row("a.png")).await.unwrap();
+        upsert(&pool, &make_row("b.png")).await.unwrap();
+
+        let moves = vec![
+            ("a.png".to_string(), make_row("space/a.png")),
+            ("b.png".to_string(), make_row("space/b.png")),
+        ];
+        move_rows(&pool, &moves).await.unwrap();
+
+        assert!(find(&pool, "a.png").await.unwrap().is_none(), "old a removed");
+        assert!(find(&pool, "b.png").await.unwrap().is_none(), "old b removed");
+        assert!(find(&pool, "space/a.png").await.unwrap().is_some(), "new a present");
+        assert!(find(&pool, "space/b.png").await.unwrap().is_some(), "new b present");
+    }
+
+    /// Empty input is a no-op and opens no transaction.
+    #[tokio::test]
+    async fn test_move_rows_empty_is_noop() {
+        let pool = init_in_memory().await.unwrap();
+        move_rows(&pool, &[]).await.unwrap();
     }
 
     #[tokio::test]

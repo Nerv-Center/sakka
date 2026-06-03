@@ -546,13 +546,18 @@ pub async fn bulk_delete(
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
 
+    // Resolve every file's backend in one query instead of a `find` per file.
+    // Lenient on read error (empty map → default backend), matching the prior
+    // per-file `.ok().flatten()` best-effort behaviour.
+    let rows = sakka_db::media::find_many(&state.pool, &body.filenames)
+        .await
+        .unwrap_or_default();
+
     for filename in &body.filenames {
         // Look up which backend holds this file
-        let backend_name = sakka_db::media::find(&state.pool, filename)
-            .await
-            .ok()
-            .flatten()
-            .map(|r| r.backend)
+        let backend_name = rows
+            .get(filename)
+            .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
         let Some(media_backend) = state.backend(&backend_name) else {
             failed.push(BulkDeleteFailure {
@@ -613,12 +618,15 @@ pub async fn download_zip(
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
 
+    // Resolve every file's backend in one query instead of a `find` per file.
+    let rows = sakka_db::media::find_many(&state.pool, &body.filenames)
+        .await
+        .unwrap_or_default();
+
     for filename in &body.filenames {
-        let backend_name = sakka_db::media::find(&state.pool, filename)
-            .await
-            .ok()
-            .flatten()
-            .map(|r| r.backend)
+        let backend_name = rows
+            .get(filename)
+            .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
         let media_backend = state.backend(&backend_name)
             .ok_or_else(|| ApiError::internal(format!("Backend '{}' not found", backend_name)))?;

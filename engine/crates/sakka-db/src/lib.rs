@@ -43,6 +43,14 @@ pub type Pool = sqlx::SqlitePool;
 #[cfg(feature = "postgres")]
 pub type Pool = sqlx::PgPool;
 
+/// Database backend marker — compile-time selected.  Used as the
+/// `Database` bound on executor-generic helpers so they accept either a
+/// `&Pool` or a `&mut Transaction` (lets callers batch writes atomically).
+#[cfg(feature = "sqlite")]
+pub type Db = sqlx::Sqlite;
+#[cfg(feature = "postgres")]
+pub type Db = sqlx::Postgres;
+
 /// Database row type — compile-time selected.
 #[cfg(feature = "sqlite")]
 pub type Row = sqlx::sqlite::SqliteRow;

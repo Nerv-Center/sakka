@@ -576,7 +576,11 @@ async function executeBulkMove() {
     bulkSelected.value = new Set()
     selectMode.value = false
     showBulkMoveModal.value = false
-    if (result.failed.length > 0) {
+    if (result.db_sync_error) {
+      // Files moved on disk but the DB update failed — the table is now out of
+      // sync. Surface this distinctly; it needs a resync, not a retry.
+      error.value = result.db_sync_error
+    } else if (result.failed.length > 0) {
       error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0].error}`
     }
   } catch (e: unknown) {

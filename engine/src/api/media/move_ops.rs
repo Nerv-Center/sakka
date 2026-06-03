@@ -42,6 +42,12 @@ pub struct BulkMoveRequest {
 pub struct BulkMoveResponse {
     pub moved: Vec<BulkMoveEntry>,
     pub failed: Vec<BulkDeleteFailure>,
+    /// Set only when the on-disk renames succeeded but the follow-up database
+    /// update did not. The media table is then out of sync with storage and
+    /// needs a resync; the string is an operator-facing description of what
+    /// failed. Omitted from the JSON entirely on full success.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub db_sync_error: Option<String>,
 }
 
 /// Update all content references when a media file is moved/renamed.
@@ -243,6 +249,17 @@ pub async fn bulk_move(
 
     let mut moved = Vec::new();
     let mut failed = Vec::new();
+    // DB row migrations (old filename → new row) deferred until after the rename
+    // loop so they commit in a single transaction rather than holding a write
+    // lock across the slow filesystem/object-store rename I/O.
+    let mut db_moves: Vec<(String, sakka_db::media::MediaRow)> = Vec::new();
+
+    // Resolve every file's current row in one query instead of a `find` per
+    // file.  Lenient on read error (empty map → default backend), matching the
+    // prior per-file `.ok().flatten()` best-effort behaviour.
+    let rows = sakka_db::media::find_many(&state.pool, &body.filenames)
+        .await
+        .unwrap_or_default();
 
     for filename in &body.filenames {
         // Extract just the base filename (strip any existing space prefix)
@@ -261,7 +278,7 @@ pub async fn bulk_move(
         }
 
         // Look up which backend holds this file
-        let db_row = sakka_db::media::find(&state.pool, filename).await.ok().flatten();
+        let db_row = rows.get(filename).cloned();
         let backend_name = db_row.as_ref()
             .map(|r| r.backend.clone())
             .unwrap_or_else(|| state.default_backend.clone());
@@ -275,12 +292,9 @@ pub async fn bulk_move(
 
         match media_backend.rename(filename, &new_name).await {
             Ok(_entry) => {
-                // Update DB
+                // Defer the DB row migration to the single post-loop transaction.
                 if let Some(old_row) = db_row {
-                    if let Err(e) = sakka_db::media::delete(&state.pool, filename).await {
-                        eprintln!("DB delete failed during bulk move for {}: {}", filename, e);
-                    }
-                    if let Err(e) = sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+                    db_moves.push((filename.clone(), sakka_db::media::MediaRow {
                         filename:     new_name.clone(),
                         content_type: old_row.content_type,
                         size:         old_row.size,
@@ -289,9 +303,7 @@ pub async fn bulk_move(
                         uploaded_by:  old_row.uploaded_by,
                         backend:      old_row.backend,
                         is_private:   old_row.is_private,
-                    }).await {
-                        eprintln!("DB upsert failed during bulk move for {}: {}", new_name, e);
-                    }
+                    }));
                 }
                 moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
             }
@@ -304,6 +316,32 @@ pub async fn bulk_move(
         }
     }
 
+    // Apply every DB row migration in one transaction (one commit instead of
+    // 2N auto-committed writes).  The files have already been renamed on disk,
+    // so a DB failure cannot fail the request — but it does leave the media
+    // table out of sync with storage.  We therefore log it loudly and report it
+    // back to the caller (`db_sync_error`) so an operator can run a resync,
+    // rather than letting the divergence pass silently.
+    let mut db_sync_error = None;
+    if !db_moves.is_empty() {
+        if let Err(e) = sakka_db::media::move_rows(&state.pool, &db_moves).await {
+            // `{:#}` walks the full anyhow context chain (stage + filename).
+            let detail = format!("{e:#}");
+            tracing::error!(
+                renamed_on_disk = db_moves.len(),
+                "bulk move: database row migration failed and was rolled back; \
+                 {} file(s) are renamed on disk but the media table is now out \
+                 of sync (resync needed): {detail}",
+                db_moves.len(),
+            );
+            db_sync_error = Some(format!(
+                "{} file(s) were moved on disk but the media database could not \
+                 be updated: {detail}. Run a media resync to reconcile.",
+                db_moves.len(),
+            ));
+        }
+    }
+
     // Update content references for all successfully moved files in one pass
     if !moved.iter().all(|m| m.from == m.to) {
         let proj = state.project_dir.clone();
@@ -313,7 +351,7 @@ pub async fn bulk_move(
             .ok();
     }
 
-    Ok(Json(BulkMoveResponse { moved, failed }))
+    Ok(Json(BulkMoveResponse { moved, failed, db_sync_error }))
 }
 
 // ── Backend migration ────────────────────────────────────────────────────────
@@ -370,16 +408,16 @@ pub async fn migrate(
         sakka_db::media::list_by_backend(&state.pool, &body.source).await
             .map_err(|e| ApiError::internal(format!("Failed to list files: {e}")))?
     } else {
-        let mut rows = Vec::new();
-        for name in &body.filenames {
-            if let Some(row) = sakka_db::media::find(&state.pool, name).await
-                .map_err(|e| ApiError::internal(format!("DB lookup failed: {e}")))?
-                && row.backend == body.source {
-                    rows.push(row);
-                }
-                // If file is on a different backend, it's silently skipped
-        }
-        rows
+        // One query for all requested filenames instead of a `find` per name.
+        let found = sakka_db::media::find_many(&state.pool, &body.filenames).await
+            .map_err(|e| ApiError::internal(format!("DB lookup failed: {e}")))?;
+        // Preserve request order; keep only rows actually on the source backend.
+        // Files missing or on a different backend are silently skipped.
+        body.filenames.iter()
+            .filter_map(|name| found.get(name))
+            .filter(|row| row.backend == body.source)
+            .cloned()
+            .collect()
     };
 
     // Dry-run: just report what would be migrated
