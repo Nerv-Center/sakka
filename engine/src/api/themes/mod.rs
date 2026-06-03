@@ -1,3 +1,4 @@
+mod appearance;
 pub mod fonts;
 mod structure;
 pub mod tokens;
@@ -24,6 +25,8 @@ pub use fonts::{font_meta_from_filename, list_fonts, upload_font, delete_font};
 pub use tokens::{get_manifest, get_overrides, get_tokens, put_tokens, scope_tokens_css};
 // Per-scope structural-variant customization handlers.
 pub use structure::{get_structure, put_structure};
+// Per-scope appearance (background + decoration) handlers.
+pub use appearance::{get_background, put_background, get_decoration, put_decoration};
 // Theme export / import (download a theme as a zip, install one from a zip).
 pub use transfer::{export, import};
 
