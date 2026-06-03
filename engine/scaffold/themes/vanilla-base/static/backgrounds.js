@@ -11,8 +11,9 @@
 //
 // 2. Auto-init from per-page config (injected by builder from theme settings):
 //   <script src="/static/bg-config.js"></script>
-//   Sets window.__sakka_bg_scopes with site/homepage/posts scopes.
-//   Page type detected from body class: .page-home, .page-post, etc.
+//   Sets window.__sakka_bg_scopes as a scope-keyed object dispatched off
+//   <body data-scope>. Scope values: "default", "homepage", "space.<slug>".
+//   Falls back to the "default" scope when the page's scope has no entry.
 //
 // Supported effects: starfield, topographic, camouflage, lava, prism,
 //   mondrian, grain, pappi
@@ -95,13 +96,10 @@
   var legacy = window.__sakka_bg;
 
   if (scopes) {
-    // Pick most specific scope: page-home → homepage, page-post → posts, else → site
-    var body = document.body;
-    var scope = 'site';
-    if (body.classList.contains('page-home')) scope = 'homepage';
-    else if (body.classList.contains('page-post')) scope = 'posts';
-    var cfg = scopes[scope] || scopes['site'];
-    if (cfg && cfg.effect) {
+    var SUPPORTED = ['starfield', 'topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi'];
+    var scope = document.body.getAttribute('data-scope') || 'default';
+    var cfg = scopes[scope] || scopes['default'];
+    if (cfg && cfg.effect && cfg.effect !== 'none' && SUPPORTED.indexOf(cfg.effect) !== -1) {
       var target = document.querySelector(cfg.target || 'body');
       if (target) {
         target.classList.add('sakka-bg-' + cfg.effect);

@@ -3,6 +3,10 @@
 // Reads window.__sakka_deco_layers (injected by builder from theme settings)
 // and creates DOM elements for each layer.
 //
+// window.__sakka_deco_layers is a scope-keyed object:
+//   { "default": [...layers], "homepage": [...], "space.blog": [...] }
+// The scope is read from <body data-scope>; falls back to "default".
+//
 // Layer types:
 //   - wallpaper: fills background via a div with background-image CSS
 //   - floating: absolute-positioned image (character illustration, ornament)
@@ -15,8 +19,10 @@
 (function () {
   'use strict';
 
-  var layers = window.__sakka_deco_layers;
-  if (!layers || !Array.isArray(layers) || layers.length === 0) return;
+  var decoMap = window.__sakka_deco_layers || {};
+  var scope = document.body.getAttribute('data-scope') || 'default';
+  var layers = decoMap[scope] || decoMap['default'] || [];
+  if (!Array.isArray(layers) || layers.length === 0) return;
 
   // Film filter presets (grain layer can apply these to the page background)
   var FILM_PRESETS = {

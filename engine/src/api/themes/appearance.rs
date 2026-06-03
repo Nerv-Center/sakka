@@ -174,6 +174,58 @@ pub async fn put_decoration(
     put_appearance(&s, &a, &name, &q.scope, DECORATION_KEY, b).await
 }
 
+/// Build a scope-keyed, theme-aware map for the static build.
+///
+/// For each renderable scope (`default`, `homepage`, and `space.<slug>` for
+/// every space row in the DB), the theme assigned to that scope (falling back to
+/// the site default) is looked up, and `resolve_appearance` is called for that
+/// theme + scope. Only entries with a real effect (background) or a non-empty
+/// array (decoration) are included — `none`/null values are filtered out.
+///
+/// `key` must be `BACKGROUND_KEY` or `DECORATION_KEY`.
+pub(crate) async fn resolve_scope_map(
+    pool: &sakka_db::Pool,
+    themes_dir: &Path,
+    key: &str,
+) -> anyhow::Result<serde_json::Map<String, Value>> {
+    let assigned: std::collections::HashMap<String, String> =
+        sakka_db::theme_assignments::get_all(pool)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+    let default_theme = sakka_db::theme_assignments::get_default(pool)
+        .await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
+
+    let mut scopes = vec!["default".to_string(), "homepage".to_string()];
+    for r in sakka_db::spaces::list(pool).await.unwrap_or_default() {
+        scopes.push(format!("space.{}", r.slug));
+    }
+
+    let mut out = serde_json::Map::new();
+    for scope in scopes {
+        let theme = assigned
+            .get(&scope)
+            .cloned()
+            .unwrap_or_else(|| default_theme.clone());
+        let v = resolve_appearance(pool, themes_dir, &theme, &scope, key).await?;
+        let keep = match key {
+            BACKGROUND_KEY => v
+                .get("effect")
+                .and_then(|e| e.as_str())
+                .map(|e| e != "none")
+                .unwrap_or(false),
+            DECORATION_KEY => v.as_array().map(|a| !a.is_empty()).unwrap_or(false),
+            _ => false,
+        };
+        if keep {
+            out.insert(scope, v);
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,5 +296,63 @@ mod tests {
             "space wins"
         );
         assert!(v.get("stars").is_none(), "whole-object replace, not merge");
+    }
+
+    fn write_terminal_theme(themes: &std::path::Path) {
+        let t = themes.join("terminal");
+        std::fs::create_dir_all(&t).unwrap();
+        // terminal ships effect = "none" so its scopes should be excluded
+        std::fs::write(
+            t.join("theme.toml"),
+            "name = \"Terminal\"\n\n[background]\neffect = \"none\"\n",
+        )
+        .unwrap();
+    }
+
+    fn space_row(slug: &str) -> sakka_db::spaces::SpaceRow {
+        sakka_db::spaces::SpaceRow {
+            slug: slug.to_string(),
+            name: slug.to_string(),
+            description: None,
+            theme: None,
+            space_type: "blog".to_string(),
+            layout: None,
+            sections_json: None,
+            cover: None,
+            cover_display: None,
+            cover_remix_id: None,
+            visibility: "public".to_string(),
+            default_visibility: None,
+            default_license: None,
+            sort_order: 0,
+            backend_name: None,
+            git_remote: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn resolve_scope_map_theme_aware_filters_none() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme(&themes);        // cosmos: effect = "starfield"
+        write_terminal_theme(&themes); // terminal: effect = "none"
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // cosmos is the site default (→ "default" and "homepage" scopes use it).
+        sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
+        // The "kernel" space is assigned the terminal theme (effect = none → excluded).
+        sakka_db::theme_assignments::set(&pool, "space.kernel", "terminal").await.unwrap();
+        sakka_db::spaces::insert(&pool, &space_row("kernel")).await.unwrap();
+
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
+
+        // "default" scope → cosmos → starfield → included
+        assert!(map.contains_key("default"), "default (cosmos/starfield) should be included");
+        assert_eq!(
+            map["default"].get("effect").and_then(|e| e.as_str()),
+            Some("starfield"),
+        );
+        // "space.kernel" → terminal → none → excluded
+        assert!(!map.contains_key("space.kernel"), "terminal/none should be excluded");
     }
 }

@@ -1493,11 +1493,12 @@ pub async fn build_async(
     }
     write_custom_js(&output_dir, &js_block).await?;
 
-    // Inject homepage background effect config into index.html
-    inject_bg_effect(&output_dir, &pool).await?;
+    // Inject per-scope background effect config into all HTML pages
+    let themes_dir = project_dir.join("themes");
+    inject_bg_effect(&output_dir, &pool, &themes_dir).await?;
 
-    // Inject decoration layer config into all HTML pages
-    inject_deco_layers(&output_dir, &pool).await?;
+    // Inject per-scope decoration layer config into all HTML pages
+    inject_deco_layers(&output_dir, &pool, &themes_dir).await?;
 
     // Inject analytics script into all HTML pages (only if feature enabled)
     #[cfg(feature = "analytics")]
@@ -1611,54 +1612,30 @@ fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Read per-page background effect configs from DB, write a combined
-/// config script, and inject it into every HTML page.
-///
-/// backgrounds.js picks the right scope at runtime based on body class:
-///   `.page-home` → homepage scope, `.page-post` → posts scope,
-///   fallback → site scope.
-async fn inject_bg_effect(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    // Read bg effects from theme_configs (scope=style, key=bg_effects)
-    let theme = sakka_db::theme_assignments::get_default(pool)
-        .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
-    let effects: serde_json::Value = match sakka_db::theme_configs::get(pool, &theme, "style", "bg_effects").await? {
-        Some(v) => v,
-        None => return Ok(()),
-    };
+/// Resolve per-scope background configs (theme-aware) and inject into all HTML
+/// pages. Each scope resolves against the theme assigned to it. The client JS
+/// dispatches off `<body data-scope>` at runtime.
+async fn inject_bg_effect(
+    output_dir: &Path,
+    pool: &sakka_db::Pool,
+    themes_dir: &Path,
+) -> Result<()> {
+    use crate::api::themes::appearance::{resolve_scope_map, BACKGROUND_KEY};
 
-    // Build combined config: scope → {effect, target, ...}
-    // Body classes: page-home → homepage, page-post → posts, else → site
-    let scopes = [
-        ("site",     "body"),
-        ("homepage", ".page-home"),
-        ("posts",    ".page-post"),
-    ];
-
-    let mut combined = serde_json::Map::new();
-    for (key, target) in scopes {
-        let Some(cfg) = effects.get(key) else { continue };
-        if cfg.get("effect").and_then(|e| e.as_str()).unwrap_or("none") == "none" {
-            continue;
-        }
-        let mut merged = cfg.clone();
-        if let Some(obj) = merged.as_object_mut() {
-            obj.insert("target".to_string(), serde_json::Value::String(target.to_string()));
-        }
-        combined.insert(key.to_string(), merged);
-    }
-
-    if combined.is_empty() {
+    let map: serde_json::Map<String, serde_json::Value> =
+        resolve_scope_map(pool, themes_dir, BACKGROUND_KEY).await?;
+    if map.is_empty() {
         return Ok(());
     }
+
+    let js_content = format!(
+        "window.__sakka_bg_scopes={};",
+        serde_json::to_string(&serde_json::Value::Object(map)).unwrap_or_default(),
+    );
 
     // Write one combined config file (CSP-safe external script)
     let static_dir = output_dir.join("static");
     tokio::fs::create_dir_all(&static_dir).await?;
-    let js_content = format!(
-        "window.__sakka_bg_scopes={};",
-        serde_json::to_string(&combined).unwrap_or_default(),
-    );
     tokio::fs::write(static_dir.join("bg-config.js"), &js_content).await?;
 
     // Inject into every HTML file in the output tree
@@ -1691,29 +1668,32 @@ async fn inject_script_into_all_html(dir: &Path, script_tag: &str) -> Result<()>
     Ok(())
 }
 
-/// Read decoration layer configs from DB and inject into all HTML pages
-/// so decorations.js can create the DOM elements at runtime.
-async fn inject_deco_layers(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    let theme = sakka_db::theme_assignments::get_default(pool)
-        .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
-    let layers = sakka_db::theme_configs::get(pool, &theme, "style", "decoration_layers").await?;
-    let raw = match layers {
-        Some(v) => {
-            let s = v.to_string();
-            if s == "[]" || s.is_empty() { return Ok(()); }
-            s
-        }
-        None => return Ok(()),
-    };
+/// Resolve per-scope decoration layer configs (theme-aware) and inject into all
+/// HTML pages. The client JS dispatches off `<body data-scope>` at runtime.
+/// `window.__sakka_deco_layers` is now a scope-keyed object (`{ scope: [layers…] }`)
+/// rather than a flat array.
+async fn inject_deco_layers(
+    output_dir: &Path,
+    pool: &sakka_db::Pool,
+    themes_dir: &Path,
+) -> Result<()> {
+    use crate::api::themes::appearance::{resolve_scope_map, DECORATION_KEY};
+
+    let map: serde_json::Map<String, serde_json::Value> =
+        resolve_scope_map(pool, themes_dir, DECORATION_KEY).await?;
+    if map.is_empty() {
+        return Ok(());
+    }
+
+    let js_content = format!(
+        "window.__sakka_deco_layers={};",
+        serde_json::to_string(&serde_json::Value::Object(map)).unwrap_or_default(),
+    );
 
     // Write to external JS file (avoids CSP inline-script violations)
     let static_dir = output_dir.join("static");
     tokio::fs::create_dir_all(&static_dir).await?;
-    tokio::fs::write(
-        static_dir.join("deco-config.js"),
-        format!("window.__sakka_deco_layers={};", raw),
-    ).await?;
+    tokio::fs::write(static_dir.join("deco-config.js"), &js_content).await?;
 
     let script_tag = r#"<script src="/static/deco-config.js"></script>"#;
     for entry in walkdir::WalkDir::new(output_dir)

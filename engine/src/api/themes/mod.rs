@@ -1,4 +1,4 @@
-mod appearance;
+pub(crate) mod appearance;
 pub mod fonts;
 mod structure;
 pub mod tokens;
