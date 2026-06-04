@@ -81,6 +81,14 @@ pub struct ThemeManifest {
     /// The theme's default decoration layers (ordered list), or None.
     #[serde(default)]
     pub decoration: Option<serde_json::Value>,
+
+    /// CSS-extension slot exposure: maps a standard catalog slot id (e.g.
+    /// `"card"`) to the CSS selector of this theme's matching container. A theme
+    /// exposes a catalog slot for addons by mapping it here; scoped addon CSS is
+    /// then bound under that selector (the catalog default is used for slots a
+    /// theme doesn't remap). An empty map means the theme exposes no slots.
+    #[serde(default)]
+    pub slots: BTreeMap<String, String>,
 }
 
 /// One editable token: which control the editor renders and its constraints.
@@ -313,6 +321,13 @@ impl ThemeManifest {
     /// [`DEFAULT_TOKENS_FILE`] when unset).
     pub fn tokens_file(&self) -> &str {
         self.tokens.as_deref().unwrap_or(DEFAULT_TOKENS_FILE)
+    }
+
+    /// The container selector this theme maps a catalog slot to, if it exposes
+    /// that slot. Returns `None` when the theme doesn't remap the slot — the
+    /// caller then falls back to the catalog default container.
+    pub fn slot_container(&self, slot_id: &str) -> Option<&str> {
+        self.slots.get(slot_id).map(String::as_str)
     }
 
     /// The JSON Schema for the manifest format, derived from these types.
@@ -867,6 +882,30 @@ position = "tl"
         let m: ThemeManifest = toml::from_str("name = \"Bare\"\n").expect("parse");
         assert!(m.background.is_none());
         assert!(m.decoration.is_none());
+    }
+
+    #[test]
+    fn manifest_parses_slot_container_mappings() {
+        let toml = r##"
+name = "Terminal"
+
+[slots]
+card = ".term-card"
+page-background = ".crt-screen"
+"##;
+        let m: ThemeManifest = toml::from_str(toml).expect("parse");
+        assert_eq!(m.slot_container("card"), Some(".term-card"));
+        assert_eq!(m.slot_container("page-background"), Some(".crt-screen"));
+        // An exposed-elsewhere catalog slot the theme doesn't remap → None, so
+        // the caller falls back to the catalog default container.
+        assert_eq!(m.slot_container("masthead"), None);
+    }
+
+    #[test]
+    fn manifest_without_slots_exposes_none() {
+        let m: ThemeManifest = toml::from_str("name = \"Bare\"\n").expect("parse");
+        assert!(m.slots.is_empty());
+        assert_eq!(m.slot_container("card"), None);
     }
 
     #[test]
