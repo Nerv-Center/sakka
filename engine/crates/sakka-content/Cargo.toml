@@ -28,7 +28,10 @@ image        = { version = "0.25", default-features = false, features = ["png", 
 regex        = "1"
 ammonia      = "4"
 schemars     = "1"
-lightningcss = { version = "1.0.0-alpha.71", default-features = false, features = ["visitor"] }
+
+# The sandboxed-CSS scanner, extracted into its own crate (lean lightningcss
+# tree, isolated test binary, clean security boundary).
+sakka-css    = { path = "../sakka-css" }
 
 [dev-dependencies]
 proptest = "1"

@@ -12,8 +12,8 @@
 //! slice); until then [`scan_for_slot`] uses the catalog default.
 
 use crate::css_addon::Addon;
-use crate::css_scan::{scan, ScanContext, ScanResult};
 use crate::render::tokens::is_safe_css_value;
+use sakka_css::{scan, ScanContext, ScanResult};
 
 /// A catalog slot: one decoratable region.
 #[derive(Debug, Clone, Copy)]
@@ -76,7 +76,7 @@ pub fn slot(id: &str) -> Option<&'static Slot> {
 }
 
 /// Scan an addon's CSS for a named catalog slot: resolve the slot's container
-/// selector, then run the [`scan`](crate::css_scan::scan) sandbox bound under
+/// selector, then run the [`scan`](sakka_css::scan) sandbox bound under
 /// it.
 ///
 /// `container_override` lets a theme supply its own container selector for the

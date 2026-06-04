@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "engine",
     "engine/crates/sakka-auth",
+    "engine/crates/sakka-css",
     "engine/crates/sakka-db",
     "engine/crates/sakka-content",
     "engine/crates/sakka-git",

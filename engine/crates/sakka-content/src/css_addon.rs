@@ -5,7 +5,7 @@
 //! ```text
 //! <id>/
 //!   addon.toml   # manifest: name, target slots, exposed params, meta
-//!   style.css    # the authored effect CSS (validated + scoped by css_scan)
+//!   style.css    # the authored effect CSS (validated + scoped by sakka-css)
 //!   assets/      # optional bundled media, served from the user's media origin
 //! ```
 //!
@@ -95,7 +95,7 @@ pub struct Addon {
     /// Parsed manifest (defaults when no `addon.toml` is present).
     pub manifest: AddonManifest,
     /// Raw authored CSS from `style.css` — not yet validated or scoped; pass it
-    /// through `css_scan`/`css_slots::scan_for_slot` before serving.
+    /// through `sakka_css`/`css_slots::scan_for_slot` before serving.
     pub css: String,
 }
 

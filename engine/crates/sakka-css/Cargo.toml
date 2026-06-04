@@ -1,0 +1,17 @@
+[package]
+name    = "sakka-css"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "sakka_css"
+path = "src/lib.rs"
+
+[dependencies]
+# The only dependency: a typed CSS AST + Visitor. default-features = false +
+# the `visitor` feature keeps the tree minimal (no nodejs/bundler/rayon/...).
+lightningcss = { version = "1.0.0-alpha.71", default-features = false, features = ["visitor"] }
