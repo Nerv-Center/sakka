@@ -1,0 +1,36 @@
+/* CRT Screen — a phosphor-monitor backdrop for the page-background slot.
+
+   It decorates the slot container's own pseudo-elements (`&::before` /
+   `&::after`), so the effect sits with the page backdrop, behind all content:
+     - ::before  a soft edge vignette
+     - ::after   faint horizontal scanlines
+
+   Parameters arrive as custom properties on the slot container (injected from
+   the placement). Each var() carries the same default as the manifest, so the
+   addon still renders if a value is ever dropped by the safety gate. */
+
+&::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 55%,
+    rgba(0, 0, 0, var(--vignette, 0.35)) 100%
+  );
+}
+
+&::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, var(--scanline, 0.12)) 0,
+    rgba(0, 0, 0, var(--scanline, 0.12)) 1px,
+    transparent 1px,
+    transparent var(--gap, 3px)
+  );
+}

@@ -19,7 +19,7 @@
     {% block head %}{% endblock %}
 </head>
 <body data-scope="{{ page_scope | default(value='default') }}"{% block body_class %}{% endblock %}{{ structure_attrs | safe }}>
-<div class="page-bg" aria-hidden="true"></div>
+<div class="page-bg sakka-page" aria-hidden="true"></div>
 <svg xmlns="http://www.w3.org/2000/svg"
      style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
   <filter id="sp-pixelate" x="0%" y="0%" width="100%" height="100%"
@@ -40,7 +40,7 @@
     <feMorphology operator="dilate" radius="5"/>
   </filter>
 </svg>
-    <header class="site-header">
+    <header class="site-header sakka-site-header">
     <nav class="site-nav">
         <button class="nav-toggle" aria-label="Menu" aria-expanded="false">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
@@ -83,11 +83,11 @@
     </nav>
     </header>
     <main>
-        <div class="content-wrap">
+        <div class="content-wrap sakka-content">
         {% block content %}{% endblock %}
         </div>
     </main>
-    <footer class="site-footer">
+    <footer class="site-footer sakka-site-footer">
         <div class="footer-wrap">
         {% if site.footer_text %}
         <p class="footer-custom">{{ site.footer_text }}</p>

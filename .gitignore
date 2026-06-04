@@ -52,6 +52,7 @@ docs/*
 engine/content/
 engine/themes/
 engine/public/
+engine/addons/
 engine/media/
 engine/.trash/
 engine/sakka.toml

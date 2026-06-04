@@ -1,0 +1,25 @@
+name = "CRT Screen"
+
+# The page-background slot — this addon paints the full-page backdrop, so it is
+# offered only where that slot is exposed.
+slots = ["page-background"]
+
+# Exposed parameters. The editor renders one control per entry; the authored CSS
+# reads each as a custom property (with a matching var() fallback, so the addon
+# still works if a value is ever dropped by the safety gate).
+[params.vignette]
+label = "Vignette strength"
+default = "0.35"
+
+[params.scanline]
+label = "Scanline strength"
+default = "0.12"
+
+[params.gap]
+label = "Scanline gap"
+default = "3px"
+
+[meta]
+author = "Sakka"
+version = "1.0.0"
+description = "Phosphor-monitor backdrop: an edge vignette and faint scanlines."

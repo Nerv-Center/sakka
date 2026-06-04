@@ -403,6 +403,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             tracing::warn!("Failed to restore built-in theme (non-fatal): {}", e);
         }
 
+        // Likewise restore the built-in addon packages, so newly-shipped or
+        // bug-fixed built-ins reach existing sites on upgrade. User-authored
+        // addons are left untouched.
+        if let Err(e) = crate::commands::restore_builtin_addons(&project_dir) {
+            tracing::warn!("Failed to restore built-in addons (non-fatal): {}", e);
+        }
+
         // Write sakka.typ stub so tinymist can resolve `#import "sakka.typ"`.
         // Uses the LSP-specific stub (no html.elem calls) so tinymist can
         // fully analyze function signatures for type checking and diagnostics.

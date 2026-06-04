@@ -263,4 +263,32 @@ mod tests {
         assert!(r.rejected, "a malicious addon is still rejected through scan_placement");
         assert!(r.scoped_css.is_none());
     }
+
+    /// The shipped CRT-screen addon must scan clean through the real placement
+    /// path. Beyond guarding the built-in itself, this pins down that an addon
+    /// may decorate its *slot container* via a top-level `&::before` / `&::after`
+    /// — i.e. that a leading nesting selector survives the scanner's first
+    /// (pre-scope) parse. A regression here means the built-in serves nothing.
+    #[test]
+    fn shipped_crt_screen_addon_scans_clean() {
+        let addons_root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/addons");
+        let addon = crate::css_addon::load_from_root(&addons_root, "crt-screen")
+            .expect("the shipped crt-screen addon package must load");
+        assert_eq!(addon.manifest.slots, vec!["page-background"]);
+
+        let r = scan_placement(&addon, "page-background", None, &serde_json::json!({}))
+            .expect("page-background is a known slot");
+        assert!(!r.rejected, "shipped addon must pass the sandbox: {:?}", r.findings);
+        let css = r.scoped_css.expect("a clean scan yields scoped CSS");
+
+        // Bound under the page-background container, with the manifest defaults
+        // injected so the addon's var() references resolve, and both backdrop
+        // layers (vignette + scanlines) carried through.
+        assert!(css.contains(".sakka-page"), "scoped under the slot container: {css}");
+        assert!(css.contains("--vignette: 0.35"), "vignette default injected: {css}");
+        assert!(css.contains("--gap: 3px"), "gap default injected: {css}");
+        assert!(css.contains("radial-gradient"), "vignette layer present: {css}");
+        assert!(css.contains("repeating-linear-gradient"), "scanline layer present: {css}");
+    }
 }

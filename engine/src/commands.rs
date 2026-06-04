@@ -67,6 +67,24 @@ pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Restore the built-in addon packages from the embedded scaffold on every
+/// startup — the same contract as [`restore_default_theme`]. Built-ins are
+/// immutable: overwriting them keeps each in sync with the binary, so bug fixes
+/// and newly-shipped built-in addons reach existing sites on upgrade.
+///
+/// Only the ids the scaffold ships are written; user-authored addons (any other
+/// id under `addons/`) are never touched. A no-op when the binary ships no
+/// built-in addons, so it is safe to call unconditionally.
+pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
+    let Some(addons_scaffold) = SCAFFOLD.get_dir("addons") else {
+        return Ok(()); // no built-in addons shipped with this binary
+    };
+    let target = project_dir.join("addons");
+    std::fs::create_dir_all(&target)?;
+    extract_dir_overwrite(addons_scaffold, &target)?;
+    Ok(())
+}
+
 /// Recursively extract an embedded directory, overwriting existing files.
 fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path) -> Result<()> {
     for file in dir.files() {
@@ -867,5 +885,46 @@ base_url = "http://localhost:8080"
         let second = SiteConfig::load(tmp.path()).unwrap().setup_token_hash.unwrap();
 
         assert_ne!(first, second, "regenerated token must produce a fresh hash");
+    }
+}
+
+#[cfg(test)]
+mod addon_scaffold_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    /// The upgrade path: an existing project (one that predates a built-in
+    /// addon) receives it on the next startup, exactly as the default theme is
+    /// restored. Without this, a shipped built-in would only reach freshly
+    /// `init`-ed sites.
+    #[test]
+    fn restore_builtin_addons_writes_shipped_packages() {
+        let tmp = TempDir::new().unwrap();
+        restore_builtin_addons(tmp.path()).unwrap();
+
+        let addon_dir = tmp.path().join("addons").join("crt-screen");
+        assert!(
+            addon_dir.join("style.css").exists(),
+            "built-in crt-screen CSS must be restored"
+        );
+        assert!(
+            addon_dir.join("addon.toml").exists(),
+            "built-in crt-screen manifest must be restored"
+        );
+    }
+
+    /// Immutable built-ins: a second restore overwrites without error, so the
+    /// startup call is safe to run on every boot.
+    #[test]
+    fn restore_builtin_addons_is_idempotent() {
+        let tmp = TempDir::new().unwrap();
+        restore_builtin_addons(tmp.path()).unwrap();
+        restore_builtin_addons(tmp.path()).unwrap();
+        assert!(tmp
+            .path()
+            .join("addons")
+            .join("crt-screen")
+            .join("style.css")
+            .exists());
     }
 }
