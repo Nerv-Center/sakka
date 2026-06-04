@@ -11,6 +11,7 @@ pub use dialect::q;
 pub mod api_tokens;
 pub mod audit;
 pub mod categories;
+pub mod addon_placements;
 pub mod theme_assignments;
 pub mod theme_configs;
 pub mod git_remotes;
