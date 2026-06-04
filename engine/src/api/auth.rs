@@ -546,39 +546,65 @@ pub async fn bootstrap_status(
 
 /// `GET /auth/login-theme`
 ///
-/// Public endpoint — returns the background effect configured for login/register pages.
+/// Public endpoint — returns the themed-card payload (background effect, auth
+/// card style, and design tokens) for the login / register pages.
 pub async fn login_theme(
     State(state): State<Arc<AppState>>,
 ) -> Json<serde_json::Value> {
     let themes_dir = state.project_dir.join("themes");
-    Json(page_bg_effect(&state.pool, &themes_dir, "login").await.unwrap_or(serde_json::Value::Null))
+    Json(auth_theme(&state.pool, &themes_dir, "login").await)
 }
 
 /// `GET /auth/invite-theme`
 ///
-/// Public endpoint — returns the background effect configured for invitation landing pages.
-/// Falls back to the site-wide effect if no invitation-specific override is set.
+/// Public endpoint — returns the themed-card payload for invitation landing
+/// pages. Falls back to the site-wide theme when no invitation-specific
+/// assignment is set.
 pub async fn invite_theme(
     State(state): State<Arc<AppState>>,
 ) -> Json<serde_json::Value> {
     let themes_dir = state.project_dir.join("themes");
-    Json(page_bg_effect(&state.pool, &themes_dir, "invitation").await.unwrap_or(serde_json::Value::Null))
+    Json(auth_theme(&state.pool, &themes_dir, "invitation").await)
 }
 
-/// Resolve the background effect for a given auth page scope.
+/// Resolve the full themed-card payload for an auth page scope.
 ///
-/// Auth pages are Light: they take the assigned theme's site-wide (default-scope)
-/// effective background — there is no per-auth-scope override surface.
-async fn page_bg_effect(
+/// Auth pages render a themed card (login / register / invitation). The theme
+/// assigned to `scope` (falling back to the site default) drives three things:
+/// the animated background `effect`, the card surface `cardStyle`, and the CSS
+/// design `tokens` the card colours resolve against. The frontend `AuthShell`
+/// injects `tokens`, applies `cardStyle`, and starts `effect`.
+async fn auth_theme(
     pool: &sakka_db::Pool,
     themes_dir: &std::path::Path,
     scope: &str,
+) -> serde_json::Value {
+    let theme = sakka_db::theme_assignments::resolve(pool, scope)
+        .await
+        .unwrap_or_else(|_| "vanilla-base".to_string());
+
+    serde_json::json!({
+        "theme": theme,
+        "effect": resolve_bg_effect(pool, themes_dir, &theme).await.unwrap_or(serde_json::Value::Null),
+        "cardStyle": auth_card_style(pool, &theme).await,
+        "tokens": theme_token_css(themes_dir, &theme),
+    })
+}
+
+/// Resolve the effective background effect for an already-resolved theme.
+///
+/// Auth pages take the theme's site-wide (default-scope) effective background —
+/// there is no per-auth-scope override surface. Returns `None` when the effect
+/// is `"none"` (no animated background).
+async fn resolve_bg_effect(
+    pool: &sakka_db::Pool,
+    themes_dir: &std::path::Path,
+    theme: &str,
 ) -> Option<serde_json::Value> {
-    let theme = sakka_db::theme_assignments::resolve(pool, scope).await.ok()?;
     let v = crate::api::themes::appearance::resolve_appearance(
         pool,
         themes_dir,
-        &theme,
+        theme,
         "default",
         crate::api::themes::appearance::BACKGROUND_KEY,
     )
@@ -588,6 +614,47 @@ async fn page_bg_effect(
         return None;
     }
     Some(v)
+}
+
+/// The auth card surface style (`glass-default`, `solid-mondrian`, …) chosen
+/// for a theme. The theme editor stores it as `_cardStyle` in the legacy
+/// `style/bg_effects` config blob; defaults to `glass-default`.
+async fn auth_card_style(pool: &sakka_db::Pool, theme: &str) -> String {
+    sakka_db::theme_configs::get(pool, theme, "style", "bg_effects")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| v.get("_cardStyle").and_then(|s| s.as_str()).map(str::to_string))
+        .unwrap_or_else(|| "glass-default".to_string())
+}
+
+/// Resolve a theme's design tokens to a CSS string: a `:root { … }` block plus
+/// a `[data-theme="dark"] { … }` block when the theme defines dark values.
+///
+/// This is the same token resolution the build bakes into `style.css`,
+/// regenerated at request time. Returning only the token block (not the full
+/// public `style.css`) keeps the auth card's `var(--accent)` colours correct
+/// without leaking the public site's element selectors into the admin SPA.
+/// Returns an empty string when the theme has no `tokens.json`.
+fn theme_token_css(themes_dir: &std::path::Path, theme: &str) -> String {
+    use sakka_content::render::manifest::ThemeManifest;
+    use sakka_content::render::tokens::emit_css;
+
+    let theme_dir = themes_dir.join(theme);
+    let Ok(theme_json) = std::fs::read_to_string(theme_dir.join("tokens.json")) else {
+        return String::new();
+    };
+    // A theme that inherits another resolves base + delta; a standalone theme
+    // resolves its own tokens directly.
+    let inherits = ThemeManifest::load(&theme_dir).ok().flatten().and_then(|m| m.inherits);
+    let base_json = inherits
+        .as_deref()
+        .and_then(|base| std::fs::read_to_string(themes_dir.join(base).join("tokens.json")).ok());
+    match base_json {
+        Some(ref base) => emit_css(base, Some(&theme_json)),
+        None => emit_css(&theme_json, None),
+    }
+    .unwrap_or_default()
 }
 
 /// `POST /auth/lsp-ticket`
@@ -765,6 +832,83 @@ mod tests {
             commit_queue: sakka_git::CommitQueue::spawn(tmp.to_path_buf(), std::time::Duration::from_millis(10)),
             build_queue: crate::builder::BuildQueue::new(tmp.to_path_buf(), tmp.to_path_buf(), pool.clone()),
         })
+    }
+
+    /// Write a theme directory containing only `tokens.json` (the scaffold
+    /// vanilla-base tokens) under `<tmp>/themes/<slug>/`, returning the
+    /// `themes` dir. No `theme.toml`, so the manifest default is empty.
+    fn write_tokens_theme(tmp: &std::path::Path, slug: &str) -> std::path::PathBuf {
+        let themes = tmp.join("themes");
+        let theme_dir = themes.join(slug);
+        std::fs::create_dir_all(&theme_dir).unwrap();
+        let tokens_json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scaffold/themes/vanilla-base/tokens.json"
+        ));
+        std::fs::write(theme_dir.join("tokens.json"), tokens_json).unwrap();
+        themes
+    }
+
+    #[tokio::test]
+    async fn auth_card_style_defaults_to_glass() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        // No `style/bg_effects` config row → the documented default.
+        assert_eq!(auth_card_style(&pool, "vanilla-base").await, "glass-default");
+    }
+
+    #[tokio::test]
+    async fn auth_card_style_reads_stored_value() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::theme_configs::set(
+            &pool,
+            "vanilla-base",
+            "style",
+            "bg_effects",
+            &serde_json::json!({ "_cardStyle": "solid-mondrian" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(auth_card_style(&pool, "vanilla-base").await, "solid-mondrian");
+    }
+
+    #[test]
+    fn theme_token_css_emits_root_block() {
+        let tmp = TempDir::new().unwrap();
+        let themes = write_tokens_theme(tmp.path(), "vanilla-base");
+        let css = theme_token_css(&themes, "vanilla-base");
+        assert!(css.contains(":root"), "must emit a :root token block; got:\n{css}");
+        assert!(css.contains("--"), "must emit at least one CSS custom property");
+    }
+
+    #[test]
+    fn theme_token_css_empty_when_no_tokens() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        std::fs::create_dir_all(themes.join("ghost")).unwrap();
+        assert_eq!(theme_token_css(&themes, "ghost"), "", "missing tokens.json → empty string");
+    }
+
+    /// The login/invite endpoints both return a four-field envelope; the
+    /// frontend `AuthShell` relies on all four keys being present.
+    #[tokio::test]
+    async fn auth_theme_envelope_has_all_fields() {
+        let tmp = TempDir::new().unwrap();
+        let themes = write_tokens_theme(tmp.path(), "vanilla-base");
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        // Pin the default assignment so `resolve("login")` is deterministic.
+        sakka_db::theme_assignments::set(&pool, "default", "vanilla-base").await.unwrap();
+
+        let env = auth_theme(&pool, &themes, "login").await;
+
+        assert_eq!(env["theme"], "vanilla-base");
+        assert_eq!(env["cardStyle"], "glass-default");
+        assert!(
+            env["tokens"].as_str().unwrap().contains(":root"),
+            "tokens must carry the resolved :root block",
+        );
+        // No background config + no theme.toml → effect key present but null.
+        assert!(env.get("effect").is_some(), "effect key must always be present");
+        assert!(env["effect"].is_null());
     }
 
     async fn register_user(
@@ -1850,11 +1994,11 @@ mod tests {
         .unwrap();
     }
 
-    /// Assigning `login` scope → a theme whose manifest ships
-    /// `[background] effect = "starfield"` must make `page_bg_effect` return
-    /// Some with `effect == "starfield"`.
+    /// Assigning the `login` scope → a theme whose manifest ships
+    /// `[background] effect = "starfield"` must surface that effect in the
+    /// `auth_theme` envelope.
     #[tokio::test]
-    async fn page_bg_effect_uses_assigned_theme_for_login() {
+    async fn auth_theme_uses_assigned_theme_for_login() {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_starfield_theme(&themes);
@@ -1863,19 +2007,20 @@ mod tests {
         // Explicitly assign the cosmos theme to the login scope.
         sakka_db::theme_assignments::set(&pool, "login", "cosmos").await.unwrap();
 
-        let result = page_bg_effect(&pool, &themes, "login").await;
-        assert!(result.is_some(), "expected Some — cosmos has effect = starfield");
+        let env = auth_theme(&pool, &themes, "login").await;
+        assert_eq!(env["theme"], "cosmos");
         assert_eq!(
-            result.unwrap().get("effect").and_then(|v| v.as_str()),
+            env["effect"].get("effect").and_then(|v| v.as_str()),
             Some("starfield"),
+            "cosmos ships effect = starfield",
         );
     }
 
     /// When there is no `login` assignment but `default` points to the cosmos
-    /// theme, `page_bg_effect("login")` must fall back to cosmos and return
-    /// the starfield background.
+    /// theme, `auth_theme("login")` must fall back to cosmos and surface the
+    /// starfield background.
     #[tokio::test]
-    async fn page_bg_effect_login_falls_back_to_default_theme() {
+    async fn auth_theme_login_falls_back_to_default_theme() {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_starfield_theme(&themes);
@@ -1884,10 +2029,10 @@ mod tests {
         // No login-specific assignment; default points to cosmos.
         sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
 
-        let result = page_bg_effect(&pool, &themes, "login").await;
-        assert!(result.is_some(), "expected Some via default fallback");
+        let env = auth_theme(&pool, &themes, "login").await;
+        assert_eq!(env["theme"], "cosmos");
         assert_eq!(
-            result.unwrap().get("effect").and_then(|v| v.as_str()),
+            env["effect"].get("effect").and_then(|v| v.as_str()),
             Some("starfield"),
         );
     }
