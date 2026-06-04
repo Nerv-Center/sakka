@@ -45,6 +45,8 @@ fn main() -> Result<()> {
         #[cfg(feature = "serve")]
         Command::ResetPassword { username } => commands::reset_password(&project_dir, &username),
         #[cfg(feature = "serve")]
+        Command::PasswordAudit => commands::password_audit(&project_dir),
+        #[cfg(feature = "serve")]
         Command::Setup => commands::setup(&project_dir),
     }
 }

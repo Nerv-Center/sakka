@@ -429,6 +429,67 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
     Ok(())
 }
 
+/// Classify a stored password hash by scheme. Prefix-based: argon2id hashes
+/// start with `$argon2`, bcrypt with `$2a$`/`$2b$`/`$2y$`. Anything else
+/// (the OIDC-only dummy, an empty hash) has no usable password.
+#[cfg(feature = "serve")]
+fn hash_scheme(hash: &str) -> &'static str {
+    if hash.starts_with("$argon2") {
+        "argon2id"
+    } else if hash.starts_with("$2") {
+        "bcrypt"
+    } else {
+        "other"
+    }
+}
+
+/// Report the password-hash scheme of every account.
+///
+/// Read-only diagnostic to size the blast radius before the legacy bcrypt
+/// verification path is removed: any account still on a bcrypt hash will be
+/// locked out once argon2id is the only accepted scheme (recoverable via
+/// `sakka reset-password <user>`). After the migration this should report
+/// zero bcrypt accounts.
+#[cfg(feature = "serve")]
+pub fn password_audit(project_dir: &Path) -> Result<()> {
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async {
+        let pool = sakka_db::init(project_dir).await?;
+        let users = sakka_db::users::list(&pool).await?;
+
+        let mut argon2 = 0u32;
+        let mut other = 0u32;
+        let mut bcrypt: Vec<String> = Vec::new();
+        for u in &users {
+            match hash_scheme(&u.password_hash) {
+                "argon2id" => argon2 += 1,
+                "bcrypt" => bcrypt.push(u.username.clone()),
+                _ => other += 1,
+            }
+        }
+
+        let total = users.len();
+        println!("Password hash audit ({total} account{}):", if total == 1 { "" } else { "s" });
+        println!("  argon2id          {argon2}");
+        println!("  bcrypt (legacy)   {}", bcrypt.len());
+        println!("  other / no login  {other}");
+
+        if bcrypt.is_empty() {
+            println!("\nNo legacy bcrypt hashes — safe to remove the bcrypt verification path.");
+        } else {
+            println!(
+                "\nLegacy bcrypt accounts (locked out once bcrypt verify is removed; \
+                 recover with `sakka reset-password <user>`):"
+            );
+            for name in &bcrypt {
+                println!("  - {name}");
+            }
+        }
+
+        Ok::<(), anyhow::Error>(())
+    })
+}
+
 /// Core logic for creating an admin user. Validates inputs, hashes password,
 /// checks for duplicate username, and inserts into DB. Returns the new user ID.
 ///
@@ -643,6 +704,17 @@ async fn enroll_totp_interactive(
 #[cfg(all(test, feature = "serve"))]
 mod setup_tests {
     use super::*;
+
+    #[test]
+    fn hash_scheme_classifies_by_prefix() {
+        let argon = sakka_auth::hash_password("pw").unwrap();
+        assert_eq!(hash_scheme(&argon), "argon2id");
+        assert_eq!(hash_scheme("$2b$12$abcdefghijklmnopqrstuv"), "bcrypt");
+        assert_eq!(hash_scheme("$2a$10$abcdefghijklmnopqrstuv"), "bcrypt");
+        assert_eq!(hash_scheme("$2y$10$abcdefghijklmnopqrstuv"), "bcrypt");
+        assert_eq!(hash_scheme("*"), "other", "OIDC-only dummy has no usable password");
+        assert_eq!(hash_scheme(""), "other");
+    }
 
     #[tokio::test]
     async fn test_setup_creates_admin() {

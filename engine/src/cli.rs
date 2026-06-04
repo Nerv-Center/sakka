@@ -59,6 +59,10 @@ pub enum Command {
         /// Username of the account to reset
         username: String,
     },
+    /// Report password-hash schemes across all accounts (argon2id vs legacy
+    /// bcrypt) — run before removing the bcrypt verification path
+    #[cfg(feature = "serve")]
+    PasswordAudit,
     /// Create an admin user and optionally enroll TOTP (headless setup)
     #[cfg(feature = "serve")]
     Setup,
