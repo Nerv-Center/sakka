@@ -32,3 +32,4 @@ lightningcss = { version = "1.0.0-alpha.71", default-features = false, features 
 
 [dev-dependencies]
 proptest = "1"
+tempfile = "3.27.0"
