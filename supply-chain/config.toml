@@ -20,6 +20,10 @@ url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"
 version = "0.17.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.ahash]]
+version = "0.8.12"
+criteria = "safe-to-deploy"
+
 [[exemptions.aho-corasick]]
 version = "1.1.4"
 criteria = "safe-to-deploy"
@@ -356,8 +360,20 @@ criteria = "safe-to-deploy"
 version = "0.1.16"
 criteria = "safe-to-deploy"
 
+[[exemptions.const-str]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.const-str-proc-macro]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.constant_time_eq]]
 version = "0.3.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.convert_case]]
+version = "0.6.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.cow-utils]]
@@ -976,6 +992,14 @@ criteria = "safe-to-deploy"
 version = "1.1.29"
 criteria = "safe-to-deploy"
 
+[[exemptions.lightningcss]]
+version = "1.0.0-alpha.71"
+criteria = "safe-to-deploy"
+
+[[exemptions.lightningcss-derive]]
+version = "1.0.0-alpha.43"
+criteria = "safe-to-deploy"
+
 [[exemptions.linux-raw-sys]]
 version = "0.12.1"
 criteria = "safe-to-deploy"
@@ -1312,6 +1336,10 @@ criteria = "safe-to-deploy"
 version = "0.7.6"
 criteria = "safe-to-deploy"
 
+[[exemptions.parcel_selectors]]
+version = "0.28.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.parking_lot]]
 version = "0.12.5"
 criteria = "safe-to-deploy"
@@ -1334,6 +1362,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.pastey]]
 version = "0.1.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.pathdiff]]
+version = "0.2.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.pest]]
@@ -1890,6 +1922,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.svgtypes]]
 version = "0.16.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.syn]]
+version = "1.0.109"
 criteria = "safe-to-deploy"
 
 [[exemptions.syn]]

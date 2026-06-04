@@ -25,9 +25,13 @@ pre_bump_hooks = [
     # Build + test (catches breakage from the version sync if any).
     "cargo test --workspace --no-run",
     "cd web && pnpm run build",
-    # Security audits — mirror CI audit-deps step.
+    # Security audits — mirror the CI audit-deps step (deny + audit + vet +
+    # pnpm). cargo vet catches a newly-added dependency tree that hasn't been
+    # exempted/audited yet — which audit and deny do not — so a bump can't ship
+    # unvetted crates that then fail CI under the tag.
     "cargo audit",
     "cargo deny check",
+    "cargo vet --locked",
     "cd web && pnpm audit --audit-level moderate",
 ]
 
