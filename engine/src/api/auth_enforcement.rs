@@ -133,6 +133,13 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,    path: "/themes/{name}/export",             auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/import",                    auth: Admin },
 
+    // ── Protected: CSS-extension addon management ────────────────────
+    RoutePolicy { method: Method::GET,    path: "/addon-slots",                      auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/addons",                           auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/addon-placements",                 auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/addon-placements",                 auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/addon-placements",                 auth: Admin },
+
     // ── Protected: trash ─────────────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/trash",                            auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/trash/{space}/{category}/{slug}",  auth: Auth },

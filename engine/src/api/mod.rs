@@ -600,6 +600,16 @@ pub fn router(state: ApiState) -> Router {
             "/themes/import",
             post(themes::import).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
         )
+        // CSS-extension addon management (admin-gated in-handler) — drives the
+        // /admin/addons editor.
+        .route("/addon-slots", get(addons::list_slots))
+        .route("/addons", get(addons::list_addon_types))
+        .route(
+            "/addon-placements",
+            get(addons::list_placements)
+                .put(addons::put_placement)
+                .delete(addons::delete_placement),
+        )
         .route(
             "/trash/{space}/{category}/{slug}",
             post(trash::restore).delete(trash::destroy),

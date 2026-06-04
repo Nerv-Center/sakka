@@ -135,6 +135,30 @@ pub fn load_from_root(root: &Path, id: &str) -> Result<Addon> {
     load(id, &root.join(id))
 }
 
+/// List every installed addon package under `root` — each subdirectory that
+/// loads (has a `style.css`). Packages that fail to load (missing CSS, bad
+/// manifest) are skipped. Sorted by id for stable output. Returns an empty
+/// vec when the root doesn't exist.
+pub fn list_installed(root: &Path) -> Vec<Addon> {
+    let mut addons = Vec::new();
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return addons;
+    };
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let Some(id) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if let Ok(addon) = load(&id, &entry.path()) {
+            addons.push(addon);
+        }
+    }
+    addons.sort_by(|a, b| a.id.cmp(&b.id));
+    addons
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +236,25 @@ version = "1.0.0"
         for bad in ["../etc", "a/b", "a\\b", "..", ".hidden", ""] {
             assert!(load_from_root(tmp.path(), bad).is_err(), "must reject id `{bad}`");
         }
+    }
+
+    #[test]
+    fn list_installed_enumerates_packages() {
+        let tmp = TempDir::new().unwrap();
+        write_addon(tmp.path(), "alpha", None, ".a { color: red; }");
+        write_addon(tmp.path(), "beta", Some("name = \"Beta\"\n"), ".b { color: blue; }");
+        // A directory without a style.css is skipped, not an error.
+        fs::create_dir_all(tmp.path().join("broken")).unwrap();
+
+        let addons = list_installed(tmp.path());
+        let ids: Vec<&str> = addons.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, vec!["alpha", "beta"], "sorted by id; broken package skipped");
+        assert_eq!(addons[1].manifest.name.as_deref(), Some("Beta"));
+    }
+
+    #[test]
+    fn list_installed_empty_when_root_missing() {
+        let tmp = TempDir::new().unwrap();
+        assert!(list_installed(&tmp.path().join("does-not-exist")).is_empty());
     }
 }
