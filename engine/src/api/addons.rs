@@ -289,13 +289,25 @@ pub async fn preview_addons(
         .ok()
         .flatten();
     let addons_root = state.project_dir.join("addons");
-    let css = scoped_css_for(
-        &addons_root,
-        manifest.as_ref(),
+
+    // Mirror the serve path's inheritance: a non-default scope also renders the
+    // site-wide `default` placements. Those are edited under the `default`
+    // scope, so they are read-only here and come from the DB; the request body
+    // carries this scope's own draft (with unsaved edits) on top.
+    let mut items: Vec<(String, String, serde_json::Value)> = Vec::new();
+    if body.scope != "default" {
+        let inherited = sakka_db::addon_placements::list_for_scope(&state.pool, "default")
+            .await
+            .unwrap_or_default();
+        items.extend(inherited.into_iter().map(|p| (p.slot_id, p.addon_id, p.params)));
+    }
+    items.extend(
         body.placements
             .into_iter()
             .map(|p| (p.slot_id, p.addon_id, p.params)),
     );
+
+    let css = scoped_css_for(&addons_root, manifest.as_ref(), items);
     Ok(Json(json!({ "css": css })))
 }
 
