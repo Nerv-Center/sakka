@@ -1220,13 +1220,34 @@ export function listInvitationThemes(): Promise<InvitationTheme[]> {
   return request('/admin/invitation-themes')
 }
 
-/** Public — no auth required. Returns the login page background effect config or null. */
-export function getLoginTheme(): Promise<Record<string, unknown> | null> {
+/** Animated background effect config (effect name + per-effect options). */
+export interface AuthBgEffect {
+  effect: string
+  [key: string]: unknown
+}
+
+/**
+ * Themed-card payload for an auth page (login / register / invitation).
+ *
+ * The assigned theme drives all three: the animated background `effect`, the
+ * card surface `cardStyle` (`glass-default`, `solid-mondrian`, …), and the CSS
+ * design `tokens` (`:root{…}` + `[data-theme=dark]{…}`) the card colours
+ * resolve against. Consumed by `AuthShell`.
+ */
+export interface AuthTheme {
+  theme: string
+  effect: AuthBgEffect | null
+  cardStyle: string
+  tokens: string
+}
+
+/** Public — no auth required. Returns the login/register themed-card payload. */
+export function getLoginTheme(): Promise<AuthTheme> {
   return request('/auth/login-theme')
 }
 
-/** Public — no auth required. Returns the invitation page background effect config or null. */
-export function getInviteTheme(): Promise<Record<string, unknown> | null> {
+/** Public — no auth required. Returns the invitation themed-card payload. */
+export function getInviteTheme(): Promise<AuthTheme> {
   return request('/auth/invite-theme')
 }
 

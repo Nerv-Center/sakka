@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed, nextTick } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   startPasskeyAuthentication,
@@ -12,12 +12,13 @@ import {
   verifyTotp,
   getLoginTheme,
 } from '@/api/client'
+import type { AuthTheme } from '@/api/client'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { useAuth } from '@/composables/useAuth'
 import { bundleLandingPath } from '@/bundles'
 import { toErrorMessage } from '@/utils/error'
 import type { OidcProvider } from '@/api/types'
-import { createEffect, type EffectInstance, type EffectName } from 'sakka-effects'
+import AuthShell from '@/components/auth/AuthShell.vue'
 
 const router = useRouter()
 const route  = useRoute()
@@ -36,6 +37,9 @@ const mfaToken  = ref('')
 const totpCode  = ref('')
 const setupToken = ref(readSetupToken())
 
+// Themed-card payload (background effect, card style, design tokens).
+const authTheme = ref<AuthTheme | null>(null)
+
 function readSetupToken(): string {
   const value = route.query.setup_token
   if (typeof value === 'string') return value
@@ -51,24 +55,11 @@ function clearSetupTokenFromUrl() {
   router.replace({ path: route.path, query, hash }).catch(() => {})
 }
 
-// Background effect
-let bgEffect: EffectInstance | null = null
-const hasEffect = ref(false)
-const VALID_EFFECTS = ['topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'starfield', 'sky']
-
-onBeforeUnmount(() => { bgEffect?.destroy() })
-
 onMounted(async () => {
-  // Load login background effect
+  // Load the themed-card payload (effect + card style + tokens).
   try {
-    const theme = await getLoginTheme()
-    if (theme && typeof theme.effect === 'string' && VALID_EFFECTS.includes(theme.effect)) {
-      hasEffect.value = true
-      await nextTick()
-      bgEffect = createEffect(theme.effect as EffectName, { canvas: '#login-bg', ...theme } as any)
-      bgEffect.start()
-    }
-  } catch { /* non-critical */ }
+    authTheme.value = await getLoginTheme()
+  } catch { /* non-critical — falls back to AuthShell defaults */ }
   clearSetupTokenFromUrl()
 
   // 1. Redeem an exchange code produced by the OIDC callback handler
@@ -200,222 +191,136 @@ async function onSetup() {
 
 const subtitle = computed(() => {
   if (setupMode.value) return 'First-time setup'
+  if (mfaToken.value) return 'Two-factor authentication'
   return 'Sign in to continue'
 })
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center p-4" :class="hasEffect ? 'bg-[#0a0a0a]' : 'bg-[#f4f5f7]'">
-    <canvas v-if="hasEffect" id="login-bg" class="fixed inset-0 w-full h-full z-0" />
-    <div class="w-full max-w-sm" :class="hasEffect ? 'relative z-10' : ''"
-    >
-      <!-- Logo / brand -->
-      <div class="text-center mb-8">
-        <div class="inline-flex items-center gap-2 text-2xl font-bold text-[#1a1a2e]">
-          <span class="w-3 h-3 rounded-full bg-indigo-500 inline-block"></span>
-          Sakka
-        </div>
-        <p class="text-sm text-gray-500 mt-1">{{ subtitle }}</p>
-      </div>
+  <AuthShell
+    :card-style="authTheme?.cardStyle"
+    :tokens="authTheme?.tokens"
+    :effect="authTheme?.effect ?? null"
+  >
+    <div class="logo">S</div>
+    <div class="brand">Sakka</div>
+    <div class="subtitle">{{ subtitle }}</div>
 
-      <!-- ── Setup mode ── -->
-      <div
-        v-if="setupMode"
-        class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4"
-      >
-        <p class="text-sm text-gray-600">
-          Create your admin account to get started.
-        </p>
+    <div v-if="error" class="auth-error">{{ error }}</div>
 
-        <!-- Error banner -->
-        <div
-          v-if="error"
-          class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
-        >
-          {{ error }}
-        </div>
-
-        <form class="space-y-3" @submit.prevent="onSetup">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1" for="setup-username">
-              Username
-            </label>
-            <input
-              id="setup-username"
-              v-model="username"
-              type="text"
-              autocomplete="username"
-              required
-              class="input-base"
-              :disabled="loading"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1" for="setup-password">
-              Password
-            </label>
-            <input
-              id="setup-password"
-              v-model="password"
-              type="password"
-              autocomplete="new-password"
-              required
-              class="input-base"
-              :disabled="loading"
-            />
-          </div>
-          <button
-            type="submit"
-            class="btn-primary w-full"
+    <!-- ── First-time setup ── -->
+    <template v-if="setupMode">
+      <p class="note" style="margin-bottom: 1rem">Create your admin account to get started.</p>
+      <form @submit.prevent="onSetup">
+        <div class="field">
+          <label for="setup-username">Username</label>
+          <input
+            id="setup-username"
+            v-model="username"
+            type="text"
+            autocomplete="username"
+            required
             :disabled="loading"
-          >
-            {{ loading ? 'Creating account…' : 'Create admin account' }}
-          </button>
-        </form>
-      </div>
-
-      <!-- ── TOTP step (shown after password login when 2FA is enrolled) ── -->
-      <div
-        v-else-if="mfaToken"
-        class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4"
-      >
-        <p class="text-sm text-gray-600">
-          Enter the 6-digit code from your authenticator app.
-        </p>
-
-        <div
-          v-if="error"
-          class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
-        >
-          {{ error }}
+          />
         </div>
-
-        <form class="space-y-3" @submit.prevent="onTotpVerify">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1" for="totp-code">
-              Authenticator code
-            </label>
-            <input
-              id="totp-code"
-              v-model="totpCode"
-              type="text"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxlength="6"
-              required
-              class="input-base tracking-widest text-center text-lg"
-              :disabled="loading"
-            />
-          </div>
-          <button
-            type="submit"
-            class="btn-primary w-full"
+        <div class="field">
+          <label for="setup-password">Password</label>
+          <input
+            id="setup-password"
+            v-model="password"
+            type="password"
+            autocomplete="new-password"
+            required
             :disabled="loading"
-          >
-            {{ loading ? 'Verifying…' : 'Verify' }}
-          </button>
-          <button
-            type="button"
-            class="btn-secondary w-full"
-            :disabled="loading"
-            @click="mfaToken = ''; error = ''"
-          >
-            Back to sign in
-          </button>
-        </form>
-      </div>
-
-      <!-- ── Normal login ── -->
-      <div
-        v-else
-        class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4"
-      >
-        <!-- Error banner -->
-        <div
-          v-if="error"
-          class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
-        >
-          {{ error }}
+          />
         </div>
-
-        <!-- OIDC provider buttons -->
-        <template v-if="oidcProviders.length > 0">
-          <div class="space-y-2">
-            <a
-              v-for="p in oidcProviders"
-              :key="p.name"
-              :href="`/api/auth/oidc/start/${p.name}`"
-              class="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg border border-gray-300 text-gray-700 font-medium text-sm hover:bg-gray-50 transition-colors"
-            >
-              <div class="i-carbon-login text-lg"></div>
-              Sign in with {{ p.display_name }}
-            </a>
-          </div>
-
-          <div class="flex items-center gap-3">
-            <div class="flex-1 h-px bg-gray-200"></div>
-            <span class="text-xs text-gray-400">or</span>
-            <div class="flex-1 h-px bg-gray-200"></div>
-          </div>
-        </template>
-
-        <!-- Passkey button -->
-        <button
-          class="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg border-2 border-indigo-500 text-indigo-600 font-medium text-sm hover:bg-indigo-50 transition-colors disabled:opacity-50"
-          :disabled="loading"
-          @click="onPasskeyLogin"
-        >
-          <div class="i-carbon-fingerprint text-xl"></div>
-          Sign in with passkey
+        <button type="submit" class="btn btn-primary" :disabled="loading">
+          {{ loading ? 'Creating account…' : 'Create admin account' }}
         </button>
+      </form>
+    </template>
 
-        <!-- Divider -->
-        <div class="flex items-center gap-3">
-          <div class="flex-1 h-px bg-gray-200"></div>
-          <span class="text-xs text-gray-400">or</span>
-          <div class="flex-1 h-px bg-gray-200"></div>
-        </div>
-
-        <!-- Password form -->
-        <form class="space-y-3" @submit.prevent="onPasswordLogin">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1" for="username">
-              Username
-            </label>
-            <input
-              id="username"
-              v-model="username"
-              type="text"
-              autocomplete="username"
-              required
-              class="input-base"
-              :disabled="loading"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1" for="password">
-              Password
-            </label>
-            <input
-              id="password"
-              v-model="password"
-              type="password"
-              autocomplete="current-password"
-              required
-              class="input-base"
-              :disabled="loading"
-            />
-          </div>
-          <button
-            type="submit"
-            class="btn-primary w-full"
+    <!-- ── TOTP step (after password login when 2FA is enrolled) ── -->
+    <template v-else-if="mfaToken">
+      <p class="note" style="margin-bottom: 1rem">Enter the 6-digit code from your authenticator app.</p>
+      <form @submit.prevent="onTotpVerify">
+        <div class="field">
+          <label for="totp-code">Authenticator code</label>
+          <input
+            id="totp-code"
+            v-model="totpCode"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            required
             :disabled="loading"
-          >
-            {{ loading ? 'Signing in…' : 'Sign in' }}
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
+            style="text-align: center; letter-spacing: 0.3em; font-size: 1.1rem"
+          />
+        </div>
+        <button type="submit" class="btn btn-primary" :disabled="loading">
+          {{ loading ? 'Verifying…' : 'Verify' }}
+        </button>
+        <button type="button" class="btn btn-outline" :disabled="loading" @click="mfaToken = ''; error = ''">
+          Back to sign in
+        </button>
+      </form>
+    </template>
+
+    <!-- ── Normal login ── -->
+    <template v-else>
+      <!-- OIDC providers -->
+      <template v-if="oidcProviders.length > 0">
+        <a
+          v-for="p in oidcProviders"
+          :key="p.name"
+          :href="`/api/auth/oidc/start/${p.name}`"
+          class="btn btn-outline"
+          style="text-decoration: none"
+        >
+          <div class="i-carbon-login text-lg" />
+          Sign in with {{ p.display_name }}
+        </a>
+        <div class="divider">or</div>
+      </template>
+
+      <!-- Passkey -->
+      <button class="btn btn-outline" :disabled="loading" @click="onPasskeyLogin">
+        <div class="i-carbon-fingerprint text-xl" />
+        Sign in with passkey
+      </button>
+
+      <div class="divider">or</div>
+
+      <!-- Password form -->
+      <form @submit.prevent="onPasswordLogin">
+        <div class="field">
+          <label for="username">Username</label>
+          <input
+            id="username"
+            v-model="username"
+            type="text"
+            autocomplete="username"
+            required
+            :disabled="loading"
+          />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input
+            id="password"
+            v-model="password"
+            type="password"
+            autocomplete="current-password"
+            required
+            :disabled="loading"
+          />
+        </div>
+        <button type="submit" class="btn btn-primary" :disabled="loading">
+          {{ loading ? 'Signing in…' : 'Sign in' }}
+        </button>
+      </form>
+    </template>
+  </AuthShell>
 </template>
