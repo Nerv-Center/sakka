@@ -2,6 +2,55 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.8 - 2026-06-04
+#### Features
+- (**css**) ship CRT Screen built-in addon + make slot contract real - (4f2d030) - 0xdev
+- (**css**) add the /admin/addons editor - (8f6dd5c) - 0xdev
+- (**css**) admin API for managing addon placements - (9948443) - 0xdev
+- (**css**) serve placed addons as a per-scope addons.css sheet - (c85e26a) - 0xdev
+- (**css**) resolve a placed addon to final CSS (scan_placement) - (7b3ef67) - 0xdev
+- (**css**) load CSS-extension addon file-packages - (be8fba2) - 0xdev
+- (**css**) persist CSS-extension addon placements - (1ef356e) - 0xdev
+- (**css**) map catalog slots to theme containers via theme.toml [slots] - (54440cc) - 0xdev
+- (**css**) add CSS-extension slot catalog + slot-aware scan entry point - (cbc7e5e) - 0xdev
+- (**css**) namespace @keyframes per addon to prevent collisions - (764429b) - 0xdev
+- (**css**) add sandboxed CSS-extension scanner - (7b1b34f) - 0xdev
+- (**theme**) auth pages resolve their assigned theme's background (Light) - (caff373) - 0xdev
+- (**theme**) per-space backgrounds + decoration (theme-aware render) - (18b9649) - 0xdev
+- (**theme**) thread each page's scope onto <body data-scope> - (fe31ac4) - 0xdev
+- (**theme**) per-scope background + decoration endpoints - (60f4105) - 0xdev
+- (**theme**) add background/decoration defaults to ThemeManifest - (8b0d42f) - 0xdev
+- (**theme**) theme customization map - (db73c62) - 0xdev
+- (**theme**) aggregate per-scope token overrides endpoint - (687f7c9) - 0xdev
+- (**theme**) per-space token scope selector in the editor - (357e910) - 0xdev
+- (**theme**) render per-space and homepage token deltas - (3c4cb59) - 0xdev
+- (**web**) add Addons admin nav entry - (2765806) - 0xdev
+#### Bug Fixes
+- (**build**) keep precompressed + cached output in sync after injection - (4aa7325) - 0xdev
+- (**deps**) bump rand past RUSTSEC-2026-0097 (0.8.6/0.9.4/0.10.1) - (0ae78b1) - 0xdev
+- (**theme**) sanitize background/decoration values before they reach CSS - (2c70e29) - 0xdev
+- (**theme**) validate assignment slug + gate theme-configs PUT as admin - (7689955) - 0xdev
+- (**theme**) include sky in the background effect allowlist - (9df72b7) - 0xdev
+- (**web**) make the Addons page scroll + show its sidebar icon - (aa8a28d) - 0xdev
+#### Performance Improvements
+- (**media**) batch bulk-op row lookups, commit moves in one transaction - (1b438ee) - 0xdev
+- (**theme**) resolve per-scope appearance in one query - (54158b6) - 0xdev
+- batch per-row DB lookups in post, contributor & profile read paths - (2bca82d) - 0xdev
+#### Build system
+- add `just audit` for the full dependency-safety gate - (5d635cc) - 0xdev
+#### Refactoring
+- (**css**) extract the CSS scanner into its own crate (sakka-css) - (da740f5) - 0xdev
+- (**theme**) collapse the editor to one scope selector; bg/deco on the unified axis - (ee194f0) - 0xdev
+- (**theme**) fold the customization map into a theme detail hub - (642bc55) - 0xdev
+#### Miscellaneous Chores
+- (**ci**) add Wallace css-code-quality scoring to analyze:css - (189e879) - 0xdev
+- (**ci**) add Project Wallace CSS health metrics to the web pipeline - (de37155) - 0xdev
+- (**deny**) drop stale RUSTSEC-2026-0097 ignore - (5f0c7f0) - 0xdev
+- (**deps**) refresh all dependencies + cargo-vet baseline - (804dfab) - 0xdev
+- (**theme**) remove retired page/homepage bg-effect + decoration settings - (ba32b19) - 0xdev
+
+- - -
+
 ## 1.0.0-rc.7 - 2026-06-02
 #### Features
 - (**api**) expose token cssVar mapping on GET tokens - (e6a14a1) - 0xdev
