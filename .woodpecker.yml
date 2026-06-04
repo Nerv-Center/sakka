@@ -48,6 +48,9 @@ steps:
       - pnpm install --frozen-lockfile
       - pnpm audit --audit-level moderate
       - pnpm test
+      # CSS health metrics for the project's theme CSS (Project Wallace).
+      # Report-only — surfaces specificity/complexity/size, never fails the build.
+      - pnpm analyze:css
       # Build web/dist for downstream cargo build steps (RustEmbed picks it up).
       # Building on every push catches frontend-side breakage before tag time.
       - pnpm run build

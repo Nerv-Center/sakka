@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "lint:css": "stylelint ../engine/scaffold/themes/vanilla-base/static/style.css ../engine/scaffold/themes/vanilla-base/static/page-controls.css",
+    "analyze:css": "node scripts/analyze-css.mjs",
     "vendor:hljs": "esbuild node_modules/highlight.js/lib/common.js --bundle --minify --format=iife --global-name=hljs --outfile=../engine/scaffold/themes/vanilla-base/static/highlight.min.js && cp node_modules/highlight.js/styles/github.min.css ../engine/scaffold/themes/vanilla-base/static/highlight.min.css"
   },
   "dependencies": {
@@ -49,6 +50,7 @@
     "@iconify-json/simple-icons": "^1.2.75",
     "@lezer/generator": "^1.8.0",
     "@playwright/test": "^1.58.2",
+    "@projectwallace/css-analyzer": "^9.9.0",
     "@vitejs/plugin-vue": "^6.0.4",
     "@vue/test-utils": "^2.4.10",
     "fast-check": "^4.7.0",
