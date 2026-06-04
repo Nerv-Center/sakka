@@ -1498,3 +1498,79 @@ export function deleteRemix(id: number): Promise<{ deleted: number }> {
 export function getRemixUsage(id: number): Promise<RemixUsage> {
   return request(`/admin/remixes/${id}/usage`)
 }
+
+// ── CSS-extension addons ─────────────────────────────────────────────
+
+export interface AddonSlot {
+  id: string
+  label: string
+  container: string
+  description: string
+}
+
+export interface AddonParam {
+  label?: string
+  default: string
+}
+
+export interface AddonManifest {
+  name?: string
+  slots: string[]
+  params: Record<string, AddonParam>
+  meta?: { author?: string; version?: string; description?: string }
+}
+
+export interface AddonType {
+  id: string
+  manifest: AddonManifest
+}
+
+export interface AddonFinding {
+  severity: 'reject' | 'warn'
+  rule: string
+  message: string
+}
+
+export interface AddonPlacement {
+  slot_id: string
+  addon_id: string
+  params: Record<string, unknown>
+  scan: { rejected: boolean; findings: AddonFinding[] }
+}
+
+/** The standard slot catalog. */
+export function getAddonSlots(): Promise<AddonSlot[]> {
+  return request('/addon-slots')
+}
+
+/** Installed addon packages (id + manifest). */
+export function getAddonTypes(): Promise<AddonType[]> {
+  return request('/addons')
+}
+
+/** Placements for a scope, each with its live scan result. */
+export function getAddonPlacements(scope: string): Promise<AddonPlacement[]> {
+  return request(`/addon-placements?scope=${e(scope)}`)
+}
+
+/** Place or update an addon on a slot. */
+export function putAddonPlacement(p: {
+  scope: string
+  slot_id: string
+  addon_id: string
+  params: Record<string, unknown>
+}): Promise<{ ok: boolean }> {
+  return request('/addon-placements', { method: 'PUT', body: JSON.stringify(p) })
+}
+
+/** Remove a placement. */
+export function deleteAddonPlacement(
+  scope: string,
+  slotId: string,
+  addonId: string,
+): Promise<{ removed: boolean }> {
+  return request(
+    `/addon-placements?scope=${e(scope)}&slot_id=${e(slotId)}&addon_id=${e(addonId)}`,
+    { method: 'DELETE' },
+  )
+}

@@ -98,6 +98,13 @@ const atomSubRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/LibraryEditorPage.vue'),
     meta: { requiredRole: 'admin' },
   },
+  // CSS-extension addons editor
+  {
+    path: '/admin/addons',
+    name: 'addons',
+    component: () => import('../pages/AddonsPage.vue'),
+    meta: { requiredRole: 'admin' },
+  },
   // Admin theme workspace
   {
     path: '/admin/themes/:slug/style',
