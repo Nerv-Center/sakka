@@ -84,6 +84,16 @@ export const atoms: Atom[] = [
     },
   },
   {
+    id: 'addons',
+    label: 'nav.addons',
+    icon: 'i-carbon-plug',
+    category: 'appearance',
+    requiredRole: 'admin',
+    views: {
+      admin: () => import('@/pages/AddonsPage.vue'),
+    },
+  },
+  {
     id: 'layout',
     label: 'nav.layout',
     icon: 'i-carbon-grid',

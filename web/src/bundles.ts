@@ -13,7 +13,7 @@ export const bundles: Record<string, Bundle> = {
     atoms: [
       'dashboard',
       'posts', 'media', 'library', 'spaces', 'trash',
-      'themes', 'layout', 'snippets', 'pages',
+      'themes', 'addons', 'layout', 'snippets', 'pages',
       'settings', 'users', 'invitations', 'bot-protection', 'firewall', 'audit',
     ],
   },
