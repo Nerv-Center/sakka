@@ -151,7 +151,7 @@ pub struct StructureVariant {
 }
 
 /// The kind of control the editor renders for an editable token.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ControlKind {
     /// A color picker (DTCG `color` tokens).
@@ -160,7 +160,9 @@ pub enum ControlKind {
     Select,
     /// A numeric slider bounded by `min`/`max`/`step` (dimensions).
     Range,
-    /// A free-text field (e.g. the `ornament` glyph).
+    /// A free-text field (e.g. the `ornament` glyph). The default control when
+    /// none is declared — a plain CSS value entry.
+    #[default]
     Text,
     /// An on/off switch (boolean-ish enum tokens).
     Toggle,

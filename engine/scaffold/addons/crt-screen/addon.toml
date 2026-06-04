@@ -10,14 +10,26 @@ slots = ["page-background"]
 [params.vignette]
 label = "Vignette strength"
 default = "0.35"
+control = "range"
+min = "0"
+max = "1"
+step = "0.05"
 
 [params.scanline]
 label = "Scanline strength"
 default = "0.12"
+control = "range"
+min = "0"
+max = "1"
+step = "0.01"
 
 [params.gap]
 label = "Scanline gap"
 default = "3px"
+control = "range"
+min = "1px"
+max = "8px"
+step = "1px"
 
 [meta]
 author = "Sakka"

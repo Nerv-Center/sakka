@@ -24,6 +24,8 @@ use anyhow::{Context, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::render::manifest::ControlKind;
+
 /// File name of an addon's manifest within its package directory.
 pub const MANIFEST_FILE: &str = "addon.toml";
 /// File name of an addon's authored CSS within its package directory.
@@ -55,7 +57,13 @@ pub struct AddonManifest {
 }
 
 /// One exposed addon parameter.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+///
+/// Mirrors the theme manifest's editable-token shape so the editor renders the
+/// same rich controls it uses for theme tokens: [`control`](AddonParam::control)
+/// selects the widget, and `options` / `min` / `max` / `step` constrain it
+/// (`options` for a `select`; the range bounds for a `range`). `default` (the
+/// one addon-specific field) seeds the value until a placement overrides it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddonParam {
     /// Human label for the editor; falls back to the parameter name.
@@ -63,6 +71,22 @@ pub struct AddonParam {
     pub label: Option<String>,
     /// Default value — a CSS value string (e.g. `"0.2"`, `"#00ff66"`).
     pub default: String,
+    /// Which editor control to render. Defaults to a plain text field, so an
+    /// addon that declares only a default still works.
+    #[serde(default)]
+    pub control: ControlKind,
+    /// For `select`: the allowed values.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// For `range`: inclusive minimum (a CSS value sharing `default`'s unit).
+    #[serde(default)]
+    pub min: Option<String>,
+    /// For `range`: inclusive maximum.
+    #[serde(default)]
+    pub max: Option<String>,
+    /// For `range`: step increment.
+    #[serde(default)]
+    pub step: Option<String>,
 }
 
 /// Addon authoring metadata.

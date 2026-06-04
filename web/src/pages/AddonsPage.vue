@@ -3,13 +3,15 @@ import { computed, onMounted, ref } from 'vue'
 import {
   getAddonSlots, getAddonTypes, getAddonPlacements,
   putAddonPlacement, deleteAddonPlacement, listSpaces,
-  type AddonSlot, type AddonType, type AddonPlacement,
+  type AddonSlot, type AddonType, type AddonPlacement, type AddonParam,
 } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import ManifestField, { type ManifestFieldSpec } from '@/components/theme/ManifestField.vue'
+import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 
 const scope = ref('default')
 const slots = ref<AddonSlot[]>([])
@@ -52,9 +54,27 @@ function displayName(p: AddonPlacement) {
   return typeById.value[p.addon_id]?.manifest.name || p.addon_id
 }
 
-function paramSpecs(p: AddonPlacement) {
+function paramSpecs(p: AddonPlacement): { name: string; spec: AddonParam }[] {
   return Object.entries(typeById.value[p.addon_id]?.manifest.params ?? {})
-    .map(([name, spec]) => ({ name, label: spec.label || name, default: spec.default }))
+    .map(([name, spec]) => ({ name, spec }))
+}
+
+/** Adapt an addon param into the theme editor's field shape, so addon params
+ *  render with the same rich controls (slider / colour / dropdown) as theme
+ *  tokens via ManifestField. */
+function fieldSpec(name: string, spec: AddonParam): ManifestFieldSpec {
+  return {
+    varName: name,
+    label: spec.label || name,
+    spec: {
+      control: spec.control ?? 'text',
+      label: spec.label,
+      options: spec.options,
+      min: spec.min,
+      max: spec.max,
+      step: spec.step,
+    },
+  }
 }
 
 function editValue(p: AddonPlacement, name: string, def: string): string {
@@ -122,7 +142,7 @@ async function removeAddon(p: AddonPlacement) {
 async function saveParams(p: AddonPlacement) {
   const k = key(p.slot_id, p.addon_id)
   const params: Record<string, string> = {}
-  for (const s of paramSpecs(p)) params[s.name] = editValue(p, s.name, s.default)
+  for (const s of paramSpecs(p)) params[s.name] = editValue(p, s.name, s.spec.default)
   busy.value = k
   try { await putAddonPlacement({ scope: scope.value, slot_id: p.slot_id, addon_id: p.addon_id, params }); await loadPlacements() }
   catch (e) { error.value = String(e) } finally { busy.value = null }
@@ -196,9 +216,16 @@ onMounted(loadAll)
               <div class="params">
                 <EmptyState v-if="!paramSpecs(p).length" compact>This addon takes no parameters.</EmptyState>
                 <div v-for="ps in paramSpecs(p)" :key="ps.name" class="field">
-                  <label>{{ ps.label }}</label>
-                  <input type="text" :value="editValue(p, ps.name, ps.default)"
-                    @input="setEdit(p, ps.name, ($event.target as HTMLInputElement).value)" />
+                  <template v-if="ps.spec.control === 'color'">
+                    <label>{{ ps.spec.label || ps.name }}</label>
+                    <ColorSeedInput :model-value="editValue(p, ps.name, ps.spec.default)"
+                      @update:model-value="(v: string) => setEdit(p, ps.name, v)" />
+                  </template>
+                  <ManifestField v-else
+                    :field="fieldSpec(ps.name, ps.spec)"
+                    :value="editValue(p, ps.name, ps.spec.default)"
+                    :read-only="false"
+                    @update="(_n: string, v: string) => setEdit(p, ps.name, v)" />
                 </div>
                 <button v-if="isDirty(p)" class="btn primary save" :disabled="busy === key(p.slot_id, p.addon_id)"
                   @click="saveParams(p)">Save parameters</button>

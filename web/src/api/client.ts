@@ -1511,6 +1511,14 @@ export interface AddonSlot {
 export interface AddonParam {
   label?: string
   default: string
+  /** Editor control to render; defaults to a plain text field. */
+  control?: ThemeControlKind
+  /** For `select`: the allowed values. */
+  options?: string[]
+  /** For `range`: CSS value bounds sharing `default`'s unit. */
+  min?: string | null
+  max?: string | null
+  step?: string | null
 }
 
 export interface AddonManifest {

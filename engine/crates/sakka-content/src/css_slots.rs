@@ -209,7 +209,10 @@ mod tests {
         use crate::css_addon::{AddonManifest, AddonParam};
         let mut map = std::collections::BTreeMap::new();
         for (name, default) in params {
-            map.insert(name.to_string(), AddonParam { label: None, default: default.to_string() });
+            map.insert(
+                name.to_string(),
+                AddonParam { label: None, default: default.to_string(), ..Default::default() },
+            );
         }
         crate::css_addon::Addon {
             id: id.to_string(),
@@ -276,6 +279,13 @@ mod tests {
         let addon = crate::css_addon::load_from_root(&addons_root, "crt-screen")
             .expect("the shipped crt-screen addon package must load");
         assert_eq!(addon.manifest.slots, vec!["page-background"]);
+
+        // Rich controls: params declare a range slider with bounds, not bare
+        // text — so the editor renders sliders rather than free-text fields.
+        let vignette = &addon.manifest.params["vignette"];
+        assert_eq!(vignette.control, crate::render::manifest::ControlKind::Range);
+        assert_eq!(vignette.min.as_deref(), Some("0"));
+        assert_eq!(vignette.max.as_deref(), Some("1"));
 
         let r = scan_placement(&addon, "page-background", None, &serde_json::json!({}))
             .expect("page-background is a known slot");
