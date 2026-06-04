@@ -1,0 +1,24 @@
+name = "Card Lift"
+
+slots = ["card"]
+
+[params.lift]
+label = "Lift distance"
+default = "4px"
+control = "range"
+min = "0"
+max = "12px"
+step = "1px"
+
+[params.shadow]
+label = "Shadow strength"
+default = "0.12"
+control = "range"
+min = "0"
+max = "0.4"
+step = "0.02"
+
+[meta]
+author = "Sakka"
+version = "1.0.0"
+description = "Cards rise with a soft shadow on hover."

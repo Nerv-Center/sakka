@@ -301,4 +301,30 @@ mod tests {
         assert!(css.contains("radial-gradient"), "vignette layer present: {css}");
         assert!(css.contains("repeating-linear-gradient"), "scanline layer present: {css}");
     }
+
+    /// Every shipped built-in must scan clean on the slot it targets, so a new
+    /// built-in that trips the sandbox fails here rather than silently serving
+    /// nothing in production.
+    #[test]
+    fn all_shipped_addons_scan_clean() {
+        let addons_root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scaffold/addons");
+        let addons = crate::css_addon::list_installed(&addons_root);
+        assert!(addons.len() >= 3, "expected the shipped built-ins, found {}", addons.len());
+        for addon in &addons {
+            let slot = addon
+                .manifest
+                .slots
+                .first()
+                .map(String::as_str)
+                .unwrap_or_else(|| panic!("addon `{}` declares no slot", addon.id));
+            let r = scan_placement(addon, slot, None, &serde_json::json!({}))
+                .unwrap_or_else(|e| panic!("addon `{}`: {e}", addon.id));
+            assert!(
+                !r.rejected,
+                "shipped addon `{}` must pass the sandbox: {:?}",
+                addon.id, r.findings
+            );
+        }
+    }
 }

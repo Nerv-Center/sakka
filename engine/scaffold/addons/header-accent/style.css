@@ -1,0 +1,23 @@
+/* Header Accent — a coloured rule under the site header.
+
+   Painted on the slot container's bottom edge via a pseudo-element, so it
+   layers over the theme's own header styling rather than replacing it.
+
+   Params (custom properties on the slot container):
+     --color      the accent colour
+     --thickness  the rule height */
+
+& {
+  position: relative;
+}
+
+&::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--thickness, 2px);
+  background: var(--color, #6366f1);
+  pointer-events: none;
+}

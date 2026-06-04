@@ -1,0 +1,17 @@
+/* Card Lift — cards rise with a soft shadow on hover.
+
+   Compositor-friendly: animates only transform and box-shadow, never layout
+   properties, so the motion stays jank-free.
+
+   Params (custom properties on the slot container):
+     --lift    how far the card rises
+     --shadow  drop-shadow opacity */
+
+& {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+&:hover {
+  transform: translateY(calc(-1 * var(--lift, 4px)));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, var(--shadow, 0.12));
+}

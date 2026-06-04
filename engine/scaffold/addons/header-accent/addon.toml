@@ -1,0 +1,22 @@
+name = "Header Accent"
+
+slots = ["site-header"]
+
+# A colour parameter — exercises the editor's colour control.
+[params.color]
+label = "Accent colour"
+default = "#6366f1"
+control = "color"
+
+[params.thickness]
+label = "Thickness"
+default = "2px"
+control = "range"
+min = "1px"
+max = "6px"
+step = "1px"
+
+[meta]
+author = "Sakka"
+version = "1.0.0"
+description = "A coloured accent rule under the site header."
