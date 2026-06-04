@@ -24,6 +24,7 @@
 
 use std::convert::Infallible;
 
+use lightningcss::properties::effects::{Filter, FilterList};
 use lightningcss::properties::position::Position;
 use lightningcss::properties::Property;
 use lightningcss::rules::keyframes::KeyframesName;
@@ -400,6 +401,40 @@ impl<'i> Visitor<'i> for PerfVisitor {
 
     fn visit_property(&mut self, property: &mut Property<'i>) -> Result<(), Self::Error> {
         self.declarations += 1;
+
+        // Value-aware advisories: only the *expensive* shapes warn, so a single
+        // modest shadow or a cheap colour filter stays silent.
+        match property {
+            // `filter: blur()` / `drop-shadow()` force a GPU compositing layer
+            // repainted each frame; brightness/contrast/saturate/etc. are cheap.
+            Property::Filter(FilterList::Filters(filters), _) => {
+                if filters
+                    .iter()
+                    .any(|f| matches!(f, Filter::Blur(_) | Filter::DropShadow(_)))
+                {
+                    self.warnings.push(Finding::warn(
+                        "heavy-filter",
+                        "filter: blur()/drop-shadow() forces a GPU compositing layer that is \
+                         repainted every frame; use sparingly",
+                    ));
+                }
+            }
+            // Several stacked shadows repaint together on scroll/resize. A
+            // single shadow — the common case — is fine.
+            Property::BoxShadow(shadows, _) if shadows.len() >= 3 => {
+                self.warnings.push(Finding::warn(
+                    "many-shadows",
+                    format!(
+                        "{} stacked box-shadows repaint together on every scroll/resize; \
+                         use fewer layers or bake the effect into an image",
+                        shadows.len()
+                    ),
+                ));
+            }
+            _ => {}
+        }
+
+        // Name-based advisories for always-heavy properties.
         match property.property_id().name() {
             "backdrop-filter" | "-webkit-backdrop-filter" => self.warnings.push(Finding::warn(
                 "heavy-filter",
@@ -864,6 +899,48 @@ mod tests {
     fn warns_on_backdrop_filter() {
         let r = scan(".glass { backdrop-filter: blur(10px); }", &ctx());
         assert!(warn_rules(&r).contains(&"heavy-filter"), "{:?}", r.findings);
+    }
+
+    #[test]
+    fn warns_on_filter_blur() {
+        let r = scan(".x { filter: blur(4px); }", &ctx());
+        assert!(!r.rejected, "{:?}", r.findings);
+        assert!(warn_rules(&r).contains(&"heavy-filter"), "filter: blur() must warn: {:?}", r.findings);
+    }
+
+    #[test]
+    fn warns_on_filter_drop_shadow() {
+        let r = scan(".x { filter: drop-shadow(0 2px 4px black); }", &ctx());
+        assert!(warn_rules(&r).contains(&"heavy-filter"), "{:?}", r.findings);
+    }
+
+    #[test]
+    fn no_warn_on_cheap_filter() {
+        // Colour-adjust filters are cheap and must not raise the heavy-filter flag.
+        let r = scan(".x { filter: brightness(1.2) contrast(0.9); }", &ctx());
+        assert!(
+            !warn_rules(&r).contains(&"heavy-filter"),
+            "cheap filters must not warn: {:?}",
+            r.findings,
+        );
+    }
+
+    #[test]
+    fn warns_on_many_box_shadows() {
+        let r = scan(".x { box-shadow: 0 0 1px red, 0 0 2px blue, 0 0 3px green; }", &ctx());
+        assert!(!r.rejected, "{:?}", r.findings);
+        assert!(warn_rules(&r).contains(&"many-shadows"), "3 stacked shadows must warn: {:?}", r.findings);
+    }
+
+    #[test]
+    fn no_warn_on_single_box_shadow() {
+        // The Card Lift built-in's pattern — a single modest shadow stays silent.
+        let r = scan(".x { box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }", &ctx());
+        assert!(
+            !warn_rules(&r).contains(&"many-shadows"),
+            "a single box-shadow must not warn: {:?}",
+            r.findings,
+        );
     }
 
     // ── Clickjacking: fixed / sticky positioning ───────────────────────────────
