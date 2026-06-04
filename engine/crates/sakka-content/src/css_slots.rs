@@ -11,7 +11,9 @@
 //! bound under. A theme may override that mapping via its manifest (a later
 //! slice); until then [`scan_for_slot`] uses the catalog default.
 
+use crate::css_addon::Addon;
 use crate::css_scan::{scan, ScanContext, ScanResult};
+use crate::render::tokens::is_safe_css_value;
 
 /// A catalog slot: one decoratable region.
 #[derive(Debug, Clone, Copy)]
@@ -93,6 +95,65 @@ pub fn scan_for_slot(
     Ok(scan(css, &ctx))
 }
 
+/// Resolve a placed addon to its final, ready-to-serve CSS: scan the addon's
+/// authored CSS for the slot, then prepend its effective parameter values — the
+/// manifest defaults overridden by the placement's params — as custom
+/// properties on the slot container, so the addon's `var(--param)` references
+/// resolve.
+///
+/// Only parameters the addon *declares* are emitted. Parameter values are
+/// user-controlled, so each is checked with the same CSS-injection guard the
+/// token system uses ([`is_safe_css_value`]); an unsafe value is dropped (the
+/// addon's own `var(--p, fallback)` then covers it). If the authored CSS is
+/// rejected, the findings are returned unchanged with no CSS.
+pub fn scan_placement(
+    addon: &Addon,
+    slot_id: &str,
+    container_override: Option<&str>,
+    placement_params: &serde_json::Value,
+) -> Result<ScanResult, String> {
+    let slot = slot(slot_id).ok_or_else(|| format!("unknown slot `{slot_id}`"))?;
+    let container = container_override.unwrap_or(slot.default_container);
+
+    let mut result = scan_for_slot(&addon.css, slot_id, &addon.id, container_override)?;
+    let Some(scoped) = result.scoped_css.take() else {
+        // Rejected — nothing to augment; hand back the findings as-is.
+        return Ok(result);
+    };
+
+    // Effective params: every declared param, value = placement override (if
+    // present and safe) else the manifest default (if safe).
+    let mut decls = String::new();
+    for (name, param) in &addon.manifest.params {
+        let value = placement_params
+            .get(name)
+            .map(json_value_to_css)
+            .unwrap_or_else(|| param.default.clone());
+        if is_safe_css_value(&value) {
+            decls.push_str(&format!("--{name}: {value};"));
+        }
+    }
+
+    result.scoped_css = Some(if decls.is_empty() {
+        scoped
+    } else {
+        format!("{container} {{ {decls} }}\n{scoped}")
+    });
+    Ok(result)
+}
+
+/// Coerce a JSON parameter value to a CSS value string. Objects/arrays/null
+/// have no sensible CSS rendering and become empty (then fail the safety check
+/// or are simply blank).
+fn json_value_to_css(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::Bool(b) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +201,66 @@ mod tests {
         // The slot entry point must not bypass the sandbox.
         let r = scan_for_slot("@import url('//evil.test');", "card", "x", None).unwrap();
         assert!(r.rejected, "security must still apply through the slot entry point");
+    }
+
+    // ── scan_placement: addon + params → final CSS ─────────────────────────────
+
+    fn addon_with_params(id: &str, css: &str, params: &[(&str, &str)]) -> crate::css_addon::Addon {
+        use crate::css_addon::{AddonManifest, AddonParam};
+        let mut map = std::collections::BTreeMap::new();
+        for (name, default) in params {
+            map.insert(name.to_string(), AddonParam { label: None, default: default.to_string() });
+        }
+        crate::css_addon::Addon {
+            id: id.to_string(),
+            manifest: AddonManifest { name: None, slots: Vec::new(), params: map, meta: None },
+            css: css.to_string(),
+        }
+    }
+
+    #[test]
+    fn scan_placement_injects_default_params() {
+        let addon = addon_with_params("scanlines", ".x { opacity: var(--opacity); }", &[("opacity", "0.2")]);
+        let r = scan_placement(&addon, "page-background", None, &serde_json::json!({})).unwrap();
+        let css = r.scoped_css.unwrap();
+        assert!(css.contains("--opacity: 0.2"), "manifest default injected: {css}");
+        assert!(css.contains(".sakka-page"), "params + addon under the slot container: {css}");
+    }
+
+    #[test]
+    fn scan_placement_override_beats_default() {
+        let addon = addon_with_params("scanlines", ".x { opacity: var(--opacity); }", &[("opacity", "0.2")]);
+        let r = scan_placement(&addon, "page-background", None, &serde_json::json!({"opacity": 0.7})).unwrap();
+        let css = r.scoped_css.unwrap();
+        assert!(css.contains("--opacity: 0.7"), "placement override used: {css}");
+        assert!(!css.contains("0.2"), "manifest default not used when overridden: {css}");
+    }
+
+    #[test]
+    fn scan_placement_drops_unsafe_param_value() {
+        let addon = addon_with_params("x", ".x { background: var(--bg); }", &[("bg", "#000")]);
+        // A breakout attempt in a (user-controlled) param value must not reach CSS.
+        let evil = serde_json::json!({"bg": "red; } body { display: none"});
+        let r = scan_placement(&addon, "card", None, &evil).unwrap();
+        let css = r.scoped_css.unwrap();
+        assert!(!css.contains("display: none"), "injection neutralised: {css}");
+        assert!(!css.contains("--bg: red"), "unsafe value dropped: {css}");
+    }
+
+    #[test]
+    fn scan_placement_ignores_undeclared_params() {
+        let addon = addon_with_params("x", ".x { color: red; }", &[("a", "1")]);
+        let r = scan_placement(&addon, "card", None, &serde_json::json!({"b": "2"})).unwrap();
+        let css = r.scoped_css.unwrap();
+        assert!(css.contains("--a: 1"), "declared param present: {css}");
+        assert!(!css.contains("--b"), "undeclared placement param ignored: {css}");
+    }
+
+    #[test]
+    fn scan_placement_rejected_css_returns_findings() {
+        let addon = addon_with_params("x", "@import url('//evil.test');", &[]);
+        let r = scan_placement(&addon, "card", None, &serde_json::json!({})).unwrap();
+        assert!(r.rejected, "a malicious addon is still rejected through scan_placement");
+        assert!(r.scoped_css.is_none());
     }
 }
