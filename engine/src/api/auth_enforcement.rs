@@ -87,6 +87,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/background",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/decoration",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/theme-tokens.css",                   auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/addons.css",                         auth: Public },
     RoutePolicy { method: Method::GET,  path: "/lib",                                auth: Public },
     RoutePolicy { method: Method::GET,  path: "/lib/{name}",                         auth: Public },
     RoutePolicy { method: Method::GET,  path: "/bundles",                            auth: Public },

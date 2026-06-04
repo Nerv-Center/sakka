@@ -658,6 +658,15 @@ fn scope_tokens_url(graph: &ContentGraph, theme: &str, scope: &str) -> String {
     format!("{base}/api/theme-tokens.css?theme={theme}&scope={scope}")
 }
 
+/// URL of the per-scope CSS-extension addon sheet (`addons.css`). Unlike the
+/// token sheet it takes no `theme` — the endpoint resolves the scope's theme
+/// itself (for slot→container mapping) and combines the `default` + scope
+/// placements.
+fn scope_addons_url(graph: &ContentGraph, scope: &str) -> String {
+    let base = &graph.config().base_url;
+    format!("{base}/api/addons.css?scope={scope}")
+}
+
 /// The token-customization scope for a space's pages (`space.<slug>`), matching
 /// the scope vocabulary the `theme-tokens.css` endpoint validates.
 fn space_scope(slug: &str) -> String {
@@ -680,6 +689,7 @@ fn insert_site_scoped(ctx: &mut Context, graph: &ContentGraph, theme: &str, scop
     ctx.insert("site", &SiteView::from_graph(graph));
     ctx.insert("theme_static", &theme_static_path(graph, theme));
     ctx.insert("scope_tokens_url", &scope_tokens_url(graph, theme, scope));
+    ctx.insert("scope_addons_url", &scope_addons_url(graph, scope));
     // The page's own scope as a `<body>` attribute, so client-side per-scope
     // dispatch (bg effects, decoration) can resolve the same axis the token
     // sheet uses (`default` / `homepage` / `space.<slug>`).

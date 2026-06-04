@@ -53,6 +53,7 @@ const AUTH_BURST: u32 = 100_000;
 const WRITE_BURST: u32 = 100_000;
 
 pub mod access;
+pub mod addons;
 pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
@@ -509,6 +510,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/background", get(themes::get_background))
         .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
+        .route("/addons.css", get(addons::addons_css))
         .route("/lib", get(lib_handler::list))
         .route("/lib/{name}", get(lib_handler::get_one))
         .route("/bundles", get(bundles::list_bundles))
