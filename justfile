@@ -109,3 +109,12 @@ bump-minor *args:
 # Explicit patch bump.
 bump-patch *args:
     cog bump --patch -A "{{{{version}}}}" {{args}}
+
+# ─── publish ────────────────────────────────────────────────────────────
+# `origin` is fetch-only (its push URL is disabled), so `codeberg` is the real
+# push remote. `--tags` (not `--follow-tags`) ensures version tags reach the
+# remote to trigger CI.
+
+# Push main + tags to the codeberg remote.
+push:
+    git push codeberg main --tags
