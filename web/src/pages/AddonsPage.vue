@@ -138,6 +138,7 @@ onMounted(loadAll)
 </script>
 
 <template>
+  <div class="addons-scroll">
   <div class="addons">
     <div class="crumb"><RouterLink to="/admin">Admin</RouterLink> <span>/</span> <b>Addons</b></div>
 
@@ -235,9 +236,11 @@ onMounted(loadAll)
       </div>
     </template>
   </div>
+  </div>
 </template>
 
 <style scoped>
+.addons-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .addons { padding: 1.4rem 1.8rem 4rem; max-width: 1100px; }
 .crumb { font-size: .78rem; color: #9ca3af; margin-bottom: .9rem; display: flex; gap: .45rem; }
 .crumb a { color: #6b7280; text-decoration: none; }

@@ -88,6 +88,7 @@ export default defineConfig({
     'i-carbon-categories',
     'i-carbon-trash-can',
     'i-carbon-paint-brush',
+    'i-carbon-plug',
     'i-carbon-terminal',
     'i-carbon-document-blank',
     'i-carbon-user-multiple',
