@@ -272,9 +272,9 @@ ${buildCardScript()}
   // Normal pages: full site chrome
   return `${head}
 <body${tab === 'home' ? ' class="page-home"' : ''}>
-    <div class="page-bg" aria-hidden="true"${pageBgStyle ? ` style="${pageBgStyle}"` : ''}></div>
+    <div class="page-bg sakka-page" aria-hidden="true"${pageBgStyle ? ` style="${pageBgStyle}"` : ''}></div>
     ${decoHTML}
-    <header class="site-header">
+    <header class="site-header sakka-site-header">
     <nav class="site-nav">
         <a href="#" class="site-title">Sample Site</a>
         <ul>
@@ -291,10 +291,10 @@ ${buildCardScript()}
         </button>
     </nav>
     </header>
-    <main><div class="content-wrap">
+    <main><div class="content-wrap sakka-content">
 ${content}
     </div></main>
-    <footer class="site-footer"><div class="footer-wrap">
+    <footer class="site-footer sakka-site-footer"><div class="footer-wrap">
         <p class="footer-title">Sample Site</p>
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </div></footer>

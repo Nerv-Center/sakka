@@ -78,24 +78,39 @@ pub(crate) async fn resolve_addons_css(
         .flatten();
     let addons_root = project_dir.join("addons");
 
+    Ok(scoped_css_for(
+        &addons_root,
+        manifest.as_ref(),
+        placements
+            .into_iter()
+            .map(|p| (p.slot_id, p.addon_id, p.params)),
+    ))
+}
+
+/// Concatenate the scoped CSS for a sequence of `(slot_id, addon_id, params)`
+/// placements — each addon loaded from disk, scanned + scoped under its slot's
+/// container (mapped by `manifest`), with its params injected. Missing or
+/// rejected placements are skipped. Shared by the served sheet
+/// ([`resolve_addons_css`]) and the live-preview endpoint ([`preview_addons`]).
+fn scoped_css_for(
+    addons_root: &Path,
+    manifest: Option<&ThemeManifest>,
+    placements: impl IntoIterator<Item = (String, String, serde_json::Value)>,
+) -> String {
     let mut out = String::new();
-    for placement in placements {
-        let Ok(addon) = css_addon::load_from_root(&addons_root, &placement.addon_id) else {
+    for (slot_id, addon_id, params) in placements {
+        let Ok(addon) = css_addon::load_from_root(addons_root, &addon_id) else {
             continue; // missing / invalid addon package
         };
-        let container = manifest
-            .as_ref()
-            .and_then(|m| m.slot_container(&placement.slot_id));
-        if let Ok(result) =
-            scan_placement(&addon, &placement.slot_id, container, &placement.params)
-        {
+        let container = manifest.and_then(|m| m.slot_container(&slot_id));
+        if let Ok(result) = scan_placement(&addon, &slot_id, container, &params) {
             if let Some(css) = result.scoped_css {
                 out.push_str(&css);
                 out.push('\n');
             }
         }
     }
-    Ok(out)
+    out
 }
 
 // ── Management API (admin) — drives the /admin/addons editor ────────────────
@@ -134,7 +149,27 @@ pub async fn list_addon_types(
     require_admin(&auth_user)?;
     let list: Vec<_> = css_addon::list_installed(&state.project_dir.join("addons"))
         .into_iter()
-        .map(|a| json!({ "id": a.id, "manifest": a.manifest }))
+        .map(|a| {
+            // A self-contained preview of the effect for the picker gallery: the
+            // addon's CSS scanned under a per-addon unique class
+            // (`.sakka-fx-<id>`) with its default params, so each tile is
+            // isolated even when two addons share a slot — the same scoping that
+            // sandboxes the served addon, just under a tile-unique selector.
+            let preview_class = format!("sakka-fx-{}", a.id);
+            let preview_scope = format!(".{preview_class}");
+            let preview_css = a.manifest.slots.first().and_then(|slot| {
+                scan_placement(&a, slot, Some(preview_scope.as_str()), &json!({}))
+                    .ok()
+                    .and_then(|r| r.scoped_css)
+            });
+            json!({
+                "id": a.id,
+                "manifest": a.manifest,
+                "preview_css": preview_css,
+                "preview_class": preview_class,
+                "preview_slot": a.manifest.slots.first(),
+            })
+        })
         .collect();
     Ok(Json(json!(list)))
 }
@@ -220,6 +255,48 @@ pub async fn list_placements(
         out.push(PlacementDto { slot_id: p.slot_id, addon_id: p.addon_id, params: p.params, scan });
     }
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub struct PreviewRequest {
+    scope: String,
+    #[serde(default)]
+    placements: Vec<PreviewPlacement>,
+}
+
+#[derive(Deserialize)]
+pub struct PreviewPlacement {
+    slot_id: String,
+    addon_id: String,
+    #[serde(default)]
+    params: serde_json::Value,
+}
+
+/// `POST /api/addon-preview` — resolve the combined scoped CSS for a set of
+/// **draft** placements (not necessarily saved yet), so the editor can preview
+/// unsaved edits live. Admin. Identical resolution to the served sheet, but the
+/// placements come from the request body rather than the database.
+pub async fn preview_addons(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<PreviewRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    let theme = sakka_db::theme_assignments::resolve(&state.pool, &body.scope)
+        .await
+        .unwrap_or_default();
+    let manifest = ThemeManifest::load(&state.project_dir.join("themes").join(&theme))
+        .ok()
+        .flatten();
+    let addons_root = state.project_dir.join("addons");
+    let css = scoped_css_for(
+        &addons_root,
+        manifest.as_ref(),
+        body.placements
+            .into_iter()
+            .map(|p| (p.slot_id, p.addon_id, p.params)),
+    );
+    Ok(Json(json!({ "css": css })))
 }
 
 #[derive(Deserialize)]

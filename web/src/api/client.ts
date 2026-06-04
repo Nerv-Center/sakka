@@ -1531,6 +1531,13 @@ export interface AddonManifest {
 export interface AddonType {
   id: string
   manifest: AddonManifest
+  /** The effect's CSS scoped to a per-addon unique class, for an isolated
+   *  picker-gallery preview tile. Null when the addon declares no slot. */
+  preview_css?: string | null
+  /** The unique class the preview CSS is scoped to (e.g. `sakka-fx-crt-screen`). */
+  preview_class: string
+  /** The slot the preview tile should represent (the addon's primary slot). */
+  preview_slot?: string | null
 }
 
 export interface AddonFinding {
@@ -1581,4 +1588,16 @@ export function deleteAddonPlacement(
     `/addon-placements?scope=${e(scope)}&slot_id=${e(slotId)}&addon_id=${e(addonId)}`,
     { method: 'DELETE' },
   )
+}
+
+/** Resolve the combined scoped CSS for a set of draft placements (including
+ *  unsaved param edits), so the editor can preview live without saving. */
+export function previewAddons(
+  scope: string,
+  placements: { slot_id: string; addon_id: string; params: Record<string, unknown> }[],
+): Promise<{ css: string }> {
+  return request('/addon-preview', {
+    method: 'POST',
+    body: JSON.stringify({ scope, placements }),
+  })
 }

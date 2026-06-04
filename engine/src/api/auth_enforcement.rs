@@ -136,6 +136,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: CSS-extension addon management ────────────────────
     RoutePolicy { method: Method::GET,    path: "/addon-slots",                      auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/addons",                           auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/addon-preview",                    auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/addon-placements",                 auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/addon-placements",                 auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/addon-placements",                 auth: Admin },

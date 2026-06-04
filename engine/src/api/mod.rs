@@ -612,6 +612,7 @@ pub fn router(state: ApiState) -> Router {
         // /admin/addons editor.
         .route("/addon-slots", get(addons::list_slots))
         .route("/addons", get(addons::list_addon_types))
+        .route("/addon-preview", post(addons::preview_addons))
         .route(
             "/addon-placements",
             get(addons::list_placements)
