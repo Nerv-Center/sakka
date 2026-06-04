@@ -26,9 +26,11 @@ use std::convert::Infallible;
 
 use lightningcss::properties::position::Position;
 use lightningcss::properties::Property;
+use lightningcss::rules::keyframes::KeyframesName;
 use lightningcss::rules::{CssRule, CssRuleList};
 use lightningcss::selector::Selector;
 use lightningcss::stylesheet::{ParserOptions, PrinterOptions, StyleSheet};
+use lightningcss::values::ident::CustomIdent;
 use lightningcss::values::url::Url;
 use lightningcss::visit_types;
 use lightningcss::visitor::{Visit, Visitor, VisitTypes};
@@ -184,6 +186,10 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
 /// 2023+ browser). Flattening to plain `<scope> <selector>` for maximum reach
 /// is a `minify`-with-targets pass deferred to a later slice.
 fn scope_stylesheet(stylesheet: &mut StyleSheet<'_, '_>, ctx: &ScanContext) -> Result<String, String> {
+    // Namespace @keyframes (and the animation-name references to them) so two
+    // addons can't collide on a shared name like `blink`.
+    namespace_keyframes(stylesheet, ctx);
+
     let rules = std::mem::take(&mut stylesheet.rules.0);
     let (keyframes, body): (Vec<_>, Vec<_>) =
         rules.into_iter().partition(|r| matches!(r, CssRule::Keyframes(_)));
@@ -208,6 +214,59 @@ fn scope_stylesheet(stylesheet: &mut StyleSheet<'_, '_>, ctx: &ScanContext) -> R
         (false, true) => keyframes_css,
         (false, false) => format!("{keyframes_css}\n{scoped_body}"),
     })
+}
+
+/// Rename every `@keyframes` this addon defines to `<addon_id>-<name>`, and
+/// rewrite the `animation-name` references that point at them — so two addons
+/// (or an addon and its theme) can't collide on a shared name. References to
+/// keyframes the addon does *not* define (e.g. a theme animation) are left
+/// untouched.
+fn namespace_keyframes(stylesheet: &mut StyleSheet<'_, '_>, ctx: &ScanContext) {
+    let prefix = format!("{}-", ctx.addon_id);
+
+    // Rename the definitions directly (the ident-form names) and remember the
+    // originals so we can rewrite references to exactly those.
+    let mut original_names: std::collections::HashSet<String> = Default::default();
+    for rule in &mut stylesheet.rules.0 {
+        if let CssRule::Keyframes(kf) = rule {
+            if let KeyframesName::Ident(ident) = &mut kf.name {
+                let original = ident.0.as_ref().to_string();
+                ident.0 = format!("{prefix}{original}").into();
+                original_names.insert(original);
+            }
+        }
+    }
+    if original_names.is_empty() {
+        return;
+    }
+
+    // Rewrite references. The definitions were already renamed above, so their
+    // (now-prefixed) idents no longer match `original_names` and won't double-
+    // prefix; only the still-original `animation-name` references are rewritten.
+    let mut namer = KeyframeNamespacer { original_names, prefix };
+    let _ = stylesheet.visit(&mut namer);
+}
+
+/// Rewrites `animation-name` references (custom-ident form) that match a name
+/// the addon defines, to the namespaced form.
+struct KeyframeNamespacer {
+    original_names: std::collections::HashSet<String>,
+    prefix: String,
+}
+
+impl<'i> Visitor<'i> for KeyframeNamespacer {
+    type Error = Infallible;
+
+    fn visit_types(&self) -> VisitTypes {
+        visit_types!(CUSTOM_IDENTS)
+    }
+
+    fn visit_custom_ident(&mut self, ident: &mut CustomIdent) -> Result<(), Self::Error> {
+        if self.original_names.contains(ident.0.as_ref()) {
+            ident.0 = format!("{}{}", self.prefix, ident.0.as_ref()).into();
+        }
+        Ok(())
+    }
 }
 
 /// Serialize an owned set of rules back to a CSS string.
@@ -604,13 +663,42 @@ mod tests {
     #[test]
     fn keyframes_lifted_to_top_level() {
         let r = scan(
+            ".cursor { animation: pulse 1s infinite; } @keyframes pulse { 50% { opacity: 0; } }",
+            &ctx(),
+        );
+        assert!(!r.rejected, "{:?}", r.findings);
+        let css = r.scoped_css.unwrap();
+        assert!(css.contains("@keyframes"), "keyframes preserved at top level: {css}");
+        assert!(css.contains(".sakka-slot-card"), "animation rule is scoped: {css}");
+    }
+
+    #[test]
+    fn keyframes_namespaced_to_addon() {
+        // ctx().addon_id == "test-addon" → prefix "test-addon-".
+        let r = scan(
             ".cursor { animation: blink 1s infinite; } @keyframes blink { 50% { opacity: 0; } }",
             &ctx(),
         );
         assert!(!r.rejected, "{:?}", r.findings);
         let css = r.scoped_css.unwrap();
-        assert!(css.contains("@keyframes blink"), "keyframes preserved at top level: {css}");
-        assert!(css.contains(".sakka-slot-card"), "animation rule is scoped: {css}");
+        // The original bare name must be gone, replaced everywhere by the
+        // namespaced form — definition AND reference.
+        assert!(css.contains("test-addon-blink"), "namespaced name present: {css}");
+        assert!(
+            css.matches("blink").count() == css.matches("test-addon-blink").count(),
+            "every `blink` (definition + animation reference) must be namespaced: {css}",
+        );
+    }
+
+    #[test]
+    fn unrelated_animation_reference_is_left_alone() {
+        // An addon that references a keyframes it does NOT define (e.g. one from
+        // the theme) must keep that reference intact.
+        let r = scan(".x { animation: theme-spin 2s linear infinite; }", &ctx());
+        assert!(!r.rejected, "{:?}", r.findings);
+        let css = r.scoped_css.unwrap();
+        assert!(css.contains("theme-spin"), "external reference preserved: {css}");
+        assert!(!css.contains("test-addon-theme-spin"), "must not namespace external ref: {css}");
     }
 
     #[test]
