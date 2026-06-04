@@ -141,7 +141,11 @@ impl FirewallSnapshot {
 }
 
 /// Parse a list of IP/CIDR strings into exact addresses and CIDR ranges.
-fn parse_ip_list(rows: &[String]) -> (std::collections::HashSet<IpAddr>, Vec<(IpAddr, u32)>) {
+///
+/// Shared by the firewall snapshot and the trusted-proxy resolver: both need to
+/// turn a list of `"1.2.3.4"` / `"10.0.0.0/8"` strings into a fast exact set +
+/// pre-parsed CIDR ranges. Unparseable entries are dropped.
+pub fn parse_ip_list(rows: &[String]) -> (std::collections::HashSet<IpAddr>, Vec<(IpAddr, u32)>) {
     let mut exact = std::collections::HashSet::new();
     let mut cidrs = Vec::new();
     for s in rows {
@@ -434,7 +438,7 @@ fn cidr_contains(cidr: &str, addr: IpAddr) -> bool {
 }
 
 /// Check if `addr` falls within the CIDR range defined by `network`/`prefix`.
-fn cidr_match(network: IpAddr, prefix: u32, addr: IpAddr) -> bool {
+pub fn cidr_match(network: IpAddr, prefix: u32, addr: IpAddr) -> bool {
     match (network, addr) {
         (IpAddr::V4(net), IpAddr::V4(ip)) => {
             if prefix > 32 { return false; }

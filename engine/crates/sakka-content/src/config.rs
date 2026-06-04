@@ -32,6 +32,16 @@ pub struct SiteConfig {
     /// tracking; does not affect anything else today.
     #[serde(default)]
     pub instance_host: Option<String>,
+    /// Trusted reverse-proxy addresses (IPs or CIDR ranges, e.g.
+    /// `["127.0.0.1", "10.0.0.0/8"]`). When Sakka runs behind a proxy, only
+    /// requests whose peer is in this list have their `X-Forwarded-For`
+    /// honoured to recover the real client IP for the firewall and audit log.
+    /// Empty (the default) trusts no proxy — the firewall acts on the direct
+    /// peer, correct for a directly-exposed instance. Set this whenever a
+    /// reverse proxy terminates connections, or the firewall sees only the
+    /// proxy's IP.
+    #[serde(default)]
+    pub trusted_proxies: Vec<String>,
     pub posts_per_page: Option<usize>,
     pub locale: Option<String>,
     pub date_format: Option<String>,
@@ -880,6 +890,7 @@ backend = "local"
             api_token_hash: None,
             setup_token_hash: None,
             instance_host: None,
+            trusted_proxies: Vec::new(),
             posts_per_page: None,
             locale: None,
             date_format: None,

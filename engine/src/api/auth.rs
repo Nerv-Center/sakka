@@ -681,6 +681,7 @@ mod tests {
             api_token_hash: None,
             setup_token_hash: setup_hash,
             instance_host: None,
+            trusted_proxies: Vec::new(),
             posts_per_page: None,
             locale: None,
             date_format: None,

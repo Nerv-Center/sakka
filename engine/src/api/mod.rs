@@ -58,6 +58,7 @@ pub mod api_tokens_handler;
 pub mod audit_handler;
 pub mod auth;
 pub mod auth_core;
+pub mod client_ip;
 pub mod crawlers_handler;
 pub mod honeypot_handler;
 pub mod invitations_handler;
@@ -156,11 +157,18 @@ async fn rate_limit_middleware(
     mut req: Request<axum::body::Body>,
     next: Next,
 ) -> impl IntoResponse {
-    let ip = req
+    // The TCP peer address. Behind a configured trusted reverse proxy this is
+    // the proxy, so the real client is recovered from X-Forwarded-For; with no
+    // trusted proxies (the default) the peer is returned unchanged and the
+    // header is ignored, so a direct client can't spoof its IP. Every check
+    // below — loopback bypass, allow/blocklist, reputation, and the ClientIp
+    // injected for audit logging — then acts on the real client.
+    let peer = req
         .extensions()
         .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
         .map(|ci| ci.0.ip())
         .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+    let ip = client_ip::resolve(peer, req.headers());
 
     // Inject ClientIp for handlers that need it (e.g. audit logging).
     // Store None for the unspecified sentinel so handlers don't log a

@@ -337,6 +337,35 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             }
         }
 
+        // Install the trusted-proxy set for real-client-IP resolution. Behind a
+        // reverse proxy the firewall and audit log must act on the client from
+        // X-Forwarded-For (only when the peer is a trusted proxy), not the
+        // proxy's own address.
+        let trusted_proxies =
+            crate::api::client_ip::TrustedProxies::from_strings(&config.trusted_proxies);
+        if trusted_proxies.is_empty() {
+            // A TLS-terminating proxy in front (the usual reason base_url is
+            // https) means every request's peer is the proxy — so an empty
+            // trusted_proxies list makes the IP firewall act on the proxy, not
+            // the client: it blocks nobody, or (proxy on loopback) is bypassed.
+            if config.base_url.starts_with("https://") {
+                tracing::warn!(
+                    "trusted_proxies is empty but base_url is HTTPS — if a reverse \
+                     proxy terminates TLS, the IP firewall sees only the proxy and \
+                     cannot block clients. Set trusted_proxies in sakka.toml to the \
+                     proxy address(es)."
+                );
+            }
+        } else {
+            tracing::info!(
+                "trusted_proxies configured ({} entr{}); real client IP resolved \
+                 from X-Forwarded-For for those peers.",
+                config.trusted_proxies.len(),
+                if config.trusted_proxies.len() == 1 { "y" } else { "ies" },
+            );
+        }
+        crate::api::client_ip::set_trusted_proxies(trusted_proxies);
+
         let media_backends = media::create_backends(&config.media, &project_dir)?;
         let default_backend = config.media.default_backend_name().to_string();
 
