@@ -194,9 +194,15 @@ function isSectionOpen(section: NavSection): boolean {
       </button>
     </aside>
 
-    <!-- Main content -->
+    <!-- Main content. The layout owns the scroll container by default, so a
+         page can't break by forgetting to add its own. Pages that manage their
+         own scroll (editors with fixed headers, sticky-preview layouts) set
+         `meta.ownScroll` and render flush instead. -->
     <main class="flex-1 flex flex-col overflow-hidden bg-gray-50">
-      <RouterView />
+      <div v-if="!route.meta.ownScroll" class="flex-1 overflow-y-auto">
+        <RouterView />
+      </div>
+      <RouterView v-else />
     </main>
 
   </div>

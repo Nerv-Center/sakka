@@ -14,6 +14,7 @@ export const atoms: Atom[] = [
     category: 'system',
     // Any authenticated user (not admin-only): dashboard is for contributors too.
     requiredRole: 'user',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/DashboardPage.vue'),
     },
@@ -24,6 +25,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-document',
     category: 'content',
     requiredRole: 'user',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/ContentPage.vue'),
       editor: () => import('@/pages/editor-views/PostsEditorView.vue'),
@@ -35,6 +37,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-image',
     category: 'content',
     requiredRole: 'user',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/MediaPage.vue'),
       editor: () => import('@/pages/editor-views/MediaEditorView.vue'),
@@ -46,6 +49,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-catalog',
     category: 'content',
     requiredRole: 'user',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/LibraryPage.vue'),
     },
@@ -56,6 +60,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-categories',
     category: 'content',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/SpacesPage.vue'),
     },
@@ -68,6 +73,7 @@ export const atoms: Atom[] = [
     // Backend GET /trash requires admin after the 2-tier migration.
     // Non-admin users who navigate here receive a 403.
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/TrashPage.vue'),
       editor: () => import('@/pages/editor-views/TrashEditorView.vue'),
@@ -79,6 +85,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-paint-brush',
     category: 'appearance',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/ThemesPage.vue'),
     },
@@ -89,6 +96,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-plug',
     category: 'appearance',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/AddonsPage.vue'),
     },
@@ -99,6 +107,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-grid',
     category: 'appearance',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/LayoutPage.vue'),
     },
@@ -109,6 +118,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-terminal',
     category: 'appearance',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/SnippetsPage.vue'),
     },
@@ -120,6 +130,7 @@ export const atoms: Atom[] = [
     category: 'appearance',
     // Pages editing is a contributor feature; not admin-only.
     requiredRole: 'user',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/PagesPage.vue'),
     },
@@ -130,6 +141,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-settings',
     category: 'configure',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/SettingsPage.vue'),
     },
@@ -140,6 +152,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-user-multiple',
     category: 'configure',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/UsersPage.vue'),
     },
@@ -150,6 +163,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-send-alt',
     category: 'configure',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/InvitationsPage.vue'),
     },
@@ -160,6 +174,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-bot',
     category: 'configure',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/BotProtectionPage.vue'),
     },
@@ -170,6 +185,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-security',
     category: 'configure',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/FirewallPage.vue'),
     },
@@ -180,6 +196,7 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-activity',
     category: 'configure',
     requiredRole: 'admin',
+    ownScroll: true,
     views: {
       admin: () => import('@/pages/AuditPage.vue'),
     },

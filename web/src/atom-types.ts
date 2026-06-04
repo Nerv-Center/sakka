@@ -36,6 +36,10 @@ export interface Atom {
   requiredRole: RequiredRole
   /** Components for each view context. */
   views: AtomViews
+  /** When true, the page owns its scroll container (editors with fixed
+   *  headers, sticky-preview layouts). Omit for ordinary content pages — the
+   *  bundle layout provides the scroll container so they can't forget it. */
+  ownScroll?: boolean
 }
 
 /** A bundle: a named workspace that lists atoms and their preferred view. */

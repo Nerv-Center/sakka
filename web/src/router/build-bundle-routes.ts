@@ -31,6 +31,7 @@ export function buildBundleRoutes(
           bundle: bundle.id,
           atom: atom.id,
           requiredRole: atom.requiredRole,
+          ownScroll: atom.ownScroll,
         },
       })
     }

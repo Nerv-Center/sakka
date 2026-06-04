@@ -89,71 +89,72 @@ const atomSubRoutes: RouteRecordRaw[] = [
     path: '/admin/spaces/:slug',
     name: 'space-editor',
     component: () => import('../pages/SpaceEditorPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   // Admin library editor
   {
     path: '/admin/library/:name',
     name: 'library-editor',
     component: () => import('../pages/LibraryEditorPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   // Admin theme workspace
   {
     path: '/admin/themes/:slug/style',
     name: 'theme-style',
     component: () => import('../pages/ThemeEditorPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   {
     path: '/admin/themes/:slug/components',
     name: 'theme-components',
     component: () => import('../pages/ComponentsPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   {
     path: '/admin/themes/:slug/components/:name',
     name: 'theme-component-editor',
     component: () => import('../pages/ComponentEditorPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   {
     path: '/admin/themes/:slug/portal',
     name: 'theme-portal',
     component: () => import('../pages/HomeSectionsPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   {
     path: '/admin/themes/:slug/edit',
     name: 'theme-edit',
     component: () => import('../pages/ThemeEditorPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   {
     path: '/admin/themes/:slug',
     name: 'theme-workspace',
     component: () => import('../pages/ThemeDetailPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   // Admin pages editor
   {
     path: '/admin/pages/:slug',
     name: 'page-editor',
     component: () => import('../pages/PageEditorPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   // Admin media remix editor
   {
     path: '/admin/media/remix/:filename(.*)',
     name: 'remix-editor',
     component: () => import('../pages/RemixEditorPage.vue'),
-    meta: { requiredRole: 'admin' },
+    meta: { requiredRole: 'admin', ownScroll: true },
   },
   // Admin settings with sub-tabs
   {
     path: '/admin/settings',
     component: () => import('../pages/SettingsPage.vue'),
     redirect: '/admin/settings/general',
+    meta: { ownScroll: true },
     children: [
       ...settingsSections.map(s => ({
         path: s.id,

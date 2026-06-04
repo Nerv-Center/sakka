@@ -264,7 +264,6 @@ async function onDelete(id: number) {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto">
   <div class="p-8 max-w-2xl">
     <h1 class="text-xl font-semibold text-gray-800 mb-6">Profile</h1>
 
@@ -588,6 +587,5 @@ async function onDelete(id: number) {
         />
       </div>
     </section>
-  </div>
   </div>
 </template>
