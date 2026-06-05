@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::serve::AppState;
-use super::access::readable_post_keys_in_space;
+use super::access::{can_read_space, readable_post_keys_in_space};
 use super::posts::try_extract_auth;
 use super::ApiError;
 
@@ -149,6 +149,14 @@ pub async fn get_profile(
     let mut readable: std::collections::HashSet<(String, String, String)> =
         std::collections::HashSet::new();
     for (space, candidates) in &by_space {
+        // Gate on SPACE visibility first: a public/unlisted post that lives in a
+        // PRIVATE space must not leak to a viewer with no per-space role.
+        // `readable_post_keys_in_space` only applies the post-level draft/private
+        // rule and assumes the space-read gate already passed — so without this a
+        // public contribution in a private space would surface in the profile.
+        if !can_read_space(&state, auth_user.as_ref(), space).await.unwrap_or(false) {
+            continue;
+        }
         let ok = readable_post_keys_in_space(&state, auth_user.as_ref(), space, candidates)
             .await
             .unwrap_or_default();
@@ -306,6 +314,60 @@ mod tests {
         let slugs: Vec<&str> = res.0.posts_contributed.iter().map(|p| p.slug.as_str()).collect();
         assert!(slugs.contains(&"hello"), "public contribution visible; got {slugs:?}");
         assert!(!slugs.contains(&"secret"), "draft contribution hidden from anonymous; got {slugs:?}");
+    }
+
+    /// A public (non-draft) post contributed inside a PRIVATE space must be
+    /// hidden from a viewer with no per-space role. The post itself is
+    /// non-restricted, so the post-level check passes — the SPACE-visibility
+    /// gate is what must exclude it. Regression for the get_profile leak (H1):
+    /// without the `can_read_space` gate the post (and the private space's
+    /// existence) leaked into any viewer's profile.
+    #[tokio::test]
+    async fn hides_public_post_in_private_space_from_outsider() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "open").await;
+        // A PRIVATE space holding a public post.
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "secret-space".into(), name: "secret-space".into(), description: None, theme: None,
+            space_type: "blog".into(), layout: None, sections_json: None,
+            cover: None, cover_display: None, cover_remix_id: None,
+            visibility: "private".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+        }).await.unwrap();
+
+        let uid = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "open", "author").await.unwrap();
+        sakka_db::permissions::set(&state.pool, uid, "secret-space", "author").await.unwrap();
+        sakka_db::users::set_public_contributions(&state.pool, uid, true).await.unwrap();
+
+        // A PUBLIC (non-draft) post in each space.
+        for (space, slug) in [("open", "hello"), ("secret-space", "leaky")] {
+            create_post_on_disk(tmp.path(), space, "general", slug);
+            create_post_in_db(&state.pool, space, "general", slug, uid).await;
+            sakka_db::post_contributors::record_edit(
+                &state.pool, space, "general", slug,
+                "alice@localhost", Some(uid), Some("alice"), 1000,
+            ).await.unwrap();
+        }
+
+        // Anonymous viewer: sees the public-space post, NOT the private-space one.
+        let res = get_profile(
+            State(state.clone()),
+            Path("alice@localhost".into()),
+            HeaderMap::new(),
+        ).await.expect("profile should succeed");
+
+        let slugs: Vec<&str> = res.0.posts_contributed.iter().map(|p| p.slug.as_str()).collect();
+        assert!(slugs.contains(&"hello"), "public-space post visible; got {slugs:?}");
+        assert!(
+            !slugs.contains(&"leaky"),
+            "public post in a PRIVATE space must be hidden from an outsider; got {slugs:?}",
+        );
     }
 
     #[tokio::test]

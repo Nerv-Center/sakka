@@ -5,7 +5,7 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::access::require_space_read;
+use crate::api::access::{require_post_read, require_space_read};
 use crate::api::auth::AuthUser;
 use sakka_content::config::SiteConfig;
 use sakka_content::content::frontmatter::parse_frontmatter;
@@ -128,6 +128,9 @@ pub async fn get_history(
     // Space visibility gate: private spaces require per-space role.
     // Git history for private spaces is sensitive (may include deleted content).
     require_space_read(&state, Some(&auth_user), &space).await?;
+    // Post-level gate: a draft / published-private post's history (commit
+    // metadata) must not leak to space readers who can't read the post itself.
+    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let limit = query.limit.unwrap_or(50);
 
@@ -160,6 +163,9 @@ pub async fn get_version(
 
     // Space visibility gate: private spaces require per-space role.
     require_space_read(&state, Some(&auth_user), &space).await?;
+    // Post-level gate: a draft / published-private post's content at any commit
+    // must not leak to space readers who can't read the post itself.
+    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
@@ -210,6 +216,9 @@ pub async fn get_diff(
 
     // Space visibility gate: private spaces require per-space role.
     require_space_read(&state, Some(&auth_user), &space).await?;
+    // Post-level gate: a draft / published-private post's content diff must not
+    // leak to space readers who can't read the post itself.
+    require_post_read(&state, &auth_user, &space, &category, &slug).await?;
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?

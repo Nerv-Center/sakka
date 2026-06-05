@@ -95,52 +95,62 @@ pub async fn user_space_role(
     Ok(perm.and_then(|p| SpaceRole::from_str(&p.role)))
 }
 
-/// Gates read access to a space. Returns `Ok(())` when the caller can read,
-/// or `Err(ApiError::NotFound)` when they cannot.
+/// Returns `true` when the caller can READ a space, without erroring on denial.
 ///
 /// Rules (per the locked RBAC model):
-/// - `public`   → always Ok
-/// - `unlisted` → Ok (URL-only; readability is implicit)
-/// - `private`  → Ok only when the authenticated user has any per-space role
+/// - `public`   → true
+/// - `unlisted` → true (URL-only; readability is implicit)
+/// - `private`  → true only when the authenticated user has any per-space role
 ///
-/// 404 is deliberately returned (not 403) to avoid revealing the space exists
-/// to callers who have no access.
-///
-/// `auth_user = None` means an unauthenticated caller; a `None` auth user can
-/// only read `public` or `unlisted` spaces.
-pub async fn require_space_read(
+/// A missing space, an unrecognised visibility, or insufficient access all
+/// return `Ok(false)`; only a DB failure is `Err`. This lets aggregate/list
+/// endpoints that touch many spaces silently SKIP a space's posts instead of
+/// 404-ing the whole response (e.g. a profile listing contributions across
+/// spaces). `auth_user = None` is an unauthenticated caller.
+pub async fn can_read_space(
     state:      &Arc<AppState>,
     auth_user:  Option<&AuthUser>,
     space_slug: &str,
-) -> Result<(), ApiError> {
-    let space = sakka_db::spaces::get(&state.pool, space_slug)
+) -> Result<bool, ApiError> {
+    let Some(space) = sakka_db::spaces::get(&state.pool, space_slug)
         .await
         .map_err(|e| ApiError::internal(format!("space lookup failed: {e}")))?
-        .ok_or_else(|| ApiError::not_found(format!("Space '{space_slug}' not found")))?;
+    else {
+        return Ok(false);
+    };
 
     match space.visibility.as_str() {
-        "public" | "unlisted" => Ok(()),
+        "public" | "unlisted" => Ok(true),
         "private" => {
             // Private space: require an explicit per-space role.
-            let user = auth_user.ok_or_else(|| {
-                ApiError::not_found(format!("Space '{space_slug}' not found"))
-            })?;
-
+            let Some(user) = auth_user else { return Ok(false) };
             let has_role = sakka_db::permissions::get(&state.pool, user.id, space_slug)
                 .await
                 .map_err(|e| ApiError::internal(format!("permissions lookup failed: {e}")))?
                 .and_then(|p| SpaceRole::from_str(&p.role))
                 .is_some();
-
-            if has_role {
-                Ok(())
-            } else {
-                // 404 — do not reveal the space exists.
-                Err(ApiError::not_found(format!("Space '{space_slug}' not found")))
-            }
+            Ok(has_role)
         }
         // Treat unrecognised visibility values as private (fail-safe).
-        _ => Err(ApiError::not_found(format!("Space '{space_slug}' not found"))),
+        _ => Ok(false),
+    }
+}
+
+/// Gates read access to a space. Returns `Ok(())` when the caller can read,
+/// or `Err(ApiError::NotFound)` when they cannot.
+///
+/// Thin wrapper over [`can_read_space`]. 404 is deliberately returned (not 403)
+/// to avoid revealing the space exists to callers who have no access.
+pub async fn require_space_read(
+    state:      &Arc<AppState>,
+    auth_user:  Option<&AuthUser>,
+    space_slug: &str,
+) -> Result<(), ApiError> {
+    if can_read_space(state, auth_user, space_slug).await? {
+        Ok(())
+    } else {
+        // 404 — do not reveal the space exists.
+        Err(ApiError::not_found(format!("Space '{space_slug}' not found")))
     }
 }
 
@@ -215,6 +225,61 @@ pub async fn can_read_post(
     Ok(shared)
 }
 
+/// Gate read access to a *specific* post for handlers that serve post-derived
+/// data outside the main `get_one` path (git history / versions / diffs). The
+/// SPACE-read gate must already have passed.
+///
+/// Mirrors `get_one`'s post-level policy using the post's CURRENT metadata — so
+/// a now-private post's history is gated by its current visibility, not by the
+/// historical snapshot being viewed:
+/// - public / unlisted, non-draft → `Ok` (space access already checked)
+/// - draft → author or `post_shares` only; else 404 (don't reveal it exists)
+/// - published-private → author or `post_shares` only; else 403
+/// - no current DB row (deleted / unindexed) → admin only (a recovery surface;
+///   don't expose a vanished draft/private post's content to space readers)
+///
+/// System admin does NOT bypass the draft/private author rule (except the
+/// deleted-post recovery case), per the model.
+pub async fn require_post_read(
+    state:     &Arc<AppState>,
+    auth_user: &AuthUser,
+    space:     &str,
+    category:  &str,
+    slug:      &str,
+) -> Result<(), ApiError> {
+    let key = (space.to_string(), category.to_string(), slug.to_string());
+    let metas = sakka_db::posts::find_post_metadata_many(&state.pool, std::slice::from_ref(&key))
+        .await
+        .map_err(|e| ApiError::internal(format!("post metadata lookup failed: {e}")))?;
+
+    let Some(meta) = metas.get(&key) else {
+        // No current post row — its history is an admin-only recovery surface.
+        return if auth_user.role == "admin" {
+            Ok(())
+        } else {
+            Err(ApiError::not_found("Post not found"))
+        };
+    };
+
+    let post = PostMeta {
+        space_slug:    space,
+        category_slug: category,
+        slug,
+        author_id:     meta.author_id,
+        visibility:    &meta.visibility,
+        draft:         meta.draft,
+    };
+    if can_read_post(state, Some(auth_user), &post).await? {
+        Ok(())
+    } else if meta.draft {
+        // Draft: 404 — don't reveal the draft exists (mirror get_one Gate 1).
+        Err(ApiError::not_found("Post not found"))
+    } else {
+        // Published-private: 403 — exists, caller lacks access (mirror get_one Gate 2).
+        Err(ApiError::forbidden("You do not have access to this post"))
+    }
+}
+
 /// Batched sibling of [`can_read_post`] for a set of posts that all live in the
 /// same `space`.  Applies the **identical** policy — public/unlisted → readable;
 /// draft/private → author-only unless explicitly shared — but resolves the two
@@ -282,5 +347,97 @@ pub async fn readable_post_keys_in_space(
     }
 
     Ok(readable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::posts::tests::{create_post_in_db, create_public_space_in_db, make_state};
+    use tempfile::TempDir;
+
+    fn user(id: i64, role: &str) -> AuthUser {
+        AuthUser { id, username: format!("u{id}"), role: role.into() }
+    }
+
+    async fn seed(pool: &sakka_db::Pool, slug: &str, author_id: i64, draft: bool, visibility: &str) {
+        sakka_db::posts::upsert(pool, &sakka_db::posts::PostRow {
+            space: "docs".into(), category: "general".into(), slug: slug.into(),
+            title: slug.into(), date: "2026-01-01".into(), summary: None,
+            draft, sticky: false, visibility: visibility.into(), publish_at: None,
+            content_type: "post".into(), parent_category: None, parent_slug: None,
+            tags: "[]".into(), file_mtime: 0, author_id: Some(author_id), license: None, cover: None,
+        }).await.unwrap();
+    }
+
+    /// A draft's history is author-only — even system admin gets 404 (the model
+    /// forbids an existence oracle for drafts). Regression for the git_handler
+    /// content leak (H2/H3/H7).
+    #[tokio::test]
+    async fn require_post_read_draft_is_author_only_404_for_others() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        let author = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        seed(&state.pool, "secret", author, true, "private").await;
+
+        assert!(require_post_read(&state, &user(author, "user"), "docs", "general", "secret").await.is_ok());
+        let other = require_post_read(&state, &user(999, "user"), "docs", "general", "secret").await.unwrap_err();
+        assert_eq!(other.0, axum::http::StatusCode::NOT_FOUND);
+        let admin = require_post_read(&state, &user(998, "admin"), "docs", "general", "secret").await.unwrap_err();
+        assert_eq!(admin.0, axum::http::StatusCode::NOT_FOUND, "admin must NOT bypass draft author-only");
+    }
+
+    /// A published-private post exists → 403 (not 404) for a non-author.
+    #[tokio::test]
+    async fn require_post_read_published_private_is_403_for_non_author() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        let author = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        seed(&state.pool, "members", author, false, "private").await;
+
+        assert!(require_post_read(&state, &user(author, "user"), "docs", "general", "members").await.is_ok());
+        let err = require_post_read(&state, &user(999, "user"), "docs", "general", "members").await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN);
+    }
+
+    /// A public post's history is readable by anyone who can read the space.
+    #[tokio::test]
+    async fn require_post_read_public_ok_for_anyone() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+        let author = sakka_db::users::create(
+            &state.pool, "alice",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        create_post_in_db(&state.pool, "docs", "general", "hello", author).await;
+
+        assert!(require_post_read(&state, &user(999, "user"), "docs", "general", "hello").await.is_ok());
+    }
+
+    /// No current post row (deleted / unindexed): admin-only recovery surface.
+    #[tokio::test]
+    async fn require_post_read_missing_post_is_admin_only() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let err = require_post_read(&state, &user(999, "user"), "docs", "general", "ghost").await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+        assert!(
+            require_post_read(&state, &user(998, "admin"), "docs", "general", "ghost").await.is_ok(),
+            "admin may view history of a deleted/unindexed post",
+        );
+    }
 }
 
