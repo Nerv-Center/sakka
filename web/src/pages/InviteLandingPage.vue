@@ -16,12 +16,12 @@ const pageTheme = ref<AuthTheme | null>(null)
 const error = ref('')
 const loading = ref(true)
 
+// System tier is binary (admin / user) after the 5→2-tier migration; the
+// invitation's `role` is one of these. Per-space access (if the invite is
+// space-scoped) is shown separately via scope_type / scope_value.
 const ROLE_PERMS: Record<string, string[]> = {
-  admin:     ['Full site administration', 'Manage users and invitations', 'Create, edit, and delete all content'],
-  moderator: ['Manage content across all spaces', 'Moderate comments and submissions', 'Upload media files'],
-  editor:    ['Create and edit posts in all spaces', 'Manage categories', 'Upload media files'],
-  author:    ['Create and edit own posts', 'Upload media files'],
-  viewer:    ['Read protected content'],
+  admin: ['Full site administration', 'Manage users and invitations', 'Create, edit, and delete all content'],
+  user:  ['Read the content you have access to', 'Contribute in the spaces you are invited to'],
 }
 
 const perms = computed(() =>

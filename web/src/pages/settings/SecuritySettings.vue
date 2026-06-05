@@ -38,7 +38,9 @@ const ZONES: { key: ZoneName; label: string; desc: string; icon: string }[] = [
   { key: 'wan', label: 'WAN', desc: 'Public internet', icon: 'i-carbon-earth' },
 ]
 
-const ROLES = ['admin', 'editor', 'author'] as const
+// System tier is binary after the 5→2-tier migration: every account is either
+// `admin` or `user`. (Editorial roles are per-space, not WAN/MFA-policy roles.)
+const ROLES = ['admin', 'user'] as const
 
 const MFA_OPTIONS: { value: MfaMode; label: string }[] = [
   { value: 'optional', label: 'Optional' },
@@ -212,8 +214,6 @@ function removeUserOverride(index: number) {
 }
 
 // ── Warnings ──
-
-const PRIVILEGED_ROLES = ['admin', 'editor'] as const
 
 const wanMfaWarnings = computed(() => {
   const warnings: string[] = []
