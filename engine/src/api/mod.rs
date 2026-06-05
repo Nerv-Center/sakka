@@ -96,6 +96,7 @@ pub mod firewall_handler;
 pub mod password_handler;
 pub mod post_access_handler;
 pub mod post_contributors_handler;
+pub mod post_shares_handler;
 pub mod space_role_handler;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
@@ -722,6 +723,11 @@ pub fn router(state: ApiState) -> Router {
             post(post_access_handler::create_share_link))
         .route("/admin/posts/{space}/{category}/{slug}/share/revoke",
             post(post_access_handler::revoke_share_links))
+        // Author-driven draft sharing (post_shares; author-gated per-handler)
+        .route("/spaces/{space}/{category}/posts/{slug}/shares",
+            get(post_shares_handler::list_shares).post(post_shares_handler::add_share))
+        .route("/spaces/{space}/{category}/posts/{slug}/shares/{username}",
+            axum::routing::delete(post_shares_handler::remove_share))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         .route("/auth/passkey/register/start",  post(webauthn_handler::register_start))

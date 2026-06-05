@@ -112,6 +112,28 @@ pub async fn remove_all_for_post(
     Ok(())
 }
 
+/// List the users a post is explicitly shared with, for the author's share UI.
+pub async fn list_users_for_post(
+    pool:          &Pool,
+    space_slug:    &str,
+    category_slug: &str,
+    post_slug:     &str,
+) -> Result<Vec<(i64, String)>> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(&q(
+        "SELECT ps.user_id, u.username
+         FROM post_shares ps
+         JOIN users u ON u.id = ps.user_id
+         WHERE ps.space_slug = $1 AND ps.category_slug = $2 AND ps.post_slug = $3
+         ORDER BY u.username",
+    ))
+    .bind(space_slug)
+    .bind(category_slug)
+    .bind(post_slug)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +270,21 @@ mod tests {
         make_post(&pool, "notes", "general", "x", uid).await;
         let keys = shared_keys_for_user(&pool, "notes", uid).await.unwrap();
         assert!(keys.is_empty());
+    }
+
+    #[tokio::test]
+    async fn list_users_for_post_returns_shared_usernames_ordered() {
+        let pool = setup().await;
+        let author = make_user(&pool, "author").await;
+        let alice = make_user(&pool, "alice").await;
+        let bob = make_user(&pool, "bob").await;
+        make_post(&pool, "notes", "general", "draft", author).await;
+
+        add(&pool, "notes", "general", "draft", bob).await.unwrap();
+        add(&pool, "notes", "general", "draft", alice).await.unwrap();
+
+        let users = list_users_for_post(&pool, "notes", "general", "draft").await.unwrap();
+        let names: Vec<&str> = users.iter().map(|(_, n)| n.as_str()).collect();
+        assert_eq!(names, vec!["alice", "bob"], "shared users listed, ordered by username");
     }
 }

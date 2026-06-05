@@ -1193,6 +1193,43 @@ async fn spaces_list_hides_unlisted_spaces_from_anon() {
         "anonymous must see public spaces; got: {slugs:?}");
 }
 
+/// An author can share their draft and list the shares; a non-author gets 404
+/// (a draft's existence must not leak even to a manage-shares probe).
+#[tokio::test]
+async fn draft_author_can_share_non_author_cannot() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "share-notes", "public").await;
+    let (author_id, author_token) =
+        create_test_user(&state.pool, "share-author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "share-notes", "author").await;
+    let (_, friend_token) =
+        create_test_user(&state.pool, "share-friend", sakka_db::users::Role::User).await;
+    seed_post(&state.pool, "share-notes", "general", "my-draft", author_id, true, "private").await;
+
+    let app = router(state);
+
+    // Author shares the draft with share-friend.
+    let resp = app.clone().oneshot(post_request(
+        "/spaces/share-notes/general/posts/my-draft/shares",
+        Some(&author_token),
+        serde_json::json!({ "username": "share-friend" }),
+    )).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "author may share own draft");
+    let body = body_bytes(resp).await;
+    let shares: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let names: Vec<&str> = shares.as_array().unwrap().iter()
+        .filter_map(|s| s["username"].as_str()).collect();
+    assert!(names.contains(&"share-friend"), "share recorded; got {names:?}");
+
+    // A non-author cannot even list the shares → 404 (no existence leak).
+    let resp = app.oneshot(get_request(
+        "/spaces/share-notes/general/posts/my-draft/shares",
+        Some(&friend_token),
+    )).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND, "non-author must not manage shares");
+}
+
 /// GET /spaces/{space}: anonymous caller on private space → 404.
 #[tokio::test]
 async fn spaces_get_one_anon_private_space_gets_404() {
