@@ -17,12 +17,8 @@
 use super::*;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use sakka_media as media;
-use sakka_security::crawlers::{CrawlerFlags, CrawlerPolicy};
-use sakka_security::login_backoff::LoginBackoff;
-use sakka_security::rate_limit::RateLimiter;
+use sakka_security::rate_limit::TokenBucket;
 use std::sync::Arc;
-use std::time::Duration;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -45,69 +41,14 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
     std::fs::create_dir_all(tmp.join("content")).expect("create content dir");
 
     let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
-    let media_backends =
-        media::create_backends(&sakka_content::config::MediaConfig::default(), tmp).unwrap();
     let token_hash = auth::hash_password("rbac-test-token").expect("hash");
 
     Arc::new(crate::serve::AppState {
-        project_dir:          tmp.to_path_buf(),
-        output_dir:           tmp.join("public"),
-        api_token_hash:       Some(token_hash),
-        instance_host:        None,
-        share_secret:         "rbac-test-share-secret".to_string(),
-        is_https:             false,
-        media_backends,
-        default_backend:      "local".to_string(),
-        auth_rate_limiter:    RateLimiter::new(10_000, Duration::from_secs(60)),
-        login_backoff:        Arc::new(LoginBackoff::new(
-            Duration::from_secs(60),
-            Duration::from_secs(1800),
-            500,
-        )),
-        package_cache:        Arc::new(super::packages::PackageCache::new()),
-        session_cache:        Arc::new(crate::serve::SessionCache::new()),
-        pool:                 pool.clone(),
-        lsp_semaphore:        Arc::new(tokio::sync::Semaphore::new(2)),
-        conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
-        lsp_tickets:          Arc::new(tokio::sync::Mutex::new(Default::default())),
-        webauthn: {
-            let origin = url::Url::parse("http://localhost:8080").unwrap();
-            Arc::new(
-                webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
-                    .unwrap()
-                    .rp_name("Sakka RBAC HTTP Tests")
-                    .build()
-                    .unwrap(),
-            )
-        },
-        webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(Default::default())),
-        webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(Default::default())),
-        oidc_providers:       Vec::new(),
-        oidc_states:          Arc::new(tokio::sync::Mutex::new(Default::default())),
-        oidc_exchange_codes:  Arc::new(tokio::sync::Mutex::new(Default::default())),
-        mfa_pending:          Arc::new(tokio::sync::Mutex::new(Default::default())),
-        totp_pending:         Arc::new(tokio::sync::Mutex::new(Default::default())),
-        preview_store:        Arc::new(tokio::sync::Mutex::new(Default::default())),
-        ip_reputation:        None,
-        firewall_pool:        sakka_db::firewall::init_in_memory().await.unwrap(),
-        crawler_cache:        Arc::new(tokio::sync::RwLock::new(
-            crate::serve::CrawlerCache {
-                flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
-                honeypot_ips: Default::default(),
-            },
-        )),
-        firewall_cache:       Arc::new(tokio::sync::RwLock::new(
-            sakka_db::firewall::FirewallSnapshot::empty(),
-        )),
-        commit_queue: sakka_git::CommitQueue::spawn(
-            tmp.to_path_buf(),
-            Duration::from_millis(10),
-        ),
-        build_queue: crate::builder::BuildQueue::new(
-            tmp.to_path_buf(),
-            tmp.join("public"),
-            pool.clone(),
-        ),
+        api_token_hash: Some(token_hash),
+        // No-refill bucket (burst 50) so a test can drain it and assert 429
+        // deterministically.
+        preview_rate_limiter: TokenBucket::new(50, 0.0),
+        ..crate::serve::test_app_state(tmp, pool.clone()).await
     })
 }
 

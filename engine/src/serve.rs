@@ -28,7 +28,7 @@ use sakka_media as media;
 use sakka_media::MediaBackend;
 use sakka_security::crawlers::{self, CrawlerFlags, CrawlerPolicy};
 use sakka_security::login_backoff::LoginBackoff;
-use sakka_security::rate_limit::RateLimiter;
+use sakka_security::rate_limit::{RateLimiter, TokenBucket};
 
 #[derive(Embed)]
 #[folder = "../web/dist/"]
@@ -42,6 +42,17 @@ const MAX_LSP_CONNECTIONS: usize = 5;
 /// thumbnails). Each is CPU-heavy in `spawn_blocking`, so capping
 /// prevents exhausting tokio's blocking thread pool under upload bursts.
 const MAX_CONVERSION_TASKS: usize = 4;
+
+/// Maximum concurrent Typst preview compilations. Each runs in `spawn_blocking`
+/// with a 30s budget; capping concurrency bounds total CPU so a burst of
+/// previews can't starve the blocking pool.
+const MAX_CONCURRENT_PREVIEWS: usize = 4;
+
+/// Per-user preview budget: a burst of 60 compiles, refilled at 3/second. The
+/// editor debounces previews to ~2.5/second, so legitimate editing never
+/// throttles, while a script hammering the endpoint is capped per user.
+const PREVIEW_BURST: u32 = 60;
+const PREVIEW_REFILL_PER_SEC: f64 = 3.0;
 
 // ── Rate limiting & backoff defaults ────────────────────────────────────────
 // Per-route rate limits (general / write) are configured as tower_governor
@@ -195,6 +206,12 @@ pub struct AppState {
     /// Bounds concurrent media conversion tasks (image variant generation
     /// + video thumbnail extraction) to avoid blocking pool exhaustion.
     pub conversion_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Bounds concurrent Typst preview compilations (the 30s timeout caps each
+    /// one; this caps how many run at once so a burst can't exhaust the pool).
+    pub preview_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Per-user token bucket for the preview compiler — one author may
+    /// flurry-edit but cannot monopolise the shared compile budget.
+    pub preview_rate_limiter: TokenBucket<i64>,
     /// Short-lived single-use tickets for LSP WebSocket auth.
     ///
     /// Storing the raw session token in the WebSocket URL is unsafe (it appears
@@ -262,6 +279,90 @@ impl AppState {
     pub fn default_media_backend(&self) -> &Arc<dyn MediaBackend> {
         self.media_backends.get(&self.default_backend)
             .expect("default media backend must exist")
+    }
+}
+
+/// Build an `AppState` with in-memory defaults for tests. Pass a migrated `pool`
+/// (keep your own handle for seeding) and a temp `project_dir`, then override
+/// only the fields a given test cares about via struct-update syntax:
+///
+/// ```ignore
+/// let pool = sakka_db::init_in_memory().await.unwrap();
+/// let state = Arc::new(AppState {
+///     api_token_hash: Some(hash),   // this test enforces auth
+///     ..crate::serve::test_app_state(tmp.path(), pool.clone()).await
+/// });
+/// ```
+///
+/// This is the single place to update when `AppState` gains a field — every
+/// test construction site inheriting via `..test_app_state(..)` picks it up
+/// automatically, instead of the field having to be added to ~20 call sites.
+#[cfg(test)]
+pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool) -> AppState {
+    let media_backends = media::create_backends(
+        &sakka_content::config::MediaConfig::default(),
+        project_dir,
+    )
+    .expect("test media backends");
+    let firewall_pool = db::firewall::init_in_memory().await.expect("test firewall db");
+    let output_dir = project_dir.join("public");
+    // Bind anything that needs `pool` before the literal moves it.
+    let build_queue = builder::BuildQueue::new(project_dir.to_path_buf(), output_dir.clone(), pool.clone());
+    let commit_queue = sakka_git::CommitQueue::spawn(project_dir.to_path_buf(), Duration::from_millis(10));
+    let webauthn = {
+        let origin = url::Url::parse("http://localhost:8080").expect("test origin");
+        Arc::new(
+            webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                .expect("webauthn builder")
+                .rp_name("Sakka Test")
+                .build()
+                .expect("webauthn build"),
+        )
+    };
+
+    AppState {
+        project_dir: project_dir.to_path_buf(),
+        output_dir,
+        api_token_hash: None,
+        instance_host: None,
+        share_secret: "test-share-secret".to_string(),
+        is_https: false,
+        media_backends,
+        default_backend: "local".to_string(),
+        auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
+        login_backoff: Arc::new(LoginBackoff::new(
+            Duration::from_secs(60),
+            Duration::from_secs(1800),
+            100,
+        )),
+        package_cache: Arc::new(PackageCache::new()),
+        session_cache: Arc::new(SessionCache::new()),
+        pool,
+        lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
+        preview_rate_limiter: TokenBucket::new(64, 8.0),
+        lsp_tickets: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        webauthn,
+        webauthn_reg_states: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        oidc_providers: Vec::new(),
+        oidc_states: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        mfa_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        totp_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        preview_store: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        ip_reputation: None,
+        crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
+            flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
+            honeypot_ips: Default::default(),
+        })),
+        firewall_pool,
+        firewall_cache: Arc::new(tokio::sync::RwLock::new(
+            db::firewall::FirewallSnapshot::empty(),
+        )),
+        commit_queue,
+        build_queue,
     }
 }
 
@@ -699,6 +800,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             session_cache: Arc::new(SessionCache::new()),
             lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
+            preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
+            preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
             lsp_tickets: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn,
             webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),

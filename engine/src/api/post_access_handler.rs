@@ -175,63 +175,13 @@ mod tests {
     use axum::extract::State;
     use axum::http::StatusCode;
     use axum::Extension;
-    use sakka_media as media;
-    use sakka_security::rate_limit::RateLimiter;
-    use std::time::Duration;
     use tempfile::TempDir;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
-        let media_backends = media::create_backends(
-            &sakka_content::config::MediaConfig::default(),
-            tmp,
-        )
-        .unwrap();
-        let default_backend = "local".to_string();
         Arc::new(AppState {
-            project_dir:       tmp.to_path_buf(),
-            output_dir:        tmp.join("public"),
-            api_token_hash:    Some("test-share-secret".to_string()),
-            instance_host:     None,
-            share_secret:      "test-share-secret".into(),
-            is_https:          false,
-            media_backends,
-            default_backend,
-            auth_rate_limiter:  RateLimiter::new(100, Duration::from_secs(60)),
-            login_backoff:     Arc::new(sakka_security::login_backoff::LoginBackoff::new(Duration::from_secs(60), Duration::from_secs(1800), 100)),
-            package_cache:     Arc::new(crate::api::packages::PackageCache::new()),
-            session_cache:     Arc::new(crate::serve::SessionCache::new()),
-            pool: pool.clone(),
-            lsp_semaphore:     Arc::new(tokio::sync::Semaphore::new(5)),
-            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(4)),
-            lsp_tickets:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            webauthn: {
-                let origin = url::Url::parse("http://localhost:8080").unwrap();
-                Arc::new(
-                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
-                        .unwrap()
-                        .rp_name("Sakka Test")
-                        .build()
-                        .unwrap(),
-                )
-            },
-            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            oidc_providers:      Vec::new(),
-            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            ip_reputation:       None,
-            firewall_pool:       sakka_db::firewall::init_in_memory().await.unwrap(),
-            crawler_cache:       Arc::new(tokio::sync::RwLock::new(crate::serve::CrawlerCache {
-                flags: sakka_security::crawlers::CrawlerFlags::from_policy(sakka_security::crawlers::CrawlerPolicy::Standard),
-                honeypot_ips: Default::default(),
-            })),
-            firewall_cache:      Arc::new(tokio::sync::RwLock::new(sakka_db::firewall::FirewallSnapshot::empty())),
-            commit_queue: sakka_git::CommitQueue::spawn(tmp.to_path_buf(), std::time::Duration::from_millis(10)),
-            build_queue: crate::builder::BuildQueue::new(tmp.to_path_buf(), tmp.to_path_buf(), pool.clone()),
+            api_token_hash: Some("test-share-secret".to_string()),
+            ..crate::serve::test_app_state(tmp, pool.clone()).await
         })
     }
 

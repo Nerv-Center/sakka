@@ -1,7 +1,7 @@
 //! Sakka Security — request-level protection for the Sakka engine.
 //!
 //! Six independent layers:
-//! - **Rate limiting** — per-IP fixed-window rate limiter
+//! - **Rate limiting** — per-IP fixed-window + per-key token-bucket limiters
 //! - **Login backoff** — per-username exponential delay on failed attempts
 //! - **Crawler control** — bot classification, robots.txt, honeypots, canary tokens
 //! - **IP reputation** — AbuseIPDB, CrowdSec, Tor, VPN, GeoIP
