@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, require_editor_or_admin, ApiError};
+use super::{require_admin, ApiError};
 
 // ── Request/Response types ──
 
@@ -127,7 +127,11 @@ pub async fn create_share_link(
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(body): Json<ShareRequest>,
 ) -> Result<Json<ShareResponse>, ApiError> {
-    require_editor_or_admin(&auth)?;
+    // Admin-only, consistent with the rest of the post-access link family
+    // (grant_access / revoke_access / revoke_share_links). The post-access
+    // share-token system is operator tooling; author draft-sharing is the
+    // separate post_shares path.
+    require_admin(&auth)?;
 
     let nonce =
         sakka_db::post_access::ensure_share_nonce(&state.pool, &space, &category, &slug).await?;

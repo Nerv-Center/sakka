@@ -33,7 +33,7 @@ pub async fn lsp_ws_handler(
     // already been gated for LSP access:
     //
     //   1. an LSP ticket from POST /api/auth/lsp-ticket — which itself
-    //      enforces `require_editor_or_admin` at issuance time;
+    //      enforces `require_admin` at issuance time;
     //   2. the global API token (operator-level credential used by
     //      CLI / scripts).
     //
@@ -118,7 +118,7 @@ pub async fn lsp_ws_handler(
 /// Validate an LSP WebSocket auth token. Returns true if the caller may proceed.
 ///
 /// Accepts: (a) an unexpired single-use LSP ticket from `/api/auth/lsp-ticket`
-/// (which itself gates on `require_editor_or_admin`), or (b) the global
+/// (which itself gates on `require_admin`), or (b) the global
 /// API token. Plain user session tokens are intentionally rejected — see the
 /// comment in [`lsp_ws_handler`].
 pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> bool {

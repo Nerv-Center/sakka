@@ -13,7 +13,7 @@ use sakka_git as git;
 use sakka_git::AuthMethod;
 use crate::serve::AppState;
 
-use super::{require_admin, require_editor_or_admin, validate_slug, ApiError};
+use super::{require_admin, require_owner_or_editor, require_space_write, validate_slug, ApiError};
 
 // --- Response types ---
 
@@ -240,11 +240,20 @@ pub async fn restore(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<RestoreRequest>,
 ) -> Result<Json<RestoreResponse>, ApiError> {
-    require_editor_or_admin(&auth_user)?;
     validate_slug(&payload.space)?;
     validate_slug(&payload.category)?;
     validate_slug(&payload.slug)?;
     validate_commit_id(&payload.version_id)?;
+
+    // Restoring a post to an earlier version is a content mutation: require
+    // write access to the post's space plus ownership-or-editor authority,
+    // mirroring posts::update / delete (the old admin-only shim locked out
+    // legitimate per-space editors).
+    let author_id = sakka_db::posts::find_author_id(
+        &state.pool, &payload.space, &payload.category, &payload.slug,
+    ).await?;
+    require_owner_or_editor(&auth_user, author_id)?;
+    require_space_write(&state.pool, &auth_user, &payload.space).await?;
 
     let rel_path = format!(
         "content/{}/{}/{}.typ",

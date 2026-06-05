@@ -877,9 +877,10 @@ pub(crate) fn require_owner_or_editor(
 /// Enforce space-level write permission for the calling user.
 ///
 /// Loads the user's `space_permissions` rows from the DB and delegates to
-/// `db::permissions::can_write_to_space`.  Admins always pass; non-admins with
-/// no permission rows also pass (open mode); non-admins with rows must have an
-/// entry for the requested space.
+/// `db::permissions::can_write_to_space`.  Write access requires an explicit
+/// per-space role (`author` / `editor` / `space-admin`) in the requested space.
+/// A system admin does NOT auto-pass — per the model they need an explicit
+/// per-space role too (space creators are auto-granted `space-admin`).
 pub(crate) async fn require_space_write(
     pool:       &sakka_db::Pool,
     user:       &auth::AuthUser,

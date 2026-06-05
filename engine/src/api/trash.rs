@@ -9,7 +9,7 @@ use crate::api::auth::AuthUser;
 use sakka_content::content::frontmatter::parse_frontmatter;
 use crate::serve::AppState;
 
-use super::{require_admin, require_editor_or_admin, validate_slug, ApiError};
+use super::{require_admin, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct TrashedPost {
@@ -33,7 +33,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<TrashedPost>>, ApiError> {
-    require_editor_or_admin(&auth_user)?;
+    require_admin(&auth_user)?;
     let trash_dir = state.project_dir.join(".trash");
     let mut entries = Vec::new();
 
@@ -42,7 +42,8 @@ pub async fn list(
     }
 
     // Build the set of spaces this user may see trashed posts from.
-    // Admins see all; non-admins see only their explicitly-assigned spaces.
+    // Admin-only today (gated above); the per-space scoping below is retained
+    // for a future per-space-trash widening but is currently unreached.
     let is_admin = auth_user.role == "admin";
     let allowed_spaces: std::collections::HashSet<String> = if is_admin {
         // Admin: no filter needed, use an empty set as sentinel.
@@ -131,7 +132,7 @@ pub async fn restore(
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<TrashedPost>, ApiError> {
-    require_editor_or_admin(&auth_user)?;
+    require_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;

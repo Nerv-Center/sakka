@@ -11,7 +11,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_db::categories::CategoryRow;
 
-use super::{require_editor_or_admin, require_space_write, validate_media_filename, validate_slug, ApiError};
+use super::{require_space_write, validate_media_filename, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct CategoryInfo {
@@ -104,7 +104,6 @@ pub async fn create(
     Path(space): Path<String>,
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
-    require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
 
@@ -161,7 +160,6 @@ pub async fn update(
     Path((space, slug)): Path<(String, String)>,
     Json(payload): Json<UpdateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
-    require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&slug)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
@@ -337,7 +335,6 @@ pub async fn delete(
     Path((space, slug)): Path<(String, String)>,
     Json(payload): Json<DeleteCategoryPayload>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_editor_or_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&slug)?;
     require_space_write(&state.pool, &auth_user, &space).await?;

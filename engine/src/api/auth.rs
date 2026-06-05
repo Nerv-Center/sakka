@@ -657,9 +657,12 @@ pub async fn lsp_ticket(
 ) -> Result<impl IntoResponse, ApiError> {
     // The LSP runs `tinymist` with `current_dir = project_dir`, so any caller
     // who redeems the ticket gets read access to `sakka.toml`, `.git/`, and
-    // every author's content via `textDocument/didOpen`. Restrict ticket
-    // issuance to roles that already have project-wide write authority.
-    super::require_editor_or_admin(&auth_user)?;
+    // every author's content via `textDocument/didOpen`. That is project-wide
+    // read authority — admin-only. Letting per-space authors preview their own
+    // posts safely needs the LSP working dir scoped per space (deferred);
+    // widening this gate without that scoping would leak every space's content
+    // to any author.
+    super::require_admin(&auth_user)?;
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let expiry = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -1494,7 +1497,7 @@ mod tests {
     // --- LSP auth: regression tests for the session-token bypass ───────────
     //
     // Background: `/api/lsp` previously accepted any valid user session token
-    // as a credential, bypassing the `require_editor_or_admin` gate enforced
+    // as a credential, bypassing the `require_admin` gate enforced
     // by `/api/auth/lsp-ticket`. A low-privilege viewer with a session could
     // open an LSP WebSocket and drive tinymist (read+write) over the project
     // directory. Fix: `authenticate_lsp_token` accepts only LSP tickets and
