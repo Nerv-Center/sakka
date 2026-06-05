@@ -286,8 +286,11 @@ mod render_tests {
             out.contains("Plain Blog"),
             "plain space name missing from output"
         );
+        // The fallback `<a>` carries exactly `space-card sakka-card` (no
+        // `space-card--<style>` modifier — that's the themed-card signature from
+        // card.html), so the trailing quote pins this to the generic branch.
         assert!(
-            out.contains(r#"class="space-card""#),
+            out.contains(r#"class="space-card sakka-card""#),
             "generic space-card class missing (plain blog should use the fallback branch)"
         );
 
