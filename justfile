@@ -81,6 +81,15 @@ podman-build:
 podman *args:
     {{python}} scripts/_podman.py run --port {{port}} {{args}}
 
+# Stand up the real production artifact for pentesting: amd64 pulls the
+# published image, arm64 builds locally from the signed release binary
+# (verified with minisign.pub). NOT a dev build — the real shipped code.
+# `just prod-serve`, `just prod-serve --version 1.0.0-rc.8 --arch arm64`,
+# `just prod-serve --bind 0.0.0.0`, `just prod-serve --site ./mysite`.
+# `just prod-serve --help` for all flags; `just port=8080 prod-serve` to move the port.
+prod-serve *args:
+    {{python}} scripts/_prod_serve.py --port {{port}} {{args}}
+
 # ─── cocogitto ──────────────────────────────────────────────────────────
 # Sakka uses plain X.Y.Z tags (no `v` prefix); the quadrupled braces in
 # recipes are just-syntax for emitting literal `{{` and `}}`.
