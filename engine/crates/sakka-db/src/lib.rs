@@ -30,7 +30,6 @@ pub mod post_access;
 pub mod post_contributors;
 pub mod post_shares;
 pub mod posts;
-pub mod search;
 pub mod sessions;
 pub mod settings;
 pub mod spaces;
