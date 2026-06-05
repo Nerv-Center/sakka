@@ -145,14 +145,16 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
     Ok(rows)
 }
 
-/// List publicly accessible posts: non-draft, non-private posts in
-/// non-private spaces only. Used by the unauthenticated `GET /posts` feed.
+/// List publicly accessible posts: non-draft, public posts in non-private
+/// spaces only. Unlisted posts are URL-only and omitted from this feed. Used
+/// by the unauthenticated `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
         &q("SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
               AND p.visibility != 'private'
+              AND p.visibility != 'unlisted'
               AND s.visibility != 'private'
             ORDER BY p.date DESC
             LIMIT $1 OFFSET $2"),

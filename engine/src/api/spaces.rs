@@ -71,11 +71,13 @@ pub async fn list(
     let rows = sakka_db::spaces::list(&state.pool).await?;
     let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
 
-    // Filter: anonymous callers must not see private spaces (metadata leak).
-    // Authenticated users see spaces they have a per-space role in, plus all
-    // non-private spaces.
+    // Filter: the /spaces directory is a discovery surface. Only `public`
+    // spaces are listed to everyone; `unlisted` and `private` spaces are
+    // URL-only and appear only to a user who holds a per-space role in them
+    // (so a member still sees "their" spaces, but neither kind is discoverable
+    // to an outsider).
     let rows = if auth_user.is_none() {
-        rows.into_iter().filter(|r| r.visibility != "private").collect::<Vec<_>>()
+        rows.into_iter().filter(|r| r.visibility == "public").collect::<Vec<_>>()
     } else {
         let user = auth_user.as_ref().unwrap();
         // Collect this user's per-space roles in one query.
@@ -85,7 +87,7 @@ pub async fn list(
         let user_spaces: std::collections::HashSet<String> =
             user_perms.into_iter().map(|p| p.space_slug).collect();
         rows.into_iter()
-            .filter(|r| r.visibility != "private" || user_spaces.contains(&r.slug))
+            .filter(|r| r.visibility == "public" || user_spaces.contains(&r.slug))
             .collect::<Vec<_>>()
     };
 

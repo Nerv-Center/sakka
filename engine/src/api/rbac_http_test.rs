@@ -883,6 +883,37 @@ async fn global_feed_excludes_private_space_posts() {
     );
 }
 
+/// Unauthenticated global feed must not return unlisted posts (URL-only).
+#[tokio::test]
+async fn global_feed_excludes_unlisted_posts() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-feed3", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "feed-author3", sakka_db::users::Role::User).await;
+
+    seed_post(&state.pool, "pub-feed3", "general", "unlisted-post", author_id, false, "unlisted").await;
+    seed_post(&state.pool, "pub-feed3", "general", "public-post3", author_id, false, "public").await;
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/posts", None)).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = posts
+        .as_array().unwrap()
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
+    assert!(
+        !slugs.contains(&"unlisted-post"),
+        "global feed must not expose unlisted posts; got: {slugs:?}"
+    );
+    assert!(slugs.contains(&"public-post3"), "global feed must include public posts");
+}
+
 // ── Tests: GET /spaces/{space}/{category}/posts ───────────────────────────────
 
 /// Anonymous caller on a private space category listing → 404.
@@ -1135,6 +1166,30 @@ async fn spaces_list_hides_private_spaces_from_anon() {
     assert!(!slugs.contains(&"priv-space-list1"),
         "anonymous must not see private spaces in /spaces listing; got: {slugs:?}");
     assert!(slugs.contains(&"pub-space-list1"),
+        "anonymous must see public spaces; got: {slugs:?}");
+}
+
+/// GET /spaces: unlisted spaces are URL-only and must not appear in the
+/// anonymous directory listing (discoverable only to a member).
+#[tokio::test]
+async fn spaces_list_hides_unlisted_spaces_from_anon() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "pub-space-u1", "public").await;
+    seed_space(&state.pool, tmp.path(), "unlisted-space-u1", "unlisted").await;
+
+    let app = router(state);
+    let resp = app.oneshot(get_request("/spaces", None)).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let spaces: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = spaces.as_array().unwrap()
+        .iter().filter_map(|s| s["slug"].as_str()).collect();
+    assert!(!slugs.contains(&"unlisted-space-u1"),
+        "anonymous must not discover unlisted spaces in /spaces; got: {slugs:?}");
+    assert!(slugs.contains(&"pub-space-u1"),
         "anonymous must see public spaces; got: {slugs:?}");
 }
 

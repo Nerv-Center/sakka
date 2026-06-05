@@ -17,7 +17,7 @@ use sakka_media as media;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
-use super::{require_admin, require_content_creator, require_owner_or_editor, ApiError};
+use super::{require_admin, require_content_creator, require_owner_or_editor, require_space_write, ApiError};
 
 /// `GET /api/media/backends` — list available named media backends.
 ///
@@ -351,6 +351,17 @@ pub async fn upload(
                 file_name,
                 MAX_FILE_SIZE / 1024 / 1024
             )));
+        }
+
+        // Per-space write gate: a scoped upload requires an actual write role in
+        // that space. The require_content_creator check above is only the
+        // system-tier minimum; without this, any authenticated user could inject
+        // media into a space they cannot write to by setting the `space` field
+        // (every other content-write path — posts::create etc. — checks this).
+        // Unscoped (root) uploads stay at the system-tier gate: they touch no
+        // space and the local backend refuses overwrites.
+        if let Some(space) = &space_prefix {
+            require_space_write(&state.pool, &auth_user, space).await?;
         }
 
         validate_magic_bytes(&data, &file_name)?;

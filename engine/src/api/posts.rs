@@ -260,9 +260,11 @@ pub async fn list(
 
         let raw = std::fs::read_to_string(&path)?;
         if let Ok((fm, _)) = parse_frontmatter(&raw) {
-            // Filter: never expose drafts or private-visibility posts to this listing.
-            // (Space is already gated above; per-post visibility is the second layer.)
-            if fm.draft || fm.visibility == "private" {
+            // Filter: never expose drafts, private, or unlisted posts to this
+            // listing. Unlisted = URL-only (reachable via get_one, omitted from
+            // feeds). Space is already gated above; per-post visibility is the
+            // second layer.
+            if fm.draft || fm.visibility == "private" || fm.visibility == "unlisted" {
                 continue;
             }
             let slug = path
