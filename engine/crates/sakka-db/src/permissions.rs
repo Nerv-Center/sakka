@@ -85,6 +85,12 @@ pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The per-space write threshold: `author` or above. Centralized so the
+/// per-space and any-space checks can never drift apart (reader is read-only).
+pub fn is_write_role(role: &str) -> bool {
+    matches!(role, "author" | "editor" | "space-admin")
+}
+
 /// Pure authorization helper — no DB call, safe to use in sync middleware.
 ///
 /// Rules (per the locked RBAC model, 2-tier system roles):
@@ -106,13 +112,9 @@ pub fn can_write_to_space(
     user_permissions: &[SpacePermission],
     space_slug:       &str,
 ) -> bool {
-    user_permissions.iter().any(|p| {
-        p.space_slug == space_slug
-            && matches!(
-                p.role.as_str(),
-                "author" | "editor" | "space-admin"
-            )
-    })
+    user_permissions
+        .iter()
+        .any(|p| p.space_slug == space_slug && is_write_role(&p.role))
 }
 
 /// Returns true iff the user has any per-space role (reader, author, editor,
@@ -135,12 +137,21 @@ pub async fn has_write_role_in_space(
     space_slug: &str,
 ) -> Result<bool> {
     match get(pool, user_id, space_slug).await? {
-        Some(perm) => Ok(matches!(
-            perm.role.as_str(),
-            "author" | "editor" | "space-admin"
-        )),
+        Some(perm) => Ok(is_write_role(&perm.role)),
         None => Ok(false),
     }
+}
+
+/// Returns true iff the user holds a write-level role (author/editor/space-admin)
+/// in AT LEAST ONE space. Gates space-agnostic authoring tools — e.g. the Typst
+/// preview compiler, which takes a raw body with no single space to check — so a
+/// pure reader (or a user invited to nothing) is denied. Distinct from
+/// `has_write_role_in_space`, which checks one named space.
+pub async fn has_any_write_role(pool: &Pool, user_id: i64) -> Result<bool> {
+    Ok(list_for_user(pool, user_id)
+        .await?
+        .iter()
+        .any(|p| is_write_role(&p.role)))
 }
 
 #[cfg(test)]
@@ -203,6 +214,31 @@ mod tests {
         delete_all_for_user(&pool, uid).await.unwrap();
 
         assert!(list_for_user(&pool, uid).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn has_any_write_role_true_only_with_a_write_role() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "grace").await;
+        // No per-space rows → no write access anywhere.
+        assert!(!has_any_write_role(&pool, uid).await.unwrap());
+        // A reader role somewhere is still not write access.
+        set(&pool, uid, "tech", "reader").await.unwrap();
+        assert!(!has_any_write_role(&pool, uid).await.unwrap());
+        // An author role in any space flips it true.
+        set(&pool, uid, "cooking", "author").await.unwrap();
+        assert!(has_any_write_role(&pool, uid).await.unwrap());
+    }
+
+    #[test]
+    fn is_write_role_matches_author_and_above() {
+        assert!(is_write_role("author"));
+        assert!(is_write_role("editor"));
+        assert!(is_write_role("space-admin"));
+        assert!(!is_write_role("reader"));
+        // `admin` is a system-tier role, never a per-space role row.
+        assert!(!is_write_role("admin"));
+        assert!(!is_write_role(""));
     }
 
     #[tokio::test]

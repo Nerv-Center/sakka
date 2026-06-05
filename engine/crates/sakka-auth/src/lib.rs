@@ -152,21 +152,6 @@ pub fn require_admin(user: &AuthUser) -> Result<(), AuthError> {
     }
 }
 
-/// Require the system `admin` role.
-///
-/// After the 5-tier → 2-tier migration `editor` is no longer a system role.
-/// Callers that previously relied on this function to gate "admin or content-editor"
-/// should now use `require_admin` (admin-only gate) or a per-space role check.
-/// This function is kept for backward compatibility on endpoints that still use it,
-/// but it now only passes for `admin`.
-pub fn require_editor_or_admin(user: &AuthUser) -> Result<(), AuthError> {
-    if user.role == "admin" {
-        Ok(())
-    } else {
-        Err(AuthError::InsufficientRole("requires admin role"))
-    }
-}
-
 /// Require at least `user` role — rejects only completely unrecognised roles.
 ///
 /// After the 5-tier → 2-tier migration, all authenticated users hold either
@@ -407,14 +392,6 @@ mod tests {
         for role in &["user", "editor", "author", "viewer"] {
             assert!(require_admin(&user(role)).is_err(), "should reject {role}");
         }
-    }
-
-    #[test]
-    fn require_editor_or_admin_accepts_only_admin_post_migration() {
-        // After 5-tier → 2-tier migration, 'editor' is a per-space role,
-        // not a system role. require_editor_or_admin now only passes admin.
-        assert!(require_editor_or_admin(&user("admin")).is_ok());
-        assert!(require_editor_or_admin(&user("user")).is_err());
     }
 
     #[test]

@@ -810,6 +810,10 @@ impl ApiError {
         ApiError(StatusCode::TOO_MANY_REQUESTS, "too many requests, try again later".to_string())
     }
 
+    pub fn service_unavailable(msg: impl std::fmt::Display) -> Self {
+        ApiError(StatusCode::SERVICE_UNAVAILABLE, msg.to_string())
+    }
+
     /// Convert a portable `AuthError` to the framework-specific `ApiError`
     /// with the appropriate HTTP status code.
     pub fn from_auth(e: auth_core::AuthError) -> Self {
@@ -862,11 +866,6 @@ pub(crate) fn require_admin(user: &auth::AuthUser) -> Result<(), ApiError> {
     auth_core::require_admin(user).map_err(ApiError::from_auth)
 }
 
-/// Require `editor` or `admin` role.
-pub(crate) fn require_editor_or_admin(user: &auth::AuthUser) -> Result<(), ApiError> {
-    auth_core::require_editor_or_admin(user).map_err(ApiError::from_auth)
-}
-
 /// Require at least `author` role — rejects `viewer`.
 pub(crate) fn require_content_creator(user: &auth::AuthUser) -> Result<(), ApiError> {
     auth_core::require_content_creator(user).map_err(ApiError::from_auth)
@@ -899,6 +898,26 @@ pub(crate) async fn require_space_write(
         Err(ApiError::forbidden(format!(
             "no write access to space '{space_slug}'"
         )))
+    }
+}
+
+/// Enforce that the caller may use a space-agnostic authoring tool — currently
+/// the Typst preview compiler, which takes a raw body with no single space to
+/// scope against. System admins always qualify; any other user must hold a
+/// write role (`author` / `editor` / `space-admin`) in at least one space. A
+/// pure reader, or a user invited to nothing, is rejected.
+pub(crate) async fn require_any_space_writer(
+    pool: &sakka_db::Pool,
+    user: &auth::AuthUser,
+) -> Result<(), ApiError> {
+    if user.role == "admin"
+        || sakka_db::permissions::has_any_write_role(pool, user.id).await?
+    {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(
+            "requires an author role in at least one space".to_string(),
+        ))
     }
 }
 
@@ -993,21 +1012,6 @@ mod tests {
         assert!(require_admin(&user("editor")).is_err());
         assert!(require_admin(&user("author")).is_err());
         assert!(require_admin(&user("viewer")).is_err());
-    }
-
-    // After 5-tier → 2-tier migration: require_editor_or_admin now only
-    // passes for system admin (editor is a per-space role, not a system role).
-    #[test]
-    fn require_editor_or_admin_post_migration_accepts_admin_only() {
-        assert!(require_editor_or_admin(&user("admin")).is_ok());
-        assert!(require_editor_or_admin(&user("user")).is_err());
-        assert!(require_editor_or_admin(&user("editor")).is_err());
-    }
-
-    #[test]
-    fn require_editor_or_admin_rejects_legacy_roles() {
-        assert!(require_editor_or_admin(&user("author")).is_err());
-        assert!(require_editor_or_admin(&user("viewer")).is_err());
     }
 
     #[test]
@@ -1120,7 +1124,7 @@ mod tests {
         let next = src[list_fn + 1..].find("pub async fn").map_or(src.len(), |p| p + list_fn + 1);
         let body = &src[list_fn..next];
         assert!(
-            body.contains("require_editor_or_admin") || body.contains("require_admin"),
+            body.contains("require_admin"),
             "trash.rs list handler must enforce a role check"
         );
     }
@@ -1449,7 +1453,6 @@ mod tests {
             ) {
                 let admin = user("admin");
                 prop_assert!(require_admin(&admin).is_ok());
-                prop_assert!(require_editor_or_admin(&admin).is_ok());
                 prop_assert!(require_owner_or_editor(&admin, author_id).is_ok());
             }
 

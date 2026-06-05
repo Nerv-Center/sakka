@@ -13,7 +13,7 @@ use sakka_content::compiler::typst_compiler::{
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::{require_editor_or_admin, ApiError};
+use super::{require_admin, require_any_space_writer, ApiError};
 
 /// Maximum time allowed for a single Typst compilation (preview).
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -25,7 +25,9 @@ pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_editor_or_admin(&auth_user)?;
+    // A build recompiles the entire site — every space, every author's content
+    // — so it requires project-wide authority. Admin-only.
+    require_admin(&auth_user)?;
     state.build_queue.build().await?;
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }
@@ -40,10 +42,28 @@ pub async fn preview(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    // `compile_typst` is sandboxed today, but the 30s CPU budget is a DoS
-    // surface for any authed user — `/auth/*` rate limits don't reach here.
-    // Gate consistently with `trigger_build` above.
-    require_editor_or_admin(&auth_user)?;
+    // `compile_typst` runs in a sandbox (static source resolver — no filesystem
+    // or package access), so a preview discloses no cross-space content. Anyone
+    // who can author somewhere may preview their own Typst; the controls below
+    // exist only to bound the 30s CPU budget (the `/auth/*` rate limits don't
+    // reach this route), not to gate confidentiality.
+    require_any_space_writer(&state.pool, &auth_user).await?;
+
+    // Per-user token bucket: one author may flurry-edit but cannot monopolise
+    // the shared compile budget by hammering the endpoint.
+    if !state.preview_rate_limiter.check(auth_user.id) {
+        return Err(ApiError::too_many_requests());
+    }
+
+    // Cap global compile concurrency. The permit is held for the whole compile;
+    // when none is free we shed load (503) rather than queue more 30s tasks and
+    // starve the blocking pool.
+    let _permit = state
+        .preview_semaphore
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::service_unavailable("preview server busy, try again"))?;
+
     let lib_sources = load_lib_files(&state.project_dir);
     let spoiler_labels_json = {
         use sakka_db::settings as s;

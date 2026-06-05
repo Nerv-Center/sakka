@@ -508,6 +508,27 @@ Done: #i
         let _ = result;
     }
 
+    #[test]
+    fn adversarial_no_filesystem_read() {
+        // The engine registers only the virtual `sakka.typ` + provided lib
+        // sources (static resolver) — there is no filesystem or package
+        // resolver. A document must not be able to `read()` host files, which
+        // would be a host/cross-space file-disclosure vector if `preview` is
+        // ever opened beyond admins. `Cargo.toml` exists in the crate dir at
+        // test time, so a cwd-relative resolver would make this succeed — the
+        // sandbox must make it fail.
+        let result = compile_typst(
+            "#let leaked = read(\"Cargo.toml\")\n#leaked",
+            &[],
+            "",
+            "/media",
+        );
+        assert!(
+            result.is_err(),
+            "compile_typst must not resolve filesystem reads; got Ok"
+        );
+    }
+
     // --- Library import tests ---
 
     #[test]
