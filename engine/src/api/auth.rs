@@ -19,7 +19,7 @@ pub use super::auth_core::{
     AuthResponse, AuthUser, UserInfo,
     DUMMY_HASH, SESSION_TTL_SECS,
     generate_token, sha256_hex, build_auth_response,
-    hash_password, verify_password, needs_rehash,
+    hash_password, verify_password,
 };
 
 // ---------------------------------------------------------------------------
@@ -182,7 +182,7 @@ pub async fn login(
         None => (None, DUMMY_HASH.clone()),
     };
 
-    // Password verification is CPU-bound (~100ms argon2, ~300ms bcrypt).
+    // Password verification is CPU-bound (~100ms argon2id).
     // spawn_blocking offloads it to tokio's blocking thread pool.
     let password = zeroize::Zeroizing::new(body.password.clone());
     let hash_c = hash.clone();
@@ -218,21 +218,6 @@ pub async fn login(
     };
 
     state.login_backoff.record_success(&body.username);
-
-    // --- Transparent rehash: upgrade legacy bcrypt → argon2id ---
-    if needs_rehash(&hash) {
-        let pw = password.clone();
-        let pool = state.pool.clone();
-        let uname = user.username.clone();
-        tokio::spawn(async move {
-            if let Ok(new_hash) = tokio::task::spawn_blocking(move || hash_password(&pw))
-                .await
-                .unwrap_or(Err(super::auth_core::AuthError::Internal("join".into())))
-            {
-                let _ = sakka_db::users::update_password(&pool, &uname, &new_hash).await;
-            }
-        });
-    }
 
     // --- MAC enforcement ---
     let mfa_req = enforce_mac(&state.pool, user.id, &user.role, ip.as_deref()).await?;
@@ -1513,7 +1498,7 @@ mod tests {
     // by `/api/auth/lsp-ticket`. A low-privilege viewer with a session could
     // open an LSP WebSocket and drive tinymist (read+write) over the project
     // directory. Fix: `authenticate_lsp_token` accepts only LSP tickets and
-    // the operator-level bcrypt API token.
+    // the operator-level API token.
 
     /// Build a state whose `api_token_hash` is set, so the LSP auth check
     /// does not short-circuit through the dev-mode no-auth branch.
@@ -1523,7 +1508,7 @@ mod tests {
         // other tasks share it. Use Arc::get_mut for clarity.
         let mut state = state;
         Arc::get_mut(&mut state).expect("unique handle during setup").api_token_hash =
-            Some("$2b$04$abcdefghijklmnopqrstuv".to_string()); // bogus bcrypt — verify_password just returns false
+            Some("$2b$04$abcdefghijklmnopqrstuv".to_string()); // bogus token — verify_password rejects it (not argon2id)
         state
     }
 

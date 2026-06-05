@@ -164,10 +164,6 @@ criteria = "safe-to-deploy"
 version = "0.5.5"
 criteria = "safe-to-deploy"
 
-[[exemptions.bcrypt]]
-version = "0.19.1"
-criteria = "safe-to-deploy"
-
 [[exemptions.biblatex]]
 version = "0.11.0"
 criteria = "safe-to-deploy"
@@ -194,10 +190,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.block-buffer]]
 version = "0.12.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.blowfish]]
-version = "0.10.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.brotli]]

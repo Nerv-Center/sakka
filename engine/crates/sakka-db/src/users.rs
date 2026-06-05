@@ -45,7 +45,7 @@ impl std::fmt::Display for Role {
 }
 
 /// Insert a new user. Returns the auto-assigned id.
-/// `password_hash` must be a bcrypt hash — never store plaintext.
+/// `password_hash` must be an argon2id hash — never store plaintext.
 pub async fn create(
     pool:          &Pool,
     username:      &str,
@@ -147,7 +147,7 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
 
 /// Update the password hash for a user by username.
 /// Returns `true` if the user was found and updated, `false` if no such user exists.
-/// `new_hash` must be a bcrypt hash — never pass plaintext.
+/// `new_hash` must be an argon2id hash — never pass plaintext.
 pub async fn update_password(
     pool:     &Pool,
     username: &str,

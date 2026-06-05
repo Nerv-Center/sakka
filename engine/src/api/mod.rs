@@ -253,7 +253,7 @@ async fn auth_middleware(
     // extract Extension<AuthUser> work correctly.  If no valid token is
     // present, fall back to a machine admin so those same extractors don't
     // panic with a "Missing extension" 500 — consistent with how the global
-    // bcrypt API token (lines below) injects __machine__ on success.
+    // API token (lines below) injects __machine__ on success.
     if state.api_token_hash.is_none() {
         let mut identified = false;
         // Cookie first (browser sessions), then Bearer (API tokens / legacy)
@@ -338,7 +338,7 @@ async fn auth_middleware(
     //    Browser requests are rejected — the global token is a master key meant
     //    for curl/scripts, not browser localStorage.
     //    Rate-limited via auth_rate_limiter to prevent CPU exhaustion from
-    //    brute-force attempts against the bcrypt-verified global token.
+    //    brute-force attempts against the argon2id-verified global token.
     if let Some(ref hash) = state.api_token_hash {
         let ua = req.headers()
             .get("user-agent")

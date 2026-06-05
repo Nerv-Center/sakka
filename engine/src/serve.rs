@@ -46,7 +46,7 @@ const MAX_CONVERSION_TASKS: usize = 4;
 // ── Rate limiting & backoff defaults ────────────────────────────────────────
 // Per-route rate limits (general / write) are configured as tower_governor
 // layers in `api::router`. Only the auth-tier limit is kept here, as a
-// programmatic inner check on the bcrypt API-token verify slow path.
+// programmatic inner check on the API-token verify slow path.
 const RATE_LIMIT_AUTH: (u32, u64)     = (10, 15 * 60);   // 10 req / 15 min
 pub(crate) const BACKOFF_MAX_DELAY_SECS: u64 = 300;
 const BACKOFF_EXPIRY_SECS: u64        = 1800;             // 30 min
@@ -174,7 +174,7 @@ pub struct AppState {
     pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
     pub default_backend: String,
-    /// Inner CPU-exhaustion guard for the bcrypt API-token verify path.
+    /// Inner CPU-exhaustion guard for the API-token verify path.
     /// Per-IP, 10 attempts / 15 min. Kept as a programmatic check (not a
     /// middleware layer) because the limit only applies inside the
     /// `auth_middleware` slow path, after the fast-path session cache has

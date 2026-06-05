@@ -34,7 +34,7 @@ pub async fn lsp_ws_handler(
     //
     //   1. an LSP ticket from POST /api/auth/lsp-ticket — which itself
     //      enforces `require_editor_or_admin` at issuance time;
-    //   2. the global bcrypt API token (operator-level credential used by
+    //   2. the global API token (operator-level credential used by
     //      CLI / scripts).
     //
     // Raw user session tokens are NOT accepted here. Honoring them bypasses
@@ -118,7 +118,7 @@ pub async fn lsp_ws_handler(
 /// Validate an LSP WebSocket auth token. Returns true if the caller may proceed.
 ///
 /// Accepts: (a) an unexpired single-use LSP ticket from `/api/auth/lsp-ticket`
-/// (which itself gates on `require_editor_or_admin`), or (b) the global bcrypt
+/// (which itself gates on `require_editor_or_admin`), or (b) the global
 /// API token. Plain user session tokens are intentionally rejected — see the
 /// comment in [`lsp_ws_handler`].
 pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> bool {
@@ -139,7 +139,7 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> boo
         }
     }
 
-    // 2. Global bcrypt API token (operator credential for CLI/scripts).
+    // 2. Global API token (operator credential for CLI/scripts).
     if let Some(hash) = state.api_token_hash.as_deref() {
         let hash = hash.to_owned();
         let token = token.to_owned();

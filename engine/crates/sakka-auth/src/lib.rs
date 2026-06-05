@@ -271,8 +271,7 @@ pub static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
 /// Hash a password with argon2id using OWASP-recommended parameters
 /// (19 MiB memory, 2 iterations, 1 thread).
 ///
-/// New registrations and password resets use this. Existing bcrypt hashes
-/// are transparently rehashed on the next successful login.
+/// All password storage uses this — argon2id is the only accepted scheme.
 pub fn hash_password(password: &str) -> Result<String, AuthError> {
     use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
 
@@ -283,27 +282,19 @@ pub fn hash_password(password: &str) -> Result<String, AuthError> {
         .map_err(|e| AuthError::Internal(format!("argon2 hash failed: {e}")))
 }
 
-/// Verify a password against either an argon2id or bcrypt hash.
+/// Verify a password against an argon2id hash.
 ///
-/// Hash format is detected by prefix: `$argon2` → argon2, `$2` → bcrypt.
-/// Unknown formats (including the `"*"` dummy for OIDC-only accounts)
-/// always return false.
+/// argon2id (`$argon2…`) is the only accepted scheme. Every other format —
+/// a legacy bcrypt hash (`$2…`), the `"*"` dummy for OIDC-only accounts, or
+/// anything malformed — returns false.
 pub fn verify_password(password: &str, hash: &str) -> bool {
     if hash.starts_with("$argon2") {
         use argon2::{Argon2, PasswordHash, PasswordVerifier};
         let Ok(parsed) = PasswordHash::new(hash) else { return false };
         Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok()
-    } else if hash.starts_with("$2") {
-        bcrypt::verify(password, hash).unwrap_or(false)
     } else {
         false
     }
-}
-
-/// True if the hash uses legacy bcrypt and should be rehashed to argon2id
-/// on the next successful login.
-pub fn needs_rehash(hash: &str) -> bool {
-    hash.starts_with("$2")
 }
 
 // ── Identity resolution trait ───────────────────────────────────────────────
@@ -507,10 +498,14 @@ mod tests {
     }
 
     #[test]
-    fn verify_password_bcrypt_legacy() {
-        let hash = bcrypt::hash("oldpassword", 4).unwrap();
-        assert!(verify_password("oldpassword", &hash));
-        assert!(!verify_password("wrongpassword", &hash));
+    fn verify_password_rejects_legacy_bcrypt() {
+        // A real bcrypt hash of "oldpassword". It verified before the
+        // argon2id-only migration; it must not verify now.
+        let bcrypt_hash = "$2b$04$2BlNONa2yt2piX7z0c1UcOJDaKu6Nhj.iT994vF0Z9jn.lC3Qx7Am";
+        assert!(
+            !verify_password("oldpassword", bcrypt_hash),
+            "legacy bcrypt hashes must no longer verify (argon2id-only)",
+        );
     }
 
     #[test]
@@ -518,18 +513,6 @@ mod tests {
         assert!(!verify_password("anything", "*"));
         assert!(!verify_password("anything", "not-a-hash"));
         assert!(!verify_password("anything", ""));
-    }
-
-    #[test]
-    fn needs_rehash_bcrypt() {
-        let hash = bcrypt::hash("password", 4).unwrap();
-        assert!(needs_rehash(&hash), "bcrypt hash should need rehash");
-    }
-
-    #[test]
-    fn needs_rehash_argon2_no() {
-        let hash = hash_password("password").unwrap();
-        assert!(!needs_rehash(&hash), "argon2 hash should not need rehash");
     }
 
     #[test]

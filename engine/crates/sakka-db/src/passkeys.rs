@@ -126,9 +126,12 @@ mod tests {
         crate::init_in_memory().await.unwrap()
     }
 
+    /// Opaque password-hash placeholder. These tests exercise passkey CRUD,
+    /// not password verification, so the stored value is never checked.
+    const TEST_PW_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$dGVzdHNhbHQ$dGVzdGhhc2g";
+
     async fn create_user(pool: &Pool) -> i64 {
-        let ph = bcrypt::hash("password123", 4).unwrap();
-        crate::users::create(pool, "alice", &ph, crate::users::Role::User)
+        crate::users::create(pool, "alice", TEST_PW_HASH, crate::users::Role::User)
             .await
             .unwrap()
     }
@@ -157,8 +160,7 @@ mod tests {
         let pool = pool().await;
         let uid_a = create_user(&pool).await;
         // Create a second user
-        let ph = bcrypt::hash("password123", 4).unwrap();
-        let uid_b = crate::users::create(&pool, "bob", &ph, crate::users::Role::User)
+        let uid_b = crate::users::create(&pool, "bob", TEST_PW_HASH, crate::users::Role::User)
             .await
             .unwrap();
 
@@ -191,8 +193,7 @@ mod tests {
     async fn test_update_last_used_ownership() {
         let pool = pool().await;
         let uid_a = create_user(&pool).await;
-        let ph = bcrypt::hash("password123", 4).unwrap();
-        let uid_b = crate::users::create(&pool, "bob", &ph, crate::users::Role::User)
+        let uid_b = crate::users::create(&pool, "bob", TEST_PW_HASH, crate::users::Role::User)
             .await
             .unwrap();
 
