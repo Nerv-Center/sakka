@@ -71,12 +71,11 @@ describe('WikiPageHead — shell', () => {
 })
 
 describe('WikiPageHead — breadcrumbs', () => {
-  it('shows the placeholder text when breadcrumbs are empty', () => {
+  it('hides the crumbs row for a top-level page (no breadcrumbs)', () => {
     const w = mount(WikiPageHead, { props: makeProps(), global: { plugins: [i18n] } })
-    const crumbs = w.find('[data-testid="wikihead-crumbs"]')
-    expect(crumbs.exists()).toBe(true)
-    expect(crumbs.classes()).toContain('placeholder')
-    expect(crumbs.text()).toMatch(/wiki page/i)
+    // Top-level pages have no ancestor chain; the row is hidden rather than
+    // showing a lone crumb that duplicates the title.
+    expect(w.find('[data-testid="wikihead-crumbs"]').exists()).toBe(false)
   })
 
   it('renders breadcrumb chain when crumbs are provided (phase-2 forward-compat)', () => {

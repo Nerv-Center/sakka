@@ -136,27 +136,23 @@ function onAuthorClick() {
 
 <template>
   <section class="wiki-head" role="banner" aria-label="Wiki page header">
-    <!-- Breadcrumb row (phase-1 placeholder; phase-2 fills from parent_slug chain) -->
+    <!-- Breadcrumb row — the ancestor chain (current page last). Hidden for
+         top-level pages, where it would just duplicate the title below. -->
     <div
+      v-if="breadcrumbs.length > 0"
       data-testid="wikihead-crumbs"
       class="crumbs"
-      :class="{ placeholder: breadcrumbs.length === 0 }"
     >
-      <template v-if="breadcrumbs.length === 0">
-        {{ t('editor.wikihead.placeholderCrumbs') }}
-      </template>
-      <template v-else>
-        <template v-for="(c, i) in breadcrumbs" :key="c.slug">
-          <span
-            :data-testid="`wikihead-crumb-${c.slug}`"
-            class="crumb"
-            :class="{ current: c.current }"
-            :tabindex="c.current ? -1 : 0"
-            @click="onCrumbClick(c)"
-            @keydown.enter="onCrumbClick(c)"
-          >{{ c.label }}</span>
-          <span v-if="i < breadcrumbs.length - 1" class="sep">›</span>
-        </template>
+      <template v-for="(c, i) in breadcrumbs" :key="c.slug">
+        <span
+          :data-testid="`wikihead-crumb-${c.slug}`"
+          class="crumb"
+          :class="{ current: c.current }"
+          :tabindex="c.current ? -1 : 0"
+          @click="onCrumbClick(c)"
+          @keydown.enter="onCrumbClick(c)"
+        >{{ c.label }}</span>
+        <span v-if="i < breadcrumbs.length - 1" class="sep">›</span>
       </template>
     </div>
 
@@ -349,7 +345,9 @@ function onAuthorClick() {
   outline: 1px solid var(--admin-accent);
   width: 100%;
   font: inherit;
-  color: inherit;
+  /* Pin to the fg token: `inherit` resolved to an ancestor colour that's
+     invisible on the accent-soft background in dark mode. */
+  color: var(--admin-fg);
   letter-spacing: inherit;
 }
 
@@ -430,14 +428,17 @@ button.contrib:hover, button.contrib:focus-visible {
 }
 .tag:hover { filter: brightness(0.97); }
 .tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
   margin-left: 4px;
   cursor: pointer;
   color: var(--admin-muted);
-  font-size: 12px;
-  padding: 0;
+  font-size: 14px;
   line-height: 1;
+  padding: 0;
 }
 .tag-remove:hover { color: var(--admin-danger); }
 .tag-add {

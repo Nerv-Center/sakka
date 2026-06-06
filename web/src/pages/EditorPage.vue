@@ -124,6 +124,9 @@ const { ancestors: wikiAncestors } = useWikiHierarchy(selectedSpace)
 const breadcrumbsForCurrent = computed(() => {
   if (!isWikiMode.value || !selectedCategory.value || !effectiveSlug.value) return []
   const chain = wikiAncestors(selectedCategory.value, effectiveSlug.value).value
+  // A lone "current" crumb (top-level page, no ancestors) just duplicates the
+  // title shown right below — only surface breadcrumbs for a real ancestor chain.
+  if (chain.length <= 1) return []
   return chain.map((post, i) => ({
     slug: post.slug,
     label: post.title || post.slug,
