@@ -4,7 +4,9 @@
  * Rust-side `resolve_wikilinks_in_html` semantics (engine/src/builder.rs):
  *
  *  - If the slug resolves to a known post:
- *      - href is rewritten to `/admin/posts/<space>/<category>/<slug>`
+ *      - href is rewritten to `/write/<space>/<category>/<slug>` (the
+ *        contributor editor route — any authenticated author can open it;
+ *        clicks are intercepted by PreviewPane and routed via vue-router)
  *      - link text is replaced with the target's title IF the current
  *        text equals the raw slug (the [[slug]] form, not [[slug|Custom]])
  *      - class `wikilink-resolved` is added (and `wikilink-broken` removed)
@@ -34,7 +36,7 @@ export function resolveWikilinksInDom(
     const slug = a.getAttribute('href')!.slice('__wikilink:'.length)
     const info = knownSlugs.get(slug)
     if (info) {
-      a.setAttribute('href', `/admin/posts/${spaceSlug}/${info.category_slug}/${info.slug}`)
+      a.setAttribute('href', `/write/${spaceSlug}/${info.category_slug}/${info.slug}`)
       // Title-replacement rule: only when current text equals the raw slug
       // (the [[slug]] form). [[slug|Custom Text]] preserves the custom text.
       if (a.textContent?.trim() === slug) {

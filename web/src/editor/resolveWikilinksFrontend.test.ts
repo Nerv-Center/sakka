@@ -32,7 +32,7 @@ describe('resolveWikilinksInDom', () => {
     resolveWikilinksInDom(root, known, 'myspace')
 
     const a = root.querySelector('a')!
-    expect(a.getAttribute('href')).toBe('/admin/posts/myspace/general/goku')
+    expect(a.getAttribute('href')).toBe('/write/myspace/general/goku')
     expect(a.textContent).toBe('Goku — Saiyan Hero')
     expect(a.classList.contains('wikilink-resolved')).toBe(true)
   })
@@ -45,7 +45,7 @@ describe('resolveWikilinksInDom', () => {
 
     const a = root.querySelector('a')!
     expect(a.textContent).toBe('The Hero')
-    expect(a.getAttribute('href')).toBe('/admin/posts/myspace/general/goku')
+    expect(a.getAttribute('href')).toBe('/write/myspace/general/goku')
   })
 
   it('broken link: href = "#", class wikilink-broken, data-broken-slug set', () => {
@@ -87,11 +87,11 @@ describe('resolveWikilinksInDom', () => {
     resolveWikilinksInDom(root, known, 'sp')
 
     expect(a1.textContent).toBe('Alpha Title')
-    expect(a1.getAttribute('href')).toBe('/admin/posts/sp/wiki/alpha')
+    expect(a1.getAttribute('href')).toBe('/write/sp/wiki/alpha')
     expect(a1.classList.contains('wikilink-resolved')).toBe(true)
 
     expect(a2.textContent).toBe('Custom Beta')
-    expect(a2.getAttribute('href')).toBe('/admin/posts/sp/wiki/beta')
+    expect(a2.getAttribute('href')).toBe('/write/sp/wiki/beta')
     expect(a2.classList.contains('wikilink-resolved')).toBe(true)
 
     expect(a3.getAttribute('href')).toBe('#')
@@ -123,7 +123,7 @@ describe('resolveWikilinksInDom', () => {
 
     const a = root.querySelector('a')!
     // href should not double-resolve (the second run sees a real href, not __wikilink:)
-    expect(a.getAttribute('href')).toBe('/admin/posts/sp/general/goku')
+    expect(a.getAttribute('href')).toBe('/write/sp/general/goku')
     expect(a.textContent).toBe('Goku — Hero')
     // Only one instance of each class
     const classes = [...a.classList]
@@ -171,7 +171,7 @@ describe('resolveWikilinksInDom', () => {
     resolveWikilinksInDom(root, known, 'research-space')
 
     expect(root.querySelector('a')!.getAttribute('href')).toBe(
-      '/admin/posts/research-space/tech-notes/my-post',
+      '/write/research-space/tech-notes/my-post',
     )
   })
 })

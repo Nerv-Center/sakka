@@ -5,6 +5,7 @@ import { enhanceComponents } from '@/composables/usePreviewEnhancements'
 import { usePreviewDragReorder } from '@/composables/usePreviewDragReorder'
 import { usePreviewHandPan } from '@/composables/usePreviewHandPan'
 import { resolveWikilinksInDom, type SlugInfo } from '@/editor/resolveWikilinksFrontend'
+import { useRouter } from 'vue-router'
 
 export type PreviewMode = 'browse' | 'pan' | 'block'
 
@@ -17,7 +18,7 @@ const props = defineProps<{
   themeCss?: string
   /** Slug → info map for resolving [[wikilink]] placeholders in the preview */
   slugInfo?: Map<string, SlugInfo>
-  /** Space slug used to build /admin/posts/<space>/... URLs */
+  /** Space slug used to build /write/<space>/... editor URLs for wikilinks */
   spaceSlug?: string
 }>()
 
@@ -54,6 +55,22 @@ const {
   () => props.mode,
   containerRef,
 )
+
+const router = useRouter()
+
+// Resolved wikilinks point at the in-app editor route (/write/<space>/...).
+// Intercept their clicks so navigation goes through the router — that applies
+// the SPA base (/_kanri/) and keeps it a client-side route change instead of a
+// full reload to a base-less path.
+function handleWikilinkClick(e: Event) {
+  const target = e.target as HTMLElement | null
+  const a = target?.closest('a.wikilink-resolved') as HTMLAnchorElement | null
+  if (!a) return
+  const href = a.getAttribute('href')
+  if (!href || href === '#') return
+  e.preventDefault()
+  router.push(href)
+}
 
 const baseStyles = `
   <svg xmlns="http://www.w3.org/2000/svg"
@@ -226,6 +243,7 @@ onMounted(() => {
 
   // Attach click to shadow root (works for non-draggable clicks)
   shadowRoot.addEventListener('click', handleClick)
+  shadowRoot.addEventListener('click', handleWikilinkClick)
 
   // Hand mode: grab-to-scroll (active when NOT in edit mode)
   containerRef.value.addEventListener('mousedown', handleHandDown)
@@ -262,7 +280,10 @@ function applyModeClass(mode: PreviewMode) {
 watch(() => props.mode, applyModeClass)
 
 onBeforeUnmount(() => {
-  if (shadowRoot) shadowRoot.removeEventListener('click', handleClick)
+  if (shadowRoot) {
+    shadowRoot.removeEventListener('click', handleClick)
+    shadowRoot.removeEventListener('click', handleWikilinkClick)
+  }
   containerRef.value?.removeEventListener('mousedown', handleHandDown)
   document.removeEventListener('mousemove', handleHandMove)
   document.removeEventListener('mouseup', handleHandUp)
