@@ -22,9 +22,9 @@ function handleUpdate(val: string) {
   <!-- Header mode: compact inline -->
   <template v-if="zone === 'header'">
     <div class="flex items-center gap-2">
-      <div class="i-carbon-license text-sm text-gray-400 shrink-0"></div>
-      <span class="text-xs text-gray-500">
-        {{ resolved.name }}<span v-if="resolved.fromDefault" class="italic text-gray-400"> (Site default)</span>
+      <div class="i-carbon-license text-sm text-admin-muted shrink-0"></div>
+      <span class="text-xs text-admin-muted">
+        {{ resolved.name }}<span v-if="resolved.fromDefault" class="italic text-admin-muted"> (Site default)</span>
       </span>
     </div>
   </template>
@@ -32,14 +32,14 @@ function handleUpdate(val: string) {
   <!-- Panel mode: full selection -->
   <template v-else>
     <div class="p-3">
-      <label class="text-xs font-medium text-gray-500 mb-1.5 block">License</label>
+      <label class="text-xs font-medium text-admin-muted mb-1.5 block">License</label>
       <LicensePicker
         :model-value="license ?? ''"
         size="medium"
         placeholder="Site default"
         @update:model-value="handleUpdate"
       />
-      <p v-if="resolved.fromDefault" class="text-xs text-gray-400 mt-2">
+      <p v-if="resolved.fromDefault" class="text-xs text-admin-muted mt-2">
         Currently using <strong>{{ resolved.name }}</strong> (inherited from site default). Pick a license above to override for this post.
       </p>
     </div>

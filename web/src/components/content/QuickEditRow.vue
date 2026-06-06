@@ -93,7 +93,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 <template>
   <tr>
     <td colspan="7" class="p-0">
-      <div class="px-5 py-3 bg-admin-accent-soft border-l-2 border-indigo-400 space-y-3">
+      <div class="px-5 py-3 bg-admin-accent-soft border-l-2 border-admin-accent space-y-3">
         <!-- Row 1: Title + Summary -->
         <div class="flex gap-3">
           <div class="flex-1 flex flex-col gap-1">
@@ -101,7 +101,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
             <input
               v-model="editTitle"
               type="text"
-              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-indigo-300"
+              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent"
             >
           </div>
           <div class="flex-1 flex flex-col gap-1">
@@ -110,7 +110,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
               v-model="editSummary"
               type="text"
               placeholder="Short summary..."
-              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-indigo-300 placeholder:text-admin-muted"
+              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
             >
           </div>
         </div>
@@ -156,7 +156,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 
           <router-link
             :to="`/editor/${post.space}/${post.category}/${post.slug}`"
-            class="text-xs text-indigo-500 hover:text-indigo-700 no-underline"
+            class="text-xs text-admin-accent hover:text-admin-accent no-underline"
           >
             Open full editor
           </router-link>

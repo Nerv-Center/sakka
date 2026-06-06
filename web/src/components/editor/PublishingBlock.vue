@@ -74,10 +74,10 @@ const localPublishAt = computed({
         type="text"
         v-model="versionNote"
         placeholder="Version note (optional)"
-        class="text-xs px-2 py-1 rounded-md border border-gray-200 bg-white text-gray-600 w-48 outline-none focus:border-indigo-300 placeholder:text-gray-300"
+        class="text-xs px-2 py-1 rounded-md border border-admin-border bg-admin-surface text-admin-fg w-48 outline-none focus:border-admin-accent placeholder:text-admin-muted"
       />
 
-      <span v-if="date" class="text-xs text-gray-400">{{ t('created') }} {{ formatDate(date) }}</span>
+      <span v-if="date" class="text-xs text-admin-muted">{{ t('created') }} {{ formatDate(date) }}</span>
 
       <span
         v-if="postStatus === 'scheduled' && publishAt"
@@ -94,7 +94,7 @@ const localPublishAt = computed({
     <div class="p-3 space-y-3">
       <!-- Status (read-only badge) -->
       <div>
-        <label class="text-xs font-medium text-gray-500 mb-1.5 block">Status</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Status</label>
         <span
           class="text-sm px-3 py-1.5 rounded-md border flex items-center gap-2 w-full"
           :class="statusColor.badge"
@@ -106,17 +106,17 @@ const localPublishAt = computed({
 
       <!-- Publish date (editable) -->
       <div>
-        <label class="text-xs font-medium text-gray-500 mb-1.5 block">{{ t('created') }}</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('created') }}</label>
         <DateInput v-model="date" class="w-full" />
       </div>
 
       <!-- Schedule datetime -->
       <div>
-        <label class="text-xs font-medium text-gray-500 mb-1.5 block">Schedule</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Schedule</label>
         <DateInput v-model="localPublishAt" time class="w-full" />
         <button
           v-if="publishAt"
-          class="mt-1 text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0"
+          class="mt-1 text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0"
           @click="publishAt = null"
         >
           Clear schedule
@@ -125,7 +125,7 @@ const localPublishAt = computed({
 
       <!-- Visibility -->
       <div>
-        <label class="text-xs font-medium text-gray-500 mb-1.5 block">Visibility</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Visibility</label>
         <SearchSelect
           :model-value="visibility"
           :options="visibilityOptions"
@@ -138,18 +138,18 @@ const localPublishAt = computed({
 
       <!-- Sticky toggle -->
       <div class="flex items-center justify-between">
-        <label class="text-xs font-medium text-gray-500">Sticky (pin to top)</label>
+        <label class="text-xs font-medium text-admin-muted">Sticky (pin to top)</label>
         <ToggleSwitch v-model="sticky" />
       </div>
 
       <!-- Version note -->
       <div v-if="isEditing">
-        <label class="text-xs font-medium text-gray-500 mb-1.5 block">Version Note</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Version Note</label>
         <input
           type="text"
           v-model="versionNote"
           placeholder="Describe this change..."
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300 placeholder:text-gray-300"
+          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
         />
       </div>
     </div>

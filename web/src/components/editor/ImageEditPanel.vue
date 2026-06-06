@@ -45,13 +45,13 @@ watch(() => props.params.filename, () => {
 </script>
 
 <template>
-  <div class="border-t border-gray-200 bg-white shrink-0">
+  <div class="border-t border-admin-border bg-admin-surface shrink-0">
     <!-- Header: filename + close -->
-    <div class="flex items-center gap-2 px-3 py-1.5 bg-gray-50/80 border-b border-gray-100">
-      <div class="i-carbon-image text-xs text-gray-400 shrink-0"></div>
-      <span class="text-[11px] text-gray-500 truncate flex-1 font-medium">{{ params.filename.split('/').pop() }}</span>
+    <div class="flex items-center gap-2 px-3 py-1.5 bg-admin-bg border-b border-admin-border">
+      <div class="i-carbon-image text-xs text-admin-muted shrink-0"></div>
+      <span class="text-[11px] text-admin-muted truncate flex-1 font-medium">{{ params.filename.split('/').pop() }}</span>
       <button
-        class="w-5 h-5 flex items-center justify-center rounded text-gray-300 hover:text-gray-500 hover:bg-gray-100 bg-transparent border-none cursor-pointer transition-colors shrink-0"
+        class="w-5 h-5 flex items-center justify-center rounded text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft bg-transparent border-none cursor-pointer transition-colors shrink-0"
         title="Close"
         @click="emit('close')"
       >
@@ -62,8 +62,8 @@ watch(() => props.params.filename, () => {
     <!-- Controls grid -->
     <div class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 px-3 py-2.5 items-center" style="grid-template-columns: auto 1fr">
       <!-- Align -->
-      <span class="text-[11px] text-gray-500">Align</span>
-      <div class="flex rounded border border-gray-200 overflow-hidden w-fit">
+      <span class="text-[11px] text-admin-muted">Align</span>
+      <div class="flex rounded border border-admin-border overflow-hidden w-fit">
         <button
           class="seg-btn"
           :class="align === 'left' ? 'seg-active' : 'seg-idle'"
@@ -85,8 +85,8 @@ watch(() => props.params.filename, () => {
       </div>
 
       <!-- Fit -->
-      <span class="text-[11px] text-gray-500">Fit</span>
-      <div class="flex rounded border border-gray-200 overflow-hidden w-fit">
+      <span class="text-[11px] text-admin-muted">Fit</span>
+      <div class="flex rounded border border-admin-border overflow-hidden w-fit">
         <button
           class="seg-btn"
           :class="fit === 'cover' ? 'seg-active' : 'seg-idle'"
@@ -108,8 +108,8 @@ watch(() => props.params.filename, () => {
       </div>
 
       <!-- Scale -->
-      <span class="text-[11px] text-gray-500">Scale</span>
-      <div class="flex rounded border border-gray-200 overflow-hidden w-fit">
+      <span class="text-[11px] text-admin-muted">Scale</span>
+      <div class="flex rounded border border-admin-border overflow-hidden w-fit">
         <button
           class="seg-btn"
           :class="scaling === 'smooth' ? 'seg-active' : 'seg-idle'"
@@ -165,17 +165,17 @@ watch(() => props.params.filename, () => {
   transition: all 0.1s;
 }
 .seg-active {
-  background: #eef2ff;
-  color: #4f46e5;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
   font-weight: 500;
 }
 .seg-idle {
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
 }
 .seg-idle:hover {
-  background: #f9fafb;
-  color: #6b7280;
+  background: var(--admin-accent-soft);
+  color: var(--admin-fg);
 }
 .seg-label {
   font-size: 10px;

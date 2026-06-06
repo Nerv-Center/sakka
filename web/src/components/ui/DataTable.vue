@@ -79,8 +79,8 @@ function isRowSelected(row: T): boolean {
                 <span class="flex items-center gap-1">
                   {{ col.label }}
                   <template v-if="sort?.column === col.key">
-                    <div v-if="sort.direction === 'asc'" class="i-carbon-arrow-up text-indigo-500 text-[9px]" />
-                    <div v-else-if="sort.direction === 'desc'" class="i-carbon-arrow-down text-indigo-500 text-[9px]" />
+                    <div v-if="sort.direction === 'asc'" class="i-carbon-arrow-up text-admin-accent text-[9px]" />
+                    <div v-else-if="sort.direction === 'desc'" class="i-carbon-arrow-down text-admin-accent text-[9px]" />
                   </template>
                 </span>
               </th>
@@ -130,7 +130,7 @@ function isRowSelected(row: T): boolean {
         </select>
         <span
           v-if="selectable"
-          class="ml-auto text-indigo-500 font-medium cursor-pointer select-none"
+          class="ml-auto text-admin-accent font-medium cursor-pointer select-none"
           @click="$emit('selectAll')"
         >
           {{ allSelected || someSelected ? 'Deselect all' : 'Select all' }}

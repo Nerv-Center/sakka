@@ -39,15 +39,15 @@ defineEmits<{ select: [groupName: string] }>()
 
 <style scoped>
 .color-scope-card {
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   border-radius: 0.5rem;
   padding: 0.625rem;
   cursor: pointer;
   transition: all 0.15s;
 }
 .color-scope-card:hover {
-  border-color: #c7d2fe;
-  background: #fafafa;
+  border-color: var(--admin-accent);
+  background: var(--admin-accent-soft);
 }
 </style>

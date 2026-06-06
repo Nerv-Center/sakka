@@ -20,11 +20,11 @@ defineExpose({ close })
     class="select-trigger text-xs px-2 py-1 gap-1 h-7.5"
     @click="toggle"
   >
-    <div class="i-carbon-filter text-xs" :class="activeCount ? 'text-indigo-500' : 'text-admin-muted'" />
+    <div class="i-carbon-filter text-xs" :class="activeCount ? 'text-admin-accent' : 'text-admin-muted'" />
     <span>Filter</span>
     <span
       v-if="activeCount"
-      class="w-1.5 h-1.5 rounded-full bg-indigo-500"
+      class="w-1.5 h-1.5 rounded-full bg-admin-accent"
     />
   </button>
 
@@ -35,13 +35,13 @@ defineExpose({ close })
 
         <div class="absolute bottom-0 left-0 right-0 bg-admin-surface rounded-t-2xl max-h-[80vh] overflow-y-auto z-10 shadow-xl">
           <div class="flex justify-center pt-3 pb-1">
-            <div class="w-8 h-1 rounded-full bg-gray-300" />
+            <div class="w-8 h-1 rounded-full bg-admin-border" />
           </div>
 
           <div class="px-4 pb-3 flex items-center justify-between">
             <span class="text-sm font-semibold text-admin-fg">Filters</span>
             <button
-              class="text-xs font-medium text-indigo-500 bg-transparent border-none cursor-pointer"
+              class="text-xs font-medium text-admin-accent bg-transparent border-none cursor-pointer"
               @click="close"
             >Done</button>
           </div>

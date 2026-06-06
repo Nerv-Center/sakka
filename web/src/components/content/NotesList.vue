@@ -39,7 +39,7 @@ const sorted = computed(() =>
           class="text-left flex-1 min-w-0 bg-transparent border-none cursor-pointer p-0"
           @click="emit('open', post)"
         >
-          <div class="font-medium text-admin-fg hover:text-indigo-600 transition-colors truncate">
+          <div class="font-medium text-admin-fg hover:text-admin-accent transition-colors truncate">
             {{ post.title }}
           </div>
           <div v-if="post.summary" class="text-xs text-admin-muted truncate max-w-lg">
@@ -49,7 +49,7 @@ const sorted = computed(() =>
         <Badge v-if="post.draft" variant="draft" size="xs" class="shrink-0">Draft</Badge>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button
-            class="text-admin-muted hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"
+            class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
             title="Move"
             @click.stop="emit('move', [post])"
           >

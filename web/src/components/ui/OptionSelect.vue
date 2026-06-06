@@ -164,7 +164,7 @@ const sz = computed(() => {
         type="button"
         class="px-2.5 py-1.5 rounded-full text-xs ring-1 cursor-pointer transition-colors"
         :class="opt.value === modelValue
-          ? 'bg-indigo-50 ring-indigo-300 text-indigo-700 font-medium'
+          ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent font-medium'
           : 'bg-admin-surface ring-admin-border text-admin-muted hover:ring-admin-border hover:bg-admin-accent-soft'"
         @click="select(opt)"
       >{{ opt.label }}</button>
@@ -181,14 +181,14 @@ const sz = computed(() => {
       ref="triggerEl"
       type="button"
       class="select-trigger"
-      :class="[sz.trigger, open ? 'ring-indigo-400' : '']"
+      :class="[sz.trigger, open ? 'ring-admin-accent' : '']"
       :disabled="disabled"
       @click="toggle"
       @keydown="handleKeydown"
     >
       <div
         v-if="selectedIcon"
-        :class="[selectedIcon, sz.icon, hasValue ? 'text-indigo-400' : 'text-admin-muted']"
+        :class="[selectedIcon, sz.icon, hasValue ? 'text-admin-accent' : 'text-admin-muted']"
         class="shrink-0"
       />
       <span :class="hasValue ? 'text-admin-fg' : 'text-admin-muted'">
@@ -224,7 +224,7 @@ const sz = computed(() => {
           :class="[
             sz.optionPad,
             i === highlightIndex
-              ? 'bg-indigo-50 text-indigo-700'
+              ? 'bg-admin-accent-soft text-admin-accent'
               : 'text-admin-fg hover:bg-admin-accent-soft',
           ]"
           @mousedown.prevent="select(opt)"
@@ -234,7 +234,7 @@ const sz = computed(() => {
             :class="[
               sz.radio,
               opt.value === modelValue
-                ? 'i-carbon-radio-button-checked text-indigo-500'
+                ? 'i-carbon-radio-button-checked text-admin-accent'
                 : 'i-carbon-radio-button text-admin-muted',
             ]"
           />

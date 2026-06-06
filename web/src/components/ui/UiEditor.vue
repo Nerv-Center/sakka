@@ -130,7 +130,7 @@ defineExpose({ filterText, previewWidth })
       </span>
 
       <!-- Building indicator -->
-      <span v-if="building" class="text-xs text-indigo-500 flex items-center gap-1">
+      <span v-if="building" class="text-xs text-admin-accent flex items-center gap-1">
         <div class="i-carbon-renew text-sm animate-spin"></div>
         Building...
       </span>
@@ -255,8 +255,8 @@ defineExpose({ filterText, previewWidth })
   align-items: center;
   gap: 0.75rem;
   padding: 0.5rem 1rem;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--admin-surface);
+  border-bottom: 1px solid var(--admin-border);
   flex-shrink: 0;
   height: 44px;
 }
@@ -272,8 +272,8 @@ defineExpose({ filterText, previewWidth })
 /* ── Activity bar ── */
 .activity-bar {
   width: 48px;
-  background: #eef0f6;
-  border-right: 1px solid #e0e3ed;
+  background: var(--admin-accent-soft);
+  border-right: 1px solid var(--admin-border);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -287,7 +287,7 @@ defineExpose({ filterText, previewWidth })
   height: 38px;
   border: none;
   background: none;
-  color: #9ca3af;
+  color: var(--admin-muted);
   cursor: pointer;
   border-radius: 6px;
   display: flex;
@@ -298,8 +298,8 @@ defineExpose({ filterText, previewWidth })
   transition: all 0.15s;
   position: relative;
 }
-.ab-icon:hover { color: #4b5563; background: rgba(0,0,0,0.05); }
-.ab-icon-active { color: #6366f1; }
+.ab-icon:hover { color: var(--admin-fg); background: var(--admin-accent-soft); }
+.ab-icon-active { color: var(--admin-accent); }
 .ab-icon-active::before {
   content: '';
   position: absolute;
@@ -307,7 +307,7 @@ defineExpose({ filterText, previewWidth })
   top: 7px;
   bottom: 7px;
   width: 2px;
-  background: #6366f1;
+  background: var(--admin-accent);
   border-radius: 0 2px 2px 0;
 }
 .ab-label {
@@ -318,8 +318,8 @@ defineExpose({ filterText, previewWidth })
 
 /* ── Side panel ── */
 .side-panel {
-  background: #fff;
-  border-right: 1px solid #e5e7eb;
+  background: var(--admin-surface);
+  border-right: 1px solid var(--admin-border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -347,13 +347,13 @@ defineExpose({ filterText, previewWidth })
   display: flex;
   align-items: center;
   padding: 0.55rem 0.85rem;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--admin-border);
   flex-shrink: 0;
 }
 .panel-title {
   font-size: 0.7rem;
   font-weight: 700;
-  color: #374151;
+  color: var(--admin-fg);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   flex: 1;
@@ -366,15 +366,15 @@ defineExpose({ filterText, previewWidth })
   border-radius: 4px;
   outline: none;
   background: transparent;
-  color: #6b7280;
+  color: var(--admin-muted);
   min-width: 0;
 }
 .panel-filter:focus {
-  border-color: #e5e7eb;
-  background: #fafafa;
+  border-color: var(--admin-border);
+  background: var(--admin-bg);
 }
 .panel-filter::placeholder {
-  color: #d1d5db;
+  color: var(--admin-muted);
 }
 
 .panel-close {
@@ -382,14 +382,14 @@ defineExpose({ filterText, previewWidth })
   height: 22px;
   border: none;
   background: none;
-  color: #9ca3af;
+  color: var(--admin-muted);
   cursor: pointer;
   border-radius: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.panel-close:hover { background: #f3f4f6; color: #374151; }
+.panel-close:hover { background: var(--admin-accent-soft); color: var(--admin-fg); }
 
 .panel-body {
   flex: 1;
@@ -400,10 +400,10 @@ defineExpose({ filterText, previewWidth })
 /* ── Single-group reopen tab ── */
 .panel-reopen {
   width: 24px;
-  background: #eef0f6;
+  background: var(--admin-accent-soft);
   border: none;
-  border-right: 1px solid #e0e3ed;
-  color: #9ca3af;
+  border-right: 1px solid var(--admin-border);
+  color: var(--admin-muted);
   cursor: pointer;
   display: flex;
   align-items: flex-start;
@@ -413,8 +413,8 @@ defineExpose({ filterText, previewWidth })
   transition: color 0.15s, background 0.15s;
 }
 .panel-reopen:hover {
-  color: #6366f1;
-  background: #e8eaf4;
+  color: var(--admin-accent);
+  background: var(--admin-accent-soft);
 }
 
 /* ── Preview column (preview + bottom panel) ── */
@@ -437,8 +437,8 @@ defineExpose({ filterText, previewWidth })
 /* ── Bottom panel ── */
 .bottom-panel {
   flex-shrink: 0;
-  border-top: 1px solid #e5e7eb;
-  background: #fff;
+  border-top: 1px solid var(--admin-border);
+  background: var(--admin-surface);
 }
 
 .bottom-panel-toggle {
@@ -449,13 +449,13 @@ defineExpose({ filterText, previewWidth })
   height: 18px;
   border: none;
   background: none;
-  color: #9ca3af;
+  color: var(--admin-muted);
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
 .bottom-panel-toggle:hover {
-  color: #6366f1;
-  background: #f9fafb;
+  color: var(--admin-accent);
+  background: var(--admin-accent-soft);
 }
 
 .bottom-panel-collapsed .bottom-panel-toggle {
@@ -474,6 +474,6 @@ defineExpose({ filterText, previewWidth })
 }
 .panel-resize-handle:hover,
 .side-panel-resizing .panel-resize-handle {
-  background: rgba(99, 102, 241, 0.15);
+  background: var(--admin-accent-soft);
 }
 </style>

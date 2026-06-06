@@ -312,11 +312,11 @@ const focusRingOptions = [
   <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
     <template #header>
       <div class="relative w-full max-w-md">
-        <span class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs" aria-hidden="true"></span>
+        <span class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-admin-muted text-xs" aria-hidden="true"></span>
         <input
           v-model="searchQuery"
           type="search"
-          class="w-full pl-7 pr-7 py-1 text-xs rounded border border-gray-200 bg-white placeholder-gray-400 focus:outline-none focus:border-indigo-300"
+          class="w-full pl-7 pr-7 py-1 text-xs rounded border border-admin-border bg-admin-surface text-admin-fg placeholder-admin-muted focus:outline-none focus:border-admin-accent"
           placeholder="Search settings…"
           aria-label="Search settings"
           aria-autocomplete="list"
@@ -327,13 +327,13 @@ const focusRingOptions = [
         <button
           v-if="searchQuery"
           type="button"
-          class="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0.5"
+          class="absolute right-1.5 top-1/2 -translate-y-1/2 text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5"
           aria-label="Clear search"
           @click="searchQuery = ''"
         ><span class="i-carbon-close text-xs"></span></button>
         <div
           v-if="searchQuery && searchResults.length"
-          class="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg max-h-72 overflow-y-auto z-10"
+          class="absolute left-0 right-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-md shadow-lg max-h-72 overflow-y-auto z-10"
         >
           <button
             v-for="(r, idx) in searchResults"
@@ -341,21 +341,21 @@ const focusRingOptions = [
             :key="r.id"
             role="option"
             :aria-selected="idx === highlightedResultIdx"
-            class="w-full text-left px-3 py-2 text-xs cursor-pointer border-none border-b border-gray-100 last:border-b-0 transition-colors"
-            :class="idx === highlightedResultIdx ? 'bg-indigo-50' : 'bg-white hover:bg-indigo-50'"
+            class="w-full text-left px-3 py-2 text-xs cursor-pointer border-none border-b border-admin-border last:border-b-0 transition-colors"
+            :class="idx === highlightedResultIdx ? 'bg-admin-accent-soft' : 'bg-admin-surface hover:bg-admin-accent-soft'"
             @mouseenter="highlightedResultIdx = idx"
             @click="selectSearchResult(r)"
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="text-gray-700 font-medium truncate">{{ r.label }}</span>
-              <span class="text-[10px] text-indigo-500 shrink-0">{{ categoryLabelFor(r.category) }}</span>
+              <span class="text-admin-fg font-medium truncate">{{ r.label }}</span>
+              <span class="text-[10px] text-admin-accent shrink-0">{{ categoryLabelFor(r.category) }}</span>
             </div>
-            <div class="text-[11px] text-gray-400 mt-0.5 truncate">{{ r.description }}</div>
+            <div class="text-[11px] text-admin-muted mt-0.5 truncate">{{ r.description }}</div>
           </button>
         </div>
         <div
           v-else-if="searchQuery && searchResults.length === 0"
-          class="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-md shadow-lg z-10 px-3 py-2 text-xs text-gray-400 italic"
+          class="absolute left-0 right-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-md shadow-lg z-10 px-3 py-2 text-xs text-admin-muted italic"
         >No settings match "{{ searchQuery }}"</div>
       </div>
     </template>
@@ -364,14 +364,14 @@ const focusRingOptions = [
            title bar (v2) so the nav can stay clean and full-height.
            When a search filter is active, only categories that have
            matching settings show. -->
-      <nav class="w-12 sm:w-44 shrink-0 border-r border-gray-200 bg-gray-50/50 py-3 overflow-y-auto">
+      <nav class="w-12 sm:w-44 shrink-0 border-r border-admin-border bg-admin-bg py-3 overflow-y-auto">
         <button
           v-for="cat in visibleCategories"
           :key="cat.key"
           class="flex items-center justify-center sm:justify-start gap-2 w-full text-left px-2 sm:px-4 py-2 text-xs cursor-pointer border-none bg-transparent transition-colors border-l-2"
           :class="activeTab === cat.key
-            ? 'border-l-indigo-500 bg-indigo-50 text-indigo-700 font-medium'
-            : 'border-l-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700'"
+            ? 'border-l-admin-accent bg-admin-accent-soft text-admin-accent font-medium'
+            : 'border-l-transparent text-admin-muted hover:bg-admin-accent-soft hover:text-admin-fg'"
           :title="cat.label"
           @click="activeTab = cat.key"
         >
@@ -385,47 +385,47 @@ const focusRingOptions = [
            to the Layout category instead of always being visible. -->
       <div class="flex-1 min-w-0 overflow-y-auto px-5 py-4 space-y-5">
       <!-- Live layout preview — only relevant for Layout settings -->
-      <div v-if="activeTab === 'layout'" class="rounded-lg border border-gray-200 bg-gray-50/50 p-3">
+      <div v-if="activeTab === 'layout'" class="rounded-lg border border-admin-border bg-admin-bg p-3">
         <!-- Window chrome row: pinned rails sit outside the editor frame -->
         <div class="flex gap-1" style="height: 110px">
           <!-- Pinned outline (left, window chrome) -->
-          <div v-if="outlinePlacement === 'pinned' && outlineSide === 'left'" class="w-7 shrink-0 rounded-md bg-indigo-50 ring-1 ring-indigo-200/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
-            <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
-            <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
-            <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+          <div v-if="outlinePlacement === 'pinned' && outlineSide === 'left'" class="w-7 shrink-0 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent flex flex-col items-stretch pt-1 gap-0.5 px-1">
+            <div class="h-1 rounded bg-admin-accent" style="width: 70%"></div>
+            <div class="h-1 rounded bg-admin-accent" style="width: 90%; margin-left: 3px"></div>
+            <div class="h-1 rounded bg-admin-accent" style="width: 60%; margin-left: 3px"></div>
           </div>
-        <div class="flex-1 flex flex-col rounded-md border border-gray-300 bg-white overflow-hidden shadow-sm relative">
+        <div class="flex-1 flex flex-col rounded-md border border-admin-border bg-admin-surface overflow-hidden shadow-sm relative">
           <!-- Top bar -->
-          <div class="h-3.5 bg-gray-100 border-b border-gray-200 flex items-center px-1.5 gap-1 shrink-0">
-            <div class="w-1.5 h-1.5 rounded-full bg-gray-300"></div>
-            <div class="w-8 h-1 rounded bg-gray-200"></div>
+          <div class="h-3.5 bg-admin-bg border-b border-admin-border flex items-center px-1.5 gap-1 shrink-0">
+            <div class="w-1.5 h-1.5 rounded-full bg-admin-border"></div>
+            <div class="w-8 h-1 rounded bg-admin-border"></div>
             <div class="flex-1"></div>
-            <div class="w-1.5 h-1.5 rounded bg-gray-300"></div>
-            <div class="w-1.5 h-1.5 rounded bg-gray-300"></div>
-            <div class="w-6 h-1.5 rounded bg-indigo-200"></div>
+            <div class="w-1.5 h-1.5 rounded bg-admin-border"></div>
+            <div class="w-1.5 h-1.5 rounded bg-admin-border"></div>
+            <div class="w-6 h-1.5 rounded bg-admin-accent"></div>
           </div>
           <!-- Header -->
-          <div class="h-4 border-b border-gray-100 flex items-center px-1.5 shrink-0">
-            <div class="w-16 h-1.5 rounded bg-gray-200"></div>
+          <div class="h-4 border-b border-admin-border flex items-center px-1.5 shrink-0">
+            <div class="w-16 h-1.5 rounded bg-admin-border"></div>
           </div>
           <!-- Format bar -->
-          <div class="h-3 border-b border-gray-100 flex items-center px-1.5 gap-1 shrink-0">
-            <div class="w-2 h-1 rounded bg-gray-200"></div>
-            <div class="w-2 h-1 rounded bg-gray-200"></div>
-            <div class="w-2 h-1 rounded bg-gray-200"></div>
+          <div class="h-3 border-b border-admin-border flex items-center px-1.5 gap-1 shrink-0">
+            <div class="w-2 h-1 rounded bg-admin-border"></div>
+            <div class="w-2 h-1 rounded bg-admin-border"></div>
+            <div class="w-2 h-1 rounded bg-admin-border"></div>
           </div>
           <!-- Tab bar (tab mode only) -->
-          <div v-if="previewLayout === 'tab'" class="h-3.5 border-b border-gray-200 flex items-center px-1.5 gap-2 shrink-0">
-            <div class="px-1 border-b border-indigo-400"><div class="w-4 h-1 rounded bg-indigo-300"></div></div>
-            <div class="w-4 h-1 rounded bg-gray-200"></div>
+          <div v-if="previewLayout === 'tab'" class="h-3.5 border-b border-admin-border flex items-center px-1.5 gap-2 shrink-0">
+            <div class="px-1 border-b border-admin-accent"><div class="w-4 h-1 rounded bg-admin-accent"></div></div>
+            <div class="w-4 h-1 rounded bg-admin-border"></div>
           </div>
           <!-- Body -->
           <div class="flex-1 flex overflow-hidden relative">
             <!-- Outline rail on left, inline (docked in column flow) -->
-            <div v-if="outlinePlacement === 'inline' && outlineSide === 'left'" class="w-7 shrink-0 border-r border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
-              <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
-              <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
-              <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+            <div v-if="outlinePlacement === 'inline' && outlineSide === 'left'" class="w-7 shrink-0 border-r border-admin-border bg-admin-accent-soft flex flex-col items-stretch pt-1 gap-0.5 px-1">
+              <div class="h-1 rounded bg-admin-accent" style="width: 70%"></div>
+              <div class="h-1 rounded bg-admin-accent" style="width: 90%; margin-left: 3px"></div>
+              <div class="h-1 rounded bg-admin-accent" style="width: 60%; margin-left: 3px"></div>
             </div>
             <!-- Editor pane -->
             <div
@@ -439,28 +439,28 @@ const focusRingOptions = [
             </div>
             <!-- Split handle + preview (split mode only) -->
             <template v-if="previewLayout === 'split'">
-              <div class="w-0.5 bg-indigo-200 shrink-0"></div>
-              <div class="bg-white flex flex-col p-1 gap-0.5" :style="{ flex: (100 - splitRatio) + ' 1 0%' }">
-                <div class="w-8 h-1 rounded bg-gray-800"></div>
-                <div class="w-10 h-0.5 rounded bg-gray-200"></div>
-                <div class="w-6 h-3 rounded bg-gray-100"></div>
+              <div class="w-0.5 bg-admin-accent shrink-0"></div>
+              <div class="bg-admin-surface flex flex-col p-1 gap-0.5" :style="{ flex: (100 - splitRatio) + ' 1 0%' }">
+                <div class="w-8 h-1 rounded bg-admin-fg"></div>
+                <div class="w-10 h-0.5 rounded bg-admin-border"></div>
+                <div class="w-6 h-3 rounded bg-admin-bg"></div>
               </div>
             </template>
             <!-- Outline rail on right, inline (docked in column flow) -->
-            <div v-if="outlinePlacement === 'inline' && outlineSide === 'right'" class="w-7 shrink-0 border-l border-gray-200 bg-indigo-50/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
-              <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
-              <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
-              <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+            <div v-if="outlinePlacement === 'inline' && outlineSide === 'right'" class="w-7 shrink-0 border-l border-admin-border bg-admin-accent-soft flex flex-col items-stretch pt-1 gap-0.5 px-1">
+              <div class="h-1 rounded bg-admin-accent" style="width: 70%"></div>
+              <div class="h-1 rounded bg-admin-accent" style="width: 90%; margin-left: 3px"></div>
+              <div class="h-1 rounded bg-admin-accent" style="width: 60%; margin-left: 3px"></div>
             </div>
             <!-- Floating outline overlay (absolute, doesn't push the editor pane) -->
             <div
               v-if="outlinePlacement === 'floating'"
-              class="absolute top-0 bottom-0 w-7 bg-indigo-50/95 flex flex-col items-stretch pt-1 gap-0.5 px-1 shadow-md ring-1 ring-indigo-200/60"
+              class="absolute top-0 bottom-0 w-7 bg-admin-accent-soft flex flex-col items-stretch pt-1 gap-0.5 px-1 shadow-md ring-1 ring-admin-accent"
               :class="outlineSide === 'left' ? 'left-0' : 'right-0'"
             >
-              <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
-              <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
-              <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+              <div class="h-1 rounded bg-admin-accent" style="width: 70%"></div>
+              <div class="h-1 rounded bg-admin-accent" style="width: 90%; margin-left: 3px"></div>
+              <div class="h-1 rounded bg-admin-accent" style="width: 60%; margin-left: 3px"></div>
             </div>
           </div>
           <!-- Status bar -->
@@ -469,10 +469,10 @@ const focusRingOptions = [
           </div>
         </div>
           <!-- Pinned outline (right, window chrome) -->
-          <div v-if="outlinePlacement === 'pinned' && outlineSide === 'right'" class="w-7 shrink-0 rounded-md bg-indigo-50 ring-1 ring-indigo-200/60 flex flex-col items-stretch pt-1 gap-0.5 px-1">
-            <div class="h-1 rounded bg-indigo-300" style="width: 70%"></div>
-            <div class="h-1 rounded bg-indigo-200" style="width: 90%; margin-left: 3px"></div>
-            <div class="h-1 rounded bg-indigo-200" style="width: 60%; margin-left: 3px"></div>
+          <div v-if="outlinePlacement === 'pinned' && outlineSide === 'right'" class="w-7 shrink-0 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent flex flex-col items-stretch pt-1 gap-0.5 px-1">
+            <div class="h-1 rounded bg-admin-accent" style="width: 70%"></div>
+            <div class="h-1 rounded bg-admin-accent" style="width: 90%; margin-left: 3px"></div>
+            <div class="h-1 rounded bg-admin-accent" style="width: 60%; margin-left: 3px"></div>
           </div>
         </div>
       </div>
@@ -481,28 +481,28 @@ const focusRingOptions = [
       <div v-if="activeTab === 'layout'" class="space-y-6">
         <!-- Outline rail -->
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Outline rail</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Outline rail</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="outline-position" v-show="isSettingVisible('outline-position')">
               <div>
-                <div class="text-sm text-gray-700">Position</div>
-                <div class="text-xs text-gray-400 mt-0.5">Which side of the editor body the Outline panel docks to.</div>
+                <div class="text-sm text-admin-fg">Position</div>
+                <div class="text-xs text-admin-muted mt-0.5">Which side of the editor body the Outline panel docks to.</div>
               </div>
-              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('left')">Left</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlineSide('right')">Right</button>
+              <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlineSide('left')">Left</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlineSide('right')">Right</button>
               </div>
             </div>
 
             <div class="flex items-center justify-between gap-3" data-setting-id="outline-placement" v-show="isSettingVisible('outline-placement')">
               <div>
-                <div class="text-sm text-gray-700">Placement</div>
-                <div class="text-xs text-gray-400 mt-0.5">Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.</div>
+                <div class="text-sm text-admin-fg">Placement</div>
+                <div class="text-xs text-admin-muted mt-0.5">Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.</div>
               </div>
-              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('inline')">Inline</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('floating')">Floating</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="outlinePlacement === 'pinned' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setOutlinePlacement('pinned')">Pinned</button>
+              <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('inline')">Inline</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('floating')">Floating</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlinePlacement === 'pinned' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('pinned')">Pinned</button>
               </div>
             </div>
           </div>
@@ -510,16 +510,16 @@ const focusRingOptions = [
 
         <!-- Preview -->
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Preview</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Preview</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="preview-layout" v-show="isSettingVisible('preview-layout')">
               <div>
-                <div class="text-sm text-gray-700">Layout</div>
-                <div class="text-xs text-gray-400 mt-0.5">Split: side by side. Tab: full-width swap.</div>
+                <div class="text-sm text-admin-fg">Layout</div>
+                <div class="text-xs text-admin-muted mt-0.5">Split: side by side. Tab: full-width swap.</div>
               </div>
-              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('split')">Split</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-gray-200 cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50'" @click="setPreviewLayout('tab')">Tab</button>
+              <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setPreviewLayout('split')">Split</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setPreviewLayout('tab')">Tab</button>
               </div>
             </div>
           </div>
@@ -527,12 +527,12 @@ const focusRingOptions = [
 
         <!-- Split -->
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Editor / Preview Split</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Editor / Preview Split</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="split-lock" v-show="isSettingVisible('split-lock')">
               <div>
-                <div class="text-sm text-gray-700">Lock ratio</div>
-                <div class="text-xs text-gray-400 mt-0.5">Prevents accidental drag resizing.</div>
+                <div class="text-sm text-admin-fg">Lock ratio</div>
+                <div class="text-xs text-admin-muted mt-0.5">Prevents accidental drag resizing.</div>
               </div>
               <ToggleSwitch :model-value="splitLocked" @update:model-value="setSplitLocked" />
             </div>
@@ -558,15 +558,15 @@ const focusRingOptions = [
       <!-- Accessibility tab -->
       <div v-if="activeTab === 'accessibility'" class="space-y-6">
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Vision</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Vision</h3>
           <div class="space-y-3" data-setting-id="contrast" v-show="isSettingVisible('contrast') || isSettingVisible('focus-ring')">
-            <div class="text-sm text-gray-700">Contrast</div>
+            <div class="text-sm text-admin-fg">Contrast</div>
             <div class="space-y-2" role="radiogroup" aria-label="Contrast">
               <label
                 v-for="opt in contrastOptions"
                 :key="opt.value"
-                class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-gray-200 cursor-pointer transition-colors hover:border-indigo-200 hover:bg-indigo-50/40"
-                :class="{ 'border-indigo-300 bg-indigo-50/70': contrast === opt.value }"
+                class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-admin-border cursor-pointer transition-colors hover:border-admin-accent hover:bg-admin-accent-soft"
+                :class="{ 'border-admin-accent bg-admin-accent-soft': contrast === opt.value }"
               >
                 <input
                   type="radio"
@@ -577,19 +577,19 @@ const focusRingOptions = [
                   @change="setContrast(opt.value)"
                 />
                 <div>
-                  <div class="text-sm text-gray-700" :class="{ 'text-indigo-700 font-medium': contrast === opt.value }">{{ opt.label }}</div>
-                  <div class="text-xs text-gray-400 mt-0.5">{{ opt.desc }}</div>
+                  <div class="text-sm text-admin-fg" :class="{ 'text-admin-accent font-medium': contrast === opt.value }">{{ opt.label }}</div>
+                  <div class="text-xs text-admin-muted mt-0.5">{{ opt.desc }}</div>
                 </div>
               </label>
             </div>
 
-            <div class="text-sm text-gray-700 pt-2" data-setting-id="focus-ring">Focus indicator</div>
+            <div class="text-sm text-admin-fg pt-2" data-setting-id="focus-ring">Focus indicator</div>
             <div class="space-y-2" role="radiogroup" aria-label="Focus indicator">
               <label
                 v-for="opt in focusRingOptions"
                 :key="opt.value"
-                class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-gray-200 cursor-pointer transition-colors hover:border-indigo-200 hover:bg-indigo-50/40"
-                :class="{ 'border-indigo-300 bg-indigo-50/70': focusRing === opt.value }"
+                class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-admin-border cursor-pointer transition-colors hover:border-admin-accent hover:bg-admin-accent-soft"
+                :class="{ 'border-admin-accent bg-admin-accent-soft': focusRing === opt.value }"
               >
                 <input
                   type="radio"
@@ -600,8 +600,8 @@ const focusRingOptions = [
                   @change="setFocusRing(opt.value)"
                 />
                 <div>
-                  <div class="text-sm text-gray-700" :class="{ 'text-indigo-700 font-medium': focusRing === opt.value }">{{ opt.label }}</div>
-                  <div class="text-xs text-gray-400 mt-0.5">{{ opt.desc }}</div>
+                  <div class="text-sm text-admin-fg" :class="{ 'text-admin-accent font-medium': focusRing === opt.value }">{{ opt.label }}</div>
+                  <div class="text-xs text-admin-muted mt-0.5">{{ opt.desc }}</div>
                 </div>
               </label>
             </div>
@@ -609,17 +609,17 @@ const focusRingOptions = [
         </div>
 
         <div data-setting-id="reduce-motion" v-show="isSettingVisible('reduce-motion')">
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Motion</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Motion</h3>
           <div class="space-y-3">
-            <div class="text-xs text-gray-500">
+            <div class="text-xs text-admin-muted">
               Disables transitions, animations, and smooth scrolling. Helps with motion sensitivity and on lower-end hardware.
             </div>
             <div class="space-y-2" role="radiogroup" aria-label="Reduce motion">
               <label
                 v-for="opt in reduceMotionOptions"
                 :key="opt.value"
-                class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-gray-200 cursor-pointer transition-colors hover:border-indigo-200 hover:bg-indigo-50/40"
-                :class="{ 'border-indigo-300 bg-indigo-50/70': reduceMotion === opt.value }"
+                class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-admin-border cursor-pointer transition-colors hover:border-admin-accent hover:bg-admin-accent-soft"
+                :class="{ 'border-admin-accent bg-admin-accent-soft': reduceMotion === opt.value }"
               >
                 <input
                   type="radio"
@@ -630,8 +630,8 @@ const focusRingOptions = [
                   @change="setReduceMotion(opt.value)"
                 />
                 <div>
-                  <div class="text-sm text-gray-700" :class="{ 'text-indigo-700 font-medium': reduceMotion === opt.value }">{{ opt.label }}</div>
-                  <div class="text-xs text-gray-400 mt-0.5">{{ opt.desc }}</div>
+                  <div class="text-sm text-admin-fg" :class="{ 'text-admin-accent font-medium': reduceMotion === opt.value }">{{ opt.label }}</div>
+                  <div class="text-xs text-admin-muted mt-0.5">{{ opt.desc }}</div>
                 </div>
               </label>
             </div>
@@ -639,12 +639,12 @@ const focusRingOptions = [
         </div>
 
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Keyboard</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Keyboard</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between gap-3" data-setting-id="tab-moves-focus" v-show="isSettingVisible('tab-moves-focus')">
               <div>
-                <div class="text-sm text-gray-700">Tab moves focus</div>
-                <div class="text-xs text-gray-400 mt-0.5">When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.</div>
+                <div class="text-sm text-admin-fg">Tab moves focus</div>
+                <div class="text-xs text-admin-muted mt-0.5">When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.</div>
               </div>
               <ToggleSwitch :model-value="tabMovesFocus" @update:model-value="setTabMovesFocus" />
             </div>
@@ -655,33 +655,33 @@ const focusRingOptions = [
       <!-- Editor tab -->
       <div v-if="activeTab === 'editor'" class="space-y-6">
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Code Editor</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Code Editor</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="word-wrap" v-show="isSettingVisible('word-wrap')">
               <div>
-                <div class="text-sm text-gray-700">Word wrap</div>
-                <div class="text-xs text-gray-400 mt-0.5">Wrap long lines instead of horizontal scroll.</div>
+                <div class="text-sm text-admin-fg">Word wrap</div>
+                <div class="text-xs text-admin-muted mt-0.5">Wrap long lines instead of horizontal scroll.</div>
               </div>
               <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
             </div>
             <div class="flex items-center justify-between" data-setting-id="line-numbers" v-show="isSettingVisible('line-numbers')">
               <div>
-                <div class="text-sm text-gray-700">Line numbers</div>
-                <div class="text-xs text-gray-400 mt-0.5">Show the line-number gutter on the left of the editor.</div>
+                <div class="text-sm text-admin-fg">Line numbers</div>
+                <div class="text-xs text-admin-muted mt-0.5">Show the line-number gutter on the left of the editor.</div>
               </div>
               <ToggleSwitch :model-value="lineNumbersOn" @update:model-value="setLineNumbersOn" />
             </div>
             <div class="flex items-center justify-between gap-3" data-setting-id="tab-size" v-show="isSettingVisible('tab-size')">
               <div>
-                <div class="text-sm text-gray-700">Tab size</div>
-                <div class="text-xs text-gray-400 mt-0.5">Number of spaces a tab character represents and inserts.</div>
+                <div class="text-sm text-admin-fg">Tab size</div>
+                <div class="text-xs text-admin-muted mt-0.5">Number of spaces a tab character represents and inserts.</div>
               </div>
-              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
+              <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
                 <button v-for="n in [2, 4, 8]" :key="n"
                   class="px-3.5 py-1.5 text-xs min-w-[3rem] text-center border-none cursor-pointer transition-colors"
                   :class="[
-                    tabSize === n ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
-                    n !== 2 ? 'border-l border-gray-200' : '',
+                    tabSize === n ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+                    n !== 2 ? 'border-l border-admin-border' : '',
                   ]"
                   @click="setTabSize(n)"
                 >{{ n }}</button>
@@ -689,37 +689,37 @@ const focusRingOptions = [
             </div>
             <div class="flex items-center justify-between" data-setting-id="show-whitespace" v-show="isSettingVisible('show-whitespace')">
               <div>
-                <div class="text-sm text-gray-700">Show whitespace</div>
-                <div class="text-xs text-gray-400 mt-0.5">Render spaces and tabs as faint visible characters.</div>
+                <div class="text-sm text-admin-fg">Show whitespace</div>
+                <div class="text-xs text-admin-muted mt-0.5">Render spaces and tabs as faint visible characters.</div>
               </div>
               <ToggleSwitch :model-value="showWhitespace" @update:model-value="setShowWhitespace" />
             </div>
             <div class="flex items-center justify-between" data-setting-id="vim-mode" v-show="isSettingVisible('vim-mode')">
               <div>
-                <div class="text-sm text-gray-700">Vim mode</div>
-                <div class="text-xs text-gray-400 mt-0.5">Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.</div>
+                <div class="text-sm text-admin-fg">Vim mode</div>
+                <div class="text-xs text-admin-muted mt-0.5">Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.</div>
               </div>
               <ToggleSwitch :model-value="vimModeOn" @update:model-value="setVimMode" />
             </div>
             <div class="flex items-center justify-between" data-setting-id="spell-check" v-show="isSettingVisible('spell-check')">
               <div>
-                <div class="text-sm text-gray-700">Spell check</div>
-                <div class="text-xs text-gray-400 mt-0.5">Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.</div>
+                <div class="text-sm text-admin-fg">Spell check</div>
+                <div class="text-xs text-admin-muted mt-0.5">Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.</div>
               </div>
               <ToggleSwitch :model-value="spellCheckOn" @update:model-value="setSpellCheck" />
             </div>
             <div class="flex items-center justify-between gap-3" data-setting-id="autosave-interval" v-show="isSettingVisible('autosave-interval')">
               <div>
-                <div class="text-sm text-gray-700">Local draft autosave</div>
-                <div class="text-xs text-gray-400 mt-0.5">How long after the last keystroke we persist the in-progress draft to localStorage.</div>
+                <div class="text-sm text-admin-fg">Local draft autosave</div>
+                <div class="text-xs text-admin-muted mt-0.5">How long after the last keystroke we persist the in-progress draft to localStorage.</div>
               </div>
-              <div class="flex shrink-0 rounded-md border border-gray-200 overflow-hidden">
+              <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
                 <button v-for="opt in [{ ms: 500, label: 'Fast' }, { ms: 2000, label: 'Normal' }, { ms: 5000, label: 'Relaxed' }]"
                   :key="opt.ms"
                   class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors"
                   :class="[
-                    autosaveInterval === opt.ms ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
-                    opt.ms !== 500 ? 'border-l border-gray-200' : '',
+                    autosaveInterval === opt.ms ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+                    opt.ms !== 500 ? 'border-l border-admin-border' : '',
                   ]"
                   @click="setAutosaveInterval(opt.ms)"
                 >{{ opt.label }}</button>
@@ -741,14 +741,14 @@ const focusRingOptions = [
 
         <!-- Cache -->
         <div>
-          <h3 class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">Cache</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Cache</h3>
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-gray-700">Preview cache</div>
-              <div class="text-xs text-gray-400 mt-0.5">Cached previews load instantly. Max 20 posts.</div>
+              <div class="text-sm text-admin-fg">Preview cache</div>
+              <div class="text-xs text-admin-muted mt-0.5">Cached previews load instantly. Max 20 posts.</div>
             </div>
             <button
-              class="px-3 py-1.5 text-xs rounded-md border border-gray-200 text-gray-500 bg-white hover:bg-gray-50 hover:border-red-200 hover:text-red-500 cursor-pointer transition-colors"
+              class="px-3 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft hover:border-red-200 hover:text-red-500 cursor-pointer transition-colors"
               @click="emit('clear-cache')"
             >Clear all</button>
           </div>

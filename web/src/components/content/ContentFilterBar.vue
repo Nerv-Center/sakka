@@ -70,10 +70,10 @@ function clearAllFilters() {
       <!-- Metadata -->
       <button
         class="select-trigger h-7.5 px-2 text-xs gap-1"
-        :class="tagFilterCount > 0 ? 'select-trigger-active text-indigo-700' : ''"
+        :class="tagFilterCount > 0 ? 'select-trigger-active text-admin-accent' : ''"
         @click="$emit('open-tag-filter')"
       >
-        <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-indigo-500' : 'text-admin-muted'" />
+        <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-admin-accent' : 'text-admin-muted'" />
         Tags
         <span v-if="tagFilterCount > 0" class="text-xs font-medium">({{ tagFilterCount }})</span>
       </button>

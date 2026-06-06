@@ -48,15 +48,15 @@ watch([fit, width, height, scaling, align], emitUpdate)
 <template>
   <Teleport to="body">
   <div
-    class="fixed z-[9999] bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden"
+    class="fixed z-[9999] bg-admin-surface border border-admin-border rounded-xl shadow-xl overflow-hidden"
     style="width: 280px; max-height: 80vh; overflow-y: auto"
     :style="{ top: clampedTop + 'px', left: clampedLeft + 'px' }"
   >
     <!-- Header -->
-    <div class="flex items-center px-3 py-2 border-b border-gray-100 bg-gray-50/50">
-      <span class="text-xs font-medium text-gray-600 truncate flex-1">{{ params.filename }}</span>
+    <div class="flex items-center px-3 py-2 border-b border-admin-border bg-admin-bg">
+      <span class="text-xs font-medium text-admin-muted truncate flex-1">{{ params.filename }}</span>
       <button
-        class="w-5 h-5 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 bg-transparent border-none cursor-pointer"
+        class="w-5 h-5 flex items-center justify-center rounded text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft bg-transparent border-none cursor-pointer"
         @click="emit('close')"
       >
         <div class="i-carbon-close text-xs"></div>
@@ -67,13 +67,13 @@ watch([fit, width, height, scaling, align], emitUpdate)
     <div class="p-3 space-y-3">
       <!-- Align -->
       <div class="flex items-center justify-between">
-        <span class="text-xs text-gray-600">Align</span>
-        <div class="flex rounded-md border border-gray-200 overflow-hidden">
+        <span class="text-xs text-admin-muted">Align</span>
+        <div class="flex rounded-md border border-admin-border overflow-hidden">
           <button v-for="a in ['left', 'center', 'right']" :key="a"
             class="px-2.5 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
             :class="[
-              align === a ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
-              a !== 'left' ? 'border-l border-gray-200' : '',
+              align === a ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+              a !== 'left' ? 'border-l border-admin-border' : '',
             ]"
             @click="align = a"
           >{{ a }}</button>
@@ -82,13 +82,13 @@ watch([fit, width, height, scaling, align], emitUpdate)
 
       <!-- Fit -->
       <div class="flex items-center justify-between">
-        <span class="text-xs text-gray-600">Fit</span>
-        <div class="flex rounded-md border border-gray-200 overflow-hidden">
+        <span class="text-xs text-admin-muted">Fit</span>
+        <div class="flex rounded-md border border-admin-border overflow-hidden">
           <button v-for="f in ['cover', 'contain', 'stretch']" :key="f"
             class="px-2 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
             :class="[
-              fit === f ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
-              f !== 'cover' ? 'border-l border-gray-200' : '',
+              fit === f ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+              f !== 'cover' ? 'border-l border-admin-border' : '',
             ]"
             @click="fit = f"
           >{{ f }}</button>
@@ -117,13 +117,13 @@ watch([fit, width, height, scaling, align], emitUpdate)
 
       <!-- Scaling -->
       <div class="flex items-center justify-between">
-        <span class="text-xs text-gray-600">Scaling</span>
-        <div class="flex rounded-md border border-gray-200 overflow-hidden">
+        <span class="text-xs text-admin-muted">Scaling</span>
+        <div class="flex rounded-md border border-admin-border overflow-hidden">
           <button v-for="s in ['smooth', 'pixelated']" :key="s"
             class="px-2.5 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
             :class="[
-              scaling === s ? 'bg-indigo-50 text-indigo-600 font-medium' : 'bg-white text-gray-500 hover:bg-gray-50',
-              s !== 'smooth' ? 'border-l border-gray-200' : '',
+              scaling === s ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft',
+              s !== 'smooth' ? 'border-l border-admin-border' : '',
             ]"
             @click="scaling = s"
           >{{ s }}</button>

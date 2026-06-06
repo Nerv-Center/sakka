@@ -15,7 +15,7 @@ defineEmits<{
 <template>
   <div>
     <button
-      class="text-xs text-indigo-500 hover:text-indigo-700 mb-2 flex items-center gap-1 bg-transparent border-none cursor-pointer p-0"
+      class="text-xs text-admin-accent hover:text-admin-accent mb-2 flex items-center gap-1 bg-transparent border-none cursor-pointer p-0"
       @click="$emit('back')"
     >
       <span>&#8249;</span> Colors
@@ -36,7 +36,7 @@ defineEmits<{
             v-if="!readOnly"
             type="text"
             :value="color.value"
-            class="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-admin-border bg-admin-surface outline-none focus:border-indigo-400"
+            class="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
             @change="$emit('change', color.name, ($event.target as HTMLInputElement).value)"
           />
           <span v-else class="text-[11px] font-mono text-admin-muted">{{ color.value }}</span>

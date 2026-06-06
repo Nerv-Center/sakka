@@ -325,12 +325,12 @@ const sz = computed(() => {
         class="select-trigger"
         :class="[
           sz.trigger,
-          open ? 'ring-indigo-400' : '',
+          open ? 'ring-admin-accent' : '',
         ]"
         :disabled="disabled"
         @click="toggle"
       >
-        <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-indigo-400' : 'text-admin-muted']" class="shrink-0" />
+        <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-admin-accent' : 'text-admin-muted']" class="shrink-0" />
         <span :class="hasValue ? 'text-admin-fg' : 'text-admin-muted'">
           {{ selectedLabel || placeholder }}
         </span>
@@ -367,7 +367,7 @@ const sz = computed(() => {
                 v-model="query"
                 type="text"
                 placeholder="Search..."
-                class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-accent-soft outline-none placeholder-admin-muted transition-colors focus:ring-indigo-300 focus:bg-admin-surface"
+                class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-accent-soft outline-none placeholder-admin-muted transition-colors focus:ring-admin-accent focus:bg-admin-surface"
                 :class="sz.searchPad"
                 @input="handleInput"
                 @keydown="handleKeydown"
@@ -384,7 +384,7 @@ const sz = computed(() => {
               :class="[
                 secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
                 i === highlightIndex
-                  ? 'bg-indigo-50 text-indigo-700'
+                  ? 'bg-admin-accent-soft text-admin-accent'
                   : isSelected(opt)
                     ? 'bg-admin-accent-soft text-admin-fg'
                     : 'text-admin-fg hover:bg-admin-accent-soft',
@@ -397,7 +397,7 @@ const sz = computed(() => {
                   <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-admin-muted shrink-0" />
                   {{ opt[labelKey] }}
                 </span>
-                <div v-if="isSelected(opt)" class="i-carbon-checkmark text-[10px] text-indigo-500" />
+                <div v-if="isSelected(opt)" class="i-carbon-checkmark text-[10px] text-admin-accent" />
               </div>
               <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
             </div>
@@ -418,12 +418,12 @@ const sz = computed(() => {
         <span
           v-for="(tag, i) in (modelValue as string[])"
           :key="tag"
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700 font-medium"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-admin-accent-soft text-admin-accent font-medium"
           data-testid="tag-chip"
         >
           {{ tag }}
           <button
-            class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
+            class="text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
             @click.stop="removeTag(i)"
           >&times;</button>
         </span>
@@ -455,7 +455,7 @@ const sz = computed(() => {
                 class="rounded-md cursor-pointer transition-colors"
                 :class="[
                   secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
-                  i === highlightIndex ? 'bg-indigo-50 text-indigo-700' : 'text-admin-fg hover:bg-admin-accent-soft',
+                  i === highlightIndex ? 'bg-admin-accent-soft text-admin-accent' : 'text-admin-fg hover:bg-admin-accent-soft',
                 ]"
                 @mousedown.prevent="selectOption(opt)"
               >

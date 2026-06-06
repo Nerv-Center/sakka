@@ -141,8 +141,8 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         <div class="text-[11px] uppercase tracking-wider text-admin-muted mb-1">
           Storage{{ activeFilter ? '' : '' }}
           <template v-if="activeFilter">
-            — <span class="text-indigo-500 font-semibold normal-case">{{ activeFilter }}</span>
-            <button class="text-[11px] text-indigo-500 bg-transparent border-none cursor-pointer ml-1 hover:underline" @click="activeFilter = null">Clear</button>
+            — <span class="text-admin-accent font-semibold normal-case">{{ activeFilter }}</span>
+            <button class="text-[11px] text-admin-accent bg-transparent border-none cursor-pointer ml-1 hover:underline" @click="activeFilter = null">Clear</button>
           </template>
         </div>
         <div
@@ -170,31 +170,31 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
       <!-- LG: filter label if active -->
       <template v-if="size === 'lg' && activeFilter">
         <div class="text-xs text-admin-muted flex items-center gap-1 mr-2">
-          Showing: <span class="font-semibold text-indigo-500">{{ activeFilter }}</span>
-          <button class="text-[11px] text-indigo-500 bg-transparent border-none cursor-pointer hover:underline" @click="activeFilter = null">Clear</button>
+          Showing: <span class="font-semibold text-admin-accent">{{ activeFilter }}</span>
+          <button class="text-[11px] text-admin-accent bg-transparent border-none cursor-pointer hover:underline" @click="activeFilter = null">Clear</button>
         </div>
       </template>
       <div class="inline-flex border border-admin-border rounded-md overflow-hidden text-[11px]">
         <button
           class="px-2 py-1 border-none cursor-pointer font-medium transition-colors"
-          :class="sizeMode === 'total' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="sizeMode === 'total' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setSizeMode('total')"
         >Total</button>
         <button
           class="px-2 py-1 border-none border-l border-l-admin-border cursor-pointer font-medium transition-colors"
-          :class="sizeMode === 'current' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="sizeMode === 'current' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setSizeMode('current')"
         >Current</button>
       </div>
       <div class="inline-flex border border-admin-border rounded-md overflow-hidden text-[11px]">
         <button
           class="px-2 py-1 border-none cursor-pointer font-medium transition-colors"
-          :class="groupMode === 'location' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="groupMode === 'location' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setGroupMode('location')"
         >By location</button>
         <button
           class="px-2 py-1 border-none border-l border-l-admin-border cursor-pointer font-medium transition-colors"
-          :class="groupMode === 'type' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
+          :class="groupMode === 'type' ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setGroupMode('type')"
         >By type</button>
       </div>
@@ -233,7 +233,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         :key="seg.label"
         class="flex items-center gap-2 py-1 border-b border-admin-border last:border-0 cursor-pointer rounded transition-opacity"
         :class="[
-          activeFilter === seg.label ? 'bg-indigo-50/50' : '',
+          activeFilter === seg.label ? 'bg-admin-accent-soft' : '',
           activeFilter && activeFilter !== seg.label ? 'opacity-30' : '',
         ]"
         @click="toggleFilter(seg.label)"
@@ -263,7 +263,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         :key="seg.label"
         class="flex items-center gap-2 py-1 border-b border-admin-border cursor-pointer rounded transition-opacity"
         :class="[
-          activeFilter === seg.label ? 'bg-indigo-50/50' : '',
+          activeFilter === seg.label ? 'bg-admin-accent-soft' : '',
           activeFilter && activeFilter !== seg.label ? 'opacity-30' : '',
         ]"
         @click="toggleFilter(seg.label)"

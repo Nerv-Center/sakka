@@ -44,7 +44,7 @@ async function handleCreateCategory() {
 </script>
 
 <template>
-  <div class="flex items-center bg-gray-50 rounded-lg border border-gray-200 px-1.5 py-1 gap-0.5 flex-wrap">
+  <div class="flex items-center bg-admin-bg rounded-lg border border-admin-border px-1.5 py-1 gap-0.5 flex-wrap">
     <!-- Space -->
     <SearchSelect
       v-if="isNew"
@@ -52,9 +52,9 @@ async function handleCreateCategory() {
       :options="allSpaces"
       placeholder="Space..."
     />
-    <span v-else class="px-2.5 py-1 text-xs rounded-md text-gray-600 font-medium">{{ spaceName }}</span>
+    <span v-else class="px-2.5 py-1 text-xs rounded-md text-admin-fg font-medium">{{ spaceName }}</span>
 
-    <span class="text-gray-300 text-sm select-none">/</span>
+    <span class="text-admin-muted text-sm select-none">/</span>
 
     <!-- Category -->
     <template v-if="isNew">
@@ -71,19 +71,19 @@ async function handleCreateCategory() {
             v-model="newCategoryName"
             type="text"
             placeholder="Name..."
-            class="px-2 py-1 text-xs rounded-md border border-gray-200 bg-white outline-none focus:border-indigo-400 w-24"
+            class="px-2 py-1 text-xs rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent w-24"
             @keydown.enter="handleCreateCategory"
             @keydown.escape="showNewCategory = false"
           >
           <button
-            class="px-2 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 border-none cursor-pointer"
+            class="px-2 py-1 text-xs rounded-md bg-admin-accent text-admin-accent-fg hover:bg-admin-accent transition-colors disabled:opacity-50 border-none cursor-pointer"
             :disabled="!newCategoryName.trim() || creatingNewCategory"
             @click="handleCreateCategory"
           >Add</button>
         </template>
         <button
           v-else
-          class="p-1 text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer rounded hover:bg-gray-100 transition-colors"
+          class="p-1 text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
           title="New category"
           @click="showNewCategory = true"
         >
@@ -91,9 +91,9 @@ async function handleCreateCategory() {
         </button>
       </template>
     </template>
-    <span v-else class="px-2.5 py-1 text-xs rounded-md text-gray-600 font-medium">{{ categoryName }}</span>
+    <span v-else class="px-2.5 py-1 text-xs rounded-md text-admin-fg font-medium">{{ categoryName }}</span>
 
-    <span class="text-gray-300 text-sm select-none">/</span>
+    <span class="text-admin-muted text-sm select-none">/</span>
 
     <!-- Slug -->
     <template v-if="isNew">
@@ -102,18 +102,18 @@ async function handleCreateCategory() {
         :value="customSlug"
         type="text"
         placeholder="custom-slug"
-        class="flex-1 min-w-24 px-1.5 py-0.5 text-xs font-mono font-medium rounded border border-indigo-300 bg-white outline-none focus:border-indigo-400"
+        class="flex-1 min-w-24 px-1.5 py-0.5 text-xs font-mono font-medium rounded border border-admin-accent bg-admin-surface text-admin-fg outline-none focus:border-admin-accent"
         @input="customSlug = clientSlugify(($event.target as HTMLInputElement).value)"
       >
       <span
         v-else
-        class="flex-1 text-xs font-mono font-medium text-gray-400 cursor-pointer hover:text-gray-600 px-1.5 py-0.5 rounded hover:bg-white transition-colors truncate"
+        class="flex-1 text-xs font-mono font-medium text-admin-muted cursor-pointer hover:text-admin-fg px-1.5 py-0.5 rounded hover:bg-admin-accent-soft transition-colors truncate"
         title="Click to customize slug"
         @click="slugManuallyEdited = true; customSlug = clientSlugify(title ?? '')"
       >{{ clientSlugify(title ?? '') || 'untitled' }}</span>
       <button
         v-if="slugManuallyEdited"
-        class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-white transition-colors"
+        class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
         title="Reset to auto-generated"
         @click="slugManuallyEdited = false; customSlug = ''"
       ><div class="i-carbon-reset text-xs"></div></button>
@@ -128,17 +128,17 @@ async function handleCreateCategory() {
       >
       <span
         v-else
-        class="flex-1 text-xs font-mono font-medium text-gray-700 px-1.5 py-0.5 truncate"
+        class="flex-1 text-xs font-mono font-medium text-admin-fg px-1.5 py-0.5 truncate"
       >{{ slug }}</span>
       <button
         v-if="!slugEditing"
-        class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-white transition-colors"
+        class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
         title="Rename slug"
         @click="slugEditing = true; customSlug = slug"
       ><div class="i-carbon-edit text-xs"></div></button>
       <button
         v-if="slugEditing"
-        class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-white transition-colors"
+        class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
         title="Cancel rename"
         @click="slugEditing = false; customSlug = ''"
       ><div class="i-carbon-close text-xs"></div></button>

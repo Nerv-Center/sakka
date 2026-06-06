@@ -95,7 +95,7 @@ async function handleCreateCategory() {
       <template v-if="hasNoSpaces">
         <p class="text-sm text-admin-muted py-4 text-center">
           No spaces yet.
-          <router-link to="/spaces" class="text-indigo-500 hover:text-indigo-700" @click="emit('close')">
+          <router-link to="/spaces" class="text-admin-accent hover:text-admin-accent" @click="emit('close')">
             Create a space
           </router-link>
           first.
@@ -115,7 +115,7 @@ async function handleCreateCategory() {
             <label class="text-xs font-medium text-admin-muted">Category</label>
             <button
               v-if="selectedSpace && !showNewCategory"
-              class="p-0.5 text-admin-muted hover:text-indigo-500 bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
+              class="p-0.5 text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
               title="New category"
               @click="showNewCategory = true"
             >
@@ -130,12 +130,12 @@ async function handleCreateCategory() {
               v-model="newCategoryName"
               type="text"
               placeholder="Category name..."
-              class="flex-1 px-2.5 py-1.5 text-sm rounded-md border border-admin-border bg-admin-surface outline-none focus:border-indigo-400"
+              class="flex-1 px-2.5 py-1.5 text-sm rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
               @keydown.enter="handleCreateCategory"
               @keydown.escape.stop="showNewCategory = false"
             >
             <button
-              class="px-2.5 py-1.5 text-sm rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 border-none cursor-pointer"
+              class="px-2.5 py-1.5 text-sm rounded-md bg-admin-accent text-admin-accent-fg hover:bg-admin-accent transition-colors disabled:opacity-50 border-none cursor-pointer"
               :disabled="!newCategoryName.trim() || creatingNewCategory"
               @click="handleCreateCategory"
             >Add</button>

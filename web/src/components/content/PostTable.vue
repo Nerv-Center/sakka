@@ -303,11 +303,11 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
     <!-- Tree controls (tree mode only) -->
     <div v-if="showTree" class="flex items-center gap-3 px-4 py-2 border-b border-admin-border text-xs">
       <button
-        class="text-admin-muted hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
+        class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer underline underline-offset-2"
         @click="expandAll"
       >Expand all</button>
       <button
-        class="text-admin-muted hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
+        class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer underline underline-offset-2"
         @click="collapseAll"
       >Collapse all</button>
       <span class="text-admin-muted">{{ posts.length }} pages · {{ rootCount }} root · {{ childCount }} children</span>
@@ -320,7 +320,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             <input
               type="checkbox"
               :checked="allSelected"
-              class="accent-indigo-500 cursor-pointer"
+              class="accent-admin-accent cursor-pointer"
               @change="toggleSelectAll"
             >
           </th>
@@ -330,7 +330,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             @click="toggleSort('title')"
           >
             {{ showTree ? 'Page' : 'Title' }}
-            <div v-if="sortBy === 'title'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-if="sortBy === 'title'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
           <th
@@ -339,7 +339,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             @click="toggleSort('location')"
           >
             Location
-            <div v-if="sortBy === 'location'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-if="sortBy === 'location'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
           <th
@@ -348,7 +348,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             @click="toggleSort('modified')"
           >
             Modified
-            <div v-if="sortBy === 'modified'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-if="sortBy === 'modified'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
           <th
@@ -357,7 +357,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             @click="toggleSort('date')"
           >
             Published
-            <div v-if="sortBy === 'date'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
+            <div v-if="sortBy === 'date'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
           <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-admin-muted">Status</th>
@@ -387,7 +387,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
                     type="checkbox"
                     :checked="isVisible(col.key)"
                     :disabled="col.key === 'title'"
-                    class="accent-indigo-500"
+                    class="accent-admin-accent"
                     @change="toggleColumn(col.key)"
                   >
                   {{ col.label }}
@@ -402,15 +402,15 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
         <tr
           class="border-b border-admin-border hover:bg-admin-accent-soft transition-colors group"
           :class="[
-            selected.has(postKey(post)) ? 'bg-indigo-50/50' : '',
-            editingKey === postKey(post) ? 'bg-indigo-50/30' : '',
+            selected.has(postKey(post)) ? 'bg-admin-accent-soft' : '',
+            editingKey === postKey(post) ? 'bg-admin-accent-soft' : '',
           ]"
         >
           <td class="py-2.5 px-3">
             <input
               type="checkbox"
               :checked="selected.has(postKey(post))"
-              class="accent-indigo-500 cursor-pointer"
+              class="accent-admin-accent cursor-pointer"
               @change="toggleSelect(post)"
             >
           </td>
@@ -443,7 +443,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
                 >
                   <div
                     class="i-carbon-chevron-right text-[10px] transition-transform duration-150"
-                    :class="expanded.has(postKey(post)) ? 'rotate-90 text-indigo-500' : ''"
+                    :class="expanded.has(postKey(post)) ? 'rotate-90 text-admin-accent' : ''"
                   />
                 </button>
                 <div v-else class="w-5 shrink-0 mr-1" />
@@ -451,14 +451,14 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
                 <!-- Page icon -->
                 <div
                   class="i-carbon-document text-xs shrink-0 mr-2"
-                  :class="treeRowMap.get(postKey(post))!.hasChildren ? 'text-indigo-400' : 'text-admin-muted'"
+                  :class="treeRowMap.get(postKey(post))!.hasChildren ? 'text-admin-accent' : 'text-admin-muted'"
                 />
               </template>
 
               <!-- Title content (tree mode) -->
               <div class="min-w-0">
                 <button
-                  class="text-left font-medium text-admin-fg hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0 truncate block max-w-md"
+                  class="text-left font-medium text-admin-fg hover:text-admin-accent transition-colors bg-transparent border-none cursor-pointer p-0 truncate block max-w-md"
                   @click="emit('open', post)"
                 >{{ post.title }}</button>
                 <div v-if="post.summary" class="text-xs text-admin-muted mt-0.5 truncate max-w-lg">
@@ -470,7 +470,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             <!-- Title content (flat mode) -->
             <template v-else>
               <button
-                class="text-left font-medium text-admin-fg hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0"
+                class="text-left font-medium text-admin-fg hover:text-admin-accent transition-colors bg-transparent border-none cursor-pointer p-0"
                 @click="emit('open', post)"
               >
                 {{ post.title }}
@@ -530,14 +530,14 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             <div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
                 class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
-                :class="editingKey === postKey(post) ? 'text-indigo-500 bg-indigo-50 opacity-100!' : ''"
+                :class="editingKey === postKey(post) ? 'text-admin-accent bg-admin-accent-soft opacity-100!' : ''"
                 @click="editingKey === postKey(post) ? editingKey = null : startQuickEdit(post)"
                 title="Quick edit"
               >
                 <div class="i-carbon-edit text-sm"></div>
               </button>
               <button
-                class="text-admin-muted hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"
+                class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
                 @click.stop="emit('move', [post])"
                 title="Move"
               >

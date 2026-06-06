@@ -60,14 +60,14 @@ function handleSelect(val: string) {
           type="text"
           :value="modelValue"
           placeholder="e.g. MIT, Apache-2.0"
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-indigo-300 placeholder:text-admin-muted"
+          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
           @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
         />
       </div>
 
       <button
         v-if="modelValue && !isCustom"
-        class="text-xs text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer p-0 mt-1.5"
+        class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 mt-1.5"
         @click="emit('update:modelValue', 'custom')"
       >
         Use a custom license instead

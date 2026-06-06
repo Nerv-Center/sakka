@@ -102,12 +102,12 @@ const searchWrapClasses = computed(() => {
     <div class="relative flex items-center transition-all duration-250" :class="isMobile ? 'flex-1' : searchWrapClasses">
       <div
         class="i-carbon-search absolute pointer-events-none"
-        :class="[sz.searchIcon, searchFocused ? 'text-indigo-500' : 'text-admin-muted']"
+        :class="[sz.searchIcon, searchFocused ? 'text-admin-accent' : 'text-admin-muted']"
       />
       <input
         v-model="search"
         type="text"
-        class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-surface outline-none focus:ring-indigo-400 transition-all duration-250"
+        class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-surface outline-none focus:ring-admin-accent transition-all duration-250"
         :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
         :placeholder="currentPlaceholder"
         @focus="onSearchFocus"
@@ -120,7 +120,7 @@ const searchWrapClasses = computed(() => {
         :class="[
           sz.lock,
           searchLocked
-            ? 'text-indigo-500 bg-indigo-50'
+            ? 'text-admin-accent bg-admin-accent-soft'
             : 'text-admin-muted bg-transparent hover:text-admin-fg hover:bg-admin-accent-soft'
         ]"
         :title="searchLocked ? 'Unlock search' : 'Lock search open'"

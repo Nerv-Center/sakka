@@ -9,7 +9,7 @@ const { tags, allTags } = useEditorState()
 
 <template>
   <div :class="props.zone === 'panel' ? 'p-3' : ''">
-    <label v-if="props.zone === 'panel'" class="text-xs font-medium text-gray-500 mb-1.5 block">Tags</label>
+    <label v-if="props.zone === 'panel'" class="text-xs font-medium text-admin-muted mb-1.5 block">Tags</label>
     <SearchSelect
       v-model="tags"
       :options="allTags"

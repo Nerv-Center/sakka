@@ -54,7 +54,7 @@ const chevronSize = {
     ]"
   >
     <button
-      class="w-full flex items-center text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-admin-accent-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/40 focus-visible:rounded-md"
+      class="w-full flex items-center text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-admin-accent-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent focus-visible:rounded-md"
       :class="triggerPadding[size]"
       :disabled="disabled"
       @click="toggle"

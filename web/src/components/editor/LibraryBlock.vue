@@ -97,41 +97,41 @@ function insertExport(mod: LibModule, exportName: string) {
 
 <template>
   <div class="p-3">
-    <label class="text-xs font-medium text-gray-500 mb-1.5 block">Library</label>
+    <label class="text-xs font-medium text-admin-muted mb-1.5 block">Library</label>
 
-    <div v-if="loading" class="text-xs text-gray-400 py-2">Loading...</div>
-    <div v-else-if="modules.length === 0" class="text-xs text-gray-400 py-2">
+    <div v-if="loading" class="text-xs text-admin-muted py-2">Loading...</div>
+    <div v-else-if="modules.length === 0" class="text-xs text-admin-muted py-2">
       No library modules.
-      <router-link to="/library" class="text-indigo-500 hover:text-indigo-600">Create one</router-link>
+      <router-link to="/library" class="text-admin-accent hover:text-admin-accent">Create one</router-link>
     </div>
     <div v-else class="space-y-0.5">
       <div v-for="mod in modules" :key="mod.name">
         <!-- Module header -->
         <button
-          class="w-full flex items-center gap-1.5 px-2 py-1.5 text-left rounded hover:bg-gray-50 bg-transparent border-none cursor-pointer transition-colors"
+          class="w-full flex items-center gap-1.5 px-2 py-1.5 text-left rounded hover:bg-admin-accent-soft bg-transparent border-none cursor-pointer transition-colors"
           @click="toggle(mod.name)"
         >
           <div
-            class="text-[10px] text-gray-400 transition-transform"
+            class="text-[10px] text-admin-muted transition-transform"
             :class="expanded.has(mod.name) ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'"
           ></div>
-          <span class="text-xs font-medium text-gray-700 flex-1 truncate">{{ mod.filename }}</span>
-          <span class="text-[10px] text-gray-400">{{ mod.exports.length }}</span>
+          <span class="text-xs font-medium text-admin-fg flex-1 truncate">{{ mod.filename }}</span>
+          <span class="text-[10px] text-admin-muted">{{ mod.exports.length }}</span>
         </button>
 
         <!-- Exports list -->
         <div v-if="expanded.has(mod.name)" class="ml-4 space-y-0.5">
-          <div v-if="mod.exports.length === 0" class="text-[10px] text-gray-400 px-2 py-1">
+          <div v-if="mod.exports.length === 0" class="text-[10px] text-admin-muted px-2 py-1">
             No exports
           </div>
           <div
             v-for="exp in mod.exports"
             :key="exp"
-            class="flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-50 group"
+            class="flex items-center gap-1 px-2 py-1 rounded hover:bg-admin-accent-soft group"
           >
-            <span class="text-xs text-gray-600 flex-1 truncate font-mono">{{ exp }}</span>
+            <span class="text-xs text-admin-muted flex-1 truncate font-mono">{{ exp }}</span>
             <button
-              class="text-[10px] text-indigo-400 hover:text-indigo-600 bg-transparent border-none cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity px-1"
+              class="text-[10px] text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity px-1"
               title="Insert import + usage"
               @click="insertExport(mod, exp)"
             >
@@ -142,10 +142,10 @@ function insertExport(mod: LibModule, exportName: string) {
       </div>
 
       <!-- Manage link -->
-      <div class="pt-1.5 mt-1.5 border-t border-gray-100">
+      <div class="pt-1.5 mt-1.5 border-t border-admin-border">
         <router-link
           to="/library"
-          class="text-[10px] text-indigo-500 hover:text-indigo-600 flex items-center gap-1"
+          class="text-[10px] text-admin-accent hover:text-admin-accent flex items-center gap-1"
         >
           <div class="i-carbon-launch text-xs"></div>
           Manage modules
