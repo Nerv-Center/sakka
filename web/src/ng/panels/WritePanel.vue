@@ -1,0 +1,116 @@
+<script setup lang="ts">
+/**
+ * Space "Write" tab — a launchpad into the editor (which is its own room).
+ * Start a new post, continue a draft, or reopen a recent one; each routes to
+ * the existing /write editor. Keeps the tab metaphor (a panel in the shell)
+ * while delegating the actual writing to the real editor.
+ */
+import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { listAllPosts } from '@/api/client'
+import type { SpaceInfo, PostEntry } from '@/api/types'
+import { useLocale } from '@/composables/useLocale'
+import NewPostModal from '@/components/ui/NewPostModal.vue'
+
+const props = defineProps<{ space: SpaceInfo }>()
+
+const router = useRouter()
+const { formatDate } = useLocale()
+
+const posts = ref<PostEntry[]>([])
+const loading = ref(true)
+onMounted(async () => { try { posts.value = await listAllPosts() } finally { loading.value = false } })
+
+const inSpace = computed(() => posts.value.filter(p => p.space === props.space.slug))
+const drafts = computed(() => inSpace.value.filter(p => p.draft))
+const recent = computed(() => inSpace.value.filter(p => !p.draft).slice(0, 5))
+
+const showNewPost = ref(false)
+function openPost(p: PostEntry) { router.push(`/write/${p.space}/${p.category}/${p.slug}`) }
+function handleNewPostConfirm(space: string, category: string) {
+  showNewPost.value = false
+  router.push(`/write/${space}/${category}`)
+}
+</script>
+
+<template>
+  <div class="write">
+    <div class="hero">
+      <div>
+        <div class="crumb">{{ space.slug }} <span class="sep">/</span> write</div>
+        <h2 class="title">Start writing in {{ space.name }}</h2>
+      </div>
+      <button class="np" data-testid="ng-write-new" @click="showNewPost = true">
+        <span class="i-carbon-pen"></span> New post
+      </button>
+    </div>
+
+    <section v-if="drafts.length" class="block">
+      <div class="col-label">Continue a draft</div>
+      <button v-for="p in drafts" :key="`d-${p.category}/${p.slug}`" class="row" @click="openPost(p)">
+        <span class="row-main">
+          <span class="row-title">{{ p.title || p.slug }}</span>
+          <span class="row-sub">{{ p.category }} · {{ formatDate(p.date) }}</span>
+        </span>
+        <span class="draft-tag">Draft</span>
+      </button>
+    </section>
+
+    <section class="block">
+      <div class="col-label">Recently published</div>
+      <div v-if="loading" class="muted">Loading…</div>
+      <div v-else-if="!recent.length" class="muted">Nothing published yet.</div>
+      <button v-for="p in recent" :key="`r-${p.category}/${p.slug}`" class="row" @click="openPost(p)">
+        <span class="row-main">
+          <span class="row-title">{{ p.title || p.slug }}</span>
+          <span class="row-sub">{{ p.category }} · {{ formatDate(p.date) }}</span>
+        </span>
+        <span class="i-carbon-edit row-edit"></span>
+      </button>
+    </section>
+
+    <NewPostModal
+      v-if="showNewPost"
+      :initial-space="space.slug"
+      @confirm="handleNewPostConfirm"
+      @close="showNewPost = false"
+    />
+  </div>
+</template>
+
+<style scoped>
+.write { padding: 28px; max-width: 820px; }
+.hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.crumb {
+  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px;
+  letter-spacing: .12em; text-transform: uppercase; color: var(--admin-accent);
+}
+.crumb .sep { opacity: .4; margin: 0 5px; }
+.title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 6px 0 0; color: var(--admin-fg); }
+.np {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  background: var(--admin-accent); color: var(--admin-accent-fg); border: none; border-radius: 999px;
+  padding: 9px 18px; cursor: pointer; font-size: 13px; font-weight: 500;
+}
+.np:hover { filter: brightness(1.06); }
+.block { margin-bottom: 22px; }
+.col-label {
+  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px;
+  letter-spacing: .18em; text-transform: uppercase; color: var(--admin-muted); margin-bottom: 10px;
+}
+.muted { color: var(--admin-muted); font-size: 13px; }
+.row {
+  width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+  background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 8px;
+  padding: 11px 13px; margin-bottom: 8px; cursor: pointer;
+}
+.row:hover { border-color: var(--admin-accent); }
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row-title { font-size: 14px; color: var(--admin-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-sub { font-size: 12px; color: var(--admin-muted); }
+.draft-tag {
+  font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--admin-warning);
+  border: 1px solid var(--admin-border); border-radius: 999px; padding: 2px 9px; flex-shrink: 0;
+}
+.row-edit { color: var(--admin-muted); flex-shrink: 0; }
+</style>
