@@ -15,7 +15,7 @@ import {
 import type { AuthTheme } from '@/api/client'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { useAuth } from '@/composables/useAuth'
-import { bundleLandingPath } from '@/bundles'
+import { landingForUser } from '@/bundles'
 import { toErrorMessage } from '@/utils/error'
 import type { OidcProvider } from '@/api/types'
 import AuthShell from '@/components/auth/AuthShell.vue'
@@ -119,10 +119,7 @@ async function onPasskeyLogin() {
     const credential = await startAuthentication({ optionsJSON: (options as any).publicKey })
     await finishPasskeyAuthentication(state_id, credential)
     await loadUser()
-    const dest = user.value?.default_bundle
-      ? bundleLandingPath(user.value.default_bundle)
-      : '/'
-    await router.push(dest)
+    await router.push(landingForUser(user.value))
   } catch (e: unknown) {
     // WebAuthn cancellation is not an error worth reporting.
     const msg = toErrorMessage(e, 'Passkey authentication failed')
@@ -145,10 +142,7 @@ async function onPasswordLogin() {
       return
     }
     await loadUser()
-    const dest = user.value?.default_bundle
-      ? bundleLandingPath(user.value.default_bundle)
-      : '/'
-    await router.push(dest)
+    await router.push(landingForUser(user.value))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Login failed')
   } finally {
@@ -162,10 +156,7 @@ async function onTotpVerify() {
   try {
     await verifyTotp(mfaToken.value, totpCode.value.trim())
     await loadUser()
-    const dest = user.value?.default_bundle
-      ? bundleLandingPath(user.value.default_bundle)
-      : '/'
-    await router.push(dest)
+    await router.push(landingForUser(user.value))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Authentication failed')
   } finally {

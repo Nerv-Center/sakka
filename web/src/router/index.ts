@@ -2,7 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { settingsSections } from '@/pages/settings/sections'
 import { useAuth } from '@/composables/useAuth'
 import { atoms } from '@/atoms'
-import { bundles, bundleLandingPath } from '@/bundles'
+import { bundles, bundleLandingPath, landingForUser } from '@/bundles'
 import { buildBundleRoutes } from './build-bundle-routes'
 import { getMySpacePermission } from '@/api/client'
 
@@ -53,8 +53,9 @@ const publicRoutes: RouteRecordRaw[] = [
 // `/` and getting bounced to login as if their session were invalid.
 function landingForCurrentUser(): string {
   const { user } = useAuth()
-  const bundle = user.value?.default_bundle
-  return bundle ? bundleLandingPath(bundle) : '/admin/dashboard'
+  // Non-admins land on the scope-primary shell (/ng); admins keep the admin
+  // console. Shared with LoginPage so login + `/` agree.
+  return landingForUser(user.value)
 }
 
 // Bundle-agnostic authenticated routes — accessible from any bundle
@@ -255,7 +256,10 @@ router.beforeEach(async (to) => {
   await ensureLoaded()
   if (!user.value) return '/login'
   const u = user.value
-  const fallback = () => (u.default_bundle ? bundleLandingPath(u.default_bundle) : '/login')
+  // A role-gate violation sends non-admins to their /ng home (so a non-admin
+  // hitting any /admin/* route lands on the scope-primary shell, not login or
+  // a dead end); admins fall back to their bundle landing.
+  const fallback = () => (u.role !== 'admin' ? '/ng' : (u.default_bundle ? bundleLandingPath(u.default_bundle) : '/login'))
 
   const requiredRole = to.meta.requiredRole as string | undefined
   if (requiredRole && !hasRole(u.role, requiredRole)) return fallback()

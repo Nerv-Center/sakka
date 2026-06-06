@@ -67,12 +67,24 @@ describe('buildBundleRoutes', () => {
 
   it('sets route meta with bundle, atom, and requiredRole', () => {
     const routes = buildBundleRoutes(mockAtoms, mockBundles)
-    const adminPosts = routes.find(r => r.path === '/admin/posts')
-    expect(adminPosts!.meta).toEqual({
-      bundle: 'admin',
+    // Use a contributor-bundle route: the atom role passes through unchanged.
+    const editorPosts = routes.find(r => r.path === '/editor/posts')
+    expect(editorPosts!.meta).toEqual({
+      bundle: 'editor',
       atom: 'posts',
       requiredRole: 'user',
     })
+  })
+
+  it('locks the admin bundle to admin even for user-role atoms (leak-close)', () => {
+    const routes = buildBundleRoutes(mockAtoms, mockBundles)
+    // /admin/posts derives from a requiredRole:'user' atom, but the admin
+    // bundle is the site console — every admin route requires admin, so a
+    // non-admin who lands here is bounced by the router guard.
+    expect(routes.find(r => r.path === '/admin/posts')!.meta!.requiredRole).toBe('admin')
+    expect(routes.find(r => r.path === '/admin/firewall')!.meta!.requiredRole).toBe('admin')
+    // The shared atom stays 'user' in contributor bundles (e.g. /editor/posts).
+    expect(routes.find(r => r.path === '/editor/posts')!.meta!.requiredRole).toBe('user')
   })
 
   it('skips atoms that do not exist in the registry', () => {

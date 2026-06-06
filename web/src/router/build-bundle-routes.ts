@@ -30,7 +30,14 @@ export function buildBundleRoutes(
         meta: {
           bundle: bundle.id,
           atom: atom.id,
-          requiredRole: atom.requiredRole,
+          // The `admin` bundle is the site console — admin-only as a whole.
+          // Some atoms (dashboard/posts/media/library/pages) are marked
+          // `requiredRole: 'user'` so they can appear in contributor bundles,
+          // but under `/admin/*` the bundle gate wins: a non-admin who lands
+          // on any admin route is bounced (to the scope-primary `/ng` home).
+          // This closes the "user sees admin chrome" leak without touching the
+          // shared atom roles (so /editor/* etc. stay contributor-accessible).
+          requiredRole: bundle.id === 'admin' ? 'admin' : atom.requiredRole,
           ownScroll: atom.ownScroll,
         },
       })

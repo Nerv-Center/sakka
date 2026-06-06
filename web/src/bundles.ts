@@ -56,3 +56,15 @@ export function bundleLandingPath(bundleId: string): string {
   if (bundle.atoms.length === 0) return '/admin/dashboard'
   return `/${bundle.id}/${bundle.atoms[0]}`
 }
+
+/**
+ * Where a user lands after login and on `/`. Non-admins go to the
+ * scope-primary shell (`/ng`) — their home, with `/admin/*` locked off.
+ * Admins keep their bundle landing (the admin console).
+ */
+export function landingForUser(
+  user: { role?: string | null; default_bundle?: string | null } | null | undefined,
+): string {
+  if (user && user.role !== 'admin') return '/ng'
+  return user?.default_bundle ? bundleLandingPath(user.default_bundle) : '/admin/dashboard'
+}

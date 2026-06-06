@@ -178,7 +178,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           title="Site settings" data-testid="ng-rail-settings"
           @click="goSettings"
         ><span class="i-carbon-settings"></span></button>
-        <span class="ng-rail-acct" :title="user?.username || ''">{{ accountInitial }}</span>
+        <button
+          class="ng-rail-acct" :title="`${user?.username || 'Account'} — profile & sign out`"
+          data-testid="ng-rail-account" @click="router.push('/profile')"
+        >{{ accountInitial }}</button>
       </div>
     </nav>
 
