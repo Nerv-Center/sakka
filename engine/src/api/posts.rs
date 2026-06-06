@@ -243,11 +243,12 @@ pub async fn list(
         .join("content")
         .join(&space)
         .join(&category);
+    // A category that doesn't exist simply has no posts in this readable space —
+    // return an empty list rather than 404. Optional features (e.g. note
+    // `_templates`) probe per-space categories that often don't exist; a 404
+    // there is handled client-side but noisy in the console.
     if !cat_dir.exists() {
-        return Err(ApiError::not_found(format!(
-            "Category '{}/{}' not found",
-            space, category
-        )));
+        return Ok(Json(Vec::new()));
     }
 
     let mut posts = Vec::new();
@@ -2154,6 +2155,26 @@ pub(crate) mod tests {
 
         let err = result.err().expect("should return an error for missing post");
         assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    /// Listing a category that doesn't exist returns an empty list, not 404 —
+    /// optional features (e.g. note `_templates`) probe categories that may not
+    /// exist; that should be a clean empty result, not a console-noisy 404.
+    #[tokio::test]
+    async fn list_returns_empty_for_nonexistent_category() {
+        let tmp = TempDir::new().unwrap();
+        create_minimal_site_config(tmp.path());
+        let state = make_state(tmp.path()).await;
+        create_space_in_db(&state.pool, "notes", "public").await;
+
+        let result = list(
+            State(state),
+            Path(("notes".into(), "_templates".into())),
+            HeaderMap::new(),
+        ).await;
+
+        let Json(posts) = result.expect("nonexistent category should be 200 []");
+        assert!(posts.is_empty(), "nonexistent category should yield no posts");
     }
 
     /// Verify backlinks ordering is stable (sorted by slug ascending).
