@@ -139,6 +139,9 @@
         "searchParents": "Search to set a parent…",
         "noParentCandidates": "No matching pages"
       },
+      "sharing": {
+        "label": "Sharing"
+      },
       "presentation": {
         "label": "Presentation"
       },

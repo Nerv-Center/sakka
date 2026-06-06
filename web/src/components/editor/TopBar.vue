@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { useEditorKind } from '@/composables/useEditorKind'
 import { useEditorState } from '@/composables/useEditorState'
 import { useCommandPalette } from '@/composables/useCommandPalette'
+import { getMySpacePermission } from '@/api/client'
 
 const props = defineProps<{
   space: string
@@ -40,6 +42,25 @@ function handleSpaceClick() {
     emit('navigate', { space: props.space })
   }
 }
+
+// Surface a "Manage" entry for a space-admin of the current space (their route
+// to membership management — system admins use the full space editor instead).
+const router = useRouter()
+const canManage = ref(false)
+watch(() => props.space, async (space) => {
+  canManage.value = false
+  if (!space) return
+  try {
+    const perm = await getMySpacePermission(space)
+    canManage.value = perm.role === 'space-admin'
+  } catch {
+    canManage.value = false
+  }
+}, { immediate: true })
+
+function goManage() {
+  router.push(`/spaces/${props.space}/manage`)
+}
 </script>
 
 <template>
@@ -62,6 +83,14 @@ function handleSpaceClick() {
       <span v-if="category && slug" class="crumb-sep">/</span>
       <span v-if="slug" class="crumb-seg crumb-current" data-testid="top-bar-crumb-slug">{{ slug }}</span>
     </nav>
+
+    <button
+      v-if="canManage"
+      type="button"
+      class="manage-link"
+      data-testid="top-bar-manage"
+      @click="goManage"
+    ><span class="i-carbon-user-multiple"></span> Manage</button>
 
     <div class="spacer"></div>
 
@@ -115,6 +144,14 @@ function handleSpaceClick() {
 .crumb-noop { cursor: default; }
 .crumb-noop:hover { background: transparent; color: var(--admin-muted); }
 .crumb-sep { color: var(--admin-border); font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+.manage-link {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--admin-muted); background: transparent;
+  border: 1px solid var(--admin-border); border-radius: 4px;
+  padding: 2px 8px; cursor: pointer; font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.manage-link:hover { background: var(--admin-accent-soft); color: var(--admin-accent); border-color: var(--admin-accent); }
 .spacer { flex: 1; }
 .search-wrap {
   display: flex; align-items: center; gap: 6px;

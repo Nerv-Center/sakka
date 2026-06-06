@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import SettingsPublishingSection from './SettingsPublishingSection.vue'
 import SettingsPresentationSection from './SettingsPresentationSection.vue'
+import SettingsSharingSection from './SettingsSharingSection.vue'
 import PostIdentitySection from './PostIdentitySection.vue'
 import PostDangerSection from './PostDangerSection.vue'
 import { useEditorKind } from '@/composables/useEditorKind'
@@ -26,8 +27,8 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-type SettingsSection = 'publishing' | 'identity' | 'presentation' | 'danger'
-const VALID_SECTIONS: readonly SettingsSection[] = ['publishing', 'identity', 'presentation', 'danger']
+type SettingsSection = 'publishing' | 'identity' | 'sharing' | 'presentation' | 'danger'
+const VALID_SECTIONS: readonly SettingsSection[] = ['publishing', 'identity', 'sharing', 'presentation', 'danger']
 
 function isValidSection(v: unknown): v is SettingsSection {
   return typeof v === 'string' && (VALID_SECTIONS as readonly string[]).includes(v)
@@ -56,6 +57,7 @@ const navItems = computed<{ key: SettingsSection; label: string; danger?: boolea
   }
   items.push(
     { key: 'identity', label: 'editor.settingsTab.identity.label' },
+    { key: 'sharing', label: 'editor.settingsTab.sharing.label' },
     { key: 'presentation', label: 'editor.settingsTab.presentation.label' },
     { key: 'danger', label: 'editor.settingsTab.danger.label', danger: true },
   )
@@ -85,6 +87,7 @@ const navItems = computed<{ key: SettingsSection; label: string; danger?: boolea
         @rename-slug="emit('rename-slug', $event)"
         @move-post="emit('move-post', $event)"
       />
+      <SettingsSharingSection v-else-if="activeSection === 'sharing'" />
       <SettingsPresentationSection v-else-if="activeSection === 'presentation'" />
       <PostDangerSection v-else-if="activeSection === 'danger'" @delete="emit('delete')" />
     </div>

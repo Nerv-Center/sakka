@@ -4,7 +4,7 @@ import type {
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost, BacklinkRef, PostLight,
   ContributorsResponse, UserProfileResponse,
   TrashedPost,
-  MediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
+  MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent, FontFamily,
   PreviewRequest, PreviewResult,
@@ -301,6 +301,11 @@ export function listTags(): Promise<TagInfo[]> {
 
 export function listMedia(): Promise<MediaEntry[]> {
   return request('/media')
+}
+
+/** Per-space media, readable-scoped (contributor-facing counterpart to admin media). */
+export function listSpaceMedia(space: string): Promise<SpaceMediaEntry[]> {
+  return request(`/spaces/${e(space)}/media`)
 }
 
 export function listMediaBackends(): Promise<string[]> {
@@ -904,6 +909,44 @@ export function setSpacePermission(space: string, userId: number, role: string):
 
 export function deleteSpacePermission(space: string, userId: number): Promise<{ deleted: boolean }> {
   return request(`/admin/spaces/${e(space)}/permissions/${userId}`, { method: 'DELETE' })
+}
+
+// ── Draft sharing ────────────────────────────────────────────────────────
+export interface SharedUser { user_id: number; username: string }
+export interface SpaceMember { user_id: number; username: string; role: string }
+
+/** List the users a draft is shared with (author-only; 404 for non-authors). */
+export function listShares(space: string, category: string, slug: string): Promise<SharedUser[]> {
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`)
+}
+
+/** Share a draft with a user by username; returns the updated list. */
+export function addShare(space: string, category: string, slug: string, username: string): Promise<SharedUser[]> {
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({ username }),
+  })
+}
+
+/** Revoke a user's share; returns the updated list. */
+export function removeShare(space: string, category: string, slug: string, username: string): Promise<SharedUser[]> {
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares/${e(username)}`, { method: 'DELETE' })
+}
+
+/** Members of a space (username + role). Gated to space writers (author+);
+ *  the caller is excluded server-side. Used for both draft-share suggestions
+ *  and the space-admin management view. */
+export function listSpaceMembers(space: string): Promise<SpaceMember[]> {
+  return request(`/spaces/${e(space)}/members`)
+}
+
+/** Invite a user to a space by username at a role (space-admin only). Resolves
+ *  the username server-side. Returns the updated member list. */
+export function inviteSpaceMember(space: string, username: string, role: string): Promise<SpaceMember[]> {
+  return request(`/spaces/${e(space)}/members`, {
+    method: 'POST',
+    body: JSON.stringify({ username, role }),
+  })
 }
 
 export function getRobotsPreview(): Promise<RobotsPreviewResponse> {

@@ -4,6 +4,7 @@ import { useAuth } from '@/composables/useAuth'
 import { atoms } from '@/atoms'
 import { bundles, bundleLandingPath } from '@/bundles'
 import { buildBundleRoutes } from './build-bundle-routes'
+import { getMySpacePermission } from '@/api/client'
 
 // Binary 2-tier check: 'admin' requires admin role; anything else ('user') is
 // satisfied by any authenticated user. Legacy 5-tier role names are treated as
@@ -90,6 +91,13 @@ const atomSubRoutes: RouteRecordRaw[] = [
     name: 'space-editor',
     component: () => import('../pages/SpaceEditorPage.vue'),
     meta: { requiredRole: 'admin', ownScroll: true },
+  },
+  // Space management for space-admins (per-space gated — not system-admin)
+  {
+    path: '/spaces/:space/manage',
+    name: 'space-manage',
+    component: () => import('../pages/SpaceManagePage.vue'),
+    meta: { requiredSpaceRole: 'space-admin', ownScroll: true },
   },
   // Admin library editor
   {
@@ -238,13 +246,24 @@ router.beforeEach(async (to) => {
   const { user, ensureLoaded } = useAuth()
   await ensureLoaded()
   if (!user.value) return '/login'
+  const u = user.value
+  const fallback = () => (u.default_bundle ? bundleLandingPath(u.default_bundle) : '/login')
 
   const requiredRole = to.meta.requiredRole as string | undefined
-  if (requiredRole && !hasRole(user.value.role, requiredRole)) {
-    const fallback = user.value.default_bundle
-      ? bundleLandingPath(user.value.default_bundle)
-      : '/login'
-    return fallback
+  if (requiredRole && !hasRole(u.role, requiredRole)) return fallback()
+
+  // Per-space role gate (e.g. space-admin of the route's space). System admins
+  // always pass; otherwise verify the caller's per-space role for that space.
+  const requiredSpaceRole = to.meta.requiredSpaceRole as string | undefined
+  if (requiredSpaceRole && !hasRole(u.role, 'admin')) {
+    const space = to.params.space as string | undefined
+    if (!space) return fallback()
+    try {
+      const perm = await getMySpacePermission(space)
+      if (perm.role !== requiredSpaceRole) return fallback()
+    } catch {
+      return fallback()
+    }
   }
 })
 

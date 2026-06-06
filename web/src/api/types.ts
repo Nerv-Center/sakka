@@ -227,6 +227,15 @@ export interface MediaEntry {
   url: string
 }
 
+/** Per-space media entry from GET /spaces/{space}/media (readable-scoped). */
+export interface SpaceMediaEntry {
+  filename: string
+  url: string
+  size: number
+  content_type: string
+  is_private: boolean
+}
+
 export interface AdminMediaEntry {
   filename: string
   content_type: string
