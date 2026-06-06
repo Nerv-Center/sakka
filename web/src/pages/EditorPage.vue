@@ -920,7 +920,12 @@ onMounted(async () => {
     await nextTick()
 
     await initCM({
-      enabled: settings?.config.editor?.tinymist_lsp ?? false,
+      // The Typst LSP proxy is admin-only (it reads the whole project tree —
+      // see the admin-gated /api/auth/lsp-ticket). Only enable it for admins;
+      // non-admin authors fall back to the local typst autocomplete instead of
+      // firing a futile 403 ticket request + failed WS. (Per-space author LSP
+      // is the deferred enhancement.)
+      enabled: (settings?.config.editor?.tinymist_lsp ?? false) && _auth.user.value?.role === 'admin',
       projectRootUri: settings?.project_root_uri ?? '',
       space: paramSpace ?? '',
       category: paramCategory ?? '',
