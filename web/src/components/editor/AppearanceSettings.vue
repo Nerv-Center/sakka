@@ -308,7 +308,7 @@ function handleSeedChange(hex: string) {
 .bg-swatch-auto-label {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 9px;
-  color: #5b6b7a;
+  color: #5b6b7a; /* theme-token-allow: fixed dark label on the always-light AUTO preview swatch */
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
