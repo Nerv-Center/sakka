@@ -262,10 +262,20 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: caller's own per-space role ───────────────────────
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/permissions/me",                auth: Auth  },
 
-    // ── Admin: space permissions ─────────────────────────────────────
-    RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: Admin },
-    RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Admin },
-    RoutePolicy { method: Method::DELETE, path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Admin },
+    // ── Space permissions: system-admin OR space-admin of that space ──
+    // This layer only needs `Auth`; the handler enforces `require_space_admin`
+    // (a per-space check this static table can't express). `list_for_user`
+    // above stays Admin — it spans all spaces.
+    RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: Auth  },
+    RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Auth  },
+    RoutePolicy { method: Method::DELETE, path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Auth  },
+    // Space members: GET = share suggestions (require_space_write); POST =
+    // invite-by-username (require_space_admin). Both gated in the handler.
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/members",                       auth: Auth  },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/members",                       auth: Auth  },
+    // Per-space media listing: any authenticated caller passes this layer; the
+    // handler's require_space_read does the per-space gate (404 if unreadable).
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/media",                         auth: Auth  },
 
     // ── Admin: post access control ───────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/posts/{space}/{category}/{slug}/access",             auth: Admin },

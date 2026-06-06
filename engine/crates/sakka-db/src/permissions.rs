@@ -66,6 +66,30 @@ pub async fn list_for_space(
     Ok(rows)
 }
 
+/// A space member with their username resolved — for suggesting share
+/// recipients. Distinct from `SpacePermission` (raw rows, no usernames).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct SpaceMember {
+    pub user_id:  i64,
+    pub username: String,
+    pub role:     String,
+}
+
+/// List the members of a space (everyone with an explicit per-space role),
+/// usernames resolved in a single indexed join. Powers the draft-sharing
+/// recipient suggestions, scoped to one space — never the global user roster.
+pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMember>> {
+    let rows = sqlx::query_as::<_, SpaceMember>(
+        &q("SELECT sp.user_id AS user_id, u.username AS username, sp.role AS role \
+            FROM space_permissions sp JOIN users u ON u.id = sp.user_id \
+            WHERE sp.space_slug = $1 ORDER BY u.username ASC"),
+    )
+    .bind(space_slug)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
     sqlx::query(
         &q("DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
@@ -154,6 +178,20 @@ pub async fn has_any_write_role(pool: &Pool, user_id: i64) -> Result<bool> {
         .any(|p| is_write_role(&p.role)))
 }
 
+/// Returns true iff the user holds the `space-admin` role in the given space —
+/// the top per-space role, which alone may administer that space's membership
+/// (invite/set/remove roles) and categories. Editors and below cannot.
+pub async fn has_space_admin_role(
+    pool: &Pool,
+    user_id: i64,
+    space_slug: &str,
+) -> Result<bool> {
+    match get(pool, user_id, space_slug).await? {
+        Some(perm) => Ok(perm.role == "space-admin"),
+        None => Ok(false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +277,20 @@ mod tests {
         // `admin` is a system-tier role, never a per-space role row.
         assert!(!is_write_role("admin"));
         assert!(!is_write_role(""));
+    }
+
+    #[tokio::test]
+    async fn has_space_admin_role_only_for_space_admin() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "heidi").await;
+        // No row, then editor, then space-admin.
+        assert!(!has_space_admin_role(&pool, uid, "tech").await.unwrap());
+        set(&pool, uid, "tech", "editor").await.unwrap();
+        assert!(!has_space_admin_role(&pool, uid, "tech").await.unwrap());
+        set(&pool, uid, "tech", "space-admin").await.unwrap();
+        assert!(has_space_admin_role(&pool, uid, "tech").await.unwrap());
+        // Scoped: space-admin of tech is not space-admin of cooking.
+        assert!(!has_space_admin_role(&pool, uid, "cooking").await.unwrap());
     }
 
     #[tokio::test]

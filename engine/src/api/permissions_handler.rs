@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, ApiError};
+use super::{require_admin, require_space_admin, require_space_write, ApiError};
 
 #[derive(Debug, Serialize)]
 pub struct PermissionEntry {
@@ -35,26 +35,28 @@ pub struct SetPermission {
 /// `GET /api/admin/spaces/:space/permissions`
 ///
 /// List all users who have an explicit permission entry for this space.
+/// Requires a system admin or a `space-admin` of this space.
 pub async fn list_for_space(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
-    require_admin(&auth_user)?;
+    require_space_admin(&state.pool, &auth_user, &space).await?;
     let rows = sakka_db::permissions::list_for_space(&state.pool, &space).await?;
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
 }
 
 /// `PUT /api/admin/spaces/:space/permissions/:user_id`
 ///
-/// Set (or replace) a user's role in a space. Role must be "editor" or "author".
+/// Set (or replace) a user's role in a space (reader/author/editor/space-admin).
+/// Requires a system admin or a `space-admin` of this space.
 pub async fn set(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, user_id)): Path<(String, i64)>,
     Json(payload): Json<SetPermission>,
 ) -> Result<Json<PermissionEntry>, ApiError> {
-    require_admin(&auth_user)?;
+    require_space_admin(&state.pool, &auth_user, &space).await?;
 
     // Per the locked RBAC model: reader < author < editor < space-admin.
     // Old values 'editor'/'author' kept; new model adds 'reader' and 'space-admin'.
@@ -76,12 +78,13 @@ pub async fn set(
 /// `DELETE /api/admin/spaces/:space/permissions/:user_id`
 ///
 /// Remove a user's explicit permission for a space.
+/// Requires a system admin or a `space-admin` of this space.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, user_id)): Path<(String, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
+    require_space_admin(&state.pool, &auth_user, &space).await?;
     sakka_db::permissions::delete(&state.pool, user_id, &space).await?;
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
@@ -97,6 +100,73 @@ pub async fn list_for_user(
     require_admin(&auth_user)?;
     let rows = sakka_db::permissions::list_for_user(&state.pool, user_id).await?;
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
+}
+
+#[derive(Debug, Serialize)]
+pub struct SpaceMemberEntry {
+    pub user_id:  i64,
+    pub username: String,
+    pub role:     String,
+}
+
+/// `GET /api/spaces/:space/members`
+///
+/// List this space's members (username + role) to suggest draft-share
+/// recipients. Gated by `require_space_write`: only authors/editors/space-admins
+/// — the people who create the drafts being shared — may enumerate co-members,
+/// scoped to a single space (never the global user roster). The caller is
+/// excluded from the result.
+pub async fn list_members(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
+    require_space_write(&state.pool, &auth_user, &space).await?;
+    let members = sakka_db::permissions::list_members(&state.pool, &space).await?;
+    Ok(Json(
+        members
+            .into_iter()
+            .filter(|m| m.user_id != auth_user.id)
+            .map(|m| SpaceMemberEntry { user_id: m.user_id, username: m.username, role: m.role })
+            .collect(),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct InviteMemberRequest {
+    pub username: String,
+    pub role:     String,
+}
+
+/// `POST /api/spaces/:space/members`
+///
+/// Invite a user (by username) to a space at a per-space role — the
+/// username-keyed counterpart of `set` (which takes a user_id, used by the
+/// system-admin UI). Resolves the username server-side so a space-admin needn't
+/// enumerate the user roster. System admin OR space-admin of this space only.
+/// Returns the updated member list.
+pub async fn invite_member(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(body): Json<InviteMemberRequest>,
+) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
+    require_space_admin(&state.pool, &auth_user, &space).await?;
+
+    if !matches!(body.role.as_str(), "reader" | "author" | "editor" | "space-admin") {
+        return Err(ApiError::bad_request(
+            "space permission role must be one of: reader, author, editor, space-admin",
+        ));
+    }
+
+    let target = sakka_db::users::find_by_username(&state.pool, &body.username)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("User '{}' not found", body.username)))?;
+
+    sakka_db::permissions::set(&state.pool, target.id, &space, &body.role).await?;
+
+    // require_space_admin implies require_space_write, so reuse the list path.
+    list_members(State(state), Extension(auth_user), Path(space)).await
 }
 
 #[cfg(test)]
@@ -431,6 +501,206 @@ mod tests {
         .await
         .unwrap_err();
 
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    // ---------------------------------------------------------------
+    // 11–14. Space-admin delegation (M5): a per-space `space-admin` may
+    // manage roles in THEIR space, but not others; editors cannot.
+    // ---------------------------------------------------------------
+
+    /// Create a user (system role `user`), grant them a per-space role, and
+    /// return their id. The per-space row — not the system tier — is what
+    /// authorizes here.
+    async fn space_member(state: &AppState, username: &str, space: &str, role: &str) -> i64 {
+        let uid = create_user(state, username, sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, uid, space, role).await.unwrap();
+        uid
+    }
+
+    /// An AuthUser with system role `user` (no system privilege).
+    fn member_auth(id: i64) -> AuthUser {
+        AuthUser { id, username: "member".to_string(), role: "user".to_string() }
+    }
+
+    #[tokio::test]
+    async fn space_admin_can_manage_own_space() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        let target = create_user(&state, "target", sakka_db::users::Role::User).await;
+
+        // set in own space
+        let entry = set(
+            State(state.clone()),
+            Extension(member_auth(sa)),
+            Path(("tech".to_string(), target)),
+            Json(SetPermission { role: "author".to_string() }),
+        ).await.unwrap();
+        assert_eq!(entry.0.role, "author");
+
+        // list own space
+        let list = list_for_space(
+            State(state.clone()),
+            Extension(member_auth(sa)),
+            Path("tech".to_string()),
+        ).await.unwrap();
+        assert!(list.0.iter().any(|p| p.user_id == target && p.role == "author"));
+
+        // delete in own space
+        let del = delete(
+            State(state),
+            Extension(member_auth(sa)),
+            Path(("tech".to_string(), target)),
+        ).await.unwrap();
+        assert_eq!(del.0["deleted"], serde_json::json!(true));
+    }
+
+    #[tokio::test]
+    async fn space_admin_cannot_manage_other_space() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        let target = create_user(&state, "target", sakka_db::users::Role::User).await;
+
+        let err = set(
+            State(state.clone()),
+            Extension(member_auth(sa)),
+            Path(("cooking".to_string(), target)), // NOT their space
+            Json(SetPermission { role: "author".to_string() }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+
+        let err = list_for_space(
+            State(state),
+            Extension(member_auth(sa)),
+            Path("cooking".to_string()),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn per_space_editor_cannot_manage_roles() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // editor (not space-admin) of tech
+        let editor = space_member(&state, "ed", "tech", "editor").await;
+        let target = create_user(&state, "target", sakka_db::users::Role::User).await;
+
+        let err = set(
+            State(state),
+            Extension(member_auth(editor)),
+            Path(("tech".to_string(), target)),
+            Json(SetPermission { role: "author".to_string() }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_admin_cannot_use_cross_space_list_for_user() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // list_for_user spans all spaces → system-admin only, even for a space-admin.
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        let err = list_for_user(
+            State(state),
+            Extension(member_auth(sa)),
+            Path(sa),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    // ---------------------------------------------------------------
+    // 15–16. list_members (draft-share recipient suggestions)
+    // ---------------------------------------------------------------
+
+    #[tokio::test]
+    async fn list_members_writer_sees_co_members_minus_self() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let author = space_member(&state, "auth", "tech", "author").await;
+        space_member(&state, "ed", "tech", "editor").await;
+        space_member(&state, "rd", "tech", "reader").await;
+
+        let list = list_members(
+            State(state),
+            Extension(member_auth(author)),
+            Path("tech".to_string()),
+        ).await.unwrap();
+
+        let names: Vec<&str> = list.0.iter().map(|m| m.username.as_str()).collect();
+        assert!(names.contains(&"ed") && names.contains(&"rd"), "sees co-members; got {names:?}");
+        assert!(!names.contains(&"auth"), "excludes self; got {names:?}");
+    }
+
+    #[tokio::test]
+    async fn list_members_reader_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // a reader is not a writer → cannot enumerate co-members
+        let reader = space_member(&state, "rd", "tech", "reader").await;
+
+        let err = list_members(
+            State(state),
+            Extension(member_auth(reader)),
+            Path("tech".to_string()),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    // ---------------------------------------------------------------
+    // 17–19. invite_member (space-admin invite-by-username)
+    // ---------------------------------------------------------------
+
+    #[tokio::test]
+    async fn invite_member_space_admin_by_username() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        create_user(&state, "newbie", sakka_db::users::Role::User).await;
+
+        let list = invite_member(
+            State(state),
+            Extension(member_auth(sa)),
+            Path("tech".to_string()),
+            Json(InviteMemberRequest { username: "newbie".into(), role: "author".into() }),
+        ).await.unwrap();
+        assert!(
+            list.0.iter().any(|m| m.username == "newbie" && m.role == "author"),
+            "invited member appears in the returned list",
+        );
+    }
+
+    #[tokio::test]
+    async fn invite_member_unknown_username_404() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        let err = invite_member(
+            State(state),
+            Extension(member_auth(sa)),
+            Path("tech".to_string()),
+            Json(InviteMemberRequest { username: "ghost".into(), role: "author".into() }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn invite_member_non_space_admin_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // an editor is a writer but NOT a space-admin → cannot invite
+        let editor = space_member(&state, "ed", "tech", "editor").await;
+        create_user(&state, "newbie", sakka_db::users::Role::User).await;
+
+        let err = invite_member(
+            State(state),
+            Extension(member_auth(editor)),
+            Path("tech".to_string()),
+            Json(InviteMemberRequest { username: "newbie".into(), role: "reader".into() }),
+        ).await.unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 }

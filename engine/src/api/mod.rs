@@ -714,6 +714,15 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/spaces/{space}/permissions/{user_id}",
                axum::routing::put(permissions_handler::set)
                .delete(permissions_handler::delete))
+        // Space members — list (share suggestions, writers) + invite-by-username
+        // (space-admin). The handlers gate themselves per-space.
+        .route("/spaces/{space}/members",
+               get(permissions_handler::list_members)
+               .post(permissions_handler::invite_member))
+        // Per-space media — readable-scoped contributor listing (the
+        // non-admin counterpart to GET /admin/media?space=). The handler
+        // gates on require_space_read (404 for unreadable private spaces).
+        .route("/spaces/{space}/media", get(media::list_for_space))
         // Post access control
         .route("/admin/posts/{space}/{category}/{slug}/access",
             get(post_access_handler::list_access).post(post_access_handler::grant_access))
@@ -918,6 +927,26 @@ pub(crate) async fn require_any_space_writer(
         Err(ApiError::forbidden(
             "requires an author role in at least one space".to_string(),
         ))
+    }
+}
+
+/// Enforce that the caller may administer a space's membership: a system admin
+/// (manages any space), or a per-space `space-admin` of THIS space. Editors and
+/// below cannot manage roles. Space-admins can only ever set per-space roles —
+/// the system tier is untouchable from here — and only within their own space.
+pub(crate) async fn require_space_admin(
+    pool:       &sakka_db::Pool,
+    user:       &auth::AuthUser,
+    space_slug: &str,
+) -> Result<(), ApiError> {
+    if user.role == "admin"
+        || sakka_db::permissions::has_space_admin_role(pool, user.id, space_slug).await?
+    {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(format!(
+            "requires space-admin of '{space_slug}'"
+        )))
     }
 }
 

@@ -150,6 +150,19 @@ async fn grant_space_role(
         .expect("grant_space_role");
 }
 
+/// Build a PUT request with a JSON body, optionally with a session cookie.
+fn put_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+    let bytes = serde_json::to_vec(&body).unwrap();
+    let mut builder = Request::builder()
+        .method("PUT")
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some(t) = token {
+        builder = builder.header("cookie", format!("sakka_session={t}"));
+    }
+    builder.body(Body::from(bytes)).unwrap()
+}
+
 /// Seed a minimal post row in the DB.
 /// Note: the content graph loads from the filesystem. A DB-only post is
 /// invisible to the graph, so tests that verify draft visibility via
@@ -1783,4 +1796,238 @@ async fn permissions_me_system_admin_no_role_private_gets_404() {
         StatusCode::NOT_FOUND,
         "system admin with no per-space role must get 404 on private space"
     );
+}
+
+// ── Tests: space-admin role delegation (M5) over the full stack ───────────────
+// These go through router + auth_enforcement + handler. The handler-direct unit
+// tests in permissions_handler.rs can't reach auth_enforcement, which used to
+// gate these routes `Admin` (blocking space-admins before the handler).
+
+/// A space-admin manages roles in their OWN space through the full stack.
+#[tokio::test]
+async fn permissions_space_admin_manages_own_space_via_http() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (sa_id, sa_token) =
+        create_test_user(&state.pool, "sa", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, sa_id, "team", "space-admin").await;
+    let (target_id, _) =
+        create_test_user(&state.pool, "target", sakka_db::users::Role::User).await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(put_request(
+            &format!("/admin/spaces/team/permissions/{target_id}"),
+            Some(&sa_token),
+            serde_json::json!({ "role": "author" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "space-admin must manage roles in own space through router + auth_enforcement"
+    );
+}
+
+/// A per-space author (not space-admin) is rejected at the handler (403),
+/// even though auth_enforcement now admits the authenticated request.
+#[tokio::test]
+async fn permissions_non_space_admin_blocked_via_http() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (uid, token) =
+        create_test_user(&state.pool, "nobody", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "team2", "author").await; // author, not space-admin
+    let (target_id, _) =
+        create_test_user(&state.pool, "target2", sakka_db::users::Role::User).await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(put_request(
+            &format!("/admin/spaces/team2/permissions/{target_id}"),
+            Some(&token),
+            serde_json::json!({ "role": "reader" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+/// `GET /spaces/{space}/members`: anonymous → 401; a writer lists co-members
+/// (excluding self) for draft-share suggestions.
+#[tokio::test]
+async fn space_members_writer_lists_co_members_anon_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (wid, wtoken) =
+        create_test_user(&state.pool, "writer", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, wid, "team3", "author").await;
+    let (oid, _) =
+        create_test_user(&state.pool, "other", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, oid, "team3", "reader").await;
+
+    let resp = router(state.clone())
+        .oneshot(get_request("/spaces/team3/members", None))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/team3/members", Some(&wtoken)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let members: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let names: Vec<&str> = members
+        .as_array().unwrap().iter()
+        .filter_map(|m| m["username"].as_str())
+        .collect();
+    assert!(names.contains(&"other"), "writer sees co-member; got {names:?}");
+    assert!(!names.contains(&"writer"), "excludes self; got {names:?}");
+}
+
+// ── Tests: GET /spaces/{space}/media (readable-scoped media listing) ──────────
+//
+// `GET /spaces/{space}/media` is the contributor-facing counterpart to the
+// admin-only `GET /admin/media?space=`. It returns one space's media to any
+// caller who can READ that space, gated by `require_space_read` (404, not 403,
+// for an unreadable private space). The scoping contract is security-sensitive:
+//   1. a reader of space X gets X's prefix-scoped files;
+//   2. the response NEVER includes another space Y's files (cross-space leak);
+//   3. a non-member of a PRIVATE space gets 404 — not 403, not an empty 200.
+
+/// Insert a media row under `{space}/{name}` (or unscoped when `space` is empty).
+async fn seed_media(pool: &sakka_db::Pool, space: &str, name: &str, is_private: bool) {
+    let filename = if space.is_empty() {
+        name.to_string()
+    } else {
+        format!("{space}/{name}")
+    };
+    sakka_db::media::upsert(pool, &sakka_db::media::MediaRow {
+        filename,
+        content_type: "image/png".into(),
+        size:         123,
+        sha256:       "deadbeef".into(),
+        uploaded_at:  1000,
+        uploaded_by:  None,
+        backend:      "local".into(),
+        is_private,
+    })
+    .await
+    .expect("seed_media upsert");
+}
+
+/// A reader of a public space gets that space's prefix-scoped media, and the
+/// payload never leaks a sibling space's files (cross-space isolation).
+#[tokio::test]
+async fn space_media_reader_sees_own_space_not_others() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
+    seed_space(&state.pool, &state.project_dir, "beta",  "public").await;
+
+    // alpha's files (one public, one private — both belong to the space) plus a
+    // beta file that must NOT surface, and an unscoped root file.
+    seed_media(&state.pool, "alpha", "cover.png",  false).await;
+    seed_media(&state.pool, "alpha", "secret.png", true).await;
+    seed_media(&state.pool, "beta",  "other.png",  false).await;
+    seed_media(&state.pool, "",      "global.png", false).await;
+
+    // A plain authenticated user with no per-space role still reads a PUBLIC space.
+    let (_uid, token) =
+        create_test_user(&state.pool, "viewer", sakka_db::users::Role::User).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/alpha/media", Some(&token)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = body_bytes(resp).await;
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let names: Vec<&str> = entries
+        .as_array().unwrap().iter()
+        .filter_map(|e| e["filename"].as_str())
+        .collect();
+
+    assert!(names.contains(&"alpha/cover.png"),  "own-space file must list; got {names:?}");
+    assert!(names.contains(&"alpha/secret.png"), "own-space private file lists too; got {names:?}");
+    assert!(!names.contains(&"beta/other.png"),  "must NOT leak sibling space's file; got {names:?}");
+    assert!(!names.contains(&"global.png"),       "unscoped root file is not space-scoped; got {names:?}");
+
+    // Confirm the slim response shape the contributor endpoint promises:
+    // filename/url/size/content_type/is_private and nothing else (no uploader).
+    let cover = entries.as_array().unwrap().iter()
+        .find(|e| e["filename"] == "alpha/cover.png").unwrap();
+    let obj = cover.as_object().unwrap();
+    let mut keys: Vec<&str> = obj.keys().map(|k| k.as_str()).collect();
+    keys.sort();
+    assert_eq!(keys, ["content_type", "filename", "is_private", "size", "url"],
+        "SpaceMediaEntry must expose exactly these fields (no uploader leak)");
+    assert_eq!(cover["url"], "/media/alpha/cover.png");
+}
+
+/// A non-member of a PRIVATE space gets 404 (not 403, not an empty 200) — the
+/// listing must not even confirm the space exists.
+#[tokio::test]
+async fn space_media_private_non_member_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, &state.project_dir, "vault", "private").await;
+    seed_media(&state.pool, "vault", "ledger.png", true).await;
+
+    let (_uid, token) =
+        create_test_user(&state.pool, "outsider", sakka_db::users::Role::User).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/vault/media", Some(&token)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "non-member of a private space must get 404, not 403 or empty 200");
+}
+
+/// A member (reader role) of a PRIVATE space DOES get its media.
+#[tokio::test]
+async fn space_media_private_member_sees_media() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, &state.project_dir, "vault", "private").await;
+    seed_media(&state.pool, "vault", "ledger.png", true).await;
+
+    let (mid, token) =
+        create_test_user(&state.pool, "member", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, mid, "vault", "reader").await;
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/vault/media", Some(&token)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = body_bytes(resp).await;
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let names: Vec<&str> = entries
+        .as_array().unwrap().iter()
+        .filter_map(|e| e["filename"].as_str())
+        .collect();
+    assert!(names.contains(&"vault/ledger.png"),
+        "private-space member must see the space's media; got {names:?}");
+}
+
+/// Anonymous caller → 401 (route is on the protected sub-router; the auth
+/// middleware rejects before the handler's per-space gate runs).
+#[tokio::test]
+async fn space_media_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/alpha/media", None))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }

@@ -11,6 +11,7 @@ use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use sakka_content::config::SiteConfig;
 use sakka_media as media;
@@ -277,6 +278,57 @@ pub async fn list_admin(
     } else {
         entries
     };
+
+    Ok(Json(entries))
+}
+
+/// A single media file scoped to one space, as returned to contributors.
+///
+/// Deliberately slimmer than [`AdminMediaEntry`]: it omits uploader identity,
+/// sha256, timestamps, and backend internals. Those are admin-console details;
+/// a space contributor only needs to reference the file (filename + URL) and
+/// see its size, type, and privacy flag.
+#[derive(Serialize)]
+pub struct SpaceMediaEntry {
+    pub filename:     String,
+    pub url:          String,
+    pub size:         i64,
+    pub content_type: String,
+    pub is_private:   bool,
+}
+
+/// `GET /api/spaces/{space}/media` — per-space media, readable-scoped.
+///
+/// The contributor-facing counterpart to the admin-only
+/// `GET /api/admin/media?space=`. Returns the media files belonging to one
+/// space to any caller who can READ that space: a public/unlisted space is
+/// open to any authenticated caller; a private space requires a per-space role.
+///
+/// `require_space_read` returns 404 (not 403) for an unreadable private space,
+/// so a non-member cannot even confirm the space exists. Scoped media is stored
+/// under the `"{space}/..."` filename prefix, mirroring how `list_admin`'s
+/// `space=` filter narrows the index.
+pub async fn list_for_space(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
+    require_space_read(&state, Some(&auth_user), &space).await?;
+
+    let config = SiteConfig::load(&state.project_dir)?;
+    let prefix = format!("{}/", space);
+    let rows = sakka_db::media::list_with_usernames(&state.pool, 500, 0).await?;
+    let entries = rows
+        .into_iter()
+        .filter(|r| r.row.filename.starts_with(&prefix))
+        .map(|r| SpaceMediaEntry {
+            url:          format!("{}/{}", config.media.backend_base_url(&r.row.backend), r.row.filename),
+            filename:     r.row.filename,
+            size:         r.row.size,
+            content_type: r.row.content_type,
+            is_private:   r.row.is_private,
+        })
+        .collect();
 
     Ok(Json(entries))
 }
