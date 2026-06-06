@@ -17,7 +17,7 @@ const emit = defineEmits<{
 
 <template>
   <BaseModal :title="title" @close="emit('close')">
-    <div class="px-5 py-4 text-sm text-gray-600">
+    <div class="px-5 py-4 text-sm text-admin-muted">
       {{ message }}
     </div>
 

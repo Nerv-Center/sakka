@@ -122,7 +122,7 @@ defineExpose({ filterText, previewWidth })
       <div class="flex-1"></div>
 
       <!-- Save status -->
-      <span class="text-xs text-gray-400" v-if="saveStatus === 'saved' && !isDirty">
+      <span class="text-xs text-admin-muted" v-if="saveStatus === 'saved' && !isDirty">
         <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
       </span>
       <span class="text-xs text-amber-500" v-else-if="!readOnly && isDirty">
@@ -137,7 +137,7 @@ defineExpose({ filterText, previewWidth })
 
       <!-- Refresh preview -->
       <button
-        class="text-xs px-2.5 py-1 rounded-md border border-gray-300 text-gray-500 bg-white hover:bg-gray-50 cursor-pointer transition-colors flex items-center gap-1"
+        class="text-xs px-2.5 py-1 rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors flex items-center gap-1"
         @click="emit('refresh-preview')"
       >
         <div class="i-carbon-renew text-sm"></div>
@@ -147,7 +147,7 @@ defineExpose({ filterText, previewWidth })
       <!-- Reset -->
       <button
         v-if="!readOnly && isDirty"
-        class="text-xs px-2.5 py-1 rounded-md border border-gray-300 text-gray-500 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+        class="text-xs px-2.5 py-1 rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors"
         @click="emit('reset')"
       >
         Reset

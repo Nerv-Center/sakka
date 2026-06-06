@@ -6,10 +6,10 @@ withDefaults(defineProps<{ icon?: string; compact?: boolean }>(), {
 
 <template>
   <div
-    class="text-sm text-gray-400 text-center flex flex-col items-center gap-2"
+    class="text-sm text-admin-muted text-center flex flex-col items-center gap-2"
     :class="compact ? 'py-4' : 'py-12'"
   >
-    <div v-if="icon" :class="icon" class="text-3xl text-gray-300"></div>
+    <div v-if="icon" :class="icon" class="text-3xl text-admin-muted"></div>
     <slot />
   </div>
 </template>

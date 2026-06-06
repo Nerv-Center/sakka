@@ -24,8 +24,8 @@ defineEmits<{ click: [] }>()
     :class="[
       size === 'sm' ? 'w-6 h-6' : 'w-7 h-7',
       variant === 'danger'
-        ? 'text-gray-350 hover:text-red-500 hover:bg-red-50'
-        : 'text-gray-350 hover:text-gray-600 hover:bg-gray-100',
+        ? 'text-admin-muted hover:text-red-500 hover:bg-red-50'
+        : 'text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft',
     ]"
     @click="$emit('click')"
   >

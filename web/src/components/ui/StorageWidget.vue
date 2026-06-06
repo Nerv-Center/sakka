@@ -113,24 +113,24 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
 
 <template>
   <div
-    class="bg-white rounded-lg border p-4"
-    :class="warning === 'critical' ? 'border-red-300' : warning === 'warning' ? 'border-amber-300' : 'border-gray-200'"
+    class="bg-admin-surface rounded-lg border p-4"
+    :class="warning === 'critical' ? 'border-red-300' : warning === 'warning' ? 'border-amber-300' : 'border-admin-border'"
   >
     <!-- LG: stats row -->
     <div v-if="size === 'lg'" class="flex flex-wrap items-center gap-4 sm:gap-6 mb-3">
       <div class="text-center">
         <div class="text-lg font-bold">{{ stats.media_file_count }}</div>
-        <div class="text-[11px] text-gray-400">Files</div>
+        <div class="text-[11px] text-admin-muted">Files</div>
       </div>
-      <div class="w-px h-8 bg-gray-200 hidden sm:block"></div>
+      <div class="w-px h-8 bg-admin-border hidden sm:block"></div>
       <div class="text-center">
         <div class="text-lg font-bold">{{ formatSize(usedBytes) }}</div>
-        <div class="text-[11px] text-gray-400">{{ sizeMode === 'current' ? 'Active' : 'Total' }}</div>
+        <div class="text-[11px] text-admin-muted">{{ sizeMode === 'current' ? 'Active' : 'Total' }}</div>
       </div>
-      <div class="w-px h-8 bg-gray-200 hidden sm:block"></div>
+      <div class="w-px h-8 bg-admin-border hidden sm:block"></div>
       <div v-if="stats.disk.disk_free > 0" class="text-center">
         <div class="text-lg font-bold text-emerald-600">{{ formatSize(stats.disk.disk_free) }}</div>
-        <div class="text-[11px] text-gray-400">Free</div>
+        <div class="text-[11px] text-admin-muted">Free</div>
       </div>
       <div class="flex-1"></div>
     </div>
@@ -138,7 +138,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
     <!-- SM/MD: header -->
     <div v-if="size !== 'lg'" class="flex items-baseline justify-between mb-1">
       <div>
-        <div class="text-[11px] uppercase tracking-wider text-gray-400 mb-1">
+        <div class="text-[11px] uppercase tracking-wider text-admin-muted mb-1">
           Storage{{ activeFilter ? '' : '' }}
           <template v-if="activeFilter">
             — <span class="text-indigo-500 font-semibold normal-case">{{ activeFilter }}</span>
@@ -150,15 +150,15 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
           :class="[size === 'sm' ? 'text-base' : 'text-xl', warning === 'critical' ? 'text-red-600' : warning === 'warning' ? 'text-amber-600' : '']"
         >
           {{ formatSize(filteredSeg ? filteredSeg.bytes : usedBytes) }}
-          <span class="text-sm font-normal text-gray-400" v-if="!filteredSeg">
+          <span class="text-sm font-normal text-admin-muted" v-if="!filteredSeg">
             / {{ formatSize(capacity) }}
           </span>
-          <span class="text-sm font-normal text-gray-400" v-else>
+          <span class="text-sm font-normal text-admin-muted" v-else>
             of {{ formatSize(usedBytes) }} total
           </span>
         </div>
       </div>
-      <div class="text-xs text-gray-400">
+      <div class="text-xs text-admin-muted">
         <template v-if="filteredSeg">{{ Math.round(filteredSeg.pct) }}%</template>
         <template v-else-if="stats.disk.disk_free > 0 && stats.disk.quota === 0">{{ formatSize(stats.disk.disk_free) }} free</template>
         <template v-else-if="stats.disk.quota > 0">{{ Math.round(usedPct) }}% used</template>
@@ -169,39 +169,39 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
     <div v-if="size !== 'sm'" class="flex flex-col sm:flex-row gap-1.5 sm:gap-2 my-2">
       <!-- LG: filter label if active -->
       <template v-if="size === 'lg' && activeFilter">
-        <div class="text-xs text-gray-500 flex items-center gap-1 mr-2">
+        <div class="text-xs text-admin-muted flex items-center gap-1 mr-2">
           Showing: <span class="font-semibold text-indigo-500">{{ activeFilter }}</span>
           <button class="text-[11px] text-indigo-500 bg-transparent border-none cursor-pointer hover:underline" @click="activeFilter = null">Clear</button>
         </div>
       </template>
-      <div class="inline-flex border border-gray-200 rounded-md overflow-hidden text-[11px]">
+      <div class="inline-flex border border-admin-border rounded-md overflow-hidden text-[11px]">
         <button
           class="px-2 py-1 border-none cursor-pointer font-medium transition-colors"
-          :class="sizeMode === 'total' ? 'bg-indigo-50 text-indigo-600' : 'bg-white text-gray-500 hover:bg-gray-50'"
+          :class="sizeMode === 'total' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setSizeMode('total')"
         >Total</button>
         <button
-          class="px-2 py-1 border-none border-l border-l-gray-200 cursor-pointer font-medium transition-colors"
-          :class="sizeMode === 'current' ? 'bg-indigo-50 text-indigo-600' : 'bg-white text-gray-500 hover:bg-gray-50'"
+          class="px-2 py-1 border-none border-l border-l-admin-border cursor-pointer font-medium transition-colors"
+          :class="sizeMode === 'current' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setSizeMode('current')"
         >Current</button>
       </div>
-      <div class="inline-flex border border-gray-200 rounded-md overflow-hidden text-[11px]">
+      <div class="inline-flex border border-admin-border rounded-md overflow-hidden text-[11px]">
         <button
           class="px-2 py-1 border-none cursor-pointer font-medium transition-colors"
-          :class="groupMode === 'location' ? 'bg-indigo-50 text-indigo-600' : 'bg-white text-gray-500 hover:bg-gray-50'"
+          :class="groupMode === 'location' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setGroupMode('location')"
         >By location</button>
         <button
-          class="px-2 py-1 border-none border-l border-l-gray-200 cursor-pointer font-medium transition-colors"
-          :class="groupMode === 'type' ? 'bg-indigo-50 text-indigo-600' : 'bg-white text-gray-500 hover:bg-gray-50'"
+          class="px-2 py-1 border-none border-l border-l-admin-border cursor-pointer font-medium transition-colors"
+          :class="groupMode === 'type' ? 'bg-indigo-50 text-indigo-600' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
           @click="setGroupMode('type')"
         >By type</button>
       </div>
     </div>
 
     <!-- Segmented bar -->
-    <div class="bg-gray-100 rounded-full overflow-hidden flex" :class="size === 'sm' ? 'h-1.5 my-2' : 'h-2 my-3'">
+    <div class="bg-admin-accent-soft rounded-full overflow-hidden flex" :class="size === 'sm' ? 'h-1.5 my-2' : 'h-2 my-3'">
       <div
         v-for="seg in segments"
         :key="seg.label"
@@ -218,7 +218,7 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
         v-for="seg in segments"
         :key="seg.label"
         class="flex items-center gap-1 text-[11px] cursor-pointer transition-opacity"
-        :class="activeFilter && activeFilter !== seg.label ? 'opacity-30' : 'text-gray-500'"
+        :class="activeFilter && activeFilter !== seg.label ? 'opacity-30' : 'text-admin-muted'"
         @click="toggleFilter(seg.label)"
       >
         <div class="w-1.5 h-1.5 rounded-sm" :class="seg.color"></div>
@@ -231,28 +231,28 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
       <div
         v-for="seg in segments"
         :key="seg.label"
-        class="flex items-center gap-2 py-1 border-b border-gray-50 last:border-0 cursor-pointer rounded transition-opacity"
+        class="flex items-center gap-2 py-1 border-b border-admin-border last:border-0 cursor-pointer rounded transition-opacity"
         :class="[
           activeFilter === seg.label ? 'bg-indigo-50/50' : '',
           activeFilter && activeFilter !== seg.label ? 'opacity-30' : '',
         ]"
         @click="toggleFilter(seg.label)"
       >
-        <div class="flex items-center gap-1.5 min-w-24 text-xs text-gray-600" :class="activeFilter === seg.label ? 'font-semibold' : ''">
+        <div class="flex items-center gap-1.5 min-w-24 text-xs text-admin-muted" :class="activeFilter === seg.label ? 'font-semibold' : ''">
           <div class="w-2 h-2 rounded-sm shrink-0" :class="seg.color"></div>
           {{ seg.label }}
         </div>
-        <div class="flex-1 h-1 bg-gray-100 rounded-full overflow-hidden">
+        <div class="flex-1 h-1 bg-admin-accent-soft rounded-full overflow-hidden">
           <div class="h-full rounded-full" :class="seg.color" :style="{ width: Math.max(seg.pct, 0.5) + '%' }"></div>
         </div>
-        <div class="text-xs tabular-nums min-w-16 text-right" :class="activeFilter === seg.label ? 'text-gray-700 font-semibold' : 'text-gray-400'">
+        <div class="text-xs tabular-nums min-w-16 text-right" :class="activeFilter === seg.label ? 'text-admin-fg font-semibold' : 'text-admin-muted'">
           {{ formatSize(seg.bytes) }}
         </div>
       </div>
-      <div class="flex items-center gap-2 pt-2 mt-1 border-t border-gray-200">
-        <div class="min-w-24 text-xs font-semibold text-gray-700">{{ sizeMode === 'current' ? 'Active' : 'Total' }}</div>
+      <div class="flex items-center gap-2 pt-2 mt-1 border-t border-admin-border">
+        <div class="min-w-24 text-xs font-semibold text-admin-fg">{{ sizeMode === 'current' ? 'Active' : 'Total' }}</div>
         <div class="flex-1"></div>
-        <div class="text-xs font-semibold text-gray-700 tabular-nums min-w-16 text-right">{{ formatSize(usedBytes) }}</div>
+        <div class="text-xs font-semibold text-admin-fg tabular-nums min-w-16 text-right">{{ formatSize(usedBytes) }}</div>
       </div>
     </div>
 
@@ -261,21 +261,21 @@ const filteredSeg = computed(() => activeFilter.value ? segments.value.find(s =>
       <div
         v-for="seg in segments"
         :key="seg.label"
-        class="flex items-center gap-2 py-1 border-b border-gray-50 cursor-pointer rounded transition-opacity"
+        class="flex items-center gap-2 py-1 border-b border-admin-border cursor-pointer rounded transition-opacity"
         :class="[
           activeFilter === seg.label ? 'bg-indigo-50/50' : '',
           activeFilter && activeFilter !== seg.label ? 'opacity-30' : '',
         ]"
         @click="toggleFilter(seg.label)"
       >
-        <div class="flex items-center gap-1.5 min-w-20 text-xs text-gray-600" :class="activeFilter === seg.label ? 'font-semibold' : ''">
+        <div class="flex items-center gap-1.5 min-w-20 text-xs text-admin-muted" :class="activeFilter === seg.label ? 'font-semibold' : ''">
           <div class="w-2 h-2 rounded-sm shrink-0" :class="seg.color"></div>
           {{ seg.label }}
         </div>
-        <div class="flex-1 h-1 bg-gray-100 rounded-full overflow-hidden">
+        <div class="flex-1 h-1 bg-admin-accent-soft rounded-full overflow-hidden">
           <div class="h-full rounded-full" :class="seg.color" :style="{ width: Math.max(seg.pct, 0.5) + '%' }"></div>
         </div>
-        <div class="text-xs tabular-nums min-w-14 text-right" :class="activeFilter === seg.label ? 'text-gray-700 font-semibold' : 'text-gray-400'">
+        <div class="text-xs tabular-nums min-w-14 text-right" :class="activeFilter === seg.label ? 'text-admin-fg font-semibold' : 'text-admin-muted'">
           {{ formatSize(seg.bytes) }}
         </div>
       </div>

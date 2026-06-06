@@ -9,10 +9,10 @@ const variantClasses: Record<string, string> = {
   published: 'bg-emerald-50 text-emerald-700',
   scheduled: 'bg-indigo-50 text-indigo-700',
   pinned:    'bg-indigo-50 text-indigo-600',
-  unlisted:  'bg-gray-100 text-gray-500',
+  unlisted:  'bg-admin-accent-soft text-admin-muted',
   wiki:      'bg-blue-50 text-blue-600',
   notes:     'bg-amber-50 text-amber-600',
-  gray:      'bg-gray-100 text-gray-500',
+  gray:      'bg-admin-accent-soft text-admin-muted',
   indigo:    'bg-indigo-50 text-indigo-600',
   emerald:   'bg-emerald-50 text-emerald-700',
   red:       'bg-red-50 text-red-600',
@@ -26,7 +26,7 @@ const variantClasses: Record<string, string> = {
     class="inline-block rounded-full font-medium"
     :class="[
       size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-xs',
-      variantClasses[variant] ?? 'bg-gray-100 text-gray-500',
+      variantClasses[variant] ?? 'bg-admin-accent-soft text-admin-muted',
     ]"
   >
     <slot />

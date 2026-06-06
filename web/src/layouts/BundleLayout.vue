@@ -198,7 +198,7 @@ function isSectionOpen(section: NavSection): boolean {
          page can't break by forgetting to add its own. Pages that manage their
          own scroll (editors with fixed headers, sticky-preview layouts) set
          `meta.ownScroll` and render flush instead. -->
-    <main class="flex-1 flex flex-col overflow-hidden bg-gray-50">
+    <main class="flex-1 flex flex-col overflow-hidden bg-admin-bg">
       <div v-if="!route.meta.ownScroll" class="flex-1 overflow-y-auto">
         <RouterView />
       </div>

@@ -14,7 +14,7 @@ defineEmits<{
   <span
     class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs ring-1"
     :class="{
-      'bg-gray-100 text-gray-700 ring-gray-200': color === 'gray',
+      'bg-admin-accent-soft text-admin-fg ring-admin-border': color === 'gray',
       'bg-indigo-50 text-indigo-700 ring-indigo-200': color === 'indigo',
       'bg-teal-50 text-teal-700 ring-teal-200': color === 'teal',
       'bg-red-50 text-red-700 ring-red-200': color === 'red',
@@ -26,7 +26,7 @@ defineEmits<{
     <button
       class="bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
       :class="{
-        'text-gray-400 hover:text-gray-700': color === 'gray',
+        'text-admin-muted hover:text-admin-fg': color === 'gray',
         'text-indigo-400 hover:text-indigo-700': color === 'indigo',
         'text-teal-400 hover:text-teal-700': color === 'teal',
         'text-red-400 hover:text-red-700': color === 'red',

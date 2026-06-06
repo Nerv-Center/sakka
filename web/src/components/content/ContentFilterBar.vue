@@ -73,7 +73,7 @@ function clearAllFilters() {
         :class="tagFilterCount > 0 ? 'select-trigger-active text-indigo-700' : ''"
         @click="$emit('open-tag-filter')"
       >
-        <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-indigo-500' : 'text-gray-400'" />
+        <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-indigo-500' : 'text-admin-muted'" />
         Tags
         <span v-if="tagFilterCount > 0" class="text-xs font-medium">({{ tagFilterCount }})</span>
       </button>
@@ -121,7 +121,7 @@ function clearAllFilters() {
         >{{ filterStatus }}</FilterPill>
         <FilterPill v-if="filterType" @remove="clearFilter('type')">{{ filterType }}</FilterPill>
         <button
-          class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer"
+          class="text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer"
           @click="clearAllFilters"
         >
           Clear all

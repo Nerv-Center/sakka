@@ -51,8 +51,8 @@ async function remove(m: SpaceMember) {
 
 <template>
   <SectionCard>
-    <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Members</h3>
-    <p class="text-xs text-gray-400 mb-3">
+    <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-1">Members</h3>
+    <p class="text-xs text-admin-muted mb-3">
       Invite people to this space by username and set their role. Members are
       added by exact username — a space-admin can't browse the full user list.
     </p>
@@ -63,13 +63,13 @@ async function remove(m: SpaceMember) {
         type="text"
         placeholder="Invite by username…"
         data-testid="invite-username"
-        class="flex-1 text-sm border border-gray-200 rounded-md px-2 py-1 bg-white"
+        class="flex-1 text-sm border border-admin-border rounded-md px-2 py-1 bg-admin-surface"
         @keydown.enter.prevent="invite"
       />
       <select
         v-model="role"
         data-testid="invite-role"
-        class="text-sm border border-gray-200 rounded-md px-2 py-1 bg-white"
+        class="text-sm border border-admin-border rounded-md px-2 py-1 bg-admin-surface"
       >
         <option v-for="r in roles" :key="r" :value="r">{{ r }}</option>
       </select>
@@ -82,17 +82,17 @@ async function remove(m: SpaceMember) {
 
     <p v-if="error" class="text-xs text-red-500 mb-2">{{ error }}</p>
 
-    <div v-if="members.length === 0" class="text-xs text-gray-400">No other members yet.</div>
+    <div v-if="members.length === 0" class="text-xs text-admin-muted">No other members yet.</div>
     <div v-else class="space-y-1" data-testid="member-list">
       <div
         v-for="m in members"
         :key="m.user_id"
-        class="flex items-center gap-2 px-2 py-1 bg-gray-50 rounded text-sm group"
+        class="flex items-center gap-2 px-2 py-1 bg-admin-accent-soft rounded text-sm group"
       >
-        <span class="font-medium text-gray-700">{{ m.username }}</span>
-        <span class="text-xs text-gray-400 capitalize">{{ m.role }}</span>
+        <span class="font-medium text-admin-fg">{{ m.username }}</span>
+        <span class="text-xs text-admin-muted capitalize">{{ m.role }}</span>
         <button
-          class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+          class="ml-auto text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
           :aria-label="`Remove ${m.username}`"
           @click="remove(m)"
         >Remove</button>

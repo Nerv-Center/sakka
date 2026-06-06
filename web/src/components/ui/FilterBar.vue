@@ -54,7 +54,7 @@ const sz = computed(() => {
       searchIcon: 'left-2 top-1/2 -translate-y-1/2 text-xs',
       searchInput: 'py-1 pl-7 pr-2.5 text-xs',
       searchInputExpanded: 'py-1 pl-7 pr-2.5 text-xs',
-      divider: 'w-px h-4.5 bg-gray-200 mx-0.5',
+      divider: 'w-px h-4.5 bg-admin-border mx-0.5',
       lock: 'w-4 h-4 right-1',
       lockIcon: 'text-[10px]',
       actionsGap: 'gap-1',
@@ -66,7 +66,7 @@ const sz = computed(() => {
       searchIcon: 'left-3 top-1/2 -translate-y-1/2 text-base',
       searchInput: 'py-2 pl-9 pr-3.5 text-sm',
       searchInputExpanded: 'py-2 pl-9 pr-8 text-sm',
-      divider: 'w-px h-7 bg-gray-200 mx-1',
+      divider: 'w-px h-7 bg-admin-border mx-1',
       lock: 'w-6 h-6 right-1.5',
       lockIcon: 'text-sm',
       actionsGap: 'gap-2',
@@ -78,7 +78,7 @@ const sz = computed(() => {
       searchIcon: 'left-2.5 top-1/2 -translate-y-1/2 text-sm',
       searchInput: 'py-1.5 pl-8 pr-3 text-sm',
       searchInputExpanded: 'py-1.5 pl-8 pr-7 text-sm',
-      divider: 'w-px h-6 bg-gray-200 mx-0.5',
+      divider: 'w-px h-6 bg-admin-border mx-0.5',
       lock: 'w-5 h-5 right-1.5',
       lockIcon: 'text-xs',
       actionsGap: 'gap-1.5',
@@ -102,12 +102,12 @@ const searchWrapClasses = computed(() => {
     <div class="relative flex items-center transition-all duration-250" :class="isMobile ? 'flex-1' : searchWrapClasses">
       <div
         class="i-carbon-search absolute pointer-events-none"
-        :class="[sz.searchIcon, searchFocused ? 'text-indigo-500' : 'text-gray-400']"
+        :class="[sz.searchIcon, searchFocused ? 'text-indigo-500' : 'text-admin-muted']"
       />
       <input
         v-model="search"
         type="text"
-        class="w-full rounded-md border-none ring-1 ring-gray-300 bg-white outline-none focus:ring-indigo-400 transition-all duration-250"
+        class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-surface outline-none focus:ring-indigo-400 transition-all duration-250"
         :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
         :placeholder="currentPlaceholder"
         @focus="onSearchFocus"
@@ -121,7 +121,7 @@ const searchWrapClasses = computed(() => {
           sz.lock,
           searchLocked
             ? 'text-indigo-500 bg-indigo-50'
-            : 'text-gray-300 bg-transparent hover:text-gray-500 hover:bg-gray-100'
+            : 'text-admin-muted bg-transparent hover:text-admin-fg hover:bg-admin-accent-soft'
         ]"
         :title="searchLocked ? 'Unlock search' : 'Lock search open'"
         @mousedown.prevent="toggleLock"

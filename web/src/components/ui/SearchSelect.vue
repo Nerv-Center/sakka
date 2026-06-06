@@ -330,22 +330,22 @@ const sz = computed(() => {
         :disabled="disabled"
         @click="toggle"
       >
-        <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-indigo-400' : 'text-gray-400']" class="shrink-0" />
-        <span :class="hasValue ? 'text-gray-700' : 'text-gray-400'">
+        <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-indigo-400' : 'text-admin-muted']" class="shrink-0" />
+        <span :class="hasValue ? 'text-admin-fg' : 'text-admin-muted'">
           {{ selectedLabel || placeholder }}
         </span>
         <span
           v-if="showClear"
           role="button"
           tabindex="-1"
-          class="shrink-0 inline-flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+          class="shrink-0 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft transition-colors"
           :class="sz.clear"
           title="Clear"
           @click="clearSelection"
           @mousedown.prevent
         >&times;</span>
         <div
-          class="i-carbon-chevron-down text-gray-400 shrink-0 transition-transform duration-150"
+          class="i-carbon-chevron-down text-admin-muted shrink-0 transition-transform duration-150"
           :class="[sz.chevron, open ? 'rotate-180' : '']"
         />
       </button>
@@ -354,20 +354,20 @@ const sz = computed(() => {
       <Transition name="ss-dropdown">
         <div
           v-if="open"
-          class="absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg z-50 flex flex-col overflow-hidden"
+          class="absolute left-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-lg z-50 flex flex-col overflow-hidden"
           :class="[secondaryKey ? 'w-75' : 'w-56', sz.dropdown]"
           style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04);"
         >
           <!-- Search input -->
-          <div v-if="searchable" class="p-1 border-b border-gray-100">
+          <div v-if="searchable" class="p-1 border-b border-admin-border">
             <div class="relative">
-              <div class="i-carbon-search absolute top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" :class="sz.searchIcon" />
+              <div class="i-carbon-search absolute top-1/2 -translate-y-1/2 text-admin-muted pointer-events-none" :class="sz.searchIcon" />
               <input
                 ref="searchEl"
                 v-model="query"
                 type="text"
                 placeholder="Search..."
-                class="w-full rounded-md border-none ring-1 ring-gray-200 bg-gray-50/80 outline-none placeholder-gray-400 transition-colors focus:ring-indigo-300 focus:bg-white"
+                class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-accent-soft outline-none placeholder-admin-muted transition-colors focus:ring-indigo-300 focus:bg-admin-surface"
                 :class="sz.searchPad"
                 @input="handleInput"
                 @keydown="handleKeydown"
@@ -386,22 +386,22 @@ const sz = computed(() => {
                 i === highlightIndex
                   ? 'bg-indigo-50 text-indigo-700'
                   : isSelected(opt)
-                    ? 'bg-gray-50 text-gray-900'
-                    : 'text-gray-700 hover:bg-gray-50',
+                    ? 'bg-admin-accent-soft text-admin-fg'
+                    : 'text-admin-fg hover:bg-admin-accent-soft',
                 isSelected(opt) ? 'font-medium' : '',
               ]"
               @mousedown.prevent="selectOption(opt)"
             >
               <div class="flex items-center justify-between">
                 <span class="flex items-center gap-1.5">
-                  <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-gray-400 shrink-0" />
+                  <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-admin-muted shrink-0" />
                   {{ opt[labelKey] }}
                 </span>
                 <div v-if="isSelected(opt)" class="i-carbon-checkmark text-[10px] text-indigo-500" />
               </div>
-              <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-gray-400 mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
+              <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
             </div>
-            <div v-if="!filtered.length" class="px-3 py-2 text-gray-400 text-center">
+            <div v-if="!filtered.length" class="px-3 py-2 text-admin-muted text-center">
               No results
             </div>
           </div>
@@ -435,7 +435,7 @@ const sz = computed(() => {
             type="text"
             name="search"
             :placeholder="placeholder"
-            class="border-none outline-none bg-transparent text-sm text-gray-700 placeholder-gray-400 w-28 py-0.5"
+            class="border-none outline-none bg-transparent text-sm text-admin-fg placeholder-admin-muted w-28 py-0.5"
             @input="handleInput"
             @keydown="handleKeydown"
             @blur="handleBlur"
@@ -445,7 +445,7 @@ const sz = computed(() => {
           <Transition name="ss-dropdown">
             <div
               v-if="open && filtered.length > 0"
-              class="absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg z-40 p-1 max-h-48 overflow-y-auto"
+              class="absolute left-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-lg z-40 p-1 max-h-48 overflow-y-auto"
               :class="[secondaryKey ? 'w-75' : 'w-56', sz.dropdown]"
               style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04);"
             >
@@ -455,17 +455,17 @@ const sz = computed(() => {
                 class="rounded-md cursor-pointer transition-colors"
                 :class="[
                   secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
-                  i === highlightIndex ? 'bg-indigo-50 text-indigo-700' : 'text-gray-700 hover:bg-gray-50',
+                  i === highlightIndex ? 'bg-indigo-50 text-indigo-700' : 'text-admin-fg hover:bg-admin-accent-soft',
                 ]"
                 @mousedown.prevent="selectOption(opt)"
               >
                 <div class="flex items-center justify-between">
                   <span class="flex items-center gap-1.5">
-                    <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-gray-400 shrink-0" />
+                    <div v-if="iconKey && opt[iconKey]" :class="String(opt[iconKey])" class="text-admin-muted shrink-0" />
                     {{ opt[labelKey] }}
                   </span>
                 </div>
-                <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-gray-400 mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
+                <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
               </div>
             </div>
           </Transition>

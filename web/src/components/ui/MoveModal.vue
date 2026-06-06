@@ -56,15 +56,15 @@ watch(selectedSpace, async (space) => {
 <template>
   <BaseModal :title="title" @close="emit('close')">
     <div class="px-5 py-4 flex flex-col gap-3">
-      <p class="text-sm text-gray-600">Choose a destination:</p>
+      <p class="text-sm text-admin-muted">Choose a destination:</p>
 
       <div class="flex flex-col gap-2">
-        <label class="text-xs font-medium text-gray-500">Space</label>
+        <label class="text-xs font-medium text-admin-muted">Space</label>
         <SearchSelect v-model="selectedSpace" :options="spaces" placeholder="Select space..." />
       </div>
 
       <div class="flex flex-col gap-2">
-        <label class="text-xs font-medium text-gray-500">Category</label>
+        <label class="text-xs font-medium text-admin-muted">Category</label>
         <SearchSelect v-model="selectedCategory" :options="categories" placeholder="Select category..." :disabled="!selectedSpace" />
       </div>
     </div>

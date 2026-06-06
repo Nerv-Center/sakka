@@ -20,7 +20,7 @@ const { locale } = useLocale()
     :value="modelValue"
     :type="props.time ? 'datetime-local' : 'date'"
     :lang="locale || undefined"
-    class="text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300"
+    class="text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-indigo-300"
     @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
   >
 </template>

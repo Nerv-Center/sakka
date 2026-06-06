@@ -93,7 +93,7 @@ async function handleCreateCategory() {
   <BaseModal title="New Post" @close="emit('close')">
     <div class="px-5 py-4 flex flex-col gap-3">
       <template v-if="hasNoSpaces">
-        <p class="text-sm text-gray-500 py-4 text-center">
+        <p class="text-sm text-admin-muted py-4 text-center">
           No spaces yet.
           <router-link to="/spaces" class="text-indigo-500 hover:text-indigo-700" @click="emit('close')">
             Create a space
@@ -103,19 +103,19 @@ async function handleCreateCategory() {
       </template>
 
       <template v-else>
-        <p class="text-sm text-gray-600">Choose where to create your post:</p>
+        <p class="text-sm text-admin-muted">Choose where to create your post:</p>
 
         <div class="flex flex-col gap-2">
-          <label class="text-xs font-medium text-gray-500">Space</label>
+          <label class="text-xs font-medium text-admin-muted">Space</label>
           <SearchSelect v-model="selectedSpace" :options="spaces" placeholder="Select space..." />
         </div>
 
         <div class="flex flex-col gap-2">
           <div class="flex items-center gap-1">
-            <label class="text-xs font-medium text-gray-500">Category</label>
+            <label class="text-xs font-medium text-admin-muted">Category</label>
             <button
               v-if="selectedSpace && !showNewCategory"
-              class="p-0.5 text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer rounded hover:bg-gray-100 transition-colors"
+              class="p-0.5 text-admin-muted hover:text-indigo-500 bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
               title="New category"
               @click="showNewCategory = true"
             >
@@ -130,7 +130,7 @@ async function handleCreateCategory() {
               v-model="newCategoryName"
               type="text"
               placeholder="Category name..."
-              class="flex-1 px-2.5 py-1.5 text-sm rounded-md border border-gray-200 bg-white outline-none focus:border-indigo-400"
+              class="flex-1 px-2.5 py-1.5 text-sm rounded-md border border-admin-border bg-admin-surface outline-none focus:border-indigo-400"
               @keydown.enter="handleCreateCategory"
               @keydown.escape.stop="showNewCategory = false"
             >
@@ -140,7 +140,7 @@ async function handleCreateCategory() {
               @click="handleCreateCategory"
             >Add</button>
             <button
-              class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1"
+              class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1"
               @click="showNewCategory = false; newCategoryName = ''"
             >
               <div class="i-carbon-close text-sm"></div>

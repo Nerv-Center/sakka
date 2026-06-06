@@ -298,24 +298,24 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
   </BulkActionBar>
 
   <!-- Table -->
-  <div class="bg-white rounded-lg ring-1 ring-gray-200 overflow-hidden">
+  <div class="bg-admin-surface rounded-lg ring-1 ring-admin-border overflow-hidden">
 
     <!-- Tree controls (tree mode only) -->
-    <div v-if="showTree" class="flex items-center gap-3 px-4 py-2 border-b border-gray-100 text-xs">
+    <div v-if="showTree" class="flex items-center gap-3 px-4 py-2 border-b border-admin-border text-xs">
       <button
-        class="text-gray-500 hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
+        class="text-admin-muted hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
         @click="expandAll"
       >Expand all</button>
       <button
-        class="text-gray-500 hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
+        class="text-admin-muted hover:text-indigo-600 bg-transparent border-none cursor-pointer underline underline-offset-2"
         @click="collapseAll"
       >Collapse all</button>
-      <span class="text-gray-400">{{ posts.length }} pages · {{ rootCount }} root · {{ childCount }} children</span>
+      <span class="text-admin-muted">{{ posts.length }} pages · {{ rootCount }} root · {{ childCount }} children</span>
     </div>
 
     <table class="w-full text-sm">
       <thead>
-        <tr class="border-b border-gray-200 bg-gray-50">
+        <tr class="border-b border-admin-border bg-admin-accent-soft">
           <th class="py-2.5 px-3 w-8">
             <input
               type="checkbox"
@@ -325,48 +325,48 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             >
           </th>
           <th
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
+            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
             :class="showTree ? 'min-w-70' : 'w-[30%]'"
             @click="toggleSort('title')"
           >
             {{ showTree ? 'Page' : 'Title' }}
             <div v-if="sortBy === 'title'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
           <th
             v-if="isVisible('location')"
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
+            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
             @click="toggleSort('location')"
           >
             Location
             <div v-if="sortBy === 'location'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
           <th
             v-if="isVisible('modified')"
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
+            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
             @click="toggleSort('modified')"
           >
             Modified
             <div v-if="sortBy === 'modified'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
           <th
             v-if="isVisible('date')"
-            class="text-left py-2.5 px-4 font-medium text-gray-500 cursor-pointer select-none hover:text-gray-700 transition-colors whitespace-nowrap"
+            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
             @click="toggleSort('date')"
           >
             Published
             <div v-if="sortBy === 'date'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-indigo-500 text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-gray-300 text-[10px] ml-0.5 align-middle" />
+            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
-          <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-gray-500">Status</th>
-          <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-gray-500">Tags</th>
+          <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-admin-muted">Status</th>
+          <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-admin-muted">Tags</th>
           <th class="w-12">
             <!-- Column visibility dropdown -->
             <div class="relative">
               <button
-                class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+                class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
                 title="Toggle columns"
                 @click.stop="columnMenuOpen = !columnMenuOpen"
               >
@@ -374,13 +374,13 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               </button>
               <div
                 v-if="columnMenuOpen"
-                class="absolute right-0 top-full mt-1 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50 min-w-36"
+                class="absolute right-0 top-full mt-1 bg-admin-surface rounded-lg shadow-lg border border-admin-border py-1 z-50 min-w-36"
                 @click.stop
               >
                 <label
                   v-for="col in COLUMNS"
                   :key="col.key"
-                  class="flex items-center gap-2 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 cursor-pointer select-none"
+                  class="flex items-center gap-2 px-3 py-1.5 text-xs text-admin-muted hover:bg-admin-accent-soft cursor-pointer select-none"
                   :class="col.key === 'title' ? 'opacity-50 cursor-not-allowed' : ''"
                 >
                   <input
@@ -400,7 +400,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
       <tbody>
         <template v-for="post in sortedPosts" :key="postKey(post)">
         <tr
-          class="border-b border-gray-100 hover:bg-gray-50 transition-colors group"
+          class="border-b border-admin-border hover:bg-admin-accent-soft transition-colors group"
           :class="[
             selected.has(postKey(post)) ? 'bg-indigo-50/50' : '',
             editingKey === postKey(post) ? 'bg-indigo-50/30' : '',
@@ -422,23 +422,23 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               <template v-if="treeRowMap.has(postKey(post))">
                 <template v-for="(showPipe, gi) in treeRowMap.get(postKey(post))!.guides" :key="'g' + gi">
                   <div class="w-5 shrink-0 self-stretch relative">
-                    <div v-if="showPipe" class="absolute left-2.5 top-0 bottom-0 w-px bg-gray-200" />
+                    <div v-if="showPipe" class="absolute left-2.5 top-0 bottom-0 w-px bg-admin-border" />
                   </div>
                 </template>
 
                 <!-- Current level connector -->
                 <div v-if="treeRowMap.get(postKey(post))!.depth > 0" class="w-5 shrink-0 self-stretch relative">
                   <div
-                    class="absolute left-2.5 top-0 w-px bg-gray-200"
+                    class="absolute left-2.5 top-0 w-px bg-admin-border"
                     :class="treeRowMap.get(postKey(post))!.isLastChild ? 'h-1/2' : 'h-full'"
                   />
-                  <div class="absolute left-2.5 top-1/2 w-2.5 h-px bg-gray-200" />
+                  <div class="absolute left-2.5 top-1/2 w-2.5 h-px bg-admin-border" />
                 </div>
 
                 <!-- Expand/collapse toggle or leaf spacer -->
                 <button
                   v-if="treeRowMap.get(postKey(post))!.hasChildren"
-                  class="w-5 h-5 flex items-center justify-center rounded cursor-pointer border-none bg-transparent text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors shrink-0 mr-1"
+                  class="w-5 h-5 flex items-center justify-center rounded cursor-pointer border-none bg-transparent text-admin-muted hover:bg-admin-accent-soft hover:text-admin-fg transition-colors shrink-0 mr-1"
                   @click.stop="toggleExpand(post)"
                 >
                   <div
@@ -451,17 +451,17 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
                 <!-- Page icon -->
                 <div
                   class="i-carbon-document text-xs shrink-0 mr-2"
-                  :class="treeRowMap.get(postKey(post))!.hasChildren ? 'text-indigo-400' : 'text-gray-300'"
+                  :class="treeRowMap.get(postKey(post))!.hasChildren ? 'text-indigo-400' : 'text-admin-muted'"
                 />
               </template>
 
               <!-- Title content (tree mode) -->
               <div class="min-w-0">
                 <button
-                  class="text-left font-medium text-gray-900 hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0 truncate block max-w-md"
+                  class="text-left font-medium text-admin-fg hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0 truncate block max-w-md"
                   @click="emit('open', post)"
                 >{{ post.title }}</button>
-                <div v-if="post.summary" class="text-xs text-gray-400 mt-0.5 truncate max-w-lg">
+                <div v-if="post.summary" class="text-xs text-admin-muted mt-0.5 truncate max-w-lg">
                   {{ post.summary }}
                 </div>
               </div>
@@ -470,19 +470,19 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             <!-- Title content (flat mode) -->
             <template v-else>
               <button
-                class="text-left font-medium text-gray-900 hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0"
+                class="text-left font-medium text-admin-fg hover:text-indigo-600 transition-colors bg-transparent border-none cursor-pointer p-0"
                 @click="emit('open', post)"
               >
                 {{ post.title }}
               </button>
-              <div v-if="post.summary" class="text-xs text-gray-400 mt-0.5 truncate max-w-80">
+              <div v-if="post.summary" class="text-xs text-admin-muted mt-0.5 truncate max-w-80">
                 {{ post.summary }}
               </div>
             </template>
           </td>
 
           <td v-if="isVisible('location')" class="py-2.5 px-4">
-            <div class="font-mono text-xs text-gray-500">{{ post.space }}/{{ post.category }}</div>
+            <div class="font-mono text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
             <Badge
               v-if="spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
               :variant="spaceTypeMap[post.space]"
@@ -490,10 +490,10 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               class="mt-0.5"
             >{{ spaceTypeMap[post.space] }}</Badge>
           </td>
-          <td v-if="isVisible('modified')" class="py-2.5 px-4 text-gray-500">
+          <td v-if="isVisible('modified')" class="py-2.5 px-4 text-admin-muted">
             {{ post.modified && post.modified > 0 ? formatDate(new Date(post.modified).toISOString().slice(0, 10)) : '—' }}
           </td>
-          <td v-if="isVisible('date')" class="py-2.5 px-4 text-gray-500">
+          <td v-if="isVisible('date')" class="py-2.5 px-4 text-admin-muted">
             {{ post.draft ? '—' : formatDate(post.date) }}
           </td>
           <td v-if="isVisible('status')" class="py-2.5 px-4">
@@ -503,7 +503,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               >{{ post.draft ? 'Draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'Scheduled' : 'Published' }}</Badge>
               <Badge v-if="post.sticky" variant="pinned" size="xs" title="Pinned">Pinned</Badge>
               <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs" title="Unlisted">Unlisted</Badge>
-              <span v-if="post.license" class="inline-flex items-center gap-0.5 text-[10px] text-gray-400" :title="post.license">
+              <span v-if="post.license" class="inline-flex items-center gap-0.5 text-[10px] text-admin-muted" :title="post.license">
                 <div class="i-carbon-license text-[10px]"></div>
                 {{ licenseName(post.license) }}
               </span>
@@ -519,7 +519,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
                   ? 'bg-teal-100 text-teal-700'
                   : excludeTags.includes(tag)
                     ? 'bg-red-100 text-red-700'
-                    : 'bg-gray-100 text-gray-600 hover:bg-teal-50 hover:text-teal-600'"
+                    : 'bg-admin-accent-soft text-admin-muted hover:bg-teal-50 hover:text-teal-600'"
                 @click="emit('toggle-include-tag', tag)"
               >
                 {{ tag }}
@@ -529,7 +529,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
           <td class="py-2.5 px-4 text-right">
             <div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
-                class="text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-100 transition-colors"
+                class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
                 :class="editingKey === postKey(post) ? 'text-indigo-500 bg-indigo-50 opacity-100!' : ''"
                 @click="editingKey === postKey(post) ? editingKey = null : startQuickEdit(post)"
                 title="Quick edit"
@@ -537,14 +537,14 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
                 <div class="i-carbon-edit text-sm"></div>
               </button>
               <button
-                class="text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"
+                class="text-admin-muted hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"
                 @click.stop="emit('move', [post])"
                 title="Move"
               >
                 <div class="i-carbon-move text-sm"></div>
               </button>
               <button
-                class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
                 @click.stop="emit('delete', [post])"
                 title="Move to Trash"
               >

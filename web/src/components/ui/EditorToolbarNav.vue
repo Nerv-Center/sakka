@@ -22,14 +22,14 @@ const router = useRouter()
 
 <template>
   <button
-    class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
+    class="text-sm text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-admin-accent-soft transition-colors"
     @click="router.push(backTo)"
   >
     <div class="i-carbon-arrow-left text-base"></div>
     {{ backLabel }}
   </button>
-  <span class="text-sm font-semibold text-gray-900">{{ title }}</span>
-  <span v-if="badge" class="text-xs text-gray-400 flex items-center gap-1">
+  <span class="text-sm font-semibold text-admin-fg">{{ title }}</span>
+  <span v-if="badge" class="text-xs text-admin-muted flex items-center gap-1">
     <div v-if="badgeIcon" :class="badgeIcon" class="text-sm"></div>
     {{ badge }}
   </span>

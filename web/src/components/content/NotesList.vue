@@ -26,37 +26,37 @@ const sorted = computed(() =>
 </script>
 
 <template>
-  <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+  <div class="bg-admin-surface rounded-lg border border-admin-border overflow-hidden">
     <EmptyState v-if="sorted.length === 0" compact>No notes yet.</EmptyState>
-    <div v-else class="divide-y divide-gray-100">
+    <div v-else class="divide-y divide-admin-border">
       <div
         v-for="post in sorted"
         :key="`${post.space}/${post.category}/${post.slug}`"
-        class="flex items-center gap-4 py-2.5 px-4 hover:bg-gray-50 transition-colors group"
+        class="flex items-center gap-4 py-2.5 px-4 hover:bg-admin-accent-soft transition-colors group"
       >
-        <time class="text-xs text-gray-400 tabular-nums shrink-0 w-24">{{ formatDate(post.date) }}</time>
+        <time class="text-xs text-admin-muted tabular-nums shrink-0 w-24">{{ formatDate(post.date) }}</time>
         <button
           class="text-left flex-1 min-w-0 bg-transparent border-none cursor-pointer p-0"
           @click="emit('open', post)"
         >
-          <div class="font-medium text-gray-900 hover:text-indigo-600 transition-colors truncate">
+          <div class="font-medium text-admin-fg hover:text-indigo-600 transition-colors truncate">
             {{ post.title }}
           </div>
-          <div v-if="post.summary" class="text-xs text-gray-400 truncate max-w-lg">
+          <div v-if="post.summary" class="text-xs text-admin-muted truncate max-w-lg">
             {{ post.summary }}
           </div>
         </button>
         <Badge v-if="post.draft" variant="draft" size="xs" class="shrink-0">Draft</Badge>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button
-            class="text-gray-400 hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"
+            class="text-admin-muted hover:text-indigo-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-indigo-50 transition-colors"
             title="Move"
             @click.stop="emit('move', [post])"
           >
             <div class="i-carbon-move text-sm"></div>
           </button>
           <button
-            class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+            class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
             title="Move to Trash"
             @click.stop="emit('delete', [post])"
           >

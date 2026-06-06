@@ -93,31 +93,31 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 <template>
   <tr>
     <td colspan="7" class="p-0">
-      <div class="px-5 py-3 bg-gray-50/80 border-l-2 border-indigo-400 space-y-3">
+      <div class="px-5 py-3 bg-admin-accent-soft border-l-2 border-indigo-400 space-y-3">
         <!-- Row 1: Title + Summary -->
         <div class="flex gap-3">
           <div class="flex-1 flex flex-col gap-1">
-            <label class="text-xs font-medium text-gray-500">Title</label>
+            <label class="text-xs font-medium text-admin-muted">Title</label>
             <input
               v-model="editTitle"
               type="text"
-              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300"
+              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-indigo-300"
             >
           </div>
           <div class="flex-1 flex flex-col gap-1">
-            <label class="text-xs font-medium text-gray-500">Summary</label>
+            <label class="text-xs font-medium text-admin-muted">Summary</label>
             <input
               v-model="editSummary"
               type="text"
               placeholder="Short summary..."
-              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300 placeholder:text-gray-300"
+              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-indigo-300 placeholder:text-admin-muted"
             >
           </div>
         </div>
 
         <!-- Row 2: Tags -->
         <div class="flex flex-col gap-1">
-          <label class="text-xs font-medium text-gray-500">Tags</label>
+          <label class="text-xs font-medium text-admin-muted">Tags</label>
           <SearchSelect
             v-model="editTags"
             :options="allTags"
@@ -133,22 +133,22 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
         <!-- Row 3: Date + Toggles + Actions -->
         <div class="flex items-end gap-4">
           <div class="flex flex-col gap-1">
-            <label class="text-xs font-medium text-gray-500">Date</label>
+            <label class="text-xs font-medium text-admin-muted">Date</label>
             <DateInput v-model="editDate" />
           </div>
 
           <div class="flex items-center gap-2">
-            <label class="text-xs font-medium text-gray-500">Draft</label>
+            <label class="text-xs font-medium text-admin-muted">Draft</label>
             <ToggleSwitch v-model="editDraft" color="amber" />
           </div>
 
           <div class="flex items-center gap-2">
-            <label class="text-xs font-medium text-gray-500">Sticky</label>
+            <label class="text-xs font-medium text-admin-muted">Sticky</label>
             <ToggleSwitch v-model="editSticky" />
           </div>
 
           <div class="flex flex-col gap-1 w-48">
-            <label class="text-xs font-medium text-gray-500">License</label>
+            <label class="text-xs font-medium text-admin-muted">License</label>
             <LicensePicker v-model="editLicense" size="small" placeholder="Site default" />
           </div>
 

@@ -45,12 +45,12 @@ function isRowSelected(row: T): boolean {
 <template>
   <div class="table-card">
     <!-- Header slot (legacy) -->
-    <div v-if="$slots.header" class="px-4 py-2.5 border-b border-gray-100">
+    <div v-if="$slots.header" class="px-4 py-2.5 border-b border-admin-border">
       <slot name="header" />
     </div>
 
     <!-- Toolbar slot (hosts DataTableToolbar) -->
-    <div v-if="$slots.toolbar" class="px-4 py-3 border-b border-gray-100">
+    <div v-if="$slots.toolbar" class="px-4 py-3 border-b border-admin-border">
       <slot name="toolbar" />
     </div>
 
@@ -63,7 +63,7 @@ function isRowSelected(row: T): boolean {
               <th v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
                 <input
                   type="checkbox"
-                  class="rounded border-gray-300"
+                  class="rounded border-admin-border"
                   :checked="allSelected"
                   :indeterminate="someSelected"
                   @change="$emit('selectAll')"
@@ -72,8 +72,8 @@ function isRowSelected(row: T): boolean {
               <th
                 v-for="col in columns"
                 :key="col.key"
-                class="text-left text-[11px] font-semibold text-gray-400 uppercase tracking-wide px-4 py-2.5 border-b border-gray-100"
-                :class="col.sortable !== false && 'cursor-pointer hover:text-gray-600 select-none'"
+                class="text-left text-[11px] font-semibold text-admin-muted uppercase tracking-wide px-4 py-2.5 border-b border-admin-border"
+                :class="col.sortable !== false && 'cursor-pointer hover:text-admin-fg select-none'"
                 @click="col.sortable !== false && $emit('sort', col.key)"
               >
                 <span class="flex items-center gap-1">
@@ -86,16 +86,16 @@ function isRowSelected(row: T): boolean {
               </th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-gray-50">
+          <tbody class="divide-y divide-admin-border">
             <tr
               v-for="(row, i) in rows"
               :key="i"
-              class="hover:bg-gray-50 transition-colors"
+              class="hover:bg-admin-accent-soft transition-colors"
             >
               <td v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
                 <input
                   type="checkbox"
-                  class="rounded border-gray-300"
+                  class="rounded border-admin-border"
                   :checked="isRowSelected(row)"
                   @change="$emit('select', row)"
                 />
@@ -105,7 +105,7 @@ function isRowSelected(row: T): boolean {
             <tr v-if="rows.length === 0">
               <td :colspan="columns.length + (selectable ? 1 : 0)" class="py-8 text-center">
                 <slot name="empty">
-                  <span class="text-sm text-gray-400">No data.</span>
+                  <span class="text-sm text-admin-muted">No data.</span>
                 </slot>
               </td>
             </tr>
@@ -117,10 +117,10 @@ function isRowSelected(row: T): boolean {
     <!-- ══ Mobile: card list ══ -->
     <template v-else>
       <!-- Sort bar -->
-      <div class="px-3 py-2.5 flex items-center gap-2 text-xs text-gray-500 border-b border-gray-100">
+      <div class="px-3 py-2.5 flex items-center gap-2 text-xs text-admin-muted border-b border-admin-border">
         <span>Sort by</span>
         <select
-          class="text-xs py-1 px-2 rounded-md ring-1 ring-gray-200 border-none bg-white text-gray-700 cursor-pointer"
+          class="text-xs py-1 px-2 rounded-md ring-1 ring-admin-border border-none bg-admin-surface text-admin-fg cursor-pointer"
           :value="sort?.column ?? ''"
           @change="onMobileSortChange"
         >
@@ -162,7 +162,7 @@ function isRowSelected(row: T): boolean {
         <!-- Empty state -->
         <div v-if="rows.length === 0" class="py-8 text-center">
           <slot name="empty">
-            <span class="text-sm text-gray-400">No data.</span>
+            <span class="text-sm text-admin-muted">No data.</span>
           </slot>
         </div>
       </div>
@@ -171,19 +171,19 @@ function isRowSelected(row: T): boolean {
     <!-- Footer: pagination (shared) -->
     <div
       v-if="totalPages != null && totalPages > 1"
-      class="px-4 py-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400"
+      class="px-4 py-2 border-t border-admin-border flex items-center justify-between text-xs text-admin-muted"
     >
       <span v-if="totalCount != null">{{ totalCount }} total</span>
       <span v-else />
       <div class="flex items-center gap-2">
         <button
-          class="px-2 py-1 rounded border-none ring-1 ring-gray-200 disabled:opacity-30 cursor-pointer bg-white hover:bg-gray-50"
+          class="px-2 py-1 rounded border-none ring-1 ring-admin-border disabled:opacity-30 cursor-pointer bg-admin-surface hover:bg-admin-accent-soft"
           :disabled="!hasPrev"
           @click="$emit('prevPage')"
         >&larr;</button>
         <span>{{ (page ?? 0) + 1 }} / {{ totalPages }}</span>
         <button
-          class="px-2 py-1 rounded border-none ring-1 ring-gray-200 disabled:opacity-30 cursor-pointer bg-white hover:bg-gray-50"
+          class="px-2 py-1 rounded border-none ring-1 ring-admin-border disabled:opacity-30 cursor-pointer bg-admin-surface hover:bg-admin-accent-soft"
           :disabled="!hasNext"
           @click="$emit('nextPage')"
         >&rarr;</button>

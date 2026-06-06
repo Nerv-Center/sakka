@@ -50,17 +50,17 @@ function handleSelect(val: string) {
     />
 
     <template v-if="size === 'medium'">
-      <p class="text-xs text-gray-400 mt-1.5 leading-relaxed">
+      <p class="text-xs text-admin-muted mt-1.5 leading-relaxed">
         {{ description }}
       </p>
 
       <div v-if="isCustom" class="mt-2">
-        <label class="text-xs font-medium text-gray-500 mb-1 block">Custom License</label>
+        <label class="text-xs font-medium text-admin-muted mb-1 block">Custom License</label>
         <input
           type="text"
           :value="modelValue"
           placeholder="e.g. MIT, Apache-2.0"
-          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-gray-700 outline-none focus:border-indigo-300 placeholder:text-gray-300"
+          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-indigo-300 placeholder:text-admin-muted"
           @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
         />
       </div>

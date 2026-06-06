@@ -41,9 +41,9 @@ function onKeydown(e: KeyboardEvent) {
       @click="onOverlayClick"
       @keydown="onKeydown"
     >
-      <div class="bg-white rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden" :class="maxWidthClass" @click.stop>
-        <div class="flex items-center gap-3 px-4 py-3 border-b border-gray-100 shrink-0">
-          <span class="text-sm font-semibold text-gray-800 shrink-0">{{ title }}</span>
+      <div class="bg-admin-surface rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col overflow-hidden" :class="maxWidthClass" @click.stop>
+        <div class="flex items-center gap-3 px-4 py-3 border-b border-admin-border shrink-0">
+          <span class="text-sm font-semibold text-admin-fg shrink-0">{{ title }}</span>
           <!-- Optional centered action area — consumers (e.g. settings)
                can slot a search input here so it lives in the chrome
                instead of competing with content. Empty by default; the
@@ -52,7 +52,7 @@ function onKeydown(e: KeyboardEvent) {
             <slot name="header" />
           </div>
           <button
-            class="w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 bg-transparent border-none cursor-pointer transition-colors shrink-0"
+            class="w-6 h-6 flex items-center justify-center rounded text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft bg-transparent border-none cursor-pointer transition-colors shrink-0"
             @click="emit('close')"
           >
             <div class="i-carbon-close text-sm"></div>

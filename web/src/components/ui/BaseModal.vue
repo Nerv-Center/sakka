@@ -29,16 +29,16 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 
       <!-- Modal -->
       <div
-        class="relative bg-white rounded-lg shadow-xl flex flex-col"
+        class="relative bg-admin-surface rounded-lg shadow-xl flex flex-col"
         :style="{ width, maxHeight }"
       >
         <!-- Header -->
-        <div class="px-5 py-4 border-b border-gray-200 flex items-center gap-3 shrink-0">
-          <h2 class="text-sm font-semibold text-gray-900">{{ title }}</h2>
+        <div class="px-5 py-4 border-b border-admin-border flex items-center gap-3 shrink-0">
+          <h2 class="text-sm font-semibold text-admin-fg">{{ title }}</h2>
           <div class="flex-1"></div>
           <slot name="header-actions" />
           <button
-            class="text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer p-1"
+            class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1"
             @click="emit('close')"
           >
             <div class="i-carbon-close text-lg"></div>
@@ -49,7 +49,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
         <slot />
 
         <!-- Footer (standard button bar, only rendered when slot provided) -->
-        <div v-if="$slots.footer" class="px-5 py-3 border-t border-gray-100 flex justify-end gap-2 shrink-0">
+        <div v-if="$slots.footer" class="px-5 py-3 border-t border-admin-border flex justify-end gap-2 shrink-0">
           <slot name="footer" />
         </div>
       </div>

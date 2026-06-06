@@ -156,7 +156,7 @@ const sz = computed(() => {
 <template>
   <!-- ══ Chip mode (inside FilterSheet) ══ -->
   <div v-if="inSheet" class="w-full">
-    <div class="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">{{ placeholder }}</div>
+    <div class="text-[11px] font-semibold text-admin-muted uppercase tracking-wide mb-1.5">{{ placeholder }}</div>
     <div class="flex flex-wrap gap-1.5">
       <button
         v-for="opt in options"
@@ -165,12 +165,12 @@ const sz = computed(() => {
         class="px-2.5 py-1.5 rounded-full text-xs ring-1 cursor-pointer transition-colors"
         :class="opt.value === modelValue
           ? 'bg-indigo-50 ring-indigo-300 text-indigo-700 font-medium'
-          : 'bg-white ring-gray-200 text-gray-600 hover:ring-gray-300 hover:bg-gray-50'"
+          : 'bg-admin-surface ring-admin-border text-admin-muted hover:ring-admin-border hover:bg-admin-accent-soft'"
         @click="select(opt)"
       >{{ opt.label }}</button>
     </div>
     <!-- Footer (e.g. custom date range) -->
-    <div v-if="$slots.footer" class="mt-2.5 pt-2 border-t border-gray-100">
+    <div v-if="$slots.footer" class="mt-2.5 pt-2 border-t border-admin-border">
       <slot name="footer" />
     </div>
   </div>
@@ -188,24 +188,24 @@ const sz = computed(() => {
     >
       <div
         v-if="selectedIcon"
-        :class="[selectedIcon, sz.icon, hasValue ? 'text-indigo-400' : 'text-gray-400']"
+        :class="[selectedIcon, sz.icon, hasValue ? 'text-indigo-400' : 'text-admin-muted']"
         class="shrink-0"
       />
-      <span :class="hasValue ? 'text-gray-700' : 'text-gray-400'">
+      <span :class="hasValue ? 'text-admin-fg' : 'text-admin-muted'">
         {{ selectedLabel || placeholder }}
       </span>
       <span
         v-if="showClear"
         role="button"
         tabindex="-1"
-        class="shrink-0 inline-flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+        class="shrink-0 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft transition-colors"
         :class="sz.clear"
         title="Clear"
         @click="clear"
         @mousedown.prevent
       >&times;</span>
       <div
-        class="i-carbon-chevron-down text-gray-400 shrink-0 transition-transform duration-150"
+        class="i-carbon-chevron-down text-admin-muted shrink-0 transition-transform duration-150"
         :class="[sz.chevron, open ? 'rotate-180' : '']"
       />
     </button>
@@ -213,7 +213,7 @@ const sz = computed(() => {
     <Transition name="os-dropdown">
       <div
         v-if="open"
-        class="absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg z-50 p-1 min-w-full w-max"
+        class="absolute left-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-lg z-50 p-1 min-w-full w-max"
         :class="sz.dropdown"
         style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04);"
       >
@@ -225,7 +225,7 @@ const sz = computed(() => {
             sz.optionPad,
             i === highlightIndex
               ? 'bg-indigo-50 text-indigo-700'
-              : 'text-gray-700 hover:bg-gray-50',
+              : 'text-admin-fg hover:bg-admin-accent-soft',
           ]"
           @mousedown.prevent="select(opt)"
         >
@@ -235,7 +235,7 @@ const sz = computed(() => {
               sz.radio,
               opt.value === modelValue
                 ? 'i-carbon-radio-button-checked text-indigo-500'
-                : 'i-carbon-radio-button text-gray-400',
+                : 'i-carbon-radio-button text-admin-muted',
             ]"
           />
           <span :class="opt.value === modelValue ? 'font-medium' : ''">{{ opt.label }}</span>
@@ -243,7 +243,7 @@ const sz = computed(() => {
 
         <!-- Footer slot (e.g. custom date range) -->
         <template v-if="$slots.footer">
-          <div class="border-t border-gray-100 mt-1 pt-1">
+          <div class="border-t border-admin-border mt-1 pt-1">
             <div class="px-2.5 pb-1">
               <slot name="footer" />
             </div>

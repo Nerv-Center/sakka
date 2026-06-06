@@ -49,33 +49,33 @@ const chevronSize = {
 <template>
   <div
     :class="[
-      flush ? '' : 'bg-white border border-gray-200 rounded-lg overflow-hidden',
+      flush ? '' : 'bg-admin-surface border border-admin-border rounded-lg overflow-hidden',
       disabled && 'opacity-50 pointer-events-none',
     ]"
   >
     <button
-      class="w-full flex items-center text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/40 focus-visible:rounded-md"
+      class="w-full flex items-center text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-admin-accent-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/40 focus-visible:rounded-md"
       :class="triggerPadding[size]"
       :disabled="disabled"
       @click="toggle"
     >
       <div
-        class="i-carbon-chevron-right text-gray-400 transition-transform duration-150 shrink-0"
+        class="i-carbon-chevron-right text-admin-muted transition-transform duration-150 shrink-0"
         :class="[chevronSize[size], open && 'rotate-90']"
       />
       <!-- Icon slot -->
       <slot name="icon" />
-      <span class="font-medium text-gray-700">{{ title }}</span>
+      <span class="font-medium text-admin-fg">{{ title }}</span>
       <!-- Right side: subtitle, badge, or actions -->
       <span class="ml-auto flex items-center gap-2">
         <slot name="header-right">
-          <span v-if="subtitle" class="text-xs text-gray-400">{{ subtitle }}</span>
+          <span v-if="subtitle" class="text-xs text-admin-muted">{{ subtitle }}</span>
         </slot>
       </span>
     </button>
     <div
       v-if="open"
-      class="border-t border-gray-100"
+      class="border-t border-admin-border"
       :class="bodyPadding[size]"
     >
       <slot />

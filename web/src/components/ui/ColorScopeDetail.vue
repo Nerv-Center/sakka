@@ -20,13 +20,13 @@ defineEmits<{
     >
       <span>&#8249;</span> Colors
     </button>
-    <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-3">{{ groupLabel }}</h3>
+    <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ groupLabel }}</h3>
     <div class="flex flex-col gap-3">
       <div v-for="color in colors" :key="color.name">
         <div class="flex items-center gap-2 mb-1">
           <div
             :style="{ backgroundColor: color.value }"
-            class="w-7 h-7 rounded-md border border-gray-300 cursor-pointer shrink-0"
+            class="w-7 h-7 rounded-md border border-admin-border cursor-pointer shrink-0"
             @click="$emit('open-picker', color.name, $event)"
           />
           <span class="text-xs font-medium flex-1">{{ color.label }}</span>
@@ -36,10 +36,10 @@ defineEmits<{
             v-if="!readOnly"
             type="text"
             :value="color.value"
-            class="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+            class="w-full px-1.5 py-1 text-[11px] font-mono rounded border border-admin-border bg-admin-surface outline-none focus:border-indigo-400"
             @change="$emit('change', color.name, ($event.target as HTMLInputElement).value)"
           />
-          <span v-else class="text-[11px] font-mono text-gray-400">{{ color.value }}</span>
+          <span v-else class="text-[11px] font-mono text-admin-muted">{{ color.value }}</span>
         </div>
       </div>
     </div>

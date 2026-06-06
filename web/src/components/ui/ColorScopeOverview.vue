@@ -22,14 +22,14 @@ defineEmits<{ select: [groupName: string] }>()
     >
       <div class="flex items-center justify-between mb-1.5">
         <span class="text-xs font-semibold">{{ group.label }}</span>
-        <span class="text-[10px] text-gray-400">{{ group.colors.length }} color{{ group.colors.length !== 1 ? 's' : '' }} &#8250;</span>
+        <span class="text-[10px] text-admin-muted">{{ group.colors.length }} color{{ group.colors.length !== 1 ? 's' : '' }} &#8250;</span>
       </div>
       <div class="flex gap-1 flex-wrap">
         <div
           v-for="color in group.colors"
           :key="color.name"
           :style="{ backgroundColor: color.value }"
-          class="w-5 h-5 rounded border border-gray-300"
+          class="w-5 h-5 rounded border border-admin-border"
           :title="color.label"
         />
       </div>
