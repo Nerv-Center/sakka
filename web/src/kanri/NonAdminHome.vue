@@ -11,7 +11,6 @@ function handleOpenSpace(slug: string) {
 </script>
 
 <template>
-  <div class="bg-admin-bg text-admin-fg min-h-screen">
-    <HomePanel @open-space="handleOpenSpace" />
-  </div>
+  <!-- Renders inside the shell surface (HybridShell provides bg + scroll). -->
+  <HomePanel @open-space="handleOpenSpace" />
 </template>

@@ -35,7 +35,7 @@ const roleChip = computed(() => {
   return isAdmin.value ? 'site admin' : null
 })
 
-function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/kanri') }
+function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/home') }
 function goSpace(slug: string) { router.push(spaceViewPath(slug, 'overview')) }
 function goSettings() { router.push('/admin/settings') }
 
@@ -68,7 +68,7 @@ const jumpItems = computed<JumpItem[]>(() => {
         items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'the house', go: () => { closeLauncher(); router.push(v.path) } })
   // Account pages (profile, MFA) carry no domain tabs; still let the launcher
   // reach the house. Admins get the full house views; non-admins — whose house
-  // views are all admin-only — get a single Home entry to their /kanri landing.
+  // views are all admin-only — get a single Home entry to their /home landing.
   if (!shell.value.tabs.length) {
     if (isAdmin.value) {
       for (const d of HOUSE_DOMAINS)
@@ -76,7 +76,7 @@ const jumpItems = computed<JumpItem[]>(() => {
           for (const v of g.views)
             items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'the house', go: () => { closeLauncher(); router.push(v.path) } })
     } else {
-      items.push({ kind: 'house', id: 'home', label: 'Home', hint: 'the house', go: () => { closeLauncher(); router.push('/kanri') } })
+      items.push({ kind: 'house', id: 'home', label: 'Home', hint: 'the house', go: () => { closeLauncher(); router.push('/home') } })
     }
   }
   for (const s of spaces.value)
