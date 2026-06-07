@@ -22,7 +22,7 @@ defineProps<{ space: SpaceInfo; canManage: boolean }>()
         Theme, visibility, and deletion are managed by a site admin in the site console.
       </p>
     </template>
-    <p v-else class="muted" data-testid="ng-settings-readonly">
+    <p v-else class="muted" data-testid="kanri-settings-readonly">
       Settings for this space are managed by a space admin.
     </p>
   </div>

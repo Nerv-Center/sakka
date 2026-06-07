@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { ref, computed, watch, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { SpaceInfo } from '@/api/types'
+import { listSpaces, getMySpacePermission } from '@/api/client'
+import { useAuth } from '@/composables/useAuth'
+import { spaceViewPath } from './shell-nav-map'
+import OverviewPanel from './panels/OverviewPanel.vue'
+import PostsPanel from './panels/PostsPanel.vue'
+import MediaPanel from './panels/MediaPanel.vue'
+import WritePanel from './panels/WritePanel.vue'
+import SettingsPanel from './panels/SettingsPanel.vue'
+
+const route = useRoute()
+const router = useRouter()
+const { isAdmin } = useAuth()
+const slug = computed(() => route.params.space as string)
+const view = computed(() => (route.params.view as string) || 'overview')
+
+const space = ref<SpaceInfo | null>(null)
+const perm = ref<{ role: string | null; can_write: boolean } | null>(null)
+const loading = ref(true)
+
+let loadSeq = 0
+async function load() {
+  const seq = ++loadSeq
+  const currentSlug = slug.value
+  loading.value = true
+  try {
+    const all = await listSpaces()
+    if (seq !== loadSeq) return   // slug changed while we were awaiting
+    space.value = all.find(s => s.slug === currentSlug) ?? null
+    const p = space.value ? await getMySpacePermission(currentSlug).catch(() => null) : null
+    if (seq !== loadSeq) return   // slug changed before the perm fetch resolved
+    perm.value = p
+  } finally {
+    if (seq === loadSeq) loading.value = false
+  }
+}
+onMounted(load)
+watch(slug, load)
+
+const canWrite = computed(() => !!perm.value?.can_write || isAdmin.value)
+const canManage = computed(() => perm.value?.role === 'space-admin' || isAdmin.value)
+
+function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
+</script>
+
+<template>
+  <div v-if="loading" class="sv-state">Loading…</div>
+  <div v-else-if="!space" class="sv-state">
+    <p>Space not found, or you don't have access.</p>
+    <RouterLink to="/kanri" class="sv-home">Back home</RouterLink>
+  </div>
+  <template v-else>
+    <OverviewPanel v-if="view === 'overview'" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />
+    <PostsPanel    v-else-if="view === 'posts'"    :scope="space" :can-write="canWrite" />
+    <MediaPanel    v-else-if="view === 'media'"    :scope="space" />
+    <WritePanel    v-else-if="view === 'write'"    :space="space" />
+    <SettingsPanel v-else-if="view === 'settings'" :space="space" :can-manage="canManage" />
+    <div v-else class="sv-state">Unknown view.</div>
+  </template>
+</template>
+
+<style scoped>
+.sv-state { padding: 40px 28px; color: var(--admin-muted); }
+.sv-home { color: var(--admin-accent); }
+</style>

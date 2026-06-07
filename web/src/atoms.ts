@@ -28,7 +28,6 @@ export const atoms: Atom[] = [
     ownScroll: true,
     views: {
       admin: () => import('@/pages/ContentPage.vue'),
-      editor: () => import('@/pages/editor-views/PostsEditorView.vue'),
     },
   },
   {
@@ -40,7 +39,6 @@ export const atoms: Atom[] = [
     ownScroll: true,
     views: {
       admin: () => import('@/pages/MediaPage.vue'),
-      editor: () => import('@/pages/editor-views/MediaEditorView.vue'),
     },
   },
   {
@@ -76,7 +74,6 @@ export const atoms: Atom[] = [
     ownScroll: true,
     views: {
       admin: () => import('@/pages/TrashPage.vue'),
-      editor: () => import('@/pages/editor-views/TrashEditorView.vue'),
     },
   },
   {

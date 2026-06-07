@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { listAllPosts, listSpaces, listTags, deletePost, movePost, updatePost } from '@/api/client'
+import { listReadablePosts, listSpaces, listTags, deletePost, movePost, updatePost } from '@/api/client'
 import type { PostEntry, SpaceInfo, TagInfo, UpdatePost } from '@/api/types'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { useSpaceRole } from '@/composables/useSpaceRole'
@@ -40,7 +40,7 @@ const excludeTags = ref<string[]>([])
 const showTagFilter = ref(false)
 
 const { loading } = usePageLoad(async () => {
-  const [p, s, t] = await Promise.all([listAllPosts(), listSpaces(), listTags()])
+  const [p, s, t] = await Promise.all([listReadablePosts(), listSpaces(), listTags()])
   posts.value = p
   spaces.value = s
   allTags.value = t

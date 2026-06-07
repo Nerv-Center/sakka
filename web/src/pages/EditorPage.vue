@@ -82,18 +82,15 @@ const route = useRoute()
 const router = useRouter()
 
 // --- Back navigation ---
-// Returns to the user's bundle landing instead of a hardcoded /posts —
-// editors land back in editor bundle, admins in admin bundle.
+// The editor opens from within a space (or the house "New post"). Back returns
+// to that space's Posts view in the scope-primary shell; with no space, fall
+// back to the user's home (/kanri for contributors, /admin/posts for admins).
 import { useAuth as _useAuthForBack } from '@/composables/useAuth'
-import { bundleLandingPath as _bundleLandingPath } from '@/bundles'
 const _auth = _useAuthForBack()
 const backTarget = computed(() => {
-  const b = _auth.user.value?.default_bundle
-  const landing = b ? _bundleLandingPath(b) : '/admin/posts'
-  // Defensive: if a bundle's landing somehow resolves to the editor
-  // route we're already on, Back would no-op. Fall back to the posts
-  // list of the bundle (or /admin/posts) so Back always navigates.
-  return landing === '/write' ? '/admin/posts' : landing
+  const space = (route.params.space as string | undefined) || selectedSpace.value
+  if (space) return `/s/${space}/posts`
+  return _auth.user.value?.role === 'admin' ? '/admin/posts' : '/kanri'
 })
 function goBack() {
   router.push(backTarget.value)

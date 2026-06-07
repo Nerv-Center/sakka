@@ -23,10 +23,10 @@ app.use(i18n)
 useAdminTheme()
 
 // Wait for the router to resolve the initial URL before mounting.
-// Otherwise App.vue runs its layout-decision computed (BundleLayout
-// vs RouterView, gated on route.meta.bareLayout) BEFORE the route
-// resolves, and we flash the classical CMS chrome for a frame on
-// editor / write routes before the bare layout takes over.
+// Otherwise App.vue runs its layout-decision computed (HybridShell
+// vs RouterView, gated on route.meta + path) BEFORE the route
+// resolves, and we flash the wrong chrome for a frame on bare
+// routes (editor / write) before the bare layout takes over.
 router.isReady().then(() => {
   app.mount('#app')
 

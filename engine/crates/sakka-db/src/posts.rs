@@ -167,6 +167,34 @@ pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Pos
     Ok(rows)
 }
 
+/// List every post in a single space — drafts and private posts included —
+/// ordered by `date` DESC. Unlike [`list_public`], this applies no visibility
+/// filter: it is the raw per-space candidate set for the authenticated
+/// management surface. The caller is responsible for the space-read gate and
+/// for filtering the rows through per-post RBAC (`readable_post_keys_in_space`)
+/// before returning them, so drafts/private posts the caller may not see are
+/// dropped at the API layer.
+pub async fn list_in_space(
+    pool: &Pool,
+    space: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<PostRow>> {
+    let rows = sqlx::query_as::<_, PostRow>(
+        &q("SELECT * FROM posts
+            WHERE space = $1
+            ORDER BY date DESC
+            LIMIT $2 OFFSET $3"),
+    )
+    .bind(space)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows)
+}
+
 /// Returns the `author_id` stored for a post (the user who first created it).
 /// Returns `None` either when the post doesn't exist or when no author was
 /// recorded (legacy content created before auth was wired).

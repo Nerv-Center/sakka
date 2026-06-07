@@ -571,6 +571,19 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/posts/light",
             get(posts::list_lightweight),
         )
+        // Per-space management list: full PostEntry rows, RBAC-scoped to what
+        // the caller may read (own drafts + private members' content included).
+        .route(
+            "/spaces/{space}/posts",
+            get(posts::list_in_space),
+        )
+        // Cross-space management list: the house-level counterpart to the
+        // per-space list above. Same per-post RBAC, aggregated over every space
+        // the caller can read (own drafts + joined private spaces included).
+        .route(
+            "/posts/readable",
+            get(posts::list_readable),
+        )
         .route(
             "/media",
             get(media::list)

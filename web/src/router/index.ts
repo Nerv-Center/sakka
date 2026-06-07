@@ -4,11 +4,10 @@ import { useAuth } from '@/composables/useAuth'
 import { atoms } from '@/atoms'
 import { bundles, bundleLandingPath, landingForUser } from '@/bundles'
 import { buildBundleRoutes } from './build-bundle-routes'
-import { getMySpacePermission } from '@/api/client'
 
 // Binary 2-tier check: 'admin' requires admin role; anything else ('user') is
 // satisfied by any authenticated user. Legacy 5-tier role names are treated as
-// 'user' — they are not admin. Mirrors BundleLayout.vue's userMeetsRole().
+// 'user' — they are not admin.
 function hasRole(userRole: string | undefined, required: string): boolean {
   if (required === 'admin') {
     return userRole === 'admin'
@@ -45,15 +44,14 @@ const publicRoutes: RouteRecordRaw[] = [
   },
 ]
 
-// Compute the role-aware landing path. Authenticated users go to their
-// own bundle's landing (admin -> /admin/dashboard, non-admin -> their
-// bundle's first atom — typically /editor/posts). Unauthenticated users
-// get /admin/dashboard, which the global auth guard will then redirect
-// to /login. This avoids non-admin users hitting an admin-only path on
-// `/` and getting bounced to login as if their session were invalid.
+// Compute the role-aware landing path. Admins land under /admin/*; non-admins
+// land on the scope-primary shell (/kanri). Unauthenticated users get
+// /admin/dashboard, which the global auth guard then redirects to /login. This
+// avoids non-admin users hitting an admin-only path on `/` and getting bounced
+// to login as if their session were invalid.
 function landingForCurrentUser(): string {
   const { user } = useAuth()
-  // Non-admins land on the scope-primary shell (/ng); admins keep the admin
+  // Non-admins land on the scope-primary shell (/kanri); admins keep the admin
   // console. Shared with LoginPage so login + `/` agree.
   return landingForUser(user.value)
 }
@@ -82,13 +80,12 @@ const generalRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/EditorPage.vue'),
     meta: { bareLayout: true },
   },
-  // Next-Gen hybrid shell (scope-primary navigation) — flagged/parallel build.
-  // Own chrome (bareLayout); any authenticated user. Not yet linked from nav.
+  { path: '/kanri', name: 'kanri-home', component: () => import('../kanri/NonAdminHome.vue'), meta: { bareLayout: true } },
   {
-    path: '/ng',
-    name: 'ng-shell',
-    component: () => import('../ng/HybridShell.vue'),
-    meta: { bareLayout: true },
+    path: '/s/:space/:view?',
+    name: 'space-view',
+    component: () => import('../kanri/SpaceView.vue'),
+    meta: { ownScroll: true },
   },
 ]
 
@@ -101,12 +98,12 @@ const atomSubRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/SpaceEditorPage.vue'),
     meta: { requiredRole: 'admin', ownScroll: true },
   },
-  // Space management for space-admins (per-space gated — not system-admin)
+  // Space management now lives in the scope-primary shell. Redirect the old
+  // per-space manage URL to the space's Settings view, which renders the same
+  // SpaceMembersSection (gated by canManage in the panel + the backend).
   {
     path: '/spaces/:space/manage',
-    name: 'space-manage',
-    component: () => import('../pages/SpaceManagePage.vue'),
-    meta: { requiredSpaceRole: 'space-admin', ownScroll: true },
+    redirect: to => `/s/${to.params.space}/settings`,
   },
   // Admin library editor
   {
@@ -189,7 +186,6 @@ const atomSubRoutes: RouteRecordRaw[] = [
 
 // Legacy redirects — preserve old bookmarks under /<atom> by 301-ing them
 // to /admin/<atom>. Old /editor/<space>/<category>/<slug> -> /write/...
-// (the new /editor/ namespace belongs to the Editor bundle).
 const legacyRedirects: RouteRecordRaw[] = [
   // Old post-editor paths: 3-segment, 2-segment.
   // Declared most-specific first so vue-router picks the right one.
@@ -205,6 +201,12 @@ const legacyRedirects: RouteRecordRaw[] = [
       path: `/write/${to.params.space}/${to.params.category}`,
     }),
   },
+  // The contributor "editor" bundle was retired; its single-segment atom
+  // landings now route to the user's role-aware home. (Post deep-links above
+  // are 2-/3-segment and match first.)
+  { path: '/editor/posts', redirect: '/' },
+  { path: '/editor/media', redirect: '/' },
+  { path: '/editor/trash', redirect: '/' },
   // Single-segment legacy paths -> /admin/...
   { path: '/dashboard', redirect: '/admin/dashboard' },
   { path: '/posts', redirect: '/admin/posts' },
@@ -256,27 +258,13 @@ router.beforeEach(async (to) => {
   await ensureLoaded()
   if (!user.value) return '/login'
   const u = user.value
-  // A role-gate violation sends non-admins to their /ng home (so a non-admin
+  // A role-gate violation sends non-admins to their /kanri home (so a non-admin
   // hitting any /admin/* route lands on the scope-primary shell, not login or
   // a dead end); admins fall back to their bundle landing.
-  const fallback = () => (u.role !== 'admin' ? '/ng' : (u.default_bundle ? bundleLandingPath(u.default_bundle) : '/login'))
+  const fallback = () => (u.role !== 'admin' ? '/kanri' : (u.default_bundle ? bundleLandingPath(u.default_bundle) : '/login'))
 
   const requiredRole = to.meta.requiredRole as string | undefined
   if (requiredRole && !hasRole(u.role, requiredRole)) return fallback()
-
-  // Per-space role gate (e.g. space-admin of the route's space). System admins
-  // always pass; otherwise verify the caller's per-space role for that space.
-  const requiredSpaceRole = to.meta.requiredSpaceRole as string | undefined
-  if (requiredSpaceRole && !hasRole(u.role, 'admin')) {
-    const space = to.params.space as string | undefined
-    if (!space) return fallback()
-    try {
-      const perm = await getMySpacePermission(space)
-      if (perm.role !== requiredSpaceRole) return fallback()
-    } catch {
-      return fallback()
-    }
-  }
 })
 
 export { router }
