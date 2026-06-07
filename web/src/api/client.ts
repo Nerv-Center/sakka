@@ -160,6 +160,13 @@ export function listSpacePosts(space: string): Promise<PostEntry[]> {
   return request(`/spaces/${e(space)}/posts`)
 }
 
+/** Authenticated cross-space list: every post the caller may read across all
+ *  spaces they can read — own drafts + readable spaces' content included.
+ *  The house-level counterpart to listSpacePosts. RBAC-scoped server-side. */
+export function listReadablePosts(): Promise<PostEntry[]> {
+  return request('/posts/readable')
+}
+
 export function listPosts(
   space: string,
   category: string,

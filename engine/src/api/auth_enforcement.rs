@@ -75,6 +75,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts",                    auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/posts/readable",                          auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/media/backends",                     auth: Public },
     RoutePolicy { method: Method::GET,  path: "/tags",                               auth: Public },
     RoutePolicy { method: Method::GET,  path: "/settings",                           auth: Public },

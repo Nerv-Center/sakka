@@ -1,0 +1,54 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { defineComponent, ref } from 'vue'
+
+// The house (global) home must read from the RBAC-scoped cross-space source
+// (`listReadablePosts`), NOT the anonymous public feed (`listAllPosts`). The
+// public feed hides drafts and returns nothing for private spaces, so the home
+// dashboard's post counts + recent list would be blind to the caller's own
+// drafts and joined-private content. This test guards against a revert to the
+// public feed; the backend RBAC tests prove the scoped source actually returns
+// the caller's readable set.
+
+vi.mock('@/api/client', () => ({
+  listAllPosts: vi.fn(),
+  listReadablePosts: vi.fn(),
+  listSpaces: vi.fn(),
+  getStats: vi.fn(),
+}))
+vi.mock('@/composables/useAuth', () => ({
+  useAuth: () => ({ user: ref({ username: 'tester', display_name: 'Tester', role: 'user' }) }),
+}))
+
+import HomePanel from './HomePanel.vue'
+import { listAllPosts, listReadablePosts, listSpaces, getStats } from '@/api/client'
+
+enableAutoUnmount(afterEach)
+
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [{ path: '/:p(.*)*', component: defineComponent({ template: '<div/>' }) }],
+})
+
+const stubs = {
+  DashboardBody: true,
+  NewPostModal: true,
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(listReadablePosts).mockResolvedValue([] as never)
+  vi.mocked(listAllPosts).mockResolvedValue([] as never)
+  vi.mocked(listSpaces).mockResolvedValue([] as never)
+  vi.mocked(getStats).mockResolvedValue(null as never)
+})
+
+describe('HomePanel data source', () => {
+  it('fetches the RBAC-scoped cross-space list, not the public feed', async () => {
+    mount(HomePanel, { global: { plugins: [router], stubs } })
+    await flushPromises()
+    expect(listReadablePosts).toHaveBeenCalled()
+    expect(listAllPosts).not.toHaveBeenCalled()
+  })
+})

@@ -1046,6 +1046,178 @@ async fn space_posts_system_admin_no_role_gets_404() {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
+// ── Tests: GET /posts/readable ────────────────────────────────────────────────
+//
+// The cross-space management list. Aggregates the same per-post RBAC as the
+// per-space list above over every space the caller can read. The house-level
+// post lists (admin /admin/posts and the /kanri home) read this so they show
+// the caller's own drafts + joined private spaces instead of the public feed.
+// These tests lock the RBAC invariant: a caller never sees another author's
+// draft and never sees a private space they hold no role in — system-admins
+// included.
+
+/// Anonymous caller (no cookie) → 401. The route is on the `protected`
+/// sub-router; the auth middleware must reject it before the handler runs.
+#[tokio::test]
+async fn readable_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "rd-anon", "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/posts/readable", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// The caller's own drafts appear across MULTIPLE public spaces — the whole
+/// point of the cross-space aggregation. Both spaces' draft slugs must be in
+/// the response, each tagged with its own space.
+#[tokio::test]
+async fn readable_author_sees_own_drafts_across_spaces() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "rd-multi-a", "public").await;
+    seed_space(&state.pool, tmp.path(), "rd-multi-b", "public").await;
+    let (author_id, token) =
+        create_test_user(&state.pool, "rd-author-multi", sakka_db::users::Role::User).await;
+
+    seed_post(&state.pool, "rd-multi-a", "general", "draft-in-a",
+        author_id, true, "public").await;
+    seed_post(&state.pool, "rd-multi-b", "general", "draft-in-b",
+        author_id, true, "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/posts/readable", Some(&token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let arr = posts.as_array().unwrap();
+
+    let in_a = arr.iter().any(|p| p["slug"] == "draft-in-a" && p["space"] == "rd-multi-a");
+    let in_b = arr.iter().any(|p| p["slug"] == "draft-in-b" && p["space"] == "rd-multi-b");
+    assert!(
+        in_a && in_b,
+        "author must see their own drafts across all readable spaces; got: {arr:?}"
+    );
+}
+
+/// A caller must NOT see another author's draft in a public space they can read
+/// — the per-post draft rule survives the cross-space aggregation. The draft is
+/// authored by a *different* user; the caller has no share.
+#[tokio::test]
+async fn readable_excludes_other_authors_draft() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "rd-noleak", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "rd-author-x", sakka_db::users::Role::User).await;
+    let (_, caller_token) =
+        create_test_user(&state.pool, "rd-caller-x", sakka_db::users::Role::User).await;
+
+    // Draft authored by someone else, in a space the caller CAN read (public).
+    seed_post(&state.pool, "rd-noleak", "general", "others-draft",
+        author_id, true, "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/posts/readable", Some(&caller_token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = posts.as_array().unwrap()
+        .iter().filter_map(|p| p["slug"].as_str()).collect();
+    assert!(
+        !slugs.contains(&"others-draft"),
+        "caller must NOT see another author's draft; got: {slugs:?}"
+    );
+}
+
+/// A published post in a PRIVATE space the caller holds no role in must NOT
+/// appear. The private space is undiscoverable, so its content is filtered out
+/// entirely — even though the post itself is published and non-private.
+#[tokio::test]
+async fn readable_excludes_private_space_not_joined() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "rd-priv-out", "private").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "rd-author-p", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "rd-priv-out", "author").await;
+    let (_, caller_token) =
+        create_test_user(&state.pool, "rd-caller-p", sakka_db::users::Role::User).await;
+    // caller has NO role on rd-priv-out.
+
+    seed_post(&state.pool, "rd-priv-out", "general", "private-space-post",
+        author_id, false, "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/posts/readable", Some(&caller_token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let slugs: Vec<&str> = posts.as_array().unwrap()
+        .iter().filter_map(|p| p["slug"].as_str()).collect();
+    assert!(
+        !slugs.contains(&"private-space-post"),
+        "caller must NOT see content from a private space they have no role in; got: {slugs:?}"
+    );
+}
+
+/// A caller granted a role in a private space DOES see that space's published
+/// content — the joined-private path. Complements the previous test: membership
+/// is what flips a private space from invisible to readable.
+#[tokio::test]
+async fn readable_includes_joined_private_space() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "rd-priv-in", "private").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "rd-author-j", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "rd-priv-in", "author").await;
+    let (reader_id, reader_token) =
+        create_test_user(&state.pool, "rd-reader-j", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, reader_id, "rd-priv-in", "reader").await;
+
+    seed_post(&state.pool, "rd-priv-in", "general", "joined-private-post",
+        author_id, false, "public").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(get_request("/posts/readable", Some(&reader_token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let posts: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let found = posts.as_array().unwrap().iter().any(|p|
+        p["slug"] == "joined-private-post" && p["space"] == "rd-priv-in");
+    assert!(
+        found,
+        "member of a private space must see its published content in the cross-space list"
+    );
+}
+
 // ── Tests: GET /spaces/{space}/{category}/posts ───────────────────────────────
 
 /// Anonymous caller on a private space category listing → 404.
