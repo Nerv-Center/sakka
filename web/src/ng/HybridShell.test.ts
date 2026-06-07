@@ -1,102 +1,114 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { ref } from 'vue'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { defineComponent } from 'vue'
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-
-const user: { value: Record<string, unknown> | null } = { value: { role: 'admin', username: 'flynn', display_name: 'Flynn' } }
+// user ref lives at module scope so tests can mutate user.value.role.
+// vi.mock is hoisted to the top of the file by vitest, but the factory
+// closes over this variable, so the ref is shared with the mock.
+const user = ref<{ role: string; username: string; display_name: string | null }>({
+  role: 'admin',
+  username: 'tester',
+  display_name: null,
+})
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ user }) }))
 
 const setMode = vi.fn()
 vi.mock('@/composables/useAdminTheme', () => ({
-  useAdminTheme: () => ({ mode: { value: 'auto' }, resolvedMode: { value: 'light' }, setMode }),
+  useAdminTheme: () => ({ mode: ref('dark'), resolvedMode: ref('dark'), setMode }),
 }))
 
 vi.mock('@/api/client', () => ({
   listSpaces: vi.fn(),
-  getMySpacePermission: vi.fn(),
 }))
 
 import HybridShell from './HybridShell.vue'
-import { listSpaces, getMySpacePermission } from '@/api/client'
+import { listSpaces } from '@/api/client'
 
 enableAutoUnmount(afterEach)
 
+// Minimal SpaceInfo-compatible stubs (only the fields the shell reads).
 const SPACES = [
-  { slug: 'alpha', name: 'Alpha', space_type: 'blog', description: 'A' },
-  { slug: 'beta', name: 'Beta', space_type: 'wiki', description: 'B' },
+  {
+    slug: 'alpha', name: 'Alpha', space_type: 'wiki', description: '',
+    theme: null, layout: null, cover: null, cover_display: null,
+    cover_remix_id: null, visibility: 'public', default_visibility: null,
+    default_license: null, backend_name: null, git_remote: null,
+  },
+  {
+    slug: 'beta', name: 'Beta', space_type: 'blog', description: '',
+    theme: null, layout: null, cover: null, cover_display: null,
+    cover_remix_id: null, visibility: 'public', default_visibility: null,
+    default_license: null, backend_name: null, git_remote: null,
+  },
 ]
 
-// Stub the heavy panels — we test the shell (rail + levels + tab gating + launcher),
-// not the panel internals (those load their own data).
-const stubs = {
-  HomePanel: true, OverviewPanel: true, PostsPanel: true,
-  MediaPanel: true, SettingsPanel: true, SpacesPanel: true, WritePanel: true,
+// Stub route component — all routes share it; we only care about shell chrome.
+const Stub = defineComponent({ template: '<div />' })
+
+/** Build a fresh router seeded to a given path with meta.atom. */
+function makeRouter(path: string, atom?: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/admin/dashboard', component: Stub, meta: { atom: 'dashboard' } },
+      { path: '/admin/themes',    component: Stub, meta: { atom: 'themes' } },
+      { path: '/admin/posts',     component: Stub, meta: { atom: 'posts' } },
+      ...(atom && ![ 'dashboard', 'themes', 'posts' ].includes(atom)
+        ? [{ path, component: Stub, meta: { atom } }]
+        : []),
+    ],
+  })
+  router.push(path)
+  return router
 }
-const mountShell = () => mount(HybridShell, { global: { stubs } })
+
+async function mountShell(path: string, atom?: string) {
+  const router = makeRouter(path, atom)
+  await router.isReady()
+  const wrapper = mount(HybridShell, {
+    global: {
+      plugins: [router],
+      stubs: { RouterView: true },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
-  user.value = { role: 'admin', username: 'flynn', display_name: 'Flynn' }
+  user.value = { role: 'admin', username: 'tester', display_name: null }
   vi.mocked(listSpaces).mockResolvedValue(SPACES as never)
-  vi.mocked(getMySpacePermission).mockResolvedValue(
-    { role: 'space-admin', can_read: true, can_write: true, space_visibility: 'public' } as never,
-  )
 })
 
 describe('HybridShell', () => {
-  it('renders the scope rail from the real spaces', async () => {
-    const w = mountShell()
-    await flushPromises()
-    expect(w.find('[data-testid="ng-rail-house"]').exists()).toBe(true)
-    expect(w.find('[data-testid="ng-rail-space-alpha"]').exists()).toBe(true)
-    expect(w.find('[data-testid="ng-rail-space-beta"]').exists()).toBe(true)
+  it('renders the scope rail with the real spaces', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    expect(wrapper.find('[data-testid="ng-rail-house"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ng-rail-space-alpha"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ng-rail-space-beta"]').exists()).toBe(true)
   })
 
-  it('defaults to the house with global tabs (admin sees Settings)', async () => {
-    const w = mountShell()
-    await flushPromises()
-    expect(w.find('[data-testid="ng-tab-home"]').exists()).toBe(true)
-    expect(w.find('[data-testid="ng-tab-spaces"]').exists()).toBe(true)
-    expect(w.find('[data-testid="ng-tab-settings"]').exists()).toBe(true)
+  it('on an admin route, shows the Admin tab and the active view in the sub-nav', async () => {
+    const wrapper = await mountShell('/admin/themes')
+    expect(wrapper.find('[data-testid="ng-tab-admin"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ng-tab-manage"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ng-view-themes"]').classes()).toContain('on')
   })
 
-  it('hides the house Settings tab for non-admins', async () => {
-    user.value = { role: 'user', username: 'bob' }
-    const w = mountShell()
-    await flushPromises()
-    expect(w.find('[data-testid="ng-tab-home"]').exists()).toBe(true)
-    expect(w.find('[data-testid="ng-tab-settings"]').exists()).toBe(false)
-  })
-
-  it('entering a space shows space tabs + the per-space role chip', async () => {
-    const w = mountShell()
-    await flushPromises()
-    await w.find('[data-testid="ng-rail-space-beta"]').trigger('click')
-    await flushPromises()
-    expect(w.find('[data-testid="ng-tab-overview"]').exists()).toBe(true)
-    expect(w.find('[data-testid="ng-tab-write"]').exists()).toBe(true) // space-admin can write
-    expect(w.find('[data-testid="ng-role-chip"]').text().toLowerCase()).toContain('space-admin')
-  })
-
-  it('hides the Write tab when the caller cannot write the space', async () => {
-    user.value = { role: 'user', username: 'bob' }
-    vi.mocked(getMySpacePermission).mockResolvedValue(
-      { role: 'reader', can_read: true, can_write: false, space_visibility: 'public' } as never,
-    )
-    const w = mountShell()
-    await flushPromises()
-    await w.find('[data-testid="ng-rail-space-alpha"]').trigger('click')
-    await flushPromises()
-    expect(w.find('[data-testid="ng-tab-overview"]').exists()).toBe(true)
-    expect(w.find('[data-testid="ng-tab-write"]').exists()).toBe(false)
+  it('hides the Admin tab for a non-admin', async () => {
+    user.value = { role: 'author', username: 'tester', display_name: null }
+    const wrapper = await mountShell('/admin/posts')
+    expect(wrapper.find('[data-testid="ng-tab-admin"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ng-tab-manage"]').exists()).toBe(true)
   })
 
   it('opens the ⌘K launcher', async () => {
-    const w = mountShell()
-    await flushPromises()
-    expect(w.find('[data-testid="ng-launcher-input"]').exists()).toBe(false)
-    await w.find('[data-testid="ng-jump"]').trigger('click')
-    await flushPromises()
-    expect(w.find('[data-testid="ng-launcher-input"]').exists()).toBe(true)
+    const wrapper = await mountShell('/admin/dashboard')
+    expect(wrapper.find('[data-testid="ng-launcher-input"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="ng-jump"]').trigger('click')
+    expect(wrapper.find('[data-testid="ng-launcher-input"]').exists()).toBe(true)
   })
 })

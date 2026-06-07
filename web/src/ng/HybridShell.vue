@@ -21,10 +21,8 @@ const router = useRouter()
 const launcherOpen = ref(false)
 
 const spaces = ref<SpaceInfo[]>([])
-const loadingSpaces = ref(true)
 onMounted(async () => {
-  try { spaces.value = await listSpaces() }
-  finally { loadingSpaces.value = false }
+  try { spaces.value = await listSpaces() } catch { /* keep empty on failure */ }
 })
 
 const { shell, goView, goDomain } = useShellNav(user)
@@ -271,18 +269,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .ng-ctx-mark { background: var(--admin-accent); color: #fff; border: none; }
 .ng-ctx-text { min-width: 0; }
-.ng-ctx-title-row { display: flex; align-items: center; gap: 9px; }
 .ng-ctx-title { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
-.ng-kind {
-  font-size: 9px; letter-spacing: .12em; text-transform: uppercase;
-  color: var(--admin-muted); border: 1px solid var(--admin-border);
-  border-radius: 3px; padding: 2px 7px; background: var(--admin-surface);
-}
-.ng-role {
-  font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase;
-  color: var(--admin-accent); border: 1px solid var(--admin-border);
-  border-radius: 999px; padding: 2px 8px;
-}
 .ng-ctx-sub { font-size: 13px; color: var(--admin-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ng-jump {
   display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-top: 6px;
@@ -319,14 +306,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .ng-subnav-item.on { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
 .ng-surface { flex: 1; overflow: auto; }
 .ng-surface.own-scroll { overflow: hidden; }
-
-.ng-placeholder { padding: 40px 28px; }
-.ng-ph-scope {
-  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px;
-  letter-spacing: .08em; text-transform: uppercase; color: var(--admin-accent);
-}
-.ng-ph-sep { opacity: .4; margin: 0 6px; }
-.ng-ph-note { font-size: 14px; color: var(--admin-muted); margin-top: 10px; }
 
 /* ---- launcher ---- */
 .ng-launcher-scrim {
