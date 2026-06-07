@@ -82,14 +82,7 @@ const generalRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/EditorPage.vue'),
     meta: { bareLayout: true },
   },
-  // Next-Gen hybrid shell (scope-primary navigation) — flagged/parallel build.
-  // Own chrome (bareLayout); any authenticated user. Not yet linked from nav.
-  {
-    path: '/ng',
-    name: 'ng-shell',
-    component: () => import('../ng/HybridShell.vue'),
-    meta: { bareLayout: true },
-  },
+  { path: '/ng', redirect: '/admin/dashboard' },
 ]
 
 // Sub-routes specific to a single atom (settings sub-pages, content editors, etc.)
