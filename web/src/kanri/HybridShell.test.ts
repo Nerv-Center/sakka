@@ -91,37 +91,37 @@ beforeEach(() => {
 describe('HybridShell', () => {
   it('renders the scope rail with the real spaces', async () => {
     const wrapper = await mountShell('/admin/dashboard')
-    expect(wrapper.find('[data-testid="ng-rail-house"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="ng-rail-space-alpha"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="ng-rail-space-beta"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-rail-house"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-rail-space-alpha"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-rail-space-beta"]').exists()).toBe(true)
   })
 
   it('on an admin route, shows the Admin tab and the active view in the sub-nav', async () => {
     const wrapper = await mountShell('/admin/themes')
-    expect(wrapper.find('[data-testid="ng-tab-admin"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="ng-tab-manage"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="ng-view-themes"]').classes()).toContain('on')
+    expect(wrapper.find('[data-testid="kanri-tab-admin"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-tab-manage"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-view-themes"]').classes()).toContain('on')
   })
 
   it('hides the Admin tab for a non-admin', async () => {
     user.value = { role: 'author', username: 'tester', display_name: null }
     const wrapper = await mountShell('/admin/posts')
-    expect(wrapper.find('[data-testid="ng-tab-admin"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="ng-tab-manage"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-tab-admin"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="kanri-tab-manage"]').exists()).toBe(true)
   })
 
   it('opens the ⌘K launcher', async () => {
     const wrapper = await mountShell('/admin/dashboard')
-    expect(wrapper.find('[data-testid="ng-launcher-input"]').exists()).toBe(false)
-    await wrapper.find('[data-testid="ng-jump"]').trigger('click')
-    expect(wrapper.find('[data-testid="ng-launcher-input"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="kanri-jump"]').trigger('click')
+    expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(true)
   })
 
   it('⌘K launcher lists house views for an admin', async () => {
     const wrapper = await mountShell('/admin/dashboard')
-    await wrapper.find('[data-testid="ng-jump"]').trigger('click')
+    await wrapper.find('[data-testid="kanri-jump"]').trigger('click')
     await wrapper.vm.$nextTick()
-    const text = wrapper.find('.ng-launcher-list').text()
+    const text = wrapper.find('.kanri-launcher-list').text()
     expect(text).toContain('Themes')
     expect(text).toContain('Firewall')
   })
@@ -134,11 +134,11 @@ describe('HybridShell', () => {
     await flushPromises()
 
     // Open the launcher.
-    await wrapper.find('[data-testid="ng-jump"]').trigger('click')
+    await wrapper.find('[data-testid="kanri-jump"]').trigger('click')
     await wrapper.vm.$nextTick()
 
     // Collect all rendered launcher rows (house-kind: the views from shell.tabs).
-    const rows = wrapper.findAll('.ng-launcher-row')
+    const rows = wrapper.findAll('.kanri-launcher-row')
     expect(rows.length).toBeGreaterThan(0)
 
     // Spy on the router's push so we can capture what each row calls.

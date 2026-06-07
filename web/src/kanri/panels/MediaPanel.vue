@@ -62,7 +62,7 @@ function ext(name: string) { const i = name.lastIndexOf('.'); return i >= 0 ? na
 <template>
   <div class="media">
     <div class="media-bar">
-      <input v-model="search" class="media-search" type="text" placeholder="Search media…" data-testid="ng-media-search" />
+      <input v-model="search" class="media-search" type="text" placeholder="Search media…" data-testid="kanri-media-search" />
       <div class="media-count">{{ filtered.length }} {{ filtered.length === 1 ? 'file' : 'files' }}</div>
     </div>
 
@@ -73,7 +73,7 @@ function ext(name: string) { const i = name.lastIndexOf('.'); return i >= 0 ? na
       <template v-else>No matching media.</template>
     </EmptyState>
 
-    <div v-else class="grid" data-testid="ng-media-grid">
+    <div v-else class="grid" data-testid="kanri-media-grid">
       <a
         v-for="it in filtered" :key="it.key"
         class="card" :href="it.url" target="_blank" rel="noopener" :title="it.name"

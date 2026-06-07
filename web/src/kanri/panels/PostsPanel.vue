@@ -130,15 +130,15 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 <template>
   <div class="posts">
     <div class="posts-bar">
-      <input v-model="search" class="posts-search" type="text" placeholder="Search posts…" data-testid="ng-posts-search" />
-      <select v-if="!scope" v-model="filterSpace" class="posts-space" data-testid="ng-posts-space-filter">
+      <input v-model="search" class="posts-search" type="text" placeholder="Search posts…" data-testid="kanri-posts-search" />
+      <select v-if="!scope" v-model="filterSpace" class="posts-space" data-testid="kanri-posts-space-filter">
         <option value="">All spaces</option>
         <option v-for="s in uniqueSpaces" :key="s" :value="s">{{ s }}</option>
       </select>
       <div class="posts-count">{{ filteredPosts.length }} {{ filteredPosts.length === 1 ? 'post' : 'posts' }}</div>
       <button
         v-if="scope && canWrite"
-        class="posts-new" data-testid="ng-posts-new"
+        class="posts-new" data-testid="kanri-posts-new"
         @click="showNewPost = true"
       ><span class="i-carbon-add"></span> {{ isNotes ? 'New note' : 'New post' }}</button>
     </div>

@@ -45,13 +45,13 @@ const publicRoutes: RouteRecordRaw[] = [
 ]
 
 // Compute the role-aware landing path. Admins land under /admin/*; non-admins
-// land on the scope-primary shell (/ng). Unauthenticated users get
+// land on the scope-primary shell (/kanri). Unauthenticated users get
 // /admin/dashboard, which the global auth guard then redirects to /login. This
 // avoids non-admin users hitting an admin-only path on `/` and getting bounced
 // to login as if their session were invalid.
 function landingForCurrentUser(): string {
   const { user } = useAuth()
-  // Non-admins land on the scope-primary shell (/ng); admins keep the admin
+  // Non-admins land on the scope-primary shell (/kanri); admins keep the admin
   // console. Shared with LoginPage so login + `/` agree.
   return landingForUser(user.value)
 }
@@ -80,11 +80,11 @@ const generalRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/EditorPage.vue'),
     meta: { bareLayout: true },
   },
-  { path: '/ng', name: 'ng-home', component: () => import('../ng/NonAdminHome.vue'), meta: { bareLayout: true } },
+  { path: '/kanri', name: 'kanri-home', component: () => import('../kanri/NonAdminHome.vue'), meta: { bareLayout: true } },
   {
     path: '/s/:space/:view?',
     name: 'space-view',
-    component: () => import('../ng/SpaceView.vue'),
+    component: () => import('../kanri/SpaceView.vue'),
     meta: { ownScroll: true },
   },
 ]
@@ -258,10 +258,10 @@ router.beforeEach(async (to) => {
   await ensureLoaded()
   if (!user.value) return '/login'
   const u = user.value
-  // A role-gate violation sends non-admins to their /ng home (so a non-admin
+  // A role-gate violation sends non-admins to their /kanri home (so a non-admin
   // hitting any /admin/* route lands on the scope-primary shell, not login or
   // a dead end); admins fall back to their bundle landing.
-  const fallback = () => (u.role !== 'admin' ? '/ng' : (u.default_bundle ? bundleLandingPath(u.default_bundle) : '/login'))
+  const fallback = () => (u.role !== 'admin' ? '/kanri' : (u.default_bundle ? bundleLandingPath(u.default_bundle) : '/login'))
 
   const requiredRole = to.meta.requiredRole as string | undefined
   if (requiredRole && !hasRole(u.role, requiredRole)) return fallback()

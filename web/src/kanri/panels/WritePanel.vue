@@ -40,7 +40,7 @@ function handleNewPostConfirm(space: string, category: string) {
         <div class="crumb">{{ space.slug }} <span class="sep">/</span> write</div>
         <h2 class="title">Start writing in {{ space.name }}</h2>
       </div>
-      <button class="np" data-testid="ng-write-new" @click="showNewPost = true">
+      <button class="np" data-testid="kanri-write-new" @click="showNewPost = true">
         <span class="i-carbon-pen"></span> New post
       </button>
     </div>

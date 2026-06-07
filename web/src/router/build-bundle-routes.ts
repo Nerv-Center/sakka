@@ -34,7 +34,7 @@ export function buildBundleRoutes(
           // Some atoms (dashboard/posts/media/library/pages) are marked
           // `requiredRole: 'user'` so they can appear in contributor bundles,
           // but under `/admin/*` the bundle gate wins: a non-admin who lands
-          // on any admin route is bounced (to the scope-primary `/ng` home).
+          // on any admin route is bounced (to the scope-primary `/kanri` home).
           // This closes the "user sees admin chrome" leak without touching the
           // shared atom roles (so /editor/* etc. stay contributor-accessible).
           requiredRole: bundle.id === 'admin' ? 'admin' : atom.requiredRole,

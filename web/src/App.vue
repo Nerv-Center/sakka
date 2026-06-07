@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import HybridShell from './ng/HybridShell.vue'
+import HybridShell from './kanri/HybridShell.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import { useAuth } from './composables/useAuth'
 import { useCommandPalette } from './composables/useCommandPalette'

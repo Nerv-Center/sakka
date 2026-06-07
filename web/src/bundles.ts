@@ -8,7 +8,7 @@ import type { Bundle } from './atom-types'
 export const bundles: Record<string, Bundle> = {
   // The site console. Rendered by the scope-primary shell (HybridShell) at
   // /admin/*. Non-admin contributors work in the shell's per-space surfaces
-  // (/s/:space) and the /ng home — there is no separate contributor bundle.
+  // (/s/:space) and the /kanri home — there is no separate contributor bundle.
   admin: {
     id: 'admin',
     label: 'Admin',
@@ -43,12 +43,12 @@ export function bundleLandingPath(bundleId: string): string {
 
 /**
  * Where a user lands after login and on `/`. Non-admins go to the
- * scope-primary shell (`/ng`) — their home, with `/admin/*` locked off.
+ * scope-primary shell (`/kanri`) — their home, with `/admin/*` locked off.
  * Admins keep their bundle landing (the admin console).
  */
 export function landingForUser(
   user: { role?: string | null; default_bundle?: string | null } | null | undefined,
 ): string {
-  if (user && user.role !== 'admin') return '/ng'
+  if (user && user.role !== 'admin') return '/kanri'
   return user?.default_bundle ? bundleLandingPath(user.default_bundle) : '/admin/dashboard'
 }

@@ -1,4 +1,4 @@
-// web/src/ng/shell-nav-map.ts
+// web/src/kanri/shell-nav-map.ts
 //
 // Single source of nav truth for the scope-primary shell. Maps a route to
 // (level, domain, view, group) and declares the domain/group/view structure

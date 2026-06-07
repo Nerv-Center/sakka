@@ -60,7 +60,7 @@ function makeRouter(path: string) {
         path: '/s/:space/:view?',
         component: SpaceView,
       },
-      { path: '/ng', component: Stub },
+      { path: '/kanri', component: Stub },
     ],
   })
   router.push(path)
@@ -112,7 +112,7 @@ describe('SpaceView', () => {
     expect(wrapper.find('overview-panel-stub').exists()).toBe(false)
   })
 
-  it('shows not-found state and a link to /ng when space is missing', async () => {
+  it('shows not-found state and a link to /kanri when space is missing', async () => {
     vi.mocked(listSpaces).mockResolvedValue([] as never)
     const wrapper = await mountView('/s/ghost/overview')
     // No panel stub should be present
@@ -120,8 +120,8 @@ describe('SpaceView', () => {
     expect(wrapper.find('posts-panel-stub').exists()).toBe(false)
     // The not-found copy should be visible
     expect(wrapper.text()).toContain('Space not found')
-    // RouterLink to /ng must exist
-    const link = wrapper.find('a[href="/ng"]')
+    // RouterLink to /kanri must exist
+    const link = wrapper.find('a[href="/kanri"]')
     expect(link.exists()).toBe(true)
   })
 })

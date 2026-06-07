@@ -84,13 +84,13 @@ const router = useRouter()
 // --- Back navigation ---
 // The editor opens from within a space (or the house "New post"). Back returns
 // to that space's Posts view in the scope-primary shell; with no space, fall
-// back to the user's home (/ng for contributors, /admin/posts for admins).
+// back to the user's home (/kanri for contributors, /admin/posts for admins).
 import { useAuth as _useAuthForBack } from '@/composables/useAuth'
 const _auth = _useAuthForBack()
 const backTarget = computed(() => {
   const space = (route.params.space as string | undefined) || selectedSpace.value
   if (space) return `/s/${space}/posts`
-  return _auth.user.value?.role === 'admin' ? '/admin/posts' : '/ng'
+  return _auth.user.value?.role === 'admin' ? '/admin/posts' : '/kanri'
 })
 function goBack() {
   router.push(backTarget.value)

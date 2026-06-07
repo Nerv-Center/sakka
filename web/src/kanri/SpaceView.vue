@@ -50,7 +50,7 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
   <div v-if="loading" class="sv-state">Loading…</div>
   <div v-else-if="!space" class="sv-state">
     <p>Space not found, or you don't have access.</p>
-    <RouterLink to="/ng" class="sv-home">Back home</RouterLink>
+    <RouterLink to="/kanri" class="sv-home">Back home</RouterLink>
   </div>
   <template v-else>
     <OverviewPanel v-if="view === 'overview'" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />

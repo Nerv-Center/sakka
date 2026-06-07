@@ -1,4 +1,4 @@
-// web/src/ng/useShellNav.ts
+// web/src/kanri/useShellNav.ts
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Ref } from 'vue'
