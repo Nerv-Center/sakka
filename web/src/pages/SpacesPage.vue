@@ -103,7 +103,7 @@ const themeOptions = computed(() => [
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
         <!-- New space form -->
-        <div v-if="showNewSpace" class="mb-4 p-3 bg-gray-50 rounded-md">
+        <div v-if="showNewSpace" class="mb-4 p-3 bg-admin-surface rounded-md">
           <div class="flex items-end gap-3">
             <div class="flex-1">
               <FormField label="Name">
@@ -136,7 +136,7 @@ const themeOptions = computed(() => [
           <EmptyState v-if="spaces.length === 0" compact>No spaces yet.</EmptyState>
           <template v-else>
             <!-- Column headers -->
-            <div class="flex items-center gap-3 pb-2 border-b border-gray-100 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">
+            <div class="flex items-center gap-3 pb-2 border-b border-gray-100 text-[11px] font-semibold text-admin-muted uppercase tracking-wide">
               <div class="flex-1">Space</div>
               <div>Theme</div>
               <div class="w-20 text-right">Categories</div>
@@ -144,8 +144,8 @@ const themeOptions = computed(() => [
             <div class="divide-y divide-gray-100">
               <ItemRow v-for="sb in spaces" :key="sb.slug">
                 <div class="flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
-                  <div class="text-sm font-medium text-gray-900 hover:text-admin-accent transition-colors">{{ sb.name }}</div>
-                  <div class="text-xs text-gray-400 font-mono">{{ sb.slug }}</div>
+                  <div class="text-sm font-medium text-admin-fg hover:text-admin-accent transition-colors">{{ sb.name }}</div>
+                  <div class="text-xs text-admin-muted font-mono">{{ sb.slug }}</div>
                 </div>
                 <SearchSelect
                   :model-value="sb.theme ?? ''"
@@ -153,7 +153,7 @@ const themeOptions = computed(() => [
                   placeholder="Site default"
                   @update:model-value="(val: string) => handleSpaceThemeChange(sb.slug, val)"
                 />
-                <div class="w-20 text-right text-xs text-gray-400">
+                <div class="w-20 text-right text-xs text-admin-muted">
                   {{ (spaceCategories[sb.slug]?.length ?? 0) === 1 ? '1 category' : `${spaceCategories[sb.slug]?.length ?? 0} categories` }}
                 </div>
               </ItemRow>

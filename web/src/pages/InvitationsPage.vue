@@ -36,11 +36,11 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
 <template>
   <div class="flex h-full">
     <!-- Left: Invitation list -->
-    <div class="flex-1 flex flex-col min-w-0 border-r border-gray-200">
+    <div class="flex-1 flex flex-col min-w-0 border-r border-admin-border">
       <!-- Header -->
-      <div class="px-6 py-4 border-b border-gray-200 flex items-center gap-3 shrink-0 bg-white">
-        <h1 class="text-lg font-semibold text-gray-900">Invitations</h1>
-        <span class="text-xs text-gray-400">
+      <div class="px-6 py-4 border-b border-admin-border flex items-center gap-3 shrink-0 bg-admin-surface">
+        <h1 class="text-lg font-semibold text-admin-fg">Invitations</h1>
+        <span class="text-xs text-admin-muted">
           {{ counts.active }} active · {{ counts.used }} used · {{ counts.expired }} expired
         </span>
         <div class="flex-1" />
@@ -55,7 +55,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
       </div>
 
       <!-- Tabs + search -->
-      <div class="flex items-center gap-3 px-6 py-2.5 border-b border-gray-200 bg-white shrink-0">
+      <div class="flex items-center gap-3 px-6 py-2.5 border-b border-admin-border bg-admin-surface shrink-0">
         <div class="tab-group">
           <button
             v-for="tab in [
@@ -70,7 +70,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             @click="activeTab = tab.key as any"
           >
             {{ tab.label }}
-            <span v-if="tab.count != null" class="text-gray-400 ml-0.5">{{ tab.count }}</span>
+            <span v-if="tab.count != null" class="text-admin-muted ml-0.5">{{ tab.count }}</span>
           </button>
         </div>
 
@@ -78,7 +78,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
 
         <!-- Search -->
         <div class="relative">
-          <div class="i-carbon-search absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400" />
+          <div class="i-carbon-search absolute left-2 top-1/2 -translate-y-1/2 text-xs text-admin-muted" />
           <input
             v-model="table.search.value"
             class="input-base pl-7 py-1 text-xs w-44"
@@ -123,43 +123,43 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               <div class="flex items-center gap-2">
                 <div
                   class="w-6 h-6 rounded flex items-center justify-center shrink-0"
-                  :class="isActive(row) ? 'bg-admin-accent-soft' : 'bg-gray-100'"
+                  :class="isActive(row) ? 'bg-admin-accent-soft' : 'bg-admin-surface'"
                 >
                   <div
                     :class="[
                       row.identity_type === 'email' ? 'i-carbon-email'
                         : row.identity_type === 'oauth' ? 'i-carbon-locked'
                         : 'i-carbon-link',
-                      isActive(row) ? 'text-admin-accent' : 'text-gray-400',
+                      isActive(row) ? 'text-admin-accent' : 'text-admin-muted',
                     ]"
                     class="text-xs"
                   />
                 </div>
                 <div class="min-w-0">
-                  <div class="text-sm text-gray-800 truncate">
+                  <div class="text-sm text-admin-fg truncate">
                     {{ row.identity_value ?? row.email ?? row.token_hash.slice(0, 12) + '…' }}
                   </div>
-                  <div class="text-[10px] text-gray-400">
+                  <div class="text-[10px] text-admin-muted">
                     {{ row.identity_type ?? 'URL' }} · {{ formatDate(row.created_at) }}
                   </div>
                 </div>
               </div>
             </td>
             <td class="px-4 py-2.5">
-              <span class="text-xs text-gray-600">{{ row.role }}</span>
+              <span class="text-xs text-admin-muted">{{ row.role }}</span>
             </td>
             <td class="px-4 py-2.5">
-              <span class="text-xs text-gray-500">
+              <span class="text-xs text-admin-muted">
                 {{ row.scope_type }}{{ row.scope_value ? ': ' + row.scope_value : '' }}
               </span>
             </td>
             <td class="px-4 py-2.5">
               <Badge :variant="statusVariant(row)" size="xs">{{ statusLabel(row) }}</Badge>
             </td>
-            <td class="px-4 py-2.5 text-xs text-gray-400">
+            <td class="px-4 py-2.5 text-xs text-admin-muted">
               {{ row.use_count }}/{{ row.max_uses >= 999999 ? '∞' : row.max_uses }}
             </td>
-            <td class="px-4 py-2.5 text-xs text-gray-400">
+            <td class="px-4 py-2.5 text-xs text-admin-muted">
               {{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}
             </td>
             <td class="px-4 py-2.5 text-right">
@@ -178,19 +178,19 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               <div class="flex items-center gap-2">
                 <div
                   class="w-6 h-6 rounded flex items-center justify-center shrink-0"
-                  :class="isActive(row) ? 'bg-admin-accent-soft' : 'bg-gray-100'"
+                  :class="isActive(row) ? 'bg-admin-accent-soft' : 'bg-admin-surface'"
                 >
                   <div
                     :class="[
                       row.identity_type === 'email' ? 'i-carbon-email'
                         : row.identity_type === 'oauth' ? 'i-carbon-locked'
                         : 'i-carbon-link',
-                      isActive(row) ? 'text-admin-accent' : 'text-gray-400',
+                      isActive(row) ? 'text-admin-accent' : 'text-admin-muted',
                     ]"
                     class="text-xs"
                   />
                 </div>
-                <span class="text-sm text-gray-800 truncate">
+                <span class="text-sm text-admin-fg truncate">
                   {{ row.identity_value ?? row.email ?? row.token_hash.slice(0, 12) + '…' }}
                 </span>
               </div>
@@ -210,7 +210,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             </div>
             <div v-if="isActive(row)" class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
               <button
-                class="px-2.5 py-1 text-xs rounded-md bg-gray-50 text-gray-600 border-none cursor-pointer hover:bg-gray-100"
+                class="px-2.5 py-1 text-xs rounded-md bg-admin-surface text-admin-muted border-none cursor-pointer hover:bg-admin-surface"
                 @click.stop="selectInvitation(row)"
               >Details</button>
               <button
@@ -222,8 +222,8 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
 
           <template #empty>
             <div class="flex flex-col items-center gap-2">
-              <div class="i-carbon-email text-2xl text-gray-300" />
-              <span class="text-sm text-gray-400">
+              <div class="i-carbon-email text-2xl text-admin-muted" />
+              <span class="text-sm text-admin-muted">
                 {{ activeTab === 'all' ? 'No invitations yet.' : `No ${activeTab} invitations.` }}
               </span>
             </div>
@@ -234,12 +234,12 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
 
     <!-- Right: Panel (create or detail) -->
     <div
-      class="bg-white flex flex-col shrink-0 transition-all duration-250 overflow-hidden"
+      class="bg-admin-surface flex flex-col shrink-0 transition-all duration-250 overflow-hidden"
       :class="showCreate ? 'w-96' : 'w-0'"
     >
       <!-- Detail view -->
       <div v-if="showCreate && panelMode === 'detail' && selectedInvitation" class="flex flex-col h-full w-96">
-        <div class="px-5 py-4 border-b border-gray-200 shrink-0 flex items-center gap-2">
+        <div class="px-5 py-4 border-b border-admin-border shrink-0 flex items-center gap-2">
           <button
             class="icon-btn w-6 h-6 text-xs"
             title="Back to create"
@@ -248,8 +248,8 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             <div class="i-carbon-arrow-left text-sm" />
           </button>
           <div>
-            <h2 class="text-sm font-semibold text-gray-900">Invitation details</h2>
-            <p class="text-xs text-gray-400 mt-0.5">
+            <h2 class="text-sm font-semibold text-admin-fg">Invitation details</h2>
+            <p class="text-xs text-admin-muted mt-0.5">
               Created {{ formatDate(selectedInvitation.created_at) }}
             </p>
           </div>
@@ -259,7 +259,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
           <!-- Status -->
           <div class="flex items-center gap-2">
             <Badge :variant="statusVariant(selectedInvitation)" size="xs">{{ statusLabel(selectedInvitation) }}</Badge>
-            <span class="text-xs text-gray-400">
+            <span class="text-xs text-admin-muted">
               {{ isActive(selectedInvitation) ? formatRelative(selectedInvitation.expires_at) : 'Expired ' + formatDate(selectedInvitation.expires_at) }}
             </span>
           </div>
@@ -267,9 +267,9 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
           <!-- Invite URL (only available for invitations created this session) -->
           <FormField v-if="createdUrls.has(selectedInvitation.token_hash)" label="Invite link">
             <div class="flex items-center gap-2">
-              <code class="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-md px-2 py-1.5 text-gray-600 select-all break-all">{{ createdUrls.get(selectedInvitation.token_hash) }}</code>
+              <code class="flex-1 text-xs bg-admin-surface border border-admin-border rounded-md px-2 py-1.5 text-admin-muted select-all break-all">{{ createdUrls.get(selectedInvitation.token_hash) }}</code>
               <button
-                class="p-1.5 text-gray-400 hover:text-admin-accent transition-colors shrink-0"
+                class="p-1.5 text-admin-muted hover:text-admin-accent transition-colors shrink-0"
                 title="Copy link"
                 @click="navigator.clipboard.writeText(createdUrls.get(selectedInvitation.token_hash)!)"
               >
@@ -278,7 +278,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             </div>
           </FormField>
           <FormField v-else-if="!selectedInvitation.identity_type" label="Invite link">
-            <p class="text-xs text-gray-400 italic">Link was only shown at creation time</p>
+            <p class="text-xs text-admin-muted italic">Link was only shown at creation time</p>
           </FormField>
 
           <!-- Recipient -->
@@ -286,19 +286,19 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             <div class="flex items-center gap-2">
               <div
                 class="w-6 h-6 rounded flex items-center justify-center shrink-0"
-                :class="isActive(selectedInvitation) ? 'bg-admin-accent-soft' : 'bg-gray-100'"
+                :class="isActive(selectedInvitation) ? 'bg-admin-accent-soft' : 'bg-admin-surface'"
               >
                 <div
                   :class="[
                     selectedInvitation.identity_type === 'email' ? 'i-carbon-email'
                       : selectedInvitation.identity_type === 'oauth' ? 'i-carbon-locked'
                       : 'i-carbon-link',
-                    isActive(selectedInvitation) ? 'text-admin-accent' : 'text-gray-400',
+                    isActive(selectedInvitation) ? 'text-admin-accent' : 'text-admin-muted',
                   ]"
                   class="text-xs"
                 />
               </div>
-              <div class="text-sm text-gray-700">
+              <div class="text-sm text-admin-fg">
                 {{ selectedInvitation.identity_value ?? selectedInvitation.email ?? 'URL-based (anonymous)' }}
               </div>
             </div>
@@ -312,7 +312,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
                 <option value="admin">{{ t('roles.admin') }}</option>
               </select>
             </template>
-            <span v-else class="text-sm text-gray-700 capitalize">{{ t(`roles.${selectedInvitation.role}`) || selectedInvitation.role }}</span>
+            <span v-else class="text-sm text-admin-fg capitalize">{{ t(`roles.${selectedInvitation.role}`) || selectedInvitation.role }}</span>
           </FormField>
 
           <!-- Scope -->
@@ -325,7 +325,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
                 <input v-if="editForm.scope_type !== 'site'" v-model="editForm.scope_value" class="input-base text-sm flex-1" placeholder="slug" />
               </div>
             </template>
-            <span v-else class="text-sm text-gray-700">
+            <span v-else class="text-sm text-admin-fg">
               {{ selectedInvitation.scope_type }}{{ selectedInvitation.scope_value ? ': ' + selectedInvitation.scope_value : '' }}
             </span>
           </FormField>
@@ -335,7 +335,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             <template v-if="editing">
               <input v-model.number="editForm.max_uses" type="number" min="1" class="input-base text-sm w-24" />
             </template>
-            <span v-else class="text-sm text-gray-700">
+            <span v-else class="text-sm text-admin-fg">
               {{ selectedInvitation.use_count }} / {{ selectedInvitation.max_uses >= 999999 ? '∞' : selectedInvitation.max_uses }}
             </span>
           </FormField>
@@ -348,8 +348,8 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
                 <option v-for="t in themes" :key="t.id" :value="t.id">{{ t.name }}</option>
               </select>
             </template>
-            <span v-else-if="selectedInvitation.theme" class="text-sm text-gray-700 capitalize">{{ selectedInvitation.theme }}</span>
-            <span v-else class="text-sm text-gray-400">None</span>
+            <span v-else-if="selectedInvitation.theme" class="text-sm text-admin-fg capitalize">{{ selectedInvitation.theme }}</span>
+            <span v-else class="text-sm text-admin-muted">None</span>
           </FormField>
 
           <!-- Message -->
@@ -357,18 +357,18 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             <template v-if="editing">
               <textarea v-model="editForm.message" rows="3" class="input-base text-sm" placeholder="Welcome message..." />
             </template>
-            <p v-else-if="selectedInvitation.message" class="text-sm text-gray-700 italic">"{{ selectedInvitation.message }}"</p>
-            <span v-else class="text-sm text-gray-400">None</span>
+            <p v-else-if="selectedInvitation.message" class="text-sm text-admin-fg italic">"{{ selectedInvitation.message }}"</p>
+            <span v-else class="text-sm text-admin-muted">None</span>
           </FormField>
 
           <!-- Token hash (for reference) -->
           <FormField label="Token hash">
-            <code class="text-[10px] text-gray-400 font-mono select-all break-all">{{ selectedInvitation.token_hash }}</code>
+            <code class="text-[10px] text-admin-muted font-mono select-all break-all">{{ selectedInvitation.token_hash }}</code>
           </FormField>
         </div>
 
         <!-- Actions -->
-        <div class="px-5 py-3 border-t border-gray-200 flex gap-2 justify-end shrink-0">
+        <div class="px-5 py-3 border-t border-admin-border flex gap-2 justify-end shrink-0">
           <template v-if="editing">
             <button class="btn-secondary" @click="cancelEdit">Cancel</button>
             <button class="btn-primary" :disabled="editSaving" @click="saveEdit">
@@ -396,9 +396,9 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
 
       <!-- Create form -->
       <div v-else-if="showCreate" class="flex flex-col h-full w-96">
-        <div class="px-5 py-4 border-b border-gray-200 shrink-0">
-          <h2 class="text-sm font-semibold text-gray-900">New invitation</h2>
-          <p class="text-xs text-gray-400 mt-0.5">Create a link or send directly</p>
+        <div class="px-5 py-4 border-b border-admin-border shrink-0">
+          <h2 class="text-sm font-semibold text-admin-fg">New invitation</h2>
+          <p class="text-xs text-admin-muted mt-0.5">Create a link or send directly</p>
         </div>
 
         <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
@@ -412,7 +412,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               Share this link. It cannot be retrieved later.
             </p>
             <div class="flex items-center gap-2">
-              <code class="flex-1 text-xs bg-white border border-emerald-200 rounded-md px-3 py-2 text-gray-700 select-all overflow-x-auto break-all">{{ created.url }}</code>
+              <code class="flex-1 text-xs bg-admin-surface border border-emerald-200 rounded-md px-3 py-2 text-admin-fg select-all overflow-x-auto break-all">{{ created.url }}</code>
               <button
                 class="btn-primary text-xs py-2 px-3 shrink-0"
                 @click="copyUrl"
@@ -512,7 +512,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
           </DisclosureSection>
         </div>
 
-        <div class="px-5 py-3 border-t border-gray-200 flex gap-2 justify-end shrink-0">
+        <div class="px-5 py-3 border-t border-admin-border flex gap-2 justify-end shrink-0">
           <button class="btn-secondary" @click="resetForm">Reset</button>
           <button class="btn-primary" :disabled="creating" @click="handleCreate">
             {{ creating ? 'Creating…' : 'Create' }}

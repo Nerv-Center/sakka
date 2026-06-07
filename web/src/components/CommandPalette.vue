@@ -505,10 +505,10 @@ onMounted(() => {
       <div class="absolute inset-0 bg-black/50" @mousedown="emit('close')" />
 
       <!-- Panel -->
-      <div class="relative w-full max-w-2xl mx-4 bg-white rounded-xl shadow-2xl overflow-hidden">
+      <div class="relative w-full max-w-2xl mx-4 bg-admin-surface rounded-xl shadow-2xl overflow-hidden">
         <!-- Search input row -->
         <div class="flex items-center px-4 border-b border-gray-100">
-          <div class="i-carbon-search text-gray-400 text-lg shrink-0" />
+          <div class="i-carbon-search text-admin-muted text-lg shrink-0" />
           <input
             ref="inputRef"
             v-model="query"
@@ -523,7 +523,7 @@ onMounted(() => {
             class="shrink-0 ml-2 px-2 py-0.5 rounded text-[0.65rem] font-mono uppercase tracking-wide border transition-colors"
             :class="scopeLocked
               ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-              : 'bg-gray-50 border-gray-200 text-gray-400 hover:text-gray-600'"
+              : 'bg-admin-surface border-admin-border text-admin-muted hover:text-admin-muted'"
             :title="scopeLocked ? 'Unlock scope (Ctrl+L)' : 'Lock to current kind (Ctrl+L)'"
             @mousedown.prevent="toggleScopeLock"
           >
@@ -531,7 +531,7 @@ onMounted(() => {
           </button>
           <div
             v-if="notesLoading"
-            class="i-carbon-circle-dash text-gray-300 text-base shrink-0 ml-2 animate-spin"
+            class="i-carbon-circle-dash text-admin-muted text-base shrink-0 ml-2 animate-spin"
           />
         </div>
 
@@ -539,7 +539,7 @@ onMounted(() => {
         <div class="max-h-[60vh] overflow-y-auto">
           <template v-if="groupedResults.length">
             <div v-for="group in groupedResults" :key="group.label">
-              <div class="text-[0.65rem] uppercase tracking-widest text-gray-400 px-4 pt-3 pb-1">
+              <div class="text-[0.65rem] uppercase tracking-widest text-admin-muted px-4 pt-3 pb-1">
                 {{ group.label }}
               </div>
               <button
@@ -550,16 +550,16 @@ onMounted(() => {
                 class="w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer border-none transition-colors"
                 :class="group.startIndex + i === selectedIndex
                   ? 'bg-admin-accent-soft text-admin-accent'
-                  : 'bg-white text-gray-800 hover:bg-gray-100'"
+                  : 'bg-admin-surface text-admin-fg hover:bg-admin-surface'"
                 @mousedown.prevent="item.action(); emit('close')"
                 @mousemove="selectedIndex = group.startIndex + i"
               >
                 <div
                   class="text-lg shrink-0"
-                  :class="[item.icon, group.startIndex + i === selectedIndex ? 'text-admin-accent' : 'text-gray-400 op-70']"
+                  :class="[item.icon, group.startIndex + i === selectedIndex ? 'text-admin-accent' : 'text-admin-muted op-70']"
                 />
                 <span class="text-sm flex-1 truncate">{{ item.label }}</span>
-                <span v-if="item.description" class="text-xs text-gray-400 shrink-0 ml-2 truncate max-w-[8rem]">
+                <span v-if="item.description" class="text-xs text-admin-muted shrink-0 ml-2 truncate max-w-[8rem]">
                   {{ item.description }}
                 </span>
                 <!-- Kind badge: subtle monospace chip on the right edge -->
@@ -575,7 +575,7 @@ onMounted(() => {
               </button>
             </div>
           </template>
-          <div v-else class="text-sm text-gray-400 text-center py-8">
+          <div v-else class="text-sm text-admin-muted text-center py-8">
             {{ t('palette.noResults') }}
           </div>
         </div>

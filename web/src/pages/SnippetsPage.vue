@@ -174,20 +174,20 @@ function save() {
         </div>
 
         <!-- Filter tabs -->
-        <div class="flex border-b border-gray-200 mb-4">
+        <div class="flex border-b border-admin-border mb-4">
           <button
             v-for="tab in (['all', 'css', 'js'] as const)"
             :key="tab"
             class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors bg-transparent border-none cursor-pointer"
             :class="filterType === tab
               ? 'text-admin-accent border-b-admin-accent!'
-              : 'text-gray-400 border-b-transparent hover:text-gray-600'"
+              : 'text-admin-muted border-b-transparent hover:text-admin-muted'"
             @click="filterType = tab"
           >
             {{ tab === 'all' ? 'All' : tab.toUpperCase() }}
             <span
               class="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full"
-              :class="filterType === tab ? 'bg-admin-accent-soft text-admin-accent' : 'bg-gray-100 text-gray-400'"
+              :class="filterType === tab ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted'"
             >{{ tab === 'all' ? snippets.length : tab === 'css' ? cssCount : jsCount }}</span>
           </button>
         </div>
@@ -197,7 +197,7 @@ function save() {
           <div
             v-for="(s, idx) in filteredSnippets"
             :key="s.id"
-            class="flex items-center gap-3 px-3 py-2.5 bg-white border border-gray-200 rounded-lg cursor-pointer transition-all hover:border-admin-accent hover:shadow-sm"
+            class="flex items-center gap-3 px-3 py-2.5 bg-admin-surface border border-admin-border rounded-lg cursor-pointer transition-all hover:border-admin-accent hover:shadow-sm"
             :class="{ 'opacity-45': !s.enabled }"
             draggable="true"
             @dragstart="onDragStart(idx, $event)"
@@ -205,7 +205,7 @@ function save() {
             @dragend="onDragEnd"
             @click="openEditor(s)"
           >
-            <span class="text-gray-300 text-xs cursor-grab select-none" @click.stop>⠿</span>
+            <span class="text-admin-muted text-xs cursor-grab select-none" @click.stop>⠿</span>
 
             <div @click.stop>
               <ToggleSwitch v-model="s.enabled" />
@@ -213,13 +213,13 @@ function save() {
 
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
-                <span class="text-sm font-semibold text-gray-900 truncate">{{ s.name || 'Untitled' }}</span>
+                <span class="text-sm font-semibold text-admin-fg truncate">{{ s.name || 'Untitled' }}</span>
                 <span
                   class="px-1.5 py-px text-[10px] font-bold uppercase rounded"
                   :class="s.type === 'css' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600' /* theme-token-allow: snippet-type palette */"
                 >{{ s.type }}</span>
               </div>
-              <div v-if="s.code" class="text-xs text-gray-400 truncate mt-0.5 font-mono">
+              <div v-if="s.code" class="text-xs text-admin-muted truncate mt-0.5 font-mono">
                 {{ s.code.split('\n')[0].slice(0, 60) }}
               </div>
             </div>
@@ -228,7 +228,7 @@ function save() {
               <button class="icon-btn" title="Duplicate" @click="duplicateSnippet(s)">
                 <div class="i-carbon-copy text-sm"></div>
               </button>
-              <button class="icon-btn text-gray-400 hover:text-red-500!" title="Delete" @click="deleteSnippet(s.id)">
+              <button class="icon-btn text-admin-muted hover:text-red-500!" title="Delete" @click="deleteSnippet(s.id)">
                 <div class="i-carbon-trash-can text-sm"></div>
               </button>
             </div>
@@ -236,7 +236,7 @@ function save() {
         </div>
 
         <!-- Empty state -->
-        <div v-else class="text-center py-10 text-gray-400">
+        <div v-else class="text-center py-10 text-admin-muted">
           <div class="i-carbon-code text-3xl mx-auto mb-2 opacity-40"></div>
           <p class="text-sm">No {{ filterType === 'all' ? '' : filterType.toUpperCase() + ' ' }}snippets yet</p>
           <p class="text-xs mt-1">Add custom CSS or JavaScript that gets injected into your site.</p>
@@ -244,7 +244,7 @@ function save() {
 
         <!-- Add button -->
         <button
-          class="w-full mt-2 py-2 border border-dashed border-gray-300 rounded-lg bg-transparent text-gray-400 text-sm font-medium cursor-pointer transition-colors hover:border-admin-accent hover:text-admin-accent"
+          class="w-full mt-2 py-2 border border-dashed border-admin-border rounded-lg bg-transparent text-admin-muted text-sm font-medium cursor-pointer transition-colors hover:border-admin-accent hover:text-admin-accent"
           @click="addSnippet"
         >
           + Add {{ filterType === 'js' ? 'JS' : filterType === 'css' ? 'CSS' : '' }} snippet
@@ -265,11 +265,11 @@ function save() {
           v-model="editName"
           type="text"
           placeholder="Snippet name..."
-          class="flex-1 border border-gray-200 rounded px-2.5 py-1.5 text-sm font-semibold focus:outline-none focus:border-admin-accent"
+          class="flex-1 border border-admin-border rounded px-2.5 py-1.5 text-sm font-semibold focus:outline-none focus:border-admin-accent"
         >
         <select
           v-model="editType"
-          class="px-2 py-1.5 text-xs font-semibold border border-gray-200 rounded bg-gray-50 cursor-pointer"
+          class="px-2 py-1.5 text-xs font-semibold border border-admin-border rounded bg-admin-surface cursor-pointer"
         >
           <option value="css">CSS</option>
           <option v-if="allowCustomJs" value="js">JS</option>
@@ -280,10 +280,10 @@ function save() {
           v-model="editCode"
           :placeholder="editType === 'css' ? ':root { --accent: #e63946; }' : '// Your custom JavaScript here'"
           spellcheck="false"
-          class="w-full min-h-[280px] border border-gray-200 rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-admin-accent bg-gray-900 text-gray-100"
+          class="w-full min-h-[280px] border border-admin-border rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-admin-accent bg-gray-900 text-gray-100"
         ></textarea>
       </div>
-      <div class="px-5 py-1 text-[11px] text-gray-400">
+      <div class="px-5 py-1 text-[11px] text-admin-muted">
         {{ editType === 'css' ? 'Appended to style.css after build' : 'Injected as &lt;script&gt; on every page after build' }}
       </div>
 
