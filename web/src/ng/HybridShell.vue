@@ -2,38 +2,22 @@
 /**
  * Next-Gen Hybrid Shell — scope-primary navigation (Discord/VSCode shape).
  *
- * Permanent scope rail (spaces) + a global "house" tier reached from the
- * Sakka mark + domain tabs within a space + a ⌘K launcher. This is the
- * realization of the scope-primary north star; built behind the flagged
- * `/ng` route, parallel to the shipping admin, in the current admin
- * aesthetic (the paper/serif repaint is a later pass).
- *
- * Slice 1: shell skeleton — rail (real spaces), house/space levels, domain
- * tabs, context header with the real per-space role chip, a minimal ⌘K
- * jump launcher. Panels are placeholders until slice 2.
+ * House-level, route-driven layout. The shell renders <RouterView/> as its
+ * surface; domain tabs + grouped sub-nav come from useShellNav. Space context
+ * is threaded through query params (slice-1 stopgap; a later slice sources it
+ * from the route directly).
  */
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { listSpaces, getMySpacePermission } from '@/api/client'
-import type { SpaceInfo, MySpacePermission } from '@/api/types'
+import { listSpaces } from '@/api/client'
+import type { SpaceInfo } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
-import HomePanel from './panels/HomePanel.vue'
-import OverviewPanel from './panels/OverviewPanel.vue'
-import PostsPanel from './panels/PostsPanel.vue'
-import MediaPanel from './panels/MediaPanel.vue'
-import SettingsPanel from './panels/SettingsPanel.vue'
-import SpacesPanel from './panels/SpacesPanel.vue'
-import WritePanel from './panels/WritePanel.vue'
+import { useShellNav } from './useShellNav'
 
 const { user } = useAuth()
 const router = useRouter()
 
-type Level = 'global' | 'space'
-const level = ref<Level>('global')
-const spaceSlug = ref<string | null>(null)
-const gView = ref('home')
-const sView = ref('overview')
 const launcherOpen = ref(false)
 
 const spaces = ref<SpaceInfo[]>([])
@@ -43,58 +27,11 @@ onMounted(async () => {
   finally { loadingSpaces.value = false }
 })
 
-const activeSpace = computed(() => spaces.value.find(s => s.slug === spaceSlug.value) || null)
-const isAdmin = computed(() => user.value?.role === 'admin')
+const { shell, goView, goDomain } = useShellNav(user)
 
-// Per-space role for the header chip + tab gating. Refetched on space change.
-const spacePerm = ref<MySpacePermission | null>(null)
-watch(spaceSlug, async (slug) => {
-  spacePerm.value = null
-  if (!slug) return
-  try { spacePerm.value = await getMySpacePermission(slug) }
-  catch { spacePerm.value = null }
-}, { immediate: true })
-
-const roleChip = computed(() => {
-  if (spacePerm.value?.role) return spacePerm.value.role
-  if (isAdmin.value) return 'site admin'
-  return null
-})
-const canWriteActive = computed(() => spacePerm.value?.can_write || isAdmin.value)
-const canManageActive = computed(() => isAdmin.value || spacePerm.value?.role === 'space-admin')
-
-interface Tab { id: string; label: string; icon: string; adminOnly?: boolean; needsWrite?: boolean }
-const SPACE_TABS: Tab[] = [
-  { id: 'overview', label: 'Overview', icon: 'i-carbon-dashboard' },
-  { id: 'posts',    label: 'Posts',    icon: 'i-carbon-document' },
-  { id: 'media',    label: 'Media',    icon: 'i-carbon-image' },
-  { id: 'write',    label: 'Write',    icon: 'i-carbon-edit', needsWrite: true },
-  { id: 'settings', label: 'Settings', icon: 'i-carbon-settings' },
-]
-const GLOBAL_TABS: Tab[] = [
-  { id: 'home',     label: 'Home',      icon: 'i-carbon-home' },
-  { id: 'posts',    label: 'All posts', icon: 'i-carbon-document' },
-  { id: 'media',    label: 'All media', icon: 'i-carbon-image' },
-  { id: 'spaces',   label: 'Spaces',    icon: 'i-carbon-categories' },
-  { id: 'settings', label: 'Settings',  icon: 'i-carbon-settings', adminOnly: true },
-]
-
-const currentTabs = computed<Tab[]>(() =>
-  level.value === 'space'
-    ? SPACE_TABS.filter(t => !t.needsWrite || canWriteActive.value)
-    : GLOBAL_TABS.filter(t => !t.adminOnly || isAdmin.value),
-)
-const currentView = computed(() => (level.value === 'space' ? sView.value : gView.value))
-
-function goHouse() { level.value = 'global'; gView.value = 'home' }
-function goSpace(slug: string) { spaceSlug.value = slug; level.value = 'space'; sView.value = 'overview' }
+function goHouse() { router.push('/admin/dashboard') }
+function goSpace(slug: string) { router.push({ path: '/admin/posts', query: { space: slug } }) }
 function goSettings() { router.push('/admin/settings') }
-function selectTab(id: string) {
-  if (level.value === 'space') { sView.value = id; return }
-  // The house "Settings" is the site console — the real admin settings page.
-  if (id === 'settings') { router.push('/admin/settings'); return }
-  gView.value = id
-}
 
 function spaceInitial(s: SpaceInfo) { return (s.name || s.slug).trim().charAt(0).toUpperCase() }
 const accountInitial = computed(() =>
@@ -119,13 +56,12 @@ const query = ref('')
 interface JumpItem { kind: 'house' | 'space'; id: string; label: string; hint: string; go: () => void }
 const jumpItems = computed<JumpItem[]>(() => {
   const items: JumpItem[] = []
-  for (const t of GLOBAL_TABS) {
-    if (t.adminOnly && !isAdmin.value) continue
-    items.push({ kind: 'house', id: 'g-' + t.id, label: t.label, hint: 'the house', go: () => { closeLauncher(); if (t.id === 'settings') { router.push('/admin/settings'); return } goHouse(); gView.value = t.id } })
-  }
-  for (const s of spaces.value) {
+  for (const d of shell.value.tabs)
+    for (const g of d.groups)
+      for (const v of g.views)
+        items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'the house', go: () => { closeLauncher(); router.push(v.path) } })
+  for (const s of spaces.value)
     items.push({ kind: 'space', id: s.slug, label: s.name, hint: '/' + s.slug, go: () => { goSpace(s.slug); closeLauncher() } })
-  }
   return items
 })
 const filteredJump = computed(() => {
@@ -149,7 +85,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <!-- permanent scope rail -->
     <nav class="ng-rail" aria-label="Spaces">
       <button
-        class="ng-rail-mark" :class="{ on: level === 'global' }"
+        class="ng-rail-mark" :class="{ on: !$route.query.space }"
         title="The house — everything" data-testid="ng-rail-house"
         @click="goHouse"
       >さ</button>
@@ -158,11 +94,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
       <button
         v-for="s in spaces" :key="s.slug"
-        class="ng-rail-space" :class="{ on: level === 'space' && s.slug === spaceSlug }"
+        class="ng-rail-space" :class="{ on: $route.query.space === s.slug }"
         :title="s.name" :data-testid="`ng-rail-space-${s.slug}`"
         @click="goSpace(s.slug)"
       >
-        <span v-if="level === 'space' && s.slug === spaceSlug" class="ng-rail-ind"></span>
+        <span v-if="$route.query.space === s.slug" class="ng-rail-ind"></span>
         {{ spaceInitial(s) }}
       </button>
 
@@ -174,7 +110,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           data-testid="ng-rail-theme" @click="cycleMode"
         ><span :class="themeIcon"></span></button>
         <button
-          class="ng-rail-gear" :class="{ on: level === 'global' && gView === 'settings' }"
+          class="ng-rail-gear" :class="{ on: $route.path.startsWith('/admin/settings') }"
           title="Site settings" data-testid="ng-rail-settings"
           @click="goSettings"
         ><span class="i-carbon-settings"></span></button>
@@ -191,24 +127,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       <header class="ng-head">
         <div class="ng-head-top">
           <div class="ng-ctx">
-            <template v-if="level === 'space' && activeSpace">
-              <span class="ng-ctx-glyph">{{ spaceInitial(activeSpace) }}</span>
-              <div class="ng-ctx-text">
-                <div class="ng-ctx-title-row">
-                  <h1 class="ng-ctx-title">{{ activeSpace.name }}</h1>
-                  <span class="ng-kind">{{ activeSpace.space_type }}</span>
-                  <span v-if="roleChip" class="ng-role" data-testid="ng-role-chip">{{ roleChip }}</span>
-                </div>
-                <div class="ng-ctx-sub">{{ activeSpace.description || ' ' }}</div>
-              </div>
-            </template>
-            <template v-else>
-              <span class="ng-ctx-glyph ng-ctx-mark">さ</span>
-              <div class="ng-ctx-text">
-                <h1 class="ng-ctx-title">The house</h1>
-                <div class="ng-ctx-sub">Everything, across every room.</div>
-              </div>
-            </template>
+            <span class="ng-ctx-glyph ng-ctx-mark">さ</span>
+            <div class="ng-ctx-text">
+              <h1 class="ng-ctx-title">The house</h1>
+              <div class="ng-ctx-sub">Everything, across every room.</div>
+            </div>
           </div>
 
           <button class="ng-jump" data-testid="ng-jump" @click="openLauncher">
@@ -221,82 +144,29 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <!-- domain tabs -->
         <nav class="ng-tabs" aria-label="Domains">
           <button
-            v-for="t in currentTabs" :key="t.id"
-            class="ng-tab" :class="{ on: currentView === t.id }"
+            v-for="t in shell.tabs" :key="t.id"
+            class="ng-tab" :class="{ on: shell.domain === t.id }"
             :data-testid="`ng-tab-${t.id}`"
-            @click="selectTab(t.id)"
-          >
-            <span :class="t.icon"></span>{{ t.label }}
-          </button>
+            @click="goDomain(t)"
+          ><span :class="t.icon"></span>{{ t.label }}</button>
         </nav>
       </header>
 
-      <!-- surface -->
-      <main class="ng-surface">
-        <HomePanel
-          v-if="level === 'global' && gView === 'home'"
-          :spaces="spaces"
-          @open-space="goSpace"
-        />
-        <OverviewPanel
-          v-else-if="level === 'space' && sView === 'overview' && activeSpace"
-          :space="activeSpace"
-          :role="spacePerm?.role ?? null"
-          :can-write="canWriteActive"
-          @open-tab="selectTab"
-        />
-        <PostsPanel
-          v-else-if="level === 'space' && sView === 'posts' && activeSpace"
-          :scope="activeSpace"
-          :can-write="canWriteActive"
-        />
-        <PostsPanel
-          v-else-if="level === 'global' && gView === 'posts'"
-          :scope="null"
-          :can-write="false"
-        />
-        <MediaPanel
-          v-else-if="level === 'space' && sView === 'media' && activeSpace"
-          :scope="activeSpace"
-        />
-        <MediaPanel
-          v-else-if="level === 'global' && gView === 'media'"
-          :scope="null"
-        />
-        <WritePanel
-          v-else-if="level === 'space' && sView === 'write' && activeSpace"
-          :space="activeSpace"
-        />
-        <SettingsPanel
-          v-else-if="level === 'space' && sView === 'settings' && activeSpace"
-          :space="activeSpace"
-          :can-manage="canManageActive"
-        />
-        <SpacesPanel
-          v-else-if="level === 'global' && gView === 'spaces'"
-          :spaces="spaces"
-          @open-space="goSpace"
-        />
-        <!-- remaining views land in slice 3+ -->
-        <div v-else class="ng-placeholder" data-testid="ng-surface">
-          <div class="ng-ph-scope">
-            {{ level === 'space' ? (activeSpace?.name || spaceSlug) : 'The house' }}
-            <span class="ng-ph-sep">/</span>
-            {{ currentView }}
-          </div>
-          <p class="ng-ph-note">
-            <template v-if="level === 'space' && currentView === 'settings'">
-              Members &amp; space settings — wires to the shipped manage view in slice 3.
-            </template>
-            <template v-else-if="currentView === 'posts'">
-              Scope-aware posts list ({{ level === 'space' ? 'this space' : 'all spaces' }}) — slice 3.
-            </template>
-            <template v-else>
-              Panel scaffolding. Real content lands in the next slice.
-            </template>
-          </p>
-        </div>
-      </main>
+      <!-- body: grouped sub-nav + the routed page -->
+      <div class="ng-body">
+        <nav v-if="shell.subnav.length" class="ng-subnav" aria-label="Views">
+          <template v-for="g in shell.subnav" :key="g.title">
+            <div class="ng-subnav-sec">{{ g.title }}</div>
+            <button
+              v-for="v in g.views" :key="v.id"
+              class="ng-subnav-item" :class="{ on: shell.view === v.id }"
+              :data-testid="`ng-view-${v.id}`"
+              @click="goView(v.path)"
+            ><span :class="v.icon"></span>{{ v.label }}</button>
+          </template>
+        </nav>
+        <main class="ng-surface" :class="{ 'own-scroll': $route.meta.ownScroll }"><RouterView /></main>
+      </div>
     </div>
 
     <!-- ⌘K launcher -->
@@ -319,7 +189,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <span class="ng-launcher-label">{{ it.label }}</span>
             <span class="ng-launcher-hint">{{ it.hint }}</span>
           </button>
-          <div v-if="!filteredJump.length" class="ng-launcher-empty">Nothing matches “{{ query }}”.</div>
+          <div v-if="!filteredJump.length" class="ng-launcher-empty">Nothing matches "{{ query }}".</div>
         </div>
       </div>
     </div>
@@ -435,8 +305,21 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .ng-tab:hover { color: var(--admin-fg); }
 .ng-tab.on { color: var(--admin-accent); border-bottom-color: var(--admin-accent); }
 
-/* ---- surface ---- */
-.ng-surface { flex: 1; min-height: 0; overflow: auto; }
+/* ---- body + sub-nav + surface ---- */
+.ng-body { display: flex; flex: 1; min-height: 0; }
+.ng-subnav { width: 208px; flex: 0 0 208px; border-right: 1px solid var(--admin-border);
+  background: var(--admin-surface); padding: 12px 10px; overflow: auto; }
+.ng-subnav-sec { font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--admin-muted); margin: 14px 8px 6px; }
+.ng-subnav-sec:first-child { margin-top: 4px; }
+.ng-subnav-item { display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 7px 9px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--admin-fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.ng-subnav-item:hover { background: var(--admin-accent-soft); }
+.ng-subnav-item.on { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
+.ng-surface { flex: 1; overflow: auto; }
+.ng-surface.own-scroll { overflow: hidden; }
+
 .ng-placeholder { padding: 40px 28px; }
 .ng-ph-scope {
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px;
