@@ -151,6 +151,15 @@ export function listAllPosts(): Promise<PostEntry[]> {
   return request('/posts')
 }
 
+/** Authenticated per-space management list: every post in `space` the caller
+ *  may read — own drafts and (for members of a private space) private/unlisted
+ *  content included. Unlike `listAllPosts` (the anonymous public feed), this is
+ *  the source for the space management panels, which must show drafts and
+ *  private content. RBAC-scoped server-side. */
+export function listSpacePosts(space: string): Promise<PostEntry[]> {
+  return request(`/spaces/${e(space)}/posts`)
+}
+
 export function listPosts(
   space: string,
   category: string,

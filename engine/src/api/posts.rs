@@ -226,6 +226,56 @@ pub async fn list_all(
     Ok(Json(rows.into_iter().map(PostEntry::from).collect()))
 }
 
+/// GET /api/spaces/:space_slug/posts
+///
+/// Authenticated per-space management list. Returns every post in the space the
+/// caller is allowed to read — including the caller's own drafts and (for
+/// members of a private space) private/unlisted posts — as full [`PostEntry`]
+/// rows. This is the management counterpart to the public `GET /posts` feed,
+/// which is anonymous and only ever exposes published, public content; a
+/// management surface needs to see drafts and private content, so it cannot use
+/// that feed.
+///
+/// Access model mirrors `list_lightweight`:
+///   1. `require_space_read` gates the whole space (404 for a private space the
+///      caller has no role in — no existence disclosure).
+///   2. `readable_post_keys_in_space` drops draft/private posts the caller can't
+///      see (keeps own-authored + share-granted) in two batched queries rather
+///      than a per-post N+1.
+pub async fn list_in_space(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space_slug): Path<String>,
+    Query(params): Query<PaginationParams>,
+) -> Result<Json<Vec<PostEntry>>, ApiError> {
+    validate_slug(&space_slug)?;
+
+    // Gate: caller must be able to read this space (404 for private+unprivileged).
+    require_space_read(&state, Some(&auth_user), &space_slug).await?;
+
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let offset = params.offset.unwrap_or(0);
+
+    let rows = sakka_db::posts::list_in_space(&state.pool, &space_slug, limit, offset).await?;
+
+    // Per-post RBAC in one batched pass: non-restricted posts pass through;
+    // draft/private posts require authorship or an explicit share.
+    let candidates: Vec<(String, String, String, bool)> = rows
+        .iter()
+        .map(|r| (r.category.clone(), r.slug.clone(), r.visibility.clone(), r.draft))
+        .collect();
+    let readable =
+        readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
+
+    let posts: Vec<PostEntry> = rows
+        .into_iter()
+        .filter(|r| readable.contains(&(r.category.clone(), r.slug.clone())))
+        .map(PostEntry::from)
+        .collect();
+
+    Ok(Json(posts))
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Path((space, category)): Path<(String, String)>,

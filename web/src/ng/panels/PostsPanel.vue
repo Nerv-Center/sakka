@@ -7,9 +7,9 @@
  * quick-edit handlers as ContentPage, so behaviour stays in one shape; the
  * slice-4 cut-over points /admin/posts at this same surface.
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listTags, deletePost, movePost, updatePost } from '@/api/client'
+import { listAllPosts, listSpacePosts, listTags, deletePost, movePost, updatePost } from '@/api/client'
 import type { PostEntry, TagInfo, SpaceInfo, UpdatePost } from '@/api/types'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import PostTable from '@/components/content/PostTable.vue'
@@ -31,9 +31,14 @@ const allTags = ref<TagInfo[]>([])
 const loading = ref(true)
 const error = ref('')
 
-onMounted(async () => {
+async function load() {
+  loading.value = true
+  error.value = ''
   try {
-    const [p, t] = await Promise.all([listAllPosts(), listTags()])
+    // Space scope → the RBAC-scoped per-space list (drafts + private content
+    // the caller may read). House scope (null) → the cross-space feed.
+    const loadPosts = props.scope ? listSpacePosts(props.scope.slug) : listAllPosts()
+    const [p, t] = await Promise.all([loadPosts, listTags()])
     posts.value = p
     allTags.value = t
   } catch (e) {
@@ -41,7 +46,11 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+onMounted(load)
+// Reload when the active space changes (the list is scoped server-side; this
+// panel instance may be reused across /s/<a>/posts → /s/<b>/posts).
+watch(() => props.scope?.slug, load)
 
 const search = ref('')
 const filterSpace = ref('') // only used in the house (scope = null) view

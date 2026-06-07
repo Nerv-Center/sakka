@@ -6,7 +6,7 @@
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts } from '@/api/client'
+import { listSpacePosts } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import StatCard from '@/components/ui/StatCard.vue'
@@ -19,21 +19,21 @@ const emit = defineEmits<{ openTab: [id: string] }>()
 const router = useRouter()
 const { formatDate } = useLocale()
 
-const allPosts = ref<PostEntry[]>([])
+const posts = ref<PostEntry[]>([])
 const loading = ref(true)
 async function load() {
   loading.value = true
-  try { allPosts.value = await listAllPosts() }
+  try { posts.value = await listSpacePosts(props.space.slug) }
   finally { loading.value = false }
 }
 onMounted(load)
-// Reload-free: the list is cross-space; just refilter when the space changes.
-watch(() => props.space.slug, () => { /* spacePosts recomputes */ })
+// The list is scoped to one space server-side, so reload when the active space
+// changes (this panel instance is reused across /s/<a>/overview → /s/<b>/…).
+watch(() => props.space.slug, load)
 
-const spacePosts = computed(() => allPosts.value.filter(p => p.space === props.space.slug))
-const postCount = computed(() => spacePosts.value.length)
-const draftCount = computed(() => spacePosts.value.filter(p => p.draft).length)
-const recent = computed(() => spacePosts.value.slice(0, 6))
+const postCount = computed(() => posts.value.length)
+const draftCount = computed(() => posts.value.filter(p => p.draft).length)
+const recent = computed(() => posts.value.slice(0, 6))
 
 const showNewPost = ref(false)
 function openPost(p: PostEntry) { router.push(`/write/${p.space}/${p.category}/${p.slug}`) }

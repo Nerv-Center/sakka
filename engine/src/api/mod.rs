@@ -571,6 +571,12 @@ pub fn router(state: ApiState) -> Router {
             "/spaces/{space}/posts/light",
             get(posts::list_lightweight),
         )
+        // Per-space management list: full PostEntry rows, RBAC-scoped to what
+        // the caller may read (own drafts + private members' content included).
+        .route(
+            "/spaces/{space}/posts",
+            get(posts::list_in_space),
+        )
         .route(
             "/media",
             get(media::list)
