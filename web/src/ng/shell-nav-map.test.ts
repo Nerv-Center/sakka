@@ -85,8 +85,8 @@ describe('resolveNav (space level)', () => {
   it('puts write in the write domain', () => {
     expect(resolveNav('/s/alpha/write', undefined)).toMatchObject({ domain: 'write', view: 'write' })
   })
-  it('puts settings/members in the admin domain', () => {
-    expect(resolveNav('/s/alpha/members', undefined)).toMatchObject({ domain: 'admin', view: 'members' })
+  it('puts settings in the admin domain', () => {
+    expect(resolveNav('/s/alpha/settings', undefined)).toMatchObject({ domain: 'admin', view: 'settings' })
   })
   it('unknown space view falls back to overview', () => {
     expect(resolveNav('/s/alpha/bogus', undefined)).toMatchObject({ domain: 'manage', view: 'overview' })

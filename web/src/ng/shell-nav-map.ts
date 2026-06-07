@@ -66,18 +66,14 @@ export const SPACE_DOMAINS: DomainDef[] = [
   ] },
   { id: 'manage', label: 'Manage', icon: 'i-carbon-grid', groups: [
     { title: 'Content', views: [
-      { id: 'overview', label: 'Overview', icon: 'i-carbon-dashboard',      path: '' },
-      { id: 'posts',    label: 'Posts',    icon: 'i-carbon-document',       path: '' },
-      { id: 'media',    label: 'Media',    icon: 'i-carbon-image',          path: '' },
-      { id: 'library',  label: 'Library',  icon: 'i-carbon-catalog',        path: '' },
-      { id: 'pages',    label: 'Pages',    icon: 'i-carbon-document-blank', path: '' },
-      { id: 'trash',    label: 'Trash',    icon: 'i-carbon-trash-can',      path: '' },
+      { id: 'overview', label: 'Overview', icon: 'i-carbon-dashboard', path: '' },
+      { id: 'posts',    label: 'Posts',    icon: 'i-carbon-document',  path: '' },
+      { id: 'media',    label: 'Media',    icon: 'i-carbon-image',     path: '' },
     ] },
   ] },
   { id: 'admin', label: 'Admin', icon: 'i-carbon-settings', groups: [
     { title: 'This space', views: [
-      { id: 'settings', label: 'Settings', icon: 'i-carbon-settings',      path: '' },
-      { id: 'members',  label: 'Members',  icon: 'i-carbon-user-multiple', path: '' },
+      { id: 'settings', label: 'Settings', icon: 'i-carbon-settings', path: '' },
     ] },
   ] },
 ]

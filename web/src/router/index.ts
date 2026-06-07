@@ -83,6 +83,12 @@ const generalRoutes: RouteRecordRaw[] = [
     meta: { bareLayout: true },
   },
   { path: '/ng', name: 'ng-home', component: () => import('../ng/NonAdminHome.vue'), meta: { bareLayout: true } },
+  {
+    path: '/s/:space/:view?',
+    name: 'space-view',
+    component: () => import('../ng/SpaceView.vue'),
+    meta: { ownScroll: true },
+  },
 ]
 
 // Sub-routes specific to a single atom (settings sub-pages, content editors, etc.)
