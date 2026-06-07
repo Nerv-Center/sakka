@@ -18,8 +18,9 @@ const isBare = computed(() => route.meta.bareLayout === true)
 // Admin/CMS routes render inside the scope-primary shell; everything else
 // (profile, contributor routes) still uses BundleLayout until the full cutover.
 const isAdminShell = computed(() => route.path.startsWith('/admin'))
-// Palette is admin chrome — render it everywhere EXCEPT public reader routes.
-const paletteAvailable = computed(() => !isPublic.value)
+// Palette is admin chrome — render it everywhere EXCEPT public reader routes
+// and /admin/* (the shell runs its own ⌘K launcher there).
+const paletteAvailable = computed(() => !isPublic.value && !isAdminShell.value)
 
 function handleGlobalKey(e: KeyboardEvent) {
   if (!paletteAvailable.value) return

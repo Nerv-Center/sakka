@@ -21,7 +21,8 @@ export const HOUSE_DOMAINS: DomainDef[] = [
       { id: 'media',     label: 'All media', icon: 'i-carbon-image',      path: '/admin/media' },
       { id: 'library',   label: 'Library',   icon: 'i-carbon-catalog',    path: '/admin/library' },
       { id: 'spaces',    label: 'Spaces',    icon: 'i-carbon-categories', path: '/admin/spaces' },
-      { id: 'trash',     label: 'Trash',     icon: 'i-carbon-trash-can',  path: '/admin/trash' },
+      { id: 'trash',     label: 'Trash',     icon: 'i-carbon-trash-can',     path: '/admin/trash' },
+      { id: 'pages',     label: 'Pages',     icon: 'i-carbon-document-blank', path: '/admin/pages' },
     ] },
   ] },
   { id: 'admin', label: 'Admin', icon: 'i-carbon-settings', groups: [

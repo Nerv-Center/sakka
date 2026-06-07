@@ -173,7 +173,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <div class="ng-launcher-input">
           <span class="i-carbon-search"></span>
           <input
-            ref="qref" v-model="query" autofocus
+            v-model="query" autofocus
             placeholder="Jump to a room or a view…" data-testid="ng-launcher-input"
           />
           <kbd class="ng-kbd">esc</kbd>

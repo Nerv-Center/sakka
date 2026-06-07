@@ -28,6 +28,23 @@ describe('resolveNav (house level)', () => {
   })
 })
 
+describe('every admin-bundle atom has a shell nav home', () => {
+  // Atoms intentionally NOT surfaced in the house shell nav (none today).
+  const NAV_EXCLUDED = new Set<string>([])
+
+  const navIds = new Set(
+    HOUSE_DOMAINS.flatMap(d => d.groups.flatMap(g => g.views.map(v => v.id))),
+  )
+  // bundles.admin.atoms is a string[] of atom ids (see web/src/bundles.ts)
+  const adminAtoms = bundles.admin.atoms
+
+  for (const id of adminAtoms) {
+    it(`atom "${id}" is in the nav map or explicitly excluded`, () => {
+      expect(navIds.has(id) || NAV_EXCLUDED.has(id), id).toBe(true)
+    })
+  }
+})
+
 describe('house view paths resolve to real routes', () => {
   // Build a router from the same route table the app uses, but with a memory
   // history so no DOM APIs are required in the test environment. The app
