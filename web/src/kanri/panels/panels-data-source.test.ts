@@ -3,16 +3,17 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 
-// The space management panels must read from the RBAC-scoped per-space source
-// (`listSpacePosts`), NOT the anonymous public feed (`listAllPosts`). The public
-// feed hides drafts and returns nothing for private spaces, so a management
-// surface built on it is blind to exactly the content it exists to manage.
+// The management panels must read from RBAC-scoped sources, NEVER the anonymous
+// public feed (`listAllPosts`), which hides drafts and private content:
+//   - space scope (a SpaceInfo) → `listSpacePosts` (one space)
+//   - house scope (null)        → `listReadablePosts` (cross-space readable set)
 // These tests guard against a revert to the public feed; the backend RBAC tests
-// prove the scoped source actually returns drafts + private content.
+// prove the scoped sources actually return drafts + private content.
 
 vi.mock('@/api/client', () => ({
   listAllPosts: vi.fn(),
   listSpacePosts: vi.fn(),
+  listReadablePosts: vi.fn(),
   listTags: vi.fn(),
   deletePost: vi.fn(),
   movePost: vi.fn(),
@@ -24,7 +25,8 @@ vi.mock('@/composables/useLocale', () => ({
 
 import PostsPanel from './PostsPanel.vue'
 import OverviewPanel from './OverviewPanel.vue'
-import { listAllPosts, listSpacePosts, listTags } from '@/api/client'
+import WritePanel from './WritePanel.vue'
+import { listAllPosts, listSpacePosts, listReadablePosts, listTags } from '@/api/client'
 
 enableAutoUnmount(afterEach)
 
@@ -61,6 +63,7 @@ beforeEach(() => {
   vi.mocked(listTags).mockResolvedValue([] as never)
   vi.mocked(listAllPosts).mockResolvedValue([] as never)
   vi.mocked(listSpacePosts).mockResolvedValue([] as never)
+  vi.mocked(listReadablePosts).mockResolvedValue([] as never)
 })
 
 describe('PostsPanel data source', () => {
@@ -69,14 +72,31 @@ describe('PostsPanel data source', () => {
     mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
     await flushPromises()
     expect(listSpacePosts).toHaveBeenCalledWith('alpha')
+    expect(listReadablePosts).not.toHaveBeenCalled()
     expect(listAllPosts).not.toHaveBeenCalled()
   })
 
-  it('house scope (null) → fetches the cross-space public feed', async () => {
+  it('house scope (null) → fetches the cross-space readable list, not the public feed', async () => {
     mount(PostsPanel, { props: { scope: null, canWrite: true }, global: { plugins: [router], stubs } })
     await flushPromises()
-    expect(listAllPosts).toHaveBeenCalled()
+    expect(listReadablePosts).toHaveBeenCalled()
+    expect(listAllPosts).not.toHaveBeenCalled()
     expect(listSpacePosts).not.toHaveBeenCalled()
+  })
+})
+
+describe('WritePanel data source', () => {
+  it('fetches the per-space list so the caller\'s drafts appear (public feed hid them)', async () => {
+    vi.mocked(listSpacePosts).mockResolvedValue([post('wip', true), post('done', false)] as never)
+    const wrapper = mount(WritePanel, {
+      props: { space: SPACE },
+      global: { plugins: [router], stubs: { NewPostModal: true } },
+    })
+    await flushPromises()
+    expect(listSpacePosts).toHaveBeenCalledWith('alpha')
+    expect(listAllPosts).not.toHaveBeenCalled()
+    // The draft must surface in the "Continue a draft" section.
+    expect(wrapper.text()).toContain('wip')
   })
 })
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSpaces, getStats } from '@/api/client'
+import { listReadablePosts, listSpaces, getStats } from '@/api/client'
 import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
@@ -15,7 +15,7 @@ const spaces = ref<SpaceInfo[]>([])
 const stats = ref<StatsResponse | null>(null)
 
 const { loading } = usePageLoad(async () => {
-  const [p, s, st] = await Promise.all([listAllPosts(), listSpaces(), getStats()])
+  const [p, s, st] = await Promise.all([listReadablePosts(), listSpaces(), getStats()])
   posts.value = p
   spaces.value = s
   stats.value = st
