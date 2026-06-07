@@ -57,7 +57,7 @@ function handleNewPostConfirm(space: string, category: string) {
     <div class="stats">
       <StatCard label="Posts" :value="postCount" />
       <StatCard label="Drafts" :value="draftCount" value-class="text-amber-600" />
-      <StatCard label="Your role" :value="role || '—'" value-class="capitalize text-gray-900 !text-xl" />
+      <StatCard label="Your role" :value="role || '—'" value-class="capitalize text-admin-fg !text-xl" />
     </div>
 
     <section class="recent">
