@@ -82,7 +82,7 @@ const generalRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/EditorPage.vue'),
     meta: { bareLayout: true },
   },
-  { path: '/ng', redirect: '/admin/dashboard' },
+  { path: '/ng', name: 'ng-home', component: () => import('../ng/NonAdminHome.vue'), meta: { bareLayout: true } },
 ]
 
 // Sub-routes specific to a single atom (settings sub-pages, content editors, etc.)
