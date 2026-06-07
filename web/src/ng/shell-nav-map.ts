@@ -4,7 +4,7 @@
 // (level, domain, view, group) and declares the domain/group/view structure
 // the rail + tabs + sub-nav render from. Pure data — no Vue.
 
-export type Level = 'global' | 'space'
+export type Level = 'global' | 'space' | 'account'
 export type Domain = 'write' | 'manage' | 'admin'
 
 export interface ViewDef { id: string; label: string; icon: string; path: string }
@@ -96,6 +96,14 @@ export function spaceViewPath(space: string, viewId: string): string {
  * Returns null when the path isn't part of the shell (caller keeps house Home).
  */
 export function resolveNav(path: string, atom: string | undefined): Nav | null {
+  // Account pages: rail + page only, no domain tabs (deriveShell empties them).
+  // `domain` is a placeholder — there is no account domain.
+  if (path === '/profile' || path === '/setup-mfa') {
+    return {
+      level: 'account', domain: 'manage',
+      view: path === '/profile' ? 'profile' : 'setup-mfa', group: '',
+    }
+  }
   // Space level: /s/<space>(/<view>)?
   const sm = path.match(/^\/s\/([^/]+)(?:\/([^/]+))?/)
   if (sm) {

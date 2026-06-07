@@ -6,6 +6,9 @@ import type { Bundle } from './atom-types'
  * Order in `atoms[]` determines sidebar order within each category.
  */
 export const bundles: Record<string, Bundle> = {
+  // The site console. Rendered by the scope-primary shell (HybridShell) at
+  // /admin/*. Non-admin contributors work in the shell's per-space surfaces
+  // (/s/:space) and the /ng home — there is no separate contributor bundle.
   admin: {
     id: 'admin',
     label: 'Admin',
@@ -16,25 +19,6 @@ export const bundles: Record<string, Bundle> = {
       'themes', 'addons', 'layout', 'snippets', 'pages',
       'settings', 'users', 'invitations', 'bot-protection', 'firewall', 'audit',
     ],
-  },
-  // Note: 'editor' here is a workspace/bundle label, not a system role.
-  // Under the 2-tier model there is no 'editor' system role — only 'admin'
-  // and 'user'. All atoms in this bundle use requiredRole: 'user' or 'admin'.
-  // Renaming this bundle ID (to e.g. 'contributor') would require updating
-  // BundleId in atom-types.ts, routing, and tests — deferred as a cosmetic
-  // rename separate from the security-critical 2-tier migration.
-  //
-  // Lands on the first atom (/editor/posts) — the posts list, not directly
-  // into the editor. Landing inside the editor (/write) broke navigation:
-  // the Back button on /write computes its target from the user's landing
-  // bundle, so editor-bundle users got Back -> /write -> no-op (the current
-  // page). A posts list is also a more useful starting point than a blank
-  // editor draft on every login.
-  editor: {
-    id: 'editor',
-    label: 'Editor',
-    preferredView: 'editor',
-    atoms: ['posts', 'media', 'trash'],
   },
 }
 

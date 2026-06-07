@@ -184,8 +184,8 @@ interface GroupedResult {
 // Each item declares whether it requires the system `admin` role. Non-admin
 // users must not see shortcuts to admin-only pages (spaces, themes, settings)
 // — clicking them would only result in a backend 403 and a confusing UX.
-// The gating mirrors the `atoms.ts` `requiredRole` + `BundleLayout.vue`
-// `userMeetsRole` logic, collapsed to the 2-tier system: admin | user.
+// The gating mirrors the `atoms.ts` `requiredRole` logic, collapsed to the
+// 2-tier system: admin | user.
 
 interface NavItemDef {
   id: string

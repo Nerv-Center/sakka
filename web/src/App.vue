@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import BundleLayout from './layouts/BundleLayout.vue'
 import HybridShell from './ng/HybridShell.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import { useAuth } from './composables/useAuth'
@@ -16,8 +15,13 @@ const isPublic = computed(() => route.meta.public === true)
 // (no bundle sidebar). Used by the writing surface.
 const isBare = computed(() => route.meta.bareLayout === true)
 // Routes that render inside the scope-primary shell (it has its own chrome + ⌘K).
-// /admin/* is the CMS; /s/* is the per-space view.
-const isShellRoute = computed(() => route.path.startsWith('/admin') || route.path.startsWith('/s/'))
+// /admin/* is the site console; /s/* is the per-space view; /profile + /setup-mfa
+// are account pages that render in the shell (rail visible, no domain tabs).
+const isShellRoute = computed(() =>
+  route.path.startsWith('/admin')
+  || route.path.startsWith('/s/')
+  || route.path === '/profile'
+  || route.path === '/setup-mfa')
 // Palette is admin chrome — render it everywhere EXCEPT public reader routes
 // and shell routes (the shell runs its own ⌘K launcher there).
 const paletteAvailable = computed(() => !isPublic.value && !isShellRoute.value)
@@ -42,7 +46,10 @@ onUnmounted(() => {
 <template>
   <RouterView v-if="isPublic || isBare" />
   <HybridShell v-else-if="isShellRoute" />
-  <BundleLayout v-else />
+  <!-- Defensive bare fallback: after BundleLayout's retirement every
+       authenticated route is public, bare, or a shell route; this catches
+       any stray uncategorised route without crashing. -->
+  <RouterView v-else />
 
   <CommandPalette
     v-if="paletteAvailable && paletteOpen"

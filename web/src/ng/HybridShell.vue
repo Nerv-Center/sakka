@@ -121,7 +121,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           @click="goSettings"
         ><span class="i-carbon-settings"></span></button>
         <button
-          class="ng-rail-acct" :title="`${user?.username || 'Account'} — profile & sign out`"
+          class="ng-rail-acct" :class="{ on: shell.level === 'account' }"
+          :title="`${user?.username || 'Account'} — profile & sign out`"
           data-testid="ng-rail-account" @click="router.push('/profile')"
         >{{ accountInitial }}</button>
       </div>
@@ -142,6 +143,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
                   <span v-if="roleChip" class="ng-role" data-testid="ng-role-chip">{{ roleChip }}</span>
                 </div>
                 <div class="ng-ctx-sub">{{ activeSpace.description || ' ' }}</div>
+              </div>
+            </template>
+            <template v-else-if="shell.level === 'account'">
+              <span class="ng-ctx-glyph">{{ accountInitial }}</span>
+              <div class="ng-ctx-text">
+                <h1 class="ng-ctx-title">Your account</h1>
+                <div class="ng-ctx-sub">Profile, security, and preferences.</div>
               </div>
             </template>
             <template v-else>
@@ -270,8 +278,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   width: 32px; height: 32px; border-radius: 50%;
   background: var(--admin-accent); color: #fff;
   display: flex; align-items: center; justify-content: center;
-  font-size: 13px; font-weight: 600;
+  font-size: 13px; font-weight: 600; cursor: pointer; border: none;
 }
+.ng-rail-acct.on { box-shadow: 0 0 0 2px #0d2240, 0 0 0 4px #fff; }
 
 /* ---- main column ---- */
 .ng-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

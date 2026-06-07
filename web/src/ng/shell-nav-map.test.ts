@@ -19,7 +19,7 @@ describe('resolveNav (house level)', () => {
       { domain: 'admin', view: 'themes', group: 'appearance' })
   })
   it('returns null for an unmapped path (caller falls back)', () => {
-    expect(resolveNav('/profile', undefined)).toBeNull()
+    expect(resolveNav('/totally-unmapped', undefined)).toBeNull()
   })
   it('HOUSE_DOMAINS lists manage then admin, each with grouped views', () => {
     expect(HOUSE_DOMAINS.map(d => d.id)).toEqual(['manage', 'admin'])
@@ -72,6 +72,15 @@ describe('house view paths resolve to real routes', () => {
             `${v.path} — no route found; check HOUSE_DOMAINS or atoms.ts`,
           ).toBeGreaterThan(0)
         })
+})
+
+describe('resolveNav (account level)', () => {
+  it('maps /profile to the account level (no domain tabs)', () => {
+    expect(resolveNav('/profile', undefined)).toMatchObject({ level: 'account', view: 'profile' })
+  })
+  it('maps /setup-mfa to the account level', () => {
+    expect(resolveNav('/setup-mfa', undefined)).toMatchObject({ level: 'account', view: 'setup-mfa' })
+  })
 })
 
 describe('resolveNav (space level)', () => {

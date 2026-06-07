@@ -31,6 +31,11 @@ export function deriveShell(
     ?? { level: 'global', domain: 'manage', view: 'dashboard', group: 'across spaces' }
   const isAdmin = user.value?.role === 'admin'
 
+  // Account pages (profile, MFA): rail + page only, no domain tabs or sub-nav.
+  if (nav.level === 'account') {
+    return { ...nav, tabs: [] as TabDef[], subnav: [] as ResolvedGroupDef[] }
+  }
+
   let tabs: TabDef[]
   let activeDomain: TabDef
   let subnav: ResolvedGroupDef[]

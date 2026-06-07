@@ -19,8 +19,13 @@ describe('deriveShell', () => {
     expect(r.tabs.find(t => t.id === 'admin')).toBeUndefined()
   })
   it('falls back to house Home when the path is unmapped', () => {
-    const r = deriveShell('/profile', undefined, ADMIN)
+    const r = deriveShell('/totally-unmapped', undefined, ADMIN)
     expect(r.view).toBe('dashboard'); expect(r.domain).toBe('manage')
+  })
+  it('account route: rail + page only, no domain tabs or sub-nav', () => {
+    const r = deriveShell('/profile', undefined, ADMIN)
+    expect(r.level).toBe('account'); expect(r.view).toBe('profile')
+    expect(r.tabs).toEqual([]); expect(r.subnav).toEqual([])
   })
 
   // --- space level ---
