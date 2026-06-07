@@ -94,7 +94,7 @@ async function saveSettings() {
       </SectionCard>
 
       <SectionCard title="Content Defaults" class="mt-5">
-        <p class="text-xs text-gray-400 -mt-3 mb-4">Default settings applied to new posts. Can be overridden per-post in the editor.</p>
+        <p class="text-xs text-admin-muted -mt-3 mb-4">Default settings applied to new posts. Can be overridden per-post in the editor.</p>
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="w-36">
@@ -120,11 +120,11 @@ async function saveSettings() {
               <input
                 v-model="showLicenseFooter"
                 type="checkbox"
-                class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
+                class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
               >
               <div>
-                <span class="text-sm text-gray-900">Show license in post footer</span>
-                <p class="text-xs text-gray-400 mt-0.5">Display the license name and link at the bottom of each post.</p>
+                <span class="text-sm text-admin-fg">Show license in post footer</span>
+                <p class="text-xs text-admin-muted mt-0.5">Display the license name and link at the bottom of each post.</p>
               </div>
             </label>
 
@@ -132,12 +132,12 @@ async function saveSettings() {
               <input
                 v-model="showLicenseBadge"
                 type="checkbox"
-                class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
+                class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
                 :disabled="!showLicenseFooter"
               >
               <div>
-                <span class="text-sm text-gray-900">Show license badge</span>
-                <p class="text-xs text-gray-400 mt-0.5">Show the license icon (e.g. Creative Commons badge) alongside the text.</p>
+                <span class="text-sm text-admin-fg">Show license badge</span>
+                <p class="text-xs text-admin-muted mt-0.5">Show the license icon (e.g. Creative Commons badge) alongside the text.</p>
               </div>
             </label>
           </div>
@@ -149,11 +149,11 @@ async function saveSettings() {
           <input
             v-model="tinymistLsp"
             type="checkbox"
-            class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
+            class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
           >
           <div>
-            <span class="text-sm text-gray-900">Tinymist LSP</span>
-            <p class="text-xs text-gray-400 mt-0.5">
+            <span class="text-sm text-admin-fg">Tinymist LSP</span>
+            <p class="text-xs text-admin-muted mt-0.5">
               Real-time error diagnostics and smart autocomplete powered by the Tinymist language
               server. Requires the <code class="font-mono">tinymist</code> binary in PATH, or
               the <code class="font-mono">SAKKA_TINYMIST_PATH</code> env var set at server startup.
@@ -172,9 +172,9 @@ async function saveSettings() {
               ? 'bg-emerald-500'
               : tinymistLsp ? 'bg-amber-500' : 'bg-gray-300'"
           ></span>
-          <div v-if="lspStatus.path" class="text-gray-500">
-            Detected at <code class="font-mono text-gray-700">{{ lspStatus.path }}</code>
-            <span class="text-gray-400">
+          <div v-if="lspStatus.path" class="text-admin-muted">
+            Detected at <code class="font-mono text-admin-fg">{{ lspStatus.path }}</code>
+            <span class="text-admin-muted">
               (via {{ lspStatus.source === 'env' ? 'SAKKA_TINYMIST_PATH' : 'PATH' }})
             </span>
           </div>
@@ -183,7 +183,7 @@ async function saveSettings() {
             <code class="font-mono">SAKKA_TINYMIST_PATH</code> at server startup.
             The editor will return 503 for LSP requests until this resolves.
           </div>
-          <div v-else class="text-gray-400">
+          <div v-else class="text-admin-muted">
             Not detected (LSP is disabled, so this is fine).
           </div>
         </div>

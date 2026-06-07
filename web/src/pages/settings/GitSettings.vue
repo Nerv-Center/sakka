@@ -210,15 +210,15 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
             <input
               v-model="enabled"
               type="checkbox"
-              class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
+              class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
             >
             <div>
-              <span class="text-sm text-gray-900">Automatically save versions when content changes</span>
-              <p class="text-xs text-gray-400 mt-0.5">Every time you create, edit, or delete content, a version snapshot is saved</p>
+              <span class="text-sm text-admin-fg">Automatically save versions when content changes</span>
+              <p class="text-xs text-admin-muted mt-0.5">Every time you create, edit, or delete content, a version snapshot is saved</p>
             </div>
           </label>
 
-          <div v-if="status" class="text-xs text-gray-500 flex items-center gap-1.5">
+          <div v-if="status" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.initialized" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
             <span v-else class="inline-block w-1.5 h-1.5 rounded-full bg-gray-300"></span>
             <span v-if="status.initialized">{{ status.total_versions }} version{{ status.total_versions === 1 ? '' : 's' }} saved</span>
@@ -230,7 +230,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       <!-- Content Remotes -->
       <SectionCard title="Content Remotes" description="Named git repos for pushing content. Assign spaces to remotes in the space editor.">
         <div v-if="remotes.length" class="space-y-3">
-          <div v-for="remote in remotes" :key="remote.codename" class="border border-gray-200 rounded-lg p-4">
+          <div v-for="remote in remotes" :key="remote.codename" class="border border-admin-border rounded-lg p-4">
             <template v-if="editingCodename === remote.codename">
               <div class="space-y-3">
                 <div class="font-medium text-sm">{{ remote.codename }}</div>
@@ -258,8 +258,8 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
               <div class="flex items-center justify-between gap-4">
                 <div class="min-w-0">
                   <div class="font-medium text-sm">{{ remote.codename }}</div>
-                  <div class="text-xs text-gray-500 font-mono truncate">{{ remote.remote_url }}</div>
-                  <div class="text-xs text-gray-400 mt-0.5">
+                  <div class="text-xs text-admin-muted font-mono truncate">{{ remote.remote_url }}</div>
+                  <div class="text-xs text-admin-muted mt-0.5">
                     {{ remote.assigned_spaces }} space{{ remote.assigned_spaces === 1 ? '' : 's' }}
                     <template v-if="getRemoteStatus(remote.codename)?.unpushed_count">
                       &middot; {{ getRemoteStatus(remote.codename)!.unpushed_count }} unpushed
@@ -286,7 +286,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           {{ remoteSyncMessage }}
         </div>
 
-        <div v-if="showNewForm" class="border border-gray-200 rounded-lg p-4 mt-3 space-y-3">
+        <div v-if="showNewForm" class="border border-admin-border rounded-lg p-4 mt-3 space-y-3">
           <FormField label="Codename" hint="Alphanumeric, hyphens, underscores">
             <input v-model="newCodename" type="text" class="input-base" placeholder="public">
           </FormField>
@@ -354,13 +354,13 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           </template>
 
           <!-- Sync status -->
-          <div v-if="status && status.remote_configured" class="text-xs text-gray-500 flex items-center gap-1.5">
+          <div v-if="status && status.remote_configured" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.unpushed_count > 0" class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400"></span>
             <span v-else class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
             <span v-if="status.unpushed_count > 0">{{ status.unpushed_count }} version{{ status.unpushed_count === 1 ? '' : 's' }} not yet synced</span>
             <span v-else>All synced</span>
           </div>
-          <div v-else-if="status && !status.remote_configured" class="text-xs text-gray-400">
+          <div v-else-if="status && !status.remote_configured" class="text-xs text-admin-muted">
             No remote configured
           </div>
         </div>

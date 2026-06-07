@@ -156,7 +156,7 @@ async function saveSettings() {
               ></textarea>
               <span
                 class="absolute bottom-1.5 right-2.5 text-[10px]"
-                :class="descLength > 160 ? 'text-orange-400' : 'text-gray-300'"
+                :class="descLength > 160 ? 'text-orange-400' : 'text-admin-muted'"
               >{{ descLength }} / 160</span>
             </div>
           </FormField>
@@ -181,7 +181,7 @@ async function saveSettings() {
       </SectionCard>
 
       <SectionCard title="Export & Import" class="mt-5">
-        <p class="text-xs text-gray-400 -mt-3 mb-3">
+        <p class="text-xs text-admin-muted -mt-3 mb-3">
           Back up or restore all site settings (layout, components, home sections, preferences).
           Does not include users, sessions, or credentials.
         </p>
@@ -206,18 +206,18 @@ async function saveSettings() {
           <p v-if="importPreview.exported_at" class="text-xs text-amber-600 mb-3">
             Exported on {{ new Date(importPreview.exported_at).toLocaleDateString() }}
           </p>
-          <div class="max-h-48 overflow-y-auto mb-3 rounded bg-white border border-amber-100">
+          <div class="max-h-48 overflow-y-auto mb-3 rounded bg-admin-surface border border-amber-100">
             <table class="w-full text-xs">
-              <thead class="sticky top-0 bg-gray-50">
+              <thead class="sticky top-0 bg-admin-surface">
                 <tr>
-                  <th class="text-left px-2 py-1 text-gray-500 font-medium">Key</th>
-                  <th class="text-left px-2 py-1 text-gray-500 font-medium">Value</th>
+                  <th class="text-left px-2 py-1 text-admin-muted font-medium">Key</th>
+                  <th class="text-left px-2 py-1 text-admin-muted font-medium">Value</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="(value, key) in importPreview.settings" :key="key" class="border-t border-gray-100">
-                  <td class="px-2 py-1 font-mono text-gray-600">{{ key }}</td>
-                  <td class="px-2 py-1 text-gray-800 truncate max-w-xs">{{ value || '(empty)' }}</td>
+                  <td class="px-2 py-1 font-mono text-admin-muted">{{ key }}</td>
+                  <td class="px-2 py-1 text-admin-fg truncate max-w-xs">{{ value || '(empty)' }}</td>
                 </tr>
               </tbody>
             </table>

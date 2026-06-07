@@ -247,7 +247,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 
       <!-- Role Policies -->
       <SectionCard title="Access Control Policies">
-        <p class="text-xs text-gray-400 -mt-3 mb-4">
+        <p class="text-xs text-admin-muted -mt-3 mb-4">
           Control who can log in from which network zones and whether MFA is required.
         </p>
 
@@ -282,7 +282,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
             @update:open="expandedRoles[role] = $event"
           >
             <template #header-right>
-              <span class="text-[10px] text-gray-400 font-normal">
+              <span class="text-[10px] text-admin-muted font-normal">
                 {{ zoneStatusText(rolePolicies[role]) }}
               </span>
             </template>
@@ -293,11 +293,11 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                 :key="zone.key"
                 class="rounded-lg p-3 transition-colors"
                 :class="rolePolicies[role][zone.key].allowed
-                  ? 'bg-white border border-gray-150'
-                  : 'bg-gray-50 border border-gray-100 opacity-60'"
+                  ? 'bg-admin-surface border border-gray-150'
+                  : 'bg-admin-surface border border-gray-100 opacity-60'"
               >
                 <div class="flex items-center justify-between mb-1">
-                  <span class="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                  <span class="flex items-center gap-1.5 text-xs font-semibold text-admin-fg">
                     <div :class="zone.icon" class="text-sm op-60" />
                     {{ zone.label }}
                   </span>
@@ -306,14 +306,14 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                     @update:model-value="rolePolicies[role][zone.key].allowed = $event"
                   />
                 </div>
-                <div class="text-[10px] text-gray-400 mb-3">{{ zone.desc }}</div>
+                <div class="text-[10px] text-admin-muted mb-3">{{ zone.desc }}</div>
 
                 <div
                   v-if="rolePolicies[role][zone.key].allowed"
                   class="space-y-1.5"
                 >
-                  <div class="text-[10px] text-gray-400 uppercase tracking-wider">MFA</div>
-                  <div class="flex rounded-md border border-gray-200 overflow-hidden">
+                  <div class="text-[10px] text-admin-muted uppercase tracking-wider">MFA</div>
+                  <div class="flex rounded-md border border-admin-border overflow-hidden">
                     <button
                       v-for="opt in MFA_OPTIONS"
                       :key="opt.value"
@@ -321,7 +321,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                       class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
                       :class="rolePolicies[role][zone.key].mfa === opt.value
                         ? 'bg-admin-accent text-admin-accent-fg font-medium'
-                        : 'bg-white text-gray-500 hover:bg-gray-50'"
+                        : 'bg-admin-surface text-admin-muted hover:bg-admin-surface'"
                       @click="rolePolicies[role][zone.key].mfa = opt.value"
                     >
                       {{ opt.label }}
@@ -329,7 +329,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   </div>
                 </div>
 
-                <div v-else class="text-[10px] text-gray-400 italic">Blocked</div>
+                <div v-else class="text-[10px] text-admin-muted italic">Blocked</div>
               </div>
             </div>
           </DisclosureSection>
@@ -338,7 +338,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 
       <!-- User Overrides -->
       <SectionCard title="User Overrides" class="mt-5">
-        <p class="text-xs text-gray-400 -mt-3 mb-4">
+        <p class="text-xs text-admin-muted -mt-3 mb-4">
           Override role policies for specific users.
         </p>
 
@@ -349,7 +349,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
             class="border border-gray-100 rounded-lg p-3"
           >
             <div class="flex items-center justify-between mb-3">
-              <span class="text-sm font-medium text-gray-700">{{ override.userId }}</span>
+              <span class="text-sm font-medium text-admin-fg">{{ override.userId }}</span>
               <button
                 class="text-[10px] text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer px-2 py-0.5 rounded hover:bg-red-50 transition-colors"
                 @click="removeUserOverride(idx)"
@@ -364,11 +364,11 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                 :key="zone.key"
                 class="rounded-md p-2.5 transition-colors"
                 :class="override.policies[zone.key].allowed
-                  ? 'bg-gray-50/50 border border-gray-100'
-                  : 'bg-gray-50 border border-gray-100 opacity-60'"
+                  ? 'bg-admin-surface/50 border border-gray-100'
+                  : 'bg-admin-surface border border-gray-100 opacity-60'"
               >
                 <div class="flex items-center justify-between mb-1">
-                  <span class="flex items-center gap-1.5 text-xs font-medium text-gray-600">
+                  <span class="flex items-center gap-1.5 text-xs font-medium text-admin-muted">
                     <div :class="zone.icon" class="text-sm op-60" />
                     {{ zone.label }}
                   </span>
@@ -382,8 +382,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   v-if="override.policies[zone.key].allowed"
                   class="mt-2"
                 >
-                  <div class="text-[10px] text-gray-400 uppercase tracking-wider mb-1">MFA</div>
-                  <div class="flex rounded-md border border-gray-200 overflow-hidden">
+                  <div class="text-[10px] text-admin-muted uppercase tracking-wider mb-1">MFA</div>
+                  <div class="flex rounded-md border border-admin-border overflow-hidden">
                     <button
                       v-for="opt in MFA_OPTIONS"
                       :key="opt.value"
@@ -391,7 +391,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                       class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
                       :class="override.policies[zone.key].mfa === opt.value
                         ? 'bg-admin-accent text-admin-accent-fg font-medium'
-                        : 'bg-white text-gray-500 hover:bg-gray-50'"
+                        : 'bg-admin-surface text-admin-muted hover:bg-admin-surface'"
                       @click="override.policies[zone.key].mfa = opt.value"
                     >
                       {{ opt.label }}
@@ -399,13 +399,13 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   </div>
                 </div>
 
-                <div v-else class="text-[10px] text-gray-400 italic mt-1">Blocked</div>
+                <div v-else class="text-[10px] text-admin-muted italic mt-1">Blocked</div>
               </div>
             </div>
           </div>
         </div>
 
-        <div v-else class="text-xs text-gray-400 mb-4">No user overrides configured.</div>
+        <div v-else class="text-xs text-admin-muted mb-4">No user overrides configured.</div>
 
         <!-- Add override form -->
         <div v-if="addingUser" class="flex items-center gap-2">
@@ -413,7 +413,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
             v-model="newUserId"
             type="text"
             placeholder="Username or user ID"
-            class="flex-1 text-sm px-3 py-1.5 border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+            class="flex-1 text-sm px-3 py-1.5 border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
             @keydown="_handleAddUserKeydown"
           >
           <button class="btn-primary text-xs" @click="addUserOverride">Add</button>
