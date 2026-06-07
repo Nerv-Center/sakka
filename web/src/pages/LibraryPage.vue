@@ -269,15 +269,15 @@ const categoryOptions = computed(() =>
 
     <template v-else>
       <!-- Tabs -->
-      <div class="flex gap-4 mb-6 border-b border-gray-200">
+      <div class="flex gap-4 mb-6 border-b border-admin-border">
         <button
           class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
-          :class="tab === 'modules' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
+          :class="tab === 'modules' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-admin-muted hover:text-admin-fg'"
           @click="tab = 'modules'"
         >My Modules</button>
         <button
           class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
-          :class="tab === 'browse' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
+          :class="tab === 'browse' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-admin-muted hover:text-admin-fg'"
           @click="tab = 'browse'"
         >Browse &amp; Install</button>
       </div>
@@ -293,10 +293,10 @@ const categoryOptions = computed(() =>
         </div>
 
         <!-- New module form -->
-        <div v-if="showNewModule" class="mb-4 p-3 bg-gray-50 rounded-md">
+        <div v-if="showNewModule" class="mb-4 p-3 bg-admin-surface rounded-md">
           <div class="flex items-end gap-3">
             <div class="flex-1">
-              <label class="block text-xs text-gray-500 mb-0.5">Module name</label>
+              <label class="block text-xs text-admin-muted mb-0.5">Module name</label>
               <input
                 v-model="newModuleName"
                 type="text"
@@ -335,19 +335,19 @@ const categoryOptions = computed(() =>
                 :to="`/library/${m.name}`"
                 class="flex-1 min-w-0 cursor-pointer hover:text-admin-accent transition-colors"
               >
-                <div class="text-sm font-medium text-gray-900">{{ m.filename }}</div>
+                <div class="text-sm font-medium text-admin-fg">{{ m.filename }}</div>
                 <div v-if="m.exports.length > 0" class="flex flex-wrap gap-1 mt-1">
                   <span
                     v-for="exp in m.exports.slice(0, 5)"
                     :key="exp"
-                    class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 font-mono"
+                    class="text-[10px] px-1.5 py-0.5 rounded bg-admin-surface text-admin-muted font-mono"
                   >{{ exp }}</span>
                   <span
                     v-if="m.exports.length > 5"
-                    class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400"
+                    class="text-[10px] px-1.5 py-0.5 rounded bg-admin-surface text-admin-muted"
                   >+{{ m.exports.length - 5 }} more</span>
                 </div>
-                <div v-else class="text-xs text-gray-400 mt-0.5">No exports</div>
+                <div v-else class="text-xs text-admin-muted mt-0.5">No exports</div>
               </router-link>
 
               <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-admin-accent-soft text-admin-accent font-medium shrink-0">
@@ -355,7 +355,7 @@ const categoryOptions = computed(() =>
               </span>
 
               <button
-                class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 :disabled="deleting === m.name"
                 title="Delete module"
                 @click.stop="handleDelete(m.name)"
@@ -371,8 +371,8 @@ const categoryOptions = computed(() =>
           <div class="flex items-start gap-2.5">
             <div class="i-carbon-information text-sm text-admin-accent shrink-0 mt-0.5"></div>
             <div>
-              <div class="text-xs text-gray-500 mb-1">Import in posts:</div>
-              <code class="text-xs bg-gray-50 px-2 py-1 rounded font-mono text-gray-700">
+              <div class="text-xs text-admin-muted mb-1">Import in posts:</div>
+              <code class="text-xs bg-admin-surface px-2 py-1 rounded font-mono text-admin-fg">
                 #import "module.typ": function-name
               </code>
             </div>
@@ -391,8 +391,8 @@ const categoryOptions = computed(() =>
           <section class="mb-8">
             <div class="flex items-center gap-2 mb-4">
               <div class="i-carbon-star-filled text-base text-amber-500"></div>
-              <h2 class="text-sm font-semibold text-gray-900">Recommended for Blogs</h2>
-              <span class="text-xs text-gray-400">{{ bundles.length }} curated packages</span>
+              <h2 class="text-sm font-semibold text-admin-fg">Recommended for Blogs</h2>
+              <span class="text-xs text-admin-muted">{{ bundles.length }} curated packages</span>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <BundleCard
@@ -410,8 +410,8 @@ const categoryOptions = computed(() =>
           <section>
             <div class="flex items-center gap-2 mb-4">
               <div class="i-carbon-earth text-base text-admin-accent"></div>
-              <h2 class="text-sm font-semibold text-gray-900">Typst Universe</h2>
-              <span class="text-xs text-gray-400">{{ packageTotal.toLocaleString() }} packages</span>
+              <h2 class="text-sm font-semibold text-admin-fg">Typst Universe</h2>
+              <span class="text-xs text-admin-muted">{{ packageTotal.toLocaleString() }} packages</span>
             </div>
 
             <!-- Search + Filter -->
@@ -431,7 +431,7 @@ const categoryOptions = computed(() =>
                 />
               </template>
               <template #actions>
-                <span v-if="browseLoading" class="text-xs text-gray-400 flex items-center gap-1">
+                <span v-if="browseLoading" class="text-xs text-admin-muted flex items-center gap-1">
                   <div class="i-carbon-renew text-xs animate-spin"></div>
                   Loading...
                 </span>
@@ -440,9 +440,9 @@ const categoryOptions = computed(() =>
 
             <!-- Results -->
             <div v-if="packages.length === 0 && !browseLoading" class="py-12 text-center">
-              <div class="i-carbon-search text-3xl text-gray-300 mx-auto mb-3"></div>
-              <div class="text-sm text-gray-400">No packages match your search.</div>
-              <div class="text-xs text-gray-300 mt-1">Try a different keyword or category.</div>
+              <div class="i-carbon-search text-3xl text-admin-muted mx-auto mb-3"></div>
+              <div class="text-sm text-admin-muted">No packages match your search.</div>
+              <div class="text-xs text-admin-muted mt-1">Try a different keyword or category.</div>
             </div>
             <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <PackageCard
@@ -464,7 +464,7 @@ const categoryOptions = computed(() =>
                 <div class="i-carbon-chevron-left text-xs"></div>
                 Previous
               </button>
-              <span class="text-xs text-gray-500 px-3">
+              <span class="text-xs text-admin-muted px-3">
                 Page {{ packagePage }} of {{ totalPages }}
               </span>
               <button

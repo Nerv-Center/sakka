@@ -350,8 +350,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: var(--admin-fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .kanri-subnav-item:hover { background: var(--admin-accent-soft); }
 .kanri-subnav-item.on { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
-.kanri-surface { flex: 1; overflow: auto; }
-.kanri-surface.own-scroll { overflow: hidden; }
+.kanri-surface { flex: 1; min-height: 0; overflow: auto; }
+/* own-scroll pages (editors, the media grid) root themselves on a
+   `flex-1 … overflow-*` element, so the surface must be a flex column with a
+   bounded height — otherwise flex-1 collapses, the page's inner scroll never
+   activates, and this overflow:hidden surface just clips the overflow. */
+.kanri-surface.own-scroll { overflow: hidden; display: flex; flex-direction: column; }
 
 /* ---- launcher ---- */
 .kanri-launcher-scrim {

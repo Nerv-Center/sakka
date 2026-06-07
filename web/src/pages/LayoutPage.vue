@@ -159,11 +159,11 @@ function setHighlight(setting: string | null) {
 <template>
   <!-- Loading -->
   <template v-if="loading">
-    <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
-      <h1 class="text-xl font-semibold text-gray-900">Loading...</h1>
+    <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
+      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-gray-400">Loading layout settings...</span>
+      <span class="text-sm text-admin-muted">Loading layout settings...</span>
     </div>
   </template>
 

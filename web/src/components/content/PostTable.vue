@@ -282,7 +282,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
 <template>
   <BulkActionBar v-if="selected.size > 0" :count="selected.size" @clear="clearSelection">
     <button
-      class="px-2.5 py-1 text-xs rounded-md bg-white/15 hover:bg-white/25 cursor-pointer transition-colors border-none flex items-center gap-1 text-white"
+      class="px-2.5 py-1 text-xs rounded-md bg-admin-surface/15 hover:bg-admin-surface/25 cursor-pointer transition-colors border-none flex items-center gap-1 text-white"
       @click="emitMoveSelected"
     >
       <div class="i-carbon-move text-xs" />

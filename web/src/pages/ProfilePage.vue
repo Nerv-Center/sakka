@@ -265,22 +265,22 @@ async function onDelete(id: number) {
 
 <template>
   <div class="p-8 max-w-2xl">
-    <h1 class="text-xl font-semibold text-gray-800 mb-6">Profile</h1>
+    <h1 class="text-xl font-semibold text-admin-fg mb-6">Profile</h1>
 
     <!-- User info -->
-    <section class="bg-white rounded-xl border border-gray-200 p-5 mb-6">
-      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-3">Account</h2>
-      <div class="space-y-1 text-sm text-gray-600">
+    <section class="bg-admin-surface rounded-xl border border-admin-border p-5 mb-6">
+      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-3">Account</h2>
+      <div class="space-y-1 text-sm text-admin-muted">
         <div class="flex gap-2">
-          <span class="text-gray-400 w-28">Username</span>
+          <span class="text-admin-muted w-28">Username</span>
           <span class="font-mono">{{ user?.username }}</span>
         </div>
         <div class="flex gap-2">
-          <span class="text-gray-400 w-28">Role</span>
+          <span class="text-admin-muted w-28">Role</span>
           <span>{{ user?.role }}</span>
         </div>
         <div v-if="user?.display_name" class="flex gap-2">
-          <span class="text-gray-400 w-28">Display name</span>
+          <span class="text-admin-muted w-28">Display name</span>
           <span>{{ user.display_name }}</span>
         </div>
       </div>
@@ -288,10 +288,10 @@ async function onDelete(id: number) {
 
     <!-- Change password -->
     <section
-      class="bg-white rounded-xl border border-gray-200 p-5 mb-6"
+      class="bg-admin-surface rounded-xl border border-admin-border p-5 mb-6"
       data-testid="profile-password"
     >
-      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">
+      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">
         {{ t('profile.passwordSection') }}
       </h2>
 
@@ -311,7 +311,7 @@ async function onDelete(id: number) {
 
       <form class="space-y-3" @submit.prevent="submitPassword">
         <div>
-          <label class="block text-xs text-gray-500 mb-1">{{ t('profile.passwordCurrentLabel') }}</label>
+          <label class="block text-xs text-admin-muted mb-1">{{ t('profile.passwordCurrentLabel') }}</label>
           <input
             v-model="pwCurrent"
             type="password"
@@ -323,7 +323,7 @@ async function onDelete(id: number) {
           />
         </div>
         <div>
-          <label class="block text-xs text-gray-500 mb-1">{{ t('profile.passwordNewLabel') }}</label>
+          <label class="block text-xs text-admin-muted mb-1">{{ t('profile.passwordNewLabel') }}</label>
           <input
             v-model="pwNew"
             type="password"
@@ -335,7 +335,7 @@ async function onDelete(id: number) {
           />
         </div>
         <div>
-          <label class="block text-xs text-gray-500 mb-1">{{ t('profile.passwordConfirmLabel') }}</label>
+          <label class="block text-xs text-admin-muted mb-1">{{ t('profile.passwordConfirmLabel') }}</label>
           <input
             v-model="pwConfirm"
             type="password"
@@ -361,18 +361,18 @@ async function onDelete(id: number) {
 
     <!-- Public contributions opt-in -->
     <section
-      class="bg-white rounded-xl border border-gray-200 p-5 mb-6"
+      class="bg-admin-surface rounded-xl border border-admin-border p-5 mb-6"
       data-testid="profile-public-contributions"
     >
-      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">
+      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">
         {{ t('profile.publicContributionsSection') }}
       </h2>
       <div class="flex items-center justify-between py-2">
         <div class="pr-4">
-          <div class="text-sm text-gray-800">
+          <div class="text-sm text-admin-fg">
             {{ t('profile.publicContributionsToggle') }}
           </div>
-          <p class="text-xs text-gray-500 mt-0.5">
+          <p class="text-xs text-admin-muted mt-0.5">
             {{ t('profile.publicContributionsHelp') }}
           </p>
         </div>
@@ -382,7 +382,7 @@ async function onDelete(id: number) {
           @update:model-value="setPublicContributions"
         />
       </div>
-      <p class="text-xs text-gray-400 mt-2">
+      <p class="text-xs text-admin-muted mt-2">
         {{ t('profile.publicContributionsNote') }}
       </p>
       <p
@@ -394,9 +394,9 @@ async function onDelete(id: number) {
     </section>
 
     <!-- Passkeys -->
-    <section class="bg-white rounded-xl border border-gray-200 p-5">
+    <section class="bg-admin-surface rounded-xl border border-admin-border p-5">
       <div class="flex items-center justify-between mb-4">
-        <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide">Passkeys</h2>
+        <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide">Passkeys</h2>
         <button
           class="btn-secondary flex items-center gap-1.5"
           :disabled="actionBusy"
@@ -447,15 +447,15 @@ async function onDelete(id: number) {
       </form>
 
       <!-- Passkey list -->
-      <div v-if="passkeys.length === 0 && !loadError" class="text-sm text-gray-400 py-4 text-center">
+      <div v-if="passkeys.length === 0 && !loadError" class="text-sm text-admin-muted py-4 text-center">
         No passkeys registered yet.
       </div>
       <div class="divide-y divide-gray-100">
         <ItemRow v-for="pk in passkeys" :key="pk.id">
-          <div class="i-carbon-fingerprint text-xl text-gray-400 shrink-0"></div>
+          <div class="i-carbon-fingerprint text-xl text-admin-muted shrink-0"></div>
           <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium text-gray-800 truncate">{{ pk.name }}</div>
-            <div class="text-xs text-gray-400">
+            <div class="text-sm font-medium text-admin-fg truncate">{{ pk.name }}</div>
+            <div class="text-xs text-admin-muted">
               Added {{ formatDate(pk.created_at) }}
               <template v-if="pk.last_used_at">
                 · Last used {{ formatDate(pk.last_used_at) }}
@@ -474,8 +474,8 @@ async function onDelete(id: number) {
     </section>
 
     <!-- Two-factor authentication -->
-    <section class="bg-white rounded-xl border border-gray-200 p-5 mt-6">
-      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">
+    <section class="bg-admin-surface rounded-xl border border-admin-border p-5 mt-6">
+      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">
         Two-factor authentication
       </h2>
 
@@ -490,7 +490,7 @@ async function onDelete(id: number) {
       <template v-if="totpEnabled">
         <div class="flex items-center gap-3 mb-3">
           <div class="i-carbon-checkmark-filled text-green-500 text-lg shrink-0"></div>
-          <span class="text-sm text-gray-700">Authenticator app is set up.</span>
+          <span class="text-sm text-admin-fg">Authenticator app is set up.</span>
         </div>
         <button
           class="btn-danger"
@@ -503,7 +503,7 @@ async function onDelete(id: number) {
 
       <!-- Not enrolled: idle -->
       <template v-else-if="totpSetupStep === 'idle'">
-        <p class="text-sm text-gray-500 mb-3">
+        <p class="text-sm text-admin-muted mb-3">
           No authenticator app configured. Add one to require a time-based code on sign-in.
         </p>
         <button
@@ -518,12 +518,12 @@ async function onDelete(id: number) {
       <!-- Setup: confirm step -->
       <template v-else>
         <div class="space-y-3">
-          <p class="text-sm text-gray-600">
+          <p class="text-sm text-admin-muted">
             Add this key to your authenticator app (Google Authenticator, Aegis, etc.),
             then enter the 6-digit code to confirm.
           </p>
           <div class="flex items-center gap-2">
-            <code class="flex-1 text-xs font-mono bg-gray-100 rounded px-3 py-2 tracking-widest select-all break-all">
+            <code class="flex-1 text-xs font-mono bg-admin-surface rounded px-3 py-2 tracking-widest select-all break-all">
               {{ totpSecret }}
             </code>
             <button class="text-xs text-admin-accent hover:text-admin-accent shrink-0" @click="copySecret">
@@ -554,7 +554,7 @@ async function onDelete(id: number) {
           </form>
 
           <button
-            class="text-xs text-gray-400 hover:text-gray-600"
+            class="text-xs text-admin-muted hover:text-admin-muted"
             @click="totpSetupStep = 'idle'; totpCode = ''; totpSecret = ''"
           >
             Cancel
@@ -564,8 +564,8 @@ async function onDelete(id: number) {
     </section>
 
     <!-- Preferences -->
-    <section class="bg-white rounded-xl border border-gray-200 p-5 mt-6">
-      <h2 class="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-4">Preferences</h2>
+    <section class="bg-admin-surface rounded-xl border border-admin-border p-5 mt-6">
+      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">Preferences</h2>
 
       <div
         v-if="prefsError"
@@ -576,8 +576,8 @@ async function onDelete(id: number) {
 
       <div class="flex items-center justify-between py-2">
         <div class="pr-4">
-          <div class="text-sm text-gray-800">Show "New post" button on site</div>
-          <p class="text-xs text-gray-500 mt-0.5">
+          <div class="text-sm text-admin-fg">Show "New post" button on site</div>
+          <p class="text-xs text-admin-muted mt-0.5">
             A floating button on every public page for quick post creation.
           </p>
         </div>

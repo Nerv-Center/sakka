@@ -284,8 +284,8 @@ async function handleRemoveBlock(ip: string) {
         <SectionCard title="Configuration" subtitle="Enable and configure IP reputation checking, Tor blocking, and VPN blocking.">
           <div class="flex items-center justify-between py-2">
             <div>
-              <div class="text-sm font-medium text-gray-700">Enable Firewall</div>
-              <div class="text-xs text-gray-400">Check incoming IPs against abuse databases.</div>
+              <div class="text-sm font-medium text-admin-fg">Enable Firewall</div>
+              <div class="text-xs text-admin-muted">Check incoming IPs against abuse databases.</div>
             </div>
             <ToggleSwitch v-model="config.enabled" />
           </div>
@@ -300,7 +300,7 @@ async function handleRemoveBlock(ip: string) {
                 :snaps="[0, 25, 50, 75, 100]"
                 @update:model-value="config.threshold = 100 - $event"
               />
-              <div class="flex justify-between text-[10px] text-gray-300 -mt-2">
+              <div class="flex justify-between text-[10px] text-admin-muted -mt-2">
                 <span>Lenient (0)</span>
                 <span>Recommended (20)</span>
                 <span>Aggressive (100)</span>
@@ -309,15 +309,15 @@ async function handleRemoveBlock(ip: string) {
               <div class="grid grid-cols-2 gap-4">
                 <div class="flex items-center justify-between">
                   <div>
-                    <div class="text-sm text-gray-700">Block Tor</div>
-                    <div class="text-xs text-gray-400">Tor exit nodes</div>
+                    <div class="text-sm text-admin-fg">Block Tor</div>
+                    <div class="text-xs text-admin-muted">Tor exit nodes</div>
                   </div>
                   <ToggleSwitch v-model="config.blockTor" />
                 </div>
                 <div class="flex items-center justify-between">
                   <div>
-                    <div class="text-sm text-gray-700">Block VPN</div>
-                    <div class="text-xs text-gray-400">Known VPN endpoints</div>
+                    <div class="text-sm text-admin-fg">Block VPN</div>
+                    <div class="text-xs text-admin-muted">Known VPN endpoints</div>
                   </div>
                   <ToggleSwitch v-model="config.blockVpn" />
                 </div>
@@ -325,28 +325,28 @@ async function handleRemoveBlock(ip: string) {
 
               <!-- Provider availability -->
               <div class="border-t border-gray-100 pt-3">
-                <div class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Intelligence Providers</div>
+                <div class="text-xs font-medium text-admin-muted uppercase tracking-wide mb-2">Intelligence Providers</div>
                 <div class="space-y-1.5">
                   <div class="flex items-center gap-2 text-sm">
                     <div class="w-1.5 h-1.5 rounded-full" :class="config.abuseipdbKey ? 'bg-emerald-500' : 'bg-gray-300'" />
-                    <span :class="config.abuseipdbKey ? 'text-gray-700' : 'text-gray-400'">AbuseIPDB</span>
+                    <span :class="config.abuseipdbKey ? 'text-admin-fg' : 'text-admin-muted'">AbuseIPDB</span>
                     <Badge v-if="config.abuseipdbKey" variant="emerald" size="xs">Connected</Badge>
-                    <span v-else class="text-xs text-gray-400">Not configured</span>
+                    <span v-else class="text-xs text-admin-muted">Not configured</span>
                   </div>
                   <div class="flex items-center gap-2 text-sm">
                     <div class="w-1.5 h-1.5 rounded-full" :class="config.crowdsecKey ? 'bg-emerald-500' : 'bg-gray-300'" />
-                    <span :class="config.crowdsecKey ? 'text-gray-700' : 'text-gray-400'">CrowdSec</span>
+                    <span :class="config.crowdsecKey ? 'text-admin-fg' : 'text-admin-muted'">CrowdSec</span>
                     <Badge v-if="config.crowdsecKey" variant="emerald" size="xs">Connected</Badge>
-                    <span v-else class="text-xs text-gray-400">Not configured</span>
+                    <span v-else class="text-xs text-admin-muted">Not configured</span>
                   </div>
                   <div class="flex items-center gap-2 text-sm">
                     <div class="w-1.5 h-1.5 rounded-full" :class="config.getipintelEmail ? 'bg-emerald-500' : 'bg-gray-300'" />
-                    <span :class="config.getipintelEmail ? 'text-gray-700' : 'text-gray-400'">GetIPIntel</span>
+                    <span :class="config.getipintelEmail ? 'text-admin-fg' : 'text-admin-muted'">GetIPIntel</span>
                     <Badge v-if="config.getipintelEmail" variant="emerald" size="xs">Connected</Badge>
-                    <span v-else class="text-xs text-gray-400">Not configured</span>
+                    <span v-else class="text-xs text-admin-muted">Not configured</span>
                   </div>
                 </div>
-                <div v-if="!config.abuseipdbKey && !config.crowdsecKey && !config.getipintelEmail" class="text-xs text-gray-400 mt-2">
+                <div v-if="!config.abuseipdbKey && !config.crowdsecKey && !config.getipintelEmail" class="text-xs text-admin-muted mt-2">
                   Add provider API keys in
                   <RouterLink to="/settings" class="text-admin-accent hover:underline">Settings</RouterLink>
                   to enable reputation-based blocking.
@@ -373,11 +373,11 @@ async function handleRemoveBlock(ip: string) {
               class="flex-1 rounded-lg p-3 text-left transition-all cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
               :class="activeFilter === stat.key
                 ? `bg-${stat.color}-50 ring-${stat.color}-200`
-                : 'bg-white ring-gray-200 hover:bg-gray-50 hover:ring-gray-300'"
+                : 'bg-admin-surface ring-gray-200 hover:bg-admin-surface hover:ring-gray-300'"
               @click="setFilter(stat.key)"
             >
               <div class="text-xl font-bold" :class="`text-${stat.color}-600`">{{ stat.count.toLocaleString() }}</div>
-              <div class="text-[10px] text-gray-500 mt-0.5 uppercase tracking-wide">
+              <div class="text-[10px] text-admin-muted mt-0.5 uppercase tracking-wide">
                 {{ stat.key === 'all' ? 'Allowed' : reasonLabel(stat.key) }}
               </div>
             </button>
@@ -413,18 +413,18 @@ async function handleRemoveBlock(ip: string) {
             <Badge :variant="status.geoip_enabled ? 'blue' : 'gray'">
               GeoIP: {{ status.geoip_enabled ? 'ON' : 'OFF' }}
             </Badge>
-            <span class="ml-auto text-gray-400">Threshold: {{ status.threshold }}</span>
+            <span class="ml-auto text-admin-muted">Threshold: {{ status.threshold }}</span>
           </div>
 
           <!-- ═══ Live blocks ═══ -->
-          <div v-if="dataSource === 'live'" class="bg-white border border-gray-200 rounded-lg p-5">
+          <div v-if="dataSource === 'live'" class="bg-admin-surface border border-admin-border rounded-lg p-5">
             <EmptyState v-if="filteredLiveBlocks.length === 0" icon="i-carbon-security" compact>
               No blocks recorded since last restart.
             </EmptyState>
 
             <table v-else class="w-full text-sm">
               <thead>
-                <tr class="text-left text-xs text-gray-400 uppercase tracking-wide border-b border-gray-100">
+                <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-gray-100">
                   <th class="pb-2 font-medium">IP Address</th>
                   <th class="pb-2 font-medium">Reason</th>
                   <th class="pb-2 font-medium">Country</th>
@@ -439,19 +439,19 @@ async function handleRemoveBlock(ip: string) {
                 <tr
                   v-for="event in filteredLiveBlocks"
                   :key="event.ip"
-                  class="border-b border-gray-50 hover:bg-gray-50/50"
+                  class="border-b border-gray-50 hover:bg-admin-surface/50"
                 >
-                  <td class="py-2.5 font-mono text-xs text-gray-600">{{ event.ip }}</td>
+                  <td class="py-2.5 font-mono text-xs text-admin-muted">{{ event.ip }}</td>
                   <td class="py-2.5">
                     <Badge :variant="reasonVariant(event.reason)" size="xs">{{ reasonLabel(event.reason) }}</Badge>
                   </td>
-                  <td class="py-2.5 text-xs text-gray-500">{{ event.country ?? '—' }}</td>
-                  <td class="py-2.5 text-gray-600">{{ event.score ?? '—' }}</td>
+                  <td class="py-2.5 text-xs text-admin-muted">{{ event.country ?? '—' }}</td>
+                  <td class="py-2.5 text-admin-muted">{{ event.score ?? '—' }}</td>
                   <td class="py-2.5">
                     <Badge :variant="providerVariant(event.provider)" size="xs">{{ event.provider }}</Badge>
                   </td>
-                  <td class="py-2.5 text-gray-400">{{ formatTime(event.timestamp) }}</td>
-                  <td class="py-2.5 text-right text-gray-600">{{ event.hits }}</td>
+                  <td class="py-2.5 text-admin-muted">{{ formatTime(event.timestamp) }}</td>
+                  <td class="py-2.5 text-right text-admin-muted">{{ event.hits }}</td>
                   <td class="py-2.5 text-right">
                     <button
                       class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
@@ -464,7 +464,7 @@ async function handleRemoveBlock(ip: string) {
           </div>
 
           <!-- ═══ History blocks ═══ -->
-          <div v-if="dataSource === 'history'" class="bg-white border border-gray-200 rounded-lg p-5">
+          <div v-if="dataSource === 'history'" class="bg-admin-surface border border-admin-border rounded-lg p-5">
             <EmptyState v-if="filteredHistoryBlocks.length === 0" icon="i-carbon-catalog" compact>
               No persistent blocks recorded yet.
             </EmptyState>
@@ -472,7 +472,7 @@ async function handleRemoveBlock(ip: string) {
             <template v-else>
               <table class="w-full text-sm">
                 <thead>
-                  <tr class="text-left text-xs text-gray-400 uppercase tracking-wide border-b border-gray-100">
+                  <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-gray-100">
                     <th class="pb-2 font-medium">IP Address</th>
                     <th class="pb-2 font-medium">Reason</th>
                     <th class="pb-2 font-medium">Country</th>
@@ -488,20 +488,20 @@ async function handleRemoveBlock(ip: string) {
                   <tr
                     v-for="entry in filteredHistoryBlocks"
                     :key="entry.id"
-                    class="border-b border-gray-50 hover:bg-gray-50/50"
+                    class="border-b border-gray-50 hover:bg-admin-surface/50"
                   >
-                    <td class="py-2.5 font-mono text-xs text-gray-600">{{ entry.ip }}</td>
+                    <td class="py-2.5 font-mono text-xs text-admin-muted">{{ entry.ip }}</td>
                     <td class="py-2.5">
                       <Badge :variant="reasonVariant(entry.reason)" size="xs">{{ reasonLabel(entry.reason) }}</Badge>
                     </td>
-                    <td class="py-2.5 text-xs text-gray-500">{{ entry.country ?? '—' }}</td>
-                    <td class="py-2.5 text-gray-600">{{ entry.score ?? '—' }}</td>
+                    <td class="py-2.5 text-xs text-admin-muted">{{ entry.country ?? '—' }}</td>
+                    <td class="py-2.5 text-admin-muted">{{ entry.score ?? '—' }}</td>
                     <td class="py-2.5">
                       <Badge :variant="providerVariant(entry.provider)" size="xs">{{ entry.provider }}</Badge>
                     </td>
-                    <td class="py-2.5 text-xs text-gray-400">{{ entry.first_seen }}</td>
-                    <td class="py-2.5 text-xs text-gray-400">{{ entry.last_seen }}</td>
-                    <td class="py-2.5 text-right text-gray-600">{{ entry.hits }}</td>
+                    <td class="py-2.5 text-xs text-admin-muted">{{ entry.first_seen }}</td>
+                    <td class="py-2.5 text-xs text-admin-muted">{{ entry.last_seen }}</td>
+                    <td class="py-2.5 text-right text-admin-muted">{{ entry.hits }}</td>
                     <td class="py-2.5 text-right">
                       <button
                         class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
@@ -513,17 +513,17 @@ async function handleRemoveBlock(ip: string) {
               </table>
 
               <!-- Pagination -->
-              <div v-if="logTotalPages > 1" class="flex items-center justify-between mt-3 text-xs text-gray-400">
+              <div v-if="logTotalPages > 1" class="flex items-center justify-between mt-3 text-xs text-admin-muted">
                 <span>{{ logTotal }} entries total</span>
                 <div class="flex items-center gap-2">
                   <button
-                    class="px-2 py-1 border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-40"
+                    class="px-2 py-1 border border-admin-border rounded hover:bg-admin-surface disabled:opacity-40"
                     :disabled="logPage <= 1"
                     @click="logPrevPage"
                   >Prev</button>
                   <span>Page {{ logPage }} of {{ logTotalPages }}</span>
                   <button
-                    class="px-2 py-1 border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-40"
+                    class="px-2 py-1 border border-admin-border rounded hover:bg-admin-surface disabled:opacity-40"
                     :disabled="logPage >= logTotalPages"
                     @click="logNextPage"
                   >Next</button>
@@ -536,7 +536,7 @@ async function handleRemoveBlock(ip: string) {
         <!-- ── Rules (collapsible) ── -->
         <DisclosureSection title="Allow & Block Lists" class="mt-6" v-model:open="listsOpen">
           <template #header-right>
-            <span class="text-xs text-gray-400">
+            <span class="text-xs text-admin-muted">
               {{ allowEntries.length }} allowed, {{ blockEntries.length }} blocked
             </span>
           </template>
@@ -546,7 +546,7 @@ async function handleRemoveBlock(ip: string) {
           <div class="grid grid-cols-2 gap-6">
             <!-- Allowlist -->
             <div>
-              <h4 class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Always Allow</h4>
+              <h4 class="text-xs font-medium text-admin-muted uppercase tracking-wide mb-2">Always Allow</h4>
               <div class="flex gap-2 mb-3">
                 <input
                   v-model="newAllowIp"
@@ -567,19 +567,19 @@ async function handleRemoveBlock(ip: string) {
                   class="flex items-center gap-2 px-2 py-1 bg-emerald-50 rounded text-sm group"
                 >
                   <span class="font-mono text-xs text-emerald-700">{{ entry.ip }}</span>
-                  <span v-if="entry.note" class="text-xs text-gray-400 truncate">{{ entry.note }}</span>
+                  <span v-if="entry.note" class="text-xs text-admin-muted truncate">{{ entry.note }}</span>
                   <button
-                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100"
+                    class="ml-auto text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100"
                     @click="handleRemoveAllow(entry.ip)"
                   ><div class="i-carbon-close text-xs" /></button>
                 </div>
               </div>
-              <div v-if="allowEntries.length === 0" class="text-xs text-gray-400">No entries</div>
+              <div v-if="allowEntries.length === 0" class="text-xs text-admin-muted">No entries</div>
             </div>
 
             <!-- Blocklist -->
             <div>
-              <h4 class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Always Block</h4>
+              <h4 class="text-xs font-medium text-admin-muted uppercase tracking-wide mb-2">Always Block</h4>
               <div class="flex gap-2 mb-3">
                 <input
                   v-model="newBlockIp"
@@ -600,14 +600,14 @@ async function handleRemoveBlock(ip: string) {
                   class="flex items-center gap-2 px-2 py-1 bg-red-50 rounded text-sm group"
                 >
                   <span class="font-mono text-xs text-red-700">{{ entry.ip }}</span>
-                  <span v-if="entry.reason" class="text-xs text-gray-400 truncate">{{ entry.reason }}</span>
+                  <span v-if="entry.reason" class="text-xs text-admin-muted truncate">{{ entry.reason }}</span>
                   <button
-                    class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100"
+                    class="ml-auto text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100"
                     @click="handleRemoveBlock(entry.ip)"
                   ><div class="i-carbon-close text-xs" /></button>
                 </div>
               </div>
-              <div v-if="blockEntries.length === 0" class="text-xs text-gray-400">No entries</div>
+              <div v-if="blockEntries.length === 0" class="text-xs text-admin-muted">No entries</div>
             </div>
           </div>
         </DisclosureSection>

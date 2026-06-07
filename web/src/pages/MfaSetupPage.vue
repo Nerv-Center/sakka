@@ -91,18 +91,18 @@ function copySecret() {
           <span class="w-3 h-3 rounded-full bg-admin-accent inline-block"></span>
           Secure your account
         </div>
-        <p class="text-sm text-gray-500 mt-1">
+        <p class="text-sm text-admin-muted mt-1">
           Add a second factor before you start.
         </p>
       </div>
 
       <!-- Option 1: Passkey -->
-      <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-3">
+      <div class="bg-admin-surface rounded-xl shadow-sm border border-admin-border p-5 space-y-3">
         <div class="flex items-center gap-3">
           <div class="i-carbon-fingerprint text-2xl text-admin-accent shrink-0"></div>
           <div>
-            <div class="text-sm font-semibold text-gray-800">Set up a passkey</div>
-            <div class="text-xs text-gray-500">Use biometrics or a hardware key — no password needed</div>
+            <div class="text-sm font-semibold text-admin-fg">Set up a passkey</div>
+            <div class="text-xs text-admin-muted">Use biometrics or a hardware key — no password needed</div>
           </div>
         </div>
 
@@ -150,12 +150,12 @@ function copySecret() {
       </div>
 
       <!-- Option 2: TOTP -->
-      <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-3">
+      <div class="bg-admin-surface rounded-xl shadow-sm border border-admin-border p-5 space-y-3">
         <div class="flex items-center gap-3">
           <div class="i-carbon-two-factor-authentication text-2xl text-admin-accent shrink-0"></div>
           <div>
-            <div class="text-sm font-semibold text-gray-800">Set up an authenticator app</div>
-            <div class="text-xs text-gray-500">Use Google Authenticator, Aegis, or any TOTP app</div>
+            <div class="text-sm font-semibold text-admin-fg">Set up an authenticator app</div>
+            <div class="text-xs text-admin-muted">Use Google Authenticator, Aegis, or any TOTP app</div>
           </div>
         </div>
 
@@ -180,12 +180,12 @@ function copySecret() {
         <!-- Confirm step: show secret + verify form -->
         <template v-else>
           <div class="space-y-2">
-            <p class="text-xs text-gray-600">
+            <p class="text-xs text-admin-muted">
               Add this account to your authenticator app using the key below,
               then enter the 6-digit code to confirm.
             </p>
             <div class="flex items-center gap-2">
-              <code class="flex-1 text-xs font-mono bg-gray-100 rounded px-3 py-2 tracking-widest select-all break-all">
+              <code class="flex-1 text-xs font-mono bg-admin-surface rounded px-3 py-2 tracking-widest select-all break-all">
                 {{ totpSecret }}
               </code>
               <button
@@ -195,7 +195,7 @@ function copySecret() {
                 Copy
               </button>
             </div>
-            <p class="text-xs text-gray-400">
+            <p class="text-xs text-admin-muted">
               Or open this link in your authenticator app:
               <a :href="totpUri" class="underline break-all">{{ totpUri }}</a>
             </p>
@@ -224,7 +224,7 @@ function copySecret() {
           </form>
 
           <button
-            class="text-xs text-gray-400 hover:text-gray-600"
+            class="text-xs text-admin-muted hover:text-admin-muted"
             @click="totpSetupStep = 'idle'; totpCode = ''; totpSecret = ''"
           >
             Start over

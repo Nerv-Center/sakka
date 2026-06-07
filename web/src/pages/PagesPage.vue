@@ -96,7 +96,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
         <router-link
           v-for="page in pages" :key="page.slug"
           :to="`/pages/${page.slug}`"
-          class="flex items-center justify-between px-4 py-3 rounded-lg hover:bg-white/5 transition-colors group"
+          class="flex items-center justify-between px-4 py-3 rounded-lg hover:bg-admin-surface/5 transition-colors group"
         >
           <div class="flex items-center gap-3 min-w-0">
             <span class="i-carbon-document text-white/30 text-lg flex-shrink-0" />

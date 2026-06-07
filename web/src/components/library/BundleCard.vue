@@ -26,9 +26,9 @@ defineEmits<{
           <div class="i-carbon-star-filled text-xs text-amber-600"></div>
         </div>
         <div class="min-w-0">
-          <h3 class="text-sm font-semibold text-gray-900 truncate">{{ bundle.name }}</h3>
+          <h3 class="text-sm font-semibold text-admin-fg truncate">{{ bundle.name }}</h3>
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[10px] text-gray-400 font-mono">
+            <span class="text-[10px] text-admin-muted font-mono">
               @preview/{{ bundle.package }}:{{ bundle.installed_version ?? bundle.version }}
             </span>
             <span
@@ -47,7 +47,7 @@ defineEmits<{
           class="p-1 rounded transition-colors"
           :class="bundle.frozen
             ? 'text-amber-500 hover:text-amber-600 bg-amber-50'
-            : 'text-gray-300 hover:text-gray-500'"
+            : 'text-admin-muted hover:text-admin-muted'"
           :title="bundle.frozen ? 'Unfreeze — allow updates' : 'Freeze — lock current version'"
           @click="$emit('freeze', bundle, !bundle.frozen)"
         >
@@ -76,6 +76,6 @@ defineEmits<{
         </span>
       </div>
     </div>
-    <p class="text-xs text-gray-500 leading-relaxed">{{ bundle.description }}</p>
+    <p class="text-xs text-admin-muted leading-relaxed">{{ bundle.description }}</p>
   </div>
 </template>

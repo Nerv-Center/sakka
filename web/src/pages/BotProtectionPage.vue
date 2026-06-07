@@ -49,7 +49,7 @@ onMounted(loadHoneypot)
 
         <table v-else class="w-full text-sm">
           <thead>
-            <tr class="text-left text-xs text-gray-400 uppercase tracking-wide border-b border-gray-100">
+            <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-gray-100">
               <th class="pb-2 font-medium">IP Address</th>
               <th class="pb-2 font-medium">User Agent</th>
               <th class="pb-2 font-medium text-right">Hits</th>
@@ -62,13 +62,13 @@ onMounted(loadHoneypot)
             <tr
               v-for="entry in honeypotEntries"
               :key="entry.ip"
-              class="border-b border-gray-50 hover:bg-gray-50/50"
+              class="border-b border-gray-50 hover:bg-admin-surface/50"
             >
-              <td class="py-2.5 font-mono text-xs text-gray-600">{{ entry.ip }}</td>
-              <td class="py-2.5 text-xs text-gray-500 max-w-xs truncate">{{ entry.user_agent }}</td>
-              <td class="py-2.5 text-right text-gray-600">{{ entry.hits }}</td>
-              <td class="py-2.5 text-xs text-gray-400">{{ formatTime(entry.first_seen) }}</td>
-              <td class="py-2.5 text-xs text-gray-400">{{ formatTime(entry.last_seen) }}</td>
+              <td class="py-2.5 font-mono text-xs text-admin-muted">{{ entry.ip }}</td>
+              <td class="py-2.5 text-xs text-admin-muted max-w-xs truncate">{{ entry.user_agent }}</td>
+              <td class="py-2.5 text-right text-admin-muted">{{ entry.hits }}</td>
+              <td class="py-2.5 text-xs text-admin-muted">{{ formatTime(entry.first_seen) }}</td>
+              <td class="py-2.5 text-xs text-admin-muted">{{ formatTime(entry.last_seen) }}</td>
               <td class="py-2.5 text-right">
                 <button
                   class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"

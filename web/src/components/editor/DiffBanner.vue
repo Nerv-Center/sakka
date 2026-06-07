@@ -20,7 +20,7 @@ const emit = defineEmits<{
     <!-- Diff banner -->
     <div class="px-4 py-2 bg-gray-800 border-b border-gray-700 flex items-center gap-2 shrink-0">
       <button
-        class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+        class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
         :disabled="!canGoNewer"
         @click="emit('navigate', -1)"
         title="Newer version"
@@ -28,7 +28,7 @@ const emit = defineEmits<{
         <div class="i-carbon-chevron-up text-sm"></div>
       </button>
       <button
-        class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+        class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
         :disabled="!canGoOlder"
         @click="emit('navigate', 1)"
         title="Older version"
@@ -36,7 +36,7 @@ const emit = defineEmits<{
         <div class="i-carbon-chevron-down text-sm"></div>
       </button>
 
-      <div class="text-sm text-gray-300 truncate flex-1">
+      <div class="text-sm text-admin-muted truncate flex-1">
         <span class="text-white font-medium">{{ versionLabel }}</span>
       </div>
 
@@ -50,7 +50,7 @@ const emit = defineEmits<{
       </button>
 
       <button
-        class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
+        class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
         @click="emit('swap')"
         title="Swap sides"
       >
@@ -58,7 +58,7 @@ const emit = defineEmits<{
       </button>
 
       <button
-        class="text-gray-400 hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
+        class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-gray-700 transition-colors"
         @click="emit('close')"
         title="Close diff (Esc)"
       >
@@ -68,8 +68,8 @@ const emit = defineEmits<{
 
     <!-- Side labels -->
     <div class="flex shrink-0 border-b border-gray-700">
-      <div class="flex-1 px-3 py-1 text-[11px] text-gray-400 bg-gray-900 border-r border-gray-700">{{ swapped ? 'Current content' : 'Old version' }}</div>
-      <div class="flex-1 px-3 py-1 text-[11px] text-gray-400 bg-gray-900">{{ swapped ? 'Old version' : 'Current content' }}</div>
+      <div class="flex-1 px-3 py-1 text-[11px] text-admin-muted bg-gray-900 border-r border-gray-700">{{ swapped ? 'Current content' : 'Old version' }}</div>
+      <div class="flex-1 px-3 py-1 text-[11px] text-admin-muted bg-gray-900">{{ swapped ? 'Old version' : 'Current content' }}</div>
     </div>
 
     <!-- MergeView container (slot) -->

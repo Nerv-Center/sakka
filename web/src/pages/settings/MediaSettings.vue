@@ -244,7 +244,7 @@ async function runMigration() {
 
       <!-- Image Conversion -->
       <SectionCard title="Image Conversion">
-        <p class="text-xs text-gray-400 -mt-3 mb-4">
+        <p class="text-xs text-admin-muted -mt-3 mb-4">
           Uploaded JPEG and PNG images are automatically converted to modern formats.
           Browsers receive the best format they support via content negotiation.
         </p>
@@ -252,24 +252,24 @@ async function runMigration() {
         <div class="space-y-4">
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-gray-900">WebP</div>
-              <div class="text-xs text-gray-400">Universal support (97%+). Good all-rounder.</div>
+              <div class="text-sm text-admin-fg">WebP</div>
+              <div class="text-xs text-admin-muted">Universal support (97%+). Good all-rounder.</div>
             </div>
             <ToggleSwitch v-model="convertWebp" />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-gray-900">AVIF</div>
-              <div class="text-xs text-gray-400">Best compression for photos. Requires <span class="font-mono">avifenc</span> CLI.</div>
+              <div class="text-sm text-admin-fg">AVIF</div>
+              <div class="text-xs text-admin-muted">Best compression for photos. Requires <span class="font-mono">avifenc</span> CLI.</div>
             </div>
             <ToggleSwitch v-model="convertAvif" />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-gray-900">JPEG XL</div>
-              <div class="text-xs text-gray-400">No browser support. Future-proofing only.</div>
+              <div class="text-sm text-admin-fg">JPEG XL</div>
+              <div class="text-xs text-admin-muted">No browser support. Future-proofing only.</div>
             </div>
             <ToggleSwitch v-model="convertJxl" />
           </div>
@@ -282,13 +282,13 @@ async function runMigration() {
 
       <!-- Video -->
       <SectionCard title="Video Processing">
-        <p class="text-xs text-gray-400 -mt-3 mb-4">
+        <p class="text-xs text-admin-muted -mt-3 mb-4">
           Generate poster thumbnails for uploaded videos. Requires <span class="font-mono">ffmpeg</span> on the server.
         </p>
         <div class="flex items-center justify-between">
           <div>
-            <div class="text-sm text-gray-900">Video thumbnails</div>
-            <div class="text-xs text-gray-400">Extract a frame at 1 second as JPEG poster image.</div>
+            <div class="text-sm text-admin-fg">Video thumbnails</div>
+            <div class="text-xs text-admin-muted">Extract a frame at 1 second as JPEG poster image.</div>
           </div>
           <ToggleSwitch v-model="videoThumbnails" />
         </div>
@@ -301,7 +301,7 @@ async function runMigration() {
         :title="b.name"
       >
         <template #actions>
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 uppercase tracking-wide">
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-admin-surface text-admin-muted uppercase tracking-wide">
             {{ b.type }}
           </span>
           <span
@@ -386,11 +386,11 @@ async function runMigration() {
               <input
                 v-model="editing[b.name].pathStyle"
                 type="checkbox"
-                class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
+                class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
               >
               <div>
-                <span class="text-sm text-gray-900">Path-style access</span>
-                <p class="text-xs text-gray-400 mt-0.5">Required for MinIO and some S3-compatible providers</p>
+                <span class="text-sm text-admin-fg">Path-style access</span>
+                <p class="text-xs text-admin-muted mt-0.5">Required for MinIO and some S3-compatible providers</p>
               </div>
             </label>
           </template>
@@ -441,7 +441,7 @@ async function runMigration() {
             <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
               Add
             </button>
-            <button class="text-xs text-gray-400 hover:text-gray-600" @click="showNewForm = false">
+            <button class="text-xs text-admin-muted hover:text-admin-muted" @click="showNewForm = false">
               Cancel
             </button>
           </div>
@@ -450,7 +450,7 @@ async function runMigration() {
 
       <!-- Migration -->
       <SectionCard v-if="hasMultipleBackends" title="Migrate Files">
-        <p class="text-xs text-gray-400 -mt-3 mb-4">
+        <p class="text-xs text-admin-muted -mt-3 mb-4">
           Copy all files from one backend to another. Useful when switching storage providers.
         </p>
 
@@ -461,7 +461,7 @@ async function runMigration() {
                 <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" placeholder="Source backend" />
               </FormField>
             </div>
-            <div class="flex items-center pt-5 text-gray-300">
+            <div class="flex items-center pt-5 text-admin-muted">
               <div class="i-carbon-arrow-right text-lg" />
             </div>
             <div class="flex-1">
@@ -475,11 +475,11 @@ async function runMigration() {
             <input
               v-model="migrateDeleteSource"
               type="checkbox"
-              class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
+              class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
             >
             <div>
-              <span class="text-sm text-gray-900">Delete from source after transfer</span>
-              <p class="text-xs text-gray-400 mt-0.5">Remove files from the source backend once copied successfully.</p>
+              <span class="text-sm text-admin-fg">Delete from source after transfer</span>
+              <p class="text-xs text-admin-muted mt-0.5">Remove files from the source backend once copied successfully.</p>
             </div>
           </label>
 
@@ -527,7 +527,7 @@ async function runMigration() {
         </div>
       </SectionCard>
 
-      <p class="text-[10px] text-gray-400">
+      <p class="text-[10px] text-admin-muted">
         Changes to storage backends require a server restart to take effect.
       </p>
     </div>

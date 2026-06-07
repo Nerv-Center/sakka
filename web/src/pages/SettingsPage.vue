@@ -18,7 +18,7 @@ function isActive(sectionId: string): boolean {
 
   <div class="flex-1 overflow-y-auto">
     <!-- Tabs -->
-    <div class="px-8 border-b border-gray-200 bg-white flex gap-0">
+    <div class="px-8 border-b border-admin-border bg-admin-surface flex gap-0">
       <RouterLink
         v-for="section in settingsSections"
         :key="section.id"
@@ -26,7 +26,7 @@ function isActive(sectionId: string): boolean {
         class="px-4 py-2.5 text-sm border-b-2 -mb-px transition-colors no-underline"
         :class="isActive(section.id)
           ? 'border-admin-accent text-admin-accent font-medium'
-          : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+          : 'border-transparent text-admin-muted hover:text-admin-fg hover:border-admin-border'"
       >
         <div v-if="section.icon" :class="section.icon" class="inline-block mr-1.5 text-base align-text-bottom op-70" />
         {{ section.label }}

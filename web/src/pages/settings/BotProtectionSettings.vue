@@ -31,8 +31,8 @@ const PRESET_TIERS: Record<Exclude<TierName, 'custom'>, TierDef> = {
     details: [
       { label: 'Search engines', value: 'Allowed', cls: 'text-emerald-600' },
       { label: 'AI scrapers', value: 'Allowed', cls: 'text-emerald-600' },
-      { label: 'robots.txt', value: 'Allow all', cls: 'text-gray-700' },
-      { label: 'X-Robots-Tag', value: 'None', cls: 'text-gray-400' },
+      { label: 'robots.txt', value: 'Allow all', cls: 'text-admin-fg' },
+      { label: 'X-Robots-Tag', value: 'None', cls: 'text-admin-muted' },
     ],
   },
   standard: {
@@ -43,8 +43,8 @@ const PRESET_TIERS: Record<Exclude<TierName, 'custom'>, TierDef> = {
     details: [
       { label: 'Search engines', value: 'Allowed', cls: 'text-emerald-600' },
       { label: 'AI scrapers', value: 'Blocked (robots.txt)', cls: 'text-red-500' },
-      { label: 'robots.txt', value: 'Disallow 28 known AI bots', cls: 'text-gray-700' },
-      { label: 'X-Robots-Tag', value: 'noai, noimageai', cls: 'text-gray-700' },
+      { label: 'robots.txt', value: 'Disallow 28 known AI bots', cls: 'text-admin-fg' },
+      { label: 'X-Robots-Tag', value: 'noai, noimageai', cls: 'text-admin-fg' },
     ],
   },
   restrictive: {
@@ -56,7 +56,7 @@ const PRESET_TIERS: Record<Exclude<TierName, 'custom'>, TierDef> = {
       { label: 'Search engines', value: 'Allowed (rate-limited)', cls: 'text-emerald-600' },
       { label: 'AI scrapers', value: '403 Forbidden', cls: 'text-red-500' },
       { label: 'Honeypot trap', value: 'Active \u2014 auto-bans bad IPs', cls: 'text-red-500' },
-      { label: 'X-Robots-Tag', value: 'noai, noimageai', cls: 'text-gray-700' },
+      { label: 'X-Robots-Tag', value: 'noai, noimageai', cls: 'text-admin-fg' },
     ],
   },
   lockdown: {
@@ -250,13 +250,13 @@ function formatTime(ts: number) {
 </script>
 
 <template>
-  <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading settings...</div>
+  <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">Loading settings...</div>
 
   <template v-else>
     <div class="max-w-2xl space-y-5">
       <div>
-        <h2 class="text-lg font-semibold text-gray-900">Bot Protection</h2>
-        <p class="text-sm text-gray-500 mt-1">
+        <h2 class="text-lg font-semibold text-admin-fg">Bot Protection</h2>
+        <p class="text-sm text-admin-muted mt-1">
           Control how search engines and AI scrapers interact with your site.
         </p>
       </div>
@@ -270,14 +270,14 @@ function formatTime(ts: number) {
             class="w-full text-left rounded-lg border-2 p-5 transition-all"
             :class="policy === tier
               ? 'border-admin-accent bg-admin-accent-soft'
-              : 'border-gray-200 bg-white hover:border-gray-300'"
+              : 'border-admin-border bg-admin-surface hover:border-admin-border'"
             @click="selectTier(tier)"
           >
             <div class="flex items-start gap-4">
               <!-- Radio circle -->
               <div
                 class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
-                :class="policy === tier ? 'border-admin-accent' : 'border-gray-300'"
+                :class="policy === tier ? 'border-admin-accent' : 'border-admin-border'"
               >
                 <div
                   v-if="policy === tier"
@@ -288,13 +288,13 @@ function formatTime(ts: number) {
               <!-- Info -->
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2">
-                  <span class="font-semibold text-sm text-gray-900">{{ PRESET_TIERS[tier].label }}</span>
+                  <span class="font-semibold text-sm text-admin-fg">{{ PRESET_TIERS[tier].label }}</span>
                   <span
                     v-if="tier === 'standard'"
-                    class="text-xs text-gray-400 font-normal"
+                    class="text-xs text-admin-muted font-normal"
                   >&mdash; default</span>
                 </div>
-                <p class="text-xs text-gray-500 mt-0.5">{{ PRESET_TIERS[tier].desc }}</p>
+                <p class="text-xs text-admin-muted mt-0.5">{{ PRESET_TIERS[tier].desc }}</p>
               </div>
 
               <!-- Badge -->
@@ -308,11 +308,11 @@ function formatTime(ts: number) {
           <!-- Detail panel (only for selected tier) -->
           <div
             v-if="policy === tier"
-            class="bg-gray-50 rounded-lg px-5 py-4 -mt-1 ml-9"
+            class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9"
           >
             <div class="grid grid-cols-2 gap-3">
               <div v-for="d in PRESET_TIERS[tier].details" :key="d.label" class="text-xs">
-                <div class="text-gray-400 mb-0.5">{{ d.label }}</div>
+                <div class="text-admin-muted mb-0.5">{{ d.label }}</div>
                 <div class="font-medium" :class="d.cls">{{ d.value }}</div>
               </div>
             </div>
@@ -324,13 +324,13 @@ function formatTime(ts: number) {
           class="w-full text-left rounded-lg border-2 p-5 transition-all"
           :class="policy === 'custom'
             ? 'border-admin-accent bg-admin-accent-soft'
-            : 'border-gray-200 bg-white hover:border-gray-300'"
+            : 'border-admin-border bg-admin-surface hover:border-admin-border'"
           @click="selectTier('custom')"
         >
           <div class="flex items-start gap-4">
             <div
               class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
-              :class="policy === 'custom' ? 'border-admin-accent' : 'border-gray-300'"
+              :class="policy === 'custom' ? 'border-admin-accent' : 'border-admin-border'"
             >
               <div
                 v-if="policy === 'custom'"
@@ -339,9 +339,9 @@ function formatTime(ts: number) {
             </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
-                <span class="font-semibold text-sm text-gray-900">Custom</span>
+                <span class="font-semibold text-sm text-admin-fg">Custom</span>
               </div>
-              <p class="text-xs text-gray-500 mt-0.5">
+              <p class="text-xs text-admin-muted mt-0.5">
                 Mix and match protections. Be friendly to search engines but hostile to AI scrapers, or any combination you want.
               </p>
             </div>
@@ -352,7 +352,7 @@ function formatTime(ts: number) {
         </button>
 
         <!-- Custom flags panel -->
-        <div v-if="policy === 'custom'" class="bg-gray-50 rounded-lg px-5 py-4 -mt-1 ml-9">
+        <div v-if="policy === 'custom'" class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9">
           <div class="space-y-3">
             <label
               v-for="flag in FLAG_DEFS"
@@ -362,18 +362,18 @@ function formatTime(ts: number) {
               <input
                 v-model="customFlags[flag.key]"
                 type="checkbox"
-                class="mt-0.5 w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
+                class="mt-0.5 w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
               >
               <div class="flex-1 min-w-0">
-                <span class="text-sm text-gray-900">{{ flag.label }}</span>
-                <p class="text-xs text-gray-400 mt-0.5">{{ flag.desc }}</p>
+                <span class="text-sm text-admin-fg">{{ flag.label }}</span>
+                <p class="text-xs text-admin-muted mt-0.5">{{ flag.desc }}</p>
                 <p v-if="flag.warnText && customFlags[flag.key]" class="text-[10px] mt-0.5" :class="flag.warnClass">
                   {{ flag.warnText }}
                 </p>
               </div>
             </label>
           </div>
-          <p class="text-[10px] text-gray-400 mt-3">
+          <p class="text-[10px] text-admin-muted mt-3">
             {{ customFlagCount }} protection{{ customFlagCount !== 1 ? 's' : '' }} active
           </p>
         </div>
@@ -387,7 +387,7 @@ function formatTime(ts: number) {
         <span class="text-red-500 text-base shrink-0">&#9888;</span>
         <div>
           <strong class="text-red-600">Lockdown removes your site from search engines.</strong>
-          <span class="text-gray-600">
+          <span class="text-admin-muted">
             This blocks Google, Bing, and all other search crawlers. Your site will become unfindable via search.
             If you only want to stop AI scrapers, use Restrictive instead.
           </span>
@@ -402,7 +402,7 @@ function formatTime(ts: number) {
         <span class="text-amber-500 text-base shrink-0">&#9888;</span>
         <div>
           <strong class="text-amber-700">Search engine indexing is disabled.</strong>
-          <span class="text-gray-600">
+          <span class="text-admin-muted">
             Your site will not appear in Google, Bing, or other search results.
           </span>
         </div>
@@ -411,17 +411,17 @@ function formatTime(ts: number) {
       <!-- Honeypot stats -->
       <div
         v-if="showHoneypot && honeypotEntries.length > 0"
-        class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 text-sm"
+        class="bg-admin-surface border border-admin-border rounded-lg px-4 py-3 flex items-center gap-3 text-sm"
       >
         <span class="text-base">&#128375;</span>
         <div class="flex items-center gap-4">
           <div>
             <span class="font-semibold text-orange-600">{{ honeypotEntries.length }}</span>
-            <span class="text-gray-500 ml-1">IPs caught</span>
+            <span class="text-admin-muted ml-1">IPs caught</span>
           </div>
           <div>
             <span class="font-semibold text-orange-600">{{ totalHits }}</span>
-            <span class="text-gray-500 ml-1">blocked requests</span>
+            <span class="text-admin-muted ml-1">blocked requests</span>
           </div>
         </div>
         <button
@@ -440,15 +440,15 @@ function formatTime(ts: number) {
           >
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
-                <code class="text-sm font-mono text-gray-800">{{ entry.ip }}</code>
+                <code class="text-sm font-mono text-admin-fg">{{ entry.ip }}</code>
                 <span class="text-xs px-1.5 py-0.5 rounded bg-orange-100 text-orange-700">
                   {{ entry.hits }} hit{{ entry.hits !== 1 ? 's' : '' }}
                 </span>
               </div>
-              <p class="text-xs text-gray-400 mt-0.5 truncate" :title="entry.user_agent">
+              <p class="text-xs text-admin-muted mt-0.5 truncate" :title="entry.user_agent">
                 {{ entry.user_agent || '(no user-agent)' }}
               </p>
-              <p class="text-xs text-gray-400">
+              <p class="text-xs text-admin-muted">
                 First seen {{ formatTime(entry.first_seen) }}
                 <template v-if="entry.first_seen !== entry.last_seen">
                   &middot; Last {{ formatTime(entry.last_seen) }}
@@ -456,7 +456,7 @@ function formatTime(ts: number) {
               </p>
             </div>
             <button
-              class="shrink-0 text-xs px-2.5 py-1.5 rounded border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors"
+              class="shrink-0 text-xs px-2.5 py-1.5 rounded border border-admin-border text-admin-muted hover:bg-admin-surface transition-colors"
               @click="handleUnblock(entry.ip)"
             >Unblock</button>
           </div>
@@ -468,7 +468,7 @@ function formatTime(ts: number) {
         v-model:open="robotsOpen"
         title="Preview generated robots.txt"
       >
-        <pre class="text-xs font-mono text-gray-600 leading-relaxed whitespace-pre-wrap">{{ robotsPreview }}</pre>
+        <pre class="text-xs font-mono text-admin-muted leading-relaxed whitespace-pre-wrap">{{ robotsPreview }}</pre>
       </DisclosureSection>
 
       <!-- Canary token verification -->
@@ -479,7 +479,7 @@ function formatTime(ts: number) {
         subtitle="Detect if your content was scraped"
       >
         <div class="space-y-3">
-          <p class="text-xs text-gray-500">
+          <p class="text-xs text-admin-muted">
             Paste scraped content (HTML or text) to check if it contains a canary watermark from your site.
             Optionally provide the page path to verify the exact source page.
           </p>
@@ -491,7 +491,7 @@ function formatTime(ts: number) {
           />
           <div class="flex items-end gap-3">
             <div class="flex-1">
-              <label class="block text-xs font-medium text-gray-600 mb-1">Page path (optional)</label>
+              <label class="block text-xs font-medium text-admin-muted mb-1">Page path (optional)</label>
               <input
                 v-model="canaryPagePath"
                 type="text"
@@ -507,11 +507,11 @@ function formatTime(ts: number) {
           </div>
 
           <!-- Result -->
-          <div v-if="canaryResult" class="rounded-lg px-4 py-3 text-sm" :class="canaryResult.found ? 'bg-emerald-50 border border-emerald-200' : 'bg-gray-50 border border-gray-200'">
+          <div v-if="canaryResult" class="rounded-lg px-4 py-3 text-sm" :class="canaryResult.found ? 'bg-emerald-50 border border-emerald-200' : 'bg-admin-surface border border-admin-border'">
             <template v-if="canaryResult.found">
               <div class="font-medium text-emerald-700">Canary token found</div>
-              <div class="text-xs text-gray-600 mt-1">
-                Fingerprint: <code class="font-mono bg-white px-1 py-0.5 rounded">{{ canaryResult.fingerprint }}</code>
+              <div class="text-xs text-admin-muted mt-1">
+                Fingerprint: <code class="font-mono bg-admin-surface px-1 py-0.5 rounded">{{ canaryResult.fingerprint }}</code>
               </div>
               <div v-if="canaryResult.verified === true" class="text-xs text-emerald-600 mt-1 font-medium">
                 Verified &mdash; this content came from {{ canaryPagePath }}
@@ -519,13 +519,13 @@ function formatTime(ts: number) {
               <div v-else-if="canaryResult.verified === false" class="text-xs text-orange-600 mt-1 font-medium">
                 Token found but does not match the specified page path.
               </div>
-              <div v-else class="text-xs text-gray-500 mt-1">
+              <div v-else class="text-xs text-admin-muted mt-1">
                 Provide a page path to verify the exact source.
               </div>
             </template>
             <template v-else>
-              <div class="font-medium text-gray-600">No canary token found</div>
-              <div class="text-xs text-gray-500 mt-1">
+              <div class="font-medium text-admin-muted">No canary token found</div>
+              <div class="text-xs text-admin-muted mt-1">
                 The pasted content does not contain a canary watermark from this site.
               </div>
             </template>

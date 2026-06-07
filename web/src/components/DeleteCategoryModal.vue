@@ -91,14 +91,14 @@ function handleConfirm() {
 <template>
   <BaseModal :title="`Delete \u201C${category.name}\u201D`" width="480px" max-height="80vh" @close="emit('close')">
     <div class="px-5 py-4 space-y-3 overflow-y-auto">
-      <p class="text-sm text-gray-600">
+      <p class="text-sm text-admin-muted">
         {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be redistributed.
       </p>
 
       <!-- Post list with checkboxes -->
-      <div class="border border-gray-200 rounded-md divide-y divide-gray-100 max-h-[240px] overflow-y-auto">
+      <div class="border border-admin-border rounded-md divide-y divide-gray-100 max-h-[240px] overflow-y-auto">
         <!-- Select all -->
-        <label class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50 sticky top-0 bg-white border-b border-gray-200 z-10">
+        <label class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-admin-surface sticky top-0 bg-admin-surface border-b border-admin-border z-10">
           <input
             type="checkbox"
             :checked="allSelected"
@@ -106,14 +106,14 @@ function handleConfirm() {
             class="accent-admin-accent"
             @change="toggleAll"
           >
-          <span class="text-xs font-medium text-gray-500">Select all</span>
+          <span class="text-xs font-medium text-admin-muted">Select all</span>
         </label>
 
         <!-- Individual posts -->
         <label
           v-for="post in posts"
           :key="post.slug"
-          class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50"
+          class="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-admin-surface"
         >
           <input
             type="checkbox"
@@ -121,8 +121,8 @@ function handleConfirm() {
             class="accent-admin-accent"
             @change="togglePost(post.slug)"
           >
-          <span class="text-sm text-gray-900 truncate flex-1">{{ post.title }}</span>
-          <span class="text-[10px] text-gray-400 whitespace-nowrap">{{ post.date }}</span>
+          <span class="text-sm text-admin-fg truncate flex-1">{{ post.title }}</span>
+          <span class="text-[10px] text-admin-muted whitespace-nowrap">{{ post.date }}</span>
           <span
             v-if="post.draft"
             class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
@@ -132,7 +132,7 @@ function handleConfirm() {
 
       <!-- Destination picker (only when posts are selected) -->
       <template v-if="selected.size > 0">
-        <p class="text-xs font-medium text-gray-500">
+        <p class="text-xs font-medium text-admin-muted">
           Move {{ selected.size }} selected to:
         </p>
         <div class="flex items-center gap-2">
@@ -153,10 +153,10 @@ function handleConfirm() {
       </template>
 
       <!-- Remaining info -->
-      <p v-if="selected.size === 0" class="text-xs text-gray-400">
+      <p v-if="selected.size === 0" class="text-xs text-admin-muted">
         All {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be moved to General.
       </p>
-      <p v-else-if="remainingCount > 0" class="text-xs text-gray-400">
+      <p v-else-if="remainingCount > 0" class="text-xs text-admin-muted">
         {{ remainingCount }} remaining post{{ remainingCount === 1 ? '' : 's' }} will be moved to General.
       </p>
     </div>
