@@ -302,7 +302,7 @@ const MODES = computed(() =>
           type="text"
           :value="bgColor"
           :disabled="readOnly"
-          class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
+          class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
           @change="emit('update:bgColor', ($event.target as HTMLInputElement).value)"
         >
         <button
@@ -330,7 +330,7 @@ const MODES = computed(() =>
           v-for="preset in CSS_BG_PRESETS"
           :key="preset.name"
           :disabled="readOnly"
-          class="h-8 rounded border border-gray-200 cursor-pointer transition-all hover:border-indigo-400 hover:scale-105 p-0"
+          class="h-8 rounded border border-gray-200 cursor-pointer transition-all hover:border-admin-accent hover:scale-105 p-0"
           :style="{ background: preset.value }"
           :title="preset.name"
           @click="applyPreset(preset.value)"

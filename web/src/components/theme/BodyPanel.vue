@@ -245,7 +245,7 @@ function reset() {
           type="checkbox"
           :checked="isTransparent"
           :disabled="readOnly"
-          class="accent-indigo-500"
+          class="accent-admin-accent"
           @change="toggleTransparent"
         >
         <span>{{ isTransparent ? 'Transparent' : 'Opaque' }}</span>
@@ -259,7 +259,7 @@ function reset() {
           type="checkbox"
           :checked="isRounded"
           :disabled="readOnly"
-          class="accent-indigo-500"
+          class="accent-admin-accent"
           @change="toggleRounded"
         >
         <span>Rounded edges</span>

@@ -60,7 +60,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
         <div class="flex-1"></div>
         <button
           v-if="showViewAll"
-          class="text-sm text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer"
+          class="text-sm text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer"
           @click="emit('viewAll')"
         >
           View all

@@ -141,7 +141,7 @@ function clearPatternImage() {
           v-for="pat in ['none', 'stripes', 'crosshatch', 'dots']"
           :key="pat"
           class="w-8 h-8 rounded border-2 cursor-pointer shrink-0 overflow-hidden"
-          :class="(config.placeholder_pattern ?? 'none') === pat ? 'border-indigo-500' : 'border-gray-300 hover:border-gray-400'"
+          :class="(config.placeholder_pattern ?? 'none') === pat ? 'border-admin-accent' : 'border-gray-300 hover:border-gray-400'"
           :title="pat"
           :style="{
             background: config.placeholder_bg ?? '#111111',
@@ -159,7 +159,7 @@ function clearPatternImage() {
         <!-- Custom image swatch -->
         <label
           class="w-8 h-8 rounded border-2 cursor-pointer shrink-0 overflow-hidden flex items-center justify-center relative"
-          :class="(config.placeholder_pattern ?? 'none') === 'image' ? 'border-indigo-500' : 'border-gray-300 hover:border-gray-400'"
+          :class="(config.placeholder_pattern ?? 'none') === 'image' ? 'border-admin-accent' : 'border-gray-300 hover:border-gray-400'"
           :style="(config.placeholder_pattern ?? 'none') === 'image' && config.placeholder_image
             ? { backgroundImage: `url('${config.placeholder_image}')`, backgroundSize: 'cover', background: '' }
             : { background: config.placeholder_bg ?? '#111111' }"
@@ -189,8 +189,8 @@ function clearPatternImage() {
           :key="preset.key"
           class="text-xs px-2.5 py-1 rounded-full border cursor-pointer transition-colors"
           :class="activePreset === preset.key
-            ? 'bg-indigo-500 text-white border-indigo-500'
-            : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300'"
+            ? 'bg-admin-accent text-admin-accent-fg border-admin-accent'
+            : 'bg-white text-gray-700 border-gray-300 hover:border-admin-accent'"
           @click="selectPreset(preset.key)"
         >{{ preset.label }}</button>
       </div>
@@ -205,7 +205,7 @@ function clearPatternImage() {
           :key="icon || '__none__'"
           class="w-8 h-8 rounded border-2 cursor-pointer flex items-center justify-center text-base transition-colors"
           :class="activeIcon === icon
-            ? 'border-indigo-500 bg-indigo-50'
+            ? 'border-admin-accent bg-admin-accent-soft'
             : 'border-gray-200 hover:border-gray-400 bg-white'"
           @click="selectIcon(icon)"
         >{{ icon || '—' }}</button>
@@ -215,7 +215,7 @@ function clearPatternImage() {
     <!-- i18n translations (collapsible) -->
     <div class="py-2">
       <button
-        class="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer bg-transparent border-none p-0 hover:text-indigo-600"
+        class="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer bg-transparent border-none p-0 hover:text-admin-accent"
         @click="showI18n = !showI18n"
       >
         <span class="transition-transform" :class="showI18n ? 'rotate-90' : ''">▸</span>
@@ -227,7 +227,7 @@ function clearPatternImage() {
           <input
             type="text"
             :value="translations[lang.code] ?? ''"
-            class="flex-1 text-xs px-2 py-1 rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+            class="flex-1 text-xs px-2 py-1 rounded border border-gray-300 bg-white outline-none focus:border-admin-accent"
             :placeholder="lang.label"
             maxlength="200"
             @input="updateTranslation(lang.code, ($event.target as HTMLInputElement).value)"

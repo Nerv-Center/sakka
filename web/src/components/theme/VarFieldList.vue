@@ -51,7 +51,7 @@ function resetVar(v: BaseCssVar) {
             </label>
             <button
               v-if="isChanged(v) && !readOnly"
-              class="text-gray-300 hover:text-indigo-500 bg-transparent border-none cursor-pointer p-0 ml-auto"
+              class="text-gray-300 hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 ml-auto"
               title="Reset to saved value"
               @mousedown.stop
               @click="resetVar(v)"
@@ -76,7 +76,7 @@ function resetVar(v: BaseCssVar) {
                 :value="v.value"
                 :disabled="readOnly"
                 @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
-                class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
+                class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
               >
             </div>
           </template>
@@ -124,7 +124,7 @@ function resetVar(v: BaseCssVar) {
                 :value="parseRangeValue(v.value, RANGE_META[v.name])"
                 :disabled="readOnly"
                 @input="emit('update', v.name, formatRangeValue(+($event.target as HTMLInputElement).value, RANGE_META[v.name]))"
-                class="w-28 h-1.5 accent-indigo-500"
+                class="w-28 h-1.5 accent-admin-accent"
               >
               <input
                 type="text"
@@ -132,7 +132,7 @@ function resetVar(v: BaseCssVar) {
                 :value="v.value"
                 :disabled="readOnly"
                 @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
-                class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400 text-right"
+                class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400 text-right"
               >
             </div>
           </template>
@@ -145,7 +145,7 @@ function resetVar(v: BaseCssVar) {
               :value="v.value"
               :disabled="readOnly"
               @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
-              class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
+              class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
             >
           </template>
         </div>

@@ -222,7 +222,7 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
                   <template v-else-if="block.type === 'spacer'">
                     <div class="flex gap-2">
                       <label v-for="s in ['sm', 'md', 'lg']" :key="s" class="flex items-center gap-1.5 text-sm text-white/60 cursor-pointer">
-                        <input type="radio" :value="s" v-model="(block as any).size" class="accent-indigo-500">
+                        <input type="radio" :value="s" v-model="(block as any).size" class="accent-admin-accent">
                         {{ s }}
                       </label>
                     </div>

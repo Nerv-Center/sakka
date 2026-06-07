@@ -199,14 +199,14 @@ async function executeDestroy() {
                     <input
                       v-model="dateFilter.customFrom.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
                       @change="onCustomRangeChange"
                     >
                     <span class="text-gray-400 text-[10px]">–</span>
                     <input
                       v-model="dateFilter.customTo.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-indigo-300 bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
                       @change="onCustomRangeChange"
                     >
                   </div>

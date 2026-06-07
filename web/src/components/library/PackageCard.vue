@@ -36,13 +36,13 @@ function formatAge(ts: number): string {
     class="border rounded-lg p-4 flex flex-col gap-2.5 transition-all"
     :class="pkg.installed
       ? 'border-emerald-200 bg-emerald-50/20'
-      : 'border-gray-200 bg-white hover:border-indigo-200 hover:shadow-sm'"
+      : 'border-gray-200 bg-white hover:border-admin-accent hover:shadow-sm'"
   >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <h3 class="text-sm font-semibold text-gray-900 truncate">{{ pkg.name }}</h3>
         <div class="flex items-center gap-2 mt-0.5 flex-wrap">
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-mono font-medium">
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent font-mono font-medium">
             v{{ pkg.version }}
           </span>
           <span v-if="pkg.license" class="text-[10px] text-gray-400">{{ pkg.license }}</span>
@@ -91,7 +91,7 @@ function formatAge(ts: number): string {
           :href="pkg.repository"
           target="_blank"
           rel="noopener"
-          class="flex items-center gap-0.5 text-[10px] text-gray-400 hover:text-indigo-600 transition-colors"
+          class="flex items-center gap-0.5 text-[10px] text-gray-400 hover:text-admin-accent transition-colors"
         >
           Repo
           <div class="i-carbon-logo-github text-xs"></div>

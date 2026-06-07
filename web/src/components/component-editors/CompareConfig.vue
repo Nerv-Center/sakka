@@ -26,7 +26,7 @@ const emit = defineEmits<{
         type="range"
         min="1" max="6" step="1"
         :value="config.handle_width ?? '3'"
-        class="flex-1 accent-indigo-500"
+        class="flex-1 accent-admin-accent"
         @input="emit('update', 'handle_width', ($event.target as HTMLInputElement).value)"
       />
       <span class="text-xs text-gray-500 w-10 text-right tabular-nums">
@@ -41,7 +41,7 @@ const emit = defineEmits<{
       <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Show labels</label>
       <input
         type="checkbox"
-        class="shrink-0 cursor-pointer accent-indigo-500"
+        class="shrink-0 cursor-pointer accent-admin-accent"
         :checked="(config.show_labels ?? 'true') === 'true'"
         @change="emit('update', 'show_labels', ($event.target as HTMLInputElement).checked ? 'true' : 'false')"
       />

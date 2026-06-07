@@ -64,7 +64,7 @@ async function toggle(scope: string) {
         :class="isAssigned('homepage') ? 'assign-row-active' : ''"
         @click="toggle('homepage')"
       >
-        <input type="checkbox" :checked="isAssigned('homepage')" class="pointer-events-none accent-indigo-500">
+        <input type="checkbox" :checked="isAssigned('homepage')" class="pointer-events-none accent-admin-accent">
         <div class="flex-1 min-w-0">
           <div class="text-sm font-medium">Homepage</div>
         </div>
@@ -77,7 +77,7 @@ async function toggle(scope: string) {
         :class="isAssigned('login') ? 'assign-row-active' : ''"
         @click="toggle('login')"
       >
-        <input type="checkbox" :checked="isAssigned('login')" class="pointer-events-none accent-indigo-500">
+        <input type="checkbox" :checked="isAssigned('login')" class="pointer-events-none accent-admin-accent">
         <div class="flex-1 min-w-0">
           <div class="text-sm font-medium">Login</div>
         </div>
@@ -90,7 +90,7 @@ async function toggle(scope: string) {
         :class="isAssigned('invitation') ? 'assign-row-active' : ''"
         @click="toggle('invitation')"
       >
-        <input type="checkbox" :checked="isAssigned('invitation')" class="pointer-events-none accent-indigo-500">
+        <input type="checkbox" :checked="isAssigned('invitation')" class="pointer-events-none accent-admin-accent">
         <div class="flex-1 min-w-0">
           <div class="text-sm font-medium">Invitation</div>
         </div>
@@ -105,7 +105,7 @@ async function toggle(scope: string) {
           :class="isAssigned(`space.${sp.slug}`) ? 'assign-row-active' : ''"
           @click="toggle(`space.${sp.slug}`)"
         >
-          <input type="checkbox" :checked="isAssigned(`space.${sp.slug}`)" class="pointer-events-none accent-indigo-500">
+          <input type="checkbox" :checked="isAssigned(`space.${sp.slug}`)" class="pointer-events-none accent-admin-accent">
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium">{{ sp.name || sp.slug }}</div>
             <div class="text-[10px] text-gray-400">{{ sp.space_type || 'blog' }}</div>

@@ -78,7 +78,7 @@ function handleNewPostConfirm(space: string, category: string) {
       <!-- New post button — only shown when the user can write in at least one space -->
       <button
         v-if="canWriteAnywhere"
-        class="w-full flex items-center justify-center gap-2 py-4 mb-6 rounded-lg bg-indigo-500 text-white text-sm font-medium border-none cursor-pointer hover:bg-indigo-600 transition-colors"
+        class="w-full flex items-center justify-center gap-2 py-4 mb-6 rounded-lg bg-admin-accent text-admin-accent-fg text-sm font-medium border-none cursor-pointer hover:opacity-90 transition-opacity"
         @click="newPost"
       >
         <div class="i-carbon-add text-lg"></div>

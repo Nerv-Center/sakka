@@ -33,7 +33,7 @@ const ALIGNS = [
         :key="s.value"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.style ?? 'none') === s.value
-          ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
           : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
         @click="emit('update', 'style', s.value)"
       >
@@ -50,7 +50,7 @@ const ALIGNS = [
         :key="a.value"
         class="flex-1 px-2 py-1.5 text-xs border-none cursor-pointer transition-colors capitalize"
         :class="(config.caption_align ?? 'center') === a.value
-          ? 'bg-indigo-50 text-indigo-700 font-medium'
+          ? 'bg-admin-accent-soft text-admin-accent font-medium'
           : 'bg-white text-gray-500 hover:bg-gray-50'"
         @click="emit('update', 'caption_align', a.value)"
       >{{ a.label }}</button>

@@ -120,7 +120,7 @@ async function saveSettings() {
               <input
                 v-model="showLicenseFooter"
                 type="checkbox"
-                class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+                class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
               >
               <div>
                 <span class="text-sm text-gray-900">Show license in post footer</span>
@@ -132,7 +132,7 @@ async function saveSettings() {
               <input
                 v-model="showLicenseBadge"
                 type="checkbox"
-                class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+                class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
                 :disabled="!showLicenseFooter"
               >
               <div>
@@ -149,7 +149,7 @@ async function saveSettings() {
           <input
             v-model="tinymistLsp"
             type="checkbox"
-            class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+            class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
           >
           <div>
             <span class="text-sm text-gray-900">Tinymist LSP</span>

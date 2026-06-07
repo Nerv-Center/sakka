@@ -79,7 +79,7 @@ const hasSelections = computed(() =>
           v-model="search"
           type="text"
           placeholder="Search tags..."
-          class="w-full pl-8 pr-3 py-1.5 text-xs rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+          class="w-full pl-8 pr-3 py-1.5 text-xs rounded border border-gray-300 bg-white outline-none focus:border-admin-accent"
           autofocus
         >
       </div>

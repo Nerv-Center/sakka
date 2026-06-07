@@ -54,12 +54,12 @@ const filtered = computed(() => {
           <div
             v-for="c in filtered"
             :key="c.name"
-            class="bg-white border border-gray-200 rounded-xl p-5 flex flex-col gap-3 hover:border-indigo-300 hover:shadow-sm transition-all cursor-pointer"
+            class="bg-white border border-gray-200 rounded-xl p-5 flex flex-col gap-3 hover:border-admin-accent hover:shadow-sm transition-all cursor-pointer"
             @click="router.push(themeSlug ? `/themes/${themeSlug}/components/${c.name}` : `/components/${c.name}`)"
           >
             <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-lg bg-indigo-50 flex items-center justify-center shrink-0">
-                <div :class="c.icon" class="text-indigo-600 text-xl"></div>
+              <div class="w-10 h-10 rounded-lg bg-admin-accent-soft flex items-center justify-center shrink-0">
+                <div :class="c.icon" class="text-admin-accent text-xl"></div>
               </div>
               <div class="min-w-0">
                 <h3 class="text-sm font-semibold text-gray-900">{{ c.label }}</h3>

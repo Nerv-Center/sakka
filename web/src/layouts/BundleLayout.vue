@@ -112,7 +112,7 @@ function isSectionOpen(section: NavSection): boolean {
     <!-- Sidebar -->
     <aside class="w-55 bg-[#1a1a2e] text-[#a0a3b1] flex flex-col shrink-0">
       <div class="px-5 pt-5 pb-3 text-lg font-bold text-white tracking-wide flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+        <span class="w-2 h-2 rounded-full bg-admin-accent"></span>
         Sakka
       </div>
 

@@ -306,7 +306,7 @@ async function runMigration() {
           </span>
           <span
             v-if="b.name === config.default_backend"
-            class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 uppercase tracking-wide"
+            class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent uppercase tracking-wide"
           >
             default
           </span>
@@ -386,7 +386,7 @@ async function runMigration() {
               <input
                 v-model="editing[b.name].pathStyle"
                 type="checkbox"
-                class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+                class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
               >
               <div>
                 <span class="text-sm text-gray-900">Path-style access</span>
@@ -418,7 +418,7 @@ async function runMigration() {
       <!-- Add Backend -->
       <div v-if="!showNewForm">
         <button
-          class="text-xs text-indigo-500 hover:text-indigo-600"
+          class="text-xs text-admin-accent hover:text-admin-accent"
           @click="showNewForm = true"
         >
           + Add backend
@@ -475,7 +475,7 @@ async function runMigration() {
             <input
               v-model="migrateDeleteSource"
               type="checkbox"
-              class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+              class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
             >
             <div>
               <span class="text-sm text-gray-900">Delete from source after transfer</span>
@@ -503,7 +503,7 @@ async function runMigration() {
             </span>
           </div>
 
-          <div v-if="dryRunResult" class="text-sm bg-blue-50 border border-blue-200 rounded-lg p-3">
+          <div v-if="dryRunResult" class="text-sm bg-admin-accent-soft border border-admin-accent rounded-lg p-3">
             <strong>{{ dryRunResult.migrated }}</strong> files would be migrated
             <span v-if="dryRunResult.total_bytes">
               ({{ formatBytes(dryRunResult.total_bytes) }} total)

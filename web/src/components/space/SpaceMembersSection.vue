@@ -74,7 +74,7 @@ async function remove(m: SpaceMember) {
         <option v-for="r in roles" :key="r" :value="r">{{ r }}</option>
       </select>
       <button
-        class="px-2 py-1 text-xs bg-indigo-50 text-indigo-600 rounded-md hover:bg-indigo-100 border border-indigo-200 disabled:opacity-50"
+        class="px-2 py-1 text-xs bg-admin-accent-soft text-admin-accent rounded-md hover:bg-admin-accent-soft border border-admin-accent disabled:opacity-50"
         :disabled="!username.trim()"
         @click="invite"
       >Add</button>

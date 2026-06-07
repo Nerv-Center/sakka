@@ -74,7 +74,7 @@ async function copyUrl(item: MediaEntry) {
           <div
             v-for="item in recent"
             :key="item.name"
-            class="aspect-square bg-white rounded-lg border border-gray-200 overflow-hidden group cursor-pointer hover:border-indigo-300 transition-colors relative"
+            class="aspect-square bg-white rounded-lg border border-gray-200 overflow-hidden group cursor-pointer hover:border-admin-accent transition-colors relative"
             :title="'Click to copy URL: ' + item.name"
             @click="copyUrl(item)"
           >

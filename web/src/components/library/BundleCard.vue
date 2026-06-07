@@ -33,7 +33,7 @@ defineEmits<{
             </span>
             <span
               v-if="bundle.update_available && !bundle.frozen"
-              class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-medium"
+              class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent font-medium"
             >
               v{{ bundle.version }} available
             </span>

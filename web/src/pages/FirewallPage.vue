@@ -348,7 +348,7 @@ async function handleRemoveBlock(ip: string) {
                 </div>
                 <div v-if="!config.abuseipdbKey && !config.crowdsecKey && !config.getipintelEmail" class="text-xs text-gray-400 mt-2">
                   Add provider API keys in
-                  <RouterLink to="/settings" class="text-indigo-500 hover:underline">Settings</RouterLink>
+                  <RouterLink to="/settings" class="text-admin-accent hover:underline">Settings</RouterLink>
                   to enable reputation-based blocking.
                 </div>
               </div>
@@ -370,7 +370,7 @@ async function handleRemoveBlock(ip: string) {
                 { key: 'all' as const, color: 'emerald', count: status.counters.allowed },
               ]"
               :key="stat.key"
-              class="flex-1 rounded-lg p-3 text-left transition-all cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/40"
+              class="flex-1 rounded-lg p-3 text-left transition-all cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
               :class="activeFilter === stat.key
                 ? `bg-${stat.color}-50 ring-${stat.color}-200`
                 : 'bg-white ring-gray-200 hover:bg-gray-50 hover:ring-gray-300'"

@@ -320,7 +320,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                       type="button"
                       class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
                       :class="rolePolicies[role][zone.key].mfa === opt.value
-                        ? 'bg-indigo-500 text-white font-medium'
+                        ? 'bg-admin-accent text-admin-accent-fg font-medium'
                         : 'bg-white text-gray-500 hover:bg-gray-50'"
                       @click="rolePolicies[role][zone.key].mfa = opt.value"
                     >
@@ -390,7 +390,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                       type="button"
                       class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
                       :class="override.policies[zone.key].mfa === opt.value
-                        ? 'bg-indigo-500 text-white font-medium'
+                        ? 'bg-admin-accent text-admin-accent-fg font-medium'
                         : 'bg-white text-gray-500 hover:bg-gray-50'"
                       @click="override.policies[zone.key].mfa = opt.value"
                     >
@@ -413,7 +413,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
             v-model="newUserId"
             type="text"
             placeholder="Username or user ID"
-            class="flex-1 text-sm px-3 py-1.5 border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+            class="flex-1 text-sm px-3 py-1.5 border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
             @keydown="_handleAddUserKeydown"
           >
           <button class="btn-primary text-xs" @click="addUserOverride">Add</button>

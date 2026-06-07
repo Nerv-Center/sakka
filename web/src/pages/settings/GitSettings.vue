@@ -210,7 +210,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
             <input
               v-model="enabled"
               type="checkbox"
-              class="w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+              class="w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
             >
             <div>
               <span class="text-sm text-gray-900">Automatically save versions when content changes</span>

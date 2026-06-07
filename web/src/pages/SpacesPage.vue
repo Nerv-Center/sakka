@@ -144,7 +144,7 @@ const themeOptions = computed(() => [
             <div class="divide-y divide-gray-100">
               <ItemRow v-for="sb in spaces" :key="sb.slug">
                 <div class="flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
-                  <div class="text-sm font-medium text-gray-900 hover:text-indigo-600 transition-colors">{{ sb.name }}</div>
+                  <div class="text-sm font-medium text-gray-900 hover:text-admin-accent transition-colors">{{ sb.name }}</div>
                   <div class="text-xs text-gray-400 font-mono">{{ sb.slug }}</div>
                 </div>
                 <SearchSelect

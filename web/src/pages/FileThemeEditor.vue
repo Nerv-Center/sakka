@@ -599,14 +599,14 @@ function resetAll() {
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'select'
-                ? 'bg-indigo-50 text-indigo-700 font-medium'
+                ? 'bg-admin-accent-soft text-admin-accent font-medium'
                 : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
               @click="fonts.fontPanelTab.value = 'select'"
             >Select</button>
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'manage'
-                ? 'bg-indigo-50 text-indigo-700 font-medium'
+                ? 'bg-admin-accent-soft text-admin-accent font-medium'
                 : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
               @click="fonts.fontPanelTab.value = 'manage'"
             >
@@ -671,13 +671,13 @@ function resetAll() {
 
         <!-- Override / inherit indicator (background panel, non-default scope only) -->
         <div v-if="activeGroup === 'background' && currentScope !== 'default'">
-          <div v-if="ps.bgEffect.value.effect !== 'none'" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-indigo-50 ring-1 ring-indigo-200 text-xs text-indigo-700">
+          <div v-if="ps.bgEffect.value.effect !== 'none'" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent">
             <span class="flex items-center gap-1.5">
-              <div class="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+              <div class="w-1.5 h-1.5 rounded-full bg-admin-accent" />
               {{ tscope.options.value.find(o => o.value === currentScope)?.label }} override
             </span>
             <button
-              class="text-indigo-400 hover:text-indigo-700 bg-transparent border-none cursor-pointer text-xs underline underline-offset-2"
+              class="text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer text-xs underline underline-offset-2"
               @click="ps.bgEffect.value = { ...ps.DEFAULT_BG_EFFECT }"
             >Clear</button>
           </div>
@@ -744,10 +744,10 @@ function resetAll() {
                 <input
                   type="text"
                   v-model="tv.seedColor.value"
-                  class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
+                  class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-gray-300 bg-white outline-none focus:border-admin-accent"
                 >
                 <button
-                  class="px-2 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 border-none cursor-pointer transition-colors whitespace-nowrap"
+                  class="px-2 py-1 text-xs rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 border-none cursor-pointer transition-opacity whitespace-nowrap"
                   @click="tv.applySeed"
                 >
                   Generate
@@ -809,14 +809,14 @@ function resetAll() {
           <div v-for="[key, variant] in structureEntries" :key="key" class="mb-3">
             <div class="flex items-center gap-2 mb-1.5">
               <span class="text-xs text-gray-700 font-medium">{{ variant.label || key }}</span>
-              <span v-if="key in structureOverrides" class="w-1.5 h-1.5 rounded-full bg-indigo-500" title="Customized here"></span>
+              <span v-if="key in structureOverrides" class="w-1.5 h-1.5 rounded-full bg-admin-accent" title="Customized here"></span>
               <span class="ml-auto text-[10px] text-gray-300 font-mono">{{ key }}</span>
             </div>
 
             <!-- select variant -->
             <select
               v-if="variant.control === 'select'"
-              class="w-full px-2 py-1.5 text-xs rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400"
+              class="w-full px-2 py-1.5 text-xs rounded-md border border-gray-300 bg-white outline-none focus:border-admin-accent"
               :value="structureSelectValue(key, variant)"
               @change="onEditStructure(key, ($event.target as HTMLSelectElement).value)"
             >

@@ -46,7 +46,7 @@ const IMAGE_STYLES = [
         :key="s.value"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.shape ?? 'soft') === s.value
-          ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
           : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
         @click="emit('update', 'shape', s.value)"
       >
@@ -63,7 +63,7 @@ const IMAGE_STYLES = [
         :key="d.value"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.depth ?? 'subtle') === d.value
-          ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
           : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
         @click="emit('update', 'depth', d.value)"
       >
@@ -80,7 +80,7 @@ const IMAGE_STYLES = [
         :key="b.value"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.borders ?? 'hairline') === b.value
-          ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
           : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
         @click="emit('update', 'borders', b.value)"
       >
@@ -99,7 +99,7 @@ const IMAGE_STYLES = [
         :key="s.value"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.image_style ?? 'dominant') === s.value
-          ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+          ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
           : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
         @click="emit('update', 'image_style', s.value)"
       >

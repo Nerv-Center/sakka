@@ -526,7 +526,7 @@ async function onDelete(id: number) {
             <code class="flex-1 text-xs font-mono bg-gray-100 rounded px-3 py-2 tracking-widest select-all break-all">
               {{ totpSecret }}
             </code>
-            <button class="text-xs text-indigo-600 hover:text-indigo-800 shrink-0" @click="copySecret">
+            <button class="text-xs text-admin-accent hover:text-admin-accent shrink-0" @click="copySecret">
               Copy
             </button>
           </div>

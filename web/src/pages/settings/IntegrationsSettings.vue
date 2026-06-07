@@ -59,13 +59,13 @@ async function saveSettings() {
         <input
           v-model="abuseipdbKey"
           type="password"
-          class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+          class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
           placeholder="Your AbuseIPDB API key"
           autocomplete="off"
         >
       </FormField>
       <div class="text-[10px] text-gray-400 mt-1">
-        <a href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener" class="text-indigo-500 hover:underline">Get a free API key</a>
+        <a href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener" class="text-admin-accent hover:underline">Get a free API key</a>
       </div>
     </SectionCard>
 
@@ -80,7 +80,7 @@ async function saveSettings() {
           <input
             v-model="crowdsecUrl"
             type="text"
-            class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+            class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
             placeholder="https://your-crowdsec.example.com/v1"
             autocomplete="off"
           >
@@ -89,7 +89,7 @@ async function saveSettings() {
           <input
             v-model="crowdsecKey"
             type="password"
-            class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+            class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
             placeholder="Your CrowdSec bouncer key"
             autocomplete="off"
           >
@@ -107,13 +107,13 @@ async function saveSettings() {
         <input
           v-model="geoipPath"
           type="text"
-          class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+          class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
           placeholder="/path/to/dbip-country-lite.mmdb"
           autocomplete="off"
         >
       </FormField>
       <div class="text-[10px] text-gray-400 mt-1">
-        <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener" class="text-indigo-500 hover:underline">Download DB-IP Lite</a>
+        <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener" class="text-admin-accent hover:underline">Download DB-IP Lite</a>
         (free, CC-BY-4.0)
       </div>
     </SectionCard>
@@ -128,13 +128,13 @@ async function saveSettings() {
         <input
           v-model="getipintelEmail"
           type="email"
-          class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-indigo-300 focus:border-indigo-300 outline-none"
+          class="mt-1 w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
           placeholder="admin@example.com"
           autocomplete="off"
         >
       </FormField>
       <div class="text-[10px] text-gray-400 mt-1">
-        <a href="https://getipintel.net/" target="_blank" rel="noopener" class="text-indigo-500 hover:underline">getipintel.net</a>
+        <a href="https://getipintel.net/" target="_blank" rel="noopener" class="text-admin-accent hover:underline">getipintel.net</a>
         — returns probability (0-1) that an IP is a proxy/VPN
       </div>
     </SectionCard>

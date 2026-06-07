@@ -522,7 +522,7 @@ onMounted(() => {
             v-if="currentKind !== null"
             class="shrink-0 ml-2 px-2 py-0.5 rounded text-[0.65rem] font-mono uppercase tracking-wide border transition-colors"
             :class="scopeLocked
-              ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
+              ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
               : 'bg-gray-50 border-gray-200 text-gray-400 hover:text-gray-600'"
             :title="scopeLocked ? 'Unlock scope (Ctrl+L)' : 'Lock to current kind (Ctrl+L)'"
             @mousedown.prevent="toggleScopeLock"
@@ -549,14 +549,14 @@ onMounted(() => {
                 :data-testid="`palette-result-${group.startIndex + i}`"
                 class="w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer border-none transition-colors"
                 :class="group.startIndex + i === selectedIndex
-                  ? 'bg-indigo-50 text-indigo-700'
+                  ? 'bg-admin-accent-soft text-admin-accent'
                   : 'bg-white text-gray-800 hover:bg-gray-100'"
                 @mousedown.prevent="item.action(); emit('close')"
                 @mousemove="selectedIndex = group.startIndex + i"
               >
                 <div
                   class="text-lg shrink-0"
-                  :class="[item.icon, group.startIndex + i === selectedIndex ? 'text-indigo-500' : 'text-gray-400 op-70']"
+                  :class="[item.icon, group.startIndex + i === selectedIndex ? 'text-admin-accent' : 'text-gray-400 op-70']"
                 />
                 <span class="text-sm flex-1 truncate">{{ item.label }}</span>
                 <span v-if="item.description" class="text-xs text-gray-400 shrink-0 ml-2 truncate max-w-[8rem]">

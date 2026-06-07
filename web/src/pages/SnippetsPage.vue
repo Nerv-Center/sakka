@@ -180,14 +180,14 @@ function save() {
             :key="tab"
             class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors bg-transparent border-none cursor-pointer"
             :class="filterType === tab
-              ? 'text-indigo-600 border-b-indigo-500!'
+              ? 'text-admin-accent border-b-admin-accent!'
               : 'text-gray-400 border-b-transparent hover:text-gray-600'"
             @click="filterType = tab"
           >
             {{ tab === 'all' ? 'All' : tab.toUpperCase() }}
             <span
               class="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full"
-              :class="filterType === tab ? 'bg-indigo-50 text-indigo-600' : 'bg-gray-100 text-gray-400'"
+              :class="filterType === tab ? 'bg-admin-accent-soft text-admin-accent' : 'bg-gray-100 text-gray-400'"
             >{{ tab === 'all' ? snippets.length : tab === 'css' ? cssCount : jsCount }}</span>
           </button>
         </div>
@@ -197,7 +197,7 @@ function save() {
           <div
             v-for="(s, idx) in filteredSnippets"
             :key="s.id"
-            class="flex items-center gap-3 px-3 py-2.5 bg-white border border-gray-200 rounded-lg cursor-pointer transition-all hover:border-indigo-400 hover:shadow-sm"
+            class="flex items-center gap-3 px-3 py-2.5 bg-white border border-gray-200 rounded-lg cursor-pointer transition-all hover:border-admin-accent hover:shadow-sm"
             :class="{ 'opacity-45': !s.enabled }"
             draggable="true"
             @dragstart="onDragStart(idx, $event)"
@@ -244,7 +244,7 @@ function save() {
 
         <!-- Add button -->
         <button
-          class="w-full mt-2 py-2 border border-dashed border-gray-300 rounded-lg bg-transparent text-gray-400 text-sm font-medium cursor-pointer transition-colors hover:border-indigo-400 hover:text-indigo-500"
+          class="w-full mt-2 py-2 border border-dashed border-gray-300 rounded-lg bg-transparent text-gray-400 text-sm font-medium cursor-pointer transition-colors hover:border-admin-accent hover:text-admin-accent"
           @click="addSnippet"
         >
           + Add {{ filterType === 'js' ? 'JS' : filterType === 'css' ? 'CSS' : '' }} snippet
@@ -265,7 +265,7 @@ function save() {
           v-model="editName"
           type="text"
           placeholder="Snippet name..."
-          class="flex-1 border border-gray-200 rounded px-2.5 py-1.5 text-sm font-semibold focus:outline-none focus:border-indigo-400"
+          class="flex-1 border border-gray-200 rounded px-2.5 py-1.5 text-sm font-semibold focus:outline-none focus:border-admin-accent"
         >
         <select
           v-model="editType"
@@ -280,7 +280,7 @@ function save() {
           v-model="editCode"
           :placeholder="editType === 'css' ? ':root { --accent: #e63946; }' : '// Your custom JavaScript here'"
           spellcheck="false"
-          class="w-full min-h-[280px] border border-gray-200 rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-indigo-400 bg-gray-900 text-gray-100"
+          class="w-full min-h-[280px] border border-gray-200 rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-admin-accent bg-gray-900 text-gray-100"
         ></textarea>
       </div>
       <div class="px-5 py-1 text-[11px] text-gray-400">

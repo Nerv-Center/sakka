@@ -81,7 +81,7 @@ function onText(e: Event) {
       :value="selectedOption"
       :disabled="readOnly"
       @change="onSelect"
-      class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
+      class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
     >
       <option v-for="o in field.spec.options ?? []" :key="o" :value="o">{{ o }}</option>
     </select>
@@ -96,14 +96,14 @@ function onText(e: Event) {
         :value="rangeNum"
         :disabled="readOnly"
         @input="onRange"
-        class="w-28 h-1.5 accent-indigo-500"
+        class="w-28 h-1.5 accent-admin-accent"
       >
       <input
         type="text"
         :value="value"
         :disabled="readOnly"
         @change="onText"
-        class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 text-right disabled:bg-gray-50 disabled:text-gray-400"
+        class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent text-right disabled:bg-gray-50 disabled:text-gray-400"
       >
     </div>
 
@@ -120,7 +120,7 @@ function onText(e: Event) {
         :value="value"
         :disabled="readOnly"
         @change="onText"
-        class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
+        class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
       >
     </div>
 
@@ -131,7 +131,7 @@ function onText(e: Event) {
       :value="value"
       :disabled="readOnly"
       @change="onText"
-      class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-indigo-400 disabled:bg-gray-50 disabled:text-gray-400"
+      class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
     >
   </div>
 </template>

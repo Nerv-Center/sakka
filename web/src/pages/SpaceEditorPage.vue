@@ -499,7 +499,7 @@ async function handleDeleteCategory(
               <label class="text-xs text-gray-500 block mb-1">Theme</label>
               <div class="flex items-center gap-2">
                 <span class="text-sm">{{ spaceTheme || defaultTheme }}</span>
-                <router-link :to="themeEditorUrl" class="text-xs text-indigo-500 hover:text-indigo-700">Edit</router-link>
+                <router-link :to="themeEditorUrl" class="text-xs text-admin-accent hover:text-admin-accent">Edit</router-link>
                 <router-link to="/themes" class="text-xs text-gray-400 hover:text-gray-600">Assign</router-link>
               </div>
             </div>
@@ -561,20 +561,20 @@ async function handleDeleteCategory(
                 </select>
                 <router-link
                   :to="`/media/remix/${encodeURIComponent(spaceCover)}`"
-                  class="text-xs text-indigo-500 hover:text-indigo-700 whitespace-nowrap"
+                  class="text-xs text-admin-accent hover:text-admin-accent whitespace-nowrap"
                 >Edit</router-link>
               </div>
               <p v-if="coverRemixes.length === 0" class="text-xs text-gray-400 mt-1">
                 No remixes yet —
                 <router-link
                   :to="`/media/remix/${encodeURIComponent(spaceCover)}`"
-                  class="text-indigo-500 hover:text-indigo-700"
+                  class="text-admin-accent hover:text-admin-accent"
                 >create one</router-link>
               </p>
             </div>
             <div class="flex items-center gap-2 pt-1">
               <button
-                class="text-sm text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer px-0 flex items-center gap-1"
+                class="text-sm text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer px-0 flex items-center gap-1"
                 @click="router.push(themeEditorUrl)"
               >
                 Edit theme
@@ -590,7 +590,7 @@ async function handleDeleteCategory(
             <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Categories</h3>
             <div class="flex-1"></div>
             <button
-              class="text-xs text-indigo-500 hover:text-indigo-700 bg-transparent border-none cursor-pointer flex items-center gap-0.5"
+              class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer flex items-center gap-0.5"
               @click="showNewCategory = !showNewCategory"
             >
               <div class="i-carbon-add text-sm"></div>
@@ -604,12 +604,12 @@ async function handleDeleteCategory(
               v-model="newCategoryName"
               type="text"
               placeholder="Category name"
-              class="flex-1 px-2 py-1 text-sm rounded border border-gray-300 bg-white outline-none focus:border-indigo-400"
+              class="flex-1 px-2 py-1 text-sm rounded border border-gray-300 bg-white outline-none focus:border-admin-accent"
               @keydown.enter="handleCreateCategory"
               @keydown.escape="showNewCategory = false"
             >
             <button
-              class="px-2.5 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 border-none cursor-pointer"
+              class="px-2.5 py-1 text-xs rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50 border-none cursor-pointer"
               :disabled="!newCategoryName.trim() || creatingCategory"
               @click="handleCreateCategory"
             >
@@ -659,7 +659,7 @@ async function handleDeleteCategory(
                   <input
                     v-model="editName"
                     type="text"
-                    class="w-full px-1.5 py-0.5 text-sm rounded border border-indigo-300 bg-white outline-none focus:border-indigo-400"
+                    class="w-full px-1.5 py-0.5 text-sm rounded border border-admin-accent bg-white outline-none focus:border-admin-accent"
                     @keydown.enter="finishRename(cat)"
                     @keydown.escape="editingCategory = null"
                     @blur="finishRename(cat)"
@@ -667,7 +667,7 @@ async function handleDeleteCategory(
                 </template>
                 <template v-else>
                   <button
-                    class="text-sm text-gray-900 hover:text-indigo-600 bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
+                    class="text-sm text-gray-900 hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
                     title="Click to rename"
                     @click="startRename(cat)"
                   >
@@ -713,7 +713,7 @@ async function handleDeleteCategory(
               <option value="author">Author</option>
             </select>
             <button
-              class="px-2 py-1 text-xs bg-indigo-50 text-indigo-600 rounded-md hover:bg-indigo-100 border border-indigo-200"
+              class="px-2 py-1 text-xs bg-admin-accent-soft text-admin-accent rounded-md hover:bg-admin-accent-soft border border-admin-accent"
               :disabled="!newPermUserId"
               @click="handleGrantPermission"
             >Grant</button>

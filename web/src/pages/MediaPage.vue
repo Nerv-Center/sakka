@@ -647,10 +647,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <Transition name="fade">
       <div
         v-if="dragging"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-indigo-500/10 backdrop-blur-[2px] pointer-events-none"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-admin-accent-soft backdrop-blur-[2px] pointer-events-none"
       >
-        <div class="bg-white rounded-xl shadow-lg px-8 py-6 text-center border-2 border-dashed border-indigo-400">
-          <div class="i-carbon-upload text-3xl text-indigo-500 mx-auto mb-2"></div>
+        <div class="bg-white rounded-xl shadow-lg px-8 py-6 text-center border-2 border-dashed border-admin-accent">
+          <div class="i-carbon-upload text-3xl text-admin-accent mx-auto mb-2"></div>
           <div class="text-sm font-medium text-gray-700">
             Drop files to upload<template v-if="uploadTargetSpace()"> to <strong>{{ uploadTargetSpace() }}</strong></template>
           </div>
@@ -679,7 +679,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           :key="tab.key"
           class="px-4 py-2.5 text-xs font-medium transition-all cursor-pointer border-b-2 whitespace-nowrap flex items-center gap-1.5 bg-transparent border-t-0 border-x-0"
           :class="activeSpace === tab.key
-            ? 'text-indigo-600 border-indigo-600'
+            ? 'text-admin-accent border-admin-accent'
             : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'"
           @click="activeSpace = tab.key"
         >
@@ -706,7 +706,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   v-model="spaceSearchQuery"
                   type="text"
                   placeholder="Search spaces..."
-                  class="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-md outline-none focus:border-indigo-400"
+                  class="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-md outline-none focus:border-admin-accent"
                   @keydown.escape.stop="closeSpaceDropdown"
                 >
               </div>
@@ -716,7 +716,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   :key="tab.key"
                   class="w-full flex items-center justify-between px-3 py-2 text-sm cursor-pointer transition-colors border-0 bg-transparent text-left"
                   :class="activeSpace === tab.key
-                    ? 'bg-indigo-50 text-indigo-700 font-medium'
+                    ? 'bg-admin-accent-soft text-admin-accent font-medium'
                     : 'text-gray-700 hover:bg-gray-50'"
                   @click="selectSpace(tab.key)"
                 >
@@ -747,8 +747,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           :key="t.key"
           class="px-2.5 py-1 text-[11px] font-medium rounded-full border transition-all cursor-pointer"
           :class="activeType === t.key
-            ? 'bg-indigo-600 text-white border-indigo-600'
-            : 'bg-white text-gray-500 border-gray-200 hover:border-indigo-300 hover:text-indigo-600'"
+            ? 'bg-admin-accent text-admin-accent-fg border-admin-accent'
+            : 'bg-white text-gray-500 border-gray-200 hover:border-admin-accent hover:text-admin-accent'"
           @click="activeType = t.key"
         >
           {{ t.label }} <span class="opacity-60">{{ t.count }}</span>
@@ -760,8 +760,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <button
           class="px-2 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
           :class="activeBackend === 'all'
-            ? 'bg-indigo-50 text-indigo-600 border-indigo-200'
-            : 'bg-white text-gray-500 border-gray-200 hover:border-indigo-300'"
+            ? 'bg-admin-accent-soft text-admin-accent border-admin-accent'
+            : 'bg-white text-gray-500 border-gray-200 hover:border-admin-accent'"
           @click="activeBackend = 'all'"
         >
           All
@@ -793,14 +793,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <input
           v-model="showSystem"
           type="checkbox"
-          class="accent-indigo-600"
+          class="accent-admin-accent"
         >
         System <span class="text-gray-300">({{ systemCount }})</span>
       </label>
       <button
         class="px-2.5 py-1 text-[11px] font-medium rounded border transition-all cursor-pointer flex items-center gap-1"
         :class="selectMode
-          ? 'bg-indigo-50 text-indigo-600 border-indigo-300'
+          ? 'bg-admin-accent-soft text-admin-accent border-admin-accent'
           : 'bg-white text-gray-400 border-gray-200 hover:text-gray-600'"
         @click="toggleSelectMode"
       >
@@ -902,9 +902,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
               class="media-card group bg-white rounded-lg border overflow-hidden cursor-pointer transition-all"
               :class="[
                 selected?.filename === file.filename
-                  ? 'ring-2 ring-indigo-500 border-indigo-500 shadow-md bg-indigo-50/40'
+                  ? 'ring-2 ring-admin-accent border-admin-accent shadow-md bg-admin-accent-soft'
                   : bulkSelected.has(file.filename)
-                    ? 'ring-2 ring-indigo-400 border-indigo-400 bg-indigo-50/30'
+                    ? 'ring-2 ring-admin-accent border-admin-accent bg-admin-accent-soft'
                     : 'border-gray-200 hover:border-gray-300 hover:shadow-sm',
               ]"
               @click="selectFile(file, $event)"
@@ -953,7 +953,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   v-if="selectMode"
                   class="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded flex items-center justify-center cursor-pointer shadow"
                   :class="bulkSelected.has(file.filename)
-                    ? 'bg-indigo-500 text-white'
+                    ? 'bg-admin-accent text-admin-accent-fg'
                     : 'bg-white/90 border border-gray-300'"
                   @click.stop="toggleBulkSelect(file.filename, $event)"
                 >
@@ -991,12 +991,12 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           class="w-[260px] shrink-0 bg-white rounded-lg border border-gray-200 p-4 self-start sticky top-0"
         >
           <div class="text-center">
-            <div class="text-4xl font-bold text-indigo-500 leading-tight">{{ bulkSelected.size }}</div>
+            <div class="text-4xl font-bold text-admin-accent leading-tight">{{ bulkSelected.size }}</div>
             <div class="text-sm text-gray-500 mb-3">files selected</div>
             <div class="text-[11px] text-gray-400 mb-5">Total size: {{ formatSize(bulkTotalSize) }}</div>
             <div class="flex flex-col gap-2">
               <button
-                class="w-full px-3 py-2 text-sm font-semibold rounded-md bg-indigo-500 hover:bg-indigo-600 text-white border-0 cursor-pointer transition-colors flex items-center justify-center gap-1.5"
+                class="w-full px-3 py-2 text-sm font-semibold rounded-md bg-admin-accent hover:opacity-90 text-admin-accent-fg border-0 cursor-pointer transition-opacity flex items-center justify-center gap-1.5"
                 :disabled="bulkDownloading"
                 @click="executeBulkDownload"
               >
@@ -1116,7 +1116,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                   #media("{{ selected.filename }}")
                 </div>
                 <button
-                  class="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer shrink-0 border-0 bg-transparent"
+                  class="w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-admin-accent hover:bg-admin-accent-soft transition-colors cursor-pointer shrink-0 border-0 bg-transparent"
                   :title="snippetCopied ? 'Copied!' : 'Copy Typst snippet'"
                   @click="copySnippet(selected.filename)"
                 >
@@ -1139,14 +1139,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
                     >
                       <span class="text-gray-300 mr-1.5">&bull;</span>
                       <a
-                        class="text-indigo-600 hover:underline cursor-pointer"
+                        class="text-admin-accent hover:underline cursor-pointer"
                         @click="router.push(`/editor/${u.space}/${u.category}/${u.slug}`)"
                       >{{ u.title }}</a>
                     </li>
                   </ul>
                   <button
                     v-if="usage.length > 2"
-                    class="text-[10px] text-indigo-600 hover:underline mt-0.5 pl-3 cursor-pointer bg-transparent border-0 p-0"
+                    class="text-[10px] text-admin-accent hover:underline mt-0.5 pl-3 cursor-pointer bg-transparent border-0 p-0"
                     @click="showUsageModal = true"
                   >
                     and {{ usage.length - 2 }} more...
@@ -1213,7 +1213,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         </button>
         <div class="w-px h-5 bg-gray-600"></div>
         <button
-          class="px-3 py-1.5 text-sm font-medium rounded-md bg-indigo-600 hover:bg-indigo-700 text-white border-0 cursor-pointer transition-colors"
+          class="px-3 py-1.5 text-sm font-medium rounded-md bg-admin-accent hover:opacity-90 text-admin-accent-fg border-0 cursor-pointer transition-opacity"
           :disabled="bulkDownloading"
           @click="executeBulkDownload"
         >
@@ -1347,7 +1347,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           @click="router.push(`/editor/${u.space}/${u.category}/${u.slug}`); showUsageModal = false"
         >
           <div class="min-w-0">
-            <div class="text-sm font-medium text-indigo-600 truncate">{{ u.title }}</div>
+            <div class="text-sm font-medium text-admin-accent truncate">{{ u.title }}</div>
             <div class="text-xs text-gray-400">{{ u.space }} / {{ u.category }} / {{ u.slug }}</div>
           </div>
         </a>

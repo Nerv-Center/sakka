@@ -103,7 +103,7 @@ function handleConfirm() {
             type="checkbox"
             :checked="allSelected"
             :indeterminate="selected.size > 0 && !allSelected"
-            class="accent-indigo-500"
+            class="accent-admin-accent"
             @change="toggleAll"
           >
           <span class="text-xs font-medium text-gray-500">Select all</span>
@@ -118,7 +118,7 @@ function handleConfirm() {
           <input
             type="checkbox"
             :checked="selected.has(post.slug)"
-            class="accent-indigo-500"
+            class="accent-admin-accent"
             @change="togglePost(post.slug)"
           >
           <span class="text-sm text-gray-900 truncate flex-1">{{ post.title }}</span>

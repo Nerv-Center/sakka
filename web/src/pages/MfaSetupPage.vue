@@ -88,7 +88,7 @@ function copySecret() {
       <!-- Header -->
       <div class="text-center mb-2">
         <div class="inline-flex items-center gap-2 text-2xl font-bold text-[#1a1a2e]">
-          <span class="w-3 h-3 rounded-full bg-indigo-500 inline-block"></span>
+          <span class="w-3 h-3 rounded-full bg-admin-accent inline-block"></span>
           Secure your account
         </div>
         <p class="text-sm text-gray-500 mt-1">
@@ -99,7 +99,7 @@ function copySecret() {
       <!-- Option 1: Passkey -->
       <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-3">
         <div class="flex items-center gap-3">
-          <div class="i-carbon-fingerprint text-2xl text-indigo-500 shrink-0"></div>
+          <div class="i-carbon-fingerprint text-2xl text-admin-accent shrink-0"></div>
           <div>
             <div class="text-sm font-semibold text-gray-800">Set up a passkey</div>
             <div class="text-xs text-gray-500">Use biometrics or a hardware key — no password needed</div>
@@ -152,7 +152,7 @@ function copySecret() {
       <!-- Option 2: TOTP -->
       <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-3">
         <div class="flex items-center gap-3">
-          <div class="i-carbon-two-factor-authentication text-2xl text-indigo-500 shrink-0"></div>
+          <div class="i-carbon-two-factor-authentication text-2xl text-admin-accent shrink-0"></div>
           <div>
             <div class="text-sm font-semibold text-gray-800">Set up an authenticator app</div>
             <div class="text-xs text-gray-500">Use Google Authenticator, Aegis, or any TOTP app</div>
@@ -189,7 +189,7 @@ function copySecret() {
                 {{ totpSecret }}
               </code>
               <button
-                class="text-xs text-indigo-600 hover:text-indigo-800 shrink-0"
+                class="text-xs text-admin-accent hover:text-admin-accent shrink-0"
                 @click="copySecret"
               >
                 Copy

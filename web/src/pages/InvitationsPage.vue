@@ -123,14 +123,14 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               <div class="flex items-center gap-2">
                 <div
                   class="w-6 h-6 rounded flex items-center justify-center shrink-0"
-                  :class="isActive(row) ? 'bg-indigo-50' : 'bg-gray-100'"
+                  :class="isActive(row) ? 'bg-admin-accent-soft' : 'bg-gray-100'"
                 >
                   <div
                     :class="[
                       row.identity_type === 'email' ? 'i-carbon-email'
                         : row.identity_type === 'oauth' ? 'i-carbon-locked'
                         : 'i-carbon-link',
-                      isActive(row) ? 'text-indigo-500' : 'text-gray-400',
+                      isActive(row) ? 'text-admin-accent' : 'text-gray-400',
                     ]"
                     class="text-xs"
                   />
@@ -178,14 +178,14 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               <div class="flex items-center gap-2">
                 <div
                   class="w-6 h-6 rounded flex items-center justify-center shrink-0"
-                  :class="isActive(row) ? 'bg-indigo-50' : 'bg-gray-100'"
+                  :class="isActive(row) ? 'bg-admin-accent-soft' : 'bg-gray-100'"
                 >
                   <div
                     :class="[
                       row.identity_type === 'email' ? 'i-carbon-email'
                         : row.identity_type === 'oauth' ? 'i-carbon-locked'
                         : 'i-carbon-link',
-                      isActive(row) ? 'text-indigo-500' : 'text-gray-400',
+                      isActive(row) ? 'text-admin-accent' : 'text-gray-400',
                     ]"
                     class="text-xs"
                   />
@@ -269,7 +269,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             <div class="flex items-center gap-2">
               <code class="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-md px-2 py-1.5 text-gray-600 select-all break-all">{{ createdUrls.get(selectedInvitation.token_hash) }}</code>
               <button
-                class="p-1.5 text-gray-400 hover:text-indigo-600 transition-colors shrink-0"
+                class="p-1.5 text-gray-400 hover:text-admin-accent transition-colors shrink-0"
                 title="Copy link"
                 @click="navigator.clipboard.writeText(createdUrls.get(selectedInvitation.token_hash)!)"
               >
@@ -286,14 +286,14 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
             <div class="flex items-center gap-2">
               <div
                 class="w-6 h-6 rounded flex items-center justify-center shrink-0"
-                :class="isActive(selectedInvitation) ? 'bg-indigo-50' : 'bg-gray-100'"
+                :class="isActive(selectedInvitation) ? 'bg-admin-accent-soft' : 'bg-gray-100'"
               >
                 <div
                   :class="[
                     selectedInvitation.identity_type === 'email' ? 'i-carbon-email'
                       : selectedInvitation.identity_type === 'oauth' ? 'i-carbon-locked'
                       : 'i-carbon-link',
-                    isActive(selectedInvitation) ? 'text-indigo-500' : 'text-gray-400',
+                    isActive(selectedInvitation) ? 'text-admin-accent' : 'text-gray-400',
                   ]"
                   class="text-xs"
                 />

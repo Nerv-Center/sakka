@@ -269,7 +269,7 @@ function formatTime(ts: number) {
           <button
             class="w-full text-left rounded-lg border-2 p-5 transition-all"
             :class="policy === tier
-              ? 'border-indigo-400 bg-indigo-50/40'
+              ? 'border-admin-accent bg-admin-accent-soft'
               : 'border-gray-200 bg-white hover:border-gray-300'"
             @click="selectTier(tier)"
           >
@@ -277,11 +277,11 @@ function formatTime(ts: number) {
               <!-- Radio circle -->
               <div
                 class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
-                :class="policy === tier ? 'border-indigo-500' : 'border-gray-300'"
+                :class="policy === tier ? 'border-admin-accent' : 'border-gray-300'"
               >
                 <div
                   v-if="policy === tier"
-                  class="w-2.5 h-2.5 rounded-full bg-indigo-500"
+                  class="w-2.5 h-2.5 rounded-full bg-admin-accent"
                 />
               </div>
 
@@ -323,18 +323,18 @@ function formatTime(ts: number) {
         <button
           class="w-full text-left rounded-lg border-2 p-5 transition-all"
           :class="policy === 'custom'
-            ? 'border-indigo-400 bg-indigo-50/40'
+            ? 'border-admin-accent bg-admin-accent-soft'
             : 'border-gray-200 bg-white hover:border-gray-300'"
           @click="selectTier('custom')"
         >
           <div class="flex items-start gap-4">
             <div
               class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
-              :class="policy === 'custom' ? 'border-indigo-500' : 'border-gray-300'"
+              :class="policy === 'custom' ? 'border-admin-accent' : 'border-gray-300'"
             >
               <div
                 v-if="policy === 'custom'"
-                class="w-2.5 h-2.5 rounded-full bg-indigo-500"
+                class="w-2.5 h-2.5 rounded-full bg-admin-accent"
               />
             </div>
             <div class="flex-1 min-w-0">
@@ -345,7 +345,7 @@ function formatTime(ts: number) {
                 Mix and match protections. Be friendly to search engines but hostile to AI scrapers, or any combination you want.
               </p>
             </div>
-            <span class="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full uppercase tracking-wide bg-indigo-50 text-indigo-600">
+            <span class="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full uppercase tracking-wide bg-admin-accent-soft text-admin-accent">
               Advanced
             </span>
           </div>
@@ -362,7 +362,7 @@ function formatTime(ts: number) {
               <input
                 v-model="customFlags[flag.key]"
                 type="checkbox"
-                class="mt-0.5 w-4 h-4 rounded border-gray-300 text-indigo-500 focus:ring-indigo-400"
+                class="mt-0.5 w-4 h-4 rounded border-gray-300 text-admin-accent focus:ring-admin-accent"
               >
               <div class="flex-1 min-w-0">
                 <span class="text-sm text-gray-900">{{ flag.label }}</span>
@@ -425,7 +425,7 @@ function formatTime(ts: number) {
           </div>
         </div>
         <button
-          class="ml-auto text-xs text-indigo-500 hover:underline"
+          class="ml-auto text-xs text-admin-accent hover:underline"
           @click="advancedOpen = !advancedOpen"
         >View blocked IPs</button>
       </div>

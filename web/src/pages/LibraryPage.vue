@@ -272,12 +272,12 @@ const categoryOptions = computed(() =>
       <div class="flex gap-4 mb-6 border-b border-gray-200">
         <button
           class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
-          :class="tab === 'modules' ? 'border-b-indigo-500 text-indigo-600' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
+          :class="tab === 'modules' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
           @click="tab = 'modules'"
         >My Modules</button>
         <button
           class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
-          :class="tab === 'browse' ? 'border-b-indigo-500 text-indigo-600' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
+          :class="tab === 'browse' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-gray-500 hover:text-gray-700'"
           @click="tab = 'browse'"
         >Browse &amp; Install</button>
       </div>
@@ -289,7 +289,7 @@ const categoryOptions = computed(() =>
         <!-- Stats -->
         <div class="grid grid-cols-2 gap-4 mb-6">
           <StatCard label="Modules" :value="modules.length" />
-          <StatCard label="Total Exports" :value="totalExports" value-class="text-indigo-600" />
+          <StatCard label="Total Exports" :value="totalExports" value-class="text-admin-accent" />
         </div>
 
         <!-- New module form -->
@@ -327,13 +327,13 @@ const categoryOptions = computed(() =>
               class="py-3 flex items-center gap-3"
               :data-module="m.name"
             >
-              <div class="w-8 h-8 rounded-md bg-indigo-50 flex items-center justify-center shrink-0">
-                <div class="i-carbon-code text-sm text-indigo-500"></div>
+              <div class="w-8 h-8 rounded-md bg-admin-accent-soft flex items-center justify-center shrink-0">
+                <div class="i-carbon-code text-sm text-admin-accent"></div>
               </div>
 
               <router-link
                 :to="`/library/${m.name}`"
-                class="flex-1 min-w-0 cursor-pointer hover:text-indigo-600 transition-colors"
+                class="flex-1 min-w-0 cursor-pointer hover:text-admin-accent transition-colors"
               >
                 <div class="text-sm font-medium text-gray-900">{{ m.filename }}</div>
                 <div v-if="m.exports.length > 0" class="flex flex-wrap gap-1 mt-1">
@@ -350,7 +350,7 @@ const categoryOptions = computed(() =>
                 <div v-else class="text-xs text-gray-400 mt-0.5">No exports</div>
               </router-link>
 
-              <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-medium shrink-0">
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-admin-accent-soft text-admin-accent font-medium shrink-0">
                 {{ m.exports.length }} {{ m.exports.length === 1 ? 'export' : 'exports' }}
               </span>
 
@@ -369,7 +369,7 @@ const categoryOptions = computed(() =>
         <!-- Usage hint -->
         <SectionCard class="mt-4">
           <div class="flex items-start gap-2.5">
-            <div class="i-carbon-information text-sm text-indigo-400 shrink-0 mt-0.5"></div>
+            <div class="i-carbon-information text-sm text-admin-accent shrink-0 mt-0.5"></div>
             <div>
               <div class="text-xs text-gray-500 mb-1">Import in posts:</div>
               <code class="text-xs bg-gray-50 px-2 py-1 rounded font-mono text-gray-700">
@@ -409,7 +409,7 @@ const categoryOptions = computed(() =>
           <!-- Typst Universe -->
           <section>
             <div class="flex items-center gap-2 mb-4">
-              <div class="i-carbon-earth text-base text-indigo-500"></div>
+              <div class="i-carbon-earth text-base text-admin-accent"></div>
               <h2 class="text-sm font-semibold text-gray-900">Typst Universe</h2>
               <span class="text-xs text-gray-400">{{ packageTotal.toLocaleString() }} packages</span>
             </div>

@@ -28,7 +28,7 @@ const fitOptions = [
         type="range"
         min="200" max="1000" step="50"
         :value="config.max_height ?? '500'"
-        class="flex-1 accent-indigo-500"
+        class="flex-1 accent-admin-accent"
         @input="emit('update', 'max_height', ($event.target as HTMLInputElement).value)"
       />
       <span class="text-xs text-gray-500 w-12 text-right tabular-nums">
@@ -44,7 +44,7 @@ const fitOptions = [
           :title="opt.title"
           class="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
           :class="(config.object_fit ?? 'contain') === opt.value
-            ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+            ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
             : 'bg-white border-gray-200 text-gray-400 hover:border-gray-300 hover:text-gray-500'"
           @click="emit('update', 'object_fit', opt.value)"
         >
@@ -61,7 +61,7 @@ const fitOptions = [
       <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Show arrows</label>
       <input
         type="checkbox"
-        class="shrink-0 cursor-pointer accent-indigo-500"
+        class="shrink-0 cursor-pointer accent-admin-accent"
         :checked="(config.show_arrows ?? 'true') === 'true'"
         @change="emit('update', 'show_arrows', ($event.target as HTMLInputElement).checked ? 'true' : 'false')"
       />
@@ -70,7 +70,7 @@ const fitOptions = [
       <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Show dots</label>
       <input
         type="checkbox"
-        class="shrink-0 cursor-pointer accent-indigo-500"
+        class="shrink-0 cursor-pointer accent-admin-accent"
         :checked="(config.show_dots ?? 'true') === 'true'"
         @change="emit('update', 'show_dots', ($event.target as HTMLInputElement).checked ? 'true' : 'false')"
       />
@@ -85,7 +85,7 @@ const fitOptions = [
         type="range"
         min="100" max="1000" step="50"
         :value="config.transition_speed ?? '300'"
-        class="flex-1 accent-indigo-500"
+        class="flex-1 accent-admin-accent"
         @input="emit('update', 'transition_speed', ($event.target as HTMLInputElement).value)"
       />
       <span class="text-xs text-gray-500 w-14 text-right tabular-nums">

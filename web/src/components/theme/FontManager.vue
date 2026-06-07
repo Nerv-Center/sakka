@@ -113,7 +113,7 @@ function formatSize(bytes: number): string {
     <div
       v-if="!readOnly"
       class="border border-dashed rounded-md p-3 text-center transition-colors"
-      :class="dragOver ? 'border-indigo-400 bg-indigo-50' : 'border-gray-300 hover:border-gray-400'"
+      :class="dragOver ? 'border-admin-accent bg-admin-accent-soft' : 'border-gray-300 hover:border-gray-400'"
       @dragover.prevent="dragOver = true"
       @dragleave="dragOver = false"
       @drop.prevent="onDrop"
@@ -122,7 +122,7 @@ function formatSize(bytes: number): string {
         <span v-if="uploading">Uploading…</span>
         <span v-else>
           Drop font files here or
-          <span class="text-indigo-500 underline">browse</span>
+          <span class="text-admin-accent underline">browse</span>
         </span>
         <input
           type="file"

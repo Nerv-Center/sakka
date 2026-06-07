@@ -1268,7 +1268,7 @@ async function loadHistory() {
       <button
         class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
         :class="focusMode === 'editor'
-          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          ? 'border-b-admin-accent text-admin-accent font-medium'
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="focusMode = 'editor'"
       >
@@ -1277,7 +1277,7 @@ async function loadHistory() {
       <button
         class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
         :class="focusMode === 'preview'
-          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          ? 'border-b-admin-accent text-admin-accent font-medium'
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="focusMode = 'preview'; compilePreview()"
       >
@@ -1299,7 +1299,7 @@ async function loadHistory() {
       <button
         class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
         :class="previewTabActive === 'editor'
-          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          ? 'border-b-admin-accent text-admin-accent font-medium'
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="previewTabActive = 'editor'"
       >
@@ -1308,7 +1308,7 @@ async function loadHistory() {
       <button
         class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
         :class="previewTabActive === 'preview'
-          ? 'border-b-indigo-500 text-indigo-600 font-medium'
+          ? 'border-b-admin-accent text-admin-accent font-medium'
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="previewTabActive = 'preview'; compilePreview()"
       >
@@ -1361,9 +1361,9 @@ async function loadHistory() {
           <div ref="editorRef" class="w-full h-full" :class="splitDragging ? 'pointer-events-none' : ''"></div>
           <div
             v-if="draggingFile"
-            class="absolute inset-0 bg-indigo-500/10 border-2 border-dashed border-indigo-400 rounded-lg flex items-center justify-center z-10 pointer-events-none"
+            class="absolute inset-0 bg-admin-accent-soft border-2 border-dashed border-admin-accent rounded-lg flex items-center justify-center z-10 pointer-events-none"
           >
-            <span class="text-indigo-600 font-medium text-sm bg-white/90 px-4 py-2 rounded-lg shadow-sm">
+            <span class="text-admin-accent font-medium text-sm bg-white/90 px-4 py-2 rounded-lg shadow-sm">
               Drop to upload &amp; insert
             </span>
           </div>
@@ -1375,7 +1375,7 @@ async function loadHistory() {
           class="w-1.5 shrink-0 relative group flex items-center justify-center"
           :class="splitLocked
             ? 'cursor-default bg-gray-100'
-            : splitDragging ? 'cursor-col-resize bg-indigo-400' : 'cursor-col-resize bg-gray-200 hover:bg-indigo-300'"
+            : splitDragging ? 'cursor-col-resize bg-admin-accent' : 'cursor-col-resize bg-gray-200 hover:bg-admin-accent'"
           style="transition: background-color 0.15s"
           @mousedown="!splitLocked && splitZoneRef && startSplitDrag($event, splitZoneRef)"
           @dblclick="splitLocked ? undefined : resetSplitRatio()"
@@ -1385,8 +1385,8 @@ async function loadHistory() {
             v-if="!splitLocked"
             class="absolute w-5 h-5 rounded-full border-2 flex items-center justify-center z-10 transition-colors"
             :class="splitDragging
-              ? 'bg-indigo-500 border-indigo-600 text-white'
-              : 'bg-white border-gray-300 text-gray-400 group-hover:border-indigo-400 group-hover:text-indigo-500'"
+              ? 'bg-admin-accent border-admin-accent text-admin-accent-fg'
+              : 'bg-white border-gray-300 text-gray-400 group-hover:border-admin-accent group-hover:text-admin-accent'"
           >
             <div class="i-carbon-draggable text-[10px]"></div>
           </div>
@@ -1407,7 +1407,7 @@ async function loadHistory() {
             <!-- Preview mode toggles: hand (grab-scroll) and edit (image editing) -->
             <button
               class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
-              :class="previewMode === 'pan' ? 'text-indigo-500 bg-indigo-50' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
+              :class="previewMode === 'pan' ? 'text-admin-accent bg-admin-accent-soft' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
               :title="previewMode === 'pan' ? 'Exit pan mode' : 'Pan (grab to scroll)'"
               @click="setPreviewMode('pan')"
             >
@@ -1415,7 +1415,7 @@ async function loadHistory() {
             </button>
             <button
               class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
-              :class="previewMode === 'block' ? 'text-indigo-500 bg-indigo-50' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
+              :class="previewMode === 'block' ? 'text-admin-accent bg-admin-accent-soft' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
               :title="previewMode === 'block' ? 'Exit block editing' : 'Block mode (edit elements)'"
               @click="setPreviewMode('block')"
             >
