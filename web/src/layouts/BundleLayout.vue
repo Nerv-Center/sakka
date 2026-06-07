@@ -153,7 +153,7 @@ function isSectionOpen(section: NavSection): boolean {
               :to="atomPath(atom)"
               class="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm no-underline transition-colors"
               :class="isActive(atomPath(atom))
-                ? 'bg-indigo-500/15 text-white'
+                ? 'bg-admin-rail-accent-soft text-white'
                 : 'text-[#a0a3b1] hover:bg-white/8 hover:text-gray-300'"
             >
               <div :class="atom.icon" class="text-lg op-70"></div>

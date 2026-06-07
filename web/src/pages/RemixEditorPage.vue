@@ -191,7 +191,7 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
             <div
               v-for="remix in remixes" :key="remix.id"
               class="flex items-center justify-between px-2 py-1.5 rounded cursor-pointer text-sm transition-colors"
-              :class="remix.id === selectedId ? 'bg-indigo-500/20 text-white' : 'text-white/60 hover:text-white/80 hover:bg-white/5'"
+              :class="remix.id === selectedId ? 'bg-admin-rail-accent-soft text-white' : 'text-white/60 hover:text-white/80 hover:bg-white/5'"
               @click="selectRemix(remix)"
             >
               <span class="truncate">{{ remix.label || 'Untitled' }}</span>

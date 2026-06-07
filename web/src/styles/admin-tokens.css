@@ -16,6 +16,11 @@
   --admin-surface: #ffffff;
   --admin-rail-bg: #0d2240;
   --admin-rail-fg: #cdd6f4;
+  /* Subtle accent fill for active/selected items on the always-dark rails.
+     Constant in both modes (the rails don't flip), so it deliberately does
+     NOT use the mode-flipping --admin-accent — that would render a near-navy
+     tint on the dark rail in light mode. Translucent to layer on any rail bg. */
+  --admin-rail-accent-soft: rgb(137 180 250 / 0.16);
 
   /* Text */
   --admin-fg: #1a1813;

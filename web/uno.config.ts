@@ -335,6 +335,7 @@ export default defineConfig({
         rail: {
           bg: 'var(--admin-rail-bg)',
           fg: 'var(--admin-rail-fg)',
+          'accent-soft': 'var(--admin-rail-accent-soft)',
         },
         fg: 'var(--admin-fg)',
         muted: 'var(--admin-muted)',
