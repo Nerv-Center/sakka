@@ -111,4 +111,13 @@ describe('HybridShell', () => {
     await wrapper.find('[data-testid="ng-jump"]').trigger('click')
     expect(wrapper.find('[data-testid="ng-launcher-input"]').exists()).toBe(true)
   })
+
+  it('⌘K launcher lists house views for an admin', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    await wrapper.find('[data-testid="ng-jump"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    const text = wrapper.find('.ng-launcher-list').text()
+    expect(text).toContain('Themes')
+    expect(text).toContain('Firewall')
+  })
 })
