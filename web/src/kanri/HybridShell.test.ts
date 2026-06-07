@@ -159,4 +159,27 @@ describe('HybridShell', () => {
       }
     }
   })
+
+  it('account page (admin): launcher still offers house views', async () => {
+    // /profile is the account level — no domain tabs — but the launcher must
+    // still let an admin jump to a house view (regression: tabs=[] left the
+    // launcher with only spaces).
+    const wrapper = await mountShell('/profile', 'profile')
+    await wrapper.find('[data-testid="kanri-jump"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    const text = wrapper.find('.kanri-launcher-list').text()
+    expect(text).toContain('Themes') // an admin-only house view, reachable from /profile
+  })
+
+  it('account page (non-admin): launcher offers Home, not admin-only views', async () => {
+    // A non-admin's house views are all admin-gated, so the account launcher
+    // offers a single Home entry to /kanri instead of dead /admin/* links.
+    user.value = { role: 'author', username: 'tester', display_name: null }
+    const wrapper = await mountShell('/profile', 'profile')
+    await wrapper.find('[data-testid="kanri-jump"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    const text = wrapper.find('.kanri-launcher-list').text()
+    expect(text).toContain('Home')
+    expect(text).not.toContain('Themes')
+  })
 })

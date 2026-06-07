@@ -13,7 +13,7 @@ import type { SpaceInfo } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
-import { spaceViewPath } from './shell-nav-map'
+import { HOUSE_DOMAINS, spaceViewPath } from './shell-nav-map'
 
 const { user } = useAuth()
 const router = useRouter()
@@ -66,6 +66,19 @@ const jumpItems = computed<JumpItem[]>(() => {
     for (const g of d.groups)
       for (const v of g.views)
         items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'the house', go: () => { closeLauncher(); router.push(v.path) } })
+  // Account pages (profile, MFA) carry no domain tabs; still let the launcher
+  // reach the house. Admins get the full house views; non-admins — whose house
+  // views are all admin-only — get a single Home entry to their /kanri landing.
+  if (!shell.value.tabs.length) {
+    if (isAdmin.value) {
+      for (const d of HOUSE_DOMAINS)
+        for (const g of d.groups)
+          for (const v of g.views)
+            items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'the house', go: () => { closeLauncher(); router.push(v.path) } })
+    } else {
+      items.push({ kind: 'house', id: 'home', label: 'Home', hint: 'the house', go: () => { closeLauncher(); router.push('/kanri') } })
+    }
+  }
   for (const s of spaces.value)
     items.push({ kind: 'space', id: s.slug, label: s.name, hint: '/' + s.slug, go: () => { goSpace(s.slug); closeLauncher() } })
   return items
