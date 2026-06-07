@@ -15,12 +15,12 @@ const isPublic = computed(() => route.meta.public === true)
 // Routes that take over the full viewport with their own chrome
 // (no bundle sidebar). Used by the writing surface.
 const isBare = computed(() => route.meta.bareLayout === true)
-// Admin/CMS routes render inside the scope-primary shell; everything else
-// (profile, contributor routes) still uses BundleLayout until the full cutover.
-const isAdminShell = computed(() => route.path.startsWith('/admin'))
+// Routes that render inside the scope-primary shell (it has its own chrome + ⌘K).
+// /admin/* is the CMS; /s/* is the per-space view.
+const isShellRoute = computed(() => route.path.startsWith('/admin') || route.path.startsWith('/s/'))
 // Palette is admin chrome — render it everywhere EXCEPT public reader routes
-// and /admin/* (the shell runs its own ⌘K launcher there).
-const paletteAvailable = computed(() => !isPublic.value && !isAdminShell.value)
+// and shell routes (the shell runs its own ⌘K launcher there).
+const paletteAvailable = computed(() => !isPublic.value && !isShellRoute.value)
 
 function handleGlobalKey(e: KeyboardEvent) {
   if (!paletteAvailable.value) return
@@ -41,7 +41,7 @@ onUnmounted(() => {
 
 <template>
   <RouterView v-if="isPublic || isBare" />
-  <HybridShell v-else-if="isAdminShell" />
+  <HybridShell v-else-if="isShellRoute" />
   <BundleLayout v-else />
 
   <CommandPalette

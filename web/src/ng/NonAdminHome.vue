@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import HomePanel from './panels/HomePanel.vue'
+import { spaceViewPath } from './shell-nav-map'
 
 const router = useRouter()
 
 function handleOpenSpace(slug: string) {
-  router.push('/write/' + slug)
+  router.push(spaceViewPath(slug, 'overview'))
 }
 </script>
 
