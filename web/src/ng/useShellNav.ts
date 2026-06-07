@@ -91,5 +91,5 @@ export function useShellNav(user: Ref<UserLike | null>) {
   function goView(path: string) { router.push(path) }
   function goDomain(d: TabDef) { router.push(d.to) }
 
-  return { shell, goView, goDomain }
+  return { shell, spacePerm, goView, goDomain }
 }

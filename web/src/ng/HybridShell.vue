@@ -2,21 +2,22 @@
 /**
  * Next-Gen Hybrid Shell — scope-primary navigation (Discord/VSCode shape).
  *
- * House-level, route-driven layout. The shell renders <RouterView/> as its
- * surface; domain tabs + grouped sub-nav come from useShellNav. Space context
- * is threaded through query params (slice-1 stopgap; a later slice sources it
- * from the route directly).
+ * Route-driven layout. The shell renders <RouterView/> as its surface; domain
+ * tabs + grouped sub-nav come from useShellNav. The context header and rail
+ * active state are derived from shell.level/shell.space, not query params.
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { listSpaces } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
+import { spaceViewPath } from './shell-nav-map'
 
 const { user } = useAuth()
 const router = useRouter()
+const route = useRoute()
 
 const launcherOpen = ref(false)
 
@@ -25,10 +26,18 @@ onMounted(async () => {
   try { spaces.value = await listSpaces() } catch { /* keep empty on failure */ }
 })
 
-const { shell, goView, goDomain } = useShellNav(user)
+const { shell, spacePerm, goView, goDomain } = useShellNav(user)
 
-function goHouse() { router.push('/admin/dashboard') }
-function goSpace(slug: string) { router.push({ path: '/admin/posts', query: { space: slug } }) }
+const isAdmin = computed(() => user.value?.role === 'admin')
+const activeSpace = computed(() => spaces.value.find(s => s.slug === shell.value.space) || null)
+const roleChip = computed(() => {
+  if (shell.value.level !== 'space') return null
+  if (spacePerm.value?.role) return spacePerm.value.role
+  return isAdmin.value ? 'site admin' : null
+})
+
+function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/ng') }
+function goSpace(slug: string) { router.push(spaceViewPath(slug, 'overview')) }
 function goSettings() { router.push('/admin/settings') }
 
 function spaceInitial(s: SpaceInfo) { return (s.name || s.slug).trim().charAt(0).toUpperCase() }
@@ -83,7 +92,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <!-- permanent scope rail -->
     <nav class="ng-rail" aria-label="Spaces">
       <button
-        class="ng-rail-mark" :class="{ on: !$route.query.space }"
+        class="ng-rail-mark" :class="{ on: shell.level === 'global' }"
         title="The house — everything" data-testid="ng-rail-house"
         @click="goHouse"
       >さ</button>
@@ -92,11 +101,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
       <button
         v-for="s in spaces" :key="s.slug"
-        class="ng-rail-space" :class="{ on: $route.query.space === s.slug }"
+        class="ng-rail-space" :class="{ on: shell.level === 'space' && s.slug === shell.space }"
         :title="s.name" :data-testid="`ng-rail-space-${s.slug}`"
         @click="goSpace(s.slug)"
       >
-        <span v-if="$route.query.space === s.slug" class="ng-rail-ind"></span>
+        <span v-if="shell.level === 'space' && s.slug === shell.space" class="ng-rail-ind"></span>
         {{ spaceInitial(s) }}
       </button>
 
@@ -125,11 +134,24 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       <header class="ng-head">
         <div class="ng-head-top">
           <div class="ng-ctx">
-            <span class="ng-ctx-glyph ng-ctx-mark">さ</span>
-            <div class="ng-ctx-text">
-              <h1 class="ng-ctx-title">The house</h1>
-              <div class="ng-ctx-sub">Everything, across every room.</div>
-            </div>
+            <template v-if="shell.level === 'space' && activeSpace">
+              <span class="ng-ctx-glyph">{{ spaceInitial(activeSpace) }}</span>
+              <div class="ng-ctx-text">
+                <div class="ng-ctx-title-row">
+                  <h1 class="ng-ctx-title">{{ activeSpace.name }}</h1>
+                  <span class="ng-kind">{{ activeSpace.space_type }}</span>
+                  <span v-if="roleChip" class="ng-role" data-testid="ng-role-chip">{{ roleChip }}</span>
+                </div>
+                <div class="ng-ctx-sub">{{ activeSpace.description || ' ' }}</div>
+              </div>
+            </template>
+            <template v-else>
+              <span class="ng-ctx-glyph ng-ctx-mark">さ</span>
+              <div class="ng-ctx-text">
+                <h1 class="ng-ctx-title">The house</h1>
+                <div class="ng-ctx-sub">Everything, across every room.</div>
+              </div>
+            </template>
           </div>
 
           <button class="ng-jump" data-testid="ng-jump" @click="openLauncher">
@@ -270,6 +292,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .ng-ctx-mark { background: var(--admin-accent); color: #fff; border: none; }
 .ng-ctx-text { min-width: 0; }
 .ng-ctx-title { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.ng-ctx-title-row { display: flex; align-items: center; gap: 9px; }
+.ng-kind { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: var(--admin-muted); border: 1px solid var(--admin-border); border-radius: 3px; padding: 2px 7px; }
+.ng-role { font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--admin-accent); border: 1px solid var(--admin-border); border-radius: 999px; padding: 2px 8px; }
 .ng-ctx-sub { font-size: 13px; color: var(--admin-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ng-jump {
   display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-top: 6px;
