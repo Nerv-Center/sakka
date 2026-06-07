@@ -7,7 +7,7 @@
  * active state are derived from shell.level/shell.space, not query params.
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { listSpaces } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
@@ -17,7 +17,6 @@ import { spaceViewPath } from './shell-nav-map'
 
 const { user } = useAuth()
 const router = useRouter()
-const route = useRoute()
 
 const launcherOpen = ref(false)
 

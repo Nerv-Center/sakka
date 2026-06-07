@@ -21,14 +21,20 @@ const space = ref<SpaceInfo | null>(null)
 const perm = ref<{ role: string | null; can_write: boolean } | null>(null)
 const loading = ref(true)
 
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
+  const currentSlug = slug.value
   loading.value = true
   try {
     const all = await listSpaces()
-    space.value = all.find(s => s.slug === slug.value) ?? null
-    perm.value = space.value ? await getMySpacePermission(slug.value).catch(() => null) : null
+    if (seq !== loadSeq) return   // slug changed while we were awaiting
+    space.value = all.find(s => s.slug === currentSlug) ?? null
+    const p = space.value ? await getMySpacePermission(currentSlug).catch(() => null) : null
+    if (seq !== loadSeq) return   // slug changed before the perm fetch resolved
+    perm.value = p
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 onMounted(load)

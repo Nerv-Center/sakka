@@ -21,10 +21,11 @@ vi.mock('@/composables/useAdminTheme', () => ({
 
 vi.mock('@/api/client', () => ({
   listSpaces: vi.fn(),
+  getMySpacePermission: vi.fn(),
 }))
 
 import HybridShell from './HybridShell.vue'
-import { listSpaces } from '@/api/client'
+import { listSpaces, getMySpacePermission } from '@/api/client'
 
 enableAutoUnmount(afterEach)
 
@@ -55,6 +56,9 @@ function makeRouter(path: string, atom?: string) {
       { path: '/admin/dashboard', component: Stub, meta: { atom: 'dashboard' } },
       { path: '/admin/themes',    component: Stub, meta: { atom: 'themes' } },
       { path: '/admin/posts',     component: Stub, meta: { atom: 'posts' } },
+      // Space routes — no atom; resolveNav uses the /s/ pattern.
+      { path: '/s/:space/:view',  component: Stub },
+      { path: '/s/:space',        component: Stub },
       ...(atom && ![ 'dashboard', 'themes', 'posts' ].includes(atom)
         ? [{ path, component: Stub, meta: { atom } }]
         : []),
@@ -81,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   user.value = { role: 'admin', username: 'tester', display_name: null }
   vi.mocked(listSpaces).mockResolvedValue(SPACES as never)
+  vi.mocked(getMySpacePermission).mockResolvedValue({ role: 'space-admin', can_write: true } as never)
 })
 
 describe('HybridShell', () => {
@@ -119,5 +124,39 @@ describe('HybridShell', () => {
     const text = wrapper.find('.ng-launcher-list').text()
     expect(text).toContain('Themes')
     expect(text).toContain('Firewall')
+  })
+
+  it('⌘K launcher: space tab view paths are resolved (no sentinel "" paths push)', async () => {
+    // Mount on a space route so deriveShell enters the space branch.
+    // The user is site-admin (role: 'admin') so all three domains are visible.
+    // getMySpacePermission returns space-admin so the space branch is fully open.
+    const wrapper = await mountShell('/s/alpha/overview')
+    await flushPromises()
+
+    // Open the launcher.
+    await wrapper.find('[data-testid="ng-jump"]').trigger('click')
+    await wrapper.vm.$nextTick()
+
+    // Collect all rendered launcher rows (house-kind: the views from shell.tabs).
+    const rows = wrapper.findAll('.ng-launcher-row')
+    expect(rows.length).toBeGreaterThan(0)
+
+    // Spy on the router's push so we can capture what each row calls.
+    const pushCalls: string[] = []
+    const router = wrapper.vm.$router as any
+    const originalPush = router.push.bind(router)
+    router.push = vi.fn((path: string) => { pushCalls.push(path); return originalPush(path) })
+
+    // Click every house-kind row (all rows before the space-separator entries
+    // are view rows; we simply click ALL rows and check none push '').
+    for (const row of rows) {
+      pushCalls.length = 0
+      await row.trigger('click')
+      // If the row fired router.push, the path must be non-empty.
+      if (pushCalls.length > 0) {
+        expect(pushCalls[0]).not.toBe('')
+        expect(pushCalls[0]).toBeTruthy()
+      }
+    }
   })
 })

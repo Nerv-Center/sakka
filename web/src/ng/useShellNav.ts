@@ -36,7 +36,9 @@ export function deriveShell(
   let subnav: ResolvedGroupDef[]
 
   if (nav.level === 'space') {
-    // Space level: filter SPACE_DOMAINS by per-space role, resolve view paths.
+    // Space level: filter SPACE_DOMAINS by per-space role, resolve ALL view
+    // paths so that jumpItems (which iterates every tab's views) never sees
+    // the sentinel '' path from SPACE_DOMAINS.
     const space = nav.space!
     const rawTabs = SPACE_DOMAINS.filter(d => {
       if (d.id === 'write')  return spacePerm?.can_write || isAdmin
@@ -44,14 +46,21 @@ export function deriveShell(
       // 'manage' — always visible (backend enforces writes; any reader can navigate)
       return true
     })
-    tabs = rawTabs.map(d => {
-      const firstPath = spaceViewPath(space, d.groups[0].views[0].id)
-      return { ...d, to: firstPath }
+    // Build resolved copies of every tab — groups and views with real paths.
+    // We must NOT mutate the shared SPACE_DOMAINS constant.
+    const resolvedTabs = rawTabs.map(d => {
+      const resolvedGroups = d.groups.map(g => ({
+        ...g,
+        views: g.views.map(v => ({ ...v, path: spaceViewPath(space, v.id) })),
+      }))
+      const firstPath = resolvedGroups[0].views[0].path
+      return { ...d, groups: resolvedGroups, to: firstPath }
     })
+    tabs = resolvedTabs
     activeDomain = tabs.find(d => d.id === nav.domain) ?? tabs[0]
     subnav = activeDomain.groups.map(g => ({
       ...g,
-      views: g.views.map(v => ({ ...v, path: spaceViewPath(space, v.id) })),
+      views: g.views.map(v => ({ ...v })),  // paths already resolved above
     }))
   } else {
     // House level (global): same filtering as before, paths already absolute.
@@ -74,12 +83,15 @@ export function useShellNav(user: Ref<UserLike | null>) {
   const spacePerm = ref<MySpacePermission | null>(null)
 
   // Reactively fetch per-space permission when the active space changes.
+  // The sequence counter guards against fast slug changes (A→B before the
+  // A fetch resolves), so only the result for the most-recent space wins.
+  let permSeq = 0
   watch(
     () => resolveNav(route.path, route.meta.atom as string | undefined)?.space,
     async (space) => {
-      spacePerm.value = space
-        ? await getMySpacePermission(space).catch(() => null)
-        : null
+      const seq = ++permSeq
+      const next = space ? await getMySpacePermission(space).catch(() => null) : null
+      if (seq === permSeq) spacePerm.value = next
     },
     { immediate: true },
   )
