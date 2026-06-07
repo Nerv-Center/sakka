@@ -84,10 +84,12 @@ const generalRoutes: RouteRecordRaw[] = [
   // so it is NOT bareLayout. App.vue routes it to HybridShell via isShellRoute.
   { path: '/home', name: 'home', component: () => import('../kanri/NonAdminHome.vue') },
   {
+    // NOT ownScroll: the space panels (Overview/Posts/Media/Write/Settings) are
+    // block content, so the shell surface scrolls them. (ownScroll is for pages
+    // that root on a flex-1 inner-scroll element, e.g. the editors.)
     path: '/s/:space/:view?',
     name: 'space-view',
     component: () => import('../kanri/SpaceView.vue'),
-    meta: { ownScroll: true },
   },
 ]
 
