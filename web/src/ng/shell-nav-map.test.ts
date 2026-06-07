@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createRouter, createMemoryHistory, type RouteRecordRaw } from 'vue-router'
-import { resolveNav, HOUSE_DOMAINS } from './shell-nav-map'
+import { resolveNav, HOUSE_DOMAINS, SPACE_DOMAINS, spaceViewPath } from './shell-nav-map'
 import { atoms } from '@/atoms'
 import { bundles } from '@/bundles'
 import { buildBundleRoutes } from '@/router/build-bundle-routes'
@@ -72,4 +72,32 @@ describe('house view paths resolve to real routes', () => {
             `${v.path} — no route found; check HOUSE_DOMAINS or atoms.ts`,
           ).toBeGreaterThan(0)
         })
+})
+
+describe('resolveNav (space level)', () => {
+  it('maps /s/<space>/<view> to space domain/view + slug', () => {
+    expect(resolveNav('/s/karryn-s-prison/posts', undefined)).toEqual(
+      { level: 'space', domain: 'manage', view: 'posts', group: 'content', space: 'karryn-s-prison' })
+  })
+  it('defaults to overview when no view segment', () => {
+    expect(resolveNav('/s/alpha', undefined)).toMatchObject({ level: 'space', view: 'overview', space: 'alpha' })
+  })
+  it('puts write in the write domain', () => {
+    expect(resolveNav('/s/alpha/write', undefined)).toMatchObject({ domain: 'write', view: 'write' })
+  })
+  it('puts settings/members in the admin domain', () => {
+    expect(resolveNav('/s/alpha/members', undefined)).toMatchObject({ domain: 'admin', view: 'members' })
+  })
+  it('unknown space view falls back to overview', () => {
+    expect(resolveNav('/s/alpha/bogus', undefined)).toMatchObject({ domain: 'manage', view: 'overview' })
+  })
+})
+
+describe('spaceViewPath', () => {
+  it('builds /s/<space>/<view>', () => {
+    expect(spaceViewPath('alpha', 'media')).toBe('/s/alpha/media')
+  })
+  it('SPACE_DOMAINS lists write, manage, admin', () => {
+    expect(SPACE_DOMAINS.map(d => d.id)).toEqual(['write', 'manage', 'admin'])
+  })
 })

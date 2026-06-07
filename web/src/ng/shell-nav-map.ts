@@ -53,7 +53,45 @@ for (const d of HOUSE_DOMAINS)
   for (const g of d.groups)
     for (const v of g.views) HOUSE_INDEX.set(v.id, { domain: d.id, group: g.title.toLowerCase() })
 
-export interface Nav { level: Level; domain: Domain; view: string; group: string }
+export interface Nav { level: Level; domain: Domain; view: string; group: string; space?: string }
+
+// Per-space domains. Views live at /s/<space>/<viewId>; the `path` field is
+// unused here (built at runtime via spaceViewPath) since it depends on the
+// active space slug.
+export const SPACE_DOMAINS: DomainDef[] = [
+  { id: 'write', label: 'Write', icon: 'i-carbon-edit', groups: [
+    { title: 'Author', views: [
+      { id: 'write', label: 'Write', icon: 'i-carbon-edit', path: '' },
+    ] },
+  ] },
+  { id: 'manage', label: 'Manage', icon: 'i-carbon-grid', groups: [
+    { title: 'Content', views: [
+      { id: 'overview', label: 'Overview', icon: 'i-carbon-dashboard',      path: '' },
+      { id: 'posts',    label: 'Posts',    icon: 'i-carbon-document',       path: '' },
+      { id: 'media',    label: 'Media',    icon: 'i-carbon-image',          path: '' },
+      { id: 'library',  label: 'Library',  icon: 'i-carbon-catalog',        path: '' },
+      { id: 'pages',    label: 'Pages',    icon: 'i-carbon-document-blank', path: '' },
+      { id: 'trash',    label: 'Trash',    icon: 'i-carbon-trash-can',      path: '' },
+    ] },
+  ] },
+  { id: 'admin', label: 'Admin', icon: 'i-carbon-settings', groups: [
+    { title: 'This space', views: [
+      { id: 'settings', label: 'Settings', icon: 'i-carbon-settings',      path: '' },
+      { id: 'members',  label: 'Members',  icon: 'i-carbon-user-multiple', path: '' },
+    ] },
+  ] },
+]
+
+// view id -> { domain, group } for the space level.
+const SPACE_INDEX = new Map<string, { domain: Domain; group: string }>()
+for (const d of SPACE_DOMAINS)
+  for (const g of d.groups)
+    for (const v of g.views) SPACE_INDEX.set(v.id, { domain: d.id, group: g.title.toLowerCase() })
+
+/** Build the route path for a space view: /s/<space>/<viewId>. */
+export function spaceViewPath(space: string, viewId: string): string {
+  return `/s/${space}/${viewId}`
+}
 
 /**
  * Resolve the current route to shell nav coordinates.
@@ -62,6 +100,16 @@ export interface Nav { level: Level; domain: Domain; view: string; group: string
  * Returns null when the path isn't part of the shell (caller keeps house Home).
  */
 export function resolveNav(path: string, atom: string | undefined): Nav | null {
+  // Space level: /s/<space>(/<view>)?
+  const sm = path.match(/^\/s\/([^/]+)(?:\/([^/]+))?/)
+  if (sm) {
+    const space = sm[1]
+    const view = sm[2] || 'overview'
+    const hit = SPACE_INDEX.get(view)
+    if (hit) return { level: 'space', domain: hit.domain, view, group: hit.group, space }
+    // unknown view → fall back to overview
+    return { level: 'space', domain: 'manage', view: 'overview', group: 'content', space }
+  }
   // Theme workspace sub-routes have no atom; collapse to the themes view.
   if (path.startsWith('/admin/themes')) {
     return { level: 'global', domain: 'admin', view: 'themes', group: 'appearance' }
