@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-// listAllPosts + listSpaces are called by useCommandPalette.open() — mock so
-// the test doesn't try a real fetch.
+// listReadablePosts + listSpaces are called by useCommandPalette.open() — mock
+// so the test doesn't try a real fetch.
 vi.mock('@/api/client', () => ({
-  listAllPosts: vi.fn().mockResolvedValue([]),
+  listReadablePosts: vi.fn().mockResolvedValue([]),
   listSpaces: vi.fn().mockResolvedValue([]),
 }))
 import { createI18n } from 'vue-i18n'

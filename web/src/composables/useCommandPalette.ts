@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { listAllPosts, listSpaces } from '@/api/client'
+import { listReadablePosts, listSpaces } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 
 const paletteOpen = ref(false)
@@ -10,7 +10,7 @@ let paletteLoaded = false
 async function open(): Promise<void> {
   if (!paletteLoaded) {
     try {
-      const [posts, spaces] = await Promise.all([listAllPosts(), listSpaces()])
+      const [posts, spaces] = await Promise.all([listReadablePosts(), listSpaces()])
       palettePosts.value = posts
       paletteSpaces.value = spaces
       paletteLoaded = true

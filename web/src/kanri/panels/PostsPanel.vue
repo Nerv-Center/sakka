@@ -9,7 +9,7 @@
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts, listSpacePosts, listTags, deletePost, movePost, updatePost } from '@/api/client'
+import { listReadablePosts, listSpacePosts, listTags, deletePost, movePost, updatePost } from '@/api/client'
 import type { PostEntry, TagInfo, SpaceInfo, UpdatePost } from '@/api/types'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import PostTable from '@/components/content/PostTable.vue'
@@ -35,9 +35,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    // Space scope → the RBAC-scoped per-space list (drafts + private content
-    // the caller may read). House scope (null) → the cross-space feed.
-    const loadPosts = props.scope ? listSpacePosts(props.scope.slug) : listAllPosts()
+    // Space scope → the RBAC-scoped per-space list. House scope (null) → the
+    // cross-space readable list (own drafts + readable spaces' content).
+    const loadPosts = props.scope ? listSpacePosts(props.scope.slug) : listReadablePosts()
     const [p, t] = await Promise.all([loadPosts, listTags()])
     posts.value = p
     allTags.value = t

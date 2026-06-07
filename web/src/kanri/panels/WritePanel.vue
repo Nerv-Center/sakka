@@ -5,9 +5,9 @@
  * the existing /write editor. Keeps the tab metaphor (a panel in the shell)
  * while delegating the actual writing to the real editor.
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { listAllPosts } from '@/api/client'
+import { listSpacePosts } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
@@ -19,11 +19,18 @@ const { formatDate } = useLocale()
 
 const posts = ref<PostEntry[]>([])
 const loading = ref(true)
-onMounted(async () => { try { posts.value = await listAllPosts() } finally { loading.value = false } })
+// The per-space management list (own drafts + readable content), scoped
+// server-side — the public feed hid drafts, so "Continue a draft" was empty.
+async function load() {
+  loading.value = true
+  try { posts.value = await listSpacePosts(props.space.slug) }
+  finally { loading.value = false }
+}
+onMounted(load)
+watch(() => props.space.slug, load)
 
-const inSpace = computed(() => posts.value.filter(p => p.space === props.space.slug))
-const drafts = computed(() => inSpace.value.filter(p => p.draft))
-const recent = computed(() => inSpace.value.filter(p => !p.draft).slice(0, 5))
+const drafts = computed(() => posts.value.filter(p => p.draft))
+const recent = computed(() => posts.value.filter(p => !p.draft).slice(0, 5))
 
 const showNewPost = ref(false)
 function openPost(p: PostEntry) { router.push(`/write/${p.space}/${p.category}/${p.slug}`) }
