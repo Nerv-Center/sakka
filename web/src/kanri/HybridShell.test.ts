@@ -103,11 +103,13 @@ describe('HybridShell', () => {
     expect(wrapper.find('[data-testid="kanri-view-themes"]').classes()).toContain('on')
   })
 
-  it('hides the Admin tab for a non-admin', async () => {
+  it('shows no house tabs for a non-admin (the house console is admin-only)', async () => {
+    // Every house domain's views live under /admin/* (admin-only), so a
+    // non-admin gets no house tabs — their house is the /home surface + rail.
     user.value = { role: 'author', username: 'tester', display_name: null }
     const wrapper = await mountShell('/admin/posts')
     expect(wrapper.find('[data-testid="kanri-tab-admin"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="kanri-tab-manage"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="kanri-tab-manage"]').exists()).toBe(false)
   })
 
   it('opens the ⌘K launcher', async () => {
@@ -173,7 +175,7 @@ describe('HybridShell', () => {
 
   it('account page (non-admin): launcher offers Home, not admin-only views', async () => {
     // A non-admin's house views are all admin-gated, so the account launcher
-    // offers a single Home entry to /kanri instead of dead /admin/* links.
+    // offers a single Home entry to /home instead of dead /admin/* links.
     user.value = { role: 'author', username: 'tester', display_name: null }
     const wrapper = await mountShell('/profile', 'profile')
     await wrapper.find('[data-testid="kanri-jump"]').trigger('click')

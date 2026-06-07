@@ -14,9 +14,9 @@ describe('deriveShell', () => {
     const titles = r.subnav.map(g => g.title)
     expect(titles).toContain('Appearance')
   })
-  it('hides the Admin domain tab for a non-admin', () => {
+  it('gives a non-admin no house tabs (the house console is admin-only)', () => {
     const r = deriveShell('/admin/posts', 'posts', { value: { role: 'author' } } as any)
-    expect(r.tabs.find(t => t.id === 'admin')).toBeUndefined()
+    expect(r.tabs).toEqual([])
   })
   it('falls back to house Home when the path is unmapped', () => {
     const r = deriveShell('/totally-unmapped', undefined, ADMIN)

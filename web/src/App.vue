@@ -15,11 +15,13 @@ const isPublic = computed(() => route.meta.public === true)
 // (no bundle sidebar). Used by the writing surface.
 const isBare = computed(() => route.meta.bareLayout === true)
 // Routes that render inside the scope-primary shell (it has its own chrome + ⌘K).
-// /admin/* is the site console; /s/* is the per-space view; /profile + /setup-mfa
-// are account pages that render in the shell (rail visible, no domain tabs).
+// /admin/* is the site console; /s/* is the per-space view; /home is the
+// non-admin house home; /profile + /setup-mfa are account pages. All render in
+// the shell (rail visible; tabs/sub-nav depend on level + role).
 const isShellRoute = computed(() =>
   route.path.startsWith('/admin')
   || route.path.startsWith('/s/')
+  || route.path === '/home'
   || route.path === '/profile'
   || route.path === '/setup-mfa')
 // Palette is admin chrome — render it everywhere EXCEPT public reader routes

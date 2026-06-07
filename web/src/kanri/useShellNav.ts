@@ -68,8 +68,13 @@ export function deriveShell(
       views: g.views.map(v => ({ ...v })),  // paths already resolved above
     }))
   } else {
-    // House level (global): same filtering as before, paths already absolute.
-    const rawTabs = HOUSE_DOMAINS.filter(d => d.id !== 'admin' || isAdmin)
+    // House level (global): every house domain's views live under /admin/*,
+    // which is admin-only. So a non-admin has NO house tabs — their house is
+    // the /home surface + the rail (rooms + account). Admins get the console.
+    const rawTabs = isAdmin ? HOUSE_DOMAINS : []
+    if (!rawTabs.length) {
+      return { ...nav, tabs: [] as TabDef[], subnav: [] as ResolvedGroupDef[] }
+    }
     tabs = rawTabs.map(d => ({ ...d, to: d.groups[0].views[0].path }))
     activeDomain = tabs.find(d => d.id === nav.domain) ?? tabs[0]
     subnav = activeDomain.groups.map(g => ({
