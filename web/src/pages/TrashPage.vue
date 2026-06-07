@@ -194,19 +194,19 @@ async function executeDestroy() {
               <SearchSelect v-model="loc.categories.value" :options="loc.categoryOptions.value" placeholder="Category" :disabled="!loc.space.value" multiple multi-display="dropdown" icon="i-carbon-category" />
               <OptionSelect ref="ageSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
                 <template #footer>
-                  <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">Custom range</div>
                   <div class="flex items-center gap-1.5" @mousedown.stop>
                     <input
                       v-model="dateFilter.customFrom.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
                       @change="onCustomRangeChange"
                     >
-                    <span class="text-gray-400 text-[10px]">–</span>
+                    <span class="text-admin-muted text-[10px]">–</span>
                     <input
                       v-model="dateFilter.customTo.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
                       @change="onCustomRangeChange"
                     >
                   </div>
@@ -235,25 +235,25 @@ async function executeDestroy() {
 
         <template #row="{ row }">
           <td class="px-4 py-2.5">
-            <span class="font-medium text-gray-900">{{ row.title }}</span>
+            <span class="font-medium text-admin-fg">{{ row.title }}</span>
             <div v-if="row.tags?.length" class="flex flex-wrap gap-1 mt-0.5">
               <span
                 v-for="tag in row.tags"
                 :key="tag"
-                class="inline-block px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-500"
+                class="inline-block px-1.5 py-0.5 rounded text-xs bg-admin-surface text-admin-muted"
               >{{ tag }}</span>
             </div>
           </td>
-          <td class="px-4 py-2.5 font-mono text-xs text-gray-500">
+          <td class="px-4 py-2.5 font-mono text-xs text-admin-muted">
             {{ row.space }}/{{ row.category }}
           </td>
-          <td class="px-4 py-2.5 text-gray-500 text-xs">
+          <td class="px-4 py-2.5 text-admin-muted text-xs">
             {{ formatRelative(row.deleted_at) }}
           </td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-0.5">
               <button
-                class="text-gray-400 hover:text-emerald-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-emerald-50 transition-colors"
+                class="text-admin-muted hover:text-emerald-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-emerald-50 transition-colors"
                 :disabled="restoring"
                 title="Restore"
                 @click="restoreOne(row)"
@@ -261,7 +261,7 @@ async function executeDestroy() {
                 <div class="i-carbon-undo text-sm"></div>
               </button>
               <button
-                class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
                 title="Delete permanently"
                 @click.stop="askDestroyOne(row)"
               >
@@ -277,20 +277,20 @@ async function executeDestroy() {
               <input
                 v-if="selected !== undefined"
                 type="checkbox"
-                class="rounded border-gray-300"
+                class="rounded border-admin-border"
                 :checked="selected"
                 @click.stop
                 @change="table.toggle(row)"
               />
-              <span class="font-medium text-sm text-gray-900">{{ row.title }}</span>
+              <span class="font-medium text-sm text-admin-fg">{{ row.title }}</span>
             </div>
-            <span class="text-xs text-gray-400">{{ formatRelative(row.deleted_at) }}</span>
+            <span class="text-xs text-admin-muted">{{ formatRelative(row.deleted_at) }}</span>
           </div>
           <div v-if="row.tags?.length" class="flex flex-wrap gap-1 mb-2">
             <span
               v-for="tag in row.tags"
               :key="tag"
-              class="px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-500"
+              class="px-1.5 py-0.5 rounded text-xs bg-admin-surface text-admin-muted"
             >{{ tag }}</span>
           </div>
           <div class="data-card-field">

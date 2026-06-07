@@ -64,7 +64,7 @@ const hasSelections = computed(() =>
     <template #header-actions>
       <button
         v-if="hasSelections"
-        class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer underline"
+        class="text-xs text-admin-muted hover:text-admin-muted bg-transparent border-none cursor-pointer underline"
         @click="clearAll"
       >
         Clear all
@@ -74,12 +74,12 @@ const hasSelections = computed(() =>
     <!-- Search -->
     <div class="px-5 py-3 border-b border-gray-100 shrink-0">
       <div class="relative">
-        <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none"></div>
+        <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-admin-muted text-sm pointer-events-none"></div>
         <input
           v-model="search"
           type="text"
           placeholder="Search tags..."
-          class="w-full pl-8 pr-3 py-1.5 text-xs rounded border border-gray-300 bg-white outline-none focus:border-admin-accent"
+          class="w-full pl-8 pr-3 py-1.5 text-xs rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
           autofocus
         >
       </div>
@@ -87,7 +87,7 @@ const hasSelections = computed(() =>
 
     <!-- Tag list -->
     <div class="flex-1 overflow-y-auto py-1">
-      <div v-if="filteredTags.length === 0" class="text-xs text-gray-400 text-center py-6">
+      <div v-if="filteredTags.length === 0" class="text-xs text-admin-muted text-center py-6">
         No tags found.
       </div>
       <button
@@ -97,7 +97,7 @@ const hasSelections = computed(() =>
         :class="{
           'bg-teal-50 text-teal-700 hover:bg-teal-100': getState(tag.name) === 'include',
           'bg-red-50 text-red-700 hover:bg-red-100': getState(tag.name) === 'exclude',
-          'bg-transparent text-gray-700 hover:bg-gray-50': getState(tag.name) === 'neutral',
+          'bg-transparent text-admin-fg hover:bg-admin-surface': getState(tag.name) === 'neutral',
         }"
         :title="getState(tag.name) === 'neutral' ? 'Click to include' : getState(tag.name) === 'include' ? 'Click to exclude' : 'Click to clear'"
         @click="cycleTag(tag.name)"
@@ -116,7 +116,7 @@ const hasSelections = computed(() =>
           ></div>
           <div
             v-else
-            class="w-2 h-2 rounded-full border border-gray-300"
+            class="w-2 h-2 rounded-full border border-admin-border"
           ></div>
         </div>
 
@@ -129,7 +129,7 @@ const hasSelections = computed(() =>
           :class="{
             'text-teal-500': getState(tag.name) === 'include',
             'text-red-400': getState(tag.name) === 'exclude',
-            'text-gray-400': getState(tag.name) === 'neutral',
+            'text-admin-muted': getState(tag.name) === 'neutral',
           }"
         >{{ tag.count }}</span>
       </button>
@@ -138,7 +138,7 @@ const hasSelections = computed(() =>
     <!-- Active selections (custom footer — in default slot, not #footer) -->
     <div
       v-if="hasSelections"
-      class="px-5 py-3 border-t border-gray-200 shrink-0"
+      class="px-5 py-3 border-t border-admin-border shrink-0"
     >
       <div class="flex flex-wrap gap-1.5">
         <span

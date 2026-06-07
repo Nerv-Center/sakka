@@ -123,19 +123,19 @@ function actionVariant(action: string): string {
               <OptionSelect v-model="filterCategory" :options="categoryOptions" placeholder="All actions" icon="i-carbon-activity" />
               <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
                 <template #footer>
-                  <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">Custom range</div>
                   <div class="flex items-center gap-1.5" @mousedown.stop>
                     <input
                       v-model="dateFilter.customFrom.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
                       @change="onCustomRangeChange"
                     >
-                    <span class="text-gray-400 text-[10px]">–</span>
+                    <span class="text-admin-muted text-[10px]">–</span>
                     <input
                       v-model="dateFilter.customTo.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
                       @change="onCustomRangeChange"
                     >
                   </div>
@@ -151,20 +151,20 @@ function actionVariant(action: string): string {
           </td>
           <td class="px-4 py-2.5">
             <template v-if="row.resource_type">
-              <span class="text-xs text-gray-600">{{ row.resource_type }}{{ row.resource_id ? ': ' + row.resource_id : '' }}</span>
-              <div v-if="row.detail" class="text-[11px] text-gray-400 mt-0.5">{{ row.detail }}</div>
+              <span class="text-xs text-admin-muted">{{ row.resource_type }}{{ row.resource_id ? ': ' + row.resource_id : '' }}</span>
+              <div v-if="row.detail" class="text-[11px] text-admin-muted mt-0.5">{{ row.detail }}</div>
             </template>
-            <span v-else-if="row.detail" class="text-xs text-gray-500">{{ row.detail }}</span>
-            <span v-else class="text-gray-300">&mdash;</span>
+            <span v-else-if="row.detail" class="text-xs text-admin-muted">{{ row.detail }}</span>
+            <span v-else class="text-admin-muted">&mdash;</span>
           </td>
-          <td class="px-4 py-2.5 font-mono text-xs text-gray-400">{{ row.ip_addr ?? '&mdash;' }}</td>
-          <td class="px-4 py-2.5 text-xs text-gray-400">{{ formatDate(row.created_at) }}</td>
+          <td class="px-4 py-2.5 font-mono text-xs text-admin-muted">{{ row.ip_addr ?? '&mdash;' }}</td>
+          <td class="px-4 py-2.5 text-xs text-admin-muted">{{ formatDate(row.created_at) }}</td>
         </template>
 
         <template #card="{ row }">
           <div class="flex items-center justify-between mb-1.5">
             <Badge :variant="actionVariant(row.action)" size="xs">{{ row.action }}</Badge>
-            <span class="text-xs text-gray-400">{{ formatDate(row.created_at) }}</span>
+            <span class="text-xs text-admin-muted">{{ formatDate(row.created_at) }}</span>
           </div>
           <div class="data-card-field">
             <template v-if="row.resource_type">

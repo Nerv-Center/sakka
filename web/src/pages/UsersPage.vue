@@ -221,19 +221,19 @@ function formatDate(ts: number): string {
               <OptionSelect v-model="filterOrigin" :options="originOptions" placeholder="Origin" icon="i-carbon-connect" />
               <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Joined" icon="i-carbon-calendar">
                 <template #footer>
-                  <div class="text-[11px] text-gray-500 font-medium mb-1.5">Custom range</div>
+                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">Custom range</div>
                   <div class="flex items-center gap-1.5" @mousedown.stop>
                     <input
                       v-model="dateFilter.customFrom.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
                       @change="onCustomRangeChange"
                     >
-                    <span class="text-gray-400 text-[10px]">–</span>
+                    <span class="text-admin-muted text-[10px]">–</span>
                     <input
                       v-model="dateFilter.customTo.value"
                       type="date"
-                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-gray-200 outline-none focus:border-admin-accent bg-white text-gray-700"
+                      class="flex-1 min-w-0 px-1.5 py-1 text-[11px] rounded border border-admin-border outline-none focus:border-admin-accent bg-admin-surface text-admin-fg"
                       @change="onCustomRangeChange"
                     >
                   </div>
@@ -250,25 +250,25 @@ function formatDate(ts: number): string {
 
         <template #row="{ row }">
           <td class="px-4 py-2.5">
-            <div class="font-medium text-gray-800">{{ row.username }}</div>
-            <div v-if="row.display_name" class="text-xs text-gray-400">{{ row.display_name }}</div>
+            <div class="font-medium text-admin-fg">{{ row.username }}</div>
+            <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
           </td>
           <td class="px-4 py-2.5">
             <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
           </td>
-          <td class="px-4 py-2.5 text-gray-500">{{ row.email ?? '&mdash;' }}</td>
+          <td class="px-4 py-2.5 text-admin-muted">{{ row.email ?? '&mdash;' }}</td>
           <td class="px-4 py-2.5">
             <div class="flex items-center gap-1">
               <Badge variant="gray" size="xs">local</Badge>
               <Badge v-for="p in row.providers" :key="p" variant="indigo" size="xs">{{ p }}</Badge>
             </div>
           </td>
-          <td class="px-4 py-2.5 text-gray-400">{{ formatDate(row.created_at) }}</td>
+          <td class="px-4 py-2.5 text-admin-muted">{{ formatDate(row.created_at) }}</td>
           <td class="px-4 py-2.5 text-right">
             <div class="flex items-center justify-end gap-2">
               <select
                 :value="row.role"
-                class="text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white"
+                class="text-xs border border-admin-border rounded px-1.5 py-0.5 bg-admin-surface"
                 @change="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
               >
                 <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
@@ -291,8 +291,8 @@ function formatDate(ts: number): string {
         <template #card="{ row }">
           <div class="flex items-center justify-between mb-1.5">
             <div>
-              <div class="font-medium text-sm text-gray-900">{{ row.username }}</div>
-              <div v-if="row.display_name" class="text-xs text-gray-400">{{ row.display_name }}</div>
+              <div class="font-medium text-sm text-admin-fg">{{ row.username }}</div>
+              <div v-if="row.display_name" class="text-xs text-admin-muted">{{ row.display_name }}</div>
             </div>
             <Badge :variant="roleBadgeVariant(row.role)" size="xs">{{ t(`roles.${row.role}`) || row.role }}</Badge>
           </div>
@@ -312,14 +312,14 @@ function formatDate(ts: number): string {
           <div class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
             <select
               :value="row.role"
-              class="flex-1 text-xs border border-gray-200 rounded px-1.5 py-1 bg-white"
+              class="flex-1 text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"
               @click.stop
               @change.stop="handleRoleChange(row, ($event.target as HTMLSelectElement).value)"
             >
               <option v-for="r in ROLES" :key="r" :value="r">{{ r }}</option>
             </select>
             <button
-              class="px-2.5 py-1 text-xs rounded-md bg-gray-50 text-gray-600 border-none cursor-pointer hover:bg-gray-100"
+              class="px-2.5 py-1 text-xs rounded-md bg-admin-surface text-admin-muted border-none cursor-pointer hover:bg-admin-surface"
               @click.stop="openResetModal(row)"
             >{{ t('admin.users.resetPassword.button') }}</button>
             <button
@@ -354,7 +354,7 @@ function formatDate(ts: number): string {
     @close="closeResetModal"
   >
     <form class="px-5 py-4 space-y-4" @submit.prevent="confirmReset">
-      <p class="text-sm text-gray-500">
+      <p class="text-sm text-admin-muted">
         {{ pendingReset.username }}
       </p>
 
@@ -371,7 +371,7 @@ function formatDate(ts: number): string {
           type="password"
           autocomplete="new-password"
           required
-          class="w-full text-sm px-3 py-1.5 border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+          class="w-full text-sm px-3 py-1.5 border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
         >
       </FormField>
 
@@ -381,7 +381,7 @@ function formatDate(ts: number): string {
           type="password"
           autocomplete="new-password"
           required
-          class="w-full text-sm px-3 py-1.5 border border-gray-200 rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+          class="w-full text-sm px-3 py-1.5 border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
         >
       </FormField>
     </form>

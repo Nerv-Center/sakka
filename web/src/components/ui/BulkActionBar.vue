@@ -11,7 +11,7 @@ const emit = defineEmits<{ clear: [] }>()
       <slot />
       <div class="w-px h-4 bg-gray-700" />
       <button
-        class="px-2.5 py-1 text-xs rounded-md text-gray-400 hover:text-white cursor-pointer transition-colors bg-transparent border-none"
+        class="px-2.5 py-1 text-xs rounded-md text-admin-muted hover:text-white cursor-pointer transition-colors bg-transparent border-none"
         @click="emit('clear')"
       >
         Clear
