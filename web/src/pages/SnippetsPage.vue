@@ -216,7 +216,7 @@ function save() {
                 <span class="text-sm font-semibold text-gray-900 truncate">{{ s.name || 'Untitled' }}</span>
                 <span
                   class="px-1.5 py-px text-[10px] font-bold uppercase rounded"
-                  :class="s.type === 'css' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'"
+                  :class="s.type === 'css' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600' /* theme-token-allow: snippet-type palette */"
                 >{{ s.type }}</span>
               </div>
               <div v-if="s.code" class="text-xs text-gray-400 truncate mt-0.5 font-mono">

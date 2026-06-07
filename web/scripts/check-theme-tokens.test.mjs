@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { parseForbidden, scanFileText, collectViolations } from './check-theme-tokens.mjs'
+import {
+  parseForbidden,
+  scanFileText,
+  scanAccentUtilities,
+  collectViolations,
+} from './check-theme-tokens.mjs'
 
 const SAMPLE_CSS = `
 @layer admin-tokens {
@@ -79,6 +84,45 @@ describe('scanFileText', () => {
   it('matches the literal case-insensitively', () => {
     const vue = `<style>\n.x { color: #1A1813; }\n</style>\n`
     expect(scanFileText(vue, forbidden, 'X.vue')).toHaveLength(1)
+  })
+})
+
+describe('scanAccentUtilities', () => {
+  it('flags a raw indigo/blue/sky accent utility class', () => {
+    const v = scanAccentUtilities(`<template><a class="text-indigo-600">x</a></template>\n`, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0]).toMatchObject({ kind: 'accent-utility', line: 1, matches: ['indigo-600'] })
+  })
+
+  it('reports every distinct shade on the line, once', () => {
+    const v = scanAccentUtilities(`<div class="bg-blue-50 text-blue-600 border-b-sky-500" />\n`, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0].matches).toEqual(['blue-50', 'blue-600', 'sky-500'])
+  })
+
+  it('does NOT flag the admin-accent tokens or unrelated colours', () => {
+    const ok = `<a class="text-admin-accent bg-admin-accent-soft border-admin-accent" />\n` +
+      `<span class="bg-amber-50 text-emerald-700 text-red-500" />\n`
+    expect(scanAccentUtilities(ok, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours theme-token-allow on the same line', () => {
+    const vue = `<div class="bg-indigo-50 text-indigo-700" /> <!-- theme-token-allow: badge -->\n`
+    expect(scanAccentUtilities(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours theme-token-allow on the line directly above', () => {
+    const vue = `<!-- theme-token-allow: selection wash -->\n<div class="bg-indigo-500/20" />\n`
+    expect(scanAccentUtilities(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours the per-file theme-palette-file marker', () => {
+    const vue = `<script>// theme-palette-file: named palette\nconst m = { a: 'bg-indigo-50 text-indigo-700', b: 'text-blue-600' }</script>\n`
+    expect(scanAccentUtilities(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('does not match colour words in prose (needs a utility prefix)', () => {
+    expect(scanAccentUtilities(`<!-- the indigo 600 theme -->\n`, 'X.vue')).toHaveLength(0)
   })
 })
 

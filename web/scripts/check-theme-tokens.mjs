@@ -1,22 +1,31 @@
 #!/usr/bin/env node
 // web/scripts/check-theme-tokens.mjs
 //
-// Guards against the failure mode that silently broke the Appearance panel
-// in dark mode: a component <style> block that hand-rolls chrome with the
-// *light* value of an admin theme token (e.g. `color: #1a1813` instead of
-// `color: var(--admin-fg)`). Inlining the literal means the dark-mode token
-// override has nothing to apply to, so the surface stays light on a dark app.
+// Guards against two ways the admin theme gets hardcoded and silently breaks
+// in dark mode. Both are high-signal: neither bans colour in general (theme
+// editors, gradient/colour pickers, charts and code panes use literal colours
+// everywhere) — they target the specific patterns that ignore the theme.
 //
-// High-signal by design. It does NOT ban hex in general — theme-editor
-// previews, gradient/colour pickers, fixture previews and always-dark code
-// panes all use literal colours legitimately (~600 across the tree). It only
-// flags the handful of *distinctive* light token values, read live from
-// admin-tokens.css so the list stays correct as tokens change. White/black
-// and mode-independent constants (status colours, the always-dark rail) are
-// never flagged, and `var(--token, #hex)` fallbacks are allowed.
+// Rule 1 — inlined token value in a <style> block.
+//   The Appearance panel broke because it hand-rolled chrome with the *light*
+//   value of a token (e.g. `color: #1a1813` instead of `var(--admin-fg)`), so
+//   the dark-mode override had nothing to apply to. Flags a <style> block that
+//   inlines the distinctive light value of a token whose value changes in dark
+//   mode. Values are read live from admin-tokens.css. White/black,
+//   mode-independent constants and `var(--token, #hex)` fallbacks are allowed.
 //
-// Escape hatch: a genuinely intentional, mode-independent literal can carry a
-// trailing `/* theme-token-allow: <reason> */` comment on the same line.
+// Rule 2 — raw indigo/blue/sky accent utility class.
+//   The admin accent is `--admin-accent` (a navy in light, a light blue in
+//   dark). Hardcoding e.g. `text-indigo-600` as an accent renders
+//   dark-blue-on-dark in dark mode. Flags `*-{indigo,blue,sky}-NNN` utilities;
+//   use the admin-accent tokens instead (`text-admin-accent`, ...).
+//
+// Escape hatches:
+//   - per line:  a trailing  /* theme-token-allow: <reason> */  (also honoured
+//     on the line directly above, for template attributes that can't carry an
+//     inline comment).
+//   - per file:  /* theme-palette-file: <reason> */  anywhere in a component
+//     whose whole job is a named-colour palette or chart (Rule 2 only).
 //
 // Exported helpers are unit-tested in check-theme-tokens.test.mjs; the same
 // test asserts the real src/ tree is clean, so this doubles as the CI gate.
@@ -30,9 +39,17 @@ export const WEB_ROOT = join(here, '..')
 export const SRC_DIR = join(WEB_ROOT, 'src')
 export const TOKENS_FILE = join(SRC_DIR, 'styles', 'admin-tokens.css')
 
-// White/black are everywhere and legitimate; never flag them.
+const ALLOW_LINE = 'theme-token-allow'
+const ALLOW_FILE = 'theme-palette-file'
+
+// Rule 1: white/black are everywhere and legitimate; never flag them.
 const GENERIC = new Set(['#fff', '#ffffff', '#000', '#000000'])
 const HEX_RE = /#[0-9a-fA-F]{6}\b/g
+
+// Rule 2: a utility class whose colour core is indigo/blue/sky at a numbered
+// shade — `text-indigo-600`, `bg-blue-50`, `border-b-sky-500`, etc. The
+// leading `-` anchors it to a utility prefix so prose never matches.
+const ACCENT_UTIL_RE = /-(indigo|blue|sky)-(50|100|200|300|400|500|600|700|800|900)\b/g
 
 /**
  * Build the map of forbidden literal -> [token names] from admin-tokens.css.
@@ -65,15 +82,15 @@ export function parseForbidden(cssText) {
 }
 
 /**
- * Scan one .vue file's text for forbidden literals inside <style> blocks.
- * Returns an array of { file, line, hex, tokens, text }.
+ * Rule 1. Scan one .vue file's <style> block(s) for inlined token values.
+ * Returns an array of { kind:'inlined-token', file, line, hex, tokens, text }.
  */
 export function scanFileText(text, forbidden, file = '<input>') {
   const out = []
   let inStyle = false
   text.split('\n').forEach((line, i) => {
     if (/<style[\s>]/.test(line)) inStyle = true
-    if (inStyle && !line.includes('theme-token-allow')) {
+    if (inStyle && !line.includes(ALLOW_LINE)) {
       HEX_RE.lastIndex = 0
       let m
       while ((m = HEX_RE.exec(line))) {
@@ -82,10 +99,31 @@ export function scanFileText(text, forbidden, file = '<input>') {
         // `var(--token, #hex)` is fine: the token wins in both modes and the
         // literal is only a defensive fallback if the var is ever undefined.
         if (new RegExp(`var\\(\\s*--[\\w-]+\\s*,\\s*${hex}`, 'i').test(line)) continue
-        out.push({ file, line: i + 1, hex, tokens: forbidden.get(hex), text: line.trim() })
+        out.push({ kind: 'inlined-token', file, line: i + 1, hex, tokens: forbidden.get(hex), text: line.trim() })
       }
     }
     if (line.includes('</style>')) inStyle = false
+  })
+  return out
+}
+
+/**
+ * Rule 2. Scan one .vue file for raw indigo/blue/sky accent utility classes.
+ * Whole-file allowlist via the palette-file marker; per-line via the allow
+ * marker on the line or the line directly above.
+ * Returns an array of { kind:'accent-utility', file, line, matches, text }.
+ */
+export function scanAccentUtilities(text, file = '<input>') {
+  if (text.includes(ALLOW_FILE)) return []
+  const out = []
+  const lines = text.split('\n')
+  lines.forEach((line, i) => {
+    const prev = i > 0 ? lines[i - 1] : ''
+    if (line.includes(ALLOW_LINE) || prev.includes(ALLOW_LINE)) return
+    const matches = [...line.matchAll(ACCENT_UTIL_RE)].map((m) => m[0].replace(/^-/, ''))
+    if (matches.length) {
+      out.push({ kind: 'accent-utility', file, line: i + 1, matches: [...new Set(matches)], text: line.trim() })
+    }
   })
   return out
 }
@@ -100,13 +138,15 @@ function vueFiles(dir) {
   return out
 }
 
-/** Walk srcDir, scan every .vue file, and return all violations. */
+/** Walk srcDir, run both rules on every .vue file, and return all violations. */
 export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE } = {}) {
   const forbidden = parseForbidden(readFileSync(tokensFile, 'utf8'))
   const violations = []
   for (const f of vueFiles(srcDir)) {
     const rel = relative(WEB_ROOT, f).replace(/\\/g, '/')
-    violations.push(...scanFileText(readFileSync(f, 'utf8'), forbidden, rel))
+    const text = readFileSync(f, 'utf8')
+    violations.push(...scanFileText(text, forbidden, rel))
+    violations.push(...scanAccentUtilities(text, rel))
   }
   return { forbidden, violations }
 }
@@ -123,25 +163,44 @@ function main() {
     process.exit(2)
   }
 
-  if (violations.length) {
+  const inlined = violations.filter((v) => v.kind === 'inlined-token')
+  const utils = violations.filter((v) => v.kind === 'accent-utility')
+
+  if (inlined.length) {
     console.error(
-      `\n✖ ${violations.length} hardcoded admin-token value(s) in component <style> blocks.\n`,
+      `\n✖ ${inlined.length} hardcoded admin-token value(s) in component <style> blocks.\n`,
     )
     console.error('  These inline the LIGHT value of a theme token, so they ignore dark mode.')
     console.error('  Use the CSS variable instead (it follows light/dark):\n')
-    for (const v of violations) {
+    for (const v of inlined) {
       const suggest = v.tokens.map((t) => `var(${t})`).join(' or ')
       console.error(`  ${v.file}:${v.line}`)
       console.error(`    ${v.hex}  ->  ${suggest}`)
       console.error(`    | ${v.text}`)
     }
-    console.error('\n  If a literal is genuinely intentional and mode-independent, add a')
-    console.error('  trailing  /* theme-token-allow: <reason> */  comment on that line.\n')
-    process.exit(1)
+    console.error('\n  Intentional, mode-independent literal? Add a trailing')
+    console.error(`  /* ${ALLOW_LINE}: <reason> */  comment on that line.\n`)
   }
 
+  if (utils.length) {
+    console.error(`\n✖ ${utils.length} hardcoded indigo/blue/sky accent utility class(es).\n`)
+    console.error('  The admin accent is mode-aware; raw indigo/blue renders dark-on-dark in')
+    console.error('  dark mode. Use the admin-accent tokens (text-admin-accent, bg-admin-accent,')
+    console.error('  bg-admin-accent-soft, border-admin-accent, ...):\n')
+    for (const v of utils) {
+      console.error(`  ${v.file}:${v.line}`)
+      console.error(`    ${v.matches.join(', ')}`)
+      console.error(`    | ${v.text}`)
+    }
+    console.error('\n  Categorical/data colour (badge, chart, type map)? Mark the line with a')
+    console.error(`  /* ${ALLOW_LINE}: <reason> */ comment (or the line above), or — for a`)
+    console.error(`  component that is wholly a colour palette — add /* ${ALLOW_FILE}: <reason> */.\n`)
+  }
+
+  if (violations.length) process.exit(1)
+
   console.log(
-    `check-theme-tokens: ok — no inlined token values found ` +
+    `check-theme-tokens: ok — no inlined token values or raw accent utilities ` +
       `(watching ${forbidden.size} light value${forbidden.size === 1 ? '' : 's'}).`,
   )
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// theme-palette-file: `color` is a categorical pill palette, not the UI accent.
 withDefaults(defineProps<{
   color?: 'gray' | 'indigo' | 'teal' | 'red' | 'amber' | 'emerald'
 }>(), {

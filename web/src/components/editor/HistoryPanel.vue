@@ -30,7 +30,7 @@ function commitTags(message: string): string[] {
 
 function tagStyle(tag: string): string {
   switch (tag) {
-    case 'title': return 'bg-blue-100 text-blue-600'
+    case 'title': return 'bg-blue-100 text-blue-600' // theme-token-allow: change-type palette
     case 'body': return 'bg-purple-100 text-purple-600'
     case 'tags': return 'bg-teal-100 text-teal-600'
     case 'summary': return 'bg-gray-200 text-gray-600'

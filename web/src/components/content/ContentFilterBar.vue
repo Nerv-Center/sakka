@@ -82,7 +82,7 @@ function clearAllFilters() {
         v-model="filterType"
         :options="[
           { label: 'Blog', value: 'blog', color: 'bg-gray-50 text-gray-700' },
-          { label: 'Wiki', value: 'wiki', color: 'bg-blue-50 text-blue-700' },
+          { label: 'Wiki', value: 'wiki', color: 'bg-blue-50 text-blue-700' }, /* theme-token-allow: content-type palette */
           { label: 'Notes', value: 'notes', color: 'bg-amber-50 text-amber-700' },
         ]"
         placeholder="Type"

@@ -185,6 +185,7 @@ function isSelected(url: string) {
               <div class="aspect-square bg-admin-bg flex items-center justify-center overflow-hidden relative">
                 <img v-if="isImageFile(file.name)" :src="file.url" :alt="file.name" class="w-full h-full object-cover" loading="lazy">
                 <div v-else class="i-carbon-document text-2xl text-admin-muted"></div>
+                <!-- theme-token-allow: translucent selection wash over media; needs an alpha-composable accent token -->
                 <div v-if="isSelected(file.url)" class="absolute inset-0 bg-indigo-500/20 flex items-center justify-center">
                   <span class="w-6 h-6 rounded-full bg-admin-accent text-admin-accent-fg text-xs font-bold flex items-center justify-center shadow">
                     {{ selectionOrder(file.url) }}
@@ -221,6 +222,7 @@ function isSelected(url: string) {
               <div class="aspect-square bg-admin-bg flex items-center justify-center overflow-hidden relative">
                 <img v-if="isImageFile(file.name)" :src="file.url" :alt="file.name" class="w-full h-full object-cover" loading="lazy">
                 <div v-else class="i-carbon-document text-2xl text-admin-muted"></div>
+                <!-- theme-token-allow: translucent selection wash over media; needs an alpha-composable accent token -->
                 <div v-if="isSelected(file.url)" class="absolute inset-0 bg-indigo-500/20 flex items-center justify-center">
                   <span class="w-6 h-6 rounded-full bg-admin-accent text-admin-accent-fg text-xs font-bold flex items-center justify-center shadow">
                     {{ selectionOrder(file.url) }}

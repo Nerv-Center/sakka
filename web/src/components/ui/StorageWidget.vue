@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// theme-palette-file: storage-breakdown chart segments are a categorical
+// colour palette (Media / Posts / Images), not UI accents.
 import { ref, computed } from 'vue'
 import type { StatsResponse } from '@/api/types'
 

@@ -567,7 +567,7 @@ onMounted(() => {
                   v-if="item.kindBadge"
                   class="kind-badge shrink-0 ml-1 px-1.5 py-px rounded text-[0.6rem] font-mono tracking-wide"
                   :class="{
-                    'bg-blue-50 text-blue-400':   item.kindBadge === 'NOTE',
+                    'bg-blue-50 text-blue-400':   item.kindBadge === 'NOTE', /* theme-token-allow: kind badge palette */
                     'bg-amber-50 text-amber-500': item.kindBadge === 'POST',
                     'bg-emerald-50 text-emerald-500': item.kindBadge === 'PAGE',
                   }"
