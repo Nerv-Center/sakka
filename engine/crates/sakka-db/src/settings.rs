@@ -8,6 +8,14 @@ pub const REGISTRATION_OPEN: &str = "registration_open";
 pub const DEFAULT_ROLE:       &str = "default_role";
 pub const INVITE_TTL_HOURS:   &str = "invite_ttl_hours";
 
+// Invite-policy cascade keys (global defaults). Per-space overrides use the
+// namespaced key built by `space_invite_key(slug, leaf)`. Resolution order is
+// per-space override -> global default -> hardcoded fallback. The override key
+// is set ONLY by an instance admin; a space-admin cannot raise their own ceiling.
+pub const INVITE_ROLE_CEILING:  &str = "invite.role_ceiling";   // default "editor"
+pub const INVITE_MAX_USES_CAP:  &str = "invite.max_uses_cap";   // default 25
+pub const INVITE_TTL_CAP_HOURS: &str = "invite.ttl_cap_hours";  // default 720 (30d)
+
 // Mutable site settings (DB-primary, seeded from sakka.toml on first boot)
 pub const SITE_TITLE:          &str = "site.title";
 pub const SITE_DESCRIPTION:    &str = "site.description";
@@ -272,6 +280,75 @@ pub async fn invite_ttl_hours(pool: &Pool) -> Result<u64> {
     val.trim()
         .parse::<u64>()
         .with_context(|| format!("invalid invite_ttl_hours value: {val:?}"))
+}
+
+/// Build the per-space override key for an invite-policy leaf, e.g.
+/// `space.tech.role_ceiling`. The instance admin writes this to override the
+/// global default for one space.
+pub fn space_invite_key(space_slug: &str, leaf: &str) -> String {
+    format!("space.{space_slug}.{leaf}")
+}
+
+/// Read a cascade value: per-space override -> global default -> `fallback`.
+async fn cascade_get(
+    pool:        &Pool,
+    space_slug:  &str,
+    space_leaf:  &str,
+    global_key:  &str,
+    fallback:    &str,
+) -> String {
+    if let Ok(Some(v)) = get(pool, &space_invite_key(space_slug, space_leaf)).await {
+        return v;
+    }
+    if let Ok(Some(v)) = get(pool, global_key).await {
+        return v;
+    }
+    fallback.to_string()
+}
+
+/// The per-space invite role ceiling: the highest per-space role a space-admin
+/// may grant via an invitation. Cascade: per-space override -> global -> "editor".
+pub async fn invite_role_ceiling(pool: &Pool, space_slug: &str) -> String {
+    cascade_get(pool, space_slug, "role_ceiling", INVITE_ROLE_CEILING, "editor").await
+}
+
+/// The per-space `max_uses` cap. Cascade: per-space override -> global -> 25.
+pub async fn invite_max_uses_cap(pool: &Pool, space_slug: &str) -> i64 {
+    cascade_get(pool, space_slug, "max_uses_cap", INVITE_MAX_USES_CAP, "25")
+        .await
+        .trim()
+        .parse()
+        .unwrap_or(25)
+}
+
+/// The per-space invite TTL cap in hours. Cascade: per-space override -> global -> 720.
+pub async fn invite_ttl_cap_hours(pool: &Pool, space_slug: &str) -> i64 {
+    cascade_get(pool, space_slug, "ttl_cap_hours", INVITE_TTL_CAP_HOURS, "720")
+        .await
+        .trim()
+        .parse()
+        .unwrap_or(720)
+}
+
+/// Per-space role rank for ceiling comparison. reader < author < editor < space-admin.
+/// Returns None for anything that is not a per-space role (system roles, typos).
+fn invite_role_rank(role: &str) -> Option<u8> {
+    match role {
+        "reader"      => Some(0),
+        "author"      => Some(1),
+        "editor"      => Some(2),
+        "space-admin" => Some(3),
+        _             => None,
+    }
+}
+
+/// True iff `role` is a valid per-space role at or below `ceiling`. Any system
+/// role (admin/user) or unknown string returns false on either side.
+pub fn role_at_or_below(role: &str, ceiling: &str) -> bool {
+    match (invite_role_rank(role), invite_role_rank(ceiling)) {
+        (Some(r), Some(c)) => r <= c,
+        _ => false,
+    }
 }
 
 pub async fn layout_max_width(pool: &Pool) -> i64 {
@@ -805,5 +882,58 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let count = set_batch(&pool, &[]).await.unwrap();
         assert_eq!(count, 0);
+    }
+}
+
+#[cfg(test)]
+mod invite_policy_tests {
+    use super::*;
+    use crate::init_in_memory;
+
+    #[tokio::test]
+    async fn role_ceiling_defaults_to_editor() {
+        let pool = init_in_memory().await.unwrap();
+        assert_eq!(invite_role_ceiling(&pool, "tech").await, "editor");
+    }
+
+    #[tokio::test]
+    async fn role_ceiling_global_then_space_override() {
+        let pool = init_in_memory().await.unwrap();
+        // Global default raised to author.
+        set(&pool, INVITE_ROLE_CEILING, "author").await.unwrap();
+        assert_eq!(invite_role_ceiling(&pool, "tech").await, "author");
+        // Per-space override on tech raises it to space-admin; cooking still inherits.
+        set(&pool, &space_invite_key("tech", "role_ceiling"), "space-admin").await.unwrap();
+        assert_eq!(invite_role_ceiling(&pool, "tech").await, "space-admin");
+        assert_eq!(invite_role_ceiling(&pool, "cooking").await, "author");
+    }
+
+    #[tokio::test]
+    async fn caps_default_and_override() {
+        let pool = init_in_memory().await.unwrap();
+        // Defaults.
+        assert_eq!(invite_max_uses_cap(&pool, "tech").await, 25);
+        assert_eq!(invite_ttl_cap_hours(&pool, "tech").await, 720);
+        // Global cap override.
+        set(&pool, INVITE_MAX_USES_CAP, "5").await.unwrap();
+        set(&pool, INVITE_TTL_CAP_HOURS, "168").await.unwrap();
+        assert_eq!(invite_max_uses_cap(&pool, "tech").await, 5);
+        assert_eq!(invite_ttl_cap_hours(&pool, "tech").await, 168);
+        // Per-space override tightens cooking further.
+        set(&pool, &space_invite_key("cooking", "max_uses_cap"), "1").await.unwrap();
+        assert_eq!(invite_max_uses_cap(&pool, "cooking").await, 1);
+        assert_eq!(invite_max_uses_cap(&pool, "tech").await, 5);
+    }
+
+    #[tokio::test]
+    async fn role_at_or_below_ceiling_logic() {
+        // reader < author < editor < space-admin
+        assert!(role_at_or_below("reader", "editor"));
+        assert!(role_at_or_below("author", "editor"));
+        assert!(role_at_or_below("editor", "editor"));
+        assert!(!role_at_or_below("space-admin", "editor"));
+        // Unknown roles never qualify.
+        assert!(!role_at_or_below("admin", "editor"));
+        assert!(!role_at_or_below("editor", "bogus"));
     }
 }
