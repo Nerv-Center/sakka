@@ -344,6 +344,27 @@ pub async fn list_redemptions(pool: &Pool, token_hash: &str) -> Result<Vec<Redem
     Ok(rows)
 }
 
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+pub struct RedeemerRow {
+    pub user_id:     i64,
+    pub username:    String,
+    pub redeemed_at: i64,
+}
+
+/// List the redeemers of one invitation with usernames resolved (one indexed
+/// join). Powers the instance oversight "Redeemed by" column.
+pub async fn list_redeemers(pool: &Pool, token_hash: &str) -> Result<Vec<RedeemerRow>> {
+    let rows = sqlx::query_as::<_, RedeemerRow>(
+        &q("SELECT ir.user_id AS user_id, u.username AS username, ir.redeemed_at AS redeemed_at \
+            FROM invite_redemptions ir JOIN users u ON u.id = ir.user_id \
+            WHERE ir.token_hash = $1 ORDER BY ir.redeemed_at DESC"),
+    )
+    .bind(token_hash)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -705,6 +726,19 @@ mod tests {
         assert_eq!(rows[0].user_id, uid);
         assert_eq!(rows[0].ip_addr.as_deref(), Some("203.0.113.7"));
         assert!(rows[0].redeemed_at > 0, "redeemed_at must be a real timestamp");
+    }
+
+    #[tokio::test]
+    async fn test_list_redeemers_resolves_usernames() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await; // username "inviter"
+        create(&pool, &default_params("rdz")).await.unwrap();
+        record_redemption(&pool, "rdz", uid, None).await.unwrap();
+
+        let redeemers = list_redeemers(&pool, "rdz").await.unwrap();
+        assert_eq!(redeemers.len(), 1);
+        assert_eq!(redeemers[0].user_id, uid);
+        assert_eq!(redeemers[0].username, "inviter");
     }
 
     #[tokio::test]

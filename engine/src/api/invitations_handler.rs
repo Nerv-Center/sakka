@@ -67,6 +67,8 @@ pub struct InvitationEntry {
     pub use_count:      i64,
     pub theme:          Option<String>,
     pub message:        Option<String>,
+    #[serde(default)]
+    pub redeemers:      Vec<sakka_db::invitations::RedeemerRow>,
 }
 
 impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
@@ -87,6 +89,7 @@ impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
             use_count:      r.use_count,
             theme:          r.theme,
             message:        r.message,
+            redeemers:      Vec::new(),
         }
     }
 }
@@ -100,6 +103,10 @@ pub struct InvitationListResponse {
 /// `GET /api/admin/invitations[?limit=100&offset=0]`
 ///
 /// Returns all invitations (pending and used), newest first, plus status counts.
+/// Each entry includes a `redeemers` list (username + redeemed_at) so the instance
+/// oversight surface can render the "Redeemed by" column. One query per row (N+1)
+/// is acceptable here: this endpoint is admin-only and page-size bounded (max 500).
+/// A batched variant is the clean follow-up if the admin list grows large.
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -110,10 +117,15 @@ pub async fn list(
     let offset = params.offset.unwrap_or(0);
     let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
     let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
-    Ok(Json(InvitationListResponse {
-        invitations: rows.into_iter().map(InvitationEntry::from).collect(),
-        counts,
-    }))
+    let mut invitations = Vec::with_capacity(rows.len());
+    for r in rows {
+        let redeemers = sakka_db::invitations::list_redeemers(&state.pool, &r.token_hash)
+            .await.unwrap_or_default();
+        let mut entry = InvitationEntry::from(r);
+        entry.redeemers = redeemers;
+        invitations.push(entry);
+    }
+    Ok(Json(InvitationListResponse { invitations, counts }))
 }
 
 #[derive(Deserialize)]
@@ -1013,6 +1025,36 @@ mod tests {
         ).await.expect("revoke own-space invite");
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert!(sakka_db::invitations::find_valid(&state.pool, "tech_del").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn instance_list_includes_redeemers() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let (admin_id, auth) = create_db_admin(&state).await;
+
+        // Create an invite and record a redemption against it.
+        let Json(created) = create(
+            State(state.clone()),
+            Extension(auth.clone()),
+            Json(CreateInvitation {
+                email: None, role: None, identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None, max_uses: Some(5), theme: None, message: None,
+            }),
+        ).await.unwrap();
+        sakka_db::invitations::record_redemption(&state.pool, &created.token_hash, admin_id, None)
+            .await.unwrap();
+
+        let Json(resp) = list(
+            State(state),
+            Extension(auth),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.unwrap();
+
+        let entry = resp.invitations.iter()
+            .find(|i| i.token_hash == created.token_hash).unwrap();
+        assert_eq!(entry.redeemers.len(), 1, "redeemed-by populated for oversight");
+        assert_eq!(entry.redeemers[0].username, "admin");
     }
 
     #[tokio::test]
