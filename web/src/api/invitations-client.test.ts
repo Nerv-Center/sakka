@@ -1,0 +1,45 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { listSpaceInvitations, createSpaceInvitation, revokeSpaceInvitation } from './client'
+
+describe('space invitation client fns', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, opts?: RequestInit) => {
+      // Echo back the URL + method so the test can assert the path shape.
+      const body = url.includes('/invitations/')
+        ? null
+        : { invitations: [], counts: { active: 0, used: 0, expired: 0 } }
+      return {
+        ok: true,
+        status: url.includes('/invitations/') && opts?.method === 'DELETE' ? 204 : 200,
+        json: async () => body,
+        headers: new Headers(),
+      } as Response
+    }))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('listSpaceInvitations hits the space-scoped path', async () => {
+    await listSpaceInvitations('tech')
+    const call = (fetch as any).mock.calls[0][0] as string
+    expect(call).toBe('/api/spaces/tech/invitations')
+  })
+
+  it('createSpaceInvitation POSTs to the space-scoped path', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ token: 't', token_hash: 'h', expires_at: 1 }),
+      headers: new Headers(),
+    } as Response)))
+    await createSpaceInvitation('tech', { role: 'author' })
+    const [url, opts] = (fetch as any).mock.calls[0]
+    expect(url).toBe('/api/spaces/tech/invitations')
+    expect((opts as RequestInit).method).toBe('POST')
+  })
+
+  it('revokeSpaceInvitation DELETEs the token under the space path', async () => {
+    await revokeSpaceInvitation('tech', 'abc123')
+    const [url, opts] = (fetch as any).mock.calls[0]
+    expect(url).toBe('/api/spaces/tech/invitations/abc123')
+    expect((opts as RequestInit).method).toBe('DELETE')
+  })
+})

@@ -1305,6 +1305,26 @@ export function listInvitationThemes(): Promise<InvitationTheme[]> {
   return request('/admin/invitation-themes')
 }
 
+// --- Space-scoped invitations (delegated to space-admins) ---
+
+export function listSpaceInvitations(space: string): Promise<InvitationListResponse> {
+  return request(`/spaces/${e(space)}/invitations`)
+}
+
+export function createSpaceInvitation(
+  space: string,
+  payload: CreateInvitationPayload,
+): Promise<CreateInvitationResponse> {
+  return request(`/spaces/${e(space)}/invitations`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function revokeSpaceInvitation(space: string, tokenHash: string): Promise<void> {
+  return request(`/spaces/${e(space)}/invitations/${e(tokenHash)}`, { method: 'DELETE' })
+}
+
 /** Animated background effect config (effect name + per-effect options). */
 export interface AuthBgEffect {
   effect: string

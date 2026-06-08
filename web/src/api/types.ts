@@ -730,6 +730,12 @@ export interface PasskeyInfo {
   last_used_at: number | null
 }
 
+export interface InviteRedeemer {
+  user_id: number
+  username: string
+  redeemed_at: number
+}
+
 export interface InvitationEntry {
   token_hash: string
   email: string | null
@@ -746,6 +752,7 @@ export interface InvitationEntry {
   use_count: number
   theme: string | null
   message: string | null
+  redeemers?: InviteRedeemer[]
 }
 
 export interface StatusCounts {
