@@ -73,4 +73,33 @@ describe('InvitationsSurface', () => {
     expect(optionValues).toContain('space-admin')
     expect(optionValues).not.toContain('admin') // no system role in a space
   })
+
+  // Issue 2: instance-only actions must not appear in space scope -------
+
+  it('space scope: Purge button is not rendered even when expired > 0', async () => {
+    // The mock returns counts: { active: 1, used: 0, expired: 0 }; override to
+    // give expired > 0 so we can confirm the guard hides the button.
+    const { listSpaceInvitations } = await import('@/api/client')
+    vi.mocked(listSpaceInvitations).mockResolvedValueOnce({
+      invitations: [techInvite],
+      counts: { active: 0, used: 0, expired: 3 },
+    })
+    const w = mountSurface(techScope)
+    await new Promise(r => setTimeout(r, 0))
+    await w.vm.$nextTick()
+    // The purge button carries title="Purge expired" — must not exist in space scope.
+    expect(w.find('[title="Purge expired"]').exists()).toBe(false)
+  })
+
+  it('instance scope: Purge button IS rendered when expired > 0', async () => {
+    const { listInvitations } = await import('@/api/client')
+    vi.mocked(listInvitations).mockResolvedValueOnce({
+      invitations: [],
+      counts: { active: 0, used: 0, expired: 2 },
+    })
+    const w = mountSurface(null)
+    await new Promise(r => setTimeout(r, 0))
+    await w.vm.$nextTick()
+    expect(w.find('[title="Purge expired"]').exists()).toBe(true)
+  })
 })

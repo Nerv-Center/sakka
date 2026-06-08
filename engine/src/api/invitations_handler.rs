@@ -350,7 +350,14 @@ pub async fn list_for_space(
     let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = params.offset.unwrap_or(0);
     let rows = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, limit, offset).await?;
-    let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
+    // Compute counts from the already-fetched, space-scoped rows so the space
+    // tab shows counts for this space only — not the instance-wide total.
+    let now = chrono::Utc::now().timestamp();
+    let counts = sakka_db::invitations::StatusCounts {
+        active:  rows.iter().filter(|r| r.use_count < r.max_uses && r.expires_at > now).count() as i64,
+        used:    rows.iter().filter(|r| r.use_count >= r.max_uses).count() as i64,
+        expired: rows.iter().filter(|r| r.expires_at <= now && r.use_count < r.max_uses).count() as i64,
+    };
     Ok(Json(InvitationListResponse {
         invitations: rows.into_iter().map(InvitationEntry::from).collect(),
         counts,
@@ -903,7 +910,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
         let sa = space_member(&state, "sa", "tech", "space-admin").await;
 
-        create_for_space(
+        let _ = create_for_space(
             State(state.clone()),
             Extension(member_user(sa)),
             Path("tech".to_string()),

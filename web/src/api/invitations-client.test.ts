@@ -43,3 +43,28 @@ describe('space invitation client fns', () => {
     expect((opts as RequestInit).method).toBe('DELETE')
   })
 })
+
+import { listInvitations } from './client'
+
+describe('InvitationListResponseSchema wiring', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('listInvitations passes with a valid envelope', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ invitations: [], counts: { active: 0, used: 0, expired: 0 } }),
+      headers: new Headers(),
+    } as Response)))
+    await expect(listInvitations()).resolves.toMatchObject({ invitations: [], counts: { active: 0 } })
+  })
+
+  it('listInvitations rejects when the envelope shape drifts (missing counts)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200,
+      // Simulate a backend that dropped the counts field
+      json: async () => ({ invitations: [] }),
+      headers: new Headers(),
+    } as Response)))
+    await expect(listInvitations()).rejects.toThrow()
+  })
+})

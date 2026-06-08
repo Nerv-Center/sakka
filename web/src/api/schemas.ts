@@ -66,3 +66,16 @@ export const InvitationEntrySchema = z.object({
   message: z.string().nullable(),
   redeemers: z.array(InviteRedeemerSchema).optional(),
 })
+
+/** Mirrors InvitationListResponse + StatusCounts in ./types.ts.
+ *  Validates the envelope returned by both listInvitations and
+ *  listSpaceInvitations so backend drift on any field (including redeemers)
+ *  fails loudly at the fetch boundary instead of rendering a blank UI. */
+export const InvitationListResponseSchema = z.object({
+  invitations: z.array(InvitationEntrySchema),
+  counts: z.object({
+    active: z.number(),
+    used: z.number(),
+    expired: z.number(),
+  }),
+})

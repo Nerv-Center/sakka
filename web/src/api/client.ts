@@ -45,7 +45,7 @@ import type {
 } from './types'
 import { removeToken } from '@/utils/auth'
 import { z } from 'zod'
-import { PostLightSchema } from './schemas'
+import { PostLightSchema, InvitationListResponseSchema } from './schemas'
 
 const API_BASE = '/api'
 
@@ -1274,7 +1274,7 @@ export function register(
 // --- Invitations ---
 
 export function listInvitations(): Promise<InvitationListResponse> {
-  return request('/admin/invitations')
+  return request('/admin/invitations', {}, InvitationListResponseSchema)
 }
 
 export function createInvitation(
@@ -1308,7 +1308,7 @@ export function listInvitationThemes(): Promise<InvitationTheme[]> {
 // --- Space-scoped invitations (delegated to space-admins) ---
 
 export function listSpaceInvitations(space: string): Promise<InvitationListResponse> {
-  return request(`/spaces/${e(space)}/invitations`)
+  return request(`/spaces/${e(space)}/invitations`, {}, InvitationListResponseSchema)
 }
 
 export function createSpaceInvitation(

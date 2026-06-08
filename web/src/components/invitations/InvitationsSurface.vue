@@ -102,9 +102,9 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
           />
         </div>
 
-        <!-- Purge -->
+        <!-- Purge: instance-wide operation — only shown at instance scope -->
         <button
-          v-if="counts.expired > 0"
+          v-if="!scope && counts.expired > 0"
           class="icon-btn"
           title="Purge expired"
           @click="handlePurge"
@@ -419,8 +419,9 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               <div class="i-carbon-add text-xs mr-1 inline-block align-middle" />
               New
             </button>
+            <!-- Edit calls PUT /admin/invitations/* (instance-only) — hide in space scope -->
             <button
-              v-if="isActive(selectedInvitation)"
+              v-if="!scope && isActive(selectedInvitation)"
               class="btn-secondary"
               @click="startEdit"
             >Edit</button>
