@@ -1,41 +1,90 @@
 <script setup lang="ts">
 /**
- * Space Settings tab. Members management folds in the shipped
- * SpaceMembersSection (M5) for space-admins / system admins. Space config
- * (theme, visibility, deletion) stays in the site console (admin), mirroring
- * the standalone /spaces/:space/manage page.
+ * Space Settings tab. For a space-admin (or instance admin), renders the
+ * scope-aware SettingsSurface bound to this space (the cascade indicators +
+ * identity rows) plus the members section. A non-manager sees a read-only note.
+ *
+ * Instance admins also see a cross-link to the global-admin space console for
+ * infra and lifecycle operations (space_type, git remote, deletion). Plain
+ * space-admins do not have that route and must not see the link.
  */
+import { useAuth } from '@/composables/useAuth'
+import SettingsSurface from '@/kanri/settings/SettingsSurface.vue'
 import SpaceMembersSection from '@/components/space/SpaceMembersSection.vue'
 import type { SpaceInfo } from '@/api/types'
 
-defineProps<{ space: SpaceInfo; canManage: boolean }>()
+const props = defineProps<{ space: SpaceInfo; canManage: boolean }>()
+const { isAdmin } = useAuth()
 </script>
 
 <template>
   <div class="settings">
-    <div class="crumb">{{ space.slug }} <span class="sep">/</span> settings</div>
-    <h2 class="title">Space settings</h2>
-
     <template v-if="canManage">
-      <SpaceMembersSection :space="space.slug" />
-      <p class="note">
-        Theme, visibility, and deletion are managed by a site admin in the site console.
-      </p>
+      <SettingsSurface :scope="props.space" />
+      <div class="members-wrap">
+        <SpaceMembersSection :space="props.space.slug" />
+      </div>
+
+      <!-- System-admin only: cross-link to the infra/lifecycle console. -->
+      <!-- A space-admin who is not a system admin has no business on that route. -->
+      <div v-if="isAdmin" class="console-link-wrap">
+        <RouterLink
+          :to="`/admin/spaces/${props.space.slug}`"
+          class="console-link"
+          data-testid="space-console-link"
+        >
+          <span class="i-carbon-launch link-ico"></span>
+          Instance admin: manage infrastructure &amp; lifecycle
+        </RouterLink>
+      </div>
     </template>
-    <p v-else class="muted" data-testid="kanri-settings-readonly">
-      Settings for this space are managed by a space admin.
-    </p>
+
+    <div v-else class="punt">
+      <div class="crumb">{{ props.space.slug }} <span class="sep">/</span> settings</div>
+      <h2 class="title">Space settings</h2>
+      <p class="muted" data-testid="kanri-settings-readonly">
+        Settings for this space are managed by a space admin.
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.settings { padding: 28px; max-width: 720px; }
+.settings { padding-bottom: 28px; }
+.members-wrap { padding: 0 28px; max-width: 720px; }
+.punt { padding: 28px; max-width: 720px; }
 .crumb {
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px;
   letter-spacing: .12em; text-transform: uppercase; color: var(--admin-accent);
 }
 .crumb .sep { opacity: .4; margin: 0 5px; }
 .title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 6px 0 18px; color: var(--admin-fg); }
-.note { font-size: 12px; color: var(--admin-muted); margin-top: 14px; }
 .muted { color: var(--admin-muted); font-size: 14px; }
+
+.console-link-wrap {
+  padding: 12px 28px 0;
+  max-width: 720px;
+}
+.console-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--admin-muted);
+  text-decoration: none;
+  border: 1px solid var(--admin-border, #ddd);
+  border-radius: 6px;
+  padding: 7px 12px;
+  transition: color 0.15s, border-color 0.15s;
+}
+.console-link:hover {
+  color: var(--admin-accent);
+  border-color: var(--admin-accent);
+}
+.link-ico {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
 </style>
