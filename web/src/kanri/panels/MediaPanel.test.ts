@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 
-// MediaPanel is reused across /s/<a>/media -> /s/<b>/media (SpaceView keeps the
-// same instance while view === 'media'). A mount-only fetch would keep showing
-// space A's media after switching to B; this guards the watch-driven refetch.
+// MediaPanel fetches its scope's media on mount. The space-change refetch is
+// handled structurally by SpaceView's :key (which remounts the panel) — see
+// SpaceView.test.ts — so the panel itself just needs to load the right space.
 vi.mock('@/api/client', () => ({
   listMedia: vi.fn(),
   listSpaceMedia: vi.fn(),
@@ -31,15 +31,10 @@ beforeEach(() => {
   vi.mocked(listSpaceMedia).mockResolvedValue([] as never)
 })
 
-describe('MediaPanel — refetch on space change', () => {
-  it('reloads from the new space when the scope changes (no stale media)', async () => {
-    const wrapper = mount(MediaPanel, { props: { scope: space('alpha') }, global: { stubs } })
+describe('MediaPanel', () => {
+  it('fetches the scoped space media on mount', async () => {
+    mount(MediaPanel, { props: { scope: space('alpha') }, global: { stubs } })
     await flushPromises()
     expect(listSpaceMedia).toHaveBeenCalledWith('alpha')
-
-    await wrapper.setProps({ scope: space('beta') })
-    await flushPromises()
-    expect(listSpaceMedia).toHaveBeenCalledWith('beta')
-    expect(listSpaceMedia).toHaveBeenCalledTimes(2)
   })
 })

@@ -5,7 +5,7 @@
  * the existing /write editor. Keeps the tab metaphor (a panel in the shell)
  * while delegating the actual writing to the real editor.
  */
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { listSpacePosts } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
@@ -27,7 +27,6 @@ async function load() {
   finally { loading.value = false }
 }
 onMounted(load)
-watch(() => props.space.slug, load)
 
 const drafts = computed(() => posts.value.filter(p => p.draft))
 const recent = computed(() => posts.value.filter(p => !p.draft).slice(0, 5))

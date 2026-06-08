@@ -4,7 +4,7 @@
  * scoped to one space. (The Media stat joins in slice 3 once per-space media
  * for contributors is resolved.)
  */
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { listSpacePosts } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
@@ -27,9 +27,6 @@ async function load() {
   finally { loading.value = false }
 }
 onMounted(load)
-// The list is scoped to one space server-side, so reload when the active space
-// changes (this panel instance is reused across /s/<a>/overview → /s/<b>/…).
-watch(() => props.space.slug, load)
 
 const postCount = computed(() => posts.value.length)
 const draftCount = computed(() => posts.value.filter(p => p.draft).length)

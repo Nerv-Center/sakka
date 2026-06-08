@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
-import { ref, computed } from 'vue'
+import { ref, computed, h, onMounted } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 
@@ -40,6 +40,8 @@ const ALPHA_SPACE = {
   backend_name: null,
   git_remote: null,
 }
+
+const BETA_SPACE = { ...ALPHA_SPACE, slug: 'beta', name: 'Beta' }
 
 const ALPHA_PERM = {
   role: 'editor',
@@ -123,5 +125,30 @@ describe('SpaceView', () => {
     // RouterLink to /home must exist
     const link = wrapper.find('a[href="/home"]')
     expect(link.exists()).toBe(true)
+  })
+
+  it('remounts the active panel on a space change so its mount-time fetch re-runs', async () => {
+    let mediaMounts = 0
+    const MediaSpy = defineComponent({
+      setup() { onMounted(() => { mediaMounts++ }); return () => h('div', 'media') },
+    })
+    vi.mocked(listSpaces).mockResolvedValue([ALPHA_SPACE, BETA_SPACE] as never)
+
+    const router = makeRouter('/s/alpha/media')
+    await router.isReady()
+    mount(SpaceView, {
+      global: {
+        plugins: [router],
+        stubs: { OverviewPanel: true, PostsPanel: true, MediaPanel: MediaSpy, WritePanel: true, SettingsPanel: true },
+      },
+    })
+    await flushPromises()
+    expect(mediaMounts).toBe(1)
+
+    await router.push('/s/beta/media')
+    await flushPromises()
+    // :key="space.slug" forces a clean remount, so the panel reloads space B's
+    // data instead of showing space A's (no per-panel watch needed).
+    expect(mediaMounts).toBe(2)
   })
 })

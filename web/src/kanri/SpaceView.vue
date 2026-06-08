@@ -53,11 +53,15 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
     <RouterLink to="/home" class="sv-home">Back home</RouterLink>
   </div>
   <template v-else>
-    <OverviewPanel v-if="view === 'overview'" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />
-    <PostsPanel    v-else-if="view === 'posts'"    :scope="space" :can-write="canWrite" />
-    <MediaPanel    v-else-if="view === 'media'"    :scope="space" />
-    <WritePanel    v-else-if="view === 'write'"    :space="space" />
-    <SettingsPanel v-else-if="view === 'settings'" :space="space" :can-manage="canManage" />
+    <!-- :key on the active space — a space change forces a clean remount, so a
+         panel's mount-time fetch is correct by construction. This is the single
+         place the space-reuse refetch lives; panels don't each need to watch
+         their space prop (and a newly-added panel can't forget to). -->
+    <OverviewPanel v-if="view === 'overview'" :key="space.slug" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />
+    <PostsPanel    v-else-if="view === 'posts'"    :key="space.slug" :scope="space" :can-write="canWrite" />
+    <MediaPanel    v-else-if="view === 'media'"    :key="space.slug" :scope="space" />
+    <WritePanel    v-else-if="view === 'write'"    :key="space.slug" :space="space" />
+    <SettingsPanel v-else-if="view === 'settings'" :key="space.slug" :space="space" :can-manage="canManage" />
     <div v-else class="sv-state">Unknown view.</div>
   </template>
 </template>

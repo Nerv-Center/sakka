@@ -67,9 +67,6 @@ async function load() {
   }
 }
 onMounted(load)
-// Reload when the active space changes (the list is scoped server-side; this
-// panel instance may be reused across /s/<a>/posts → /s/<b>/posts).
-watch(() => props.scope?.slug, load)
 
 // --- Filters ---
 const search = ref('')

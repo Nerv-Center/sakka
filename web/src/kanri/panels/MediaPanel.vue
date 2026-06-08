@@ -4,7 +4,7 @@
  * listMedia(); a space (scope = that space) → the per-space readable-scoped
  * GET /spaces/{space}/media. Both shapes normalize to one grid item.
  */
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { listMedia, listSpaceMedia } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -47,10 +47,6 @@ async function load() {
   }
 }
 onMounted(load)
-// Reload when the active space changes: SpaceView reuses this instance across
-// /s/<a>/media -> /s/<b>/media, so onMounted alone would keep showing space A's
-// media. Mirrors OverviewPanel / PostsPanel / WritePanel.
-watch(() => props.scope?.slug, load)
 
 const search = ref('')
 const filtered = computed(() => {
