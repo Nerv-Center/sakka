@@ -16,10 +16,16 @@ export function useAuth() {
         credentials: 'include',
       })
       user.value = res.ok ? await res.json() : null
+      // Got a definitive answer (authenticated, or a 401 = logged out): cache
+      // it so we don't refetch on every navigation.
+      loaded = true
     } catch {
+      // Transient network error (or a malformed response) — leave `loaded`
+      // false so the next ensureLoaded() retries instead of permanently
+      // caching a null user, which would bounce a valid session to /login
+      // until a full page reload.
       user.value = null
     }
-    loaded = true
   }
 
   async function ensureLoaded(): Promise<void> {
