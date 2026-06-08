@@ -243,11 +243,12 @@ pub async fn create_for_space(
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
     require_space_admin(&state.pool, &auth_user, &space).await?;
 
-    // Per-space role only — never a system role. (Ceiling enforced in the caps task.)
+    // Per-space role only — never a system role — AND at or below the ceiling.
     let role = payload.role.as_deref().unwrap_or("author");
-    if !matches!(role, "reader" | "author" | "editor" | "space-admin") {
+    let ceiling = sakka_db::settings::invite_role_ceiling(&state.pool, &space).await;
+    if !sakka_db::settings::role_at_or_below(role, &ceiling) {
         return Err(ApiError::forbidden(format!(
-            "invite role must be a per-space role (reader/author/editor/space-admin), not '{role}'"
+            "invite role '{role}' is not a per-space role at or below this space's ceiling ('{ceiling}')"
         )));
     }
 
@@ -267,10 +268,15 @@ pub async fn create_for_space(
             return Err(ApiError::bad_request(format!("Invalid theme: '{theme}'")));
         }
 
-    let max_uses = payload.max_uses.unwrap_or(1).max(1);
+    // Clamp max_uses to [1, cap].
+    let cap = sakka_db::settings::invite_max_uses_cap(&state.pool, &space).await;
+    let max_uses = payload.max_uses.unwrap_or(1).clamp(1, cap);
 
-    let ttl_hours = sakka_db::settings::invite_ttl_hours(&state.pool).await.unwrap_or(72);
-    let ttl_secs = (ttl_hours as i64) * 3600;
+    // Clamp TTL to [1, cap] hours.
+    let default_ttl = sakka_db::settings::invite_ttl_hours(&state.pool).await.unwrap_or(72) as i64;
+    let ttl_cap = sakka_db::settings::invite_ttl_cap_hours(&state.pool, &space).await;
+    let ttl_hours = default_ttl.min(ttl_cap).max(1);
+    let ttl_secs = ttl_hours * 3600;
 
     let raw_token = bs58::encode(uuid::Uuid::new_v4().as_bytes()).into_string();
     let token_hash = sha256_hex(&raw_token);
@@ -754,5 +760,87 @@ mod tests {
             }),
         ).await.err().expect("editor must be rejected");
         assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_create_rejects_role_above_default_ceiling() {
+        // SECURITY §12.2 — default ceiling is editor; space-admin invite is rejected.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        let err = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("space-admin".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.err().expect("space-admin role above editor ceiling must be rejected");
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_create_allows_role_at_raised_ceiling() {
+        // An instance admin raises tech's ceiling to space-admin; now it's allowed.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        sakka_db::settings::set(
+            &state.pool,
+            &sakka_db::settings::space_invite_key("tech", "role_ceiling"),
+            "space-admin",
+        ).await.unwrap();
+
+        let Json(resp) = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("space-admin".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.expect("at raised ceiling, space-admin invite succeeds");
+        let inv = sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
+            .await.unwrap().unwrap();
+        assert_eq!(inv.role, "space-admin");
+    }
+
+    #[tokio::test]
+    async fn space_create_clamps_max_uses_and_ttl_to_caps() {
+        // SECURITY §12.3 — caps bound the blast radius.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        // Tight caps: max 3 uses, 24h TTL.
+        sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_MAX_USES_CAP, "3").await.unwrap();
+        sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_TTL_CAP_HOURS, "24").await.unwrap();
+
+        let before = chrono::Utc::now().timestamp();
+        let Json(resp) = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("author".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: Some(9999),   // way over the cap
+                theme: None, message: None,
+            }),
+        ).await.expect("succeeds but clamped");
+
+        let inv = sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
+            .await.unwrap().unwrap();
+        assert_eq!(inv.max_uses, 3, "max_uses clamped down to the cap");
+        // expires_at must be within ~24h (cap), not the default 72h.
+        let ttl = resp.expires_at - before;
+        assert!(ttl <= 24 * 3600 + 5, "TTL clamped to the 24h cap, got {ttl}s");
+        assert!(ttl > 23 * 3600, "TTL should be near the cap, got {ttl}s");
     }
 }
