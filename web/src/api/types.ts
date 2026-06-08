@@ -46,6 +46,18 @@ export interface UpdateSpace {
   git_remote?: string
 }
 
+/** Narrow payload for the per-space space-admin settings endpoint.
+ *  Intentionally omits infrastructure fields (git_remote, backend_name)
+ *  and space_type — only a system admin may change those via PUT /spaces/{slug}. */
+export interface SpaceSettingsUpdate {
+  name?: string
+  description?: string
+  visibility?: string
+  theme?: string
+  default_visibility?: string
+  default_license?: string
+}
+
 // --- Categories ---
 
 export interface CategoryInfo {

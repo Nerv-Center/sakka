@@ -1,5 +1,5 @@
 import type {
-  SpaceInfo, CreateSpace, UpdateSpace,
+  SpaceInfo, CreateSpace, UpdateSpace, SpaceSettingsUpdate,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, PostFull, CreatePost, UpdatePost, BacklinkRef, PostLight,
   ContributorsResponse, UserProfileResponse,
@@ -114,6 +114,16 @@ export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
 
 export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo> {
   return request(`/spaces/${e(slug)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+/** PUT /api/spaces/{slug}/settings — per-space space-admin (or system admin)
+ *  updates everyday space settings. Does NOT touch git_remote, backend_name,
+ *  or space_type; use updateSpace (system admin only) for those. */
+export function updateSpaceSettings(slug: string, data: SpaceSettingsUpdate): Promise<SpaceInfo> {
+  return request(`/spaces/${e(slug)}/settings`, {
     method: 'PUT',
     body: JSON.stringify(data),
   })

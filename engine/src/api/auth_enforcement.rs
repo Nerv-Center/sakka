@@ -108,6 +108,9 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: content management ────────────────────────────────
     RoutePolicy { method: Method::POST,   path: "/spaces",                                       auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}",                               auth: Auth },
+    // Space settings: `Auth` here; the handler enforces `require_space_admin`
+    // (system admin OR per-space `space-admin` of that space).
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/settings",                      auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/categories",                    auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/categories/{slug}",             auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/categories/{slug}",             auth: Auth },

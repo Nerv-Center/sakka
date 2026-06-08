@@ -542,6 +542,7 @@ pub fn router(state: ApiState) -> Router {
     let protected = Router::new()
         .route("/spaces", post(spaces::create))
         .route("/spaces/{space}", axum::routing::put(spaces::update))
+        .route("/spaces/{space}/settings", axum::routing::put(spaces::update_settings))
         .route(
             "/spaces/{space}/categories",
             post(categories::create),
