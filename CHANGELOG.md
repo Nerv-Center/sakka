@@ -2,6 +2,566 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## 1.0.0-rc.9 - 2026-06-08
+#### Features
+- (**backend**) author-gated draft sharing endpoint + revoke on publish - (bd02f33) - 0xdev
+- (**backend**) themed-card payload for auth pages - (e7ab688) - 0xdev
+- (**cli**) password-audit command for hash-scheme migration - (9ebe948) - 0xdev
+- (**css**) value-aware perf advisories for filter and box-shadow - (2fe39ef) - 0xdev
+- (**css**) live preview + effect-centric addons editor - (0db7827) - 0xdev
+- (**css**) ship Header Accent and Card Lift built-in addons - (f47fa51) - 0xdev
+- (**css**) rich controls for addon parameters - (7e82524) - 0xdev
+- (**engine**) per-space RBAC — space-admin delegation + scoped media - (ca761a5) - 0xdev
+- (**engine**) widen Typst preview to space authors; retire editor-or-admin shim - (65283b8) - 0xdev
+- (**web**) render the non-admin home in the shell; rename /kanri -> /home - (bca1d8c) - 0xdev
+- (**web**) house views read RBAC-scoped post sources, not the public feed - (c50878c) - 0xdev
+- (**web**) kanri launcher offers house navigation from account pages - (67973fb) - 0xdev
+- (**web**) /s/:space renders in the shell; non-admin home opens the space shell - (37f79bc) - 0xdev
+- (**web**) /s/:space/:view renders the scope-aware panels (SpaceView) - (4c01c2b) - 0xdev
+- (**web**) shell shows space context (name + role chip) + rail tracks the active space - (c32763f) - 0xdev
+- (**web**) useShellNav derives the space level (per-space-role tabs + resolved paths) - (d26b725) - 0xdev
+- (**web**) space-level nav map (SPACE_DOMAINS + /s/:space resolution) - (f7f90d3) - 0xdev
+- (**web**) /admin routes render in HybridShell; /ng -> house Home - (20d014c) - 0xdev
+- (**web**) useShellNav derives shell nav from the route - (bad5841) - 0xdev
+- (**web**) route->nav map for the scope-primary shell - (8d50de1) - 0xdev
+- (**web**) make /ng the contributor home; lock /admin to admins - (1692008) - 0xdev
+- (**web**) next-gen hybrid shell (scope-primary navigation), flagged - (0b117a1) - 0xdev
+- (**web**) admin dark mode — content follows the theme - (e5c56aa) - 0xdev
+- (**web**) per-space management UI + draft-sharing picker - (5b82564) - 0xdev
+- (**web**) themed login/register/invite via AuthShell - (218da3d) - 0xdev
+- cross-space readable posts source for the house-level views - (142a3b1) - 0xdev
+- readable-scoped per-space posts source for the management surface - (6998b98) - 0xdev
+#### Bug Fixes
+- (**backend**) gate media upload by space + make unlisted truly undiscoverable - (b1dad89) - 0xdev
+- (**backend**) replace the stale require_editor_or_admin shim with correct gates - (413389d) - 0xdev
+- (**backend**) close RBAC read-path leaks in profile + git history - (da64d33) - 0xdev
+- (**css**) addon preview inherits site-wide placements on sub-scopes - (b440779) - 0xdev
+- (**editor**) preview wikilinks open the editor, not the admin-locked path - (9199b40) - 0xdev
+- (**editor**) wiki page header — centered tag ✕, visible title input, no dup crumb - (86ab1be) - 0xdev
+- (**engine**) list a non-existent category as 200 [] not 404 - (be23c94) - 0xdev
+- (**security**) resolve real client IP behind trusted proxies - (2b6edb2) - 0xdev
+- (**web**) theme-aware post status badges in dark mode - (0d583b6) - 0xdev
+- (**web**) the space views scroll (drop ownScroll on /s/:space) - (2041b3f) - 0xdev
+- (**web**) make ownScroll pages scroll inside the shell surface - (b23499a) - 0xdev
+- (**web**) adapt the space Overview "Your role" value to dark mode - (c674ac6) - 0xdev
+- (**web**) resolve space launcher paths; guard perm-fetch races; drop dead ref - (8a32b1d) - 0xdev
+- (**web**) one launcher on /admin; map the pages atom + coverage guard; drop dead ref - (9f9b303) - 0xdev
+- (**web**) /ng is a non-admin home, not an admin redirect-loop - (6408573) - 0xdev
+- (**web**) accent colors follow dark mode across pages, layouts & ng - (f88ff95) - 0xdev
+- (**web**) editor & admin chrome follows the light/dark theme - (023e7b1) - 0xdev
+- (**web**) don't attempt the admin-only Typst LSP for non-admin authors - (ad96573) - 0xdev
+- (**web**) correct stale 5-tier role buckets in security + invite UI - (c50b4a7) - 0xdev
+- (**web**) make the Profile page scroll + add a push recipe - (ece153f) - 0xdev
+#### Documentation
+- fix SECURITY.md release org and refresh the verification guide - (3f7a8de) - 0xdev
+#### Tests
+- (**theme**) track the sakka-card hook class in hub-card dispatch test - (56bbef7) - 0xdev
+- (**web**) SpaceView renders the right panel per view + graceful not-found - (fcba081) - 0xdev
+- (**web**) guard house view paths resolve; launcher lists views - (e459608) - 0xdev
+- (**web**) route-driven HybridShell tests; drop dead shell code - (d7b179c) - 0xdev
+#### Build system
+- add prod-serve recipe to pentest the production artifact - (4aa605c) - 0xdev
+#### Refactoring
+- (**auth**) argon2id-only password verification, drop bcrypt - (9239e43) - 0xdev
+- (**db**) remove the unrouted, unfiltered search helper - (f7ff369) - 0xdev
+- (**engine**) preview-guard infrastructure + shared test AppState builder - (48b2cce) - 0xdev
+- (**web**) unify the post list on the scope-aware PostsPanel - (eac0bec) - 0xdev
+- (**web**) rename the "ng" shell codename to "kanri" - (67eb815) - 0xdev
+- (**web**) retire BundleLayout; unify nav on the scope-primary shell - (bd0c74b) - 0xdev
+- (**web**) HybridShell is a route-driven house-level layout - (5531d04) - 0xdev
+- (**web**) tokenize the rail active-highlight as a constant token - (d9f3a26) - 0xdev
+- (**web**) bundle layout owns page scroll by default - (ce0479a) - 0xdev
+#### Miscellaneous Chores
+- (**vet**) exempt the lightningcss dependency tree + gate bumps on vet - (fc535e0) - 0xdev
+- (**web**) lint hardcoded indigo/blue accent utility classes - (7f63e99) - 0xdev
+- (**web**) lint against inlining light theme-token values in styles - (2265230) - 0xdev
+#### Style
+- (**web**) adapt media/invitations/library/spaces/snippets + content components to dark mode - (fca1b47) - 0xdev
+- (**web**) adapt admin config pages + form components to dark mode - (e07d6af) - 0xdev
+- (**web**) adapt Settings sub-pages + Profile to dark mode - (3943616) - 0xdev
+
+- - -
+
+## 1.0.0-rc.8 - 2026-06-04
+#### Features
+- (**css**) ship CRT Screen built-in addon + make slot contract real - (4f2d030) - 0xdev
+- (**css**) add the /admin/addons editor - (8f6dd5c) - 0xdev
+- (**css**) admin API for managing addon placements - (9948443) - 0xdev
+- (**css**) serve placed addons as a per-scope addons.css sheet - (c85e26a) - 0xdev
+- (**css**) resolve a placed addon to final CSS (scan_placement) - (7b3ef67) - 0xdev
+- (**css**) load CSS-extension addon file-packages - (be8fba2) - 0xdev
+- (**css**) persist CSS-extension addon placements - (1ef356e) - 0xdev
+- (**css**) map catalog slots to theme containers via theme.toml [slots] - (54440cc) - 0xdev
+- (**css**) add CSS-extension slot catalog + slot-aware scan entry point - (cbc7e5e) - 0xdev
+- (**css**) namespace @keyframes per addon to prevent collisions - (764429b) - 0xdev
+- (**css**) add sandboxed CSS-extension scanner - (7b1b34f) - 0xdev
+- (**theme**) auth pages resolve their assigned theme's background (Light) - (caff373) - 0xdev
+- (**theme**) per-space backgrounds + decoration (theme-aware render) - (18b9649) - 0xdev
+- (**theme**) thread each page's scope onto <body data-scope> - (fe31ac4) - 0xdev
+- (**theme**) per-scope background + decoration endpoints - (60f4105) - 0xdev
+- (**theme**) add background/decoration defaults to ThemeManifest - (8b0d42f) - 0xdev
+- (**theme**) theme customization map - (db73c62) - 0xdev
+- (**theme**) aggregate per-scope token overrides endpoint - (687f7c9) - 0xdev
+- (**theme**) per-space token scope selector in the editor - (357e910) - 0xdev
+- (**theme**) render per-space and homepage token deltas - (3c4cb59) - 0xdev
+- (**web**) add Addons admin nav entry - (2765806) - 0xdev
+#### Bug Fixes
+- (**build**) keep precompressed + cached output in sync after injection - (4aa7325) - 0xdev
+- (**deps**) bump rand past RUSTSEC-2026-0097 (0.8.6/0.9.4/0.10.1) - (0ae78b1) - 0xdev
+- (**theme**) sanitize background/decoration values before they reach CSS - (2c70e29) - 0xdev
+- (**theme**) validate assignment slug + gate theme-configs PUT as admin - (7689955) - 0xdev
+- (**theme**) include sky in the background effect allowlist - (9df72b7) - 0xdev
+- (**web**) make the Addons page scroll + show its sidebar icon - (aa8a28d) - 0xdev
+#### Performance Improvements
+- (**media**) batch bulk-op row lookups, commit moves in one transaction - (1b438ee) - 0xdev
+- (**theme**) resolve per-scope appearance in one query - (54158b6) - 0xdev
+- batch per-row DB lookups in post, contributor & profile read paths - (2bca82d) - 0xdev
+#### Build system
+- add `just audit` for the full dependency-safety gate - (5d635cc) - 0xdev
+#### Refactoring
+- (**css**) extract the CSS scanner into its own crate (sakka-css) - (da740f5) - 0xdev
+- (**theme**) collapse the editor to one scope selector; bg/deco on the unified axis - (ee194f0) - 0xdev
+- (**theme**) fold the customization map into a theme detail hub - (642bc55) - 0xdev
+#### Miscellaneous Chores
+- (**ci**) add Wallace css-code-quality scoring to analyze:css - (189e879) - 0xdev
+- (**ci**) add Project Wallace CSS health metrics to the web pipeline - (de37155) - 0xdev
+- (**deny**) drop stale RUSTSEC-2026-0097 ignore - (5f0c7f0) - 0xdev
+- (**deps**) refresh all dependencies + cargo-vet baseline - (804dfab) - 0xdev
+- (**theme**) remove retired page/homepage bg-effect + decoration settings - (ba32b19) - 0xdev
+- (**version**) 1.0.0-rc.8 - (7569237) - 0xdev
+
+- - -
+
+## 1.0.0-rc.7 - 2026-06-02
+#### Features
+- (**api**) expose token cssVar mapping on GET tokens - (e6a14a1) - 0xdev
+- (**api**) per-scope theme structural-variant endpoint - (97d16ea) - 0xdev
+- (**content**) theme template inheritance via theme.toml inherits - (2dfc996) - 0xdev
+- (**content**) expose space archetype to templates - (0e8c54b) - 0xdev
+- (**content**) add archetype field to SpaceConfig - (1324947) - 0xdev
+- (**content**) add built-in archetype registry - (8012f54) - 0xdev
+- (**engine**) apply per-page theme token + structure overrides on the site - (30ababc) - 0xdev
+- (**engine**) theme static + token inheritance in the build - (c9a08e3) - 0xdev
+- (**engine**) emit theme identity tokens into the build CSS - (7ca8bf7) - 0xdev
+- (**theme**) data-driven hub cards, de-hardcode the identity dispatch - (bcae802) - 0xdev
+- (**theme**) make the terminal/editorial/codex cards responsive - (f53451f) - 0xdev
+- (**theme**) export/import theme packages - (4f896bf) - 0xdev
+- (**theme**) hub cards dispatch by space theme, not archetype - (b99279b) - 0xdev
+- (**theme**) editorial + codex themes (migrate skins to tokens) - (516f75d) - 0xdev
+- (**theme**) dark-mode token editing - (7b5c523) - 0xdev
+- (**theme**) editable manifest for vanilla-base (the root is now tokenized) - (1785812) - 0xdev
+- (**theme**) structural-variant contract + terminal gesture toggles - (908a723) - 0xdev
+- (**theme**) tokenize the terminal skin to global theme tokens - (2bef29f) - 0xdev
+- (**theme**) per-scope token customization endpoints - (ecee7c0) - 0xdev
+- (**theme**) theme manifest with editable surface + JSON Schema - (df9e713) - 0xdev
+- (**theme**) terminal as an inherited theme (proves identity = theme) - (d78a55b) - 0xdev
+- (**theme**) DTCG identity-token vocabulary + token-to-CSS emitter - (53747df) - 0xdev
+- (**theme**) self-hosted OFL fonts for editorial + codex archetypes - (3a814a5) - 0xdev
+- (**theme**) archetype card styles - (0565c47) - 0xdev
+- (**theme**) archetype card partials + home dispatch - (e181d54) - 0xdev
+- (**web**) quote cssString tokens in the editor live preview - (714b2f7) - 0xdev
+- (**web**) render theme manifest controls grouped by namespace - (61be965) - 0xdev
+- (**web**) token themes use the rich theme editor, not a flat sidebar - (981dd20) - 0xdev
+- (**web**) bg-effect + decoration settings in the token theme editor - (95bd686) - 0xdev
+- (**web**) unified adaptive theme editor; remove the editor fork - (ed889d6) - 0xdev
+- (**web**) manifest-driven theme editor - (1ed10fc) - 0xdev
+- wire vanilla-base's editable tokens into its CSS - (96bfc9f) - 0xdev
+#### Bug Fixes
+- (**api**) cover the theme customization routes in ROUTE_POLICIES - (4ccb871) - 0xdev
+- (**ci**) make image publish amd64-only - (13e046f) - 0xdev
+- (**engine**) theme CSS must revalidate, not cache immutably for a year - (f84e2d0) - 0xdev
+- (**engine**) build static for every theme, not just used ones - (096fbdf) - 0xdev
+- (**engine**) rebuild the site when a space's config changes - (7629f3a) - 0xdev
+- (**engine**) default archetype to None on DB-backed SpaceConfig - (8644fa2) - 0xdev
+- (**theme**) radius token uses px to match its declared editor range - (be4f2ed) - 0xdev
+- (**web**) guard cssStrings against a not-yet-rebuilt backend - (fa63e38) - 0xdev
+- (**web**) pin theme-preview colour mode to avoid black-on-black code - (2098aab) - 0xdev
+- (**web**) View Site opens the public site, not the dashboard - (58de2d1) - 0xdev
+- (**web**) route token-delta themes to the manifest editor - (8d68cd4) - 0xdev
+- (**web**) resolve legacy /themes/:slug links to /admin/themes - (3858abc) - 0xdev
+- 1.0-rc.7 security hardening + LSP status diagnostic - (8c2253a) - 0xdev
+#### Tests
+- (**content**) end-to-end lock for theme inheritance - (7637d9a) - 0xdev
+- (**content**) render regression test for archetype card dispatch - (d2752da) - 0xdev
+- (**security**) guard the admin-only theme routes in ROUTE_POLICIES - (e860e08) - 0xdev
+- (**theme**) strengthen token emitter + build-injection coverage - (5b1012c) - 0xdev
+#### Build system
+- (**dev**) justfile dev workflow with script tests + type-checking - (5e19961) - 0xdev
+#### Refactoring
+- (**content**) remove vestigial archetype scaffolding - (0f7e2b9) - 0xdev
+- (**content**) extract archetype::resolve helper for SpaceView - (acc0049) - 0xdev
+- (**dev**) replace devrun.py with justfile + scripts/ - (c2df6ac) - 0xdev
+- (**engine**) tower-governor for per-IP rate limits - (60b23c3) - 0xdev
+- (**theme**) density as a named structure variant - (bf84c8b) - 0xdev
+- (**web**) disambiguate InvitationTheme from ThemeInfo - (737eea9) - 0xdev
+#### Miscellaneous Chores
+- (**version**) 1.0.0-rc.7 - (1387d9b) - 0xdev
+
+- - -
+
+## 1.0.0-rc.6 - 2026-05-26
+#### Features
+- (**api+web**) expose backend_kind enum on AdminMediaEntry - (2b71ba3) - 0xdev
+- (**api+web**) expose is_private in media list responses - (b0b6306) - 0xdev
+- (**auth**) add default_bundle field to UserInfo - (cb5d6e2) - 0xdev
+- (**container**) install tinymist LSP for the kanri editor - (a028954) - 0xdev
+- (**deploy**) molecule default scenario, podman driver - (c5bdadf) - 0xdev
+- (**deploy**) caddy role — TLS edge with auto-ACME, reverse proxy to sakka - (25b71d6) - 0xdev
+- (**deploy**) sakka role — podman quadlet, sakka.toml, ignite-key - (d9a589d) - 0xdev
+- (**deploy**) common role — firewalld, SELinux, timezone, chrony - (68fa265) - 0xdev
+- (**devrun**) --podman mode passes through to the production image - (7443027) - 0xdev
+- (**engine**) change-password endpoint + admin reset-password endpoint - (1dd5f9d) - 0xdev
+- (**engine**) serve_media gates private files with space-RBAC, 404 for unauthorized - (0d6ef22) - 0xdev
+- (**engine**) PUT /api/media/visibility/:path toggles is_private - (55b3152) - 0xdev
+- (**engine**) default media.is_private from space visibility on upload - (d3b2e2e) - 0xdev
+- (**engine**) canonical_filename_for_variant helper for media variant resolution - (ab448ee) - 0xdev
+- (**engine**) media.is_private column + set_visibility + space-role helpers - (b9c9990) - 0xdev
+- (**engine**) PATCH /api/profile toggles public_contributions - (dd10488) - 0xdev
+- (**engine**) GET /api/users/:identity public profile endpoint - (d9c3d1a) - 0xdev
+- (**engine**) GET contributors endpoint with RBAC + opt-in filter - (bc2a6a3) - 0xdev
+- (**engine**) PostInfo.last_editor populated from post_contributors - (b7f9385) - 0xdev
+- (**engine**) posts::create and posts::update record contributors - (fa6e796) - 0xdev
+- (**engine**) instance_host config + local_identity helper - (0568019) - 0xdev
+- (**engine**) users.public_contributions opt-in flag + helpers - (63ba5e0) - 0xdev
+- (**engine**) sync_from_dir reconciles wiki contributors from git log - (2fd2870) - 0xdev
+- (**engine**) sakka-git log_for_path helper returns per-commit metadata - (122aac9) - 0xdev
+- (**engine**) post_contributors table + record_edit / record_edit_from_git helpers - (d9a3e83) - 0xdev
+- (**engine**) cascade parent_category on category rename - (2426dc7) - 0xdev
+- (**engine**) expose parent_category + parent_slug in PostLight - (058bd3c) - 0xdev
+- (**engine**) orphan wiki children when parent is purged from trash - (239e25b) - 0xdev
+- (**engine**) validate parent on update + slug-rename cascades to children - (ba9bf44) - 0xdev
+- (**engine**) validate parent_category + parent_slug on post create - (c3f8da1) - 0xdev
+- (**engine**) DB hierarchy helpers — children_of, cascade_slug_rename, orphan_children, cascade_category_rename - (7227da3) - 0xdev
+- (**engine**) walk_ancestors helper with 32-hop cycle cap - (a367587) - 0xdev
+- (**engine**) PostInfo + CreatePost + UpdatePost expose parent_category + parent_slug - (00a9573) - 0xdev
+- (**engine**) Frontmatter.parent_slug + parent_category (parent → parent_slug rename with serde alias) - (d5a3120) - 0xdev
+- (**engine**) rename posts.parent -> parent_slug; add parent_category column - (6033a2a) - 0xdev
+- (**engine**) add [server].dev_mode field to SiteConfig - (57c9d02) - 0xdev
+- (**engine**) GET /spaces/:slug/permissions/me endpoint - (1715304) - 0xdev
+- (**engine**) write-path RBAC: auto-grant space-admin on space creation; close open-access shortcut - (fdefa89) - 0xdev
+- (**engine**) users.role: collapse 5-tier hierarchy to admin/user (matches locked RBAC model) - (548785a) - 0xdev
+- (**engine**) permission API accepts locked-model roles (reader/author/editor/space-admin) - (513ea6c) - 0xdev
+- (**engine**) add list_public and list_tags_public DB queries - (9351582) - 0xdev
+- (**engine**) apply RBAC pattern to list_lightweight and list_backlinks - (7142b2b) - 0xdev
+- (**engine**) RBAC access helpers — require_space_read, can_read_post - (b2a2754) - 0xdev
+- (**engine**) post_shares table + space_permissions default role update - (5125ac9) - 0xdev
+- (**engine**) admin-bar FAB shows 'Add note' on notes-space index pages - (6872d55) - 0xdev
+- (**engine**) lightweight posts list endpoint for autocomplete + navigator - (e35df8d) - 0xdev
+- (**engine**) backlinks endpoint + context_snippet utility - (66432a4) - 0xdev
+- (**themes**) inject FAB script tag in base layout - (29054d7) - 0xdev
+- (**web**) change-password Settings form + admin reset-password modal - (ed920db) - 0xdev
+- (**web**) private-media lock icon, toggle button, S3 limitation warning - (d19144d) - 0xdev
+- (**web**) drag-source dimming + drop-target outline for tree DnD - (9ca9ce9) - 0xdev
+- (**web**) top-level drop zone for promoting wiki child to root - (f69be62) - 0xdev
+- (**web**) NavigatorPanel wires tree drag-drop reparenting - (a4559f0) - 0xdev
+- (**web**) useTreeDragDrop composable for tree reparent drag state - (8a061e8) - 0xdev
+- (**web**) wire wiki contributor stack on EditorPage + E2E scenarios - (f8dc411) - 0xdev
+- (**web**) UserProfilePage with /u/:identity route - (997b4dc) - 0xdev
+- (**web**) Contributor types + useContributors / useUserProfile composables - (76bc969) - 0xdev
+- (**web**) EditorPage binds wiki breadcrumbs + NavigatorPanel tree mode - (008c3d3) - 0xdev
+- (**web**) ParentPicker for wiki hierarchy assignment - (0739e9e) - 0xdev
+- (**web**) NavigatorPanel mode='tree' with recursive collapsible tree - (bc72662) - 0xdev
+- (**web**) useWikiHierarchy composable for hierarchical pages - (782901b) - 0xdev
+- (**web**) split parent field into parent_category + parent_slug - (92e16c9) - 0xdev
+- (**web**) live-mode backend autosave for notes + wiki editors - (3e71a07) - 0xdev
+- (**web**) wiki mode picks up notes-mode chrome rules — live, no publish - (e6921c1) - 0xdev
+- (**web**) EditorPage routes to WikiPageHead in wiki-mode spaces - (c8d5b29) - 0xdev
+- (**web**) WikiPageHead component for wiki-mode editor chrome - (2485d56) - 0xdev
+- (**web**) editor bundle directRoute bypasses atom sidebar - (23cb12e) - 0xdev
+- (**web**) gate write affordances on per-space role - (08cc362) - 0xdev
+- (**web**) useSpaceRole composable with 30s TTL cache - (85250c0) - 0xdev
+- (**web**) MySpacePermission type and getMySpacePermission() client fn - (8660197) - 0xdev
+- (**web**) CommandPalette: universal index + kind-first ranking + scope-lock - (501f958) - 0xdev
+- (**web**) CommandPalette: wider panel + #tag prefix search - (85da474) - 0xdev
+- (**web**) wire slugInfoMap into all 5 EditorMetaRail mount sites for graph titles - (6fb3286) - 0xdev
+- (**web**) local graph view in EditorMetaRail (1-hop neighborhood) - (fd786f7) - 0xdev
+- (**web**) note templates: pick from _templates/ category when creating notes - (6489cb7) - 0xdev
+- (**web**) daily notes: today's-note button + auto-creation flow - (7605d43) - 0xdev
+- (**web**) CommandPalette indexes notes across spaces (quick switcher) - (5c0be67) - 0xdev
+- (**web**) NavigatorPanel tag rows derive from cache + clickable to seed search - (9d2d85f) - 0xdev
+- (**web**) PostLight carries tags; navigator scopes tag view to current space - (3ed8080) - 0xdev
+- (**web**) CommandPalette 'New note in <space>' commands per notes space - (6596a5c) - 0xdev
+- (**web**) ContentPage flips new-button label to 'New Note' for notes spaces - (bae1725) - 0xdev
+- (**web**) Note info section in EditorMetaRail (slug rename, license, delete) - (0664c95) - 0xdev
+- (**web**) tag-click on NoteHead filters NavigatorPanel by tag - (29959f5) - 0xdev
+- (**web**) notes-mode breadcrumb in TopBar (space name + clickable segments) - (8135863) - 0xdev
+- (**web**) wire NavigatorPanel into EditorPage with LeftAppRail toggle - (4f283a8) - 0xdev
+- (**web**) NavigatorPanel for notes-mode multi-doc browsing - (d27268e) - 0xdev
+- (**web**) wire preview wikilink resolution + broken styling - (48072a5) - 0xdev
+- (**web**) frontend wikilink resolver utility + tests - (932ad1c) - 0xdev
+- (**web**) Cmd/Ctrl+click on [[slug]] in editor jumps to that note - (916e920) - 0xdev
+- (**web**) wire [[ autocomplete into CodeMirror via reactive Compartment - (2d35a91) - 0xdev
+- (**web**) wikilink [[ autocomplete CompletionSource for CodeMirror - (5235966) - 0xdev
+- (**web**) useSpaceNotesCache composable + listPostsLight client method - (70662db) - 0xdev
+- (**web**) wire EditorMetaRail into all 5 OutlinePanel placement sites in notes mode - (30b3071) - 0xdev
+- (**web**) EditorMetaRail container with stacked sections - (ec39ab0) - 0xdev
+- (**web**) ForwardLinksPanel and useForwardLinks composable - (5aa6fb8) - 0xdev
+- (**web**) BacklinksPanel for notes-mode right rail - (a53d591) - 0xdev
+- (**web**) getBacklinks API client method + BacklinkRef type - (60d9237) - 0xdev
+- (**web**) notes-mode autosave defaults to 500ms (vs 2000ms blog) - (239e5d1) - 0xdev
+- (**web**) hide Publishing section in SettingsTab for notes mode - (8717d55) - 0xdev
+- (**web**) branch editor head and tab strip on space.space_type - (9b7bac3) - 0xdev
+- (**web**) NoteHead component for notes-mode editor chrome - (774b168) - 0xdev
+- (**web**) useEditorKind composable for space-type-aware editor branching - (b574061) - 0xdev
+- (**web**) keyboard nav in search dropdown + filter the whole settings UI - (0efb4d6) - 0xdev
+- (**web**) per-setting search with jump-to-and-highlight + title-bar placement - (8ee77f5) - 0xdev
+- (**web**) local-draft autosave interval setting - (3221d2a) - 0xdev
+- (**web**) spell-check toggle for the code editor - (a7847b8) - 0xdev
+- (**web**) Vim mode toggle for the code editor - (9cd071e) - 0xdev
+- (**web**) search/filter input in the settings dialog left-nav - (144893b) - 0xdev
+- (**web**) keyboard navigation in the outline panel - (5ea9ce5) - 0xdev
+- (**web**) collapse / expand sections in the outline - (92d2bdd) - 0xdev
+- (**web**) outline search/filter - (e40e06e) - 0xdev
+- (**web**) high-contrast palette + strong focus ring in Accessibility - (682afd8) - 0xdev
+- (**web**) dedicated Accessibility category in settings - (cd19089) - 0xdev
+- (**web**) accessibility — Tab moves focus + reduce motion - (e7a9c4d) - 0xdev
+- (**web**) line numbers, tab size, and show-whitespace settings for CodeMirror - (e0835f9) - 0xdev
+- (**web**) responsive settings dialog — grows on big screens, collapses nav on small - (54a470e) - 0xdev
+- (**web**) settings dialog left-nav + scrollable content layout - (2faa6b7) - 0xdev
+- (**web**) sync admin + editor theme prefs through the backend - (4930c1c) - 0xdev
+- (**web**) outline polish — smooth scroll, active path, h4-h6, empty nudge - (8f2bf07) - 0xdev
+- (**web**) Pinned outline placement (VS Code-style window chrome) - (2df693e) - 0xdev
+- (**web**) Layout previewer reflects Inline vs Floating placement - (e22bedb) - 0xdev
+- (**web**) VS Code-style floating outline overlay - (8c8f37b) - 0xdev
+- (**web**) background preset picker in admin theme - (2390c2d) - 0xdev
+- (**web**) display font preference (Serif / Sans) in admin theme - (713ff83) - 0xdev
+- (**web**) independent code editor theme override (Match app / Always light / Always dark) - (441c207) - 0xdev
+- (**web**) theme cycle button in left rail (Auto -> Light -> Dark) - (d732b0a) - 0xdev
+- (**web**) distinct H1/H2/H3 icons in Typst toolbar - (bc13121) - 0xdev
+- (**web**) CodeMirror accent-tinted selection + cursor + active line - (23d3656) - 0xdev
+- (**web**) CodeMirror light/dark theme swap via Compartment - (a83987b) - 0xdev
+- (**web**) add Appearance tab to EditorSettingsDialog - (d32f84f) - 0xdev
+- (**web**) add AppearanceSettings component (seed + mode + advanced rail) - (5918d6b) - 0xdev
+- (**web**) add ColorSeedInput component (native color + hex text) - (800e156) - 0xdev
+- (**web**) bootstrap admin theme at app load (import CSS + init composable) - (1bc9d7d) - 0xdev
+- (**web**) wire admin tokens into UnoCSS theme config - (f03e3fb) - 0xdev
+- (**web**) add useAdminTheme composable (mode resolution, OS following, var application) - (2a36a31) - 0xdev
+- (**web**) add admin theme storage keys - (c9172ef) - 0xdev
+- (**web**) add generateAdminPalette pure fn with WCAG contrast tests - (38d142d) - 0xdev
+- (**web**) add admin-tokens.css with light + dark defaults - (cbc9a34) - 0xdev
+- (**web**) add admin theme token list and constants - (8d0f4a0) - 0xdev
+- (**web**) editor Phase 3 — restructure into proper editing app - (707ea4c) - 0xdev
+- (**web**) soft warnings in publish confirmation modal - (0786eda) - 0xdev
+- (**web**) publish/schedule confirmation modal - (e027376) - 0xdev
+- (**web**) add OutlinePanel (right content rail) - (8dee791) - 0xdev
+- (**web**) add VersionsTab; relocate diff out of editor overlay - (c109a5c) - 0xdev
+- (**web**) add SettingsTab composing Publishing/Identity/Presentation/Danger - (ac8ef99) - 0xdev
+- (**web**) add PostDangerSection - (82928ae) - 0xdev
+- (**web**) add PostIdentitySection (slug rename + move stub) - (ff6c063) - 0xdev
+- (**web**) add AttachmentsTab - (37074ee) - 0xdev
+- (**web**) wire CodeMirror selection + slash command + TypstToolbar - (759d1a1) - 0xdev
+- (**web**) add EditorTab composition shell - (30a2bb7) - 0xdev
+- (**web**) add slash command popover + filter logic - (af50a4b) - 0xdev
+- (**web**) add SelectionFormatBar component - (4ce417d) - 0xdev
+- (**web**) add TypstToolbar component - (fb9bd86) - 0xdev
+- (**web**) add Typst insertion catalog - (c49b615) - 0xdev
+- (**web**) add ⋯ menu (Duplicate/Delete) to ManuscriptHead - (3cd6e2a) - 0xdev
+- (**web**) add inline chip editor to ManuscriptHead - (0248e21) - 0xdev
+- (**web**) add click-to-edit dek to ManuscriptHead - (ef7efe6) - 0xdev
+- (**web**) add click-to-edit title to ManuscriptHead - (833da7c) - 0xdev
+- (**web**) add ManuscriptHead component shell - (eac87d4) - 0xdev
+- (**web**) add EditorTabStrip component - (de8fcb3) - 0xdev
+- (**web**) add TopBar component (breadcrumb + search placeholder) - (6780598) - 0xdev
+- (**web**) add LeftAppRail component - (1e682b9) - 0xdev
+- (**web**) add useEditorTabs composable for URL-backed tab state - (6472e49) - 0xdev
+- (**web**) persona bundles + editor-as-own-room - (1b709d7) - 0xdev
+- (**web**) editor takes over full viewport (bare layout) - (74adb4c) - 0xdev
+- (**web**) add public-site FAB injection script - (7696cde) - 0xdev
+- (**web**) add Preferences section to profile with FAB visibility toggle - (fa39e6d) - 0xdev
+- (**web**) add TrashEditorView — list + restore, no permanent delete - (d115f05) - 0xdev
+- (**web**) add MediaEditorView — upload + recent grid, click to copy URL - (e114b1a) - 0xdev
+- (**web**) add PostsEditorView — drafts + recent posts, big New button - (15753cd) - 0xdev
+- (**web**) add BundleSwitcher component - (4f22a94) - 0xdev
+- (**web**) redirect to default_bundle landing after login - (6312330) - 0xdev
+- (**web**) add useBundle composable for reading active bundle from route - (e73fef1) - 0xdev
+- (**web**) add buildBundleRoutes generator with view fallback - (79594ca) - 0xdev
+- (**web**) add Admin and Editor bundle definitions - (21545eb) - 0xdev
+- (**web**) add atom registry with all current admin pages - (a511ca7) - 0xdev
+- (**web**) add atom/bundle TypeScript types for persona bundles - (8800447) - 0xdev
+- (**web**) DataTable toolbar harmonization - (82a7199) - 0xdev
+- (**web**) add toolbar slot to DataTable for integrated toolbar hosting - (5b98abe) - 0xdev
+- (**web**) add DataTableToolbar wrapping FilterBar and BulkActionBar - (9087460) - 0xdev
+- (**web**) add useTableFilters composable for chained page-level filters - (779c042) - 0xdev
+- (**web+engine**) public contributions opt-in toggle on profile page - (8cd5a3f) - 0xdev
+#### Bug Fixes
+- (**ci**) quote woodpecker substitution scalars - (fee4ebd) - 0xdev
+- (**ci**) publish image without privileged mode - (c5d89a7) - 0xdev
+- (**ci**) privileged publish-image step + regex char-classes in evaluate - (b978b37) - 0xdev
+- (**ci**) double-escape regex parens in evaluate expression - (a9db721) - 0xdev
+- (**ci**) publish-image YAML form + skip chore-version push pipeline - (1f9d7f6) - 0xdev
+- (**ci**) widen tag-trigger regex to fire on package-prefixed tags - (7c894ef) - 0xdev
+- (**ci**) pipe MINISIGN_PASSWORD via stdin so the sign step doesn't hang - (f967ec0) - 0xdev
+- (**ci**) bump cargo-vet exemptions for rustls-webpki + thin-vec - (9bce625) - 0xdev
+- (**ci**) exempt RUSTSEC-2026-0097 (rand unsoundness) from cargo-deny - (0961b2e) - 0xdev
+- (**container**) bump runtime to AlmaLinux 10 for glibc 2.36+ - (e5a50df) - 0xdev
+- (**devrun**) use pnpm instead of npm in build_frontend and run_tests - (3004681) - 0xdev
+- (**engine**) set private cache-control on private media responses - (44eff80) - 0xdev
+- (**engine**) block direct .variants/ access in serve_media - (3a0f083) - 0xdev
+- (**engine**) validate /api/users/:identity input length + chars - (9e49cf1) - 0xdev
+- (**engine**) contributors endpoint accepts share token like get_one - (decc35a) - 0xdev
+- (**engine**) sync_from_dir walks per-codename repo for contributors - (fca21af) - 0xdev
+- (**engine**) post_contributors.user_id references users(id) ON DELETE SET NULL - (62fb2f6) - 0xdev
+- (**engine**) validate parent against new slug when both change - (efcc575) - 0xdev
+- (**engine**) include file mtime as `modified` on single-post API responses - (67af9c0) - 0xdev
+- (**engine**) refuse to start without api_token_hash unless [server].dev_mode is enabled - (6b889a7) - 0xdev
+- (**engine**) refuse non-loopback bind when api_token_hash is None - (10fc835) - 0xdev
+- (**engine**) RBAC sweep — important/minor backend findings - (63fa492) - 0xdev
+- (**engine**) RBAC sweep — critical leaks in post read endpoints - (9afb35e) - 0xdev
+- (**engine**) require auth + filter drafts on backlinks and lightweight endpoints - (278d0b6) - 0xdev
+- (**engine**) hide /git/status remote_url from non-admins - (73d5188) - 0xdev
+- (**engine**) close 401-vs-404 router-partition oracle - (0ecde1d) - 0xdev
+- (**engine**) hide auth-policy keys from public /api/settings - (e50afa8) - 0xdev
+- (**engine**) bail on non-empty-but-invalid base_url for WebAuthn - (b0d1f8f) - 0xdev
+- (**engine**) bump rustls-webpki and thin-vec for RUSTSEC advisories - (0ae99e7) - 0xdev
+- (**engine**) role-gate lsp_ticket and preview to editor-or-admin - (c3a44e4) - 0xdev
+- (**web**) outline and navigator behave like sibling menus in shared slot - (cd80dc0) - 0xdev
+- (**web**) editor chrome spans full viewport + Back-button landing - (803177d) - 0xdev
+- (**web**) outline pinned panel fills full column height - (269f500) - 0xdev
+- (**web**) UsersPage Invite button RouterLink targets correct route name - (ed51ec1) - 0xdev
+- (**web**) pin fast-uri and ws transitive deps to patched versions - (743000d) - 0xdev
+- (**web**) edited-by label falls back to username on empty display name - (12d9e72) - 0xdev
+- (**web**) edited-by link routes to /u/<identity> not /u/<display_name> - (6d38c22) - 0xdev
+- (**web**) autosave fires when ParentPicker changes parentCategory/Slug - (15ef17a) - 0xdev
+- (**web**) ParentPicker dropdown can no longer get stuck open - (79e1a8f) - 0xdev
+- (**web**) reload tree-open state when NavigatorPanel space changes - (cb8eb78) - 0xdev
+- (**web**) useDraftAutosave scopes "new post" key by (space, category) - (fb4a224) - 0xdev
+- (**web**) NavigatorPanel #tag search now matches on actual tags - (dd0b0a8) - 0xdev
+- (**web**) wikilink autocomplete now works in LSP mode - (68f32d6) - 0xdev
+- (**web**) safelist sidebar atom icons missing in dev mode - (5aa4df9) - 0xdev
+- (**web**) gate write affordances by per-space role across palette and posts views - (3b4fabb) - 0xdev
+- (**web**) LoginPage uses bundleLandingPath() to honor editor directRoute=/write - (bd8b44e) - 0xdev
+- (**web**) hide admin-only affordances for non-admin users (trash, palette) - (09c0f58) - 0xdev
+- (**web**) user-management + invitations forms expose binary role dropdown - (be9c4a4) - 0xdev
+- (**web**) router/atom-types: collapse to binary 2-tier system role; non-admin users can now navigate - (8578661) - 0xdev
+- (**web**) Playwright RBAC spec: align expectations with dev-mode auth + reduce auth-rate-limit pressure - (0d94958) - 0xdev
+- (**web**) BundleLayout sidebar Search button now opens palette (was referencing undefined openPalette) - (4a85654) - 0xdev
+- (**web**) RBAC sweep — palette nav items filtered by system role - (46bbc38) - 0xdev
+- (**web**) guard against undefined tags in NavigatorPanel (backend transitional shape) - (82180c9) - 0xdev
+- (**web**) hoist CommandPalette to App.vue (works in bare-layout) + wire TopBar search field - (afb6205) - 0xdev
+- (**web**) reload post when navigating between notes within same EditorPage mount - (8637cbd) - 0xdev
+- (**web**) wikilink autocomplete: merge into typst override (was double-autocompletion config conflict) - (3b4f9a9) - 0xdev
+- (**web**) sanitize NavigatorPanel section state load (only accept known keys, boolean values) - (93ea221) - 0xdev
+- (**web**) share notes ref per space in useSpaceNotesCache (avoid dual-ref divergence) - (969cfbf) - 0xdev
+- (**web**) route wikilink jumps to /write/... (not /admin/posts/, which 404'd) - (f4a89e1) - 0xdev
+- (**web**) invalidate space notes cache on logout (cross-user leak) - (90aeb00) - 0xdev
+- (**web**) autosaveIntervalMs ref + per-kind watch (was computed, broke user override) - (3b90a79) - 0xdev
+- (**web**) keep highlighted search result scrolled into view - (72a7837) - 0xdev
+- (**web**) Tab now indents inside the editor instead of moving browser focus - (98c48ed) - 0xdev
+- (**web**) settings dialog content scrolls again when it exceeds the viewport - (302094b) - 0xdev
+- (**web**) wait for router.isReady() before mounting to kill the CMS-flash - (fd5cc5f) - 0xdev
+- (**web**) outline active item now tracks the real cursor line - (d3ca1bb) - 0xdev
+- (**web**) keep Layout-tab segmented controls from being squeezed - (fade4a8) - 0xdev
+- (**web**) equal-width segmented control buttons in Layout tab - (4f71fbf) - 0xdev
+- (**web**) floating outline sized to content, no double border - (64ee175) - 0xdev
+- (**web**) scroll long EditorDialog content instead of overflowing - (c165836) - 0xdev
+- (**web**) smarter word counter that ignores Typst markup - (154b51e) - 0xdev
+- (**web**) drop slug from manuscript dateline - (318c3eb) - 0xdev
+- (**web**) drop persistent edit border on title and dek, use hover affordance - (c20131f) - 0xdev
+- (**web**) remap leftover #d4c890 gold to admin-border so it adapts in dark mode - (b794ed5) - 0xdev
+- (**web**) teleport ColorSeedInput picker popover to body to escape modal overflow - (a3f8359) - 0xdev
+- (**web**) elevate ColorSeedInput popover so it stands clear of the modal - (8a1725b) - 0xdev
+- (**web**) tighten Identity + Danger section layouts in Settings - (0794573) - 0xdev
+- (**web**) CoverBlock preview renders for space-scoped media - (a00f1d4) - 0xdev
+- (**web**) modal padding + show resolved license name with default suffix - (2e6bcb5) - 0xdev
+- (**web**) redesign PublishConfirmModal for easier review - (ecb4ff5) - 0xdev
+- (**web**) drop breadcrumb from ManuscriptHead kicker (already in TopBar) - (ee78ffe) - 0xdev
+- (**web**) repurpose stale sidebar settings for the new Outline rail - (ada9c23) - 0xdev
+- (**web**) keep CodeMirror DOM mounted across tab switches (v-if -> v-show) - (9f4a935) - 0xdev
+- (**web**) reflow ManuscriptHead chips from absolute column to inline wrap - (b62c592) - 0xdev
+- (**web**) safelist TypstToolbar Carbon icons for UnoCSS scanning - (0e281dd) - 0xdev
+- (**web**) stop EditorTab from collapsing the editor body - (509cdbd) - 0xdev
+- (**web**) warm rule on inline editor sidebar separator - (4c19722) - 0xdev
+- (**web**) FAB lands at /editor/posts instead of broken /write/new - (24d3a24) - 0xdev
+- (**web**) add missing nav.pages i18n key - (b25e2f5) - 0xdev
+- (**web**) strip default link underline from btn-primary/secondary/danger shortcuts - (41278be) - 0xdev
+#### Tests
+- (**engine**) regression for upsert preserving is_private on conflict - (cf08422) - 0xdev
+- (**engine**) soft-trash + restore preserves wiki child subtree - (93eb7f4) - 0xdev
+- (**engine**) HTTP-layer RBAC tests for sweep endpoints - (72ad60e) - 0xdev
+- (**engine**) HTTP-layer integration tests for RBAC on list_lightweight + list_backlinks - (e27d5d8) - 0xdev
+- (**web**) update bundles test to reflect editor bundle's atoms-list landing - (1940d07) - 0xdev
+- (**web**) E2E for media privacy — 200/404 by auth, toggle flips access - (1539a3c) - 0xdev
+- (**web**) E2E for wiki drag-and-drop reparenting - (a8727f5) - 0xdev
+- (**web**) E2E for wiki phase 2 — parent picker, breadcrumb chain, tree navigator - (0bf528d) - 0xdev
+- (**web**) E2E smoke spec for wiki phase 1 - (9b2cdd3) - 0xdev
+- (**web**) Playwright E2E for RBAC across roles and visibility tiers - (5c1f4a0) - 0xdev
+- (**web**) Playwright E2E for full notes graph workflow - (45c06df) - 0xdev
+- (**web**) extract resolveJump utility for routing regression coverage - (c1bb478) - 0xdev
+- (**web**) pin OutlinePanel level-1..6, active-path, and empty-state contracts - (91f4076) - 0xdev
+- (**web**) E2E for Phase 3 editor workflow - (e4d4f6e) - 0xdev
+- (**web**) cover PublishConfirmModal warnings + emit contract - (b0be93a) - 0xdev
+- (**web**) cover the resolveLicense chain (post -> space -> site) - (28fdd73) - 0xdev
+- (**web**) tighten useEditorTabs coverage (array values, reactivity) - (a88301c) - 0xdev
+#### Build system
+- swap kaniko for docker-buildx in publish-image (kaniko has no multi-platform support) - (b3794bb) - 0xdev
+- build each arch once, multi-arch container, fix broken-frontend standalone - (7c79d0c) - 0xdev
+- collapse engine/web cog packages to single workspace version - (37dd561) - 0xdev
+- run cargo + cargo-deny + pnpm audits in cog pre_bump_hooks - (f39df0a) - 0xdev
+#### Refactoring
+- (**devrun**) default to debug build, opt-in release via positional arg - (a2be654) - 0xdev
+- (**engine**) match log-and-swallow pattern for trash orphan call - (2338c61) - 0xdev
+- (**web**) move change-password form from Settings to ProfilePage - (8f24d19) - 0xdev
+- (**web**) skip no-op reparent + document live-proxy contract - (d542d1d) - 0xdev
+- (**web**) remove dead wiki-parent picker from LocationBlock - (0fd4335) - 0xdev
+- (**web**) isLiveMode in useEditorKind + hasLeftNavigator in EditorPage - (982ea0f) - 0xdev
+- (**web**) collapse BundleSwitcher dropdown to a single bidirectional link - (4056fe4) - 0xdev
+- (**web**) shared isAdmin computed in useAuth; removes parallel inline role checks - (9a916ab) - 0xdev
+- (**web**) extract useNotesEditor composable from EditorPage - (3dcb4d7) - 0xdev
+- (**web**) extract rankPosts utility (consolidates duplicate ranking in NavigatorPanel + wikilinkAutocomplete) - (8f01390) - 0xdev
+- (**web**) extract noteRoute() helper + use slugInfoMap for O(1) lookups - (9f8345a) - 0xdev
+- (**web**) NavigatorPanel notesByCategory computed Map (was O(N×C) per render) - (d5ea8bc) - 0xdev
+- (**web**) extract EditorSidebar shell from 5 duplicate placement sites - (5a9b547) - 0xdev
+- (**web**) OutlinePanel typography + truncation + tighter hierarchy - (3e3b7ce) - 0xdev
+- (**web**) use vue-color ChromePicker in ColorSeedInput instead of native input - (d25c11c) - 0xdev
+- (**web**) migrate floating bars + tab content to admin tokens - (8f2031b) - 0xdev
+- (**web**) migrate Settings sections + OutlinePanel + PublishModal to admin tokens - (e869be6) - 0xdev
+- (**web**) migrate ManuscriptHead + EditorTabStrip + TypstToolbar to admin tokens - (3cf243b) - 0xdev
+- (**web**) migrate LeftAppRail + TopBar to admin token utilities - (5d01ba1) - 0xdev
+- (**web**) extract cover URL helpers + add regression tests - (bcf1cc8) - 0xdev
+- (**web**) Settings tab gets a left navigation sidebar - (c0f8613) - 0xdev
+- (**web**) move Publish/Schedule from Settings to tab strip - (c5ea84f) - 0xdev
+- (**web**) finalize EditorPage cleanup post Phase 3 - (a543467) - 0xdev
+- (**web**) trim editor keybindings to Phase 3 set - (ce6c369) - 0xdev
+- (**web**) drop header-block drag-reorder (manuscript head has fixed structure) - (a0418de) - 0xdev
+- (**web**) remove InsertToolbar (replaced by TypstToolbar) - (a870a2c) - 0xdev
+- (**web**) remove EditorSidebar (Media->Attachments tab, History->Versions tab) - (6c236f7) - 0xdev
+- (**web**) remove EditorToolbar (replaced by LeftAppRail + TopBar + TabStrip) - (bad02c1) - 0xdev
+- (**web**) integrate Phase 3 scaffolding zones into EditorPage - (aae6d90) - 0xdev
+- (**web**) replace AdminLayout with atom-driven BundleLayout - (b15d070) - 0xdev
+- (**web**) generate router routes from atom/bundle config - (8259da2) - 0xdev
+- (**web**) migrate TrashPage to DataTableToolbar with bulk action slot - (f3f63af) - 0xdev
+- (**web**) migrate AuditPage to DataTableToolbar + useTableFilters - (fa25152) - 0xdev
+- (**web**) migrate UsersPage to DataTableToolbar + useTableFilters - (1bd3a7d) - 0xdev
+#### Miscellaneous Chores
+- (**deploy**) scaffold ansible structure under deploy/ansible - (fad9fe4) - 0xdev
+- (**engine**) silence rustc dead-code + unused-must-use warnings - (81ca3cd) - 0xdev
+- (**engine**) stage leftover Role::User test updates + bytes dep + proptest seed from RBAC role migration - (21da7ea) - 0xdev
+- (**engine**) fix html_sanitize fuzz assertion and add LSan suppressions - (c305c5b) - 0xdev
+- (**version**) 1.0.0-rc.6 - (031b7c1) - 0xdev
+- (**version**) web-1.0.0-rc.4 - (9900aa1) - 0xdev
+- (**version**) engine-1.0.0-rc.5 - (10bb6ce) - 0xdev
+- (**version**) web-1.0.0-rc.3 - (17961f7) - 0xdev
+- (**version**) engine-1.0.0-rc.4 - (4669f96) - 0xdev
+- (**version**) web-1.0.0-rc.2 - (27b9756) - 0xdev
+- (**version**) web-1.0.0-rc.1 - (dc84338) - 0xdev
+- (**version**) web-1.0.0-rc.0 - (4b90c1d) - 0xdev
+- (**version**) engine-1.0.0-rc.3 - (b40bd03) - 0xdev
+- (**version**) engine-1.0.0-rc.2 - (9179179) - 0xdev
+- (**version**) engine-1.0.0-rc.1 - (b29dcce) - 0xdev
+- (**version**) engine-1.0.0-rc.0 - (846bc75) - 0xdev
+- (**web**) drop deprecated baseUrl from tsconfig.app.json - (f55f3d3) - 0xdev
+- (**web**) sync @vue/test-utils + happy-dom from linux workflow - (c03ef9c) - 0xdev
+- pre-notes-editor snapshot — rollback target if notes editor reverts - (807b020) - 0xdev
+- pre-admin-theme snapshot — rollback target if admin theme reverts - (06656ae) - 0xdev
+- pre-phase-3 editor snapshot — rollback target if redesign reverts - (04a0ba8) - 0xdev
+- ignore .superpowers/ (brainstorm session artifacts) - (ba614eb) - 0xdev
+- ignore .pnpm-store/ at repo root - (6ac21a4) - 0xdev
+- ignore Python __pycache__ and .pyc - (701f09b) - 0xdev
+- migrate web from npm to pnpm - (c3c0b5b) - 0xdev
+- migrate cog.toml to cocogitto 7.0 + fix changelog dates - (0eb6aad) - 0xdev
+
+- - -
+
 ## 1.0.0-rc.8 - 2026-06-04
 #### Features
 - (**css**) ship CRT Screen built-in addon + make slot contract real - (4f2d030) - 0xdev
