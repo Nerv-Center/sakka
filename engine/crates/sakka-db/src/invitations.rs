@@ -275,6 +275,50 @@ pub struct StatusCounts {
     pub expired: i64,
 }
 
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+pub struct RedemptionRow {
+    pub id:          i64,
+    pub token_hash:  String,
+    pub user_id:     i64,
+    pub redeemed_at: i64,
+    pub ip_addr:     Option<String>,
+}
+
+/// Record that `user_id` redeemed the invitation `token_hash`. One row per
+/// redemption — for multi-use invites this is how "who joined via this link"
+/// is answered (the invitations counter only has use_count/used_at).
+pub async fn record_redemption(
+    pool:       &Pool,
+    token_hash: &str,
+    user_id:    i64,
+    ip_addr:    Option<&str>,
+) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(
+        &q("INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
+         VALUES ($1, $2, $3, $4)"),
+    )
+    .bind(token_hash)
+    .bind(user_id)
+    .bind(now)
+    .bind(ip_addr)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// List redemptions for one invitation, newest first.
+pub async fn list_redemptions(pool: &Pool, token_hash: &str) -> Result<Vec<RedemptionRow>> {
+    let rows = sqlx::query_as::<_, RedemptionRow>(
+        &q("SELECT * FROM invite_redemptions WHERE token_hash = $1
+            ORDER BY redeemed_at DESC, id DESC"),
+    )
+    .bind(token_hash)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -616,5 +660,25 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let found = delete_one(&pool, "nosuchhash").await.unwrap();
         assert!(!found);
+    }
+
+    #[tokio::test]
+    async fn test_record_and_list_redemptions() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await;
+        create(&pool, &default_params("redeemhash")).await.unwrap();
+
+        // No redemptions yet.
+        assert!(list_redemptions(&pool, "redeemhash").await.unwrap().is_empty());
+
+        // Record one redemption.
+        record_redemption(&pool, "redeemhash", uid, Some("203.0.113.7")).await.unwrap();
+
+        let rows = list_redemptions(&pool, "redeemhash").await.unwrap();
+        assert_eq!(rows.len(), 1, "exactly one redemption recorded");
+        assert_eq!(rows[0].token_hash, "redeemhash");
+        assert_eq!(rows[0].user_id, uid);
+        assert_eq!(rows[0].ip_addr.as_deref(), Some("203.0.113.7"));
+        assert!(rows[0].redeemed_at > 0, "redeemed_at must be a real timestamp");
     }
 }
