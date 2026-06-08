@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
+import { UserInfoSchema } from '@/api/schemas'
 import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
@@ -15,15 +16,25 @@ export function useAuth() {
       const res = await fetch('/api/auth/me', {
         credentials: 'include',
       })
-      user.value = res.ok ? await res.json() : null
-      // Got a definitive answer (authenticated, or a 401 = logged out): cache
-      // it so we don't refetch on every navigation.
+      if (res.ok) {
+        const parsed = UserInfoSchema.safeParse(await res.json())
+        if (!parsed.success) {
+          // A 200 with the wrong shape (backend drift) — fail loudly rather
+          // than rendering a blank identity. Not transient, so still cache it
+          // below; a retry would hit the same drift.
+          console.error('[auth] /api/auth/me failed validation — backend shape drift?', parsed.error.issues)
+        }
+        user.value = parsed.success ? parsed.data : null
+      } else {
+        user.value = null
+      }
+      // Got a definitive answer (authenticated, 401 = logged out, or a drifted
+      // 200): cache it so we don't refetch on every navigation.
       loaded = true
     } catch {
-      // Transient network error (or a malformed response) — leave `loaded`
-      // false so the next ensureLoaded() retries instead of permanently
-      // caching a null user, which would bounce a valid session to /login
-      // until a full page reload.
+      // Transient network error (or a malformed JSON body) — leave `loaded`
+      // false so the next ensureLoaded() retries instead of permanently caching
+      // a null user, which would bounce a valid session to /login until reload.
       user.value = null
     }
   }

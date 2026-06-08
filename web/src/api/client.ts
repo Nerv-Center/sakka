@@ -44,6 +44,8 @@ import type {
   RemixUsage,
 } from './types'
 import { removeToken } from '@/utils/auth'
+import { z } from 'zod'
+import { PostLightSchema } from './schemas'
 
 const API_BASE = '/api'
 
@@ -52,6 +54,10 @@ const e = encodeURIComponent
 async function request<T>(
   path: string,
   options: RequestInit = {},
+  // Optional runtime validator for the response body. When supplied, a shape
+  // mismatch (backend drift) throws loudly instead of returning malformed data
+  // that the UI then renders blank. Opt-in per endpoint — see ./schemas.ts.
+  schema?: z.ZodType<T>,
 ): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -76,7 +82,17 @@ async function request<T>(
   }
 
   if (res.status === 204) return undefined as T
-  return res.json() as Promise<T>
+
+  const json = await res.json()
+  if (schema) {
+    const parsed = schema.safeParse(json)
+    if (!parsed.success) {
+      console.error(`[api] ${path} response failed validation — backend shape drift?`, parsed.error.issues)
+      throw new Error(`Unexpected response shape from ${path}`)
+    }
+    return parsed.data
+  }
+  return json as T
 }
 
 // --- Spaces ---
@@ -197,7 +213,7 @@ export function listPostsLight(
   opts: { limit?: number } = {},
 ): Promise<PostLight[]> {
   const q = opts.limit ? `?limit=${encodeURIComponent(opts.limit)}` : ''
-  return request(`/spaces/${e(space)}/posts/light${q}`)
+  return request(`/spaces/${e(space)}/posts/light${q}`, {}, z.array(PostLightSchema))
 }
 
 export function createPost(

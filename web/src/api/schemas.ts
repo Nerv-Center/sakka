@@ -1,0 +1,39 @@
+// web/src/api/schemas.ts
+//
+// Runtime validation for the highest-risk API responses. The TypeScript
+// interfaces in ./types.ts are a COMPILE-TIME contract that the running backend
+// can silently drift from: a renamed, removed, or retyped field still compiles
+// and then renders blank (e.g. /api/auth/me missing `username`/`role`, or the
+// PostLight.tags class). These zod schemas re-assert the shape at the fetch
+// boundary so drift fails loudly — a logged error + a thrown/nulled result —
+// instead of painting an empty UI.
+//
+// Keep each schema in sync with its interface in ./types.ts. zod strips unknown
+// keys by default, so DECLARE every field the frontend reads: an additive
+// backend field passes (and is dropped), while a missing or retyped required
+// field fails. Validation is opt-in per endpoint (pass the schema to request(),
+// or call .safeParse() where a function uses raw fetch) — expand coverage
+// incrementally; today only the two below are wired.
+
+import { z } from 'zod'
+
+/** Mirrors UserInfo in ./types.ts — the /api/auth/me payload. */
+export const UserInfoSchema = z.object({
+  id: z.number(),
+  username: z.string(),
+  role: z.string(),
+  display_name: z.string().nullable(),
+  default_bundle: z.string().nullable(),
+  public_contributions: z.boolean(),
+})
+
+/** Mirrors PostLight in ./types.ts — the [[ autocomplete / navigator cache. */
+export const PostLightSchema = z.object({
+  slug: z.string(),
+  title: z.string(),
+  category_slug: z.string(),
+  updated_at: z.number(),
+  tags: z.array(z.string()),
+  parent_category: z.string().nullable(),
+  parent_slug: z.string().nullable(),
+})

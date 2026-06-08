@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { importTheme, exportTheme } from './client'
+import { importTheme, exportTheme, listPostsLight } from './client'
 
 // ── Regression tests for API client helper logic ──
 
@@ -150,5 +150,40 @@ describe('exportTheme', () => {
 
     await expect(exportTheme('missing')).rejects.toThrow('theme not found')
     expect(createObjectURL).not.toHaveBeenCalled()
+  })
+})
+
+// ── request() boundary validation (opt-in zod schema) ──
+
+describe('request() schema validation', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const lightItem = {
+    slug: 's', title: 'T', category_slug: 'c', updated_at: 1,
+    tags: ['x'], parent_category: null, parent_slug: null,
+  }
+
+  it('returns the parsed list when the payload matches PostLight', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([lightItem]) })
+    const r = await listPostsLight('space')
+    expect(r).toHaveLength(1)
+    expect(r[0].slug).toBe('s')
+  })
+
+  it('throws (and logs) on a drifted payload instead of returning malformed data', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // tags drifted from string[] to a bare string — the PostLight.tags class.
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([{ ...lightItem, tags: 'x' }]) })
+    await expect(listPostsLight('space')).rejects.toThrow(/Unexpected response shape/)
+    expect(errorSpy).toHaveBeenCalled()
   })
 })

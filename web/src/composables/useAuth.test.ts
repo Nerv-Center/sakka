@@ -8,10 +8,19 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
-function okUser(u: Record<string, unknown>) {
-  return { ok: true, json: async () => u }
+// A complete UserInfo (the schema now validates /api/auth/me), with overrides.
+function okUser(overrides: Record<string, unknown> = {}) {
+  return {
+    ok: true,
+    json: async () => ({
+      id: 1, username: 'x', role: 'user',
+      display_name: null, default_bundle: null, public_contributions: false,
+      ...overrides,
+    }),
+  }
 }
 
 describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure', () => {
@@ -52,5 +61,25 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
     await ensureLoaded()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(user.value).toBeNull()
+  })
+
+  it('treats a 200 with a drifted shape as no user — loudly, and without retrying', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchMock = vi.fn()
+      // 200 OK but missing required UserInfo fields (username/role/...).
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 1 }) })
+      .mockResolvedValue(okUser({ username: 'late' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { useAuth } = await import('./useAuth')
+    const { user, ensureLoaded } = useAuth()
+
+    await ensureLoaded()
+    expect(user.value).toBeNull()
+    expect(errorSpy).toHaveBeenCalled() // failed loudly, not silently blank
+
+    // Drift is definitive, not transient — don't retry-storm on every nav.
+    await ensureLoaded()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
