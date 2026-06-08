@@ -3,6 +3,7 @@ import {
   parseForbidden,
   scanFileText,
   scanAccentUtilities,
+  scanGrayUtilities,
   collectViolations,
 } from './check-theme-tokens.mjs'
 
@@ -126,18 +127,63 @@ describe('scanAccentUtilities', () => {
   })
 })
 
-// Doubles as the CI gate: the real source tree must stay clean.
+describe('scanGrayUtilities', () => {
+  it('flags a raw gray utility class', () => {
+    const v = scanGrayUtilities(`<template><p class="text-gray-600">x</p></template>\n`, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0]).toMatchObject({ kind: 'gray-utility', line: 1, matches: ['gray-600'] })
+  })
+
+  it('flags solid bg-white but NOT translucent bg-white/30', () => {
+    expect(scanGrayUtilities(`<div class="bg-white" />\n`, 'X.vue')).toHaveLength(1)
+    expect(scanGrayUtilities(`<div class="bg-white/30" />\n`, 'X.vue')).toHaveLength(0)
+  })
+
+  it('reports every distinct gray shade + solid bg-white on the line, once', () => {
+    const v = scanGrayUtilities(`<div class="bg-white border-gray-200 text-gray-600 bg-gray-200" />\n`, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0].matches).toEqual(['gray-200', 'gray-600', 'bg-white'])
+  })
+
+  it('does NOT flag admin tokens, text-white, or non-gray colours', () => {
+    const ok = `<div class="bg-admin-surface text-admin-muted border-admin-border text-white bg-amber-50" />\n`
+    expect(scanGrayUtilities(ok, 'X.vue')).toHaveLength(0)
+  })
+
+  it('skips <style> blocks (targets utility classes, not raw CSS)', () => {
+    const vue = `<style>\n.x { color: #6b7280; background: white; }\n</style>\n`
+    expect(scanGrayUtilities(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours theme-token-allow on the same line and the line above', () => {
+    expect(scanGrayUtilities(`<div class="bg-gray-50" /> <!-- theme-token-allow: preview -->\n`, 'X.vue')).toHaveLength(0)
+    expect(scanGrayUtilities(`<!-- theme-token-allow: preview -->\n<div class="bg-gray-50" />\n`, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours the per-file theme-palette-file marker', () => {
+    const vue = `<script>// theme-palette-file: light room\nconst c = 'bg-white text-gray-900'</script>\n`
+    expect(scanGrayUtilities(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('does not match colour words in prose (needs a utility prefix)', () => {
+    expect(scanGrayUtilities(`<!-- a gray 600 surface -->\n`, 'X.vue')).toHaveLength(0)
+  })
+})
+
+// Doubles as the CI gate: the real source tree must stay clean across all rules.
 describe('repository gate', () => {
   it('derives a non-empty forbidden set from the real tokens file', () => {
     const { forbidden } = collectViolations()
     expect(forbidden.size).toBeGreaterThan(0)
   })
 
-  it('no component inlines an admin token light value (use var(--admin-*))', () => {
+  it('no component hardcodes theme-ignoring colour (inlined token / raw accent / raw gray)', () => {
     const { violations } = collectViolations()
     const detail = violations
-      .map((v) => `  ${v.file}:${v.line}  ${v.hex} -> ${v.tokens.map((t) => `var(${t})`).join('/')}`)
+      .map((v) => v.kind === 'inlined-token'
+        ? `  ${v.file}:${v.line}  ${v.hex} -> ${v.tokens.map((t) => `var(${t})`).join('/')}`
+        : `  ${v.file}:${v.line}  [${v.kind}] ${v.matches.join(', ')}`)
       .join('\n')
-    expect(violations, `Inlined token values found:\n${detail}`).toHaveLength(0)
+    expect(violations, `Theme-token violations found:\n${detail}`).toHaveLength(0)
   })
 })
