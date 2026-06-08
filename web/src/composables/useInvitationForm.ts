@@ -1,12 +1,13 @@
 import { ref, type Ref } from 'vue'
 import { toErrorMessage } from '@/utils/error'
-import { createInvitation, updateInvitation, listInvitations } from '@/api/client'
+import { createInvitation, createSpaceInvitation, updateInvitation, listInvitations, listSpaceInvitations } from '@/api/client'
 import type {
   InvitationEntry,
   StatusCounts,
   CreateInvitationResponse,
   CreateInvitationPayload,
   InvitationTheme,
+  SpaceInfo,
 } from '@/api/types'
 
 export interface InvitationFormDeps {
@@ -15,10 +16,11 @@ export interface InvitationFormDeps {
   themes: Ref<InvitationTheme[]>
   selectedInvitation: Ref<InvitationEntry | null>
   error: Ref<string>
+  scope: Ref<SpaceInfo | null>
 }
 
 export function useInvitationForm(deps: InvitationFormDeps) {
-  const { allInvitations, counts, selectedInvitation, error } = deps
+  const { allInvitations, counts, selectedInvitation, error, scope } = deps
 
   // ── Create form fields ──
   const formType = ref<'url' | 'email' | 'oauth'>('url')
@@ -63,8 +65,18 @@ export function useInvitationForm(deps: InvitationFormDeps) {
     try {
       const payload: CreateInvitationPayload = {
         role: formRole.value,
-        scope_type: formScopeType.value,
         max_uses: formMaxUses.value,
+      }
+      if (scope.value) {
+        // Space scope: the server forces scope_value to the path, but send it
+        // anyway for clarity; never send scope_type other than 'space'.
+        payload.scope_type = 'space'
+        payload.scope_value = scope.value.slug
+      } else {
+        payload.scope_type = formScopeType.value
+        if (formScopeType.value !== 'site' && formScopeValue.value.trim()) {
+          payload.scope_value = formScopeValue.value.trim()
+        }
       }
       if (formType.value === 'email') {
         payload.identity_type = 'email'
@@ -74,18 +86,19 @@ export function useInvitationForm(deps: InvitationFormDeps) {
         payload.identity_type = 'oauth'
         payload.identity_value = formIdentityValue.value.trim()
       }
-      if (formScopeType.value !== 'site' && formScopeValue.value.trim()) {
-        payload.scope_value = formScopeValue.value.trim()
-      }
       if (formTheme.value) payload.theme = formTheme.value
       if (formMessage.value.trim()) payload.message = formMessage.value.trim()
 
-      const resp = await createInvitation(payload)
+      const resp = scope.value
+        ? await createSpaceInvitation(scope.value.slug, payload)
+        : await createInvitation(payload)
       const url = `${window.location.origin}/invite/${encodeURIComponent(resp.token)}`
       created.value = { ...resp, url }
       createdUrls.set(resp.token_hash, url)
 
-      const listResp = await listInvitations()
+      const listResp = scope.value
+        ? await listSpaceInvitations(scope.value.slug)
+        : await listInvitations()
       allInvitations.value = listResp.invitations
       counts.value = listResp.counts
     } catch (e: unknown) {

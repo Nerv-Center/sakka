@@ -13,7 +13,7 @@ import IconButton from '@/components/ui/IconButton.vue'
 const {
   allInvitations, counts, themes, error, loading,
   showCreate, selectedInvitation, panelMode, activeTab,
-  table,
+  table, scope,
   selectInvitation: rawSelectInvitation, backToCreate,
   handleRevoke, handlePurge,
   isActive, statusVariant, statusLabel, formatRelative, formatDate,
@@ -24,7 +24,7 @@ const {
   formScopeValue, formMaxUses, formTheme, formMessage, showAdvanced,
   creating, created, createdUrls, resetForm, handleCreate, copyUrl,
   editing, editForm, editSaving, startEdit, cancelEdit, saveEdit,
-} = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, error })
+} = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, error, scope })
 
 const { t } = useI18n()
 
