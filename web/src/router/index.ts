@@ -103,8 +103,7 @@ const atomSubRoutes: RouteRecordRaw[] = [
     meta: { requiredRole: 'admin', ownScroll: true },
   },
   // Space management now lives in the scope-primary shell. Redirect the old
-  // per-space manage URL to the space's Settings view, which renders the same
-  // SpaceMembersSection (gated by canManage in the panel + the backend).
+  // per-space manage URL to the space's Settings view.
   {
     path: '/spaces/:space/manage',
     redirect: to => `/s/${to.params.space}/settings`,

@@ -33,7 +33,6 @@ function mountPanel(canManage: boolean) {
     global: {
       stubs: {
         SettingsSurface: { props: ['scope'], template: '<div class="surface" :data-slug="scope?.slug" />' },
-        SpaceMembersSection: { template: '<div class="members" />' },
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
@@ -46,7 +45,7 @@ describe('SettingsPanel', () => {
     const w = mountPanel(true)
     const surface = w.get('.surface')
     expect(surface.attributes('data-slug')).toBe('alpha')
-    expect(w.find('.members').exists()).toBe(true)
+    expect(w.find('.members').exists()).toBe(false)
   })
 
   it('does NOT render the surface for a non-manager (read-only message)', () => {

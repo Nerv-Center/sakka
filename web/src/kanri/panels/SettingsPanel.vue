@@ -10,7 +10,6 @@
  */
 import { useAuth } from '@/composables/useAuth'
 import SettingsSurface from '@/kanri/settings/SettingsSurface.vue'
-import SpaceMembersSection from '@/components/space/SpaceMembersSection.vue'
 import type { SpaceInfo } from '@/api/types'
 
 const props = defineProps<{ space: SpaceInfo; canManage: boolean }>()
@@ -21,9 +20,6 @@ const { isAdmin } = useAuth()
   <div class="settings">
     <template v-if="canManage">
       <SettingsSurface :scope="props.space" />
-      <div class="members-wrap">
-        <SpaceMembersSection :space="props.space.slug" />
-      </div>
 
       <!-- System-admin only: cross-link to the infra/lifecycle console. -->
       <!-- A space-admin who is not a system admin has no business on that route. -->
@@ -51,7 +47,6 @@ const { isAdmin } = useAuth()
 
 <style scoped>
 .settings { padding-bottom: 28px; }
-.members-wrap { padding: 0 28px; max-width: 720px; }
 .punt { padding: 28px; max-width: 720px; }
 .crumb {
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px;
