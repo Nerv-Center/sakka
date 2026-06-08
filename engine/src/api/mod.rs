@@ -733,6 +733,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/spaces/{space}/members",
                get(permissions_handler::list_members)
                .post(permissions_handler::invite_member))
+        // Space-scoped invitations — space-admin of this space (or instance
+        // admin). The handlers enforce require_space_admin + the trust model
+        // (forced scope, role ceiling, caps); this layer only needs Auth.
+        .route("/spaces/{space}/invitations",
+               get(invitations_handler::list_for_space)
+               .post(invitations_handler::create_for_space))
+        .route("/spaces/{space}/invitations/{token_hash}",
+               axum::routing::delete(invitations_handler::revoke_for_space))
         // Per-space media — readable-scoped contributor listing (the
         // non-admin counterpart to GET /admin/media?space=). The handler
         // gates on require_space_read (404 for unreadable private spaces).

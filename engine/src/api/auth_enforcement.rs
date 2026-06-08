@@ -278,6 +278,11 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // invite-by-username (require_space_admin). Both gated in the handler.
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/members",                       auth: Auth  },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/members",                       auth: Auth  },
+    // Space-scoped invitations: any authenticated caller passes this layer; the
+    // handler's require_space_admin + trust model do the real gate.
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/invitations",                   auth: Auth  },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/invitations",                   auth: Auth  },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/invitations/{token_hash}",      auth: Auth  },
     // Per-space media listing: any authenticated caller passes this layer; the
     // handler's require_space_read does the per-space gate (404 if unreadable).
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/media",                         auth: Auth  },
