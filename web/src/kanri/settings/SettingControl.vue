@@ -61,7 +61,7 @@ const themeOptions = computed(() => [
     :model-value="modelValue"
     :options="themeOptions"
     placeholder="Default"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="emit('update:modelValue', $event as string)"
   />
 
   <!-- license -->
