@@ -416,6 +416,10 @@
   },
   "roles": {
     "admin": "Admin",
-    "user": "User"
+    "user": "User",
+    "reader": "Reader",
+    "author": "Author",
+    "editor": "Editor",
+    "space-admin": "Space admin"
   }
 }
