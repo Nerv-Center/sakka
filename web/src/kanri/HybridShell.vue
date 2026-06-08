@@ -32,7 +32,10 @@ const activeSpace = computed(() => spaces.value.find(s => s.slug === shell.value
 const roleChip = computed(() => {
   if (shell.value.level !== 'space') return null
   if (spacePerm.value?.role) return spacePerm.value.role
-  return isAdmin.value ? 'site admin' : null
+  // A system admin with no explicit per-space role: label it by what it is —
+  // an instance-wide admin, not "site admin" (the convention is instance/system
+  // = "instance admin", per-space = "space admin").
+  return isAdmin.value ? 'instance admin' : null
 })
 
 function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/home') }
