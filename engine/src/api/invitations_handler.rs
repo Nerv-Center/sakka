@@ -324,6 +324,27 @@ pub async fn create_for_space(
     Ok(Json(CreateInvitationResponse { token: raw_token, token_hash, expires_at }))
 }
 
+/// `GET /api/spaces/{space}/invitations[?limit=100&offset=0]`
+///
+/// List this space's invitations (scope_type='space', scope_value={space}),
+/// newest first. Space-admin of this space (or instance admin) only.
+pub async fn list_for_space(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Query(params): Query<PaginationParams>,
+) -> Result<Json<InvitationListResponse>, ApiError> {
+    require_space_admin(&state.pool, &auth_user, &space).await?;
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let offset = params.offset.unwrap_or(0);
+    let rows = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, limit, offset).await?;
+    let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
+    Ok(Json(InvitationListResponse {
+        invitations: rows.into_iter().map(InvitationEntry::from).collect(),
+        counts,
+    }))
+}
+
 /// `DELETE /api/admin/invitations/expired`
 ///
 /// Purges all expired invitations from the database. Admin only.
@@ -896,5 +917,50 @@ mod tests {
         let ttl = resp.expires_at - before;
         assert!(ttl <= 24 * 3600 + 5, "TTL clamped to the 24h cap, got {ttl}s");
         assert!(ttl > 23 * 3600, "TTL should be near the cap, got {ttl}s");
+    }
+
+    #[tokio::test]
+    async fn space_list_returns_only_this_space() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        // One tech invite, one cooking invite (created directly in DB).
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "tech_inv", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("tech"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "cook_inv", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("cooking"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let Json(resp) = list_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.expect("space-admin can list own space");
+
+        assert_eq!(resp.invitations.len(), 1, "only the tech invite");
+        assert_eq!(resp.invitations[0].token_hash, "tech_inv");
+    }
+
+    #[tokio::test]
+    async fn space_list_rejected_for_other_space_admin() {
+        // A space-admin of cooking cannot list tech's invites.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "cooking", "space-admin").await;
+
+        let err = list_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.err().expect("must be 403");
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 }
