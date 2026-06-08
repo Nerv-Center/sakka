@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import {
   listSpaceMembers, inviteSpaceMember, deleteSpacePermission,
@@ -25,6 +25,10 @@ async function load() {
   }
 }
 onMounted(load)
+// Reload when the active space changes: this section is reused across
+// /s/<a>/settings -> /s/<b>/settings, so onMounted alone would keep showing
+// space A's members.
+watch(() => props.space, load)
 
 async function invite() {
   const name = username.value.trim()

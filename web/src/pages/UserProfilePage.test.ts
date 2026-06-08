@@ -9,6 +9,7 @@ import type { UserProfileResponse } from '@/api/types'
 
 const mockProfile = ref<UserProfileResponse | null>(null)
 const mockNotFound = ref(false)
+const mockError = ref<string | null>(null)
 const mockRefresh = vi.fn(async () => {})
 
 vi.mock('@/composables/useUserProfile', () => ({
@@ -16,7 +17,7 @@ vi.mock('@/composables/useUserProfile', () => ({
     profile:  mockProfile,
     notFound: mockNotFound,
     loading:  ref(false),
-    error:    ref(null),
+    error:    mockError,
     refresh:  mockRefresh,
   }),
 }))
@@ -37,6 +38,7 @@ describe('UserProfilePage', () => {
   beforeEach(() => {
     mockProfile.value  = null
     mockNotFound.value = false
+    mockError.value    = null
     mockRefresh.mockClear()
   })
 
@@ -86,5 +88,16 @@ describe('UserProfilePage', () => {
     await flushPromises()
 
     expect(w.text()).toContain('User not found')
+  })
+
+  it('surfaces a non-404 error instead of rendering a blank page', async () => {
+    mockError.value = 'Server error (500)'
+    await navigateTo('alice@localhost')
+    const w = mount(UserProfilePage, { global: globalPlugins })
+    await flushPromises()
+
+    expect(w.find('[data-testid="user-profile-error"]').exists()).toBe(true)
+    expect(w.text()).toContain('Server error (500)')
+    expect(w.find('[data-testid="user-profile-not-found"]').exists()).toBe(false)
   })
 })

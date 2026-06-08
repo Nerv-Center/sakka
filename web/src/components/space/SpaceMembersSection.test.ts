@@ -54,4 +54,15 @@ describe('SpaceMembersSection', () => {
     expect(deleteSpacePermission).toHaveBeenCalledWith('tech', 3)
     expect(w.find('[data-testid="member-list"]').exists()).toBe(false)
   })
+
+  it('refetches when the space prop changes (no stale members on space switch)', async () => {
+    const w = mount(SpaceMembersSection, mountOpts)
+    await flushPromises()
+    expect(listSpaceMembers).toHaveBeenCalledWith('tech')
+
+    await w.setProps({ space: 'art' })
+    await flushPromises()
+    expect(listSpaceMembers).toHaveBeenCalledWith('art')
+    expect(listSpaceMembers).toHaveBeenCalledTimes(2)
+  })
 })

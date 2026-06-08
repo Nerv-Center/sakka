@@ -9,7 +9,7 @@ const router = useRouter()
 const { t }  = useI18n()
 
 const identityRef = computed(() => decodeURIComponent(route.params.identity as string))
-const { profile, notFound, refresh } = useUserProfile(identityRef)
+const { profile, loading, error, notFound, refresh } = useUserProfile(identityRef)
 
 onMounted(() => { refresh() })
 watch(identityRef, () => { refresh() })
@@ -40,6 +40,10 @@ function gotoPost(p: { space: string; category: string; slug: string }) {
   <div class="user-profile-page">
     <div v-if="notFound" class="not-found" data-testid="user-profile-not-found">
       {{ t('profile.userProfile.notFound') }}
+    </div>
+
+    <div v-else-if="error" class="profile-state error" data-testid="user-profile-error">
+      {{ error }}
     </div>
 
     <div v-else-if="profile" class="profile-content">
@@ -82,12 +86,18 @@ function gotoPost(p: { space: string; category: string; slug: string }) {
         </ul>
       </section>
     </div>
+
+    <div v-else class="profile-state" data-testid="user-profile-loading">
+      {{ t('common.loading') }}
+    </div>
   </div>
 </template>
 
 <style scoped>
 .user-profile-page { max-width: 720px; margin: 0 auto; padding: 24px; }
 .not-found { padding: 32px; text-align: center; color: var(--admin-muted); }
+.profile-state { padding: 32px; text-align: center; color: var(--admin-muted); }
+.profile-state.error { color: var(--admin-danger); }
 .profile-header { display: flex; gap: 16px; align-items: center; margin-bottom: 24px; }
 .avatar {
   width: 64px; height: 64px; border-radius: 50%;
