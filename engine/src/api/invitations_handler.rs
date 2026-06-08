@@ -345,6 +345,37 @@ pub async fn list_for_space(
     }))
 }
 
+/// `DELETE /api/spaces/{space}/invitations/{token_hash}`
+///
+/// Revoke a space-scoped invitation. Space-admin of this space (or instance
+/// admin) only, AND the target invite MUST be scoped to `{space}` — a space-admin
+/// cannot revoke another space's invite (returns 404 to avoid revealing it).
+pub async fn revoke_for_space(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((space, token_hash)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    require_space_admin(&state.pool, &auth_user, &space).await?;
+
+    // Load the invite to verify it belongs to this space. find_valid only returns
+    // un-consumed/un-expired rows; for revoke we need any row, so query directly
+    // via the update helper's read path is wrong — use list_for_scope and match.
+    let owned = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, 500, 0)
+        .await?
+        .into_iter()
+        .any(|r| r.token_hash == token_hash);
+    if !owned {
+        return Err(ApiError::not_found("invitation not found"));
+    }
+
+    let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
+    if found {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found("invitation not found"))
+    }
+}
+
 /// `DELETE /api/admin/invitations/expired`
 ///
 /// Purges all expired invitations from the database. Admin only.
@@ -962,5 +993,47 @@ mod tests {
             Query(PaginationParams { limit: None, offset: None }),
         ).await.err().expect("must be 403");
         assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_revoke_deletes_own_space_invite() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "tech_del", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("tech"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let status = revoke_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path(("tech".to_string(), "tech_del".to_string())),
+        ).await.expect("revoke own-space invite");
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(sakka_db::invitations::find_valid(&state.pool, "tech_del").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn space_revoke_refuses_cross_space_invite() {
+        // SECURITY §12.4 — tech's space-admin cannot revoke a cooking invite.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "cook_del", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("cooking"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let err = revoke_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path(("tech".to_string(), "cook_del".to_string())),
+        ).await.err().expect("must refuse cross-space revoke");
+        assert_eq!(err.0, StatusCode::NOT_FOUND, "out-of-scope invite is 404, not revealed");
+        // The cooking invite must still exist.
+        assert!(sakka_db::invitations::find_valid(&state.pool, "cook_del").await.unwrap().is_some());
     }
 }
