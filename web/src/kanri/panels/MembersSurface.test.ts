@@ -123,3 +123,17 @@ describe('MembersSurface — space scope', () => {
     expect(w.find('[data-testid="members-error"]').text()).toContain('boom')
   })
 })
+
+describe('MembersSurface — instance scope', () => {
+  it('delegates to UsersPage when scope is null (no space roster fetch)', async () => {
+    const w = mount(MembersSurface, {
+      props: { scope: null },
+      global: { stubs: { UsersPage: usersStub } },
+    })
+    await flushPromises()
+    expect(w.find('[data-testid="users-stub"]').exists()).toBe(true)
+    // The space roster must not render or fetch in instance scope.
+    expect(w.find('[data-testid="members-roster"]').exists()).toBe(false)
+    expect(listSpaceMembers).not.toHaveBeenCalled()
+  })
+})

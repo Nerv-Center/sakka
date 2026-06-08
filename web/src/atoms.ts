@@ -153,7 +153,7 @@ export const atoms: Atom[] = [
     requiredRole: 'admin',
     ownScroll: true,
     views: {
-      admin: () => import('@/pages/UsersPage.vue'),
+      admin: () => import('@/pages/MembersPage.vue'),
     },
   },
   {
