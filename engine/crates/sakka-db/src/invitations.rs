@@ -249,6 +249,31 @@ pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Invitation
     Ok(rows)
 }
 
+/// List invitations restricted to one scope (e.g. scope_type="space",
+/// scope_value="tech"), newest first, with pagination. Powers the space-scoped
+/// invitation surface so a space-admin only ever sees their own space's invites.
+pub async fn list_for_scope(
+    pool:        &Pool,
+    scope_type:  &str,
+    scope_value: &str,
+    limit:       i64,
+    offset:      i64,
+) -> Result<Vec<InvitationRow>> {
+    let rows = sqlx::query_as::<_, InvitationRow>(
+        &q("SELECT * FROM invitations
+            WHERE scope_type = $1 AND scope_value = $2
+            ORDER BY created_at DESC
+            LIMIT $3 OFFSET $4"),
+    )
+    .bind(scope_type)
+    .bind(scope_value)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 /// Count invitations by status for the admin summary.
 pub async fn count_by_status(pool: &Pool) -> Result<StatusCounts> {
     let now = chrono::Utc::now().timestamp();
@@ -680,5 +705,22 @@ mod tests {
         assert_eq!(rows[0].user_id, uid);
         assert_eq!(rows[0].ip_addr.as_deref(), Some("203.0.113.7"));
         assert!(rows[0].redeemed_at > 0, "redeemed_at must be a real timestamp");
+    }
+
+    #[tokio::test]
+    async fn test_list_for_scope_filters_to_space() {
+        let pool = init_in_memory().await.unwrap();
+        // Two space-scoped invites for "tech", one for "cooking", one site-wide.
+        create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t1") }).await.unwrap();
+        create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t2") }).await.unwrap();
+        create(&pool, &CreateParams { scope_type: "space", scope_value: Some("cooking"), ..default_params("c1") }).await.unwrap();
+        create(&pool, &default_params("site1")).await.unwrap();
+
+        let tech = list_for_scope(&pool, "space", "tech", 100, 0).await.unwrap();
+        assert_eq!(tech.len(), 2, "only the two tech invites");
+        assert!(tech.iter().all(|r| r.scope_value.as_deref() == Some("tech")));
+
+        let cooking = list_for_scope(&pool, "space", "cooking", 100, 0).await.unwrap();
+        assert_eq!(cooking.len(), 1);
     }
 }
