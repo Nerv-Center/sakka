@@ -300,6 +300,27 @@ pub async fn create_for_space(
         },
     ).await?;
 
+    // Pillar 2 audit: who created what, where, for whom.
+    let detail = serde_json::json!({
+        "space":    space,
+        "role":     role,
+        "max_uses": max_uses,
+        "ttl_hours": ttl_hours,
+        "email":    payload.email,
+        "identity_type":  payload.identity_type,
+        "identity_value": payload.identity_value,
+        "message":  payload.message,
+    }).to_string();
+    let _ = sakka_db::audit::log(
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::INVITE_CREATE,
+        Some("invitation"),
+        Some(&token_hash),
+        Some(&detail),
+        None,
+    ).await;
+
     Ok(Json(CreateInvitationResponse { token: raw_token, token_hash, expires_at }))
 }
 
@@ -809,6 +830,39 @@ mod tests {
         let inv = sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
             .await.unwrap().unwrap();
         assert_eq!(inv.role, "space-admin");
+    }
+
+    #[tokio::test]
+    async fn space_create_writes_audit_row() {
+        // SECURITY Pillar 2 — creation is logged with creator, space, role, target.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: Some("invitee@example.com".into()),
+                role: Some("author".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None,
+                message: Some("welcome".into()),
+            }),
+        ).await.expect("create ok");
+
+        let rows = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
+        let entry = rows.iter()
+            .find(|r| r.action == sakka_db::audit::actions::INVITE_CREATE)
+            .expect("an invite.create audit row must exist");
+        assert_eq!(entry.user_id, Some(sa), "creator recorded");
+        assert_eq!(entry.resource_type.as_deref(), Some("invitation"));
+        let detail = entry.detail.as_deref().unwrap_or("");
+        assert!(detail.contains("tech"), "detail names the space: {detail}");
+        assert!(detail.contains("author"), "detail names the role: {detail}");
+        assert!(detail.contains("invitee@example.com"), "detail names the target: {detail}");
     }
 
     #[tokio::test]
